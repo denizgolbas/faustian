@@ -17,12 +17,39 @@ function readJSON(file) {
  * @typedef {{auth: 'ok'|'missing'|'expired', email: string|null, plan: string|null, windows: UsageWindow[], note: string|null, updatedAt: number|null}} AccountStatus
  */
 
-/** @returns {Promise<AccountStatus>} */
-async function readStatus(account) {
+/**
+ * Claude usage readings, kept on disk so they survive a restart. The usage service refuses when it
+ * is asked too often, so each account is asked at most once per `USAGE_INTERVAL`, never before the
+ * time the service said to come back, and the last reading is shown in between.
+ */
+const USAGE_CACHE = path.join(HOME, '.faustian', 'usage-cache.json');
+const USAGE_INTERVAL = 5 * 60000;
+const USAGE_INTERVAL_FORCED = 60000;
+let usageCache = null;
+
+function cachedUsage(key) {
+  if (!usageCache) { usageCache = readJSON(USAGE_CACHE) || {}; }
+  return usageCache[key] || null;
+}
+
+function storeUsage(key, entry) {
+  usageCache[key] = { ...(usageCache[key] || {}), ...entry };
+  try {
+    fs.mkdirSync(path.dirname(USAGE_CACHE), { recursive: true });
+    fs.writeFileSync(USAGE_CACHE, JSON.stringify(usageCache));
+  } catch { /* the cache is only a convenience */ }
+}
+
+/**
+ * @param {object} account
+ * @param {{force?: boolean}} [opts] `force`: the user asked for a refresh, so a shorter interval applies.
+ * @returns {Promise<AccountStatus>}
+ */
+async function readStatus(account, opts = {}) {
   // `identity` tells two sign-ins of the same underlying account apart from two different accounts.
   const status = { auth: 'missing', email: null, plan: null, identity: null, windows: [], note: null, updatedAt: null };
   try {
-    if (account.tool === 'claude') { await claude(account, status); }
+    if (account.tool === 'claude') { await claude(account, status, opts); }
     else if (account.tool === 'codex') { codex(account, status); }
     else { gemini(account, status); }
   } catch {
@@ -50,7 +77,7 @@ function claudeCredentials(account) {
   return readJSON(path.join(account.directory, '.credentials.json'))?.claudeAiOauth || null;
 }
 
-async function claude(account, s) {
+async function claude(account, s, opts) {
   const profile = readJSON(account.isDefault ? path.join(HOME, '.claude.json') : path.join(account.directory, '.claude.json'))?.oauthAccount;
   if (profile) {
     s.email = profile.emailAddress || null;
@@ -65,19 +92,49 @@ async function claude(account, s) {
     return;
   }
   s.auth = 'ok';
+  // A reading belongs to the account that is signed in, not to the card, so the key is the identity.
+  const key = `claude:${s.identity || account.directory}`;
+  const cached = cachedUsage(key);
+  const useCached = (note) => {
+    if (cached && cached.windows) {
+      s.windows = cached.windows;
+      s.updatedAt = cached.at;
+    } else {
+      s.note = note;
+    }
+  };
+  const now = Date.now();
+  const interval = opts.force ? USAGE_INTERVAL_FORCED : USAGE_INTERVAL;
+  if (cached && (now < (cached.retryAt || 0) || now - (cached.askedAt || 0) < interval)) {
+    useCached(now < (cached.retryAt || 0) ? 'usageLimited' : 'usageUnreadable');
+    return;
+  }
   // Undocumented endpoint behind Claude Code's own /usage screen.
   const response = await fetch('https://api.anthropic.com/api/oauth/usage', {
     headers: { Authorization: `Bearer ${cred.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
     signal: AbortSignal.timeout(15000),
   }).catch(() => null);
-  if (!response || !response.ok) { s.note = 'usageUnreadable'; return; }
-  const json = await response.json();
-  for (const [key, name] of [['five_hour', 'win5h'], ['seven_day', 'winWeek'], ['seven_day_opus', 'winWeekOpus'], ['seven_day_sonnet', 'winWeekSonnet']]) {
-    const w = json[key];
-    if (!w || typeof w.utilization !== 'number') { continue; }
-    s.windows.push({ name, percent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null });
+  if (response && response.status === 429) {
+    // Come back when the service says, and not sooner than a minute.
+    const wait = Math.max(Number(response.headers.get('retry-after')) || 0, 60);
+    // Only the wait the service asked for applies after a refusal, not the regular interval.
+    storeUsage(key, { askedAt: 0, retryAt: now + wait * 1000 });
+    useCached('usageLimited');
+    return;
   }
-  s.updatedAt = Date.now();
+  if (!response || !response.ok) {
+    storeUsage(key, { askedAt: now });
+    useCached('usageUnreadable');
+    return;
+  }
+  const json = await response.json();
+  for (const [name, label] of [['five_hour', 'win5h'], ['seven_day', 'winWeek'], ['seven_day_opus', 'winWeekOpus'], ['seven_day_sonnet', 'winWeekSonnet']]) {
+    const w = json[name];
+    if (!w || typeof w.utilization !== 'number') { continue; }
+    s.windows.push({ name: label, percent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null });
+  }
+  s.updatedAt = now;
+  storeUsage(key, { askedAt: now, retryAt: 0, at: now, windows: s.windows });
 }
 
 // ---- Codex ----

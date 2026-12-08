@@ -276,9 +276,9 @@ function relay(from, toId, text) {
 }
 
 /** Reads sign-in and usage for every account and redraws the accounts panel. */
-async function refreshUsage() {
+async function refreshUsage(force) {
   await Promise.all(loadAccounts().map(async (a) => {
-    const next = await readStatus(a);
+    const next = await readStatus(a, { force: force === true });
     const last = statuses.get(a.id);
     // The usage service limits how often it can be asked; keep the last good reading when it refuses.
     if (next.note === 'usageUnreadable' && last && last.windows.length) {
@@ -289,6 +289,10 @@ async function refreshUsage() {
     statuses.set(a.id, next);
     guardDefault(a, next);
   }));
+  // When the usage service asked us to wait, come back once shortly after instead of at the next tick.
+  if (!refreshUsage.retry && [...statuses.values()].some((st) => st.note === 'usageLimited')) {
+    refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
+  }
   if (panels) { panels.accounts.refresh(); }
 }
 
@@ -590,14 +594,14 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.refreshPreviews', () => panels.previews.refresh()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => notes.refresh()),
   );
-  panels.accounts.onVisible = refreshUsage;
+  panels.accounts.onVisible = () => refreshUsage();
   // Keep usage fresh while the accounts panel is on screen.
   const usageTimer = setInterval(() => { if (panels.accounts.view && panels.accounts.view.visible) { refreshUsage(); } }, 5 * 60000);
   context.subscriptions.push(
     { dispose: () => clearInterval(usageTimer) },
     vscode.window.registerWebviewViewProvider('faustian.agents', panels.agents),
     vscode.window.registerWebviewViewProvider('faustian.accounts', panels.accounts),
-    vscode.commands.registerCommand('faustian.refreshUsage', refreshUsage),
+    vscode.commands.registerCommand('faustian.refreshUsage', () => refreshUsage(true)),
     vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
     vscode.commands.registerCommand('faustian.addAccount', addAccount),
     vscode.commands.registerCommand('faustian.installAdapters', installAdapters),

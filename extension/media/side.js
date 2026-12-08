@@ -45,6 +45,7 @@
         <div class="row"><span class="dot" style="background:${TOOLS[a.tool].color}"></span><b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s && s.email ? `<small>${esc(s.email)}</small>` : ''}
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
+        ${s && s.windows.length && s.updatedAt ? `<small style="margin-top:4px">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</small>` : ''}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}
         ${a.sameAs ? `<small class="wrap warn" style="margin-top:5px">${esc(T('sameAs', a.sameAs))}</small>` : ''}
         <div class="btns">${!s || s.auth === 'ok' ? `<button class="pri" data-act="start" data-id="${esc(a.id)}">${esc(T('sStart'))}</button>` : a.isDefault ? '' : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`}${!a.isDefault && s && s.auth === 'ok' ? `<button data-act="login" data-id="${esc(a.id)}">${esc(T('sSignInAgain'))}</button>` : ''}<button data-act="rename" data-id="${esc(a.id)}">${esc(T('sRename'))}</button>${a.isDefault ? '' : `<button data-act="remove" data-id="${esc(a.id)}">${esc(T('sRemove'))}</button>`}${over ? `<span class="badge bad">${esc(T('sOver80'))}</span>` : ''}</div>
