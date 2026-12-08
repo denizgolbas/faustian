@@ -25,12 +25,11 @@
       const st = STATES[g.state] || ['stIdle', ''];
       const busy = g.state === 'running' || g.state === 'permission';
       return `<div class="card click ${g.active ? 'sel' : ''}" data-act="open" data-id="${g.id}">
-        <div class="row"><b class="grow">${esc(g.nickname)}</b><span class="badge ${st[1]}">${esc(T(st[0]))}</span></div>
-        <div class="row"><span class="dot" style="background:${TOOLS[g.tool].color}"></span><small class="grow">${esc(TOOLS[g.tool].name)} · ${esc(g.label)}</small></div>
-        ${g.topic ? `<small>${esc(g.topic)}</small>` : ''}
-        <small>${g.model ? esc(g.model) + ' · ' : ''}${esc(g.place)}</small>
+        <div class="row"><b class="grow">${esc(g.title)}</b><span class="badge ${st[1]}">${esc(T(st[0]))}</span></div>
+        <div class="row"><span class="dot" style="background:${TOOLS[g.tool].color}"></span><small class="grow">${esc(g.nickname)} · ${esc(TOOLS[g.tool].name)} · ${esc(g.label)}</small></div>
+        <small>${g.model && g.model !== g.title ? esc(g.model) + ' · ' : ''}${esc(g.place)}</small>
         ${g.subagents ? `<small>${esc(T('subRunning', g.subagents))}</small>` : ''}
-        ${state.agents.length > 1 ? `<div class="links"><span>${esc(T('lTalksWith'))}</span>${state.agents.filter((o) => o.id !== g.id).map((o) => `<button class="chip ${g.links.includes(o.id) ? 'on' : ''}" data-act="link" data-id="${g.id}" data-peer="${o.id}">${g.links.includes(o.id) ? '✓ ' : ''}${esc(o.nickname)}</button>`).join('')}</div>` : ''}
+        ${state.agents.length > 1 ? `<div class="links"><span>${esc(T('lTalksWith'))}</span>${state.agents.filter((o) => o.id !== g.id).map((o) => `<button class="chip ${g.links.includes(o.id) ? 'on' : ''}" data-act="link" data-id="${g.id}" data-peer="${o.id}">${g.links.includes(o.id) ? '✓ ' : ''}<span class="t">${esc(o.title)}</span><span class="n">${esc(o.nickname)}</span></button>`).join('')}</div>` : ''}
         <div class="btns">${busy ? `<button data-act="stop" data-id="${g.id}">${esc(T('sStop'))}</button>` : ''}<button data-act="close" data-id="${g.id}">${esc(T('sClose'))}</button></div>
       </div>`;
     }).join('');

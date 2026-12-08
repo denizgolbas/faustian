@@ -158,11 +158,16 @@ function nextNickname() {
   return t('birds').split(',').find((b) => !used.has(b)) || t('birdFallback', open.size + 1);
 }
 
+/** What a chat's tab shows: the topic once it is known, the model before that. */
+function titleOf(session) {
+  return session.topic() || session.modelName() || TOOLS[session.account.tool].name;
+}
+
 /** The agents panel state: every open session and which one is in front. */
 function agentsState() {
   return {
     agents: [...open.values()].map(({ session, panel }) => ({
-      id: session.id, nickname: session.nickname, tool: session.account.tool, label: session.account.label,
+      id: session.id, nickname: session.nickname, title: titleOf(session), tool: session.account.tool, label: session.account.label,
       state: session.state, place: session.cwd.replace(HOME, '~'), active: panel.active,
       links: [...(links.get(session.id) || [])], topic: session.topic(), model: session.modelName(),
       subagents: session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
@@ -202,7 +207,7 @@ function updatePeers() {
   const sessions = [...open.values()].map((o) => o.session);
   for (const session of sessions) {
     const mine = links.get(session.id) || new Set();
-    session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, label: `${TOOLS[other.account.tool].name} · ${other.account.label}`, linked: mine.has(other.id) }));
+    session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, title: titleOf(other), label: `${TOOLS[other.account.tool].name} · ${other.account.label}`, linked: mine.has(other.id) }));
     session.onChange();
   }
 }
@@ -344,7 +349,7 @@ async function newChat(context, account) {
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
   // The tab shows the model until the topic is known, then the topic.
-  const tabTitle = () => session.topic() || session.modelName() || TOOLS[session.account.tool].name;
+  const tabTitle = () => titleOf(session);
   const panel = vscode.window.createWebviewPanel('faustianChat', tabTitle(), vscode.ViewColumn.Active, {
     enableScripts: true,
     retainContextWhenHidden: true,
@@ -365,9 +370,12 @@ function openPanel(context, session) {
     if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
+      const renamed = panel.title !== title;
       lastState = session.state;
       panel.title = title;
       panels.agents.refresh();
+      // Other chats list this one by its tab title.
+      if (renamed) { updatePeers(); }
     }
   };
   session.onChange = () => { if (!timer) { timer = setTimeout(flush, 40); } };

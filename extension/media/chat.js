@@ -249,7 +249,7 @@
     const effort = settings.find((o) => o.category === 'thought_level');
     const ctx = meta.usage && meta.usage.size ? `<span class="ctx">${esc(T('context', Math.round(meta.usage.used * 100 / meta.usage.size)))}</span>` : '';
     const running = meta.state === 'running' || meta.state === 'permission';
-    const linked = meta.peers.filter((p) => p.linked).map((p) => p.nickname);
+    const linked = meta.peers.filter((p) => p.linked).map((p) => (p.title.length > 22 ? p.title.slice(0, 20) + '…' : p.title));
     bar.innerHTML = `
       <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
       <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
@@ -343,7 +343,7 @@
         break;
       case 'links':
         e.stopPropagation();
-        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.nickname, hint: p.label, checked: p.linked, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
+        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.title, hint: `${p.nickname} · ${p.label}`, checked: p.linked, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
         break;
       case 'settings':
         e.stopPropagation();
