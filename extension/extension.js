@@ -287,6 +287,7 @@ async function refreshUsage() {
       next.note = null;
     }
     statuses.set(a.id, next);
+    guardDefault(a, next);
   }));
   if (panels) { panels.accounts.refresh(); }
 }
@@ -319,16 +320,57 @@ async function removeAccount(account) {
  * signed in would otherwise approve with whatever account it has open.
  */
 async function signIn(account) {
+  // Faustian never signs in to a tool's default login: that sign-in belongs to the tool itself and
+  // is shared with everything else on the machine that uses it.
+  const own = path.join(DATA_DIR, 'accounts') + path.sep;
+  if (account.isDefault || !account.directory.startsWith(own)) {
+    vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
+    return;
+  }
   let command = TOOLS[account.tool].login;
   if (account.tool === 'claude') {
     const email = await vscode.window.showInputBox({ prompt: t('emailAsk'), placeHolder: t('emailHint') });
     if (email === undefined) { return; }
     command = 'claude auth login' + (/^[\w.+-]+@[\w.-]+$/.test(email.trim()) ? ` --email ${email.trim()}` : '');
   }
-  const env = account.isDefault ? {} : { [TOOLS[account.tool].env]: account.directory };
-  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env });
+  // The account directory is written into the command itself, so the sign-in cannot fall back to
+  // the default login if the terminal's environment is lost or overridden.
+  const quoted = "'" + account.directory.replace(/'/g, "'\\''") + "'";
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { [TOOLS[account.tool].env]: account.directory } });
   terminal.show();
-  terminal.sendText(command);
+  terminal.sendText(`${TOOLS[account.tool].env}=${quoted} ${command}`);
+}
+
+/** Where the last seen identity of each tool's default sign-in is remembered. */
+const DEFAULTS_FILE = path.join(DATA_DIR, 'defaults.json');
+/** Changes already reported in this run, so the same one is not reported twice. */
+const reportedChanges = new Set();
+
+/**
+ * Watches each tool's default sign-in. When the account behind it changes, says so right away with
+ * the old and the new account, and offers the command that restores the old one.
+ */
+async function guardDefault(account, status) {
+  if (!account.isDefault || !status.identity) { return; }
+  let seen = {};
+  try { seen = JSON.parse(fs.readFileSync(DEFAULTS_FILE, 'utf8')); } catch { /* nothing remembered yet */ }
+  const before = seen[account.tool];
+  const remember = () => {
+    seen[account.tool] = { identity: status.identity, email: status.email };
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(DEFAULTS_FILE, JSON.stringify(seen, null, 2));
+  };
+  if (!before) { remember(); return; }
+  const key = `${account.tool}:${before.identity}:${status.identity}`;
+  if (before.identity === status.identity || reportedChanges.has(key)) { return; }
+  reportedChanges.add(key);
+  const restore = account.tool === 'claude' && before.email ? `claude auth login --email ${before.email}` : TOOLS[account.tool].login;
+  const answer = await vscode.window.showWarningMessage(
+    t('defaultChanged', TOOLS[account.tool].name, before.email || '?', status.email || '?', restore),
+    { modal: true }, t('defaultCopy'), t('defaultKeep'),
+  );
+  if (answer === t('defaultCopy')) { await vscode.env.clipboard.writeText(restore); }
+  if (answer === t('defaultKeep')) { remember(); }
 }
 
 /**
@@ -400,7 +442,15 @@ function openPanel(context, session) {
   panel.webview.onDidReceiveMessage(async (m) => {
     switch (m.type) {
       case 'ready': ready = true; flush(true); break;
-      case 'send': session.autoRelays = 0; session.send(m.text); break;
+      case 'send':
+        // Signing in or out from a chat would change the account under every chat that shares it.
+        if (/^\/(login|logout)\b/i.test(m.text.trim())) {
+          session.append({ kind: 'notice', text: t('noLoginInChat') });
+          break;
+        }
+        session.autoRelays = 0;
+        session.send(m.text);
+        break;
       case 'cancel': session.cancel(); break;
       case 'decide': session.decide(m.item, m.option); break;
       case 'option': session.setOption(m.id, m.value); break;

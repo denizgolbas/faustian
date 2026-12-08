@@ -174,7 +174,8 @@ class AgentSession {
         break;
       }
       case 'available_commands_update':
-        this.commands = (u.availableCommands || []).map((c) => ({ name: c.name, description: c.description || '' }));
+        // Sign-in commands are left out: accounts are managed in the Accounts panel only.
+        this.commands = (u.availableCommands || []).filter((c) => !/^(login|logout)$/i.test(c.name)).map((c) => ({ name: c.name, description: c.description || '' }));
         this.onChange();
         break;
       case 'config_option_update':
