@@ -1,0 +1,83 @@
+# Faustian
+
+An agent code editor for macOS and Linux. Claude Code, Codex and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
+
+Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
+
+> **Status: beta.** Verified so far: Claude Code on macOS (Apple Silicon) with the default account. Not yet verified: Codex, Gemini CLI, additional accounts per tool, and every Linux build.
+
+## About the name
+
+A Faustian bargain trades tomorrow for convenience today. Developers building tools for the agents that may replace them is that bargain; the icon is a person kneeling before an agent.
+
+## What it does
+
+- **One chat for every agent.** The same timeline, diff boxes, permission cards and composer whether the agent is Claude, Codex or Gemini.
+- **Pick the account per chat.** Each account has its own directory, so several Claude, Codex or Gemini sign-ins can live side by side.
+- **Agents panel.** Every open agent with its nickname, account and state; open, stop or close it from there.
+- **Accounts panel.** Plan, sign-in state and usage windows per account; add an account or start an agent with one.
+- **Agent-to-agent messages.** Send a message from one chat to another agent; the reply is brought back to the first.
+- **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
+- **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
+- **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
+- **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
+- **English and Turkish** interface, following the editor language.
+
+Planned: projects panel with worktrees and task lists, PDF preview inside the editor, agent-initiated messaging.
+
+The usage shown for Claude comes from the endpoint behind Claude Code's own usage screen. It is not a documented API and may stop working.
+
+## Requirements
+
+- Node.js 22 or newer (`node` and `npm` on your PATH)
+- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `gemini`
+
+Claude and Codex need two small adapter packages; Faustian offers to install them into `~/.faustian/adapters` the first time you start one of those agents.
+
+## Install
+
+Download a build from [Releases](../../releases).
+
+**macOS**
+
+1. Unzip and move `Faustian.app` to `Applications`.
+2. Builds are signed ad hoc, not with an Apple Developer ID, so macOS blocks the first launch. Clear the quarantine flag once:
+
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Faustian.app
+   ```
+
+**Linux**
+
+```sh
+tar -xzf Faustian-<version>-linux-x64.tar.gz
+cd Faustian-linux-x64
+./install.sh    # installs under ~/.local/share/faustian and adds a menu entry
+```
+
+## Use
+
+Press `Cmd+Shift+J` (macOS) or `Ctrl+Shift+J` (Linux), or click **New Agent** in the status bar. Pick an account, type, send. `Enter` sends, `Shift+Enter` adds a line, `Esc` stops the agent.
+
+Agents start in the mode the tool reports as its default. In an automatic mode the agent edits files and runs commands without asking; switch the mode in the composer to get permission cards.
+
+## Build from source
+
+```sh
+build/build.sh darwin-arm64      # or darwin-x64, linux-x64, linux-arm64
+```
+
+The script downloads the pinned VSCodium release (`build/VSCODIUM_VERSION`), rebrands it, bundles `extension/` and writes the package to `dist/`. macOS targets must be built on macOS (code signing).
+
+## Releases
+
+Pushing a tag builds every target on GitHub Actions and publishes a release.
+
+- `v0.1.0-beta.1`, `v1.0.0-rc.1`: tags with a suffix are published as pre-releases.
+- `v1.0.0`: plain tags are published as stable releases.
+
+Faustian does not update itself; install a newer release over the old one.
+
+## Credits and license
+
+Faustian is MIT licensed. It builds on [VSCodium](https://github.com/VSCodium/vscodium) and [Code - OSS](https://github.com/microsoft/vscode) (MIT) and uses the Agent Client Protocol adapters for Claude and Codex. Faustian is not affiliated with Anthropic, OpenAI, Google or Microsoft. Extensions come from [Open VSX](https://open-vsx.org).

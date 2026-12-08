@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Starts Faustian from wherever this folder lives.
+DIR="$(dirname "$(readlink -f "$0")")"
+exec "$DIR/codium" "$@"

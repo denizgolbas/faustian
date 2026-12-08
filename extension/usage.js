@@ -1,0 +1,166 @@
+// Reads each account's sign-in, plan and usage. It never refreshes or writes a sign-in token: when a
+// token has expired it only says so, because refreshing it here would invalidate the tool's own copy.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+
+const HOME = os.homedir();
+
+function readJSON(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+/**
+ * @typedef {{name: string, percent: number, resetsAt: number|null}} UsageWindow
+ * @typedef {{auth: 'ok'|'missing'|'expired', email: string|null, plan: string|null, windows: UsageWindow[], note: string|null, updatedAt: number|null}} AccountStatus
+ */
+
+/** @returns {Promise<AccountStatus>} */
+async function readStatus(account) {
+  const status = { auth: 'missing', email: null, plan: null, windows: [], note: null, updatedAt: null };
+  try {
+    if (account.tool === 'claude') { await claude(account, status); }
+    else if (account.tool === 'codex') { codex(account, status); }
+    else { gemini(account, status); }
+  } catch {
+    status.note = 'usageUnreadable';
+  }
+  return status;
+}
+
+// ---- Claude ----
+
+/**
+ * Claude Code's sign-in. On macOS it lives in the Keychain: a fixed service name for the default
+ * directory, with a hash of the directory appended when CLAUDE_CONFIG_DIR is used. Elsewhere (and as
+ * a fallback) it is the `.credentials.json` file in the account directory.
+ */
+function claudeCredentials(account) {
+  if (process.platform === 'darwin') {
+    const service = account.isDefault ? 'Claude Code-credentials' : 'Claude Code-credentials-' + crypto.createHash('sha256').update(account.directory.normalize('NFC')).digest('hex').slice(0, 8);
+    try {
+      const raw = execFileSync('/usr/bin/security', ['find-generic-password', '-s', service, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const parsed = JSON.parse(raw.trim());
+      if (parsed.claudeAiOauth) { return parsed.claudeAiOauth; }
+    } catch { /* not in the Keychain; try the file */ }
+  }
+  return readJSON(path.join(account.directory, '.credentials.json'))?.claudeAiOauth || null;
+}
+
+async function claude(account, s) {
+  const profile = readJSON(account.isDefault ? path.join(HOME, '.claude.json') : path.join(account.directory, '.claude.json'))?.oauthAccount;
+  if (profile) {
+    s.email = profile.emailAddress || null;
+    s.plan = profile.planDisplayName || null;
+  }
+  const cred = claudeCredentials(account);
+  if (!cred || !cred.accessToken) { s.note = 'signInMissing'; return; }
+  if (typeof cred.expiresAt === 'number' && cred.expiresAt < Date.now()) {
+    s.auth = 'expired';
+    s.note = 'signInExpired';
+    return;
+  }
+  s.auth = 'ok';
+  // Undocumented endpoint behind Claude Code's own /usage screen.
+  const response = await fetch('https://api.anthropic.com/api/oauth/usage', {
+    headers: { Authorization: `Bearer ${cred.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
+    signal: AbortSignal.timeout(15000),
+  }).catch(() => null);
+  if (!response || !response.ok) { s.note = 'usageUnreadable'; return; }
+  const json = await response.json();
+  for (const [key, name] of [['five_hour', 'win5h'], ['seven_day', 'winWeek'], ['seven_day_opus', 'winWeekOpus'], ['seven_day_sonnet', 'winWeekSonnet']]) {
+    const w = json[key];
+    if (!w || typeof w.utilization !== 'number') { continue; }
+    s.windows.push({ name, percent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null });
+  }
+  s.updatedAt = Date.now();
+}
+
+// ---- Codex ----
+
+/** Decodes a JWT payload without verifying the signature (display only). */
+function jwtClaims(jwt) {
+  const part = String(jwt).split('.')[1];
+  if (!part) { return null; }
+  try { return JSON.parse(Buffer.from(part, 'base64url').toString('utf8')); } catch { return null; }
+}
+
+/** Finds `key` anywhere inside nested JSON. */
+function findKey(key, obj) {
+  if (!obj || typeof obj !== 'object') { return null; }
+  if (!Array.isArray(obj) && obj[key] != null) { return obj[key]; }
+  for (const v of Object.values(obj)) {
+    const found = findKey(key, v);
+    if (found) { return found; }
+  }
+  return null;
+}
+
+/** The last `rate_limits` object in the newest session logs, with the log's time as `at`. */
+function latestCodexRateLimits(home) {
+  const files = [];
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory() && depth < 5) { walk(full, depth + 1); }
+      else if (e.name.endsWith('.jsonl')) { try { files.push({ full, mtime: fs.statSync(full).mtimeMs }); } catch { /* vanished */ } }
+    }
+  };
+  walk(path.join(home, 'sessions'), 0);
+  files.sort((a, b) => b.mtime - a.mtime);
+  for (const file of files.slice(0, 5)) {
+    let lines = [];
+    try { lines = fs.readFileSync(file.full, 'utf8').split('\n'); } catch { continue; }
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!lines[i].includes('rate_limits')) { continue; }
+      try {
+        const limits = findKey('rate_limits', JSON.parse(lines[i]));
+        if (limits) { return { limits, at: file.mtime }; }
+      } catch { /* partial line */ }
+    }
+  }
+  return null;
+}
+
+function codex(account, s) {
+  const home = account.isDefault ? path.join(HOME, '.codex') : account.directory;
+  const auth = readJSON(path.join(home, 'auth.json'));
+  if (!auth) { s.note = 'signInMissing'; return; }
+  s.auth = 'ok';
+  const claims = auth.tokens && auth.tokens.id_token ? jwtClaims(auth.tokens.id_token) : null;
+  if (claims) {
+    s.email = claims.email || null;
+    const plan = claims['https://api.openai.com/auth']?.chatgpt_plan_type;
+    s.plan = plan ? `ChatGPT ${plan[0].toUpperCase()}${plan.slice(1)}` : null;
+  } else if (typeof auth.OPENAI_API_KEY === 'string') {
+    s.plan = 'API key';
+  }
+  const found = latestCodexRateLimits(home);
+  if (!found) { s.note = 'usageNone'; return; }
+  for (const [key, fallback] of [['primary', 'win5h'], ['secondary', 'winWeek']]) {
+    const w = found.limits[key];
+    if (!w || typeof w.used_percent !== 'number') { continue; }
+    const resetsAt = typeof w.resets_at === 'number' ? w.resets_at * 1000 : typeof w.resets_in_seconds === 'number' ? found.at + w.resets_in_seconds * 1000 : null;
+    const name = typeof w.window_minutes === 'number' ? (w.window_minutes >= 10000 ? 'winWeek' : w.window_minutes <= 300 ? 'win5h' : fallback) : fallback;
+    s.windows.push({ name, percent: w.used_percent, resetsAt });
+  }
+  s.updatedAt = found.at;
+}
+
+// ---- Gemini ----
+
+function gemini(account, s) {
+  const dir = account.isDefault ? path.join(HOME, '.gemini') : path.join(account.directory, '.gemini');
+  if (!fs.existsSync(path.join(dir, 'oauth_creds.json'))) { s.note = 'signInMissing'; return; }
+  s.auth = 'ok';
+  s.email = readJSON(path.join(dir, 'google_accounts.json'))?.active || null;
+  s.plan = 'Google';
+  // Google does not expose the remaining quota, so only the sign-in state is shown.
+  s.note = 'usageNotAvailable';
+}
+
+module.exports = { readStatus };

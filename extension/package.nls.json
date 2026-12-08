@@ -1,0 +1,15 @@
+{
+  "cmd.newChat": "New Agent Chat",
+  "cmd.addAccount": "Add Account",
+  "cmd.installAdapters": "Install Agent Components",
+  "cmd.refreshUsage": "Refresh Usage",
+  "views.agents": "Agents",
+  "views.accounts": "Accounts",
+  "cmd.refreshNotes": "Refresh Notes",
+  "cmd.searchNotes": "Search Notes",
+  "cmd.editNote": "Edit",
+  "cmd.linkClaude": "Link CLAUDE.md To AGENTS.md",
+  "cmd.refreshPreviews": "Refresh Previews",
+  "views.notes": "Notes",
+  "views.previews": "Previews"
+}

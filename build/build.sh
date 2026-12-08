@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Builds Faustian for one target by rebranding a prebuilt VSCodium release and bundling the
+# Faustian extension as a built-in extension.
+#
+# Usage: build/build.sh <darwin-arm64|darwin-x64|linux-x64|linux-arm64> [version]
+# Output: dist/Faustian-<version>-<target>.zip (macOS) or .tar.gz (Linux)
+set -euo pipefail
+
+TARGET="${1:?target required: darwin-arm64, darwin-x64, linux-x64 or linux-arm64}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VSCODIUM="$(cat "$ROOT/build/VSCODIUM_VERSION")"
+VERSION="${2:-$(node -p "require('$ROOT/extension/package.json').version")}"
+VERSION="${VERSION#v}"
+CACHE="${FAUSTIAN_CACHE:-$ROOT/.cache}"
+WORK="$ROOT/.work/$TARGET"
+DIST="$ROOT/dist"
+
+case "$TARGET" in
+  darwin-*) ASSET="VSCodium-$TARGET-$VSCODIUM.zip" ;;
+  linux-*) ASSET="VSCodium-$TARGET-$VSCODIUM.tar.gz" ;;
+  *) echo "unknown target: $TARGET" >&2; exit 1 ;;
+esac
+
+mkdir -p "$CACHE" "$DIST"
+rm -rf "$WORK"
+mkdir -p "$WORK"
+
+if [ ! -f "$CACHE/$ASSET" ]; then
+  echo "Downloading $ASSET"
+  curl -fL --retry 3 -o "$CACHE/$ASSET.part" "https://github.com/VSCodium/vscodium/releases/download/$VSCODIUM/$ASSET"
+  mv "$CACHE/$ASSET.part" "$CACHE/$ASSET"
+fi
+
+# Copies the extension into the editor's built-in extensions directory.
+bundle_extension() {
+  local app="$1"
+  rm -rf "$app/extensions/faustian"
+  mkdir -p "$app/extensions/faustian"
+  cp -R "$ROOT/extension/." "$app/extensions/faustian/"
+  node "$ROOT/build/patch-product.js" "$app/product.json" "$VERSION"
+}
+
+case "$TARGET" in
+  darwin-*)
+    if command -v ditto >/dev/null; then ditto -x -k "$CACHE/$ASSET" "$WORK"; else unzip -q "$CACHE/$ASSET" -d "$WORK"; fi
+    mv "$WORK/VSCodium.app" "$WORK/Faustian.app"
+    APP="$WORK/Faustian.app"
+    bundle_extension "$APP/Contents/Resources/app"
+    PLIST="$APP/Contents/Info.plist"
+    ICON="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$PLIST")"
+    cp "$ROOT/assets/icon.icns" "$APP/Contents/Resources/$ICON"
+    # Electron looks for its helper apps by the application name, so they are renamed with it.
+    for suffix in "" " (GPU)" " (Renderer)" " (Plugin)"; do
+      HELPER="$APP/Contents/Frameworks/VSCodium Helper$suffix.app"
+      [ -d "$HELPER" ] || continue
+      mv "$HELPER/Contents/MacOS/VSCodium Helper$suffix" "$HELPER/Contents/MacOS/Faustian Helper$suffix"
+      /usr/libexec/PlistBuddy -c "Set :CFBundleName Faustian Helper$suffix" "$HELPER/Contents/Info.plist"
+      mv "$HELPER" "$APP/Contents/Frameworks/Faustian Helper$suffix.app"
+    done
+    mv "$APP/Contents/MacOS/VSCodium" "$APP/Contents/MacOS/Faustian"
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable Faustian' "$PLIST"
+    # The command-line launcher points at the main executable by name.
+    sed -i.bak 's#/MacOS/VSCodium#/MacOS/Faustian#g' "$APP/Contents/Resources/app/bin/codium" && rm -f "$APP/Contents/Resources/app/bin/codium.bak"
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleName Faustian' "$PLIST"
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Faustian' "$PLIST"
+    /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.faustian.editor' "$PLIST"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+    # An asset-catalog icon would win over the .icns file; drop it so our icon shows.
+    /usr/libexec/PlistBuddy -c 'Delete :CFBundleIconName' "$PLIST" 2>/dev/null || true
+    # The bundle changed, so the original signature is invalid. Sign ad hoc (no Apple Developer ID).
+    codesign --force --deep --sign - "$APP"
+    OUT="$DIST/Faustian-$VERSION-$TARGET.zip"
+    rm -f "$OUT"
+    ditto -c -k --keepParent "$APP" "$OUT"
+    ;;
+  linux-*)
+    DIR="$WORK/Faustian-$TARGET"
+    mkdir -p "$DIR"
+    tar -xzf "$CACHE/$ASSET" -C "$DIR"
+    bundle_extension "$DIR/resources/app"
+    cp "$ROOT/assets/icon-512.png" "$DIR/resources/app/resources/linux/code.png"
+    cp "$ROOT/assets/icon-512.png" "$DIR/faustian.png"
+    cp "$ROOT/build/linux/faustian" "$ROOT/build/linux/install.sh" "$DIR/"
+    chmod +x "$DIR/faustian" "$DIR/install.sh"
+    OUT="$DIST/Faustian-$VERSION-$TARGET.tar.gz"
+    rm -f "$OUT"
+    tar -czf "$OUT" -C "$WORK" "Faustian-$TARGET"
+    ;;
+esac
+
+echo "Built $OUT"

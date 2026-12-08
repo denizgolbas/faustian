@@ -1,0 +1,443 @@
+// Faustian extension: one shared chat screen for Claude, Codex and Gemini.
+// Pick an account, the agent starts without a terminal (over ACP), and the chat opens in an editor tab.
+const vscode = require('vscode');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { AgentSession } = require('./session');
+const { SidePanel } = require('./sidebar');
+const { readStatus } = require('./usage');
+const { NotesProvider } = require('./notes');
+const { recentPreviews, roots: previewRoots } = require('./previews');
+const i18n = require('./i18n');
+
+const { t } = i18n;
+const HOME = os.homedir();
+const DATA_DIR = path.join(HOME, '.faustian');
+const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
+const ADAPTERS_DIR = path.join(DATA_DIR, 'adapters');
+const ADAPTERS = path.join(ADAPTERS_DIR, 'node_modules', '@agentclientprotocol');
+const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.115.1', '@agentclientprotocol/codex-acp@2.13.0'];
+// When the editor is launched from the desktop the PATH is short, so well-known install
+// directories are searched too (macOS and Linux).
+const SEARCH_PATH = [...new Set([
+  path.join(HOME, '.local/bin'), path.join(HOME, '.local/share/mise/shims'), path.join(HOME, '.npm-global/bin'), path.join(HOME, '.bun/bin'),
+  '/opt/homebrew/bin', '/usr/local/bin', '/snap/bin', ...(process.env.PATH || '').split(':').filter(Boolean), '/usr/bin', '/bin',
+])];
+const TOOLS = {
+  claude: { name: 'Claude Code', env: 'CLAUDE_CONFIG_DIR', home: '.claude', login: 'claude', adapter: 'claude-agent-acp', binaryEnv: 'CLAUDE_CODE_EXECUTABLE' },
+  codex: { name: 'Codex', env: 'CODEX_HOME', home: '.codex', login: 'codex login', adapter: 'codex-acp', binaryEnv: 'CODEX_PATH' },
+  gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini' },
+};
+
+/** Open sessions: session id → { session, panel }. */
+const open = new Map();
+/** Virtual document contents for the diff view. */
+const diffTexts = new Map();
+/** Last read status per account id (sign-in, plan, usage). */
+const statuses = new Map();
+/** Side panels, set in `activate`. @type {{agents: SidePanel, accounts: SidePanel, previews: SidePanel}} */
+let panels = null;
+
+/** Finds the full path of an executable, or `null`. */
+function which(name) {
+  for (const dir of SEARCH_PATH) {
+    const full = path.join(dir, name);
+    try { fs.accessSync(full, fs.constants.X_OK); return full; } catch { /* next directory */ }
+  }
+  return null;
+}
+
+/** Whether the tool has a sign-in in its own default directory (works without an account directory). */
+function hasDefaultLogin(tool) {
+  try {
+    if (tool === 'claude') { return !!JSON.parse(fs.readFileSync(path.join(HOME, '.claude.json'), 'utf8')).oauthAccount; }
+    if (tool === 'codex') { return fs.existsSync(path.join(HOME, '.codex', 'auth.json')); }
+    return fs.existsSync(path.join(HOME, '.gemini', 'oauth_creds.json'));
+  } catch { return false; }
+}
+
+/**
+ * Reads the saved accounts. Tools that are installed and already signed in, but have no account
+ * yet, are added as a "Default" account so a fresh install works right away.
+ */
+function loadAccounts() {
+  let accounts = [];
+  try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { /* no accounts file yet */ }
+  let added = false;
+  for (const [id, tool] of Object.entries(TOOLS)) {
+    if (!accounts.some((a) => a.tool === id) && which(id) && hasDefaultLogin(id)) {
+      accounts.push({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.join(HOME, tool.home), isDefault: true });
+      added = true;
+    }
+  }
+  if (added) { saveAccounts(accounts); }
+  return accounts;
+}
+
+function saveAccounts(accounts) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2));
+}
+
+/** Turns a short name into a directory-safe slug: "İş Hesabı" → "is-hesabi". */
+function slug(text) {
+  const map = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', İ: 'i' };
+  return text.replace(/[çğıöşüİ]/g, (c) => map[c]).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'account';
+}
+
+/**
+ * Adds an account: asks for the tool and a short name, creates the account's own directory and runs
+ * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
+ */
+async function addAccount() {
+  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
+  if (!tool) { return; }
+  if (!which(tool.id)) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  const label = await vscode.window.showInputBox({ prompt: t('accountName'), placeHolder: t('accountNameHint') });
+  if (!label) { return; }
+  const accounts = loadAccounts();
+  const id = `${tool.id}-${slug(label)}`;
+  if (accounts.some((a) => a.id === id)) { vscode.window.showErrorMessage(t('accountExists')); return; }
+  const directory = path.join(DATA_DIR, 'accounts', id);
+  fs.mkdirSync(directory, { recursive: true });
+  accounts.push({ id, tool: tool.id, label, directory, isDefault: false });
+  saveAccounts(accounts);
+  if (panels) { panels.accounts.refresh(); }
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', label), env: { [TOOLS[tool.id].env]: directory } });
+  terminal.show();
+  terminal.sendText(TOOLS[tool.id].login);
+  vscode.window.showInformationMessage(t('accountAdded', tool.label, label));
+}
+
+/** Installs the pinned components that let Claude and Codex speak ACP (downloads from npm). */
+async function installAdapters() {
+  const npm = which('npm');
+  if (!npm) { vscode.window.showErrorMessage(t('npmMissing')); return false; }
+  fs.mkdirSync(ADAPTERS_DIR, { recursive: true });
+  const manifest = path.join(ADAPTERS_DIR, 'package.json');
+  if (!fs.existsSync(manifest)) { fs.writeFileSync(manifest, '{"name":"faustian-adapters","private":true}'); }
+  const code = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('adaptersInstalling') }, () => new Promise((resolve) => {
+    const child = spawn(npm, ['install', '--prefix', ADAPTERS_DIR, '--no-audit', '--no-fund', ...ADAPTER_PACKAGES], { env: { ...process.env, PATH: SEARCH_PATH.join(':') }, stdio: 'ignore' });
+    child.on('error', () => resolve(-1));
+    child.on('exit', resolve);
+  }));
+  if (code !== 0) { vscode.window.showErrorMessage(t('adaptersFailed', code)); return false; }
+  vscode.window.showInformationMessage(t('adaptersDone'));
+  return true;
+}
+
+/**
+ * The command that starts the agent in ACP mode. The account directory is passed as an environment variable.
+ * @returns {{executable: string, args: string[], env: object}}
+ */
+function commandFor(account) {
+  const tool = TOOLS[account.tool];
+  const binary = which(account.tool);
+  if (!binary) { throw new Error(t('notInstalled', tool.name)); }
+  const env = { PATH: SEARCH_PATH.join(':') };
+  if (!account.isDefault) { env[tool.env] = account.directory; }
+  if (!tool.adapter) { return { executable: binary, args: ['--acp'], env }; }
+  const node = which('node');
+  if (!node) { throw new Error(t('nodeMissing')); }
+  const entry = path.join(ADAPTERS, tool.adapter, 'dist', 'index.js');
+  if (!fs.existsSync(entry)) { throw Object.assign(new Error(t('adaptersMissing')), { missingAdapters: true }); }
+  // Make the adapter use the agent installed on this machine instead of its bundled copy.
+  env[tool.binaryEnv] = binary;
+  return { executable: node, args: [entry], env };
+}
+
+/** The first unused bird nickname; a numbered one when all are taken. */
+function nextNickname() {
+  const used = new Set([...open.values()].map((o) => o.session.nickname));
+  return t('birds').split(',').find((b) => !used.has(b)) || t('birdFallback', open.size + 1);
+}
+
+/** The agents panel state: every open session and which one is in front. */
+function agentsState() {
+  return {
+    agents: [...open.values()].map(({ session, panel }) => ({
+      id: session.id, nickname: session.nickname, tool: session.account.tool, label: session.account.label,
+      state: session.state, place: session.cwd.replace(HOME, '~'), active: panel.active,
+    })),
+  };
+}
+
+/** The accounts panel state: saved accounts with their last read status. */
+function accountsState() {
+  return { accounts: loadAccounts().map((a) => ({ id: a.id, tool: a.tool, label: a.label, status: statuses.get(a.id) || null })) };
+}
+
+function workspacePaths() {
+  return (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
+}
+
+/** The previews panel state: recent images and PDFs, images with an address the panel can show. */
+function previewsState(panel) {
+  return {
+    files: recentPreviews(workspacePaths()).map((f) => ({ id: f.file, name: f.name, kind: f.kind, source: f.source, mtime: f.mtime, src: f.kind === 'image' ? panel.fileUri(f.file) : null })),
+  };
+}
+
+/** Opens a preview: images in the editor, PDFs in Quick Look on macOS and the system viewer elsewhere. */
+function openPreview(file) {
+  if (path.extname(file).toLowerCase() !== '.pdf') {
+    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file)).then(undefined, () => vscode.window.showWarningMessage(t('pOpenFailed', file)));
+  } else if (process.platform === 'darwin') {
+    spawn('/usr/bin/qlmanage', ['-p', file], { stdio: 'ignore', detached: true }).unref();
+  } else {
+    vscode.env.openExternal(vscode.Uri.file(file));
+  }
+}
+
+/** Tells every open session which other agents it can message. */
+function updatePeers() {
+  const sessions = [...open.values()].map((o) => o.session);
+  for (const session of sessions) {
+    session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, label: `${TOOLS[other.account.tool].name} · ${other.account.label}` }));
+    session.onChange();
+  }
+}
+
+/**
+ * Passes a message from one agent to another and brings the reply back: the target receives it as a
+ * prompt, and when its turn ends the reply is sent to the origin agent as its next prompt.
+ */
+function relay(from, toId, text) {
+  const target = open.get(toId)?.session;
+  if (!target || !text) { return; }
+  from.note(text, `${from.nickname} → ${target.nickname}`);
+  target.send(t('relayAsk', from.nickname, TOOLS[from.account.tool].name, text), {
+    label: `${from.nickname} → ${target.nickname}`,
+    onDone: (reply) => from.send(reply ? t('relayReply', target.nickname, reply, text) : t('relayNoReply', target.nickname), { label: `${target.nickname} → ${from.nickname}` }),
+  });
+}
+
+/** Reads sign-in and usage for every account and redraws the accounts panel. */
+async function refreshUsage() {
+  await Promise.all(loadAccounts().map(async (a) => {
+    const next = await readStatus(a);
+    const last = statuses.get(a.id);
+    // The usage service limits how often it can be asked; keep the last good reading when it refuses.
+    if (next.note === 'usageUnreadable' && last && last.windows.length) {
+      next.windows = last.windows;
+      next.updatedAt = last.updatedAt;
+      next.note = null;
+    }
+    statuses.set(a.id, next);
+  }));
+  if (panels) { panels.accounts.refresh(); }
+}
+
+/** Opens the tool's sign-in command for an account in the editor's terminal. */
+function signIn(account) {
+  const env = account.isDefault ? {} : { [TOOLS[account.tool].env]: account.directory };
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env });
+  terminal.show();
+  terminal.sendText(TOOLS[account.tool].login);
+}
+
+/**
+ * Opens a new chat tab. Asks for the account unless one is given.
+ * @param {vscode.ExtensionContext} context
+ * @param {object} [account] Account to use without asking.
+ */
+async function newChat(context, account) {
+  const accounts = loadAccounts();
+  const picked = account ? { account } : await vscode.window.showQuickPick(
+    [
+      ...accounts.map((a) => ({ label: `${TOOLS[a.tool].name} · ${a.label}`, description: a.directory.replace(HOME, '~'), account: a })),
+      { label: `$(add) ${t('addAccount')}`, add: true },
+    ],
+    { placeHolder: accounts.length ? t('pickAccount') : t('pickNoAccount') },
+  );
+  if (!picked) { return; }
+  if (picked.add) { await addAccount(); return; }
+  const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || HOME;
+  let command;
+  try {
+    command = commandFor(picked.account);
+  } catch (err) {
+    if (!err.missingAdapters) { vscode.window.showErrorMessage(err.message); return; }
+    const answer = await vscode.window.showWarningMessage(t('adaptersAsk'), t('adaptersInstall'));
+    if (answer !== t('adaptersInstall') || !(await installAdapters())) { return; }
+    try { command = commandFor(picked.account); } catch (again) { vscode.window.showErrorMessage(again.message); return; }
+  }
+  const session = new AgentSession({ account: picked.account, nickname: nextNickname(), cwd, command });
+  openPanel(context, session);
+  session.start();
+}
+
+/** Opens the session's chat tab and wires the messages between the screen and the session. */
+function openPanel(context, session) {
+  const panel = vscode.window.createWebviewPanel('faustianChat', `${session.nickname} · ${session.account.label}`, vscode.ViewColumn.Active, {
+    enableScripts: true,
+    retainContextWhenHidden: true,
+    localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
+  });
+  panel.iconPath = new vscode.ThemeIcon('comment-discussion');
+  panel.webview.html = html(panel.webview, context.extensionUri);
+  open.set(session.id, { session, panel });
+  panels.agents.refresh();
+
+  let timer = null;
+  let ready = false;
+  let lastState = session.state;
+  const flush = (full) => {
+    timer = null;
+    if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
+    if (session.state !== lastState) {
+      lastState = session.state;
+      panels.agents.refresh();
+    }
+  };
+  session.onChange = () => { if (!timer) { timer = setTimeout(flush, 40); } };
+  panel.onDidChangeViewState(() => panels.agents.refresh());
+
+  panel.webview.onDidReceiveMessage(async (m) => {
+    switch (m.type) {
+      case 'ready': ready = true; flush(true); break;
+      case 'send': session.send(m.text); break;
+      case 'cancel': session.cancel(); break;
+      case 'decide': session.decide(m.item, m.option); break;
+      case 'option': session.setOption(m.id, m.value); break;
+      case 'unqueue': session.queued.splice(m.index, 1); session.onChange(); break;
+      case 'relay': relay(session, m.to, m.text); break;
+      case 'openFile': openFile(session, m.path, m.line); break;
+      case 'openDiff': openDiff(session, m.item, m.index); break;
+      case 'attach': {
+        const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });
+        if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }
+        break;
+      }
+      default:
+    }
+  });
+  panel.onDidDispose(() => {
+    session.close();
+    open.delete(session.id);
+    panels.agents.refresh();
+    updatePeers();
+  });
+  updatePeers();
+}
+
+/** Opens a file path from the transcript in the editor, at `line` when given. */
+async function openFile(session, file, line) {
+  const full = path.isAbsolute(file) ? file : path.join(session.cwd, file);
+  try {
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(full));
+    const pos = new vscode.Position(Math.max((line || 1) - 1, 0), 0);
+    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Range(pos, pos), preview: true });
+  } catch {
+    vscode.window.showWarningMessage(t('fileOpenFailed', file));
+  }
+}
+
+/** Opens the agent's change in the editor's own diff view. */
+function openDiff(session, itemId, index) {
+  const item = session.items.find((i) => i.id === itemId);
+  const diff = item && item.diffs && item.diffs[index];
+  if (!diff) { return; }
+  const key = `${itemId}-${index}`;
+  diffTexts.set(`${key}/before`, diff.oldText);
+  diffTexts.set(`${key}/after`, diff.newText);
+  const name = path.basename(diff.path);
+  const uri = (side) => vscode.Uri.from({ scheme: 'faustian-diff', path: `/${key}/${side}/${name}` });
+  vscode.commands.executeCommand('vscode.diff', uri('before'), uri('after'), t('diffTitle', name, session.nickname), { viewColumn: vscode.ViewColumn.Beside, preview: true });
+}
+
+/** The chat screen's page. */
+function html(webview, root) {
+  const asset = (file) => webview.asWebviewUri(vscode.Uri.joinPath(root, 'media', file));
+  const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const strings = JSON.stringify({ lang: i18n.language(), ...i18n.all() }).replace(/</g, '\\u003c');
+  return `<!DOCTYPE html>
+<html lang="${i18n.language()}">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+  <link rel="stylesheet" href="${asset('chat.css')}">
+</head>
+<body>
+  <div id="log"></div>
+  <div id="dock">
+    <div id="queue"></div>
+    <div id="composer">
+      <textarea id="input" rows="1"></textarea>
+      <div id="bar"></div>
+    </div>
+  </div>
+  <div id="menu" hidden></div>
+  <script nonce="${nonce}">window.STR = ${strings};</script>
+  <script nonce="${nonce}" src="${asset('chat.js')}"></script>
+</body>
+</html>`;
+}
+
+function activate(context) {
+  i18n.setLanguage(vscode.env.language);
+  panels = {
+    agents: new SidePanel(context.extensionUri, 'agents', agentsState, (m) => {
+      const entry = open.get(m.id);
+      if (m.type === 'new') { newChat(context); }
+      else if (!entry) { return; }
+      else if (m.type === 'open') { entry.panel.reveal(); }
+      else if (m.type === 'stop') { entry.session.cancel(); }
+      else if (m.type === 'close') { entry.panel.dispose(); }
+    }),
+    accounts: new SidePanel(context.extensionUri, 'accounts', accountsState, (m) => {
+      const account = loadAccounts().find((a) => a.id === m.id);
+      if (m.type === 'add') { addAccount(); }
+      else if (!account) { return; }
+      else if (m.type === 'start') { newChat(context, account); }
+      else if (m.type === 'login') { signIn(account); }
+    }),
+  };
+  panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
+  const notes = new NotesProvider();
+  // New previews show up without a manual refresh while the panel is on screen.
+  const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
+  context.subscriptions.push(
+    { dispose: () => clearInterval(previewTimer) },
+    vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
+    vscode.window.registerTreeDataProvider('faustian.notes', notes),
+    vscode.commands.registerCommand('faustian.refreshNotes', () => notes.refresh()),
+    vscode.commands.registerCommand('faustian.searchNotes', () => notes.search()),
+    vscode.commands.registerCommand('faustian.editNote', (node) => node && vscode.commands.executeCommand('vscode.open', vscode.Uri.file(node.file))),
+    vscode.commands.registerCommand('faustian.linkClaude', (node) => notes.linkClaude(node)),
+    vscode.commands.registerCommand('faustian.refreshPreviews', () => panels.previews.refresh()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => notes.refresh()),
+  );
+  panels.accounts.onVisible = refreshUsage;
+  // Keep usage fresh while the accounts panel is on screen.
+  const usageTimer = setInterval(() => { if (panels.accounts.view && panels.accounts.view.visible) { refreshUsage(); } }, 5 * 60000);
+  context.subscriptions.push(
+    { dispose: () => clearInterval(usageTimer) },
+    vscode.window.registerWebviewViewProvider('faustian.agents', panels.agents),
+    vscode.window.registerWebviewViewProvider('faustian.accounts', panels.accounts),
+    vscode.commands.registerCommand('faustian.refreshUsage', refreshUsage),
+    vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
+    vscode.commands.registerCommand('faustian.addAccount', addAccount),
+    vscode.commands.registerCommand('faustian.installAdapters', installAdapters),
+    vscode.workspace.registerTextDocumentContentProvider('faustian-diff', {
+      provideTextDocumentContent(uri) {
+        const [, key, side] = uri.path.split('/');
+        return diffTexts.get(`${key}/${side}`) || '';
+      },
+    }),
+  );
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 1000);
+  status.text = `$(comment-discussion) ${t('statusNew')}`;
+  status.tooltip = t('statusNewTip');
+  status.command = 'faustian.newChat';
+  status.show();
+  context.subscriptions.push(status);
+}
+
+function deactivate() {
+  for (const { session } of open.values()) { session.close(); }
+}
+
+module.exports = { activate, deactivate };

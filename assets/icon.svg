@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b1010"/>
+      <stop offset="1" stop-color="#0c0606"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.66" cy="0.36" r="0.55">
+      <stop offset="0" stop-color="#e2533a" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#e2533a" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <g clip-path="url(#clip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
+    <!-- ground -->
+    <rect x="100" y="770" width="824" height="154" fill="#000" opacity="0.35"/>
+
+    <!-- the agent: a horned robot; its face is a command prompt, an AI spark on its chest, a cable for a tail -->
+    <g fill="#e2533a">
+      <!-- body -->
+      <path d="M580 770 L600 482 Q602 452 632 452 L704 452 Q734 452 736 482 L756 770 Z"/>
+      <!-- neck -->
+      <rect x="648" y="424" width="40" height="34"/>
+      <!-- head -->
+      <rect x="590" y="296" width="156" height="134" rx="34"/>
+      <!-- horns -->
+      <path d="M612 306 Q570 238 610 196 Q618 262 656 298 Z"/>
+      <path d="M724 306 Q766 238 726 196 Q718 262 680 298 Z"/>
+      <!-- tail tip -->
+      <path d="M806 600 L852 584 L836 634 Z"/>
+    </g>
+    <!-- face screen and prompt glyph -->
+    <rect x="610" y="320" width="116" height="84" rx="18" fill="#160808"/>
+    <g fill="none" stroke="#f3ece2" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M634 344 L656 362 L634 380"/>
+      <path d="M672 382 L702 382"/>
+    </g>
+    <!-- AI spark on the chest -->
+    <path d="M668 520 Q676 556 712 564 Q676 572 668 608 Q660 572 624 564 Q660 556 668 520 Z" fill="#160808"/>
+    <!-- arm and cable tail -->
+    <g fill="none" stroke="#e2533a" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M608 512 L556 548 L532 590" stroke-width="28"/>
+      <path d="M748 716 Q850 724 830 626" stroke-width="20"/>
+    </g>
+    <circle cx="556" cy="548" r="17" fill="#160808" stroke="#e2533a" stroke-width="8"/>
+
+    <!-- the person: kneeling, head bowed -->
+    <g fill="none" stroke="#f3ece2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M290 752 L398 752" stroke-width="40"/>
+      <path d="M302 700 L388 742" stroke-width="50"/>
+      <path d="M304 694 Q342 610 422 632" stroke-width="58"/>
+      <path d="M410 660 L476 748" stroke-width="28"/>
+    </g>
+    <circle cx="460" cy="650" r="40" fill="#f3ece2"/>
+  </g>
+</svg>

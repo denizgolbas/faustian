@@ -1,0 +1,176 @@
+{
+  "name": "faustian",
+  "displayName": "Faustian",
+  "description": "One shared chat screen for Claude, Codex and Gemini agents, each started with the account you pick.",
+  "version": "0.1.0",
+  "publisher": "faustian",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "faustian.newChat",
+        "title": "%cmd.newChat%",
+        "category": "Faustian",
+        "icon": "$(add)"
+      },
+      {
+        "command": "faustian.addAccount",
+        "title": "%cmd.addAccount%",
+        "category": "Faustian",
+        "icon": "$(person-add)"
+      },
+      {
+        "command": "faustian.installAdapters",
+        "title": "%cmd.installAdapters%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.refreshUsage",
+        "title": "%cmd.refreshUsage%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.refreshNotes",
+        "title": "%cmd.refreshNotes%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.searchNotes",
+        "title": "%cmd.searchNotes%",
+        "category": "Faustian",
+        "icon": "$(search)"
+      },
+      {
+        "command": "faustian.editNote",
+        "title": "%cmd.editNote%",
+        "category": "Faustian",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "faustian.linkClaude",
+        "title": "%cmd.linkClaude%",
+        "category": "Faustian",
+        "icon": "$(link)"
+      },
+      {
+        "command": "faustian.refreshPreviews",
+        "title": "%cmd.refreshPreviews%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "faustian.newChat",
+        "key": "ctrl+shift+j",
+        "mac": "cmd+shift+j"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "faustian.newChat",
+          "group": "navigation@99"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "faustian.newChat",
+          "when": "view == faustian.agents",
+          "group": "navigation"
+        },
+        {
+          "command": "faustian.addAccount",
+          "when": "view == faustian.accounts",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.refreshUsage",
+          "when": "view == faustian.accounts",
+          "group": "navigation@2"
+        },
+        {
+          "command": "faustian.searchNotes",
+          "when": "view == faustian.notes",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.refreshNotes",
+          "when": "view == faustian.notes",
+          "group": "navigation@2"
+        },
+        {
+          "command": "faustian.refreshPreviews",
+          "when": "view == faustian.previews",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "faustian.editNote",
+          "when": "view == faustian.notes && viewItem =~ /^note/",
+          "group": "inline@2"
+        },
+        {
+          "command": "faustian.linkClaude",
+          "when": "view == faustian.notes && viewItem == noteMissingClaude",
+          "group": "inline@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "faustian.editNote",
+          "when": "false"
+        },
+        {
+          "command": "faustian.linkClaude",
+          "when": "false"
+        }
+      ]
+    },
+    "configurationDefaults": {
+      "workbench.startupEditor": "none"
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "faustian",
+          "title": "Faustian",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "faustian": [
+        {
+          "id": "faustian.agents",
+          "name": "%views.agents%",
+          "type": "webview"
+        },
+        {
+          "id": "faustian.accounts",
+          "name": "%views.accounts%",
+          "type": "webview"
+        },
+        {
+          "id": "faustian.notes",
+          "name": "%views.notes%"
+        },
+        {
+          "id": "faustian.previews",
+          "name": "%views.previews%",
+          "type": "webview"
+        }
+      ]
+    }
+  }
+}

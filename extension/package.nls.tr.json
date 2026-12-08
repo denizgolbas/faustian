@@ -1,0 +1,15 @@
+{
+  "cmd.newChat": "Yeni Ajan Sohbeti",
+  "cmd.addAccount": "Hesap Ekle",
+  "cmd.installAdapters": "Ajan Bileşenlerini Kur",
+  "cmd.refreshUsage": "Kullanımı Yenile",
+  "views.agents": "Ajanlar",
+  "views.accounts": "Hesaplar",
+  "cmd.refreshNotes": "Notları Yenile",
+  "cmd.searchNotes": "Notlarda Ara",
+  "cmd.editNote": "Düzenle",
+  "cmd.linkClaude": "CLAUDE.md'yi AGENTS.md'ye Bağla",
+  "cmd.refreshPreviews": "Önizlemeleri Yenile",
+  "views.notes": "Notlar",
+  "views.previews": "Önizleme"
+}
