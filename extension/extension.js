@@ -292,6 +292,24 @@ async function refreshUsage() {
   if (panels) { panels.accounts.refresh(); }
 }
 
+/** Renames an account's card. Only the display name changes; the account's directory stays. */
+async function renameAccount(account) {
+  const label = await vscode.window.showInputBox({ prompt: t('renameAsk'), value: account.label, validateInput: (v) => (v.trim() ? null : t('renameEmpty')) });
+  if (label === undefined || label.trim() === account.label) { return; }
+  const accounts = loadAccounts();
+  const stored = accounts.find((a) => a.id === account.id);
+  if (!stored) { return; }
+  stored.label = label.trim();
+  saveAccounts(accounts);
+  // Open chats of this account show the new name too.
+  for (const { session } of open.values()) {
+    if (session.account.id === account.id) { session.account.label = stored.label; session.onChange(); }
+  }
+  updatePeers();
+  panels.accounts.refresh();
+  panels.agents.refresh();
+}
+
 /**
  * Removes an account after confirmation. The account leaves the list and its own directory (only
  * when it lives inside Faustian's data directory) is moved to the trash, so it can be restored.
@@ -554,6 +572,7 @@ function activate(context) {
       else if (m.type === 'start') { newChat(context, account); }
       else if (m.type === 'login') { signIn(account); }
       else if (m.type === 'remove') { removeAccount(account); }
+      else if (m.type === 'rename') { renameAccount(account); }
     }),
   };
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
