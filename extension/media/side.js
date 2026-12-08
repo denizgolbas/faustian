@@ -44,7 +44,7 @@
         ${s && s.email ? `<small>${esc(s.email)}</small>` : ''}
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}
-        <div class="btns">${!s || s.auth === 'ok' ? `<button class="pri" data-act="start" data-id="${esc(a.id)}">${esc(T('sStart'))}</button>` : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`}${over ? `<span class="badge bad">${esc(T('sOver80'))}</span>` : ''}</div>
+        <div class="btns">${!s || s.auth === 'ok' ? `<button class="pri" data-act="start" data-id="${esc(a.id)}">${esc(T('sStart'))}</button>` : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`}${a.isDefault ? '' : `<button data-act="remove" data-id="${esc(a.id)}">${esc(T('sRemove'))}</button>`}${over ? `<span class="badge bad">${esc(T('sOver80'))}</span>` : ''}</div>
       </div>`;
     }).join('');
     return (list || `<div class="empty">${esc(T('sNoAccounts'))}</div>`) + `<button class="wide" data-act="add">${esc(T('sAddAccount'))}</button>`;

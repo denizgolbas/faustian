@@ -166,7 +166,7 @@ function agentsState() {
 
 /** The accounts panel state: saved accounts with their last read status. */
 function accountsState() {
-  return { accounts: loadAccounts().map((a) => ({ id: a.id, tool: a.tool, label: a.label, status: statuses.get(a.id) || null })) };
+  return { accounts: loadAccounts().map((a) => ({ id: a.id, tool: a.tool, label: a.label, isDefault: !!a.isDefault, status: statuses.get(a.id) || null })) };
 }
 
 function workspacePaths() {
@@ -228,6 +228,28 @@ async function refreshUsage() {
     statuses.set(a.id, next);
   }));
   if (panels) { panels.accounts.refresh(); }
+}
+
+/**
+ * Removes an account after confirmation. The account leaves the list and its own directory (only
+ * when it lives inside Faustian's data directory) is moved to the trash, so it can be restored.
+ */
+async function removeAccount(account) {
+  if ([...open.values()].some((o) => o.session.account.id === account.id)) {
+    vscode.window.showWarningMessage(t('removeBusy'));
+    return;
+  }
+  const name = `${TOOLS[account.tool].name} · ${account.label}`;
+  const answer = await vscode.window.showWarningMessage(t('removeAsk', name), { modal: true }, t('removeDo'));
+  if (answer !== t('removeDo')) { return; }
+  saveAccounts(loadAccounts().filter((a) => a.id !== account.id));
+  statuses.delete(account.id);
+  const own = path.join(DATA_DIR, 'accounts') + path.sep;
+  if (!account.isDefault && account.directory.startsWith(own) && fs.existsSync(account.directory)) {
+    try { await vscode.workspace.fs.delete(vscode.Uri.file(account.directory), { recursive: true, useTrash: true }); } catch { /* the entry is gone from the list either way */ }
+  }
+  if (panels) { panels.accounts.refresh(); }
+  vscode.window.showInformationMessage(t('removed', name));
 }
 
 /** Opens the tool's sign-in command for an account in the editor's terminal. */
@@ -393,6 +415,7 @@ function activate(context) {
       else if (!account) { return; }
       else if (m.type === 'start') { newChat(context, account); }
       else if (m.type === 'login') { signIn(account); }
+      else if (m.type === 'remove') { removeAccount(account); }
     }),
   };
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
