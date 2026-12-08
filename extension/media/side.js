@@ -27,7 +27,9 @@
       return `<div class="card click ${g.active ? 'sel' : ''}" data-act="open" data-id="${g.id}">
         <div class="row"><b class="grow">${esc(g.nickname)}</b><span class="badge ${st[1]}">${esc(T(st[0]))}</span></div>
         <div class="row"><span class="dot" style="background:${TOOLS[g.tool].color}"></span><small class="grow">${esc(TOOLS[g.tool].name)} · ${esc(g.label)}</small></div>
-        <small>${esc(g.place)}</small>
+        ${g.topic ? `<small>${esc(g.topic)}</small>` : ''}
+        <small>${g.model ? esc(g.model) + ' · ' : ''}${esc(g.place)}</small>
+        ${state.agents.length > 1 ? `<div class="links"><span>${esc(T('lTalksWith'))}</span>${state.agents.filter((o) => o.id !== g.id).map((o) => `<button class="chip ${g.links.includes(o.id) ? 'on' : ''}" data-act="link" data-id="${g.id}" data-peer="${o.id}">${g.links.includes(o.id) ? '✓ ' : ''}${esc(o.nickname)}</button>`).join('')}</div>` : ''}
         <div class="btns">${state.agents.length > 1 ? `<button data-act="pick-from" data-id="${g.id}">${esc(T('mMessage'))}</button>` : ''}${busy ? `<button data-act="stop" data-id="${g.id}">${esc(T('sStop'))}</button>` : ''}<button data-act="close" data-id="${g.id}">${esc(T('sClose'))}</button></div>
       </div>`;
     }).join('');
@@ -108,7 +110,7 @@
       draft.text = '';
       return;
     }
-    vscode.postMessage({ type: t.dataset.act, id: t.dataset.id });
+    vscode.postMessage({ type: t.dataset.act, id: t.dataset.id, peer: t.dataset.peer });
   });
 
   window.addEventListener('message', (e) => {

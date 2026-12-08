@@ -35,6 +35,10 @@ const TOOLS = {
 const open = new Map();
 /** Virtual document contents for the diff view. */
 const diffTexts = new Map();
+/** Which agents talk with which: session id → set of connected session ids (always both ways). */
+const links = new Map();
+/** Automatic agent-to-agent messages allowed between two messages from the user. */
+const AUTO_RELAY_LIMIT = 8;
 /** Last read status per account id (sign-in, plan, usage). */
 const statuses = new Map();
 /** Side panels, set in `activate`. @type {{agents: SidePanel, accounts: SidePanel, previews: SidePanel}} */
@@ -160,6 +164,7 @@ function agentsState() {
     agents: [...open.values()].map(({ session, panel }) => ({
       id: session.id, nickname: session.nickname, tool: session.account.tool, label: session.account.label,
       state: session.state, place: session.cwd.replace(HOME, '~'), active: panel.active,
+      links: [...(links.get(session.id) || [])], topic: session.topic(), model: session.modelName(),
     })),
   };
 }
@@ -200,13 +205,68 @@ function updatePeers() {
   }
 }
 
+const linkedTo = (session) => [...(links.get(session.id) || [])].map((id) => open.get(id)?.session).filter(Boolean);
+
+/** Tells an agent, in front of its next prompt, which agents it is connected to and how to message them. */
+function introduce(session) {
+  const peers = linkedTo(session);
+  session.preface = peers.length ? t('lIntro', peers.map((p) => `${p.nickname} (${TOOLS[p.account.tool].name}, ${p.cwd.replace(HOME, '~')})`).join('; ')) : '';
+}
+
+/** Connects two agents so they can message each other, or disconnects them if they already are. */
+function toggleLink(aId, bId) {
+  const a = open.get(aId)?.session, b = open.get(bId)?.session;
+  if (!a || !b || a === b) { return; }
+  const on = !(links.get(aId) || new Set()).has(bId);
+  for (const [x, y] of [[aId, bId], [bId, aId]]) {
+    const set = links.get(x) || new Set();
+    if (on) { set.add(y); } else { set.delete(y); }
+    links.set(x, set);
+  }
+  for (const [self, other] of [[a, b], [b, a]]) {
+    self.append({ kind: 'notice', text: t(on ? 'lConnected' : 'lDisconnected', other.nickname) });
+    introduce(self);
+    if (!on) { self.preface = [t('lIntroGone', other.nickname), self.preface].filter(Boolean).join('\n\n'); }
+  }
+  panels.agents.refresh();
+}
+
+/**
+ * Looks for `@Name: message` lines in an agent's reply and delivers each to the connected agent of
+ * that name. A counter stops two agents from talking forever without the user.
+ */
+function autoRelay(session, reply) {
+  const peers = linkedTo(session);
+  if (!reply || !peers.length) { return; }
+  for (const line of reply.split('\n')) {
+    const match = line.trim().match(/^@([^:\s]+):\s*(.+)$/);
+    const target = match && peers.find((p) => p.nickname.toLowerCase() === match[1].toLowerCase());
+    if (!target) { continue; }
+    if (session.autoRelays >= AUTO_RELAY_LIMIT) {
+      session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
+      return;
+    }
+    session.autoRelays += 1;
+    relay(session, target.id, match[2], true);
+  }
+}
+
 /**
  * Passes a message from one agent to another and brings the reply back: the target receives it as a
  * prompt, and when its turn ends the reply is sent to the origin agent as its next prompt.
+ * @param {boolean} [auto] The agent wrote the message itself; it is already in its transcript.
  */
-function relay(from, toId, text) {
+function relay(from, toId, text, auto) {
   const target = open.get(toId)?.session;
   if (!target || !text) { return; }
+  if (auto) {
+    target.autoRelays = from.autoRelays;
+    target.send(t('relayAsk', from.nickname, TOOLS[from.account.tool].name, text), {
+      label: `${from.nickname} → ${target.nickname}`,
+      onDone: (reply) => { if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); } },
+    });
+    return;
+  }
   from.note(text, `${from.nickname} → ${target.nickname}`);
   target.send(t('relayAsk', from.nickname, TOOLS[from.account.tool].name, text), {
     label: `${from.nickname} → ${target.nickname}`,
@@ -293,7 +353,9 @@ async function newChat(context, account) {
 
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
-  const panel = vscode.window.createWebviewPanel('faustianChat', `${session.nickname} · ${session.account.label}`, vscode.ViewColumn.Active, {
+  // The tab shows the model until the topic is known, then the topic.
+  const tabTitle = () => session.topic() || session.modelName() || TOOLS[session.account.tool].name;
+  const panel = vscode.window.createWebviewPanel('faustianChat', tabTitle(), vscode.ViewColumn.Active, {
     enableScripts: true,
     retainContextWhenHidden: true,
     localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
@@ -301,6 +363,8 @@ function openPanel(context, session) {
   panel.iconPath = new vscode.ThemeIcon('comment-discussion');
   panel.webview.html = html(panel.webview, context.extensionUri);
   open.set(session.id, { session, panel });
+  session.autoRelays = 0;
+  session.onTurnEnd = (reply) => autoRelay(session, reply);
   panels.agents.refresh();
 
   let timer = null;
@@ -309,8 +373,10 @@ function openPanel(context, session) {
   const flush = (full) => {
     timer = null;
     if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
-    if (session.state !== lastState) {
+    const title = tabTitle();
+    if (session.state !== lastState || panel.title !== title) {
       lastState = session.state;
+      panel.title = title;
       panels.agents.refresh();
     }
   };
@@ -320,7 +386,7 @@ function openPanel(context, session) {
   panel.webview.onDidReceiveMessage(async (m) => {
     switch (m.type) {
       case 'ready': ready = true; flush(true); break;
-      case 'send': session.send(m.text); break;
+      case 'send': session.autoRelays = 0; session.send(m.text); break;
       case 'cancel': session.cancel(); break;
       case 'decide': session.decide(m.item, m.option); break;
       case 'option': session.setOption(m.id, m.value); break;
@@ -339,6 +405,13 @@ function openPanel(context, session) {
   panel.onDidDispose(() => {
     session.close();
     open.delete(session.id);
+    // Forget its connections and tell the agents it was connected to.
+    for (const id of links.get(session.id) || []) {
+      links.get(id)?.delete(session.id);
+      const other = open.get(id)?.session;
+      if (other) { introduce(other); other.preface = [t('lIntroGone', session.nickname), other.preface].filter(Boolean).join('\n\n'); }
+    }
+    links.delete(session.id);
     panels.agents.refresh();
     updatePeers();
   });
@@ -404,6 +477,7 @@ function activate(context) {
     agents: new SidePanel(context.extensionUri, 'agents', agentsState, (m) => {
       const entry = open.get(m.id);
       if (m.type === 'new') { newChat(context); }
+      else if (m.type === 'link') { toggleLink(m.id, m.peer); }
       else if (m.type === 'relay') {
         const from = open.get(m.from);
         if (from && open.has(m.to)) {

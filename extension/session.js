@@ -28,6 +28,12 @@ class AgentSession {
     this.queued = [];
     /** Other open agents this one can message: `{id, nickname, tool, label}`. Set by the extension. */
     this.peers = [];
+    /** Session title reported by the agent, if it reports one. */
+    this.title = '';
+    /** Text to put in front of the next prompt (e.g. who this agent was just connected to). */
+    this.preface = '';
+    /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
+    this.onTurnEnd = () => {};
     this.usage = null;
     this.sessionId = '';
     this.waiters = new Map();
@@ -78,9 +84,14 @@ class AgentSession {
     this.append({ kind: 'user', text, label: opts.label || null });
     this.setState('running');
     const finish = () => {
-      if (opts.onDone) { opts.onDone(this.items.slice(start).filter((i) => i.kind === 'agent').map((i) => i.text).join('\n\n').trim()); }
+      const reply = this.items.slice(start).filter((i) => i.kind === 'agent').map((i) => i.text).join('\n\n').trim();
+      if (opts.onDone) { opts.onDone(reply); }
+      this.onTurnEnd(reply);
     };
-    this.connection.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text }] }).then(
+    // The preface reaches the agent but is not shown as part of the user's message.
+    const prompt = this.preface ? `${this.preface}\n\n${text}` : text;
+    this.preface = '';
+    this.connection.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] }).then(
       (result) => {
         const reason = result.stopReason || 'end_turn';
         if (reason !== 'end_turn') { this.append({ kind: 'notice', text: STOP_TEXTS[reason] ? t(STOP_TEXTS[reason]) : t('stopOther', reason) }); }
@@ -166,6 +177,9 @@ class AgentSession {
       case 'config_option_update':
         this.options = parseOptions(u.configOptions);
         this.onChange();
+        break;
+      case 'session_info_update':
+        if (typeof u.title === 'string' && u.title.trim()) { this.title = u.title.trim(); this.onChange(); }
         break;
       case 'usage_update':
         if (typeof u.used === 'number' && typeof u.size === 'number') { this.usage = { used: u.used, size: u.size }; this.onChange(); }
@@ -271,6 +285,24 @@ class AgentSession {
     const reason = stderr.trim().split('\n').pop() || '';
     this.append({ kind: 'notice', text: t('exited', code) + (reason ? `: ${reason}` : '') });
     this.setState('failed');
+  }
+
+  /** Name of the model in use, once the agent has reported its settings. */
+  modelName() {
+    const model = this.options.find((o) => o.category === 'model');
+    return model ? model.currentName : '';
+  }
+
+  /**
+   * What the chat is about: the agent's own session title when it reports one, otherwise the first
+   * line of the first message the user typed. Empty until there is something to go by.
+   */
+  topic() {
+    if (this.title) { return this.title; }
+    const first = this.items.find((i) => i.kind === 'user' && !i.label);
+    if (!first) { return ''; }
+    const line = first.text.trim().split('\n')[0];
+    return line.length > 42 ? line.slice(0, 40).trimEnd() + '…' : line;
   }
 
   /** The update sent to the screen: header data, item order and only the items that changed. */
