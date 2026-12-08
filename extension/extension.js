@@ -387,12 +387,14 @@ async function guardDefault(account, status) {
   if (before.identity === status.identity || reportedChanges.has(key)) { return; }
   reportedChanges.add(key);
   const restore = account.tool === 'claude' && before.email ? `claude auth login --email ${before.email}` : TOOLS[account.tool].login;
+  // A change is reported once. The new sign-in becomes the remembered one right away, so the same
+  // change is not reported again at every start.
+  remember();
   const answer = await vscode.window.showWarningMessage(
     t('defaultChanged', TOOLS[account.tool].name, before.email || '?', status.email || '?', restore),
-    { modal: true }, t('defaultCopy'), t('defaultKeep'),
+    { modal: true }, t('defaultCopy'),
   );
   if (answer === t('defaultCopy')) { await vscode.env.clipboard.writeText(restore); }
-  if (answer === t('defaultKeep')) { remember(); }
 }
 
 /**

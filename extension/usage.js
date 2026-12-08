@@ -28,7 +28,8 @@ const USAGE_INTERVAL_FORCED = 60000;
 let usageCache = null;
 
 function cachedUsage(key) {
-  if (!usageCache) { usageCache = readJSON(USAGE_CACHE) || {}; }
+  // Read from disk every time: several windows share the readings and the waiting times.
+  usageCache = readJSON(USAGE_CACHE) || usageCache || {};
   return usageCache[key] || null;
 }
 
