@@ -19,7 +19,8 @@ function readJSON(file) {
 
 /** @returns {Promise<AccountStatus>} */
 async function readStatus(account) {
-  const status = { auth: 'missing', email: null, plan: null, windows: [], note: null, updatedAt: null };
+  // `identity` tells two sign-ins of the same underlying account apart from two different accounts.
+  const status = { auth: 'missing', email: null, plan: null, identity: null, windows: [], note: null, updatedAt: null };
   try {
     if (account.tool === 'claude') { await claude(account, status); }
     else if (account.tool === 'codex') { codex(account, status); }
@@ -54,6 +55,7 @@ async function claude(account, s) {
   if (profile) {
     s.email = profile.emailAddress || null;
     s.plan = profile.planDisplayName || null;
+    s.identity = profile.accountUuid || profile.emailAddress || null;
   }
   const cred = claudeCredentials(account);
   if (!cred || !cred.accessToken) { s.note = 'signInMissing'; return; }
@@ -134,6 +136,7 @@ function codex(account, s) {
   const claims = auth.tokens && auth.tokens.id_token ? jwtClaims(auth.tokens.id_token) : null;
   if (claims) {
     s.email = claims.email || null;
+    s.identity = claims.sub || claims.email || null;
     const plan = claims['https://api.openai.com/auth']?.chatgpt_plan_type;
     s.plan = plan ? `ChatGPT ${plan[0].toUpperCase()}${plan.slice(1)}` : null;
   } else if (typeof auth.OPENAI_API_KEY === 'string') {
@@ -158,6 +161,7 @@ function gemini(account, s) {
   if (!fs.existsSync(path.join(dir, 'oauth_creds.json'))) { s.note = 'signInMissing'; return; }
   s.auth = 'ok';
   s.email = readJSON(path.join(dir, 'google_accounts.json'))?.active || null;
+  s.identity = s.email;
   s.plan = 'Google';
   // Google does not expose the remaining quota, so only the sign-in state is shown.
   s.note = 'usageNotAvailable';

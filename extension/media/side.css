@@ -38,3 +38,4 @@ button.chip.on { background: var(--vscode-button-background); color: var(--vscod
 button.chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; }
 button.chip .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 button.chip .n { opacity: .65; font-size: 10.5px; flex: none; }
+small.warn { color: var(--warn); }

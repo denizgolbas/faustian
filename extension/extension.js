@@ -109,9 +109,7 @@ async function addAccount() {
   accounts.push({ id, tool: tool.id, label, directory, isDefault: false });
   saveAccounts(accounts);
   if (panels) { panels.accounts.refresh(); }
-  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', label), env: { [TOOLS[tool.id].env]: directory } });
-  terminal.show();
-  terminal.sendText(TOOLS[tool.id].login);
+  await signIn({ tool: tool.id, label, directory, isDefault: false });
   vscode.window.showInformationMessage(t('accountAdded', tool.label, label));
 }
 
@@ -177,7 +175,15 @@ function agentsState() {
 
 /** The accounts panel state: saved accounts with their last read status. */
 function accountsState() {
-  return { accounts: loadAccounts().map((a) => ({ id: a.id, tool: a.tool, label: a.label, isDefault: !!a.isDefault, status: statuses.get(a.id) || null })) };
+  const accounts = loadAccounts();
+  return {
+    accounts: accounts.map((a, index) => {
+      const status = statuses.get(a.id) || null;
+      // An earlier account of the same tool that is signed in to the very same account.
+      const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
+      return { id: a.id, tool: a.tool, label: a.label, isDefault: !!a.isDefault, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+    }),
+  };
 }
 
 function workspacePaths() {
@@ -307,12 +313,22 @@ async function removeAccount(account) {
   vscode.window.showInformationMessage(t('removed', name));
 }
 
-/** Opens the tool's sign-in command for an account in the editor's terminal. */
-function signIn(account) {
+/**
+ * Opens the tool's sign-in command for an account in the editor's terminal. For Claude the email of
+ * the account is asked first and passed to the sign-in page, because a browser that is already
+ * signed in would otherwise approve with whatever account it has open.
+ */
+async function signIn(account) {
+  let command = TOOLS[account.tool].login;
+  if (account.tool === 'claude') {
+    const email = await vscode.window.showInputBox({ prompt: t('emailAsk'), placeHolder: t('emailHint') });
+    if (email === undefined) { return; }
+    command = 'claude auth login' + (/^[\w.+-]+@[\w.-]+$/.test(email.trim()) ? ` --email ${email.trim()}` : '');
+  }
   const env = account.isDefault ? {} : { [TOOLS[account.tool].env]: account.directory };
   const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env });
   terminal.show();
-  terminal.sendText(TOOLS[account.tool].login);
+  terminal.sendText(command);
 }
 
 /**
