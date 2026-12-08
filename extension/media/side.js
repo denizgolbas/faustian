@@ -40,15 +40,26 @@
     const list = state.accounts.map((a) => {
       const s = a.status;
       const windows = s ? s.windows.map((w) => `<div class="urow"><span>${esc(T(w.name))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(T('sResets', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(w.percent, 100)}%;background:${level(w.percent)}"></i></div>`).join('') : '';
-      const over = s && s.windows.some((w) => w.percent >= 80);
+      const peak = s ? Math.max(0, ...s.windows.map((w) => w.percent)) : 0;
+      const alert = peak >= 100 ? `<span class="badge bad">${esc(T('sLimit'))}</span>` : peak >= 80 ? `<span class="badge wait">${esc(T('sOver80'))}</span>` : '';
+      const main = !s || s.auth === 'ok'
+        ? `<button class="pri" data-act="start" data-id="${esc(a.id)}">${esc(T('sStart'))}</button>`
+        : a.isDefault ? '' : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`;
+      // Secondary actions are plain links, kept apart from the main button.
+      const links = [
+        !a.isDefault && s && s.auth === 'ok' ? ['login', 'sSignInAgain'] : null,
+        ['rename', 'sRename'],
+        a.isDefault ? null : ['remove', 'sRemove'],
+      ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${esc(T(key))}</button>`).join('');
+      const read = s && s.windows.length && s.updatedAt ? `<span class="read">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</span>` : '';
       return `<div class="card">
-        <div class="row"><span class="dot" style="background:${TOOLS[a.tool].color}"></span><b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
-        ${s && s.email ? `<small>${esc(s.email)}</small>` : ''}
+        <div class="row"><span class="dot" style="background:${TOOLS[a.tool].color}"></span><b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
+        <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
-        ${s && s.windows.length && s.updatedAt ? `<small style="margin-top:4px">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</small>` : ''}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}
         ${a.sameAs ? `<small class="wrap warn" style="margin-top:5px">${esc(T('sameAs', a.sameAs))}</small>` : ''}
-        <div class="btns">${!s || s.auth === 'ok' ? `<button class="pri" data-act="start" data-id="${esc(a.id)}">${esc(T('sStart'))}</button>` : a.isDefault ? '' : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`}${!a.isDefault && s && s.auth === 'ok' ? `<button data-act="login" data-id="${esc(a.id)}">${esc(T('sSignInAgain'))}</button>` : ''}<button data-act="rename" data-id="${esc(a.id)}">${esc(T('sRename'))}</button>${a.isDefault ? '' : `<button data-act="remove" data-id="${esc(a.id)}">${esc(T('sRemove'))}</button>`}${over ? `<span class="badge bad">${esc(T('sOver80'))}</span>` : ''}</div>
+        <div class="foot">${main}${read}</div>
+        <div class="acts">${links}</div>
       </div>`;
     }).join('');
     return (list || `<div class="empty">${esc(T('sNoAccounts'))}</div>`) + `<button class="wide" data-act="add">${esc(T('sAddAccount'))}</button>`;
