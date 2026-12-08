@@ -28,10 +28,40 @@
         <div class="row"><b class="grow">${esc(g.nickname)}</b><span class="badge ${st[1]}">${esc(T(st[0]))}</span></div>
         <div class="row"><span class="dot" style="background:${TOOLS[g.tool].color}"></span><small class="grow">${esc(TOOLS[g.tool].name)} · ${esc(g.label)}</small></div>
         <small>${esc(g.place)}</small>
-        <div class="btns">${busy ? `<button data-act="stop" data-id="${g.id}">${esc(T('sStop'))}</button>` : ''}<button data-act="close" data-id="${g.id}">${esc(T('sClose'))}</button></div>
+        <div class="btns">${state.agents.length > 1 ? `<button data-act="pick-from" data-id="${g.id}">${esc(T('mMessage'))}</button>` : ''}${busy ? `<button data-act="stop" data-id="${g.id}">${esc(T('sStop'))}</button>` : ''}<button data-act="close" data-id="${g.id}">${esc(T('sClose'))}</button></div>
       </div>`;
     }).join('');
-    return (list || `<div class="empty">${esc(T('sNoAgents'))}</div>`) + `<button class="pri wide" data-act="new">${esc(T('sNew'))}</button>`;
+    return (list || `<div class="empty">${esc(T('sNoAgents'))}</div>`) + `<button class="pri wide" data-act="new">${esc(T('sNew'))}</button>` + messaging(state);
+  }
+
+  /** The messaging box: pick the sending and the receiving agent, type the message, send. */
+  function messaging(state) {
+    const options = (skip) => state.agents.map((g) => `<option value="${g.id}">${esc(g.nickname)} · ${esc(TOOLS[g.tool].name)}</option>`).join('');
+    const body = state.agents.length < 2
+      ? `<small class="wrap">${esc(T('mNeedTwo'))}</small>`
+      : `<div class="pair"><label>${esc(T('mFrom'))}<select id="from">${options()}</select></label><label>${esc(T('mTo'))}<select id="to">${options()}</select></label></div>
+         <textarea id="msg" rows="3" placeholder="${esc(T('mPlaceholder'))}"></textarea>
+         <button class="pri wide" data-act="relay">${esc(T('mSend'))}</button>
+         <small class="wrap" style="margin-top:6px">${esc(T('mHint'))}</small>`;
+    return `<div class="card msg"><div class="row"><b>${esc(T('mTitle'))}</b></div>${body}</div>`;
+  }
+
+  /** What the user picked and typed in the messaging box, kept across redraws. */
+  const draft = { from: null, to: null, text: '' };
+
+  function keepDraft() {
+    const from = document.getElementById('from'), to = document.getElementById('to'), msg = document.getElementById('msg');
+    if (from) { draft.from = from.value; draft.to = to.value; draft.text = msg.value; }
+  }
+
+  function restoreDraft(state) {
+    const from = document.getElementById('from'), to = document.getElementById('to'), msg = document.getElementById('msg');
+    if (!from) { return; }
+    const ids = state.agents.map((g) => g.id);
+    from.value = ids.includes(draft.from) ? draft.from : ids[0];
+    // Never offer the same agent on both sides by default.
+    to.value = ids.includes(draft.to) && draft.to !== from.value ? draft.to : ids.find((id) => id !== from.value);
+    msg.value = draft.text;
   }
 
   function accounts(state) {
@@ -63,11 +93,30 @@
     const t = e.target.closest('[data-act]');
     if (!t) { return; }
     e.stopPropagation();
+    if (t.dataset.act === 'pick-from') {
+      const from = document.getElementById('from'), to = document.getElementById('to');
+      from.value = t.dataset.id;
+      if (to.value === from.value) { to.value = [...to.options].map((o) => o.value).find((v) => v !== from.value); }
+      document.getElementById('msg').focus();
+      return;
+    }
+    if (t.dataset.act === 'relay') {
+      const from = document.getElementById('from').value, to = document.getElementById('to').value, msg = document.getElementById('msg');
+      if (!msg.value.trim() || from === to) { msg.focus(); return; }
+      vscode.postMessage({ type: 'relay', from, to, text: msg.value.trim() });
+      msg.value = '';
+      draft.text = '';
+      return;
+    }
     vscode.postMessage({ type: t.dataset.act, id: t.dataset.id });
   });
 
   window.addEventListener('message', (e) => {
-    if (e.data.type === 'state') { root.innerHTML = { agents, accounts, previews }[window.KIND](e.data); }
+    if (e.data.type === 'state') {
+      keepDraft();
+      root.innerHTML = { agents, accounts, previews }[window.KIND](e.data);
+      restoreDraft(e.data);
+    }
   });
 
   vscode.postMessage({ type: 'ready' });

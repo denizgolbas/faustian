@@ -404,6 +404,14 @@ function activate(context) {
     agents: new SidePanel(context.extensionUri, 'agents', agentsState, (m) => {
       const entry = open.get(m.id);
       if (m.type === 'new') { newChat(context); }
+      else if (m.type === 'relay') {
+        const from = open.get(m.from);
+        if (from && open.has(m.to)) {
+          relay(from.session, m.to, m.text);
+          // Show the receiving agent's chat so the exchange can be watched.
+          open.get(m.to).panel.reveal(undefined, true);
+        }
+      }
       else if (!entry) { return; }
       else if (m.type === 'open') { entry.panel.reveal(); }
       else if (m.type === 'stop') { entry.session.cancel(); }

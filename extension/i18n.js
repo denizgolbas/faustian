@@ -69,6 +69,7 @@ const STRINGS = {
     pEmpty: 'No images or PDFs from the last 14 days.', pNew: 'new', pOpenFailed: 'Could not open: {0}',
     // side panels
     sNew: 'New Agent', sNoAgents: 'No agents are open.', sOpen: 'Open', sStop: 'Stop', sClose: 'Close',
+    mTitle: 'Messaging Between Agents', mFrom: 'From', mTo: 'To', mPlaceholder: 'Message to send…', mSend: 'Send Message', mNeedTwo: 'Open a second agent to send messages between agents.', mHint: 'The reply is brought back to the sending agent.', mMessage: 'Message',
     stStarting: 'starting', stIdle: 'idle', stRunning: 'working', stPermission: 'needs permission', stFailed: 'failed',
     sAddAccount: 'Add Account', sStart: 'Start Agent', sSignIn: 'Sign In', sNoAccounts: 'No accounts yet.',
     sRemove: 'Remove', removeAsk: 'Remove the account "{0}"? Its sign-in folder is moved to the trash.', removeDo: 'Remove Account', removed: '{0} removed', removeBusy: 'Close the agents using this account first.',
@@ -143,6 +144,7 @@ const STRINGS = {
     nSearch: 'Notları Ada Ya Da Özete Göre Ara', nThisProject: 'bu proje',
     pEmpty: 'Son 14 günde resim ya da PDF yok.', pNew: 'yeni', pOpenFailed: 'Açılamadı: {0}',
     sNew: 'Yeni Ajan', sNoAgents: 'Açık ajan yok.', sOpen: 'Aç', sStop: 'Durdur', sClose: 'Kapat',
+    mTitle: 'Ajanlar Arası Mesajlaşma', mFrom: 'Kimden', mTo: 'Kime', mPlaceholder: 'Gönderilecek mesaj…', mSend: 'Mesajı Gönder', mNeedTwo: 'Ajanlar arasında mesaj göndermek için ikinci bir ajan aç.', mHint: 'Cevap, mesajı gönderen ajana geri getirilir.', mMessage: 'Mesaj Gönder',
     stStarting: 'başlıyor', stIdle: 'boşta', stRunning: 'çalışıyor', stPermission: 'izin bekliyor', stFailed: 'hata',
     sAddAccount: 'Hesap Ekle', sStart: 'Ajan Başlat', sSignIn: 'Giriş Yap', sNoAccounts: 'Henüz hesap yok.',
     sRemove: 'Sil', removeAsk: '"{0}" hesabı silinsin mi? Giriş klasörü Çöp Kutusu\'na taşınır.', removeDo: 'Hesabı Sil', removed: '{0} silindi', removeBusy: 'Önce bu hesabı kullanan ajanları kapat.',
