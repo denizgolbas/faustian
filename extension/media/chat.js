@@ -144,6 +144,26 @@
     return { cls, html: `<div class="head"><b>${verb}</b>${sum}${item.status === 'failed' ? `<span class="fail">${esc(T('failed'))}</span>` : ''}</div>${body}` };
   }
 
+  /**
+   * A subagent: header with title and state, then the task, its tool calls and its report. While it
+   * runs the latest tool calls are shown; when it is done it collapses to the header and the result.
+   */
+  function subagentHtml(item) {
+    const open = opened.has(item.id);
+    const running = item.state === 'running';
+    const cls = running ? 'run' : item.stopReason && item.stopReason !== 'end_turn' ? 'bad' : 'ok';
+    const shown = open ? item.tools : running ? item.tools.slice(-3) : [];
+    const hidden = item.tools.length - shown.length;
+    const tools = shown.map((tool) => {
+      const th = toolHtml(tool);
+      return `<div class="step ${th.cls}">${open ? th.html : th.html.split('</div>')[0] + '</div>'}</div>`;
+    }).join('');
+    const clamp = (label, text, md) => (text ? `<div class="sub-part ${open ? 'open' : ''}"><span class="lab">${esc(T(label))}</span><div class="txt">${md ? markdown(text) : esc(text)}</div></div>` : '');
+    const html = `<div class="head sub-head" data-act="toggle-sub" data-key="${item.id}"><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(item.title || item.agentType)}</span>${item.title && item.agentType ? `<span class="tag">${esc(item.agentType)}</span>` : ''}<span class="tag">${esc(item.tools.length === 1 ? T('subTool1') : T('subTools', item.tools.length))}</span>${!running && cls === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
+      <div class="sub">${clamp('subTask', item.prompt, false)}${hidden > 0 && shown.length ? `<div class="sub-more">${esc(T('subMore', hidden))}</div>` : ''}${tools}${clamp('subResult', item.report, true)}</div>`;
+    return { cls, html };
+  }
+
   /** Paints an item into its DOM node. */
   function paint(node, item) {
     node.className = 'step';
@@ -162,6 +182,12 @@
         const t = toolHtml(item);
         node.classList.add(t.cls);
         node.innerHTML = t.html;
+        break;
+      }
+      case 'subagent': {
+        const sub = subagentHtml(item);
+        node.classList.add(sub.cls);
+        node.innerHTML = sub.html;
         break;
       }
       case 'plan':
@@ -203,7 +229,8 @@
     } else if (busy()) {
       tail.className = 'tail working';
       const key = meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
-      tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}</span>`;
+      const subs = order.filter((id) => items.get(id).kind === 'subagent' && items.get(id).state === 'running').length;
+      tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(T('subRunning', subs)) : ''}</span>`;
     } else {
       tail.className = 'tail';
       tail.innerHTML = '';
@@ -222,10 +249,11 @@
     const effort = settings.find((o) => o.category === 'thought_level');
     const ctx = meta.usage && meta.usage.size ? `<span class="ctx">${esc(T('context', Math.round(meta.usage.used * 100 / meta.usage.size)))}</span>` : '';
     const running = meta.state === 'running' || meta.state === 'permission';
+    const linked = meta.peers.filter((p) => p.linked).map((p) => p.nickname);
     bar.innerHTML = `
       <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
       <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
-      <button class="pill" data-act="relay" aria-label="${esc(T('aRelay'))}">⇄ ${esc(T('relay'))}</button>
+      <button class="pill" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
       <span class="pill still"><span class="dot" style="background:${TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></span>
       ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       <span class="grow"></span>
@@ -297,6 +325,12 @@
       case 'unqueue': vscode.postMessage({ type: 'unqueue', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
+      case 'toggle-sub': {
+        if (opened.has(d.key)) { opened.delete(d.key); } else { opened.add(d.key); }
+        const node = log.querySelector(`[data-id="${d.key}"]`);
+        if (node) { paint(node, items.get(d.key)); }
+        break;
+      }
       case 'toggle':
       case 'toggle-thought':
         if (window.getSelection().toString()) { break; }
@@ -307,15 +341,10 @@
         e.stopPropagation();
         showMenu(t, [{ items: meta.commands.map((c) => ({ label: '/' + c.name, hint: c.description, pick: () => { input.value = `/${c.name} `; input.focus(); grow(); renderBar(); } })) }]);
         break;
-      case 'relay': {
+      case 'links':
         e.stopPropagation();
-        const text = input.value.trim();
-        const head = { title: T(text ? 'relayPick' : 'relayEmpty'), items: [] };
-        const peers = text ? meta.peers.map((p) => ({ label: p.nickname, hint: p.label, pick: () => { vscode.postMessage({ type: 'relay', to: p.id, text }); input.value = ''; grow(); renderBar(); } })) : [];
-        showMenu(t, [{ ...head, items: peers }]);
-        if (text && !peers.length) { menu.innerHTML = `<h6>${esc(T('noPeers'))}</h6>`; }
+        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.nickname, hint: p.label, checked: p.linked, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
         break;
-      }
       case 'settings':
         e.stopPropagation();
         showMenu(t, meta.options.filter((o) => o.category !== 'mode').map(optionSection));

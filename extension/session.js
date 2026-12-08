@@ -37,6 +37,8 @@ class AgentSession {
     this.usage = null;
     this.sessionId = '';
     this.waiters = new Map();
+    /** Subagent task id (the tool call that launched it) → subagent session id. */
+    this.taskIds = new Map();
     this.dirty = new Set();
     /** Called whenever something changes (to refresh the screen). @type {() => void} */
     this.onChange = () => {};
@@ -52,7 +54,8 @@ class AgentSession {
       this.connection.start();
       await this.connection.request('initialize', {
         protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+        // `subagents` asks the agent to report subagents as their own updates instead of one opaque tool call.
+        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {} },
         clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
       });
       const session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: [] });
@@ -178,6 +181,8 @@ class AgentSession {
         this.options = parseOptions(u.configOptions);
         this.onChange();
         break;
+      case 'subagent_update': this.mergeSubagent(u); break;
+      case 'session_message': this.subagentMessage(u); break;
       case 'session_info_update':
         if (typeof u.title === 'string' && u.title.trim()) { this.title = u.title.trim(); this.onChange(); }
         break;
@@ -230,11 +235,75 @@ class AgentSession {
     });
   }
 
-  /** Finds the tool call in the transcript or adds it, then overwrites the fields that arrived. */
+  /** The transcript item of a subagent, created on first sight. */
+  subagent(subId) {
+    return this.items.find((i) => i.kind === 'subagent' && i.subId === subId)
+      || this.append({ kind: 'subagent', subId, title: '', agentType: '', state: 'running', stopReason: null, prompt: '', report: '', tools: [] });
+  }
+
+  /** A subagent started, changed state or finished. */
+  mergeSubagent(u) {
+    if (!u.sessionId) { return; }
+    const sub = this.subagent(u.sessionId);
+    if (typeof u.title === 'string') { sub.title = u.title; }
+    if (typeof u.description === 'string') { sub.agentType = u.description; }
+    if (u.state && typeof u.state.state === 'string') {
+      sub.state = u.state.state;
+      sub.stopReason = u.state.stopReason || null;
+    }
+    this.touch(sub);
+  }
+
+  /**
+   * A message between the agent and one of its subagents: the task handed to the subagent, or the
+   * report the subagent sent back. The task's message id is the tool call that launched the
+   * subagent, which is how the subagent's own tool calls are matched to it.
+   */
+  subagentMessage(u) {
+    const text = (u.content || []).map(textOf).join('\n').trim();
+    if (u.recipientSessionId === this.sessionId) {
+      if (!u.senderSessionId) { return; }
+      const sub = this.subagent(u.senderSessionId);
+      sub.report = text;
+      this.touch(sub);
+    } else if (u.recipientSessionId) {
+      const sub = this.subagent(u.recipientSessionId);
+      sub.prompt = text;
+      if (u.messageId) { this.taskIds.set(u.messageId, u.recipientSessionId); }
+      this.touch(sub);
+    }
+  }
+
+  /** A top-level item, or a tool call nested inside a subagent. */
+  findItem(id) {
+    for (const item of this.items) {
+      if (item.id === id) { return item; }
+      const nested = item.kind === 'subagent' && item.tools.find((tool) => tool.id === id);
+      if (nested) { return nested; }
+    }
+    return null;
+  }
+
+  /**
+   * Finds the tool call or adds it, then overwrites the fields that arrived. A tool call made by a
+   * subagent is kept inside that subagent's item instead of the main transcript.
+   */
   mergeTool(u) {
     if (!u.toolCallId) { return; }
-    let tool = this.items.find((i) => i.kind === 'tool' && i.toolId === u.toolCallId);
-    if (!tool) { tool = this.append({ kind: 'tool', toolId: u.toolCallId, title: '', toolKind: 'other', status: 'pending', diffs: [], locations: [], output: '', input: '', note: '' }); }
+    const parent = u._meta && u._meta.claudeCode && u._meta.claudeCode.parentToolUseId;
+    const owner = parent && this.taskIds.has(parent)
+      ? this.subagent(this.taskIds.get(parent))
+      : this.items.find((i) => i.kind === 'subagent' && i.tools.some((x) => x.toolId === u.toolCallId)) || null;
+    let tool = owner ? owner.tools.find((x) => x.toolId === u.toolCallId) : this.items.find((i) => i.kind === 'tool' && i.toolId === u.toolCallId);
+    if (!tool) {
+      const fresh = { kind: 'tool', toolId: u.toolCallId, title: '', toolKind: 'other', status: 'pending', diffs: [], locations: [], output: '', input: '', note: '' };
+      if (owner) {
+        tool = { id: crypto.randomUUID(), time: Date.now(), ...fresh };
+        owner.tools.push(tool);
+      } else {
+        tool = this.append(fresh);
+      }
+    }
     if (typeof u.title === 'string') { tool.title = u.title; }
     if (typeof u.kind === 'string') { tool.toolKind = u.kind; }
     if (typeof u.status === 'string') { tool.status = u.status; }
@@ -248,7 +317,7 @@ class AgentSession {
       tool.diffs = u.content.filter((c) => c.type === 'diff').map((c) => ({ path: c.path || '', oldText: c.oldText || '', newText: c.newText || '' }));
       tool.output = u.content.filter((c) => c.type === 'content').map((c) => textOf(c.content)).join('\n');
     }
-    this.touch(tool);
+    this.touch(owner || tool);
   }
 
   /** Appends streamed text to the last agent/thought item, or opens a new item if the kind differs. */

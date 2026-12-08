@@ -35,7 +35,7 @@ const TOOLS = {
 const open = new Map();
 /** Virtual document contents for the diff view. */
 const diffTexts = new Map();
-/** Which agents talk with which: session id → set of connected session ids (always both ways). */
+/** Who each agent may message: session id → set of session ids. One way: A → B does not imply B → A. */
 const links = new Map();
 /** Automatic agent-to-agent messages allowed between two messages from the user. */
 const AUTO_RELAY_LIMIT = 8;
@@ -165,6 +165,7 @@ function agentsState() {
       id: session.id, nickname: session.nickname, tool: session.account.tool, label: session.account.label,
       state: session.state, place: session.cwd.replace(HOME, '~'), active: panel.active,
       links: [...(links.get(session.id) || [])], topic: session.topic(), model: session.modelName(),
+      subagents: session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
     })),
   };
 }
@@ -200,7 +201,8 @@ function openPreview(file) {
 function updatePeers() {
   const sessions = [...open.values()].map((o) => o.session);
   for (const session of sessions) {
-    session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, label: `${TOOLS[other.account.tool].name} · ${other.account.label}` }));
+    const mine = links.get(session.id) || new Set();
+    session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, label: `${TOOLS[other.account.tool].name} · ${other.account.label}`, linked: mine.has(other.id) }));
     session.onChange();
   }
 }
@@ -213,22 +215,19 @@ function introduce(session) {
   session.preface = peers.length ? t('lIntro', peers.map((p) => `${p.nickname} (${TOOLS[p.account.tool].name}, ${p.cwd.replace(HOME, '~')})`).join('; ')) : '';
 }
 
-/** Connects two agents so they can message each other, or disconnects them if they already are. */
+/** Sets whether agent `aId` may message agent `bId`; toggles the current setting. */
 function toggleLink(aId, bId) {
   const a = open.get(aId)?.session, b = open.get(bId)?.session;
   if (!a || !b || a === b) { return; }
-  const on = !(links.get(aId) || new Set()).has(bId);
-  for (const [x, y] of [[aId, bId], [bId, aId]]) {
-    const set = links.get(x) || new Set();
-    if (on) { set.add(y); } else { set.delete(y); }
-    links.set(x, set);
-  }
-  for (const [self, other] of [[a, b], [b, a]]) {
-    self.append({ kind: 'notice', text: t(on ? 'lConnected' : 'lDisconnected', other.nickname) });
-    introduce(self);
-    if (!on) { self.preface = [t('lIntroGone', other.nickname), self.preface].filter(Boolean).join('\n\n'); }
-  }
+  const set = links.get(aId) || new Set();
+  const on = !set.has(bId);
+  if (on) { set.add(bId); } else { set.delete(bId); }
+  links.set(aId, set);
+  a.append({ kind: 'notice', text: t(on ? 'lConnected' : 'lDisconnected', b.nickname) });
+  introduce(a);
+  if (!on) { a.preface = [t('lIntroGone', b.nickname), a.preface].filter(Boolean).join('\n\n'); }
   panels.agents.refresh();
+  updatePeers();
 }
 
 /**
@@ -247,30 +246,21 @@ function autoRelay(session, reply) {
       return;
     }
     session.autoRelays += 1;
-    relay(session, target.id, match[2], true);
+    relay(session, target.id, match[2]);
   }
 }
 
 /**
- * Passes a message from one agent to another and brings the reply back: the target receives it as a
- * prompt, and when its turn ends the reply is sent to the origin agent as its next prompt.
- * @param {boolean} [auto] The agent wrote the message itself; it is already in its transcript.
+ * Delivers a message an agent wrote for another agent and brings the reply back: the target receives
+ * it as a prompt, and when its turn ends the reply is sent to the origin agent as its next prompt.
  */
-function relay(from, toId, text, auto) {
+function relay(from, toId, text) {
   const target = open.get(toId)?.session;
   if (!target || !text) { return; }
-  if (auto) {
-    target.autoRelays = from.autoRelays;
-    target.send(t('relayAsk', from.nickname, TOOLS[from.account.tool].name, text), {
-      label: `${from.nickname} → ${target.nickname}`,
-      onDone: (reply) => { if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); } },
-    });
-    return;
-  }
-  from.note(text, `${from.nickname} → ${target.nickname}`);
+  target.autoRelays = from.autoRelays;
   target.send(t('relayAsk', from.nickname, TOOLS[from.account.tool].name, text), {
     label: `${from.nickname} → ${target.nickname}`,
-    onDone: (reply) => from.send(reply ? t('relayReply', target.nickname, reply, text) : t('relayNoReply', target.nickname), { label: `${target.nickname} → ${from.nickname}` }),
+    onDone: (reply) => { if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); } },
   });
 }
 
@@ -391,7 +381,7 @@ function openPanel(context, session) {
       case 'decide': session.decide(m.item, m.option); break;
       case 'option': session.setOption(m.id, m.value); break;
       case 'unqueue': session.queued.splice(m.index, 1); session.onChange(); break;
-      case 'relay': relay(session, m.to, m.text); break;
+      case 'link': toggleLink(session.id, m.peer); break;
       case 'openFile': openFile(session, m.path, m.line); break;
       case 'openDiff': openDiff(session, m.item, m.index); break;
       case 'attach': {
@@ -405,9 +395,9 @@ function openPanel(context, session) {
   panel.onDidDispose(() => {
     session.close();
     open.delete(session.id);
-    // Forget its connections and tell the agents it was connected to.
-    for (const id of links.get(session.id) || []) {
-      links.get(id)?.delete(session.id);
+    // Forget its settings and tell the agents that could message it.
+    for (const [id, set] of links) {
+      if (!set.delete(session.id)) { continue; }
       const other = open.get(id)?.session;
       if (other) { introduce(other); other.preface = [t('lIntroGone', session.nickname), other.preface].filter(Boolean).join('\n\n'); }
     }
@@ -432,7 +422,7 @@ async function openFile(session, file, line) {
 
 /** Opens the agent's change in the editor's own diff view. */
 function openDiff(session, itemId, index) {
-  const item = session.items.find((i) => i.id === itemId);
+  const item = session.findItem(itemId);
   const diff = item && item.diffs && item.diffs[index];
   if (!diff) { return; }
   const key = `${itemId}-${index}`;
@@ -478,14 +468,6 @@ function activate(context) {
       const entry = open.get(m.id);
       if (m.type === 'new') { newChat(context); }
       else if (m.type === 'link') { toggleLink(m.id, m.peer); }
-      else if (m.type === 'relay') {
-        const from = open.get(m.from);
-        if (from && open.has(m.to)) {
-          relay(from.session, m.to, m.text);
-          // Show the receiving agent's chat so the exchange can be watched.
-          open.get(m.to).panel.reveal(undefined, true);
-        }
-      }
       else if (!entry) { return; }
       else if (m.type === 'open') { entry.panel.reveal(); }
       else if (m.type === 'stop') { entry.session.cancel(); }

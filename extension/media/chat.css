@@ -110,3 +110,19 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 #menu div.it:hover { background: var(--vscode-menu-selectionBackground, var(--soft)); color: var(--vscode-menu-selectionForeground, inherit); }
 #menu div.it .chk { width: 12px; flex: none; }
 #menu div.it small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* Subagent: collapsible box with the task, its tool calls and its report */
+.sub-head { cursor: pointer; }
+.sub-head .tag { font-size: 11px; color: var(--muted); background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; flex: none; }
+.sub-head .chev { color: var(--muted); flex: none; }
+.sub { margin-top: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px 6px; background: var(--soft); }
+.sub:empty { display: none; }
+.sub .step { padding: 4px 0 4px 20px; }
+.sub .step::after { top: 10px; box-shadow: none; }
+.sub .step::before { display: none; }
+.sub-part { display: flex; gap: 10px; padding: 5px 0; }
+.sub-part .lab { flex: none; width: 46px; font-size: 10.5px; color: var(--muted); padding-top: 2px; }
+.sub-part .txt { flex: 1; min-width: 0; max-height: 3.1em; overflow: hidden; white-space: pre-wrap; word-break: break-word; color: var(--muted); }
+.sub-part .txt .md, .sub-part .txt p { white-space: normal; }
+.sub-part.open .txt { max-height: none; color: var(--vscode-foreground); }
+.sub-more { font-size: 11px; color: var(--muted); padding: 2px 0 2px 20px; }
