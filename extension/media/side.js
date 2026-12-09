@@ -20,6 +20,24 @@
     return `${day} ${time}`;
   }
 
+  /** The last state drawn, kept so the panel can be redrawn while a colour is being chosen. */
+  let last = null;
+  /** The account whose colour is being chosen and the colour picked so far; nothing is saved until Save. */
+  let picking = null;
+  /** True while the system colour picker is open: a redraw would close it. */
+  let pickerOpen = false;
+  const colorOf = (a) => (picking && picking.id === a.id ? picking.color : a.color || TOOLS[a.tool].color);
+
+  /** The colour choices under a card: the ready colours, one of the user's own, then Save and Cancel. */
+  function palette(state) {
+    const own = !state.palette.includes(picking.color);
+    const swatches = state.palette.map((c) => `<button class="swatch${c === picking.color ? ' on' : ''}" data-act="swatch" data-color="${esc(c)}" style="background:${esc(c)}" aria-label="${esc(c)}"></button>`).join('');
+    return `<div class="pal">
+      <div class="sws">${swatches}<label class="swatch own${own ? ' on' : ''}"${own ? ` style="background:${esc(picking.color)}"` : ''} aria-label="${esc(T('sOwnColor'))}"><input type="color" value="${esc(picking.color)}"></label></div>
+      <div class="foot"><button class="pri" data-act="colorSave">${esc(T('sSave'))}</button><button data-act="colorCancel">${esc(T('sCancel'))}</button></div>
+    </div>`;
+  }
+
   const level = (p) => (p >= 80 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
 
   function accounts(state) {
@@ -36,10 +54,11 @@
         // A tool that works without a sign-in keeps one per provider: the first is a sign-in, later ones add a provider.
         (!a.isDefault || a.single || (s && s.empty)) && s && s.auth === 'ok' ? ['login', s.empty ? 'sSignIn' : a.open ? 'sAddProvider' : 'sSignInAgain'] : null,
         ['rename', 'sRename'],
+        ['color', 'sColor'],
         ['remove', 'sRemove'],
-      ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${esc(T(key))}</button>`).join('');
+      ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${act === 'color' ? `<i class="dot" style="background:${esc(colorOf(a))}"></i>` : ''}${esc(T(key))}</button>`).join('');
       const read = s && s.windows.length && s.updatedAt ? `<span class="read">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</span>` : '';
-      return `<div class="card">
+      return `<div class="card" data-card="${esc(a.id)}" style="border-left-color:${esc(colorOf(a))}">
         <div class="row">${badge(a)}<b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
         <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
@@ -47,6 +66,7 @@
         ${a.sameAs ? `<small class="wrap warn" style="margin-top:5px">${esc(T('sameAs', a.sameAs))}</small>` : ''}
         <div class="foot">${main}${read}</div>
         <div class="acts">${links}</div>
+        ${picking && picking.id === a.id ? palette(state) : ''}
       </div>`;
     }).join('');
     return (list || `<div class="empty">${esc(T('sNoAccounts'))}</div>`) + `<button class="wide" data-act="add">${esc(T('sAddAccount'))}</button>`;
@@ -61,15 +81,54 @@
     </div>`).join('')}</div>`;
   }
 
+  const draw = () => { if (last) { root.innerHTML = { accounts, previews }[window.KIND](last); } };
+
+  /** Choosing a colour happens here in the panel; the editor hears of it only on Save. */
+  function pickColor(t) {
+    const act = t.dataset.act;
+    if (act === 'color') {
+      const a = last.accounts.find((x) => x.id === t.dataset.id);
+      picking = picking && picking.id === a.id ? null : { id: a.id, color: (a.color || TOOLS[a.tool].color).toLowerCase() };
+    } else if (act === 'swatch') {
+      picking.color = t.dataset.color;
+    } else {
+      if (act === 'colorSave') { vscode.postMessage({ type: 'color', id: picking.id, color: picking.color }); }
+      picking = null;
+    }
+    draw();
+  }
+
   document.addEventListener('click', (e) => {
+    if (e.target.closest('input[type=color]')) { pickerOpen = true; return; }
+    // A picker closed without a new colour says nothing: the next click anywhere ends the wait.
+    const waited = pickerOpen;
+    pickerOpen = false;
     const t = e.target.closest('[data-act]');
-    if (!t) { return; }
+    if (!t) { if (waited) { draw(); } return; }
     e.stopPropagation();
+    if (['color', 'swatch', 'colorSave', 'colorCancel'].includes(t.dataset.act)) { pickColor(t); return; }
     vscode.postMessage({ type: t.dataset.act, id: t.dataset.id, peer: t.dataset.peer });
   });
 
+  // The user's own colour: the card follows the picker as it moves, and is redrawn once it closes.
+  document.addEventListener('input', (e) => {
+    if (!picking || !e.target.matches('input[type=color]')) { return; }
+    picking.color = e.target.value.toLowerCase();
+    const card = e.target.closest('.card');
+    card.style.borderLeftColor = picking.color;
+    for (const sw of card.querySelectorAll('.swatch')) { sw.classList.toggle('on', sw.classList.contains('own')); }
+    e.target.parentElement.style.background = picking.color;
+  });
+  document.addEventListener('change', (e) => {
+    if (e.target.matches('input[type=color]')) { pickerOpen = false; draw(); }
+  });
+
   window.addEventListener('message', (e) => {
-    if (e.data.type === 'state') { root.innerHTML = { accounts, previews }[window.KIND](e.data); }
+    if (e.data.type !== 'state') { return; }
+    last = e.data;
+    // The account being coloured may be gone by now.
+    if (picking && !(last.accounts || []).some((a) => a.id === picking.id)) { picking = null; }
+    if (!pickerOpen) { draw(); }
   });
 
   vscode.postMessage({ type: 'ready' });

@@ -98,6 +98,9 @@ function setHidden(tool, hidden) {
   fs.writeFileSync(HIDDEN_FILE, JSON.stringify(list), { mode: 0o600 });
 }
 
+/** The ready colours offered when an account's colour is changed. */
+const PALETTE = [...new Set([...Object.values(TOOL_COLORS), ...ACCOUNT_COLORS])];
+
 /** The account entry for a tool's own sign-in. */
 const defaultAccount = (id) => ({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.resolve(HOME, TOOLS[id].home), isDefault: true });
 
@@ -283,6 +286,7 @@ function logoOf(tool) {
 function accountsState() {
   const accounts = loadAccounts();
   return {
+    palette: PALETTE,
     accounts: accounts.map((a, index) => {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
@@ -526,6 +530,30 @@ async function refreshUsage(force) {
     refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
   }
   if (panels) { panels.accounts.refresh(); }
+}
+
+/**
+ * Gives an account another colour. Its card, its open chats and their tabs take it right away.
+ * @param {{id: string}} account The account.
+ * @param {string} color The new colour as `#rrggbb`.
+ */
+function setAccountColor(account, color) {
+  if (!/^#[0-9a-f]{6}$/i.test(color || '')) { return; }
+  const accounts = loadAccounts();
+  const stored = accounts.find((a) => a.id === account.id);
+  if (!stored) { return; }
+  stored.color = color.toLowerCase();
+  saveAccounts(accounts);
+  for (const { session } of open.values()) {
+    if (session.account.id === account.id) { session.account.color = stored.color; }
+  }
+  // Redraws every open chat: this account's own, and the hand-over lists that name it.
+  updatePeers();
+  syncTabColor();
+  syncPreview();
+  panels.accounts.refresh();
+  vscode.window.setStatusBarMessage(t('colorSaved', `${TOOLS[stored.tool].name} · ${stored.label}`), 4000);
+  log('account colour', { account: stored.id, color: stored.color });
 }
 
 /** Renames an account's card. Only the display name changes; the account's directory stays. */
@@ -909,10 +937,12 @@ function attachPanel(context, session, panel) {
   session.account = { ...session.account, logoSvg: toolLogo(session.account.tool) };
   panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
   panel.title = tabTitle();
-  const color = session.account.color || TOOL_COLORS[session.account.tool];
+  // Read each time: the account's colour can be changed while the chat is open.
+  const colorOf = () => session.account.color || TOOL_COLORS[session.account.tool];
+  let shownColor = colorOf();
   const runningSubagents = () => session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length;
   let shownSubagents = 0;
-  panel.iconPath = tabIcon(color, 0);
+  panel.iconPath = tabIcon(shownColor, 0);
   // Coming to the front brings this chat's own previews with it.
   panel.onDidChangeViewState(() => { syncTabColor(); if (panel.active) { syncPreview(); } });
   syncTabColor();
@@ -936,9 +966,10 @@ function attachPanel(context, session, panel) {
     timer = null;
     if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
     const subagents = runningSubagents();
-    if (subagents !== shownSubagents) {
+    if (subagents !== shownSubagents || colorOf() !== shownColor) {
       shownSubagents = subagents;
-      panel.iconPath = tabIcon(color, subagents);
+      shownColor = colorOf();
+      panel.iconPath = tabIcon(shownColor, subagents);
     }
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
@@ -1065,6 +1096,7 @@ function activate(context) {
       else if (m.type === 'login') { signIn(account); }
       else if (m.type === 'remove') { removeAccount(account); }
       else if (m.type === 'rename') { renameAccount(account); }
+      else if (m.type === 'color') { setAccountColor(account, m.color); }
     }, () => [vscode.Uri.file(LOGOS_DIR)]),
   };
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
