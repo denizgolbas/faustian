@@ -4,7 +4,7 @@ const os = require('os');
 const path = require('path');
 
 const HOME = os.homedir();
-const KINDS = { '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image', '.svg': 'image', '.pdf': 'pdf' };
+const KINDS = { '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image', '.svg': 'image', '.pdf': 'pdf', '.xlsx': 'sheet', '.xlsm': 'sheet', '.csv': 'sheet' };
 const SKIP = new Set(['node_modules', 'vendor', '.git', 'dist', 'build', '.cache', '.work', 'Library']);
 const MAX_AGE = 14 * 86400000;
 

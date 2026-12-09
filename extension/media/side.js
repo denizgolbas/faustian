@@ -52,7 +52,7 @@
     if (!state.files.length) { return `<div class="empty">${esc(T('pEmpty'))}</div>`; }
     const now = Date.now();
     return `<div class="thumbs">${state.files.map((f) => `<div class="thumb" data-act="preview" data-id="${esc(f.id)}">
-      <div class="pic">${f.src ? `<img loading="lazy" src="${esc(f.src)}" alt="">` : '<span>PDF</span>'}</div>
+      <div class="pic">${f.src ? `<img loading="lazy" src="${esc(f.src)}" alt="">` : `<span class="${f.kind}">${f.kind === 'pdf' ? 'PDF' : 'XLS'}</span>`}</div>
       <div class="cap"><b>${esc(f.name)}</b>${now - f.mtime < 3600000 ? ` <span class="badge run">${esc(T('pNew'))}</span>` : ''}<small>${esc(f.source)} · ${esc(resetText(f.mtime))}</small></div>
     </div>`).join('')}</div>`;
   }

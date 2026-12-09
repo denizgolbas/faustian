@@ -1,6 +1,7 @@
 // One open session with an agent: the process, the transcript and the state. Whatever the agent is
 // (Claude, Codex, Gemini), it produces the same data shape, so the chat screen is identical for all.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { ACPConnection } = require('./acp');
@@ -33,6 +34,10 @@ class AgentSession {
     this.title = '';
     /** Text to put in front of the next prompt (e.g. who this agent was just connected to). */
     this.preface = '';
+    /** Called once the agent has given the chat its id (new or reopened). @type {(sessionId: string) => void} */
+    this.onSessionId = () => {};
+    /** True while an earlier chat is being played back; nothing in it should trigger anything. */
+    this.replaying = false;
     /** Called with the path of a file once the agent has finished writing it. @type {(file: string) => void} */
     this.onFileTouched = () => {};
     /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
@@ -52,17 +57,37 @@ class AgentSession {
   }
 
   /** Starts the process, performs the handshake and opens a session; sends `prompt` if given. */
-  async start(prompt) {
+  /**
+   * @param {string} [prompt] First message to send.
+   * @param {string} [resumeId] Id of an earlier chat to reopen instead of starting a new one.
+   */
+  async start(prompt, resumeId) {
     try {
       this.connection.start();
-      await this.connection.request('initialize', {
+      const init = await this.connection.request('initialize', {
         protocolVersion: 1,
         // `subagents` asks the agent to report subagents as their own updates instead of one opaque tool call.
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {} },
         clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
       });
-      const session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: [] });
-      this.sessionId = session.sessionId || '';
+      let session = null;
+      if (resumeId && init.agentCapabilities && init.agentCapabilities.loadSession) {
+        // The agent plays the earlier chat back as ordinary updates, then answers the request.
+        this.replaying = true;
+        this.sessionId = resumeId;
+        try {
+          session = await this.connection.request('session/load', { sessionId: resumeId, cwd: this.cwd, mcpServers: [] });
+        } catch {
+          this.items = [];
+          this.append({ kind: 'notice', text: t('resumeFailed') });
+        }
+        this.replaying = false;
+      }
+      if (!session) {
+        session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: [] });
+        this.sessionId = session.sessionId || '';
+      }
+      this.onSessionId(this.sessionId);
       this.options = parseOptions(session.configOptions);
       this.setState('idle');
       if (prompt) { this.send(prompt); } else { this.sendNextQueued(); }
@@ -167,6 +192,7 @@ class AgentSession {
     if (method !== 'session/update' || !params.update) { return; }
     const u = params.update;
     switch (u.sessionUpdate) {
+      case 'user_message_chunk': this.appendChunk('user', textOf(u.content)); break;
       case 'agent_message_chunk': this.appendChunk('agent', textOf(u.content)); break;
       case 'agent_thought_chunk': this.appendChunk('thought', textOf(u.content)); break;
       case 'tool_call':
@@ -325,6 +351,7 @@ class AgentSession {
       tool.output = u.content.filter((c) => c.type === 'content').map((c) => textOf(c.content)).join('\n');
     }
     // Report a finished edit once, so the file can be previewed beside the chat.
+    if (this.replaying) { tool.reported = true; }
     if (tool.status === 'completed' && !tool.reported && ['edit', 'move'].includes(tool.toolKind)) {
       const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
       if (file) {
@@ -343,7 +370,7 @@ class AgentSession {
       last.text += text;
       this.touch(last);
     } else {
-      this.append({ kind, text });
+      this.append(kind === 'user' ? { kind, text, label: null } : { kind, text });
     }
   }
 
@@ -398,6 +425,8 @@ class AgentSession {
         nickname: this.nickname,
         account: { tool: this.account.tool, label: this.account.label, color: this.account.color || null },
         cwd: this.cwd,
+        // The project's name; empty in the free area (the home folder).
+        project: this.cwd === os.homedir() ? '' : path.basename(this.cwd),
         state: this.state,
         options: this.options,
         commands: this.commands,

@@ -2,7 +2,7 @@
   "name": "faustian",
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Gemini and Antigravity agents, each started with the account you pick.",
-  "version": "0.1.18",
+  "version": "0.1.20",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -197,6 +197,37 @@
           "description": "%cfg.auto%"
         }
       }
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "faustian.pdf",
+        "displayName": "PDF",
+        "selector": [
+          {
+            "filenamePattern": "*.pdf"
+          }
+        ],
+        "priority": "default"
+      },
+      {
+        "viewType": "faustian.table",
+        "displayName": "Table",
+        "selector": [
+          {
+            "filenamePattern": "*.xlsx"
+          },
+          {
+            "filenamePattern": "*.xlsm"
+          },
+          {
+            "filenamePattern": "*.csv"
+          },
+          {
+            "filenamePattern": "*.tsv"
+          }
+        ],
+        "priority": "default"
+      }
+    ]
   }
 }

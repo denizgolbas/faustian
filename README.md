@@ -19,7 +19,8 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Accounts panel.** Plan, sign-in state and usage windows per account; add an account or start an agent with one.
 - **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
 - **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
-- **Auto preview.** Images and Markdown an agent writes open by themselves in the editor group beside its chat; the `faustian.autoPreview` setting switches between off, images and Markdown, and every file.
+- **Auto preview.** Whatever an agent writes, or points at in its reply, opens by itself in the editor group beside its chat: images as images, Markdown rendered, PDFs and spreadsheets (`.xlsx`, `.csv`) in built-in viewers, SQL and code as text. The `faustian.autoPreview` setting switches between off, documents only, and every file.
+- **Projects.** Starting an agent asks where it should work: the free area or a project folder. A project remembers its last chat per account, so it can be continued.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.
@@ -83,4 +84,4 @@ Faustian does not update itself; install a newer release over the old one.
 
 ## Credits and license
 
-Faustian is MIT licensed. It builds on [VSCodium](https://github.com/VSCodium/vscodium) and [Code - OSS](https://github.com/microsoft/vscode) (MIT) and uses the Agent Client Protocol adapters for Claude and Codex. Faustian is not affiliated with Anthropic, OpenAI, Google or Microsoft. Extensions come from [Open VSX](https://open-vsx.org).
+Faustian is MIT licensed. The PDF viewer uses [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), bundled under `extension/media/pdfjs`. It builds on [VSCodium](https://github.com/VSCodium/vscodium) and [Code - OSS](https://github.com/microsoft/vscode) (MIT) and uses the Agent Client Protocol adapters for Claude and Codex. Faustian is not affiliated with Anthropic, OpenAI, Google or Microsoft. Extensions come from [Open VSX](https://open-vsx.org).

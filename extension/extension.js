@@ -10,6 +10,8 @@ const { SidePanel } = require('./sidebar');
 const { readStatus } = require('./usage');
 const { NotesProvider } = require('./notes');
 const { recentPreviews, roots: previewRoots } = require('./previews');
+const { registerViewers, VIEWERS } = require('./viewers');
+const projects = require('./projects');
 const i18n = require('./i18n');
 
 const { t } = i18n;
@@ -213,16 +215,26 @@ function previewsState(panel) {
 
 /** Opens a preview: images in the editor, PDFs in Quick Look on macOS and the system viewer elsewhere. */
 function openPreview(file) {
-  if (path.extname(file).toLowerCase() !== '.pdf') {
-    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file)).then(undefined, () => vscode.window.showWarningMessage(t('pOpenFailed', file)));
-  } else if (process.platform === 'darwin') {
-    spawn('/usr/bin/qlmanage', ['-p', file], { stdio: 'ignore', detached: true }).unref();
-  } else {
-    vscode.env.openExternal(vscode.Uri.file(file));
-  }
+  showFile(file, { preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('pOpenFailed', file)));
 }
 
 const MEDIA = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
+
+/**
+ * Opens a file the way it reads best: PDFs and spreadsheets in Faustian's viewers, images as
+ * images, Markdown rendered, everything else as text (SQL, code and the like get their colours).
+ * @param {string} file
+ * @param {object} options `viewColumn`, `preserveFocus`, `preview`; `selection` for text.
+ */
+async function showFile(file, options) {
+  const uri = vscode.Uri.file(file);
+  const ext = path.extname(file).toLowerCase();
+  const { selection, ...editorOptions } = options;
+  if (VIEWERS[ext]) { await vscode.commands.executeCommand('vscode.openWith', uri, VIEWERS[ext], editorOptions); }
+  else if (ext === '.md') { await vscode.commands.executeCommand('vscode.openWith', uri, 'vscode.markdown.preview.editor', editorOptions); }
+  else if (MEDIA.has(ext)) { await vscode.commands.executeCommand('vscode.open', uri, editorOptions); }
+  else { await vscode.window.showTextDocument(uri, options); }
+}
 /** Files opened by auto preview and when, so the same file is not opened again right away. */
 const autoShown = new Map();
 
@@ -250,19 +262,16 @@ const tabsSummary = () => vscode.window.tabGroups.all.map((g) => `${g.viewColumn
 async function autoPreview(file, panel) {
   const mode = autoPreviewMode();
   const ext = path.extname(file).toLowerCase();
-  const media = MEDIA.has(ext) || ext === '.md';
+  const media = MEDIA.has(ext) || ext === '.md' || !!VIEWERS[ext];
   if (mode === 'off' || (mode === 'media' && !media) || !fs.existsSync(file)) {
     log('preview skipped', { file, mode, exists: fs.existsSync(file) });
     return;
   }
   if (Date.now() - (autoShown.get(file) || 0) < 2000) { return; }
   autoShown.set(file, Date.now());
-  const uri = vscode.Uri.file(file);
   const options = { viewColumn: ((panel && panel.viewColumn) || vscode.ViewColumn.One) + 1, preserveFocus: true, preview: true };
   try {
-    if (ext === '.md') { await vscode.commands.executeCommand('vscode.openWith', uri, 'vscode.markdown.preview.editor', options); }
-    else if (MEDIA.has(ext)) { await vscode.commands.executeCommand('vscode.open', uri, options); }
-    else { await vscode.window.showTextDocument(uri, options); }
+    await showFile(file, options);
     log('preview opened', { file, column: options.viewColumn }, tabsSummary());
   } catch (err) {
     // A file that cannot be shown is simply not previewed.
@@ -289,6 +298,15 @@ async function selfTest(context) {
   await new Promise((resolve) => setTimeout(resolve, 1500));
   await autoPreview(note, null);
   await new Promise((resolve) => setTimeout(resolve, 1500));
+  const sheet = path.join(dir, 'preview-check.csv');
+  fs.writeFileSync(sheet, 'name,amount\nTea,12.5\nCoffee,30\n');
+  await autoPreview(sheet, null);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  // The smallest valid PDF: one empty page.
+  const pdf = path.join(dir, 'preview-check.pdf');
+  fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
+  await autoPreview(pdf, null);
+  await new Promise((resolve) => setTimeout(resolve, 4000));
   log('selftest end', tabsSummary());
 }
 
@@ -296,16 +314,21 @@ async function selfTest(context) {
  * Previews the images an agent points at in its reply. Some agents make an image with a tool of
  * their own and only mention where they saved it (a `file://` link or a plain path).
  */
-function previewMentionedFiles(reply, panel) {
+function previewMentionedFiles(reply, panel, cwd) {
   if (!reply || autoPreviewMode() === 'off') { return; }
+  // Documents worth showing when they are merely mentioned; source files named in passing are not.
+  const documents = 'png|jpe?g|gif|webp|svg|pdf|xlsx|xlsm|csv|tsv|md|sql|html?';
+  const pattern = new RegExp(`file:\\/\\/(\\/[^\\s)\\]>"'\`]+)|(?:^|[\\s(\`"'\\[])((?:\\/|~\\/|\\.{0,2}\\/)?[\\w.@%+\\-\\/]+\\.(?:${documents}))(?=$|[\\s)\`"'\\],.:;])`, 'gim');
   const found = new Set();
-  for (const match of reply.matchAll(/file:\/\/(\/[^\s)\]>"'`]+)|(?:^|[\s(`"'])((?:\/|~\/)[^\s)\]>"'`]+\.(?:png|jpe?g|gif|webp|svg))/gim)) {
+  for (const match of reply.matchAll(pattern)) {
     let file = match[1] ? decodeURIComponent(match[1]) : match[2];
     if (file.startsWith('~/')) { file = path.join(HOME, file.slice(2)); }
-    if (MEDIA.has(path.extname(file).toLowerCase()) && fs.existsSync(file)) { found.add(file); }
+    if (!path.isAbsolute(file)) { file = path.join(cwd || HOME, file); }
+    try { if (fs.statSync(file).isFile()) { found.add(file); } } catch { /* not a file on disk */ }
   }
   log('reply mentions', [...found]);
-  for (const file of found) { autoPreview(file, panel); }
+  // A reply that lists many files would open tab after tab; the first few are enough.
+  [...found].slice(0, 4).forEach((file, i) => setTimeout(() => autoPreview(file, panel), i * 700));
 }
 
 /** Images already on disk when watching started, and the ones shown since: path → modified time. */
@@ -323,7 +346,7 @@ function watchProducedMedia(first) {
   for (const f of recentPreviews(folders, 200, false)) {
     const seen = knownMedia.get(f.file);
     knownMedia.set(f.file, f.mtime);
-    if (first || f.kind !== 'image' || seen === f.mtime) { continue; }
+    if (first || seen === f.mtime) { continue; }
     const target = working.find((o) => o.panel.active) || working[0];
     if (target) { autoPreview(f.file, target.panel); }
   }
@@ -571,7 +594,15 @@ async function newChat(context, account) {
   );
   if (!picked) { return; }
   if (picked.add) { await addAccount(); return; }
-  const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || HOME;
+  const place = await pickPlace();
+  if (!place) { return; }
+  let resumeId = place.project ? projects.lastSession(place.cwd, picked.account.id) : null;
+  if (resumeId) {
+    const answer = await vscode.window.showQuickPick([{ label: t('resumeYes'), resume: true }, { label: t('resumeNo') }], { placeHolder: t('resumeAsk', path.basename(place.cwd)) });
+    if (!answer) { return; }
+    if (!answer.resume) { resumeId = null; }
+  }
+  const cwd = place.cwd;
   let command;
   try {
     command = commandFor(picked.account);
@@ -582,8 +613,35 @@ async function newChat(context, account) {
     try { command = commandFor(picked.account); } catch (again) { vscode.window.showErrorMessage(again.message); return; }
   }
   const session = new AgentSession({ account: picked.account, nickname: nextNickname(), cwd, command });
+  // A project remembers its last chat per account, so it can be continued next time.
+  if (place.project) { session.onSessionId = (id) => projects.remember(cwd, picked.account.id, id); }
   openPanel(context, session);
-  session.start();
+  session.start(undefined, resumeId);
+}
+
+/**
+ * Asks where the agent should work: the free area (no project, the home folder) or a project
+ * folder. Projects used before come first, then repositories found on disk.
+ * @returns {Promise<{cwd: string, project: boolean} | undefined>}
+ */
+async function pickPlace() {
+  const open = workspacePaths();
+  const listed = projects.list().filter((p) => !open.includes(p.path));
+  const item = (folder, note) => ({ label: `$(folder) ${path.basename(folder)}`, description: [note, path.dirname(folder).replace(HOME, '~')].filter(Boolean).join(' · '), cwd: folder, project: true });
+  const picked = await vscode.window.showQuickPick(
+    [
+      { label: `$(comment) ${t('freeArea')}`, description: t('freeAreaHint'), cwd: HOME, project: false },
+      { label: t('projects'), kind: vscode.QuickPickItemKind.Separator },
+      ...open.map((f) => item(f, t('openHere'))),
+      ...listed.map((p) => item(p.path, p.lastUsed ? t('usedBefore') : '')),
+      { label: `$(folder-opened) ${t('chooseFolder')}`, choose: true },
+    ],
+    { placeHolder: t('pickPlace'), matchOnDescription: true },
+  );
+  if (!picked) { return undefined; }
+  if (!picked.choose) { return { cwd: picked.cwd, project: picked.project }; }
+  const chosen = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, defaultUri: vscode.Uri.file(HOME), openLabel: t('chooseFolderDo') });
+  return chosen && chosen[0] ? { cwd: chosen[0].fsPath, project: true } : undefined;
 }
 
 /** Where generated tab icons are kept; set in `activate`. */
@@ -645,7 +703,7 @@ function openPanel(context, session) {
   panel.webview.html = html(panel.webview, context.extensionUri);
   open.set(session.id, { session, panel });
   session.autoRelays = 0;
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)?.panel); autoRelay(session, reply); };
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)?.panel, session.cwd); autoRelay(session, reply); };
   session.onFileTouched = (file) => { log('file touched', { file, by: session.nickname }); autoPreview(file, open.get(session.id)?.panel); };
 
   let timer = null;
@@ -716,17 +774,9 @@ function openPanel(context, session) {
 /** Opens a file path from the transcript in the editor, at `line` when given. */
 async function openFile(session, file, line) {
   const full = path.isAbsolute(file) ? file : path.join(session.cwd, file);
-  const ext = path.extname(full).toLowerCase();
-  if (ext === '.pdf') { openPreview(full); return; }
-  if (MEDIA.has(ext)) {
-    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(full), { viewColumn: vscode.ViewColumn.Beside, preview: true })
-      .then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file)));
-    return;
-  }
   try {
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(full));
     const pos = new vscode.Position(Math.max((line || 1) - 1, 0), 0);
-    await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Range(pos, pos), preview: true });
+    await showFile(full, { viewColumn: vscode.ViewColumn.Beside, selection: new vscode.Range(pos, pos), preview: true });
   } catch {
     vscode.window.showWarningMessage(t('fileOpenFailed', file));
   }
@@ -777,6 +827,7 @@ function activate(context) {
   i18n.setLanguage(vscode.env.language);
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
   log('activated', { version: context.extension.packageJSON.version });
+  registerViewers(context, log);
   selfTest(context);
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();
