@@ -242,6 +242,20 @@
 
   const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity' }[meta.account.tool] || meta.account.tool);
 
+  /** This chat's subagents, in the order they were launched. */
+  const subagents = () => order.map((id) => items.get(id)).filter((i) => i && i.kind === 'subagent');
+
+  /** Scrolls to a subagent's box and opens it. */
+  function revealSubagent(id) {
+    const node = log.querySelector(`[data-id="${id}"]`);
+    if (!node) { return; }
+    opened.add(id);
+    paint(node, items.get(id));
+    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    node.classList.add('flash');
+    setTimeout(() => node.classList.remove('flash'), 1200);
+  }
+
   function renderBar() {
     const settings = meta.options.filter((o) => o.category !== 'mode');
     const mode = meta.options.find((o) => o.category === 'mode');
@@ -249,11 +263,13 @@
     const effort = settings.find((o) => o.category === 'thought_level');
     const ctx = meta.usage && meta.usage.size ? `<span class="ctx">${esc(T('context', Math.round(meta.usage.used * 100 / meta.usage.size)))}</span>` : '';
     const running = meta.state === 'running' || meta.state === 'permission';
+    const subsRunning = subagents().filter((i) => i.state === 'running').length;
     const linked = meta.peers.filter((p) => p.linked).map((p) => (p.title.length > 22 ? p.title.slice(0, 20) + '…' : p.title));
     bar.innerHTML = `
       <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
       <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
-      <button class="pill" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
+      <button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsRunning === 1 ? T('subPill1') : T('subPill', subsRunning))}</button>
+      <button class="pill" data-act="links" aria-label=""${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
       <span class="pill still"><span class="dot" style="background:${TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></span>
       ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       <span class="grow"></span>
@@ -290,7 +306,7 @@
     const picks = [];
     menu.innerHTML = sections.map((s) => (s.title ? `<h6>${esc(s.title)}</h6>` : '') + s.items.map((it) => {
       picks.push(it.pick);
-      return `<div class="it" data-pick="${picks.length - 1}"><span class="chk">${it.checked ? '✓' : ''}</span><span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`;
+      return `<div class="it" data-pick="${picks.length - 1}"><span class="chk"${it.color ? ` style="color:${it.color}"` : ''}>${it.mark || (it.checked ? '✓' : '')}</span><span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`;
     }).join('')).join('') || `<h6>${esc(T('noOptions'))}</h6>`;
     menu.hidden = false;
     const r = anchor.getBoundingClientRect();
@@ -341,6 +357,24 @@
         e.stopPropagation();
         showMenu(t, [{ items: meta.commands.map((c) => ({ label: '/' + c.name, hint: c.description, pick: () => { input.value = `/${c.name} `; input.focus(); grow(); renderBar(); } })) }]);
         break;
+      case 'subs': {
+        e.stopPropagation();
+        const entry = (i) => ({
+          label: i.title || i.agentType || T('vSubagent'),
+          hint: [i.agentType, i.tools.length === 1 ? T('subTool1') : T('subTools', i.tools.length)].filter(Boolean).join(' · '),
+          mark: '●',
+          color: i.state === 'running' ? 'var(--warn)' : i.stopReason && i.stopReason !== 'end_turn' ? 'var(--bad)' : 'var(--ok)',
+          pick: () => revealSubagent(i.id),
+        });
+        const all = subagents();
+        const running = all.filter((i) => i.state === 'running'), done = all.filter((i) => i.state !== 'running');
+        showMenu(t, [
+          ...(running.length ? [{ title: T('subListRunning'), items: running.map(entry) }] : []),
+          ...(done.length ? [{ title: T('subListDone'), items: done.map(entry) }] : []),
+          ...(all.length ? [] : [{ title: T('subNone'), items: [] }]),
+        ]);
+        break;
+      }
       case 'links':
         e.stopPropagation();
         showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.title, hint: `${p.nickname} · ${p.label}`, checked: p.linked, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
