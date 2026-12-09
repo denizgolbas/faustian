@@ -395,7 +395,7 @@ class AgentSession {
     return {
       meta: {
         nickname: this.nickname,
-        account: { tool: this.account.tool, label: this.account.label },
+        account: { tool: this.account.tool, label: this.account.label, color: this.account.color || null },
         cwd: this.cwd,
         state: this.state,
         options: this.options,

@@ -36,7 +36,7 @@
       ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${esc(T(key))}</button>`).join('');
       const read = s && s.windows.length && s.updatedAt ? `<span class="read">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</span>` : '';
       return `<div class="card">
-        <div class="row"><span class="dot" style="background:${TOOLS[a.tool].color}"></span><b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
+        <div class="row"><span class="dot" style="background:${a.color || TOOLS[a.tool].color}"></span><b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
         <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}

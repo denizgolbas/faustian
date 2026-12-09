@@ -263,6 +263,8 @@
     const effort = settings.find((o) => o.category === 'thought_level');
     const ctx = meta.usage && meta.usage.size ? `<span class="ctx">${esc(T('context', Math.round(meta.usage.used * 100 / meta.usage.size)))}</span>` : '';
     const running = meta.state === 'running' || meta.state === 'permission';
+    // The chat's accent (composer border, working mark) is the account's colour, like its tab.
+    document.documentElement.style.setProperty('--accent', meta.account.color || TOOL_COLORS[meta.account.tool] || '#d97757');
     const subsRunning = subagents().filter((i) => i.state === 'running').length;
     const linked = meta.peers.filter((p) => p.linked).map((p) => (p.title.length > 22 ? p.title.slice(0, 20) + '…' : p.title));
     bar.innerHTML = `
@@ -270,7 +272,7 @@
       <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
       <button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsRunning === 1 ? T('subPill1') : T('subPill', subsRunning))}</button>
       <button class="pill" data-act="links" aria-label=""${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
-      <span class="pill still"><span class="dot" style="background:${TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></span>
+      <span class="pill still"><span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></span>
       ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       <span class="grow"></span>
       ${ctx}

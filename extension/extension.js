@@ -33,6 +33,11 @@ const TOOLS = {
   antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
 };
 
+/** Each tool's own colour, used by the first account of that tool. */
+const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7' };
+/** Colours handed to further accounts, so two accounts of one tool can be told apart. */
+const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
+
 /** Name of a tool's executable. */
 const binaryOf = (tool) => TOOLS[tool].binary || tool;
 
@@ -81,6 +86,13 @@ function loadAccounts() {
       accounts.push({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.join(HOME, tool.home), isDefault: true });
       added = true;
     }
+  }
+  // Every account has a colour of its own: its chat tab, its card and its chats are shown in it.
+  for (const account of accounts) {
+    if (account.color) { continue; }
+    const taken = new Set(accounts.map((a) => a.color).filter(Boolean));
+    account.color = !taken.has(TOOL_COLORS[account.tool]) ? TOOL_COLORS[account.tool] : ACCOUNT_COLORS.find((c) => !taken.has(c)) || TOOL_COLORS[account.tool];
+    added = true;
   }
   if (added) { saveAccounts(accounts); }
   return accounts;
@@ -183,7 +195,7 @@ function accountsState() {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -515,6 +527,47 @@ async function newChat(context, account) {
   session.start();
 }
 
+/** Where generated tab icons are kept; set in `activate`. */
+let iconDir = null;
+
+/**
+ * The chat tab's icon: a dot in the account's colour, with the number of running subagents inside
+ * when there are any.
+ */
+function tabIcon(color, count) {
+  const file = path.join(iconDir, `tab-${color.replace('#', '')}-${Math.min(count, 10)}.svg`);
+  if (!fs.existsSync(file)) {
+    const label = count > 9 ? '9+' : String(count);
+    const svg = count
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="0.5" y="1.5" width="15" height="13" rx="6.5" fill="${color}"/><text x="8" y="11.6" text-anchor="middle" font-family="-apple-system,Segoe UI,Ubuntu,sans-serif" font-size="${label.length > 1 ? 8 : 10}" font-weight="700" fill="#1b1b1b">${label}</text></svg>`
+      : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="${color}"/></svg>`;
+    fs.mkdirSync(iconDir, { recursive: true });
+    fs.writeFileSync(file, svg);
+  }
+  return vscode.Uri.file(file);
+}
+
+const TAB_COLOR_KEYS = ['tab.activeForeground', 'tab.activeBorderTop'];
+let tabColorTimer = null;
+
+/**
+ * Colours the focused tab's text and top line with the account colour of the chat in it. The editor
+ * has no per-tab colour, so the two theme colours for "the active tab" are set whenever the focused
+ * tab changes, and removed when the focused tab is not a chat.
+ */
+function syncTabColor() {
+  clearTimeout(tabColorTimer);
+  tabColorTimer = setTimeout(() => {
+    const active = [...open.values()].find((o) => o.panel.active);
+    const color = active ? active.session.account.color || TOOL_COLORS[active.session.account.tool] : null;
+    const config = vscode.workspace.getConfiguration('workbench');
+    const current = config.get('colorCustomizations') || {};
+    const next = { ...current };
+    for (const key of TAB_COLOR_KEYS) { if (color) { next[key] = color; } else { delete next[key]; } }
+    if (JSON.stringify(next) !== JSON.stringify(current)) { config.update('colorCustomizations', next, vscode.ConfigurationTarget.Global); }
+  }, 60);
+}
+
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
   // The tab shows the model until the topic is known, then the topic.
@@ -524,7 +577,12 @@ function openPanel(context, session) {
     retainContextWhenHidden: true,
     localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
   });
-  panel.iconPath = new vscode.ThemeIcon('comment-discussion');
+  const color = session.account.color || TOOL_COLORS[session.account.tool];
+  const runningSubagents = () => session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length;
+  let shownSubagents = 0;
+  panel.iconPath = tabIcon(color, 0);
+  panel.onDidChangeViewState(syncTabColor);
+  syncTabColor();
   panel.webview.html = html(panel.webview, context.extensionUri);
   open.set(session.id, { session, panel });
   session.autoRelays = 0;
@@ -537,6 +595,11 @@ function openPanel(context, session) {
   const flush = (full) => {
     timer = null;
     if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
+    const subagents = runningSubagents();
+    if (subagents !== shownSubagents) {
+      shownSubagents = subagents;
+      panel.iconPath = tabIcon(color, subagents);
+    }
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
       const renamed = panel.title !== title;
@@ -578,6 +641,7 @@ function openPanel(context, session) {
   panel.onDidDispose(() => {
     session.close();
     open.delete(session.id);
+    syncTabColor();
     // Forget its settings and tell the agents that could message it.
     for (const [id, set] of links) {
       if (!set.delete(session.id)) { continue; }
@@ -624,7 +688,7 @@ function html(webview, root) {
 <html lang="${i18n.language()}">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <link rel="stylesheet" href="${asset('chat.css')}">
 </head>
 <body>
@@ -645,6 +709,10 @@ function html(webview, root) {
 
 function activate(context) {
   i18n.setLanguage(vscode.env.language);
+  iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
+  // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
+  syncTabColor();
+  context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(syncTabColor), vscode.window.tabGroups.onDidChangeTabGroups(syncTabColor));
   panels = {
     accounts: new SidePanel(context.extensionUri, 'accounts', accountsState, (m) => {
       const account = loadAccounts().find((a) => a.id === m.id);
