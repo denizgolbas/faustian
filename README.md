@@ -1,10 +1,10 @@
 # Faustian
 
-An agent code editor for macOS and Linux. Claude Code, Codex and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
+An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
-> **Status: beta.** Verified so far: Claude Code on macOS (Apple Silicon) with the default account. Not yet verified: Codex, Gemini CLI, additional accounts per tool, and every Linux build.
+> **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory. Antigravity connects but has not been run signed in. Not yet verified: Codex and Gemini CLI chats, and every Linux build.
 
 ## About the name
 
@@ -30,7 +30,9 @@ The usage shown for Claude comes from the endpoint behind Claude Code's own usag
 ## Requirements
 
 - Node.js 22 or newer (`node` and `npm` on your PATH)
-- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `gemini`
+- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `agy` (Antigravity), `gemini`
+
+Google retired Gemini CLI's sign-in for individual accounts in favour of Antigravity. Antigravity keeps a single sign-in in the system keyring, so Faustian shows one Antigravity account.
 
 Claude and Codex need two small adapter packages; Faustian offers to install them into `~/.faustian/adapters` the first time you start one of those agents.
 

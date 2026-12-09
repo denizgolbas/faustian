@@ -52,6 +52,7 @@ async function readStatus(account, opts = {}) {
   try {
     if (account.tool === 'claude') { await claude(account, status, opts); }
     else if (account.tool === 'codex') { codex(account, status); }
+    else if (account.tool === 'antigravity') { antigravity(status, opts); }
     else { gemini(account, status); }
   } catch {
     status.note = 'usageUnreadable';
@@ -219,6 +220,32 @@ function codex(account, s) {
     s.windows.push({ name, percent: w.used_percent, resetsAt });
   }
   s.updatedAt = found.at;
+}
+
+// ---- Antigravity ----
+
+/**
+ * Antigravity keeps its sign-in in the system keyring, so the tool itself is asked: `agy usage --json`
+ * answers with the quota when signed in and with a "sign in" message otherwise.
+ */
+function antigravity(s, opts) {
+  if (!opts.binary) { s.note = 'signInMissing'; return; }
+  let out = '';
+  try {
+    out = execFileSync(opts.binary, ['usage', '--json'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (err) {
+    out = String((err && (err.stdout || err.stderr)) || '');
+  }
+  let data = null;
+  try { data = JSON.parse(out.trim()); } catch { /* not signed in, or an error message */ }
+  if (!data) { s.note = 'signInMissing'; return; }
+  s.auth = 'ok';
+  s.email = findKey('email', data) || null;
+  s.identity = s.email;
+  s.plan = findKey('tier', data) || findKey('plan', data) || 'Google';
+  if (typeof s.plan !== 'string') { s.plan = 'Google'; }
+  // The shape of the quota report is read once an account is signed in; until then only the state.
+  s.note = 'usageNotAvailable';
 }
 
 // ---- Gemini ----

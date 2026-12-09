@@ -1,4 +1,4 @@
-// Faustian extension: one shared chat screen for Claude, Codex and Gemini.
+// Faustian extension: one shared chat screen for Claude, Codex, Gemini and Antigravity.
 // Pick an account, the agent starts without a terminal (over ACP), and the chat opens in an editor tab.
 const vscode = require('vscode');
 const fs = require('fs');
@@ -28,8 +28,13 @@ const SEARCH_PATH = [...new Set([
 const TOOLS = {
   claude: { name: 'Claude Code', env: 'CLAUDE_CONFIG_DIR', home: '.claude', login: 'claude', adapter: 'claude-agent-acp', binaryEnv: 'CLAUDE_CODE_EXECUTABLE' },
   codex: { name: 'Codex', env: 'CODEX_HOME', home: '.codex', login: 'codex login', adapter: 'codex-acp', binaryEnv: 'CODEX_PATH' },
-  gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini' },
+  gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini', acpArgs: ['--acp'] },
+  // Antigravity keeps one sign-in in the system keyring; there is no account directory to separate.
+  antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
 };
+
+/** Name of a tool's executable. */
+const binaryOf = (tool) => TOOLS[tool].binary || tool;
 
 /** Open sessions: session id → { session, panel }. */
 const open = new Map();
@@ -71,7 +76,8 @@ function loadAccounts() {
   try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { /* no accounts file yet */ }
   let added = false;
   for (const [id, tool] of Object.entries(TOOLS)) {
-    if (!accounts.some((a) => a.tool === id) && which(id) && hasDefaultLogin(id)) {
+    // A single-sign-in tool gets its card as soon as it is installed, so it can be signed in from there.
+    if (!accounts.some((a) => a.tool === id) && which(binaryOf(id)) && (tool.single || hasDefaultLogin(id))) {
       accounts.push({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.join(HOME, tool.home), isDefault: true });
       added = true;
     }
@@ -98,7 +104,14 @@ function slug(text) {
 async function addAccount() {
   const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
-  if (!which(tool.id)) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  if (TOOLS[tool.id].single) {
+    // One sign-in only: its card already exists, so adding means signing in to it.
+    const account = loadAccounts().find((a) => a.tool === tool.id);
+    if (panels) { panels.accounts.refresh(); }
+    if (account) { await signIn(account); }
+    return;
+  }
   const label = await vscode.window.showInputBox({ prompt: t('accountName'), placeHolder: t('accountNameHint') });
   if (!label) { return; }
   const accounts = loadAccounts();
@@ -136,11 +149,12 @@ async function installAdapters() {
  */
 function commandFor(account) {
   const tool = TOOLS[account.tool];
-  const binary = which(account.tool);
+  const binary = which(binaryOf(account.tool));
   if (!binary) { throw new Error(t('notInstalled', tool.name)); }
   const env = { PATH: SEARCH_PATH.join(':') };
-  if (!account.isDefault) { env[tool.env] = account.directory; }
-  if (!tool.adapter) { return { executable: binary, args: ['--acp'], env }; }
+  if (!account.isDefault && tool.env) { env[tool.env] = account.directory; }
+  // Tools that speak ACP themselves need no adapter.
+  if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
   const node = which('node');
   if (!node) { throw new Error(t('nodeMissing')); }
   const entry = path.join(ADAPTERS, tool.adapter, 'dist', 'index.js');
@@ -181,7 +195,7 @@ function accountsState() {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, isDefault: !!a.isDefault, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -278,7 +292,7 @@ function relay(from, toId, text) {
 /** Reads sign-in and usage for every account and redraws the accounts panel. */
 async function refreshUsage(force) {
   await Promise.all(loadAccounts().map(async (a) => {
-    const next = await readStatus(a, { force: force === true });
+    const next = await readStatus(a, { force: force === true, binary: which(binaryOf(a.tool)) });
     const last = statuses.get(a.id);
     // The usage service limits how often it can be asked; keep the last good reading when it refuses.
     if (next.note === 'usageUnreadable' && last && last.windows.length) {
@@ -345,6 +359,13 @@ async function signIn(account) {
   // Faustian never signs in to a tool's default login: that sign-in belongs to the tool itself and
   // is shared with everything else on the machine that uses it.
   const own = path.join(DATA_DIR, 'accounts') + path.sep;
+  if (TOOLS[account.tool].single) {
+    // The exception: a tool with one sign-in has nowhere else to sign in.
+    const terminal = vscode.window.createTerminal({ name: t('loginTerminal', TOOLS[account.tool].name) });
+    terminal.show();
+    terminal.sendText(TOOLS[account.tool].login);
+    return;
+  }
   if (account.isDefault || !account.directory.startsWith(own)) {
     vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
     return;
