@@ -77,6 +77,23 @@ function hasDefaultLogin(tool) {
   } catch { return false; }
 }
 
+const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
+
+/** Tools whose own (default) sign-in the user removed from the list; they are not added back by themselves. */
+function hiddenDefaults() {
+  try { return JSON.parse(fs.readFileSync(HIDDEN_FILE, 'utf8')); } catch { return []; }
+}
+
+function setHidden(tool, hidden) {
+  const list = hiddenDefaults().filter((x) => x !== tool);
+  if (hidden) { list.push(tool); }
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(HIDDEN_FILE, JSON.stringify(list), { mode: 0o600 });
+}
+
+/** The account entry for a tool's own sign-in. */
+const defaultAccount = (id) => ({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.join(HOME, TOOLS[id].home), isDefault: true });
+
 /**
  * Reads the saved accounts. Tools that are installed and already signed in, but have no account
  * yet, are added as a "Default" account so a fresh install works right away.
@@ -85,10 +102,12 @@ function loadAccounts() {
   let accounts = [];
   try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { /* no accounts file yet */ }
   let added = false;
+  const hidden = hiddenDefaults();
   for (const [id, tool] of Object.entries(TOOLS)) {
+    if (hidden.includes(id)) { continue; }
     // A single-sign-in tool gets its card as soon as it is installed, so it can be signed in from there.
     if (!accounts.some((a) => a.tool === id) && which(binaryOf(id)) && (tool.single || hasDefaultLogin(id))) {
-      accounts.push({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.join(HOME, tool.home), isDefault: true });
+      accounts.push(defaultAccount(id));
       added = true;
     }
   }
@@ -122,11 +141,22 @@ async function addAccount() {
   const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
   if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  const wasHidden = hiddenDefaults().includes(tool.id);
+  if (wasHidden && !TOOLS[tool.id].single) {
+    // The tool's own sign-in was removed from the list earlier: offer to bring it back.
+    const kind = await vscode.window.showQuickPick(
+      [{ label: t('addOwn'), description: t('addOwnHint', tool.label), own: true }, { label: t('addSeparate'), description: t('addSeparateHint') }],
+      { placeHolder: t('pickKind') },
+    );
+    if (!kind) { return; }
+    if (kind.own) { restoreDefault(tool.id); return; }
+  }
   if (TOOLS[tool.id].single) {
-    // One sign-in only: its card already exists, so adding means signing in to it.
+    // One sign-in only: adding means having its card (back) and signing in to it.
+    if (wasHidden) { restoreDefault(tool.id); }
     const account = loadAccounts().find((a) => a.tool === tool.id);
     if (panels) { panels.accounts.refresh(); }
-    if (account) { await signIn(account); }
+    if (account && statuses.get(account.id)?.auth !== 'ok') { await signIn(account); }
     return;
   }
   const label = await vscode.window.showInputBox({ prompt: t('accountName'), placeHolder: t('accountNameHint') });
@@ -141,6 +171,15 @@ async function addAccount() {
   if (panels) { panels.accounts.refresh(); }
   await signIn({ tool: tool.id, label, directory, isDefault: false });
   vscode.window.showInformationMessage(t('accountAdded', tool.label, label));
+}
+
+/** Puts a tool's own sign-in back on the list after it was removed. */
+function restoreDefault(tool) {
+  setHidden(tool, false);
+  const accounts = loadAccounts();
+  // Not signed in at all: it is not added by itself, so add its card for signing in.
+  if (!accounts.some((a) => a.tool === tool && a.isDefault)) { saveAccounts([...accounts, defaultAccount(tool)]); }
+  refreshUsage();
 }
 
 /** Installs the pinned components that let Claude and Codex speak ACP (downloads from npm). */
@@ -466,8 +505,10 @@ async function removeAccount(account) {
     return;
   }
   const name = `${TOOLS[account.tool].name} · ${account.label}`;
-  const answer = await vscode.window.showWarningMessage(t('removeAsk', name), { modal: true }, t('removeDo'));
+  // Removing a tool's own sign-in only takes its card off the list; the sign-in itself is the tool's.
+  const answer = await vscode.window.showWarningMessage(t(account.isDefault ? 'removeAskDefault' : 'removeAsk', name), { modal: true }, t('removeDo'));
   if (answer !== t('removeDo')) { return; }
+  if (account.isDefault) { setHidden(account.tool, true); }
   saveAccounts(loadAccounts().filter((a) => a.id !== account.id));
   statuses.delete(account.id);
   const own = path.join(DATA_DIR, 'accounts') + path.sep;

@@ -32,7 +32,7 @@
       const links = [
         (!a.isDefault || a.single) && s && s.auth === 'ok' ? ['login', 'sSignInAgain'] : null,
         ['rename', 'sRename'],
-        a.isDefault ? null : ['remove', 'sRemove'],
+        ['remove', 'sRemove'],
       ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${esc(T(key))}</button>`).join('');
       const read = s && s.windows.length && s.updatedAt ? `<span class="read">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</span>` : '';
       return `<div class="card">
