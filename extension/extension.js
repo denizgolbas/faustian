@@ -227,7 +227,21 @@ const MEDIA = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
 const autoShown = new Map();
 
 /** Auto preview mode: 'off', 'media' (images and Markdown) or 'all' (every file an agent writes). */
-const autoPreviewMode = () => vscode.workspace.getConfiguration('faustian').get('autoPreview', 'media');
+const autoPreviewMode = () => vscode.workspace.getConfiguration('faustian').get('autoPreview', 'all');
+
+const LOG_FILE = path.join(DATA_DIR, 'faustian.log');
+
+/** Appends a line to Faustian's own log (~/.faustian/faustian.log), for finding out what happened afterwards. */
+function log(...parts) {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 512 * 1024) { fs.renameSync(LOG_FILE, LOG_FILE + '.old'); }
+    fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' ')}\n`);
+  } catch { /* logging must never get in the way */ }
+}
+
+/** The editor's tabs as text, group by group (for the log). */
+const tabsSummary = () => vscode.window.tabGroups.all.map((g) => `${g.viewColumn}:[${g.tabs.map((tab) => (tab.isActive ? '*' : '') + tab.label).join(', ')}]`).join(' ');
 
 /**
  * Shows a file an agent just produced in the editor group to the right of its chat, without taking
@@ -237,7 +251,10 @@ async function autoPreview(file, panel) {
   const mode = autoPreviewMode();
   const ext = path.extname(file).toLowerCase();
   const media = MEDIA.has(ext) || ext === '.md';
-  if (mode === 'off' || (mode === 'media' && !media) || !fs.existsSync(file)) { return; }
+  if (mode === 'off' || (mode === 'media' && !media) || !fs.existsSync(file)) {
+    log('preview skipped', { file, mode, exists: fs.existsSync(file) });
+    return;
+  }
   if (Date.now() - (autoShown.get(file) || 0) < 2000) { return; }
   autoShown.set(file, Date.now());
   const uri = vscode.Uri.file(file);
@@ -246,7 +263,33 @@ async function autoPreview(file, panel) {
     if (ext === '.md') { await vscode.commands.executeCommand('vscode.openWith', uri, 'vscode.markdown.preview.editor', options); }
     else if (MEDIA.has(ext)) { await vscode.commands.executeCommand('vscode.open', uri, options); }
     else { await vscode.window.showTextDocument(uri, options); }
-  } catch { /* a file that cannot be shown is simply not previewed */ }
+    log('preview opened', { file, column: options.viewColumn }, tabsSummary());
+  } catch (err) {
+    // A file that cannot be shown is simply not previewed.
+    log('preview failed', { file, column: options.viewColumn, error: String(err && err.message || err) });
+  }
+}
+
+/**
+ * Self-check, run once when the file ~/.faustian/selftest exists: previews a sample image and a
+ * sample Markdown file and logs where they ended up, so the feature can be verified from the log.
+ */
+async function selfTest(context) {
+  const trigger = path.join(DATA_DIR, 'selftest');
+  if (!fs.existsSync(trigger)) { return; }
+  fs.rmSync(trigger, { force: true });
+  log('selftest start', { version: context.extension.packageJSON.version, mode: autoPreviewMode() }, tabsSummary());
+  const dir = path.join(DATA_DIR, 'selftest-files');
+  fs.mkdirSync(dir, { recursive: true });
+  const image = path.join(dir, 'preview-check.svg');
+  fs.writeFileSync(image, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="44" fill="#d97757"/></svg>');
+  const note = path.join(dir, 'preview-check.md');
+  fs.writeFileSync(note, '# Auto Preview\n\nThis file was opened by Faustian to check that auto preview works.\n');
+  await autoPreview(image, null);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await autoPreview(note, null);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  log('selftest end', tabsSummary());
 }
 
 /** Images already on disk when watching started, and the ones shown since: path → modified time. */
@@ -587,7 +630,7 @@ function openPanel(context, session) {
   open.set(session.id, { session, panel });
   session.autoRelays = 0;
   session.onTurnEnd = (reply) => autoRelay(session, reply);
-  session.onFileTouched = (file) => autoPreview(file, open.get(session.id)?.panel);
+  session.onFileTouched = (file) => { log('file touched', { file, by: session.nickname }); autoPreview(file, open.get(session.id)?.panel); };
 
   let timer = null;
   let ready = false;
@@ -710,6 +753,8 @@ function html(webview, root) {
 function activate(context) {
   i18n.setLanguage(vscode.env.language);
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
+  log('activated', { version: context.extension.packageJSON.version });
+  selfTest(context);
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();
   context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(syncTabColor), vscode.window.tabGroups.onDidChangeTabGroups(syncTabColor));

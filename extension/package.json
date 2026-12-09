@@ -2,7 +2,7 @@
   "name": "faustian",
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Gemini and Antigravity agents, each started with the account you pick.",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -188,7 +188,7 @@
             "media",
             "all"
           ],
-          "default": "media",
+          "default": "all",
           "enumDescriptions": [
             "%cfg.auto.off%",
             "%cfg.auto.media%",

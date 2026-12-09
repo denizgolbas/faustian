@@ -6,7 +6,8 @@ const crypto = require('crypto');
 const { ACPConnection } = require('./acp');
 const { t } = require('./i18n');
 
-const INPUT_KEYS = ['command', 'file_path', 'path', 'pattern', 'query', 'url', 'prompt'];
+// Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
+const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
 const PERMISSION_LABELS = { allow_once: 'allowOnce', allow_always: 'allowAlways', reject_once: 'rejectOnce', reject_always: 'rejectAlways' };
 const STOP_TEXTS = { cancelled: 'stopCancelled', max_tokens: 'stopMaxTokens', max_turn_requests: 'stopMaxTurns', refusal: 'stopRefusal' };
 
