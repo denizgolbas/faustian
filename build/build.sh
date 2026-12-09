@@ -38,6 +38,10 @@ bundle_extension() {
   mkdir -p "$app/extensions/faustian"
   cp -R "$ROOT/extension/." "$app/extensions/faustian/"
   node "$ROOT/build/patch-product.js" "$app/product.json" "$VERSION"
+  # The watermark of an empty editor is the base editor's logo: ours goes in its place, wherever it is kept.
+  find "$app/out" -name 'letterpress-*.svg' | while read -r file; do
+    if [ -f "$ROOT/assets/letterpress/$(basename "$file")" ]; then cp "$ROOT/assets/letterpress/$(basename "$file")" "$file"; fi
+  done
 }
 
 case "$TARGET" in
