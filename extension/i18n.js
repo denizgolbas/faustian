@@ -82,7 +82,8 @@ const STRINGS = {
     sRemove: 'Remove', removeAsk: 'Remove the account "{0}"? Its sign-in folder is moved to the trash.', removeDo: 'Remove Account', removed: '{0} removed', removeBusy: 'Close the agents using this account first.',
     sLoading: 'Reading usage…', sUpdated: 'Read {0}', sResets: 'resets {0}', sToday: 'today', sTomorrow: 'tomorrow', sOver80: 'over 80%', sLimit: 'limit reached',
     win5h: '5-Hour Window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)',
-    signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; it renews when the tool is opened once with this account.',
+    signInMissing: 'Not signed in.',
+    usageAsleep: 'Signed in. Usage is read again once this account has been used: start an agent with it.', signInExpired: 'The sign-in has expired. Sign in again.',
     usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.',
   },
   tr: {
@@ -164,7 +165,8 @@ const STRINGS = {
     sRemove: 'Sil', removeAsk: '"{0}" hesabı silinsin mi? Giriş klasörü Çöp Kutusu\'na taşınır.', removeDo: 'Hesabı Sil', removed: '{0} silindi', removeBusy: 'Önce bu hesabı kullanan ajanları kapat.',
     sLoading: 'Kullanım okunuyor…', sUpdated: 'Okundu: {0}', sResets: 'sıfırlanma {0}', sToday: 'bugün', sTomorrow: 'yarın', sOver80: '%80 üstü', sLimit: 'limit doldu',
     win5h: '5 Saatlik Pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)',
-    signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; araç bu hesapla bir kez açılınca yenilenir.',
+    signInMissing: 'Giriş yapılmamış.',
+    usageAsleep: 'Giriş geçerli. Kullanım, bu hesap bir kez kullanılınca yeniden okunur: bu hesapla bir ajan başlat.', signInExpired: 'Girişin süresi dolmuş. Yeniden giriş yap.',
     usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor. Birkaç dakika sonra yeniden sorulur.', usageNone: 'Henüz kullanım kaydı yok; ilk istekten sonra görünür.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.',
   },
 };

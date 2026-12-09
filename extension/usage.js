@@ -87,12 +87,6 @@ async function claude(account, s, opts) {
   }
   const cred = claudeCredentials(account);
   if (!cred || !cred.accessToken) { s.note = 'signInMissing'; return; }
-  if (typeof cred.expiresAt === 'number' && cred.expiresAt < Date.now()) {
-    s.auth = 'expired';
-    s.note = 'signInExpired';
-    return;
-  }
-  s.auth = 'ok';
   // A reading belongs to the account that is signed in, not to the card, so the key is the identity.
   const key = `claude:${s.identity || account.directory}`;
   const cached = cachedUsage(key);
@@ -104,6 +98,21 @@ async function claude(account, s, opts) {
       s.note = note;
     }
   };
+  if (typeof cred.expiresAt === 'number' && cred.expiresAt < Date.now()) {
+    // The access key lasts a few hours. With a renewal key the account is still signed in: the tool
+    // renews the access key itself the next time it runs. Until then usage cannot be asked for, so
+    // the last reading is shown.
+    if (!cred.refreshToken) {
+      s.auth = 'expired';
+      s.note = 'signInExpired';
+      return;
+    }
+    s.auth = 'ok';
+    useCached(null);
+    s.note = 'usageAsleep';
+    return;
+  }
+  s.auth = 'ok';
   const now = Date.now();
   const interval = opts.force ? USAGE_INTERVAL_FORCED : USAGE_INTERVAL;
   if (cached && (now < (cached.retryAt || 0) || now - (cached.askedAt || 0) < interval)) {
