@@ -11,5 +11,10 @@
   "cmd.linkClaude": "Link CLAUDE.md To AGENTS.md",
   "cmd.refreshPreviews": "Refresh Previews",
   "views.notes": "Notes",
-  "views.previews": "Previews"
+  "views.previews": "Previews",
+  "cmd.toggleAutoPreview": "Switch Auto Preview",
+  "cfg.auto": "Show files an agent writes beside its chat, by themselves.",
+  "cfg.auto.off": "Never",
+  "cfg.auto.media": "Images and Markdown",
+  "cfg.auto.all": "Every file"
 }

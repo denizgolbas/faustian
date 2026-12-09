@@ -9,15 +9,19 @@ const SKIP = new Set(['node_modules', 'vendor', '.git', 'dist', 'build', '.cache
 const MAX_AGE = 14 * 86400000;
 
 /** Directories scanned for previews: `[directory, label, depth]`. */
-function roots(workspaceFolders) {
+/**
+ * @param {string[]} workspaceFolders
+ * @param {boolean} [personal] Also the user's own Downloads and Desktop (left out when looking for
+ *   what agents produce).
+ */
+function roots(workspaceFolders, personal = true) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : '';
   // Claude Code keeps its scratch files in a per-user temp directory.
   const temp = process.platform === 'darwin' ? `/private/tmp/claude-${uid}` : path.join(os.tmpdir(), `claude-${uid}`);
   return [
     ...workspaceFolders.map((f) => [f, path.basename(f), 4]),
     [temp, 'Claude', 6],
-    [path.join(HOME, 'Downloads'), 'Downloads', 1],
-    [path.join(HOME, 'Desktop'), 'Desktop', 1],
+    ...(personal ? [[path.join(HOME, 'Downloads'), 'Downloads', 1], [path.join(HOME, 'Desktop'), 'Desktop', 1]] : []),
   ];
 }
 
@@ -25,10 +29,10 @@ function roots(workspaceFolders) {
  * The newest images and PDFs of the last 14 days.
  * @returns {{file: string, name: string, kind: 'image'|'pdf', mtime: number, source: string}[]}
  */
-function recentPreviews(workspaceFolders, limit = 60) {
+function recentPreviews(workspaceFolders, limit = 60, personal = true) {
   const now = Date.now();
   const found = new Map();
-  for (const [root, source, depth] of roots(workspaceFolders)) {
+  for (const [root, source, depth] of roots(workspaceFolders, personal)) {
     const walk = (dir, level) => {
       let entries = [];
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }

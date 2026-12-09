@@ -19,6 +19,7 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Agent-to-agent messages.** Send a message from one chat to another agent; the reply is brought back to the first.
 - **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
 - **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
+- **Auto preview.** Images and Markdown an agent writes open by themselves in the editor group beside its chat; the `faustian.autoPreview` setting switches between off, images and Markdown, and every file.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.

@@ -222,6 +222,61 @@ function openPreview(file) {
   }
 }
 
+const MEDIA = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
+/** Files opened by auto preview and when, so the same file is not opened again right away. */
+const autoShown = new Map();
+
+/** Auto preview mode: 'off', 'media' (images and Markdown) or 'all' (every file an agent writes). */
+const autoPreviewMode = () => vscode.workspace.getConfiguration('faustian').get('autoPreview', 'media');
+
+/**
+ * Shows a file an agent just produced in the editor group to the right of its chat, without taking
+ * the keyboard away from the chat. Images open as images, Markdown as a rendered preview.
+ */
+async function autoPreview(file, panel) {
+  const mode = autoPreviewMode();
+  const ext = path.extname(file).toLowerCase();
+  const media = MEDIA.has(ext) || ext === '.md';
+  if (mode === 'off' || (mode === 'media' && !media) || !fs.existsSync(file)) { return; }
+  if (Date.now() - (autoShown.get(file) || 0) < 2000) { return; }
+  autoShown.set(file, Date.now());
+  const uri = vscode.Uri.file(file);
+  const options = { viewColumn: ((panel && panel.viewColumn) || vscode.ViewColumn.One) + 1, preserveFocus: true, preview: true };
+  try {
+    if (ext === '.md') { await vscode.commands.executeCommand('vscode.openWith', uri, 'vscode.markdown.preview.editor', options); }
+    else if (MEDIA.has(ext)) { await vscode.commands.executeCommand('vscode.open', uri, options); }
+    else { await vscode.window.showTextDocument(uri, options); }
+  } catch { /* a file that cannot be shown is simply not previewed */ }
+}
+
+/** Images already on disk when watching started, and the ones shown since: path → modified time. */
+const knownMedia = new Map();
+
+/**
+ * Catches images agents produce without an edit call (a script, a screenshot): while an agent is
+ * working, looks for image files that are new or changed in the open folders, the agents' working
+ * folders and the agents' scratch directory.
+ */
+function watchProducedMedia(first) {
+  const working = [...open.values()].filter((o) => ['running', 'permission'].includes(o.session.state));
+  if (!first && (!working.length || autoPreviewMode() === 'off')) { return; }
+  const folders = [...new Set([...workspacePaths(), ...working.map((o) => o.session.cwd)])].filter((f) => f !== HOME);
+  for (const f of recentPreviews(folders, 200, false)) {
+    const seen = knownMedia.get(f.file);
+    knownMedia.set(f.file, f.mtime);
+    if (first || f.kind !== 'image' || seen === f.mtime) { continue; }
+    const target = working.find((o) => o.panel.active) || working[0];
+    if (target) { autoPreview(f.file, target.panel); }
+  }
+}
+
+/** Switches auto preview between off, images and documents, and every file. */
+async function toggleAutoPreview() {
+  const next = { off: 'media', media: 'all', all: 'off' }[autoPreviewMode()] || 'media';
+  await vscode.workspace.getConfiguration('faustian').update('autoPreview', next, vscode.ConfigurationTarget.Global);
+  vscode.window.showInformationMessage(t({ off: 'autoOff', media: 'autoMedia', all: 'autoAll' }[next]));
+}
+
 /** Tells every open session which other agents it can message. */
 function updatePeers() {
   const sessions = [...open.values()].map((o) => o.session);
@@ -488,6 +543,7 @@ function openPanel(context, session) {
   open.set(session.id, { session, panel });
   session.autoRelays = 0;
   session.onTurnEnd = (reply) => autoRelay(session, reply);
+  session.onFileTouched = (file) => autoPreview(file, open.get(session.id)?.panel);
   panels.agents.refresh();
 
   let timer = null;
@@ -631,8 +687,12 @@ function activate(context) {
   const notes = new NotesProvider();
   // New previews show up without a manual refresh while the panel is on screen.
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
+  watchProducedMedia(true);
+  const mediaTimer = setInterval(() => watchProducedMedia(false), 4000);
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },
+    { dispose: () => clearInterval(mediaTimer) },
+    vscode.commands.registerCommand('faustian.toggleAutoPreview', toggleAutoPreview),
     vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
     vscode.window.registerTreeDataProvider('faustian.notes', notes),
     vscode.commands.registerCommand('faustian.refreshNotes', () => notes.refresh()),

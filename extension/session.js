@@ -32,6 +32,8 @@ class AgentSession {
     this.title = '';
     /** Text to put in front of the next prompt (e.g. who this agent was just connected to). */
     this.preface = '';
+    /** Called with the path of a file once the agent has finished writing it. @type {(file: string) => void} */
+    this.onFileTouched = () => {};
     /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
     this.onTurnEnd = () => {};
     this.usage = null;
@@ -320,6 +322,14 @@ class AgentSession {
     if (Array.isArray(u.content)) {
       tool.diffs = u.content.filter((c) => c.type === 'diff').map((c) => ({ path: c.path || '', oldText: c.oldText || '', newText: c.newText || '' }));
       tool.output = u.content.filter((c) => c.type === 'content').map((c) => textOf(c.content)).join('\n');
+    }
+    // Report a finished edit once, so the file can be previewed beside the chat.
+    if (tool.status === 'completed' && !tool.reported && ['edit', 'move'].includes(tool.toolKind)) {
+      const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
+      if (file) {
+        tool.reported = true;
+        this.onFileTouched(path.isAbsolute(file) ? file : path.join(this.cwd, file));
+      }
     }
     this.touch(owner || tool);
   }

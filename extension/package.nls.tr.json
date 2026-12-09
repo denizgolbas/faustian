@@ -11,5 +11,10 @@
   "cmd.linkClaude": "CLAUDE.md'yi AGENTS.md'ye Bağla",
   "cmd.refreshPreviews": "Önizlemeleri Yenile",
   "views.notes": "Notlar",
-  "views.previews": "Önizleme"
+  "views.previews": "Önizleme",
+  "cmd.toggleAutoPreview": "Otomatik Önizlemeyi Değiştir",
+  "cfg.auto": "Ajanın yazdığı dosyaları sohbetin yanında kendiliğinden göster.",
+  "cfg.auto.off": "Hiçbir zaman",
+  "cfg.auto.media": "Resimler ve Markdown",
+  "cfg.auto.all": "Her dosya"
 }

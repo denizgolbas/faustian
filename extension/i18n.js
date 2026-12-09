@@ -66,6 +66,7 @@ const STRINGS = {
     nInstructions: 'Agent Instructions', nMemory: 'Claude Memory', nSpecs: 'Specs And Notes', nSkills: 'Skills And Commands',
     nUser: 'user level', nClaudeMissing: 'CLAUDE.md missing: Claude does not read these', nLinked: 'CLAUDE.md → AGENTS.md linked',
     nSearch: 'Search Notes By Name Or Summary', nThisProject: 'this project',
+    autoOff: 'Auto preview is off.', autoMedia: 'Auto preview: images and Markdown an agent writes open beside its chat.', autoAll: 'Auto preview: every file an agent writes opens beside its chat.',
     pEmpty: 'No images or PDFs from the last 14 days.', pNew: 'new', pOpenFailed: 'Could not open: {0}',
     // side panels
     sNew: 'New Agent', sNoAgents: 'No agents are open.', sOpen: 'Open', sStop: 'Stop', sClose: 'Close',
@@ -150,6 +151,7 @@ const STRINGS = {
     nInstructions: 'Ajan Talimatları', nMemory: 'Claude Hafızası', nSpecs: 'Spec ve Notlar', nSkills: 'Skill ve Komutlar',
     nUser: 'kullanıcı düzeyi', nClaudeMissing: 'CLAUDE.md yok: Claude bunları okumuyor', nLinked: 'CLAUDE.md → AGENTS.md bağlantısı kuruldu',
     nSearch: 'Notları Ada Ya Da Özete Göre Ara', nThisProject: 'bu proje',
+    autoOff: 'Otomatik önizleme kapalı.', autoMedia: 'Otomatik önizleme: ajanın yazdığı resim ve Markdown dosyaları sohbetin yanında açılır.', autoAll: 'Otomatik önizleme: ajanın yazdığı her dosya sohbetin yanında açılır.',
     pEmpty: 'Son 14 günde resim ya da PDF yok.', pNew: 'yeni', pOpenFailed: 'Açılamadı: {0}',
     sNew: 'Yeni Ajan', sNoAgents: 'Açık ajan yok.', sOpen: 'Aç', sStop: 'Durdur', sClose: 'Kapat',
     lTalksWith: 'Şununla Konuşur', lConnected: 'Bu ajan artık {0} ajanına mesaj atabilir.', lDisconnected: 'Bu ajan artık {0} ajanına mesaj atmaz.', lLimit: '{0} otomatik mesajdan sonra durduruldu. Devam etmeleri için bir mesaj gönder.',
