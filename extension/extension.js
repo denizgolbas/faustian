@@ -14,6 +14,7 @@ const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const { PreviewPanel } = require('./preview');
 const i18n = require('./i18n');
+const tokenlog = require('./tokenlog');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -556,6 +557,57 @@ function setAccountColor(account, color) {
   log('account colour', { account: stored.id, color: stored.color });
 }
 
+/**
+ * The token log as a Markdown page: totals per account (today, this month, all time) and per tab.
+ * Read from the log files each time, so it always matches them.
+ */
+function tokenReport(rows) {
+  const n = (v) => (Number.isFinite(v) ? Math.round(v).toLocaleString(i18n.language() === 'tr' ? 'tr-TR' : 'en-GB') : '');
+  const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const day = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  const now = new Date();
+  const sum = (list) => {
+    const s = { turns: list.length, counted: 0, total: 0, input: 0, output: 0, cacheRead: 0, cost: new Map() };
+    for (const r of list) {
+      if (r.tokens) { s.counted++; for (const k of ['total', 'input', 'output', 'cacheRead']) { s[k] += r.tokens[k] || 0; } }
+      if (r.cost) { s.cost.set(r.cost.currency, (s.cost.get(r.cost.currency) || 0) + r.cost.amount); }
+    }
+    return s;
+  };
+  const tokens = (s) => (s.counted ? n(s.total) : s.turns ? t('tuNone') : '');
+  /** One count of a group, blank when no turn in it reported tokens. */
+  const part = (s, key) => (s.counted ? n(s[key]) : '');
+  const cost = (s) => [...s.cost].map(([c, a]) => `${a.toFixed(4)} ${c}`).join(', ');
+  const group = (key) => { const m = new Map(); for (const r of rows) { const k = key(r); if (!m.has(k)) { m.set(k, []); } m.get(k).push(r); } return m; };
+  const out = [`# ${t('tuTitle')}`, '', t('tuWhere', tokenlog.DIR.replace(HOME, '~')), '', t('tuNote'), ''];
+  if (!rows.length) { return [...out, t('tuEmpty'), ''].join('\n'); }
+  out.push(`## ${t('tuAccounts')}`, '', `| ${t('tuAccount')} | ${t('tuToday')} | ${t('tuMonth')} | ${t('tuAll')} | ${t('tuTurns')} | ${t('tuInput')} | ${t('tuOutput')} | ${t('tuCache')} | ${t('tuCost')} |`, '|---|--:|--:|--:|--:|--:|--:|--:|--:|');
+  for (const list of group((r) => r.account).values()) {
+    const all = sum(list);
+    const today = sum(list.filter((r) => day(new Date(r.at)) === day(now)));
+    const month = sum(list.filter((r) => { const d = new Date(r.at); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }));
+    out.push(`| ${cell(list[list.length - 1].accountName)} | ${tokens(today)} | ${tokens(month)} | ${tokens(all)} | ${all.turns} | ${part(all, 'input')} | ${part(all, 'output')} | ${part(all, 'cacheRead')} | ${cost(all)} |`);
+  }
+  out.push('', `## ${t('tuTabs')}`, '', `| ${t('tuTab')} | ${t('tuAccount')} | ${t('tuProject')} | ${t('tuTurns')} | ${t('tuAll')} | ${t('tuOutput')} | ${t('tuLast')} |`, '|---|---|---|--:|--:|--:|---|');
+  // A chat keeps its id across restarts; its tab is listed under the title it had last.
+  const tabs = [...group((r) => r.chat || `${r.account}:${r.nickname}`).values()].sort((a, b) => b[b.length - 1].at.localeCompare(a[a.length - 1].at));
+  for (const list of tabs.slice(0, 200)) {
+    const last = list[list.length - 1];
+    const s = sum(list);
+    const when = new Date(last.at).toLocaleString(i18n.language() === 'tr' ? 'tr-TR' : 'en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    out.push(`| ${cell(last.tab)} | ${cell(last.accountName)} | ${cell(last.cwd === HOME ? t('tuFree') : path.basename(last.cwd || ''))} | ${s.turns} | ${tokens(s)} | ${part(s, 'output')} | ${when} |`);
+  }
+  return [...out, ''].join('\n');
+}
+
+/** Opens the token usage page, written fresh from the log next to it. */
+async function showTokenUsage() {
+  const file = path.join(tokenlog.DIR, 'summary.md');
+  fs.mkdirSync(tokenlog.DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, tokenReport(tokenlog.readAll()));
+  await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(file));
+}
+
 /** Renames an account's card. Only the display name changes; the account's directory stays. */
 async function renameAccount(account) {
   const label = await vscode.window.showInputBox({ prompt: t('renameAsk'), value: account.label, validateInput: (v) => (v.trim() ? null : t('renameEmpty')) });
@@ -951,6 +1003,22 @@ function attachPanel(context, session, panel) {
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
+  // Every turn goes into the token log with the account and the tab it ran in. A turn the agent
+  // refused (a limit, a lost connection) used nothing and is left out.
+  session.onTurnUsage = (turn) => turn.stop !== 'error' && tokenlog.record({
+    account: session.account.id,
+    accountName: `${TOOLS[session.account.tool].name} · ${session.account.label}`,
+    tool: session.account.tool,
+    tab: titleOf(session),
+    nickname: session.nickname,
+    chat: session.sessionId,
+    cwd: session.cwd,
+    model: session.modelName() || null,
+    stop: turn.stop,
+    ms: turn.ms,
+    tokens: tokenlog.tokensOf(turn.usage),
+    cost: turn.cost,
+  });
   session.onFileTouched = (file) => addProduced(open.get(session.id), file);
   // A reopened chat gets back the documents it had produced, without anything popping up.
   session.onReplayed = (files) => {
@@ -1126,6 +1194,7 @@ function activate(context) {
     { dispose: () => clearInterval(usageTimer) },
     vscode.window.registerWebviewViewProvider('faustian.accounts', panels.accounts),
     vscode.commands.registerCommand('faustian.refreshUsage', () => refreshUsage(true)),
+    vscode.commands.registerCommand('faustian.tokenUsage', showTokenUsage),
     vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
     vscode.commands.registerCommand('faustian.addAccount', addAccount),
     vscode.commands.registerCommand('faustian.installAdapters', installAdapters),

@@ -31,6 +31,7 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Hand a chat to another account.** From the composer, a chat can be handed over to another account (any tool): a new chat starts in the same folder from a handover, written by the current agent or built from the transcript when that account is at its limit.
 - **Faustian Dark.** A colour theme taken from the logo. Account cards and chats carry each tool's logo.
 - **A colour per account.** Each account's card, chats and chat tabs are shown in its own colour, so two accounts of one tool can be told apart. Change it with Colour on the card: pick, then Save.
+- **Token log.** Every finished turn is written to `~/.faustian/usage/<year>-<month>.jsonl` with its account, tab, project, model and token counts (and cost, when the agent reports one). The files are only appended to; Faustian never deletes them. The chart button on the accounts panel opens a summary per account (today, this month, all) and per tab.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.

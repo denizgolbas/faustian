@@ -48,6 +48,14 @@ class AgentSession {
     this.onFileTouched = () => {};
     /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
     this.onTurnEnd = () => {};
+    /**
+     * Called when a turn ends with what it used: the token counts the agent reported (null when it
+     * reports none), the cost it reported for the turn, and how the turn ended.
+     * @type {(turn: {usage: object|null, cost: {amount: number, currency: string}|null, stop: string, ms: number}) => void}
+     */
+    this.onTurnUsage = () => {};
+    /** The chat's running cost, when the agent reports one (OpenCode, for paid models). */
+    this.cost = null;
     this.usage = null;
     this.sessionId = '';
     this.waiters = new Map();
@@ -167,6 +175,12 @@ class AgentSession {
     const start = this.items.length;
     this.append({ kind: 'user', text, label: opts.label || null });
     this.setState('running');
+    const started = Date.now();
+    const costBefore = this.cost ? this.cost.amount : 0;
+    const used = (usage, stop) => {
+      const cost = this.cost && this.cost.amount !== costBefore ? { amount: this.cost.amount - costBefore, currency: this.cost.currency } : null;
+      try { this.onTurnUsage({ usage: usage || null, cost, stop, ms: Date.now() - started }); } catch { /* never breaks the chat */ }
+    };
     const finish = () => {
       const reply = this.items.slice(start).filter((i) => i.kind === 'agent').map((i) => i.text).join('\n\n').trim();
       if (opts.onDone) { opts.onDone(reply); }
@@ -178,6 +192,7 @@ class AgentSession {
     this.connection.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] }).then(
       (result) => {
         const reason = result.stopReason || 'end_turn';
+        used(result.usage, reason);
         if (reason !== 'end_turn') { this.append({ kind: 'notice', text: STOP_TEXTS[reason] ? t(STOP_TEXTS[reason]) : t('stopOther', reason) }); }
         if (this.state !== 'ended') { this.setState('idle'); }
         finish();
@@ -186,6 +201,7 @@ class AgentSession {
       (err) => {
         if (this.state === 'ended') { return; }
         this.append({ kind: 'notice', text: t('error', err.message) });
+        used(null, 'error');
         this.setState('idle');
         finish();
       },
@@ -271,6 +287,7 @@ class AgentSession {
         if (typeof u.title === 'string' && u.title.trim()) { this.title = u.title.trim(); this.onChange(); }
         break;
       case 'usage_update':
+        if (u.cost && Number.isFinite(u.cost.amount)) { this.cost = { amount: u.cost.amount, currency: u.cost.currency || 'USD' }; }
         if (typeof u.used === 'number' && typeof u.size === 'number') { this.usage = { used: u.used, size: u.size }; this.onChange(); }
         break;
       default:
