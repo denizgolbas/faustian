@@ -1,4 +1,6 @@
-# Faustian
+<p align="center"><img src="assets/icon-512.png" width="160" alt="Faustian: a person kneeling before a horned robot agent"></p>
+
+<h1 align="center">Faustian</h1>
 
 An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
@@ -20,7 +22,7 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
 - **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
 - **Previews that follow the chat.** One preview tab sits beside the chats and shows the files produced by the agent of the chat in front: images, rendered Markdown, PDFs, spreadsheets (`.xlsx`, `.csv`), SQL and other text. With several files a strip of small previews picks which one is shown; switching chats switches the previews. Only what a chat's own agent writes or points at in its reply appears. The `faustian.autoPreview` setting switches between off, documents only, and every file.
-- **Projects.** Starting an agent asks where it should work: the free area or a project folder. A project remembers its last chat per account, so it can be continued.
+- **Projects and earlier chats.** Starting an agent asks where it should work: the free area or a project folder. The folders the account already has chats in are offered, whichever program those chats were made in (the Codex app, Claude Code, Antigravity), and any earlier chat of a folder can be reopened and continued.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.

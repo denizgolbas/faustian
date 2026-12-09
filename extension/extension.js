@@ -102,8 +102,8 @@ function loadAccounts() {
 }
 
 function saveAccounts(accounts) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2));
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2), { mode: 0o600 });
 }
 
 /** Turns a short name into a directory-safe slug: "İş Hesabı" → "is-hesabi". */
@@ -133,7 +133,7 @@ async function addAccount() {
   const id = `${tool.id}-${slug(label)}`;
   if (accounts.some((a) => a.id === id)) { vscode.window.showErrorMessage(t('accountExists')); return; }
   const directory = path.join(DATA_DIR, 'accounts', id);
-  fs.mkdirSync(directory, { recursive: true });
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   accounts.push({ id, tool: tool.id, label, directory, isDefault: false });
   saveAccounts(accounts);
   if (panels) { panels.accounts.refresh(); }
@@ -551,8 +551,8 @@ async function guardDefault(account, status) {
   const before = seen[account.tool];
   const remember = () => {
     seen[account.tool] = { identity: status.identity, email: status.email };
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(DEFAULTS_FILE, JSON.stringify(seen, null, 2));
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(DEFAULTS_FILE, JSON.stringify(seen, null, 2), { mode: 0o600 });
   };
   if (!before) { remember(); return; }
   const key = `${account.tool}:${before.identity}:${status.identity}`;
@@ -585,15 +585,6 @@ async function newChat(context, account) {
   );
   if (!picked) { return; }
   if (picked.add) { await addAccount(); return; }
-  const place = await pickPlace();
-  if (!place) { return; }
-  let resumeId = place.project ? projects.lastSession(place.cwd, picked.account.id) : null;
-  if (resumeId) {
-    const answer = await vscode.window.showQuickPick([{ label: t('resumeYes'), resume: true }, { label: t('resumeNo') }], { placeHolder: t('resumeAsk', path.basename(place.cwd)) });
-    if (!answer) { return; }
-    if (!answer.resume) { resumeId = null; }
-  }
-  const cwd = place.cwd;
   let command;
   try {
     command = commandFor(picked.account);
@@ -603,27 +594,80 @@ async function newChat(context, account) {
     if (answer !== t('adaptersInstall') || !(await installAdapters())) { return; }
     try { command = commandFor(picked.account); } catch (again) { vscode.window.showErrorMessage(again.message); return; }
   }
-  const session = new AgentSession({ account: picked.account, nickname: nextNickname(), cwd, command });
-  // A project remembers its last chat per account, so it can be continued next time.
-  if (place.project) { session.onSessionId = (id) => projects.remember(cwd, picked.account.id, id); }
+  // The agent is started first, so the account's earlier chats can be offered: the folders it has
+  // worked in become projects to pick, and a folder's chats can be continued.
+  const session = new AgentSession({ account: picked.account, nickname: nextNickname(), cwd: HOME, command });
+  let earlier = [];
+  try {
+    earlier = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: t('connecting', TOOLS[picked.account.tool].name) }, async () => {
+      await session.connect();
+      return session.listSessions().catch(() => []);
+    });
+  } catch (err) {
+    session.close();
+    vscode.window.showErrorMessage(t('startFailed', err.message));
+    return;
+  }
+  const place = await pickPlace(earlier);
+  if (!place) { session.close(); return; }
+  let resumeId = null;
+  const chats = earlier.filter((c) => c.cwd === place.cwd);
+  if (chats.length) {
+    const answer = await vscode.window.showQuickPick(
+      [
+        { label: `$(add) ${t('resumeNo')}` },
+        { label: t('earlierChats'), kind: vscode.QuickPickItemKind.Separator },
+        ...chats.slice(0, 40).map((c) => ({ label: c.title || t('untitledChat'), description: when(c.updatedAt), resume: c.sessionId })),
+      ],
+      { placeHolder: t('resumeAsk', place.project ? path.basename(place.cwd) : t('freeArea')), matchOnDescription: true },
+    );
+    if (!answer) { session.close(); return; }
+    resumeId = answer.resume || null;
+  }
+  session.cwd = place.cwd;
+  if (place.project) { projects.remember(place.cwd); }
   openPanel(context, session);
-  session.start(undefined, resumeId);
+  session.open(undefined, resumeId);
+}
+
+/** A past moment in a few words: "today 14:05", "yesterday", "3 Dec". */
+function when(ms) {
+  if (!ms) { return ''; }
+  const d = new Date(ms), now = new Date();
+  const locale = i18n.language() === 'tr' ? 'tr-TR' : 'en-GB';
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (days === 0) { return `${t('sToday')} ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`; }
+  if (days === 1) { return t('yesterday'); }
+  return d.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) });
 }
 
 /**
  * Asks where the agent should work: the free area (no project, the home folder) or a project
- * folder. Projects used before come first, then repositories found on disk.
+ * folder. Offered, in order: the folder open in the window, the folders this account already has
+ * chats in (whatever program they were made in), folders used before, and repositories on disk.
+ * @param {{cwd: string, updatedAt: number}[]} earlier The account's earlier chats.
  * @returns {Promise<{cwd: string, project: boolean} | undefined>}
  */
-async function pickPlace() {
+async function pickPlace(earlier) {
   const open = workspacePaths();
-  const listed = projects.list().filter((p) => !open.includes(p.path));
+  // Folders with chats, newest chat first, each with how many chats it has.
+  const withChats = new Map();
+  for (const chat of earlier) {
+    if (chat.cwd === HOME || open.includes(chat.cwd) || !fs.existsSync(chat.cwd)) { continue; }
+    const entry = withChats.get(chat.cwd) || { count: 0, last: 0 };
+    entry.count += 1;
+    entry.last = Math.max(entry.last, chat.updatedAt);
+    withChats.set(chat.cwd, entry);
+  }
+  const listed = projects.list().filter((p) => !open.includes(p.path) && !withChats.has(p.path));
   const item = (folder, note) => ({ label: `$(folder) ${path.basename(folder)}`, description: [note, path.dirname(folder).replace(HOME, '~')].filter(Boolean).join(' · '), cwd: folder, project: true });
+  const chatNote = (c) => `${c.count === 1 ? t('chats1') : t('chats', c.count)} · ${when(c.last)}`;
   const picked = await vscode.window.showQuickPick(
     [
       { label: `$(comment) ${t('freeArea')}`, description: t('freeAreaHint'), cwd: HOME, project: false },
       { label: t('projects'), kind: vscode.QuickPickItemKind.Separator },
       ...open.map((f) => item(f, t('openHere'))),
+      ...[...withChats.entries()].sort((x, y) => y[1].last - x[1].last).slice(0, 40).map(([folder, c]) => item(folder, chatNote(c))),
       ...listed.map((p) => item(p.path, p.lastUsed ? t('usedBefore') : '')),
       { label: `$(folder-opened) ${t('chooseFolder')}`, choose: true },
     ],

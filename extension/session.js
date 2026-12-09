@@ -50,7 +50,10 @@ class AgentSession {
     this.dirty = new Set();
     /** Called whenever something changes (to refresh the screen). @type {() => void} */
     this.onChange = () => {};
-    this.connection = new ACPConnection(command.executable, command.args, command.env, cwd);
+    /** What the agent said it can do; set by `connect`. */
+    this.capabilities = {};
+    // The process itself runs in the home folder; each chat names its own folder when it is opened.
+    this.connection = new ACPConnection(command.executable, command.args, command.env, os.homedir());
     this.connection.onNotification = (method, params) => this.handleNotification(method, params);
     this.connection.onRequest = (method, params) => this.handleRequest(method, params);
     this.connection.onExit = (code, stderr) => this.exited(code, stderr);
@@ -58,20 +61,51 @@ class AgentSession {
 
   /** Starts the process, performs the handshake and opens a session; sends `prompt` if given. */
   /**
-   * @param {string} [prompt] First message to send.
-   * @param {string} [resumeId] Id of an earlier chat to reopen instead of starting a new one.
+   * Starts the agent process and performs the handshake. After this the agent's earlier chats can
+   * be listed; `open` then opens a chat. Throws when the agent cannot be reached.
    */
-  async start(prompt, resumeId) {
+  async connect() {
+    this.connection.start();
+    const init = await this.connection.request('initialize', {
+      protocolVersion: 1,
+      // `subagents` asks the agent to report subagents as their own updates instead of one opaque tool call.
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {} },
+      clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
+    });
+    this.capabilities = init.agentCapabilities || {};
+  }
+
+  /**
+   * The chats this account already has, newest first, whichever program they were made in (the
+   * agent's own app counts too). Empty when the agent cannot list them.
+   * @param {string} [cwd] Only chats of this folder.
+   * @returns {Promise<{sessionId: string, cwd: string, title: string, updatedAt: number}[]>}
+   */
+  async listSessions(cwd) {
+    if (!this.capabilities || !(this.capabilities.sessionCapabilities || {}).list) { return []; }
+    const all = [];
+    let cursor;
+    // A few pages are enough to offer recent work; an account can have thousands of chats.
+    for (let page = 0; page < 4; page++) {
+      const result = await this.connection.request('session/list', { ...(cwd ? { cwd } : {}), ...(cursor ? { cursor } : {}) });
+      for (const s of result.sessions || []) {
+        if (s.sessionId && s.cwd) { all.push({ sessionId: s.sessionId, cwd: s.cwd, title: s.title || '', updatedAt: s.updatedAt ? Date.parse(s.updatedAt) || 0 : 0 }); }
+      }
+      cursor = result.nextCursor;
+      if (!cursor) { break; }
+    }
+    return all.sort((x, y) => y.updatedAt - x.updatedAt);
+  }
+
+  /**
+   * Opens a chat in `this.cwd`: a new one, or an earlier one when `resumeId` is given.
+   * @param {string} [prompt] First message to send.
+   * @param {string} [resumeId] Id of the earlier chat to reopen.
+   */
+  async open(prompt, resumeId) {
     try {
-      this.connection.start();
-      const init = await this.connection.request('initialize', {
-        protocolVersion: 1,
-        // `subagents` asks the agent to report subagents as their own updates instead of one opaque tool call.
-        clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {} },
-        clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
-      });
       let session = null;
-      if (resumeId && init.agentCapabilities && init.agentCapabilities.loadSession) {
+      if (resumeId && this.capabilities.loadSession) {
         // The agent plays the earlier chat back as ordinary updates, then answers the request.
         this.replaying = true;
         this.sessionId = resumeId;
@@ -95,6 +129,18 @@ class AgentSession {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
     }
+  }
+
+  /** Connects and opens a chat in one go. */
+  async start(prompt, resumeId) {
+    try {
+      await this.connect();
+    } catch (err) {
+      this.setState('failed');
+      this.append({ kind: 'notice', text: t('startFailed', err.message) });
+      return;
+    }
+    await this.open(prompt, resumeId);
   }
 
   /**

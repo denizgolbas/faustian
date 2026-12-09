@@ -1,5 +1,5 @@
-// Projects: the folders an agent can be started in. A project remembers when it was last used and,
-// per account, the last chat that ran in it, so that chat can be continued.
+// Projects: the folders an agent can be started in. A project remembers when it was last used, so
+// it is offered first. Which chats a folder has is asked from the agents themselves.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -7,29 +7,23 @@ const path = require('path');
 const HOME = os.homedir();
 const FILE = path.join(HOME, '.faustian', 'projects.json');
 
-/** @returns {{path: string, lastUsed: number, sessions: Record<string, string>}[]} */
+/** @returns {{path: string, lastUsed: number}[]} */
 function load() {
   try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { return []; }
 }
 
 function save(projects) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, JSON.stringify(projects, null, 2));
+  fs.writeFileSync(FILE, JSON.stringify(projects, null, 2), { mode: 0o600 });
 }
 
-/** Marks a project as used now and, when given, remembers the chat an account has in it. */
-function remember(folder, accountId, sessionId) {
+/** Marks a project as used now, so it is offered first next time. */
+function remember(folder) {
   const projects = load();
   let project = projects.find((p) => p.path === folder);
-  if (!project) { project = { path: folder, lastUsed: 0, sessions: {} }; projects.push(project); }
+  if (!project) { project = { path: folder, lastUsed: 0 }; projects.push(project); }
   project.lastUsed = Date.now();
-  if (accountId && sessionId) { project.sessions = { ...(project.sessions || {}), [accountId]: sessionId }; }
   save(projects);
-}
-
-/** The chat an account last had in a project, if any. */
-function lastSession(folder, accountId) {
-  return load().find((p) => p.path === folder)?.sessions?.[accountId] || null;
 }
 
 /**
@@ -61,4 +55,4 @@ function list() {
   return [...used, ...discover().filter((d) => !known.has(d)).sort().map((d) => ({ path: d, lastUsed: 0 }))];
 }
 
-module.exports = { list, remember, lastSession };
+module.exports = { list, remember };
