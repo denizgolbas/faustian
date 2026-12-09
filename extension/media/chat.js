@@ -7,7 +7,7 @@
   const queue = document.getElementById('queue');
   const menu = document.getElementById('menu');
 
-  const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7' };
+  const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0' };
   const STR = window.STR || {};
   /** Interface string for `key`, with `{0}`, `{1}`… replaced by `args`. */
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
@@ -196,7 +196,7 @@
 
   // ---- Composer ----
 
-  const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity' }[meta.account.tool] || meta.account.tool);
+  const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok' }[meta.account.tool] || meta.account.tool);
 
   /** This chat's subagents, in the order they were launched. */
   const subagents = () => order.map((id) => items.get(id)).filter((i) => i && i.kind === 'subagent');
@@ -371,6 +371,8 @@
     }
     if (m.type !== 'update') { return; }
     meta = m.meta;
+    // What the editor needs to bring this chat back after a restart.
+    if (meta.sessionId) { vscode.setState({ accountId: meta.account.id, sessionId: meta.sessionId, cwd: meta.cwd, nickname: meta.nickname }); }
     order = m.order;
     const changed = new Set();
     for (const item of m.items) { items.set(item.id, item); changed.add(item.id); }

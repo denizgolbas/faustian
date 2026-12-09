@@ -53,6 +53,7 @@ async function readStatus(account, opts = {}) {
     if (account.tool === 'claude') { await claude(account, status, opts); }
     else if (account.tool === 'codex') { codex(account, status); }
     else if (account.tool === 'antigravity') { antigravity(status, opts); }
+    else if (account.tool === 'grok') { grok(account, status, opts); }
     else { gemini(account, status); }
   } catch {
     status.note = 'usageUnreadable';
@@ -257,6 +258,31 @@ function antigravity(s, opts) {
     }
   }
   if (s.windows.length) { s.updatedAt = Date.now(); } else { s.note = 'usageNotAvailable'; }
+}
+
+// ---- Grok ----
+
+/**
+ * Grok keeps its sign-in in `auth.json` inside its home folder (GROK_HOME for a separate account).
+ * The file can outlive the sign-in, so the tool itself is asked whether it is still signed in.
+ */
+function grok(account, s, opts) {
+  const home = account.isDefault ? path.join(HOME, '.grok') : account.directory;
+  const entry = Object.values(readJSON(path.join(home, 'auth.json')) || {})[0];
+  if (!entry || !opts.binary) { s.note = 'signInMissing'; return; }
+  s.email = entry.email || null;
+  s.identity = entry.user_id || entry.email || null;
+  s.plan = 'Grok';
+  let out = '';
+  try {
+    out = execFileSync(opts.binary, ['models'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(account.isDefault ? {} : { GROK_HOME: home }) } });
+  } catch (err) {
+    out = String((err && (err.stdout || err.stderr)) || '');
+  }
+  if (/not authenticated/i.test(out)) { s.note = 'signInMissing'; return; }
+  s.auth = 'ok';
+  // Grok does not report how much of a limit is used.
+  s.note = 'usageNotAvailable';
 }
 
 // ---- Gemini ----

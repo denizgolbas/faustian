@@ -38,6 +38,10 @@ class AgentSession {
     this.onSessionId = () => {};
     /** True while an earlier chat is being played back; nothing in it should trigger anything. */
     this.replaying = false;
+    /** Files the earlier chat had written, in order; handed to `onReplayed` after the playback. */
+    this.replayedFiles = [];
+    /** @type {(files: string[]) => void} */
+    this.onReplayed = () => {};
     /** Called with the path of a file once the agent has finished writing it. @type {(file: string) => void} */
     this.onFileTouched = () => {};
     /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
@@ -116,6 +120,7 @@ class AgentSession {
           this.append({ kind: 'notice', text: t('resumeFailed') });
         }
         this.replaying = false;
+        this.onReplayed(this.replayedFiles);
       }
       if (!session) {
         session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: [] });
@@ -397,6 +402,11 @@ class AgentSession {
       tool.output = u.content.filter((c) => c.type === 'content').map((c) => textOf(c.content)).join('\n');
     }
     // Report a finished edit once, so the file can be previewed beside the chat.
+    // During a playback the file is only noted (once, when its edit is complete), never announced.
+    if (this.replaying && !tool.noted && tool.status === 'completed' && ['edit', 'move'].includes(tool.toolKind)) {
+      const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
+      if (file) { tool.noted = true; this.replayedFiles.push(path.isAbsolute(file) ? file : path.join(this.cwd, file)); }
+    }
     if (this.replaying) { tool.reported = true; }
     if (tool.status === 'completed' && !tool.reported && ['edit', 'move'].includes(tool.toolKind)) {
       const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
@@ -469,7 +479,8 @@ class AgentSession {
     return {
       meta: {
         nickname: this.nickname,
-        account: { tool: this.account.tool, label: this.account.label, color: this.account.color || null },
+        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null },
+        sessionId: this.sessionId,
         cwd: this.cwd,
         // The project's name; empty in the free area (the home folder).
         project: this.cwd === os.homedir() ? '' : path.basename(this.cwd),

@@ -2,11 +2,11 @@
 
 <h1 align="center">Faustian</h1>
 
-An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
+An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
-> **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory. Antigravity connects but has not been run signed in. Not yet verified: Codex and Gemini CLI chats, and every Linux build.
+> **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory; Codex (listing and reopening chats); Antigravity (a signed-in chat that writes a file). Grok connects but has not been run signed in. Not yet verified: Gemini CLI chats and every Linux build.
 
 ## About the name
 
@@ -23,6 +23,7 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
 - **Previews that follow the chat.** One preview tab sits beside the chats and shows the files produced by the agent of the chat in front: images, rendered Markdown, PDFs, spreadsheets (`.xlsx`, `.csv`), SQL and other text. With several files a strip of small previews picks which one is shown; switching chats switches the previews. Only what a chat's own agent writes or points at in its reply appears. The `faustian.autoPreview` setting switches between off, documents only, and every file.
 - **Projects and earlier chats.** Starting an agent asks where it should work: the free area or a project folder. The folders the account already has chats in are offered, whichever program those chats were made in (the Codex app, Claude Code, Antigravity), and any earlier chat of a folder can be reopened and continued.
+- **Tabs come back.** Chats that were open when the editor was closed reopen with it: same account, same folder, same conversation.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.
@@ -34,7 +35,7 @@ The usage shown for Claude comes from the endpoint behind Claude Code's own usag
 ## Requirements
 
 - Node.js 22 or newer (`node` and `npm` on your PATH)
-- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `agy` (Antigravity), `gemini`
+- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `agy` (Antigravity), `grok`, `gemini`
 
 Google retired Gemini CLI's sign-in for individual accounts in favour of Antigravity. Antigravity keeps a single sign-in in the system keyring, so Faustian shows one Antigravity account.
 

@@ -32,12 +32,13 @@ const TOOLS = {
   claude: { name: 'Claude Code', env: 'CLAUDE_CONFIG_DIR', home: '.claude', login: 'claude', adapter: 'claude-agent-acp', binaryEnv: 'CLAUDE_CODE_EXECUTABLE' },
   codex: { name: 'Codex', env: 'CODEX_HOME', home: '.codex', login: 'codex login', adapter: 'codex-acp', binaryEnv: 'CODEX_PATH' },
   gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini', acpArgs: ['--acp'] },
+  grok: { name: 'Grok', env: 'GROK_HOME', home: '.grok', login: 'grok login', acpArgs: ['agent', 'stdio'] },
   // Antigravity keeps one sign-in in the system keyring; there is no account directory to separate.
   antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
 };
 
 /** Each tool's own colour, used by the first account of that tool. */
-const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7' };
+const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0' };
 /** Colours handed to further accounts, so two accounts of one tool can be told apart. */
 const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
 
@@ -71,6 +72,7 @@ function hasDefaultLogin(tool) {
   try {
     if (tool === 'claude') { return !!JSON.parse(fs.readFileSync(path.join(HOME, '.claude.json'), 'utf8')).oauthAccount; }
     if (tool === 'codex') { return fs.existsSync(path.join(HOME, '.codex', 'auth.json')); }
+    if (tool === 'grok') { return fs.existsSync(path.join(HOME, '.grok', 'auth.json')); }
     return fs.existsSync(path.join(HOME, '.gemini', 'oauth_creds.json'));
   } catch { return false; }
 }
@@ -493,7 +495,9 @@ async function signIn(account) {
     watchSignIn(account);
     return;
   }
-  if (account.isDefault || !account.directory.startsWith(own)) {
+  // A default that has no sign-in at all has nothing to overwrite, so signing in to it is allowed.
+  const emptyDefault = account.isDefault && statuses.get(account.id)?.auth === 'missing';
+  if (!emptyDefault && (account.isDefault || !account.directory.startsWith(own))) {
     vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
     return;
   }
@@ -506,9 +510,9 @@ async function signIn(account) {
   // The account directory is written into the command itself, so the sign-in cannot fall back to
   // the default login if the terminal's environment is lost or overridden.
   const quoted = "'" + account.directory.replace(/'/g, "'\\''") + "'";
-  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { [TOOLS[account.tool].env]: account.directory } });
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: emptyDefault ? {} : { [TOOLS[account.tool].env]: account.directory } });
   terminal.show();
-  terminal.sendText(`${TOOLS[account.tool].env}=${quoted} ${command}`);
+  terminal.sendText(emptyDefault ? command : `${TOOLS[account.tool].env}=${quoted} ${command}`);
   watchSignIn(account);
 }
 
@@ -722,13 +726,41 @@ function syncTabColor() {
 
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
+  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), vscode.ViewColumn.Active, { retainContextWhenHidden: true });
+  attachPanel(context, session, panel);
+}
+
+/**
+ * Reopens the chats that were open when the editor was closed. The editor brings their tabs back
+ * and hands each one over with what its page saved: the account, the folder and the chat's id. The
+ * agent is started again and plays the chat back.
+ */
+function restoreChats(context) {
+  return vscode.window.registerWebviewPanelSerializer('faustianChat', {
+    async deserializeWebviewPanel(panel, state) {
+      const account = state && loadAccounts().find((a) => a.id === state.accountId);
+      let command = null;
+      try { command = account && state.sessionId ? commandFor(account) : null; } catch { /* tool or components gone */ }
+      if (!command) {
+        log('chat not restored', { account: state && state.accountId, hasSession: !!(state && state.sessionId) });
+        panel.dispose();
+        return;
+      }
+      const taken = new Set([...open.values()].map((o) => o.session.nickname));
+      const session = new AgentSession({ account, nickname: state.nickname && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
+      attachPanel(context, session, panel);
+      log('chat restored', { account: account.id, cwd: session.cwd });
+      session.start(undefined, state.sessionId);
+    },
+  });
+}
+
+/** Wires a chat tab (new, or brought back by the editor) to its session. */
+function attachPanel(context, session, panel) {
   // The tab shows the model until the topic is known, then the topic.
   const tabTitle = () => titleOf(session);
-  const panel = vscode.window.createWebviewPanel('faustianChat', tabTitle(), vscode.ViewColumn.Active, {
-    enableScripts: true,
-    retainContextWhenHidden: true,
-    localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
-  });
+  panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
+  panel.title = tabTitle();
   const color = session.account.color || TOOL_COLORS[session.account.tool];
   const runningSubagents = () => session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length;
   let shownSubagents = 0;
@@ -742,6 +774,12 @@ function openPanel(context, session) {
   session.autoRelays = 0;
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
   session.onFileTouched = (file) => addProduced(open.get(session.id), file);
+  // A reopened chat gets back the documents it had produced, without anything popping up.
+  session.onReplayed = (files) => {
+    const entry = open.get(session.id);
+    const documents = files.filter((f) => { const ext = path.extname(f).toLowerCase(); return (MEDIA.has(ext) || ext === '.md' || !!VIEWERS[ext]) && fs.existsSync(f); });
+    if (entry && documents.length) { entry.files = [...new Set(documents.reverse())].slice(0, 60); }
+  };
 
   let timer = null;
   let ready = false;
@@ -890,6 +928,7 @@ function activate(context) {
     { dispose: () => clearInterval(previewTimer) },
     { dispose: () => preview.dispose() },
     vscode.commands.registerCommand('faustian.toggleAutoPreview', toggleAutoPreview),
+    restoreChats(context),
     vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
     vscode.window.registerTreeDataProvider('faustian.notes', notes),
     vscode.commands.registerCommand('faustian.refreshNotes', () => notes.refresh()),

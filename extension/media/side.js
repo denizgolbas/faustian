@@ -3,7 +3,7 @@
   const vscode = acquireVsCodeApi();
   const STR = window.STR || {};
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
-  const TOOLS = { claude: { name: 'Claude Code', color: '#d97757' }, codex: { name: 'Codex', color: '#10a37f' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa' }, antigravity: { name: 'Antigravity', color: '#9a7bf7' } };
+  const TOOLS = { claude: { name: 'Claude Code', color: '#d97757' }, codex: { name: 'Codex', color: '#10a37f' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa' }, antigravity: { name: 'Antigravity', color: '#9a7bf7' }, grok: { name: 'Grok', color: '#c2c8d0' } };
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const root = document.getElementById('root');
   const locale = STR.lang === 'tr' ? 'tr-TR' : 'en-GB';
@@ -27,7 +27,7 @@
       const alert = peak >= 100 ? `<span class="badge bad">${esc(T('sLimit'))}</span>` : peak >= 80 ? `<span class="badge wait">${esc(T('sOver80'))}</span>` : '';
       const main = !s || s.auth === 'ok'
         ? `<button class="pri" data-act="start" data-id="${esc(a.id)}">${esc(T('sStart'))}</button>`
-        : a.isDefault && !a.single ? '' : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`;
+        : a.isDefault && !a.single && s.auth !== 'missing' ? '' : `<button class="pri" data-act="login" data-id="${esc(a.id)}">${esc(T('sSignIn'))}</button>`;
       // Secondary actions are plain links, kept apart from the main button.
       const links = [
         (!a.isDefault || a.single) && s && s.auth === 'ok' ? ['login', 'sSignInAgain'] : null,
