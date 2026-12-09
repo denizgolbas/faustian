@@ -364,6 +364,7 @@ async function signIn(account) {
     const terminal = vscode.window.createTerminal({ name: t('loginTerminal', TOOLS[account.tool].name) });
     terminal.show();
     terminal.sendText(TOOLS[account.tool].login);
+    watchSignIn(account);
     return;
   }
   if (account.isDefault || !account.directory.startsWith(own)) {
@@ -382,6 +383,30 @@ async function signIn(account) {
   const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { [TOOLS[account.tool].env]: account.directory } });
   terminal.show();
   terminal.sendText(`${TOOLS[account.tool].env}=${quoted} ${command}`);
+  watchSignIn(account);
+}
+
+/** Sign-in watchers by account id, so starting a second sign-in replaces the first watcher. */
+const signInWatchers = new Map();
+
+/**
+ * While a sign-in is under way in the terminal, re-reads the account every few seconds so its card
+ * shows the new state by itself. Stops after three minutes, or shortly after the state changes.
+ */
+function watchSignIn(account) {
+  clearInterval(signInWatchers.get(account.id));
+  const before = JSON.stringify([statuses.get(account.id)?.auth, statuses.get(account.id)?.identity]);
+  let ticks = 0;
+  const timer = setInterval(async () => {
+    ticks += 1;
+    const stored = loadAccounts().find((a) => a.id === account.id);
+    if (!stored || ticks > 36) { clearInterval(timer); return; }
+    const next = await readStatus(stored, { binary: which(binaryOf(stored.tool)) });
+    statuses.set(stored.id, next);
+    if (panels) { panels.accounts.refresh(); }
+    if (next.auth === 'ok' && JSON.stringify([next.auth, next.identity]) !== before) { clearInterval(timer); }
+  }, 5000);
+  signInWatchers.set(account.id, timer);
 }
 
 /** Where the last seen identity of each tool's default sign-in is remembered. */

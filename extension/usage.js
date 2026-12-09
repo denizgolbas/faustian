@@ -240,12 +240,23 @@ function antigravity(s, opts) {
   try { data = JSON.parse(out.trim()); } catch { /* not signed in, or an error message */ }
   if (!data) { s.note = 'signInMissing'; return; }
   s.auth = 'ok';
-  s.email = findKey('email', data) || null;
-  s.identity = s.email;
-  s.plan = findKey('tier', data) || findKey('plan', data) || 'Google';
-  if (typeof s.plan !== 'string') { s.plan = 'Google'; }
-  // The shape of the quota report is read once an account is signed in; until then only the state.
-  s.note = 'usageNotAvailable';
+  s.plan = 'Google';
+  // The report lists model groups, each with a weekly and a five-hour bucket holding the share left.
+  const groups = data.command && data.command.data && Array.isArray(data.command.data.groups) ? data.command.data.groups : [];
+  for (const group of groups) {
+    const buckets = (group.buckets || []).filter((b) => typeof b.remaining_fraction === 'number');
+    // Shortest window first, as on the other cards.
+    buckets.sort((a, b) => (a.window === '5h' ? 0 : 1) - (b.window === '5h' ? 0 : 1));
+    for (const bucket of buckets) {
+      s.windows.push({
+        name: bucket.window === '5h' ? 'win5h' : 'winWeek',
+        group: String(group.name || '').replace(/\s+models$/i, ''),
+        percent: Math.round((1 - bucket.remaining_fraction) * 1000) / 10,
+        resetsAt: bucket.reset_time ? Date.parse(bucket.reset_time) : null,
+      });
+    }
+  }
+  if (s.windows.length) { s.updatedAt = Date.now(); } else { s.note = 'usageNotAvailable'; }
 }
 
 // ---- Gemini ----

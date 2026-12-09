@@ -141,6 +141,7 @@ class AgentSession {
     if (!item || item.kind !== 'permission') { return; }
     const option = item.options.find((o) => o.id === optionId);
     item.decision = option ? option.label : optionId;
+    item.chosenId = optionId;
     this.touch(item);
     const resolve = this.waiters.get(itemId);
     this.waiters.delete(itemId);
@@ -232,7 +233,9 @@ class AgentSession {
     });
     this.setState('permission');
     return new Promise((resolve) => {
-      this.waiters.set(item.id, (chosen) => resolve(chosen ? { outcome: { outcome: 'selected', optionId: chosen } } : { outcome: { outcome: 'cancelled' } }));
+      const answer = (chosen) => resolve(chosen ? { outcome: { outcome: 'selected', optionId: chosen } } : { outcome: { outcome: 'cancelled' } });
+      // A decision made while the card was being added is honoured too.
+      if (item.chosenId) { answer(item.chosenId); } else { this.waiters.set(item.id, answer); }
     });
   }
 

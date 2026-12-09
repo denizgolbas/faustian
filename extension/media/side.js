@@ -39,7 +39,7 @@
   function accounts(state) {
     const list = state.accounts.map((a) => {
       const s = a.status;
-      const windows = s ? s.windows.map((w) => `<div class="urow"><span>${esc(T(w.name))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(T('sResets', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(w.percent, 100)}%;background:${level(w.percent)}"></i></div>`).join('') : '';
+      const windows = s ? s.windows.map((w) => `<div class="urow"><span>${w.group ? esc(w.group) + ' · ' : ''}${esc(T(w.name))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(T('sResets', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(w.percent, 100)}%;background:${level(w.percent)}"></i></div>`).join('') : '';
       const peak = s ? Math.max(0, ...s.windows.map((w) => w.percent)) : 0;
       const alert = peak >= 100 ? `<span class="badge bad">${esc(T('sLimit'))}</span>` : peak >= 80 ? `<span class="badge wait">${esc(T('sOver80'))}</span>` : '';
       const main = !s || s.auth === 'ok'
