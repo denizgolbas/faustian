@@ -19,7 +19,7 @@
   /** Boxes the user expanded (kept across repaints). */
   const opened = new Set();
   let order = [];
-  let meta = { state: 'starting', options: [], commands: [], queued: [], peers: [], nickname: '', account: { tool: 'claude', label: '' }, usage: null };
+  let meta = { state: 'starting', options: [], commands: [], queued: [], peers: [], accounts: [], nickname: '', account: { tool: 'claude', label: '' }, usage: null };
 
   // The Markdown renderer is shared with the preview panel (media/md.js).
   const { esc, markdown } = window.FaustianMarkdown;
@@ -223,18 +223,22 @@
     document.documentElement.style.setProperty('--accent', meta.account.color || TOOL_COLORS[meta.account.tool] || '#d97757');
     const subsRunning = subagents().filter((i) => i.state === 'running').length;
     const linked = meta.peers.filter((p) => p.linked).map((p) => (p.title.length > 22 ? p.title.slice(0, 20) + '…' : p.title));
+    const others = (meta.accounts || []).length;
     bar.innerHTML = `
-      <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
-      <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
-      <button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsRunning === 1 ? T('subPill1') : T('subPill', subsRunning))}</button>
-      <button class="pill" data-act="links" aria-label=""${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
-      <span class="pill still place">${esc(meta.project || T('freeArea'))}</span>
-      <span class="pill still"><span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></span>
-      ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
-      <span class="grow"></span>
-      ${ctx}
-      ${mode ? `<button class="mode" data-act="mode">⚡ ${esc(mode.currentName)}</button>` : ''}
-      <button id="go" data-act="${running && !input.value.trim() ? 'cancel' : 'send'}" aria-label="${esc(T(running ? 'aStop' : 'aSend'))}">${running && !input.value.trim() ? '<span class="sq"></span>' : '↑'}</button>`;
+      <div class="left">
+        <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
+        <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
+        <button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsRunning === 1 ? T('subPill1') : T('subPill', subsRunning))}</button>
+        <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
+        <span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
+        <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}><span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
+        ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
+      </div>
+      <div class="right">
+        ${ctx}
+        ${mode ? `<button class="mode" data-act="mode">⚡ ${esc(mode.currentName)}</button>` : ''}
+        <button id="go" data-act="${running && !input.value.trim() ? 'cancel' : 'send'}" aria-label="${esc(T(running ? 'aStop' : 'aSend'))}">${running && !input.value.trim() ? '<span class="sq"></span>' : '↑'}</button>
+      </div>`;
     document.getElementById('go').toggleAttribute('disabled', !running && !input.value.trim());
     input.placeholder = busy() ? T('placeholderBusy') : T('placeholder', meta.nickname);
     queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}<span>${esc(q)}</span><button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
@@ -334,6 +338,11 @@
         ]);
         break;
       }
+      case 'account':
+        e.stopPropagation();
+        // The chat can be handed to another account: it gets a handover and carries on in a new tab.
+        showMenu(t, [{ title: T('moveChat'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, pick: () => vscode.postMessage({ type: 'handover', account: a.id }) })) }]);
+        break;
       case 'links':
         e.stopPropagation();
         showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.title, hint: `${p.nickname} · ${p.label}`, checked: p.linked, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);

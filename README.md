@@ -6,6 +6,10 @@ An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok 
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
+![Faustian: accounts with usage on the left, a chat with a subagent, a diff and a permission card in the middle, the chat's preview panel on the right](docs/images/overview.png)
+
+<sub>Faustian's own panels with sample data, in the Faustian Dark theme.</sub>
+
 > **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory; Codex (listing and reopening chats); Antigravity (a signed-in chat that writes a file). Grok connects but has not been run signed in. Not yet verified: Gemini CLI chats and every Linux build.
 
 ## About the name
@@ -24,6 +28,8 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Previews that follow the chat.** One preview tab sits beside the chats and shows the files produced by the agent of the chat in front: images, rendered Markdown, PDFs, spreadsheets (`.xlsx`, `.csv`), SQL and other text. With several files a strip of small previews picks which one is shown; switching chats switches the previews. Only what a chat's own agent writes or points at in its reply appears. The `faustian.autoPreview` setting switches between off, documents only, and every file.
 - **Projects and earlier chats.** Starting an agent asks where it should work: the free area or a project folder. The folders the account already has chats in are offered, whichever program those chats were made in (the Codex app, Claude Code, Antigravity), and any earlier chat of a folder can be reopened and continued.
 - **Tabs come back.** Chats that were open when the editor was closed reopen with it: same account, same folder, same conversation.
+- **Hand a chat to another account.** From the composer, a chat can be handed over to another account (any tool): a new chat starts in the same folder from a handover, written by the current agent or built from the transcript when that account is at its limit.
+- **Faustian Dark.** A colour theme taken from the logo; tool badges on account cards (put your own logo files in `~/.faustian/logos`).
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.
@@ -31,6 +37,12 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 Planned: projects panel with worktrees and task lists, PDF preview inside the editor, agent-initiated messaging.
 
 The usage shown for Claude comes from the endpoint behind Claude Code's own usage screen. It is not a documented API and may stop working.
+
+## Screens
+
+| Chat | Accounts | Previews |
+| --- | --- | --- |
+| ![A chat: a subagent box, an edit with its diff, a command with its output and a permission card](docs/images/chat.png) | ![Account cards with plan, usage windows and actions](docs/images/accounts.png) | ![The preview panel showing a spreadsheet, with the chat's other files in a strip](docs/images/preview.png) |
 
 ## Requirements
 

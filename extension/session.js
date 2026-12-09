@@ -489,6 +489,7 @@ class AgentSession {
         commands: this.commands,
         queued: this.queued.map((q) => q.text),
         peers: this.peers,
+        accounts: this.accounts || [],
         usage: this.usage,
       },
       order: this.items.map((i) => i.id),

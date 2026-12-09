@@ -231,6 +231,20 @@ function titleOf(session) {
   return session.topic() || session.modelName() || TOOLS[session.account.tool].name;
 }
 
+const LOGOS_DIR = path.join(DATA_DIR, 'logos');
+
+/**
+ * A logo the user put in ~/.faustian/logos for a tool (`claude.svg`, `codex.png`…), as an address
+ * the accounts panel can load. Faustian ships no vendor logos; without a file a monogram is shown.
+ */
+function logoOf(tool) {
+  for (const ext of ['.svg', '.png', '.webp', '.jpg']) {
+    const file = path.join(LOGOS_DIR, tool + ext);
+    if (fs.existsSync(file)) { return panels && panels.accounts.fileUri(file); }
+  }
+  return null;
+}
+
 /** The accounts panel state: saved accounts with their last read status. */
 function accountsState() {
   const accounts = loadAccounts();
@@ -239,7 +253,7 @@ function accountsState() {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, color: a.color, isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -396,6 +410,8 @@ function updatePeers() {
   const sessions = [...open.values()].map((o) => o.session);
   for (const session of sessions) {
     const mine = links.get(session.id) || new Set();
+    // The other accounts this chat could be handed to.
+    session.accounts = loadAccounts().filter((a) => a.id !== session.account.id).map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] }));
     session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, title: titleOf(other), label: `${TOOLS[other.account.tool].name} · ${other.account.label}`, linked: mine.has(other.id) }));
     session.onChange();
   }
@@ -724,6 +740,60 @@ async function pickPlace(earlier) {
   return chosen && chosen[0] ? { cwd: chosen[0].fsPath, project: true } : undefined;
 }
 
+/** Starts a chat without asking anything: this account, this folder, this first message. */
+function startChat(context, account, cwd, prompt) {
+  let command;
+  try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return null; }
+  const session = new AgentSession({ account, nickname: nextNickname(), cwd, command });
+  openPanel(context, session);
+  session.start(prompt);
+  return session;
+}
+
+/**
+ * The chat so far as text for another agent: what the user asked, what the agent answered and
+ * which files it changed. Long chats keep their beginning and their latest part.
+ */
+function transcriptOf(session) {
+  const lines = [];
+  const files = new Set();
+  for (const item of session.items) {
+    if (item.kind === 'user' && !item.label) { lines.push(`USER: ${item.text.slice(0, 2000)}`); }
+    else if (item.kind === 'agent') { lines.push(`AGENT: ${item.text.slice(0, 2000)}`); }
+    else if (item.kind === 'tool' && item.toolKind === 'edit') { for (const d of item.diffs) { files.add(d.path); } }
+  }
+  let text = lines.join('\n\n');
+  const limit = 14000;
+  if (text.length > limit) { text = `${text.slice(0, 3000)}\n\n[…]\n\n${text.slice(-(limit - 3000))}`; }
+  return text + (files.size ? `\n\nFILES CHANGED:\n${[...files].map((f) => `- ${f}`).join('\n')}` : '');
+}
+
+/**
+ * Hands a chat over to another account: a new chat opens in the same folder with that account and
+ * starts from a handover. The handover is either written by the current agent (a summary, which
+ * uses its account) or put together from the transcript (works even when that account is at its limit).
+ */
+async function handOver(context, session, accountId) {
+  const account = loadAccounts().find((a) => a.id === accountId);
+  if (!account) { return; }
+  const target = `${TOOLS[account.tool].name} · ${account.label}`;
+  const how = await vscode.window.showQuickPick(
+    [
+      { label: t('handoverSummary'), description: t('handoverSummaryHint', session.nickname), summary: true },
+      { label: t('handoverTranscript'), description: t('handoverTranscriptHint') },
+    ],
+    { placeHolder: t('handoverAsk', target) },
+  );
+  if (!how) { return; }
+  const begin = (handover) => {
+    const next = startChat(context, account, session.cwd, t('handoverPrompt', TOOLS[session.account.tool].name, handover));
+    if (next) { session.append({ kind: 'notice', text: t('handoverDone', target, next.nickname) }); }
+  };
+  if (!how.summary) { begin(transcriptOf(session)); return; }
+  session.append({ kind: 'notice', text: t('handoverWriting', target) });
+  session.send(t('handoverRequest'), { label: t('handoverLabel'), onDone: (reply) => begin(reply || transcriptOf(session)) });
+}
+
 /** Where generated tab icons are kept; set in `activate`. */
 let iconDir = null;
 
@@ -861,6 +931,7 @@ function attachPanel(context, session, panel) {
       case 'option': session.setOption(m.id, m.value); break;
       case 'unqueue': session.queued.splice(m.index, 1); session.onChange(); break;
       case 'link': toggleLink(session.id, m.peer); break;
+      case 'handover': handOver(context, session, m.account); break;
       case 'openFile': openFile(session, m.path, m.line); break;
       case 'openDiff': openDiff(session, m.item, m.index); break;
       case 'attach': {
@@ -957,7 +1028,7 @@ function activate(context) {
       else if (m.type === 'login') { signIn(account); }
       else if (m.type === 'remove') { removeAccount(account); }
       else if (m.type === 'rename') { renameAccount(account); }
-    }),
+    }, () => [vscode.Uri.file(LOGOS_DIR)]),
   };
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
   const notes = new NotesProvider();

@@ -3,7 +3,10 @@
   const vscode = acquireVsCodeApi();
   const STR = window.STR || {};
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
-  const TOOLS = { claude: { name: 'Claude Code', color: '#d97757' }, codex: { name: 'Codex', color: '#10a37f' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa' }, antigravity: { name: 'Antigravity', color: '#9a7bf7' }, grok: { name: 'Grok', color: '#c2c8d0' } };
+  const TOOLS = { claude: { name: 'Claude Code', color: '#d97757', mark: 'Cl' }, codex: { name: 'Codex', color: '#10a37f', mark: 'Cx' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa', mark: 'Gm' }, antigravity: { name: 'Antigravity', color: '#9a7bf7', mark: 'Ag' }, grok: { name: 'Grok', color: '#c2c8d0', mark: 'Gk' } };
+
+  /** The tool's badge on a card: the user's own logo file when there is one, else a monogram in the account colour. */
+  const badge = (a) => (a.logo ? `<img class="logo" src="${esc(a.logo)}" alt="">` : `<span class="logo" style="background:${a.color || TOOLS[a.tool].color}">${TOOLS[a.tool].mark}</span>`);
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const root = document.getElementById('root');
   const locale = STR.lang === 'tr' ? 'tr-TR' : 'en-GB';
@@ -36,7 +39,7 @@
       ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${esc(T(key))}</button>`).join('');
       const read = s && s.windows.length && s.updatedAt ? `<span class="read">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</span>` : '';
       return `<div class="card">
-        <div class="row"><span class="dot" style="background:${a.color || TOOLS[a.tool].color}"></span><b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
+        <div class="row">${badge(a)}<b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
         <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}
