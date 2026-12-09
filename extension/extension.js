@@ -12,6 +12,7 @@ const { NotesProvider } = require('./notes');
 const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
+const { PreviewPanel } = require('./preview');
 const i18n = require('./i18n');
 
 const { t } = i18n;
@@ -235,9 +236,6 @@ async function showFile(file, options) {
   else if (MEDIA.has(ext)) { await vscode.commands.executeCommand('vscode.open', uri, editorOptions); }
   else { await vscode.window.showTextDocument(uri, options); }
 }
-/** Files opened by auto preview and when, so the same file is not opened again right away. */
-const autoShown = new Map();
-
 /** Auto preview mode: 'off', 'media' (images and Markdown) or 'all' (every file an agent writes). */
 const autoPreviewMode = () => vscode.workspace.getConfiguration('faustian').get('autoPreview', 'all');
 
@@ -255,33 +253,51 @@ function log(...parts) {
 /** The editor's tabs as text, group by group (for the log). */
 const tabsSummary = () => vscode.window.tabGroups.all.map((g) => `${g.viewColumn}:[${g.tabs.map((tab) => (tab.isActive ? '*' : '') + tab.label).join(', ')}]`).join(' ');
 
-/**
- * Shows a file an agent just produced in the editor group to the right of its chat, without taking
- * the keyboard away from the chat. Images open as images, Markdown as a rendered preview.
- */
-async function autoPreview(file, panel) {
-  const mode = autoPreviewMode();
-  const ext = path.extname(file).toLowerCase();
-  const media = MEDIA.has(ext) || ext === '.md' || !!VIEWERS[ext];
-  if (mode === 'off' || (mode === 'media' && !media) || !fs.existsSync(file)) {
-    log('preview skipped', { file, mode, exists: fs.existsSync(file) });
-    return;
-  }
-  if (Date.now() - (autoShown.get(file) || 0) < 2000) { return; }
-  autoShown.set(file, Date.now());
-  const options = { viewColumn: ((panel && panel.viewColumn) || vscode.ViewColumn.One) + 1, preserveFocus: true, preview: true };
-  try {
-    await showFile(file, options);
-    log('preview opened', { file, column: options.viewColumn }, tabsSummary());
-  } catch (err) {
-    // A file that cannot be shown is simply not previewed.
-    log('preview failed', { file, column: options.viewColumn, error: String(err && err.message || err) });
-  }
+/** The preview panel shared by all chats; set in `activate`. */
+let preview = null;
+
+/** The chat in front: the focused one, or else the one showing in its editor group. */
+function frontChat() {
+  const entries = [...open.values()];
+  return entries.find((o) => o.panel.active) || entries.find((o) => o.panel.visible) || null;
 }
 
 /**
- * Self-check, run once when the file ~/.faustian/selftest exists: previews a sample image and a
- * sample Markdown file and logs where they ended up, so the feature can be verified from the log.
+ * Makes the preview panel show the files of the chat in front. Each chat has its own list, so
+ * switching chats switches the previews with it.
+ * @param {string} [select] File to show; the chat's newest when left out.
+ */
+function syncPreview(select) {
+  const entry = frontChat();
+  if (!entry || !preview) { return; }
+  const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
+  preview.show({ title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, select);
+}
+
+/**
+ * Adds a file to the list of the chat whose agent produced it, and shows it when that chat is in
+ * front. Only what a chat's own agent reports ends up here: an edit it made, or a file it points at
+ * in its reply. Nothing is picked up from the disk, so other agents' files never appear.
+ */
+function addProduced(entry, file) {
+  if (!entry) { return; }
+  const mode = autoPreviewMode();
+  const ext = path.extname(file).toLowerCase();
+  const document = MEDIA.has(ext) || ext === '.md' || !!VIEWERS[ext];
+  let exists = false;
+  try { exists = fs.statSync(file).isFile(); } catch { /* not on disk */ }
+  if (mode === 'off' || (mode === 'media' && !document) || !exists) {
+    log('file skipped', { file, mode, exists, chat: entry.session.nickname });
+    return;
+  }
+  entry.files = [file, ...entry.files.filter((f) => f !== file)].slice(0, 60);
+  log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
+  if (frontChat() === entry) { syncPreview(file); }
+}
+
+/**
+ * Self-check, run once when the file ~/.faustian/selftest exists: shows sample files of every kind
+ * in the preview panel and logs what the panel reports, so the feature can be verified from the log.
  */
 async function selfTest(context) {
   const trigger = path.join(DATA_DIR, 'selftest');
@@ -290,32 +306,28 @@ async function selfTest(context) {
   log('selftest start', { version: context.extension.packageJSON.version, mode: autoPreviewMode() }, tabsSummary());
   const dir = path.join(DATA_DIR, 'selftest-files');
   fs.mkdirSync(dir, { recursive: true });
-  const image = path.join(dir, 'preview-check.svg');
-  fs.writeFileSync(image, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="44" fill="#d97757"/></svg>');
-  const note = path.join(dir, 'preview-check.md');
-  fs.writeFileSync(note, '# Auto Preview\n\nThis file was opened by Faustian to check that auto preview works.\n');
-  await autoPreview(image, null);
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  await autoPreview(note, null);
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  const sheet = path.join(dir, 'preview-check.csv');
-  fs.writeFileSync(sheet, 'name,amount\nTea,12.5\nCoffee,30\n');
-  await autoPreview(sheet, null);
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  // The smallest valid PDF: one empty page.
-  const pdf = path.join(dir, 'preview-check.pdf');
-  fs.writeFileSync(pdf, '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
-  await autoPreview(pdf, null);
-  await new Promise((resolve) => setTimeout(resolve, 4000));
+  const write = (name, content) => { const file = path.join(dir, name); fs.writeFileSync(file, content); return file; };
+  const files = [
+    write('check.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><circle cx="60" cy="60" r="44" fill="#d97757"/></svg>'),
+    write('check.md', '# Preview Check\n\nThis file was opened by Faustian to check that previews work.\n\n- one\n- two\n'),
+    write('check.csv', 'name,amount\nTea,12.5\nCoffee,30\n'),
+    write('check.sql', 'SELECT id, name\nFROM customers\nWHERE active = true;\n'),
+    // The smallest valid PDF: one empty page.
+    write('check.pdf', '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n'),
+  ];
+  for (const file of files) {
+    preview.show({ title: 'Preview Check', color: '#d97757' }, files, vscode.ViewColumn.One, file);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+  }
   log('selftest end', tabsSummary());
 }
 
 /**
- * Previews the images an agent points at in its reply. Some agents make an image with a tool of
- * their own and only mention where they saved it (a `file://` link or a plain path).
+ * Adds the documents an agent points at in its reply to its chat's files. Some agents make an image
+ * or a report with a tool of their own and only say where they saved it.
  */
-function previewMentionedFiles(reply, panel, cwd) {
-  if (!reply || autoPreviewMode() === 'off') { return; }
+function previewMentionedFiles(reply, entry) {
+  if (!reply || !entry || autoPreviewMode() === 'off') { return; }
   // Documents worth showing when they are merely mentioned; source files named in passing are not.
   const documents = 'png|jpe?g|gif|webp|svg|pdf|xlsx|xlsm|csv|tsv|md|sql|html?';
   const pattern = new RegExp(`file:\\/\\/(\\/[^\\s)\\]>"'\`]+)|(?:^|[\\s(\`"'\\[])((?:\\/|~\\/|\\.{0,2}\\/)?[\\w.@%+\\-\\/]+\\.(?:${documents}))(?=$|[\\s)\`"'\\],.:;])`, 'gim');
@@ -323,33 +335,12 @@ function previewMentionedFiles(reply, panel, cwd) {
   for (const match of reply.matchAll(pattern)) {
     let file = match[1] ? decodeURIComponent(match[1]) : match[2];
     if (file.startsWith('~/')) { file = path.join(HOME, file.slice(2)); }
-    if (!path.isAbsolute(file)) { file = path.join(cwd || HOME, file); }
+    if (!path.isAbsolute(file)) { file = path.join(entry.session.cwd || HOME, file); }
     try { if (fs.statSync(file).isFile()) { found.add(file); } } catch { /* not a file on disk */ }
   }
   log('reply mentions', [...found]);
-  // A reply that lists many files would open tab after tab; the first few are enough.
-  [...found].slice(0, 4).forEach((file, i) => setTimeout(() => autoPreview(file, panel), i * 700));
-}
-
-/** Images already on disk when watching started, and the ones shown since: path → modified time. */
-const knownMedia = new Map();
-
-/**
- * Catches images agents produce without an edit call (a script, a screenshot): while an agent is
- * working, looks for image files that are new or changed in the open folders, the agents' working
- * folders and the agents' scratch directory.
- */
-function watchProducedMedia(first) {
-  const working = [...open.values()].filter((o) => ['running', 'permission'].includes(o.session.state));
-  if (!first && (!working.length || autoPreviewMode() === 'off')) { return; }
-  const folders = [...new Set([...workspacePaths(), ...working.map((o) => o.session.cwd)])].filter((f) => f !== HOME);
-  for (const f of recentPreviews(folders, 200, false)) {
-    const seen = knownMedia.get(f.file);
-    knownMedia.set(f.file, f.mtime);
-    if (first || seen === f.mtime) { continue; }
-    const target = working.find((o) => o.panel.active) || working[0];
-    if (target) { autoPreview(f.file, target.panel); }
-  }
+  // Added last to first, so the first one mentioned ends up newest and is the one shown.
+  for (const file of [...found].slice(0, 12).reverse()) { addProduced(entry, file); }
 }
 
 /** Switches auto preview between off, images and documents, and every file. */
@@ -698,13 +689,15 @@ function openPanel(context, session) {
   const runningSubagents = () => session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length;
   let shownSubagents = 0;
   panel.iconPath = tabIcon(color, 0);
-  panel.onDidChangeViewState(syncTabColor);
+  // Coming to the front brings this chat's own previews with it.
+  panel.onDidChangeViewState(() => { syncTabColor(); if (panel.active) { syncPreview(); } });
   syncTabColor();
   panel.webview.html = html(panel.webview, context.extensionUri);
-  open.set(session.id, { session, panel });
+  // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
+  open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)?.panel, session.cwd); autoRelay(session, reply); };
-  session.onFileTouched = (file) => { log('file touched', { file, by: session.nickname }); autoPreview(file, open.get(session.id)?.panel); };
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
+  session.onFileTouched = (file) => addProduced(open.get(session.id), file);
 
   let timer = null;
   let ready = false;
@@ -818,6 +811,7 @@ function html(webview, root) {
   </div>
   <div id="menu" hidden></div>
   <script nonce="${nonce}">window.STR = ${strings};</script>
+  <script nonce="${nonce}" src="${asset('md.js')}"></script>
   <script nonce="${nonce}" src="${asset('chat.js')}"></script>
 </body>
 </html>`;
@@ -828,7 +822,6 @@ function activate(context) {
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
   log('activated', { version: context.extension.packageJSON.version });
   registerViewers(context, log);
-  selfTest(context);
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();
   context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(syncTabColor), vscode.window.tabGroups.onDidChangeTabGroups(syncTabColor));
@@ -847,11 +840,11 @@ function activate(context) {
   const notes = new NotesProvider();
   // New previews show up without a manual refresh while the panel is on screen.
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
-  watchProducedMedia(true);
-  const mediaTimer = setInterval(() => watchProducedMedia(false), 4000);
+  preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log);
+  selfTest(context);
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },
-    { dispose: () => clearInterval(mediaTimer) },
+    { dispose: () => preview.dispose() },
     vscode.commands.registerCommand('faustian.toggleAutoPreview', toggleAutoPreview),
     vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
     vscode.window.registerTreeDataProvider('faustian.notes', notes),

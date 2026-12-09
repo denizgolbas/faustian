@@ -19,7 +19,7 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Accounts panel.** Plan, sign-in state and usage windows per account; add an account or start an agent with one.
 - **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
 - **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
-- **Auto preview.** Whatever an agent writes, or points at in its reply, opens by itself in the editor group beside its chat: images as images, Markdown rendered, PDFs and spreadsheets (`.xlsx`, `.csv`) in built-in viewers, SQL and code as text. The `faustian.autoPreview` setting switches between off, documents only, and every file.
+- **Previews that follow the chat.** One preview tab sits beside the chats and shows the files produced by the agent of the chat in front: images, rendered Markdown, PDFs, spreadsheets (`.xlsx`, `.csv`), SQL and other text. With several files a strip of small previews picks which one is shown; switching chats switches the previews. Only what a chat's own agent writes or points at in its reply appears. The `faustian.autoPreview` setting switches between off, documents only, and every file.
 - **Projects.** Starting an agent asks where it should work: the free area or a project folder. A project remembers its last chat per account, so it can be continued.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
