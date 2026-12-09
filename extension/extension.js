@@ -292,6 +292,22 @@ async function selfTest(context) {
   log('selftest end', tabsSummary());
 }
 
+/**
+ * Previews the images an agent points at in its reply. Some agents make an image with a tool of
+ * their own and only mention where they saved it (a `file://` link or a plain path).
+ */
+function previewMentionedFiles(reply, panel) {
+  if (!reply || autoPreviewMode() === 'off') { return; }
+  const found = new Set();
+  for (const match of reply.matchAll(/file:\/\/(\/[^\s)\]>"'`]+)|(?:^|[\s(`"'])((?:\/|~\/)[^\s)\]>"'`]+\.(?:png|jpe?g|gif|webp|svg))/gim)) {
+    let file = match[1] ? decodeURIComponent(match[1]) : match[2];
+    if (file.startsWith('~/')) { file = path.join(HOME, file.slice(2)); }
+    if (MEDIA.has(path.extname(file).toLowerCase()) && fs.existsSync(file)) { found.add(file); }
+  }
+  log('reply mentions', [...found]);
+  for (const file of found) { autoPreview(file, panel); }
+}
+
 /** Images already on disk when watching started, and the ones shown since: path → modified time. */
 const knownMedia = new Map();
 
@@ -629,7 +645,7 @@ function openPanel(context, session) {
   panel.webview.html = html(panel.webview, context.extensionUri);
   open.set(session.id, { session, panel });
   session.autoRelays = 0;
-  session.onTurnEnd = (reply) => autoRelay(session, reply);
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)?.panel); autoRelay(session, reply); };
   session.onFileTouched = (file) => { log('file touched', { file, by: session.nickname }); autoPreview(file, open.get(session.id)?.panel); };
 
   let timer = null;
@@ -700,6 +716,13 @@ function openPanel(context, session) {
 /** Opens a file path from the transcript in the editor, at `line` when given. */
 async function openFile(session, file, line) {
   const full = path.isAbsolute(file) ? file : path.join(session.cwd, file);
+  const ext = path.extname(full).toLowerCase();
+  if (ext === '.pdf') { openPreview(full); return; }
+  if (MEDIA.has(ext)) {
+    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(full), { viewColumn: vscode.ViewColumn.Beside, preview: true })
+      .then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file)));
+    return;
+  }
   try {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(full));
     const pos = new vscode.Position(Math.max((line || 1) - 1, 0), 0);

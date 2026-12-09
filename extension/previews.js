@@ -21,6 +21,8 @@ function roots(workspaceFolders, personal = true) {
   return [
     ...workspaceFolders.map((f) => [f, path.basename(f), 4]),
     [temp, 'Claude', 6],
+    // Antigravity saves the images it generates next to each conversation.
+    [path.join(HOME, '.gemini', 'antigravity-cli', 'brain'), 'Antigravity', 2],
     ...(personal ? [[path.join(HOME, 'Downloads'), 'Downloads', 1], [path.join(HOME, 'Desktop'), 'Desktop', 1]] : []),
   ];
 }

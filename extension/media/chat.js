@@ -32,7 +32,9 @@
       .replace(/`([^`]+)`/g, '<code>$1</code>')
       .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
       .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?![*\w])/g, '$1<i>$2</i>')
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>')
+      // Links to local files open in the editor instead of leaving it.
+      .replace(/\[([^\]]+)\]\(file:\/\/(\/[^)\s]+)\)/g, (all, text, file) => `<a class="path" data-act="file" data-path="${decodeURIComponent(file)}">${text}</a>`);
   }
 
   /** Converts blocks: heading, list, code block, table, quote, paragraph. */
