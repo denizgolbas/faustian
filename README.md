@@ -14,9 +14,9 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 
 - **One chat for every agent.** The same timeline, diff boxes, permission cards and composer whether the agent is Claude, Codex or Gemini.
 - **Pick the account per chat.** Each account has its own directory, so several Claude, Codex or Gemini sign-ins can live side by side.
-- **Agents panel.** Every open agent with its nickname, account and state; open, stop or close it from there.
+- **Subagents.** Each subagent an agent launches gets its own box in the chat: its task, its tool calls while it runs, and its report.
+- **Agents that talk to each other.** Set, per chat, which other open agents it may message; replies are brought back.
 - **Accounts panel.** Plan, sign-in state and usage windows per account; add an account or start an agent with one.
-- **Agent-to-agent messages.** Send a message from one chat to another agent; the reply is brought back to the first.
 - **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
 - **Previews panel.** Recent images and PDFs from the open folder, the agents' scratch directory, Downloads and Desktop.
 - **Auto preview.** Images and Markdown an agent writes open by themselves in the editor group beside its chat; the `faustian.autoPreview` setting switches between off, images and Markdown, and every file.

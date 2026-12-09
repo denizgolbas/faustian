@@ -3,7 +3,6 @@
   "cmd.addAccount": "Hesap Ekle",
   "cmd.installAdapters": "Ajan Bileşenlerini Kur",
   "cmd.refreshUsage": "Kullanımı Yenile",
-  "views.agents": "Ajanlar",
   "views.accounts": "Hesaplar",
   "cmd.refreshNotes": "Notları Yenile",
   "cmd.searchNotes": "Notlarda Ara",

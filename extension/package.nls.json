@@ -3,7 +3,6 @@
   "cmd.addAccount": "Add Account",
   "cmd.installAdapters": "Install Agent Components",
   "cmd.refreshUsage": "Refresh Usage",
-  "views.agents": "Agents",
   "views.accounts": "Accounts",
   "cmd.refreshNotes": "Refresh Notes",
   "cmd.searchNotes": "Search Notes",

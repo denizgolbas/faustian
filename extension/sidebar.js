@@ -5,7 +5,7 @@ const i18n = require('./i18n');
 class SidePanel {
   /**
    * @param {vscode.Uri} root Extension root.
-   * @param {'agents'|'accounts'|'previews'} kind Which panel this is.
+   * @param {'accounts'|'previews'} kind Which panel this is.
    * @param {(panel: SidePanel) => object} getState Returns the state to draw.
    * @param {(message: {type: string, id?: string}) => void} onAction Handles a button click.
    * @param {() => vscode.Uri[]} [extraRoots] Extra directories the panel may load images from.

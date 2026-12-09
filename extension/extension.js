@@ -46,7 +46,7 @@ const links = new Map();
 const AUTO_RELAY_LIMIT = 8;
 /** Last read status per account id (sign-in, plan, usage). */
 const statuses = new Map();
-/** Side panels, set in `activate`. @type {{agents: SidePanel, accounts: SidePanel, previews: SidePanel}} */
+/** Side panels, set in `activate`. @type {{accounts: SidePanel, previews: SidePanel}} */
 let panels = null;
 
 /** Finds the full path of an executable, or `null`. */
@@ -175,18 +175,6 @@ function titleOf(session) {
   return session.topic() || session.modelName() || TOOLS[session.account.tool].name;
 }
 
-/** The agents panel state: every open session and which one is in front. */
-function agentsState() {
-  return {
-    agents: [...open.values()].map(({ session, panel }) => ({
-      id: session.id, nickname: session.nickname, title: titleOf(session), tool: session.account.tool, label: session.account.label,
-      state: session.state, place: session.cwd.replace(HOME, '~'), active: panel.active,
-      links: [...(links.get(session.id) || [])], topic: session.topic(), model: session.modelName(),
-      subagents: session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
-    })),
-  };
-}
-
 /** The accounts panel state: saved accounts with their last read status. */
 function accountsState() {
   const accounts = loadAccounts();
@@ -306,7 +294,6 @@ function toggleLink(aId, bId) {
   a.append({ kind: 'notice', text: t(on ? 'lConnected' : 'lDisconnected', b.nickname) });
   introduce(a);
   if (!on) { a.preface = [t('lIntroGone', b.nickname), a.preface].filter(Boolean).join('\n\n'); }
-  panels.agents.refresh();
   updatePeers();
 }
 
@@ -380,7 +367,6 @@ async function renameAccount(account) {
   }
   updatePeers();
   panels.accounts.refresh();
-  panels.agents.refresh();
 }
 
 /**
@@ -544,7 +530,6 @@ function openPanel(context, session) {
   session.autoRelays = 0;
   session.onTurnEnd = (reply) => autoRelay(session, reply);
   session.onFileTouched = (file) => autoPreview(file, open.get(session.id)?.panel);
-  panels.agents.refresh();
 
   let timer = null;
   let ready = false;
@@ -557,13 +542,11 @@ function openPanel(context, session) {
       const renamed = panel.title !== title;
       lastState = session.state;
       panel.title = title;
-      panels.agents.refresh();
       // Other chats list this one by its tab title.
       if (renamed) { updatePeers(); }
     }
   };
   session.onChange = () => { if (!timer) { timer = setTimeout(flush, 40); } };
-  panel.onDidChangeViewState(() => panels.agents.refresh());
 
   panel.webview.onDidReceiveMessage(async (m) => {
     switch (m.type) {
@@ -602,7 +585,6 @@ function openPanel(context, session) {
       if (other) { introduce(other); other.preface = [t('lIntroGone', session.nickname), other.preface].filter(Boolean).join('\n\n'); }
     }
     links.delete(session.id);
-    panels.agents.refresh();
     updatePeers();
   });
   updatePeers();
@@ -664,15 +646,6 @@ function html(webview, root) {
 function activate(context) {
   i18n.setLanguage(vscode.env.language);
   panels = {
-    agents: new SidePanel(context.extensionUri, 'agents', agentsState, (m) => {
-      const entry = open.get(m.id);
-      if (m.type === 'new') { newChat(context); }
-      else if (m.type === 'link') { toggleLink(m.id, m.peer); }
-      else if (!entry) { return; }
-      else if (m.type === 'open') { entry.panel.reveal(); }
-      else if (m.type === 'stop') { entry.session.cancel(); }
-      else if (m.type === 'close') { entry.panel.dispose(); }
-    }),
     accounts: new SidePanel(context.extensionUri, 'accounts', accountsState, (m) => {
       const account = loadAccounts().find((a) => a.id === m.id);
       if (m.type === 'add') { addAccount(); }
@@ -707,7 +680,6 @@ function activate(context) {
   const usageTimer = setInterval(() => { if (panels.accounts.view && panels.accounts.view.visible) { refreshUsage(); } }, 5 * 60000);
   context.subscriptions.push(
     { dispose: () => clearInterval(usageTimer) },
-    vscode.window.registerWebviewViewProvider('faustian.agents', panels.agents),
     vscode.window.registerWebviewViewProvider('faustian.accounts', panels.accounts),
     vscode.commands.registerCommand('faustian.refreshUsage', () => refreshUsage(true)),
     vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),

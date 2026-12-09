@@ -158,7 +158,7 @@
       const th = toolHtml(tool);
       return `<div class="step ${th.cls}">${open ? th.html : th.html.split('</div>')[0] + '</div>'}</div>`;
     }).join('');
-    const clamp = (label, text, md) => (text ? `<div class="sub-part ${open ? 'open' : ''}"><span class="lab">${esc(T(label))}</span><div class="txt">${md ? markdown(text) : esc(text)}</div></div>` : '');
+    const clamp = (label, text, md) => (text ? `<div class="sub-part ${open ? 'open' : ''}"><span class="lab">${esc(T(label))}</span><div class="txt">${md ? `<div class="md">${markdown(text)}</div>` : esc(text)}</div></div>` : '');
     const html = `<div class="head sub-head" data-act="toggle-sub" data-key="${item.id}"><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(item.title || item.agentType)}</span>${item.title && item.agentType ? `<span class="tag">${esc(item.agentType)}</span>` : ''}<span class="tag">${esc(item.tools.length === 1 ? T('subTool1') : T('subTools', item.tools.length))}</span>${!running && cls === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
       <div class="sub">${clamp('subTask', item.prompt, false)}${hidden > 0 && shown.length ? `<div class="sub-more">${esc(T('subMore', hidden))}</div>` : ''}${tools}${clamp('subResult', item.report, true)}</div>`;
     return { cls, html };
@@ -230,7 +230,7 @@
       tail.className = 'tail working';
       const key = meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
       const subs = order.filter((id) => items.get(id).kind === 'subagent' && items.get(id).state === 'running').length;
-      tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(T('subRunning', subs)) : ''}</span>`;
+      tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(subs === 1 ? T('subRunning1') : T('subRunning', subs)) : ''}</span>`;
     } else {
       tail.className = 'tail';
       tail.innerHTML = '';

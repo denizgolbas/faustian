@@ -1,4 +1,4 @@
-// Side panels: the open agents and the accounts. One script draws both; `window.KIND` says which.
+// Side panels: the accounts and the recent previews. One script draws both; `window.KIND` says which.
 (function () {
   const vscode = acquireVsCodeApi();
   const STR = window.STR || {};
@@ -18,23 +18,6 @@
   }
 
   const level = (p) => (p >= 80 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
-
-  function agents(state) {
-    const STATES = { starting: ['stStarting', ''], idle: ['stIdle', ''], running: ['stRunning', 'run'], permission: ['stPermission', 'wait'], failed: ['stFailed', 'bad'] };
-    const list = state.agents.map((g) => {
-      const st = STATES[g.state] || ['stIdle', ''];
-      const busy = g.state === 'running' || g.state === 'permission';
-      return `<div class="card click ${g.active ? 'sel' : ''}" data-act="open" data-id="${g.id}">
-        <div class="row"><b class="grow">${esc(g.title)}</b><span class="badge ${st[1]}">${esc(T(st[0]))}</span></div>
-        <div class="row"><span class="dot" style="background:${TOOLS[g.tool].color}"></span><small class="grow">${esc(g.nickname)} · ${esc(TOOLS[g.tool].name)} · ${esc(g.label)}</small></div>
-        <small>${g.model && g.model !== g.title ? esc(g.model) + ' · ' : ''}${esc(g.place)}</small>
-        ${g.subagents ? `<small>${esc(T('subRunning', g.subagents))}</small>` : ''}
-        ${state.agents.length > 1 ? `<div class="links"><span>${esc(T('lTalksWith'))}</span>${state.agents.filter((o) => o.id !== g.id).map((o) => `<button class="chip ${g.links.includes(o.id) ? 'on' : ''}" data-act="link" data-id="${g.id}" data-peer="${o.id}">${g.links.includes(o.id) ? '✓ ' : ''}<span class="t">${esc(o.title)}</span><span class="n">${esc(o.nickname)}</span></button>`).join('')}</div>` : ''}
-        <div class="btns">${busy ? `<button data-act="stop" data-id="${g.id}">${esc(T('sStop'))}</button>` : ''}<button data-act="close" data-id="${g.id}">${esc(T('sClose'))}</button></div>
-      </div>`;
-    }).join('');
-    return (list || `<div class="empty">${esc(T('sNoAgents'))}</div>`) + `<button class="pri wide" data-act="new">${esc(T('sNew'))}</button>`;
-  }
 
   function accounts(state) {
     const list = state.accounts.map((a) => {
@@ -82,7 +65,7 @@
   });
 
   window.addEventListener('message', (e) => {
-    if (e.data.type === 'state') { root.innerHTML = { agents, accounts, previews }[window.KIND](e.data); }
+    if (e.data.type === 'state') { root.innerHTML = { accounts, previews }[window.KIND](e.data); }
   });
 
   vscode.postMessage({ type: 'ready' });
