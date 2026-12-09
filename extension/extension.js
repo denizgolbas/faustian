@@ -286,13 +286,15 @@ function logoOf(tool) {
 /** The accounts panel state: saved accounts with their last read status. */
 function accountsState() {
   const accounts = loadAccounts();
+  // What each account used in this Faustian; the bars above it are the whole account's, everyone's use.
+  const mine = tokenlog.recentTotals();
   return {
     palette: PALETTE,
     accounts: accounts.map((a, index) => {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -555,6 +557,12 @@ function setAccountColor(account, color) {
   panels.accounts.refresh();
   vscode.window.setStatusBarMessage(t('colorSaved', `${TOOLS[stored.tool].name} · ${stored.label}`), 4000);
   log('account colour', { account: stored.id, color: stored.color });
+}
+
+/** Writes a turn to the token log and shows it on the account's card. */
+function recordTurn(entry) {
+  tokenlog.record(entry);
+  if (panels) { panels.accounts.refresh(); }
 }
 
 /**
@@ -1005,7 +1013,7 @@ function attachPanel(context, session, panel) {
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
   // Every turn goes into the token log with the account and the tab it ran in. A turn the agent
   // refused (a limit, a lost connection) used nothing and is left out.
-  session.onTurnUsage = (turn) => turn.stop !== 'error' && tokenlog.record({
+  session.onTurnUsage = (turn) => turn.stop !== 'error' && recordTurn({
     account: session.account.id,
     accountName: `${TOOLS[session.account.tool].name} · ${session.account.label}`,
     tool: session.account.tool,

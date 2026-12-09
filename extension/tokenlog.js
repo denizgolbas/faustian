@@ -58,4 +58,40 @@ function readAll() {
   return rows;
 }
 
-module.exports = { DIR, tokensOf, record, readAll };
+/** Rows of the files read so far, by file name, with the size they had: a file is read again only when it grew. */
+const cache = new Map();
+
+/**
+ * Tokens each account used in Faustian over the last 5 hours and the last 7 days: only what ran
+ * here, whoever else uses the same account elsewhere. Reads this month's and last month's files.
+ * @returns {Map<string, {h5: number, d7: number, turns: number}>} Account id → totals.
+ */
+function recentTotals(now = Date.now()) {
+  const totals = new Map();
+  const months = [new Date(now), new Date(now - 7 * 86400000)].map((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}.jsonl`);
+  for (const name of new Set(months)) {
+    const file = path.join(DIR, name);
+    let size = -1;
+    try { size = fs.statSync(file).size; } catch { continue; }
+    if (cache.get(name)?.size !== size) {
+      const rows = [];
+      for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        if (!line.trim()) { continue; }
+        try { const r = JSON.parse(line); if (r.tokens) { rows.push({ account: r.account, at: Date.parse(r.at), total: r.tokens.total || 0 }); } } catch { /* a half-written line */ }
+      }
+      cache.set(name, { size, rows });
+    }
+    for (const r of cache.get(name).rows) {
+      const age = now - r.at;
+      if (age > 7 * 86400000 || age < 0) { continue; }
+      const t = totals.get(r.account) || { h5: 0, d7: 0, turns: 0 };
+      t.d7 += r.total;
+      t.turns++;
+      if (age <= 5 * 3600000) { t.h5 += r.total; }
+      totals.set(r.account, t);
+    }
+  }
+  return totals;
+}
+
+module.exports = { DIR, tokensOf, record, readAll, recentTotals };

@@ -52,3 +52,4 @@ img.logo { background: none; }
 .swatch.on { outline: 2px solid var(--vscode-foreground); outline-offset: 2px; }
 .swatch.own { background: conic-gradient(#f85149, #e5b93c, #3fb950, #3fbfbf, #4f8cfa, #9a7bf7, #e06c9f, #f85149); }
 .swatch.own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: none; }
+.mine { margin-top: 6px; font-size: 11.5px; color: var(--vscode-foreground); }
