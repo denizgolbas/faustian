@@ -21,6 +21,8 @@ button.pri { background: var(--vscode-button-background); color: var(--vscode-bu
 button:hover { filter: brightness(1.12); }
 button.wide { display: block; width: 100%; padding: 5px; margin-top: 4px; }
 .urow { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+.urow span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.urow span:last-child { white-space: nowrap; flex: none; }
 .bar { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--vscode-foreground) 12%, transparent); margin-top: 3px; overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; }
 .thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; padding-top: 4px; }
@@ -41,3 +43,5 @@ button.link:hover { text-decoration: underline; filter: none; }
 .thumb .pic span.sheet { background: #1f7a44; }
 .logo { width: 20px; height: 20px; border-radius: 5px; flex: none; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #1b1210; letter-spacing: -.3px; object-fit: contain; }
 img.logo { background: none; }
+.logo.svg { background: none; color: var(--vscode-foreground); }
+.logo.svg svg { width: 20px; height: 20px; display: block; }

@@ -231,7 +231,7 @@
         <button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsRunning === 1 ? T('subPill1') : T('subPill', subsRunning))}</button>
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         <span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
-        <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}><span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
+        <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
         ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       </div>
       <div class="right">

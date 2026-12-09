@@ -479,7 +479,7 @@ class AgentSession {
     return {
       meta: {
         nickname: this.nickname,
-        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null },
+        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null, logoSvg: this.account.logoSvg || null },
         sessionId: this.sessionId,
         cwd: this.cwd,
         // The project's name; empty in the free area (the home folder).

@@ -232,10 +232,22 @@ function titleOf(session) {
 }
 
 const LOGOS_DIR = path.join(DATA_DIR, 'logos');
+/** Bundled tool logos as SVG text, read once. */
+const toolLogos = new Map();
+
+/** The logo of a tool as inline SVG (from `media/tools`), or `null` when none is bundled. */
+function toolLogo(tool) {
+  if (!toolLogos.has(tool)) {
+    let svg = null;
+    try { svg = fs.readFileSync(path.join(__dirname, 'media', 'tools', `${tool}.svg`), 'utf8'); } catch { /* no logo for this tool */ }
+    toolLogos.set(tool, svg);
+  }
+  return toolLogos.get(tool);
+}
 
 /**
  * A logo the user put in ~/.faustian/logos for a tool (`claude.svg`, `codex.png`…), as an address
- * the accounts panel can load. Faustian ships no vendor logos; without a file a monogram is shown.
+ * the accounts panel can load. It takes the place of the bundled logo.
  */
 function logoOf(tool) {
   for (const ext of ['.svg', '.png', '.webp', '.jpg']) {
@@ -253,7 +265,7 @@ function accountsState() {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -870,6 +882,7 @@ function restoreChats(context) {
 function attachPanel(context, session, panel) {
   // The tab shows the model until the topic is known, then the topic.
   const tabTitle = () => titleOf(session);
+  session.account = { ...session.account, logoSvg: toolLogo(session.account.tool) };
   panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')] };
   panel.title = tabTitle();
   const color = session.account.color || TOOL_COLORS[session.account.tool];

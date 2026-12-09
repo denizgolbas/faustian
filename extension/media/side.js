@@ -5,8 +5,8 @@
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
   const TOOLS = { claude: { name: 'Claude Code', color: '#d97757', mark: 'Cl' }, codex: { name: 'Codex', color: '#10a37f', mark: 'Cx' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa', mark: 'Gm' }, antigravity: { name: 'Antigravity', color: '#9a7bf7', mark: 'Ag' }, grok: { name: 'Grok', color: '#c2c8d0', mark: 'Gk' } };
 
-  /** The tool's badge on a card: the user's own logo file when there is one, else a monogram in the account colour. */
-  const badge = (a) => (a.logo ? `<img class="logo" src="${esc(a.logo)}" alt="">` : `<span class="logo" style="background:${a.color || TOOLS[a.tool].color}">${TOOLS[a.tool].mark}</span>`);
+  /** The tool's badge on a card: the user's own logo file, else the tool's logo, else a monogram in the account colour. */
+  const badge = (a) => (a.logo ? `<img class="logo" src="${esc(a.logo)}" alt="">` : a.logoSvg ? `<span class="logo svg">${a.logoSvg}</span>` : `<span class="logo" style="background:${a.color || TOOLS[a.tool].color}">${TOOLS[a.tool].mark}</span>`);
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const root = document.getElementById('root');
   const locale = STR.lang === 'tr' ? 'tr-TR' : 'en-GB';
@@ -25,7 +25,7 @@
   function accounts(state) {
     const list = state.accounts.map((a) => {
       const s = a.status;
-      const windows = s ? s.windows.map((w) => `<div class="urow"><span>${w.group ? esc(w.group) + ' · ' : ''}${esc(T(w.name))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(T('sResets', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(w.percent, 100)}%;background:${level(w.percent)}"></i></div>`).join('') : '';
+      const windows = s ? s.windows.map((w) => `<div class="urow"><span>${w.group ? `${esc(w.group)} · ${esc(T(w.name + 'Short'))}` : esc(T(w.name))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(T('sResets', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(w.percent, 100)}%;background:${level(w.percent)}"></i></div>`).join('') : '';
       const peak = s ? Math.max(0, ...s.windows.map((w) => w.percent)) : 0;
       const alert = peak >= 100 ? `<span class="badge bad">${esc(T('sLimit'))}</span>` : peak >= 80 ? `<span class="badge wait">${esc(T('sOver80'))}</span>` : '';
       const main = !s || s.auth === 'ok'

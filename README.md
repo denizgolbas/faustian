@@ -29,7 +29,7 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 - **Projects and earlier chats.** Starting an agent asks where it should work: the free area or a project folder. The folders the account already has chats in are offered, whichever program those chats were made in (the Codex app, Claude Code, Antigravity), and any earlier chat of a folder can be reopened and continued.
 - **Tabs come back.** Chats that were open when the editor was closed reopen with it: same account, same folder, same conversation.
 - **Hand a chat to another account.** From the composer, a chat can be handed over to another account (any tool): a new chat starts in the same folder from a handover, written by the current agent or built from the transcript when that account is at its limit.
-- **Faustian Dark.** A colour theme taken from the logo; tool badges on account cards (put your own logo files in `~/.faustian/logos`).
+- **Faustian Dark.** A colour theme taken from the logo. Account cards and chats carry each tool's logo.
 - **Editor integration.** File names in the chat open in the editor; changes open in the editor's own diff view.
 - **Model, effort and mode** are chosen from the composer; messages typed while the agent works are queued.
 - **English and Turkish** interface, following the editor language.
@@ -99,4 +99,4 @@ Faustian does not update itself; install a newer release over the old one.
 
 ## Credits and license
 
-Faustian is MIT licensed. The PDF viewer uses [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), bundled under `extension/media/pdfjs`. It builds on [VSCodium](https://github.com/VSCodium/vscodium) and [Code - OSS](https://github.com/microsoft/vscode) (MIT) and uses the Agent Client Protocol adapters for Claude and Codex. Faustian is not affiliated with Anthropic, OpenAI, Google or Microsoft. Extensions come from [Open VSX](https://open-vsx.org).
+Faustian is MIT licensed. The tool logos under `extension/media/tools` come from [Lobe Icons](https://github.com/lobehub/lobe-icons) (MIT); the logos themselves are trademarks of their owners and are used only to identify the tools. The PDF viewer uses [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0), bundled under `extension/media/pdfjs`. It builds on [VSCodium](https://github.com/VSCodium/vscodium) and [Code - OSS](https://github.com/microsoft/vscode) (MIT) and uses the Agent Client Protocol adapters for Claude and Codex. Faustian is not affiliated with Anthropic, OpenAI, Google or Microsoft. Extensions come from [Open VSX](https://open-vsx.org).
