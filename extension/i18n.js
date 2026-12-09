@@ -82,7 +82,7 @@ const STRINGS = {
     lIntro: 'You can message these agents working alongside you: {0}. To send one of them a message, end your reply with a line of the form `@Name: your message` (one line per message). Their reply will be delivered to you as a new message. Only message them when it helps the task.',
     lIntroGone: 'You are no longer connected to {0}; do not message it.',
     sAddAccount: 'Add Account', sStart: 'Start Agent', sSignIn: 'Sign In', sNoAccounts: 'No accounts yet.',
-    sSignInAgain: 'Sign In Again', sameAs: 'Same sign-in as {0}: the browser approved with the account it already had open. Use Sign In Again with the other account.',
+    sSignInAgain: 'Sign In Again', sAddProvider: 'Add Provider', sameAs: 'Same sign-in as {0}: the browser approved with the account it already had open. Use Sign In Again with the other account.',
     emailAsk: 'Email Of The Claude Account To Sign In With', emailHint: 'Leave empty to choose in the browser',
     defaultSignIn: 'Faustian does not sign in to the default {0} login. Add a separate account instead.', noLoginInChat: 'Signing in or out is not done from a chat. Use the Accounts panel.',
     defaultChanged: 'The default {0} sign-in changed.\n\nBefore: {1}\nNow: {2}\n\nIf you did not mean to change it, sign out of the site in your browser, then run this in a terminal:\n{3}', defaultCopy: 'Copy Restore Command',
@@ -93,7 +93,7 @@ const STRINGS = {
     win5h: '5-Hour Window', winWeek: 'Weekly', win5hShort: '5 Hours', winWeekShort: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)',
     signInMissing: 'Not signed in.',
     usageAsleep: 'Signed in. Usage is read again once this account has been used: start an agent with it.', signInExpired: 'The sign-in has expired. Sign in again.',
-    usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.',
+    usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'No provider signed in: only the free models are available.',
   },
   tr: {
     birds: 'Kartal,Şahin,Atmaca,Doğan,Turna,Leylek,Martı,Baykuş,Balaban,Ebabil',
@@ -174,7 +174,7 @@ const STRINGS = {
     lIntro: 'Yanında çalışan şu ajanlara mesaj atabilirsin: {0}. Birine mesaj göndermek için cevabının sonuna `@Ad: mesajın` biçiminde bir satır yaz (her mesaj için bir satır). Cevabı sana yeni bir mesaj olarak iletilecek. Yalnızca işe yarayacaksa mesaj at.',
     lIntroGone: 'Artık {0} ile bağlı değilsin; ona mesaj atma.',
     sAddAccount: 'Hesap Ekle', sStart: 'Ajan Başlat', sSignIn: 'Giriş Yap', sNoAccounts: 'Henüz hesap yok.',
-    sSignInAgain: 'Yeniden Giriş Yap', sameAs: '{0} ile aynı giriş: tarayıcı, açık olan hesapla onay verdi. Diğer hesapla Yeniden Giriş Yap.',
+    sSignInAgain: 'Yeniden Giriş Yap', sAddProvider: 'Sağlayıcı Ekle', sameAs: '{0} ile aynı giriş: tarayıcı, açık olan hesapla onay verdi. Diğer hesapla Yeniden Giriş Yap.',
     emailAsk: 'Giriş Yapılacak Claude Hesabının E-postası', emailHint: 'Tarayıcıda seçmek için boş bırak',
     defaultSignIn: 'Faustian varsayılan {0} girişine giriş yapmaz. Bunun yerine ayrı bir hesap ekle.', noLoginInChat: 'Giriş ve çıkış sohbetten yapılmaz. Hesaplar panelini kullan.',
     defaultChanged: 'Varsayılan {0} girişi değişti.\n\nÖnce: {1}\nŞimdi: {2}\n\nBunu sen istemediysen tarayıcıda siteden çıkış yap, sonra terminalde şunu çalıştır:\n{3}', defaultCopy: 'Geri Alma Komutunu Kopyala',
@@ -185,7 +185,7 @@ const STRINGS = {
     win5h: '5 Saatlik Pencere', winWeek: 'Haftalık', win5hShort: '5 Saat', winWeekShort: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)',
     signInMissing: 'Giriş yapılmamış.',
     usageAsleep: 'Giriş geçerli. Kullanım, bu hesap bir kez kullanılınca yeniden okunur: bu hesapla bir ajan başlat.', signInExpired: 'Girişin süresi dolmuş. Yeniden giriş yap.',
-    usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor. Birkaç dakika sonra yeniden sorulur.', usageNone: 'Henüz kullanım kaydı yok; ilk istekten sonra görünür.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.',
+    usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor. Birkaç dakika sonra yeniden sorulur.', usageNone: 'Henüz kullanım kaydı yok; ilk istekten sonra görünür.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Sağlayıcı girişi yok: yalnızca ücretsiz modeller kullanılabilir.',
   },
 };
 

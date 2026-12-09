@@ -25,20 +25,26 @@ const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.115.1', '@age
 // When the editor is launched from the desktop the PATH is short, so well-known install
 // directories are searched too (macOS and Linux).
 const SEARCH_PATH = [...new Set([
-  path.join(HOME, '.local/bin'), path.join(HOME, '.local/share/mise/shims'), path.join(HOME, '.npm-global/bin'), path.join(HOME, '.bun/bin'),
+  path.join(HOME, '.local/bin'), path.join(HOME, '.local/share/mise/shims'), path.join(HOME, '.npm-global/bin'), path.join(HOME, '.bun/bin'), path.join(HOME, '.opencode/bin'),
   '/opt/homebrew/bin', '/usr/local/bin', '/snap/bin', ...(process.env.PATH || '').split(':').filter(Boolean), '/usr/bin', '/bin',
 ])];
+/** Where programs keep their data by the XDG convention; the user's own setting wins. */
+const XDG_DATA = process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share');
 const TOOLS = {
   claude: { name: 'Claude Code', env: 'CLAUDE_CONFIG_DIR', home: '.claude', login: 'claude', adapter: 'claude-agent-acp', binaryEnv: 'CLAUDE_CODE_EXECUTABLE' },
   codex: { name: 'Codex', env: 'CODEX_HOME', home: '.codex', login: 'codex login', adapter: 'codex-acp', binaryEnv: 'CODEX_PATH' },
   gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini', acpArgs: ['--acp'] },
   grok: { name: 'Grok', env: 'GROK_HOME', home: '.grok', login: 'grok login', acpArgs: ['agent', 'stdio'] },
+  // OpenCode keeps its sign-ins (one per model provider) and its chats in its data folder, which follows
+  // XDG_DATA_HOME; a separate account gets a data folder of its own. `open`: it also works with no
+  // sign-in at all, on its free models.
+  opencode: { name: 'OpenCode', env: 'XDG_DATA_HOME', home: path.join(XDG_DATA, 'opencode'), login: 'opencode auth login', acpArgs: ['acp'], open: true },
   // Antigravity keeps one sign-in in the system keyring; there is no account directory to separate.
   antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
 };
 
 /** Each tool's own colour, used by the first account of that tool. */
-const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0' };
+const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
 /** Colours handed to further accounts, so two accounts of one tool can be told apart. */
 const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
 
@@ -73,6 +79,7 @@ function hasDefaultLogin(tool) {
     if (tool === 'claude') { return !!JSON.parse(fs.readFileSync(path.join(HOME, '.claude.json'), 'utf8')).oauthAccount; }
     if (tool === 'codex') { return fs.existsSync(path.join(HOME, '.codex', 'auth.json')); }
     if (tool === 'grok') { return fs.existsSync(path.join(HOME, '.grok', 'auth.json')); }
+    if (tool === 'opencode') { return Object.keys(JSON.parse(fs.readFileSync(path.join(TOOLS.opencode.home, 'auth.json'), 'utf8'))).length > 0; }
     return fs.existsSync(path.join(HOME, '.gemini', 'oauth_creds.json'));
   } catch { return false; }
 }
@@ -92,7 +99,7 @@ function setHidden(tool, hidden) {
 }
 
 /** The account entry for a tool's own sign-in. */
-const defaultAccount = (id) => ({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.join(HOME, TOOLS[id].home), isDefault: true });
+const defaultAccount = (id) => ({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.resolve(HOME, TOOLS[id].home), isDefault: true });
 
 /**
  * Reads the saved accounts. Tools that are installed and already signed in, but have no account
@@ -105,8 +112,9 @@ function loadAccounts() {
   const hidden = hiddenDefaults();
   for (const [id, tool] of Object.entries(TOOLS)) {
     if (hidden.includes(id)) { continue; }
-    // A single-sign-in tool gets its card as soon as it is installed, so it can be signed in from there.
-    if (!accounts.some((a) => a.tool === id) && which(binaryOf(id)) && (tool.single || hasDefaultLogin(id))) {
+    // A single-sign-in tool gets its card as soon as it is installed, so it can be signed in from there;
+    // so does a tool that works without a sign-in.
+    if (!accounts.some((a) => a.tool === id) && which(binaryOf(id)) && (tool.single || tool.open || hasDefaultLogin(id))) {
       accounts.push(defaultAccount(id));
       added = true;
     }
@@ -200,6 +208,21 @@ async function installAdapters() {
 }
 
 /**
+ * The environment variables that make a tool use a separate account's directory; none for a tool's own sign-in.
+ * @returns {Record<string,string>}
+ */
+function accountEnv(account) {
+  const tool = TOOLS[account.tool];
+  if (account.isDefault || !tool.env) { return {}; }
+  const env = { [tool.env]: account.directory };
+  // XDG_DATA_HOME is read by other programs too, and the agent's commands inherit it. mise keeps its
+  // installed tools there, so it is pointed back at its real folder.
+  const mise = path.join(XDG_DATA, 'mise');
+  if (tool.env === 'XDG_DATA_HOME' && !process.env.MISE_DATA_DIR && fs.existsSync(mise)) { env.MISE_DATA_DIR = mise; }
+  return env;
+}
+
+/**
  * The command that starts the agent in ACP mode. The account directory is passed as an environment variable.
  * @returns {{executable: string, args: string[], env: object}}
  */
@@ -207,8 +230,7 @@ function commandFor(account) {
   const tool = TOOLS[account.tool];
   const binary = which(binaryOf(account.tool));
   if (!binary) { throw new Error(t('notInstalled', tool.name)); }
-  const env = { PATH: SEARCH_PATH.join(':') };
-  if (!account.isDefault && tool.env) { env[tool.env] = account.directory; }
+  const env = { PATH: SEARCH_PATH.join(':'), ...accountEnv(account) };
   // Tools that speak ACP themselves need no adapter.
   if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
   const node = which('node');
@@ -265,7 +287,7 @@ function accountsState() {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -565,7 +587,8 @@ async function signIn(account) {
     return;
   }
   // A default that has no sign-in at all has nothing to overwrite, so signing in to it is allowed.
-  const emptyDefault = account.isDefault && statuses.get(account.id)?.auth === 'missing';
+  const status = statuses.get(account.id);
+  const emptyDefault = account.isDefault && (status?.auth === 'missing' || !!status?.empty);
   if (!emptyDefault && (account.isDefault || !account.directory.startsWith(own))) {
     vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
     return;
@@ -579,7 +602,7 @@ async function signIn(account) {
   // The account directory is written into the command itself, so the sign-in cannot fall back to
   // the default login if the terminal's environment is lost or overridden.
   const quoted = "'" + account.directory.replace(/'/g, "'\\''") + "'";
-  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: emptyDefault ? {} : { [TOOLS[account.tool].env]: account.directory } });
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: emptyDefault ? {} : accountEnv({ ...account, isDefault: false }) });
   terminal.show();
   terminal.sendText(emptyDefault ? command : `${TOOLS[account.tool].env}=${quoted} ${command}`);
   watchSignIn(account);
@@ -594,7 +617,8 @@ const signInWatchers = new Map();
  */
 function watchSignIn(account) {
   clearInterval(signInWatchers.get(account.id));
-  const before = JSON.stringify([statuses.get(account.id)?.auth, statuses.get(account.id)?.identity]);
+  const key = (s) => JSON.stringify([s?.auth, s?.identity, s?.plan]);
+  const before = key(statuses.get(account.id));
   let ticks = 0;
   const timer = setInterval(async () => {
     ticks += 1;
@@ -603,7 +627,7 @@ function watchSignIn(account) {
     const next = await readStatus(stored, { binary: which(binaryOf(stored.tool)) });
     statuses.set(stored.id, next);
     if (panels) { panels.accounts.refresh(); }
-    if (next.auth === 'ok' && JSON.stringify([next.auth, next.identity]) !== before) { clearInterval(timer); }
+    if (next.auth === 'ok' && key(next) !== before) { clearInterval(timer); }
   }, 5000);
   signInWatchers.set(account.id, timer);
 }

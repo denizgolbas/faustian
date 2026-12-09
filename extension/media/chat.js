@@ -7,7 +7,7 @@
   const queue = document.getElementById('queue');
   const menu = document.getElementById('menu');
 
-  const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0' };
+  const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
   const STR = window.STR || {};
   /** Interface string for `key`, with `{0}`, `{1}`… replaced by `args`. */
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
@@ -196,7 +196,7 @@
 
   // ---- Composer ----
 
-  const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok' }[meta.account.tool] || meta.account.tool);
+  const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok', opencode: 'OpenCode' }[meta.account.tool] || meta.account.tool);
 
   /** This chat's subagents, in the order they were launched. */
   const subagents = () => order.map((id) => items.get(id)).filter((i) => i && i.kind === 'subagent');

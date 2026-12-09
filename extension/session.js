@@ -8,7 +8,7 @@ const { ACPConnection } = require('./acp');
 const { t } = require('./i18n');
 
 // Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
-const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
+const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
 const PERMISSION_LABELS = { allow_once: 'allowOnce', allow_always: 'allowAlways', reject_once: 'rejectOnce', reject_always: 'rejectAlways' };
 const STOP_TEXTS = { cancelled: 'stopCancelled', max_tokens: 'stopMaxTokens', max_turn_requests: 'stopMaxTurns', refusal: 'stopRefusal' };
 
@@ -36,6 +36,8 @@ class AgentSession {
     this.preface = '';
     /** Called once the agent has given the chat its id (new or reopened). @type {(sessionId: string) => void} */
     this.onSessionId = () => {};
+    /** Contents of files being written, by tool call id, until the call ends. @type {Map<string,{path: string, content: string}>} */
+    this.writes = new Map();
     /** True while an earlier chat is being played back; nothing in it should trigger anything. */
     this.replaying = false;
     /** Files the earlier chat had written, in order; handed to `onReplayed` after the playback. */
@@ -396,11 +398,19 @@ class AgentSession {
       const input = INPUT_KEYS.map((k) => u.rawInput[k]).find((v) => typeof v === 'string');
       if (input) { tool.input = input; }
       if (typeof u.rawInput.description === 'string') { tool.note = u.rawInput.description; }
+      const target = u.rawInput.filePath || u.rawInput.file_path || u.rawInput.path;
+      if (typeof target === 'string' && typeof u.rawInput.content === 'string') { this.writes.set(u.toolCallId, { path: target, content: u.rawInput.content }); }
     }
     if (Array.isArray(u.content)) {
       tool.diffs = u.content.filter((c) => c.type === 'diff').map((c) => ({ path: c.path || '', oldText: c.oldText || '', newText: c.newText || '' }));
       tool.output = u.content.filter((c) => c.type === 'content').map((c) => textOf(c.content)).join('\n');
     }
+    // Some agents (OpenCode) send no diff for a file they have just created: show what was written as one.
+    const written = this.writes.get(u.toolCallId);
+    if (written && tool.status === 'completed' && !tool.diffs.length && u.rawOutput && u.rawOutput.metadata && u.rawOutput.metadata.exists === false) {
+      tool.diffs = [{ path: written.path, oldText: '', newText: written.content }];
+    }
+    if (['completed', 'failed'].includes(tool.status)) { this.writes.delete(u.toolCallId); }
     // Report a finished edit once, so the file can be previewed beside the chat.
     // During a playback the file is only noted (once, when its edit is complete), never announced.
     if (this.replaying && !tool.noted && tool.status === 'completed' && ['edit', 'move'].includes(tool.toolKind)) {

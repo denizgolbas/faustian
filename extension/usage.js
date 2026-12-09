@@ -14,7 +14,8 @@ function readJSON(file) {
 
 /**
  * @typedef {{name: string, percent: number, resetsAt: number|null}} UsageWindow
- * @typedef {{auth: 'ok'|'missing'|'expired', email: string|null, plan: string|null, windows: UsageWindow[], note: string|null, updatedAt: number|null}} AccountStatus
+ * @typedef {{auth: 'ok'|'missing'|'expired', email: string|null, plan: string|null, windows: UsageWindow[], note: string|null, updatedAt: number|null, empty?: boolean}} AccountStatus
+ * `empty`: the tool is usable but has no sign-in yet (a tool that also works without one).
  */
 
 /**
@@ -54,6 +55,7 @@ async function readStatus(account, opts = {}) {
     else if (account.tool === 'codex') { codex(account, status); }
     else if (account.tool === 'antigravity') { antigravity(status, opts); }
     else if (account.tool === 'grok') { grok(account, status, opts); }
+    else if (account.tool === 'opencode') { opencode(account, status); }
     else { gemini(account, status); }
   } catch {
     status.note = 'usageUnreadable';
@@ -283,6 +285,23 @@ function grok(account, s, opts) {
   s.auth = 'ok';
   // Grok does not report how much of a limit is used.
   s.note = 'usageNotAvailable';
+}
+
+// ---- OpenCode ----
+
+/**
+ * OpenCode keeps one sign-in per model provider in `auth.json` in its data folder (for a separate
+ * account: the `opencode` folder inside the account directory, which is its XDG_DATA_HOME). It runs
+ * without any sign-in too, on its free models, so it always counts as ready.
+ */
+function opencode(account, s) {
+  const dir = account.isDefault ? account.directory : path.join(account.directory, 'opencode');
+  const providers = Object.keys(readJSON(path.join(dir, 'auth.json')) || {});
+  s.auth = 'ok';
+  s.empty = providers.length === 0;
+  s.plan = providers.length > 3 ? `${providers.slice(0, 3).join(', ')} +${providers.length - 3}` : providers.join(', ') || null;
+  // Each provider bills on its own; OpenCode has no overall limit to show.
+  s.note = s.empty ? 'freeModelsOnly' : 'usageNotAvailable';
 }
 
 // ---- Gemini ----

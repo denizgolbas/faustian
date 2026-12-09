@@ -2,7 +2,7 @@
 
 <h1 align="center">Faustian</h1>
 
-An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
+An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
@@ -10,7 +10,7 @@ Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faust
 
 <sub>Faustian's own panels with sample data, in the Faustian Dark theme.</sub>
 
-> **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory; Codex (listing and reopening chats); Antigravity (a signed-in chat that writes a file). Grok connects but has not been run signed in. Not yet verified: Gemini CLI chats and every Linux build.
+> **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory; Codex (listing and reopening chats); Antigravity (a signed-in chat that writes a file). OpenCode on its free models, as a separate account (a chat that writes a file, listing and reopening it). Grok connects but has not been run signed in. Not yet verified: Gemini CLI chats and every Linux build.
 
 ## About the name
 
@@ -47,9 +47,11 @@ The usage shown for Claude comes from the endpoint behind Claude Code's own usag
 ## Requirements
 
 - Node.js 22 or newer (`node` and `npm` on your PATH)
-- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `agy` (Antigravity), `grok`, `gemini`
+- The agent CLIs you want to use, installed and signed in: `claude`, `codex`, `agy` (Antigravity), `grok`, `opencode`, `gemini`
 
 Google retired Gemini CLI's sign-in for individual accounts in favour of Antigravity. Antigravity keeps a single sign-in in the system keyring, so Faustian shows one Antigravity account.
+
+OpenCode needs no sign-in to start: without one it offers its free models. It keeps one sign-in per model provider (DeepSeek, OpenRouter, Anthropic and so on), so a Faustian account for OpenCode is a set of provider sign-ins with its own chat history.
 
 Claude and Codex need two small adapter packages; Faustian offers to install them into `~/.faustian/adapters` the first time you start one of those agents.
 

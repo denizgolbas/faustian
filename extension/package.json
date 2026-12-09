@@ -1,8 +1,8 @@
 {
   "name": "faustian",
   "displayName": "Faustian",
-  "description": "One shared chat screen for Claude, Codex, Antigravity, Grok and Gemini agents, each started with the account you pick.",
-  "version": "0.1.26",
+  "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
+  "version": "0.1.27",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
