@@ -15,6 +15,7 @@ const projects = require('./projects');
 const { PreviewPanel } = require('./preview');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
+const chats = require('./chats');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -562,7 +563,138 @@ function setAccountColor(account, color) {
 /** Writes a turn to the token log and shows it on the account's card. */
 function recordTurn(entry) {
   tokenlog.record(entry);
-  if (panels) { panels.accounts.refresh(); }
+  chats.touch(entry.account, { sessionId: entry.chat, cwd: entry.cwd, title: entry.tab, updatedAt: Date.now() });
+  if (panels) { panels.accounts.refresh(); panels.chats.refresh(); }
+}
+
+/** True while the agents are being asked for their chats. */
+let listingChats = false;
+
+/**
+ * Asks each account's agent for its chats and keeps the answers, one account after another, in
+ * the background. Accounts listed in the last minutes are skipped unless `force` is set.
+ * @param {boolean} [force]
+ */
+async function refreshChats(force = false) {
+  if (listingChats) { return; }
+  listingChats = true;
+  const accounts = loadAccounts();
+  chats.prune(accounts.map((a) => a.id));
+  panels.chats.refresh();
+  try {
+    for (const account of accounts) {
+      if (!force && !chats.stale(account.id)) { continue; }
+      let command;
+      try { command = commandFor(account); } catch { continue; }
+      const lister = new AgentSession({ account, nickname: '', cwd: HOME, command });
+      try {
+        const listed = await Promise.race([
+          lister.connect().then(() => lister.listSessions()),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000)),
+        ]);
+        chats.put(account.id, listed);
+        log('chats listed', { account: account.id, count: listed.length });
+      } catch (err) {
+        log('chats not listed', { account: account.id, error: err.message });
+      } finally {
+        try { lister.close(); } catch { /* already gone */ }
+      }
+      panels.chats.refresh();
+    }
+  } finally {
+    listingChats = false;
+    panels.chats.refresh();
+  }
+}
+
+/** The open chat tab showing the given chat, if any. */
+const openChat = (sessionId) => [...open.values()].find((o) => o.session.sessionId === sessionId) || null;
+
+/** The Chats panel state: every account's earlier chats with what they used in Faustian. */
+function chatsState() {
+  const accounts = loadAccounts();
+  const used = tokenlog.byChat();
+  const openIds = new Set([...open.values()].map((o) => o.session.sessionId).filter(Boolean));
+  return {
+    loading: listingChats,
+    accounts: accounts.map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
+    chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
+      const mine = used.get(c.sessionId) || null;
+      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), mine };
+    }),
+  };
+}
+
+/**
+ * Continues an earlier chat in a new tab, or brings its tab to the front when it is already open.
+ * @returns {Promise<AgentSession|null>} The chat's session once it has been played back.
+ */
+async function resumeChat(context, accountId, sessionId, cwd) {
+  const already = openChat(sessionId);
+  if (already) { already.panel.reveal(); return already.session; }
+  const account = loadAccounts().find((a) => a.id === accountId);
+  if (!account) { return null; }
+  let command;
+  try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return null; }
+  const session = new AgentSession({ account, nickname: nextNickname(), cwd: cwd && fs.existsSync(cwd) ? cwd : HOME, command });
+  openPanel(context, session);
+  log('chat resumed from history', { account: account.id });
+  await session.start(undefined, sessionId);
+  return session;
+}
+
+/** Continues an earlier chat with another account: it is opened, then handed over. */
+async function resumeWithOther(context, accountId, sessionId, cwd) {
+  const others = loadAccounts().filter((a) => a.id !== accountId);
+  const target = await vscode.window.showQuickPick(others.map((a) => ({ label: `${TOOLS[a.tool].name} · ${a.label}`, id: a.id })), { placeHolder: t('chMoveAsk') });
+  if (!target) { return; }
+  const session = await resumeChat(context, accountId, sessionId, cwd);
+  if (session) { await handOver(context, session, target.id); }
+}
+
+/** A day heading for a moment: today, yesterday, this week or earlier. */
+function dayGroup(ms) {
+  const now = new Date(), d = new Date(ms);
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  return days <= 0 ? t('chToday') : days === 1 ? t('chYesterday') : days < 7 ? t('chThisWeek') : t('chEarlier');
+}
+
+/** The chat search: every account's chats in the editor's own picker, newest first. */
+async function searchChats(context) {
+  if (chats.all(loadAccounts().map((a) => a.id)).length === 0 || loadAccounts().some((a) => chats.stale(a.id))) { refreshChats(); }
+  const state = chatsState();
+  const byId = new Map(state.accounts.map((a) => [a.id, a]));
+  const other = { iconPath: new vscode.ThemeIcon('arrow-swap'), tooltip: t('chResumeOther') };
+  const items = [{ label: `$(add) ${t('chNew')}`, alwaysShow: true, create: true }];
+  let group = '';
+  for (const c of state.chats) {
+    const a = byId.get(c.account);
+    if (!a) { continue; }
+    const g = dayGroup(c.updatedAt);
+    if (g !== group) { items.push({ label: g, kind: vscode.QuickPickItemKind.Separator }); group = g; }
+    items.push({
+      label: c.title || t('untitledChat'),
+      description: [c.open ? t('chOpen') : '', when(c.updatedAt)].filter(Boolean).join(' · '),
+      detail: [c.home ? t('freeArea') : path.basename(c.cwd), a.name, c.mine && c.mine.model].filter(Boolean).join(' · '),
+      iconPath: tabIcon(a.color, 0),
+      buttons: [other],
+      chat: c,
+    });
+  }
+  const pick = vscode.window.createQuickPick();
+  pick.items = items;
+  pick.placeholder = t('chSearch');
+  pick.matchOnDescription = true;
+  pick.matchOnDetail = true;
+  pick.onDidTriggerItemButton((e) => { pick.hide(); resumeWithOther(context, e.item.chat.account, e.item.chat.sessionId, e.item.chat.cwd); });
+  pick.onDidAccept(() => {
+    const item = pick.selectedItems[0];
+    pick.hide();
+    if (!item) { return; }
+    if (item.create) { newChat(context); } else { resumeChat(context, item.chat.account, item.chat.sessionId, item.chat.cwd); }
+  });
+  pick.onDidHide(() => pick.dispose());
+  pick.show();
 }
 
 /**
@@ -1011,6 +1143,11 @@ function attachPanel(context, session, panel) {
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
+  // A chat started or reopened here goes to the top of the Chats panel.
+  session.onSessionId = (id) => {
+    chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
+    if (panels) { panels.chats.refresh(); }
+  };
   // Every turn goes into the token log with the account and the tab it ran in. A turn the agent
   // refused (a limit, a lost connection) used nothing and is left out.
   session.onTurnUsage = (turn) => turn.stop !== 'error' && recordTurn({
@@ -1090,6 +1227,7 @@ function attachPanel(context, session, panel) {
     session.close();
     open.delete(session.id);
     syncTabColor();
+    if (panels) { panels.chats.refresh(); }
     // Forget its settings and tell the agents that could message it.
     for (const [id, set] of links) {
       if (!set.delete(session.id)) { continue; }
@@ -1174,7 +1312,17 @@ function activate(context) {
       else if (m.type === 'rename') { renameAccount(account); }
       else if (m.type === 'color') { setAccountColor(account, m.color); }
     }, () => [vscode.Uri.file(LOGOS_DIR)]),
+    chats: new SidePanel(context.extensionUri, 'chats', chatsState, (m) => {
+      if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }
+      else if (m.type === 'resumeOther') { resumeWithOther(context, m.account, m.id, m.cwd); }
+      else if (m.type === 'detail') {
+        const account = loadAccounts().find((a) => a.id === m.account);
+        panels.chats.post({ type: 'detail', id: m.id, first: account ? chats.firstMessage(account, m.id) : '' });
+      }
+    }),
   };
+  // The list is kept on disk; the agents are asked again when the panel is opened and the list is old.
+  panels.chats.onVisible = () => refreshChats();
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
   const notes = new NotesProvider();
   // New previews show up without a manual refresh while the panel is on screen.
@@ -1201,8 +1349,11 @@ function activate(context) {
   context.subscriptions.push(
     { dispose: () => clearInterval(usageTimer) },
     vscode.window.registerWebviewViewProvider('faustian.accounts', panels.accounts),
+    vscode.window.registerWebviewViewProvider('faustian.chats', panels.chats),
     vscode.commands.registerCommand('faustian.refreshUsage', () => refreshUsage(true)),
     vscode.commands.registerCommand('faustian.tokenUsage', showTokenUsage),
+    vscode.commands.registerCommand('faustian.searchChats', () => searchChats(context)),
+    vscode.commands.registerCommand('faustian.refreshChats', () => refreshChats(true)),
     vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
     vscode.commands.registerCommand('faustian.addAccount', addAccount),
     vscode.commands.registerCommand('faustian.installAdapters', installAdapters),

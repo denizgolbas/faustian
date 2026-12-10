@@ -5,7 +5,7 @@ const i18n = require('./i18n');
 class SidePanel {
   /**
    * @param {vscode.Uri} root Extension root.
-   * @param {'accounts'|'previews'} kind Which panel this is.
+   * @param {'accounts'|'chats'|'previews'} kind Which panel this is.
    * @param {(panel: SidePanel) => object} getState Returns the state to draw.
    * @param {(message: {type: string, id?: string}) => void} onAction Handles a button click.
    * @param {() => vscode.Uri[]} [extraRoots] Extra directories the panel may load images from.
@@ -35,6 +35,11 @@ class SidePanel {
   /** Redraws the panel with the current state. */
   refresh() {
     if (this.view && this.view.visible) { this.view.webview.postMessage({ type: 'state', ...this.getState(this) }); }
+  }
+
+  /** Sends a message to the panel's page (an answer to something it asked for). */
+  post(message) {
+    if (this.view) { this.view.webview.postMessage(message); }
   }
 
   /** Address a local file can be loaded from inside this panel. */

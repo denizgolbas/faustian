@@ -94,4 +94,23 @@ function recentTotals(now = Date.now()) {
   return totals;
 }
 
-module.exports = { DIR, tokensOf, record, readAll, recentTotals };
+/**
+ * What each chat used in Faustian, from the whole log: turns, tokens, output tokens and the model
+ * and tab title it had last.
+ * @returns {Map<string, {turns: number, total: number, output: number, counted: number, model: string|null, tab: string}>}
+ */
+function byChat() {
+  const chats = new Map();
+  for (const r of readAll()) {
+    if (!r.chat) { continue; }
+    const c = chats.get(r.chat) || { turns: 0, total: 0, output: 0, counted: 0, model: null, tab: '' };
+    c.turns++;
+    if (r.tokens) { c.counted++; c.total += r.tokens.total || 0; c.output += r.tokens.output || 0; }
+    c.model = r.model || c.model;
+    c.tab = r.tab || c.tab;
+    chats.set(r.chat, c);
+  }
+  return chats;
+}
+
+module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat };

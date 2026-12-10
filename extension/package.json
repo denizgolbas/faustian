@@ -2,7 +2,7 @@
   "name": "faustian",
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -43,6 +43,18 @@
         "title": "%cmd.tokenUsage%",
         "category": "Faustian",
         "icon": "$(graph)"
+      },
+      {
+        "command": "faustian.searchChats",
+        "title": "%cmd.searchChats%",
+        "category": "Faustian",
+        "icon": "$(search)"
+      },
+      {
+        "command": "faustian.refreshChats",
+        "title": "%cmd.refreshChats%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
       },
       {
         "command": "faustian.refreshNotes",
@@ -86,6 +98,11 @@
         "command": "faustian.newChat",
         "key": "ctrl+shift+j",
         "mac": "cmd+shift+j"
+      },
+      {
+        "command": "faustian.searchChats",
+        "key": "ctrl+alt+j",
+        "mac": "cmd+alt+j"
       }
     ],
     "menus": {
@@ -110,6 +127,16 @@
           "command": "faustian.tokenUsage",
           "when": "view == faustian.accounts",
           "group": "navigation@3"
+        },
+        {
+          "command": "faustian.searchChats",
+          "when": "view == faustian.chats",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.refreshChats",
+          "when": "view == faustian.chats",
+          "group": "navigation@2"
         },
         {
           "command": "faustian.searchNotes",
@@ -178,6 +205,11 @@
         {
           "id": "faustian.accounts",
           "name": "%views.accounts%",
+          "type": "webview"
+        },
+        {
+          "id": "faustian.chats",
+          "name": "%views.chats%",
           "type": "webview"
         },
         {

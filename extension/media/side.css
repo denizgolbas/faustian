@@ -53,3 +53,28 @@ img.logo { background: none; }
 .swatch.own { background: conic-gradient(#f85149, #e5b93c, #3fb950, #3fbfbf, #4f8cfa, #9a7bf7, #e06c9f, #f85149); }
 .swatch.own input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: none; }
 .mine { margin-top: 6px; font-size: 11.5px; color: var(--vscode-foreground); }
+.csearch { position: sticky; top: 0; z-index: 2; background: var(--vscode-sideBar-background, var(--vscode-editor-background)); padding: 2px 0 6px; }
+.csearch input { width: 100%; font: inherit; font-size: 12.5px; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--vscode-input-background); color: var(--vscode-input-foreground); outline: none; }
+.csearch input:focus { border-color: var(--vscode-focusBorder); }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 4px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 0 8px; background: none; color: var(--muted); }
+.chip .dot { width: 7px; height: 7px; }
+.chip.on { color: var(--vscode-foreground); border-color: var(--c, var(--vscode-focusBorder)); background: color-mix(in srgb, var(--c, var(--vscode-focusBorder)) 16%, transparent); }
+.loading { margin: 4px 2px; }
+.day { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; padding: 9px 2px 3px; }
+.crow { display: grid; grid-template-columns: 3px 1fr auto; gap: 0 8px; padding: 4px 4px 4px 0; margin: 0 -10px 0 -10px; padding-right: 10px; cursor: pointer; }
+.crow:hover, .crow.sel { background: var(--vscode-list-hoverBackground, var(--soft)); }
+.crow .cbar { grid-row: 1 / span 3; background: var(--c); border-radius: 0 2px 2px 0; }
+.crow .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.crow .tm { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.crow .m { grid-column: 2 / span 2; font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; min-width: 0; }
+.crow .m .proj { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlogo, .mlogo svg { width: 12px; height: 12px; flex: none; display: block; }
+.hov { grid-column: 2 / span 2; margin: 7px 0 3px; border: 1px solid var(--line); border-radius: 7px; background: var(--soft); padding: 8px 9px; cursor: default; }
+.hov p { margin: 0 0 7px; font-size: 12px; line-height: 1.45; color: var(--vscode-foreground); }
+.hov p.dim { color: var(--muted); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 9px; font-size: 11.5px; margin-bottom: 8px; }
+.kv span:nth-child(odd) { color: var(--muted); }
+.kv span:nth-child(even) { overflow-wrap: anywhere; }
+.hov .btns { margin-top: 0; }
+.more { display: block; margin: 8px 2px; }
