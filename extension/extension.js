@@ -19,6 +19,7 @@ const chats = require('./chats');
 const { HistoryPanel } = require('./history');
 const report = require('./report');
 const backup = require('./backup');
+const browser = require('./browser');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -78,17 +79,6 @@ function which(name) {
   return null;
 }
 
-/** Whether the tool has a sign-in in its own default directory (works without an account directory). */
-function hasDefaultLogin(tool) {
-  try {
-    if (tool === 'claude') { return !!JSON.parse(fs.readFileSync(path.join(HOME, '.claude.json'), 'utf8')).oauthAccount; }
-    if (tool === 'codex') { return fs.existsSync(path.join(HOME, '.codex', 'auth.json')); }
-    if (tool === 'grok') { return fs.existsSync(path.join(HOME, '.grok', 'auth.json')); }
-    if (tool === 'opencode') { return Object.keys(JSON.parse(fs.readFileSync(path.join(TOOLS.opencode.home, 'auth.json'), 'utf8'))).length > 0; }
-    return fs.existsSync(path.join(HOME, '.gemini', 'oauth_creds.json'));
-  } catch { return false; }
-}
-
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
 
 /** Tools whose own (default) sign-in the user removed from the list; they are not added back by themselves. */
@@ -110,19 +100,66 @@ const PALETTE = [...new Set([...Object.values(TOOL_COLORS), ...ACCOUNT_COLORS])]
 const defaultAccount = (id) => ({ id: `${id}-default`, tool: id, label: t('defaultLabel'), directory: path.resolve(HOME, TOOLS[id].home), isDefault: true });
 
 /**
- * Reads the saved accounts. Tools that are installed and already signed in, but have no account
- * yet, are added as a "Default" account so a fresh install works right away.
+ * What a card's own folder shares with the tool's usual folder, through links: the settings,
+ * instructions, commands and skills, so the agent behaves the same as in the terminal; with
+ * `history`, the earlier chats too. Never the sign-in.
+ */
+const SHARED = {
+  claude: { settings: ['settings.json', 'CLAUDE.md', 'commands', 'agents', 'skills', 'plugins', 'hooks', 'output-styles'], history: ['projects'] },
+  codex: { settings: ['config.toml', 'AGENTS.md', 'prompts', 'skills'], history: ['sessions', 'archived_sessions'] },
+};
+
+/** Links the shared parts of the tool's usual folder into a card's own folder (see SHARED). */
+function linkShared(tool, directory, history) {
+  const shared = SHARED[tool];
+  if (!shared) { return; }
+  const from = path.resolve(HOME, TOOLS[tool].home);
+  for (const name of [...shared.settings, ...(history ? shared.history : [])]) {
+    const source = path.join(from, name);
+    const target = path.join(directory, name);
+    try {
+      if (fs.existsSync(source) && !fs.existsSync(target) && !fs.lstatSync(target, { throwIfNoEntry: false })) { fs.symlinkSync(source, target); }
+    } catch { /* a part that cannot be linked is simply not shared */ }
+  }
+}
+
+/**
+ * A card that used a tool's usual sign-in (shared with the terminal and other editors, so it
+ * changed whenever that sign-in did) gets a folder of its own, keeping its id, name and colour.
+ * Its earlier chats and the tool's settings stay reachable through links; it is signed in once.
+ * @returns {boolean} True when the card was moved.
+ */
+function moveToOwnFolder(account) {
+  if (!account.isDefault || TOOLS[account.tool].single) { return false; }
+  const directory = path.join(DATA_DIR, 'accounts', account.id);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  linkShared(account.tool, directory, true);
+  account.sharedFrom = account.directory;
+  account.directory = directory;
+  account.isDefault = false;
+  log('card moved to its own folder', { account: account.id });
+  return true;
+}
+
+/** Cards moved to their own folder in this run, for the one-time notice. */
+const movedCards = [];
+
+/**
+ * Reads the saved accounts. Cards on a tool's shared sign-in are moved to folders of their own; a
+ * tool with a single sign-in (Antigravity) gets its card as soon as it is installed, since it has
+ * no other way to be used.
  */
 function loadAccounts() {
   let accounts = [];
   try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { /* no accounts file yet */ }
   let added = false;
+  for (const account of accounts) {
+    if (moveToOwnFolder(account)) { movedCards.push(account); added = true; }
+  }
   const hidden = hiddenDefaults();
   for (const [id, tool] of Object.entries(TOOLS)) {
-    if (hidden.includes(id)) { continue; }
-    // A single-sign-in tool gets its card as soon as it is installed, so it can be signed in from there;
-    // so does a tool that works without a sign-in.
-    if (!accounts.some((a) => a.tool === id) && which(binaryOf(id)) && (tool.single || tool.open || hasDefaultLogin(id))) {
+    if (hidden.includes(id) || !tool.single) { continue; }
+    if (!accounts.some((a) => a.tool === id) && which(binaryOf(id))) {
       accounts.push(defaultAccount(id));
       added = true;
     }
@@ -158,15 +195,6 @@ async function addAccount() {
   if (!tool) { return; }
   if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
   const wasHidden = hiddenDefaults().includes(tool.id);
-  if (wasHidden && !TOOLS[tool.id].single) {
-    // The tool's own sign-in was removed from the list earlier: offer to bring it back.
-    const kind = await vscode.window.showQuickPick(
-      [{ label: t('addOwn'), description: t('addOwnHint', tool.label), own: true }, { label: t('addSeparate'), description: t('addSeparateHint') }],
-      { placeHolder: t('pickKind') },
-    );
-    if (!kind) { return; }
-    if (kind.own) { restoreDefault(tool.id); return; }
-  }
   if (TOOLS[tool.id].single) {
     // One sign-in only: adding means having its card (back) and signing in to it.
     if (wasHidden) { restoreDefault(tool.id); }
@@ -182,10 +210,12 @@ async function addAccount() {
   if (accounts.some((a) => a.id === id)) { vscode.window.showErrorMessage(t('accountExists')); return; }
   const directory = path.join(DATA_DIR, 'accounts', id);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // The new card uses the same settings and skills as the terminal; its sign-in is its own.
+  linkShared(tool.id, directory, false);
   accounts.push({ id, tool: tool.id, label, directory, isDefault: false });
   saveAccounts(accounts);
   if (panels) { panels.accounts.refresh(); }
-  await signIn({ tool: tool.id, label, directory, isDefault: false });
+  await signIn({ id, tool: tool.id, label, directory, isDefault: false });
   vscode.window.showInformationMessage(t('accountAdded', tool.label, label));
 }
 
@@ -194,7 +224,7 @@ function restoreDefault(tool) {
   setHidden(tool, false);
   const accounts = loadAccounts();
   // Not signed in at all: it is not added by itself, so add its card for signing in.
-  if (!accounts.some((a) => a.tool === tool && a.isDefault)) { saveAccounts([...accounts, defaultAccount(tool)]); }
+  if (TOOLS[tool].single && !accounts.some((a) => a.tool === tool && a.isDefault)) { saveAccounts([...accounts, defaultAccount(tool)]); }
   refreshUsage();
 }
 
@@ -896,37 +926,87 @@ async function removeAccount(account) {
  * signed in would otherwise approve with whatever account it has open.
  */
 async function signIn(account) {
-  // Faustian never signs in to a tool's default login: that sign-in belongs to the tool itself and
-  // is shared with everything else on the machine that uses it.
-  const own = path.join(DATA_DIR, 'accounts') + path.sep;
+  // The sign-in page opens in the account's own browser profile (see browser.js), never in the
+  // everyday browser, which would approve with whatever account is open there.
+  const BROWSER = browser.opener(account.id);
   if (TOOLS[account.tool].single) {
-    // The exception: a tool with one sign-in has nowhere else to sign in.
-    const terminal = vscode.window.createTerminal({ name: t('loginTerminal', TOOLS[account.tool].name) });
+    // A tool with one sign-in has nowhere else to sign in: its own command, in the terminal.
+    const terminal = vscode.window.createTerminal({ name: t('loginTerminal', TOOLS[account.tool].name), env: { BROWSER } });
     terminal.show();
     terminal.sendText(TOOLS[account.tool].login);
     watchSignIn(account);
     return;
   }
-  // A default that has no sign-in at all has nothing to overwrite, so signing in to it is allowed.
-  const status = statuses.get(account.id);
-  const emptyDefault = account.isDefault && (status?.auth === 'missing' || !!status?.empty);
-  if (!emptyDefault && (account.isDefault || !account.directory.startsWith(own))) {
+  // Faustian signs in only in a card's own folder, never in a tool's usual one.
+  const own = path.join(DATA_DIR, 'accounts') + path.sep;
+  if (account.isDefault || !account.directory.startsWith(own)) {
     vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
     return;
   }
-  let command = TOOLS[account.tool].login;
+  if (account.tool === 'claude' || account.tool === 'codex') { await signInWindow(account, BROWSER); return; }
+  // Other tools ask questions while signing in (which provider, which method): the terminal.
+  // The account directory is written into the command itself, so the sign-in cannot fall back to
+  // the usual one if the terminal's environment is lost or overridden.
+  const quoted = "'" + account.directory.replace(/'/g, "'\\''") + "'";
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { ...accountEnv(account), BROWSER } });
+  terminal.show();
+  terminal.sendText(`${TOOLS[account.tool].env}=${quoted} ${TOOLS[account.tool].login}`);
+  watchSignIn(account);
+}
+
+/**
+ * Signs a Claude or Codex card in without a terminal: the tool's sign-in runs in the background and
+ * its page opens in the account's own browser window. Claude hands the page to BROWSER and is sent
+ * back by it. Codex would open the usual browser itself, so its device-code sign-in is used: it only
+ * prints a link and a one-time code; the link opens in the account's window, the code is copied.
+ */
+async function signInWindow(account, BROWSER) {
+  const args = account.tool === 'claude' ? ['auth', 'login'] : ['login', '--device-auth'];
   if (account.tool === 'claude') {
     const email = await vscode.window.showInputBox({ prompt: t('emailAsk'), placeHolder: t('emailHint') });
     if (email === undefined) { return; }
-    command = 'claude auth login' + (/^[\w.+-]+@[\w.-]+$/.test(email.trim()) ? ` --email ${email.trim()}` : '');
+    if (/^[\w.+-]+@[\w.-]+$/.test(email.trim())) { args.push('--email', email.trim()); }
   }
-  // The account directory is written into the command itself, so the sign-in cannot fall back to
-  // the default login if the terminal's environment is lost or overridden.
-  const quoted = "'" + account.directory.replace(/'/g, "'\\''") + "'";
-  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: emptyDefault ? {} : accountEnv({ ...account, isDefault: false }) });
-  terminal.show();
-  terminal.sendText(emptyDefault ? command : `${TOOLS[account.tool].env}=${quoted} ${command}`);
+  const binary = which(binaryOf(account.tool));
+  if (!binary) { vscode.window.showErrorMessage(t('notInstalled', TOOLS[account.tool].name)); return; }
+  if (!browser.hasBrowser()) { vscode.window.showWarningMessage(t('siNoBrowser')); }
+  const opened = browser.openedFile(account.id);
+  try { fs.rmSync(opened, { force: true }); } catch { /* not there */ }
   watchSignIn(account);
+  const env = { ...process.env, PATH: SEARCH_PATH.join(':'), ...accountEnv(account), BROWSER };
+  delete env.ELECTRON_RUN_AS_NODE;
+  let output = '';
+  const ok = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('siProgress', account.label), cancellable: true }, (progress, cancel) => new Promise((resolve) => {
+    const child = spawn(binary, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let shown = false;
+    let coded = false;
+    const timer = setTimeout(() => child.kill(), 15 * 60 * 1000);
+    const read = (chunk) => {
+      output = (output + chunk.toString().replace(/\u001b\[[0-9;]*m/g, '')).slice(-4000);
+      const code = !coded && (output.match(/one-time code[\s\S]*?\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/) || [])[1];
+      if (code) {
+        coded = true;
+        vscode.env.clipboard.writeText(code);
+        progress.report({ message: t('siCode', code) });
+      }
+      const url = !shown && (output.match(/https:\/\/\S*(?:oauth|authorize|\/device)\S*/) || [])[0];
+      if (!url) { return; }
+      shown = true;
+      // The tool may have opened it through BROWSER already; otherwise it is opened here.
+      setTimeout(() => { if (!fs.existsSync(opened)) { browser.open(account.id, url); } }, 1500);
+    };
+    child.stdout.on('data', read);
+    child.stderr.on('data', read);
+    cancel.onCancellationRequested(() => child.kill());
+    child.on('error', (err) => { output += err.message; clearTimeout(timer); resolve(false); });
+    child.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+  }));
+  log('sign-in finished', { account: account.id, ok });
+  const status = await readStatus(account, { force: true, binary });
+  statuses.set(account.id, status);
+  if (panels) { panels.accounts.refresh(); }
+  if (ok && status.auth === 'ok') { vscode.window.showInformationMessage(t('siDone', account.label, status.email ? ` · ${status.email}` : '')); }
+  else if (!ok) { vscode.window.showWarningMessage(t('siFailed', account.label, output.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) || '—')); }
 }
 
 /** Sign-in watchers by account id, so starting a second sign-in replaces the first watcher. */
@@ -1428,6 +1508,9 @@ function activate(context) {
   };
   // The list is kept on disk; the agents are asked again when the panel is opened and the list is old.
   panels.chats.onVisible = () => refreshChats();
+  // Cards moved off a tool's shared sign-in are told about once.
+  loadAccounts();
+  if (movedCards.length) { vscode.window.showInformationMessage(t('movedCards', movedCards.map((a) => `${TOOLS[a.tool].name} · ${a.label}`).join(', '))); }
   // The SQLite copy is filled from the log files when it is new or was deleted.
   setTimeout(() => { const added = tokenlog.syncDb(owners()); if (added) { log('usage db filled', { turns: added }); } }, 4000);
   history = new HistoryPanel(context.extensionUri, () => ({ ...chatsState(), stats: tokenlog.stats(new Date(), owners()) }), (list) => {

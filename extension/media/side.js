@@ -64,7 +64,6 @@
       return `<div class="card" data-card="${esc(a.id)}" style="border-left-color:${esc(colorOf(a))}">
         <div class="row">${badge(a)}<b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
         <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
-        ${a.isDefault && !a.single ? `<small class="wrap shared">${esc(T('sShared', TOOLS[a.tool].name))}</small>` : ''}
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
         ${a.mine ? `<div class="mine">${esc(T('sMine', compact(a.mine.h5), compact(a.mine.d7)))}</div>` : ''}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}

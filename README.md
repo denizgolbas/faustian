@@ -19,7 +19,8 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 ## What it does
 
 - **One chat for every agent.** The same timeline, diff boxes, permission cards and composer whether the agent is Claude, Codex or Gemini.
-- **Pick the account per chat.** Each account has its own directory, so several Claude, Codex or Gemini sign-ins can live side by side.
+- **Pick the account per chat.** Each account has its own directory, so several Claude, Codex or Gemini sign-ins can live side by side. Faustian never uses a tool's usual sign-in (`~/.claude`, `~/.codex`), which changes whenever you sign in to another account in the terminal; older cards that did are moved to a folder of their own and keep their earlier chats and settings through links. Only Antigravity, which has a single sign-in, uses its own.
+- **Sign-in in the account's own browser window.** A sign-in page opens in a Chrome/Edge/Chromium profile kept for that account (`~/.faustian/browser/<account>`), never in your everyday browser, which would approve with whatever account is open there. Claude signs in through it directly; Codex uses its device code (copied for you). Each account's window remembers its own sign-in for next time.
 - **Subagents.** Each subagent an agent launches gets its own box in the chat: its task, its tool calls while it runs, and its report.
 - **Agents that talk to each other.** Set, per chat, which other open agents it may message; replies are brought back.
 - **Accounts panel.** Plan, sign-in state and usage windows per account; add an account or start an agent with one.
