@@ -1646,6 +1646,7 @@ function attachPanel(context, session, panel) {
       case 'openDiff': openDiff(session, m.item, m.index); break;
       case 'showSubagent': showSubagent(session, m.item); break;
       case 'signin': session.answerSignIn(m.item, !!m.accept); break;
+      case 'copy': if (typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage(t('copiedStatus'), 1500); } break;
       case 'autoApprove': session.setAutoApprove(!session.autoApprove); log('auto approve', { chat: session.nickname, on: session.autoApprove }); break;
       case 'attach': {
         const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });

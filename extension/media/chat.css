@@ -120,3 +120,12 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 .mcpline .body div { font-style: normal; margin-top: 2px; }
 #bar .mode.auto { color: var(--warn); }
 #bar .mode .autotag { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--vscode-foreground); }
+
+/* Copy buttons: on a message or a code block, shown when the pointer is over it */
+#log .user, #log .step, .md pre { position: relative; }
+#log { user-select: text; }
+button.copy { user-select: none; position: absolute; top: 2px; right: 0; z-index: 2; font: inherit; font-size: 11px; padding: 1px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--vscode-editor-background); color: var(--muted); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.md pre > button.copy { top: 4px; right: 4px; }
+#log .user:hover > button.copy, #log .step:hover > button.copy, .md pre:hover > button.copy { opacity: 1; }
+button.copy:hover { color: var(--vscode-foreground); }
+.user > button.copy { top: -3px; right: 44px; }

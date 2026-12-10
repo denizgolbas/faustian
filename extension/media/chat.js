@@ -53,10 +53,12 @@
     switch (item.kind) {
       case 'user':
         node.className = 'user';
-        node.innerHTML = `<time>${item.label ? `<b>${esc(item.label)}</b> · ` : ''}${new Date(item.time).toLocaleTimeString(STR.lang === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</time><div class="box">${esc(item.text)}</div>`;
+        node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><time>${item.label ? `<b>${esc(item.label)}</b> · ` : ''}${new Date(item.time).toLocaleTimeString(STR.lang === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</time><div class="box">${esc(item.text)}</div>`;
         break;
       case 'agent':
-        node.innerHTML = `<div class="md">${markdown(item.text)}</div>`;
+        node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><div class="md">${markdown(item.text)}</div>`;
+        // Each code block gets its own copy button.
+        node.querySelectorAll('.md pre').forEach((pre) => { const b = document.createElement('button'); b.className = 'copy'; b.dataset.act = 'copyCode'; b.textContent = T('copy'); pre.prepend(b); });
         break;
       case 'thought':
         node.innerHTML = `<div class="thought ${opened.has(item.id) ? 'open' : ''}" data-act="toggle-thought" data-key="${item.id}">${esc(T('thought'))}<div class="body">${esc(item.text)}</div></div>`;
@@ -103,6 +105,33 @@
     }
   }
 
+  /** Messages whose redraw waits until the user's selection inside them is gone. */
+  const deferred = new Set();
+
+  /** True when the user has text selected inside `node`. */
+  function holdsSelection(node) {
+    const sel = window.getSelection();
+    return !!sel && !sel.isCollapsed && sel.rangeCount > 0 && (node.contains(sel.anchorNode) || node.contains(sel.focusNode));
+  }
+
+  document.addEventListener('selectionchange', () => {
+    if (!deferred.size || !window.getSelection().isCollapsed) { return; }
+    for (const id of deferred) { const node = log.querySelector(`[data-id="${id}"]`); if (node && items.get(id)) { paint(node, items.get(id)); } }
+    deferred.clear();
+  });
+
+  /** Puts text on the clipboard through the editor, which works whatever the page may do. */
+  const copyText = (text) => { if (text) { vscode.postMessage({ type: 'copy', text }); } };
+
+  // Cmd+C / Ctrl+C on selected text in the chat copies it (the composer keeps its own copy).
+  document.addEventListener('keydown', (e) => {
+    const inComposer = document.activeElement === input && input.selectionStart !== input.selectionEnd;
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c' && !inComposer) {
+      const text = window.getSelection().toString();
+      if (text) { e.preventDefault(); copyText(text); }
+    }
+  });
+
   function renderLog(changed) {
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     const keep = new Set(order);
@@ -116,7 +145,9 @@
         node.dataset.id = id;
         if (prev) { prev.after(node); } else { log.prepend(node); }
       }
-      if (fresh || changed.has(id)) { paint(node, items.get(id)); }
+      // A message holding the user's selection is not redrawn under it; it is once the selection is gone.
+      if (!fresh && changed.has(id) && holdsSelection(node)) { deferred.add(id); }
+      else if (fresh || changed.has(id)) { paint(node, items.get(id)); }
       prev = node;
     }
     let tail = log.querySelector('.tail');
@@ -268,6 +299,8 @@
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
       case 'show-sub': showSubagent(d.key); break;
+      case 'copy': { const item = items.get(d.key); copyText(item && item.text); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
+      case 'copyCode': { const code = t.parentElement.querySelector('code'); copyText(code ? code.textContent : t.parentElement.textContent.replace(t.textContent, '')); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'signin': vscode.postMessage({ type: 'signin', item: d.item, accept: d.accept === '1' }); break;
       case 'toggle':
       case 'toggle-thought':
