@@ -80,6 +80,66 @@ function showTable(table, sheetIndex) {
   main.onclick = (e) => { const b = e.target.closest('[data-sheet]'); if (b) { showTable(table, Number(b.dataset.sheet)); } };
 }
 
+/** Languages for extensions and file names highlight.js does not know by themselves. */
+const LANG_BY_EXT = {
+  vue: 'xml', svelte: 'xml', htm: 'xml', html: 'xml', xhtml: 'xml', svg: 'xml', plist: 'xml', xsd: 'xml',
+  tsx: 'typescript', mts: 'typescript', cts: 'typescript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+  jsonl: 'json', jsonc: 'json', json5: 'json', webmanifest: 'json', lock: 'json',
+  toml: 'ini', cfg: 'ini', conf: 'ini', env: 'bash', zsh: 'bash', fish: 'bash', command: 'bash',
+  h: 'c', hpp: 'cpp', cc: 'cpp', mm: 'objectivec', kts: 'kotlin', gql: 'graphql', proto: 'protobuf',
+  ex: 'elixir', exs: 'elixir', ps1: 'powershell', psm1: 'powershell', txt: 'plaintext', log: 'plaintext',
+};
+const LANG_BY_NAME = { dockerfile: 'dockerfile', containerfile: 'dockerfile', makefile: 'makefile', gnumakefile: 'makefile', gemfile: 'ruby', rakefile: 'ruby', podfile: 'ruby', fastfile: 'ruby', jenkinsfile: 'groovy', 'nginx.conf': 'nginx', 'cmakelists.txt': 'cmake', '.htaccess': 'apache' };
+
+/** The language a file is highlighted as: from its name or extension, `null` when unknown. */
+function languageOf(file) {
+  const hljs = window.hljs;
+  const name = String(file).split('/').pop().toLowerCase();
+  if (LANG_BY_NAME[name]) { return LANG_BY_NAME[name]; }
+  if (name.endsWith('.blade.php')) { return 'php'; }
+  if (name.startsWith('dockerfile')) { return 'dockerfile'; }
+  if (name.startsWith('.env')) { return 'bash'; }
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '';
+  const lang = LANG_BY_EXT[ext] || ext;
+  return lang && hljs && hljs.getLanguage(lang) ? lang : null;
+}
+
+/**
+ * Highlighted HTML of a text: in the language its name says, otherwise the one highlight.js finds
+ * most likely (only when it is fairly sure, so plain notes stay plain).
+ * @returns {{html: string, language: string|null}}
+ */
+function highlight(text, file, lang = languageOf(file)) {
+  const hljs = window.hljs;
+  try {
+    if (hljs && lang) { return { html: hljs.highlight(text, { language: lang, ignoreIllegals: true }).value, language: lang }; }
+    if (hljs && text.length < 120 * 1024) {
+      const found = hljs.highlightAuto(text);
+      if (found.language && found.relevance >= 8) { return { html: found.value, language: found.language }; }
+    }
+  } catch { /* shown plain */ }
+  return { html: esc(text), language: null };
+}
+
+/** A highlighted text with line numbers beside it. */
+function codeView(text, file) {
+  const { html, language } = highlight(text, file);
+  const lines = text.endsWith('\n') ? text.split('\n').length - 1 : text.split('\n').length;
+  const numbers = Array.from({ length: Math.max(lines, 1) }, (_, i) => i + 1).join('\n');
+  return { html: `<div class="code"><pre class="ln" aria-hidden="true">${numbers}</pre><pre class="text hljs"><code>${html}</code></pre></div>`, language };
+}
+
+/** Colours the code blocks of a rendered Markdown text by the language their fence names. */
+function highlightBlocks(root) {
+  if (!window.hljs) { return; }
+  for (const code of root.querySelectorAll('pre code[data-lang]')) {
+    const lang = code.dataset.lang && window.hljs.getLanguage(LANG_BY_EXT[code.dataset.lang] || code.dataset.lang) ? (LANG_BY_EXT[code.dataset.lang] || code.dataset.lang) : null;
+    const { html } = highlight(code.textContent, '', lang);
+    code.innerHTML = html;
+    code.classList.add('hljs');
+  }
+}
+
 /** Shows a file's content in the main area. */
 async function showContent(c) {
   const token = ++drawing;
@@ -88,15 +148,15 @@ async function showContent(c) {
   if (c.kind === 'image') { main.className = 'center'; main.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; }
   else if (c.kind === 'pdf') { extra = await showPdf(c.src, token); }
   else if (c.kind === 'table') { showTable(c.table, 0); extra = { sheets: c.table.sheets.length }; }
-  else if (c.kind === 'markdown') { main.className = ''; main.innerHTML = `<div class="md">${markdown(c.text)}</div>`; }
-  else if (c.kind === 'text') { main.className = ''; main.innerHTML = `<pre class="text">${esc(c.text)}</pre>`; }
+  else if (c.kind === 'markdown') { main.className = ''; main.innerHTML = `<div class="md">${markdown(c.text)}</div>`; highlightBlocks(main); }
+  else if (c.kind === 'text') { main.className = ''; const view = codeView(c.text, c.file); main.innerHTML = view.html; extra = { language: view.language }; }
   else { main.className = 'center'; main.innerHTML = `<div class="empty">${esc(T('previewNone'))}</div>`; }
   if (token === drawing) { main.scrollTop = 0; vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: c.kind, ...extra }); }
 }
 
 function thumb(f) {
   if (f.kind === 'image') { return `<img loading="lazy" src="${esc(f.src)}" alt="">`; }
-  if (f.text) { return `<pre>${esc(f.text)}</pre>`; }
+  if (f.text) { return `<pre class="hljs">${f.kind === 'text' ? highlight(f.text, f.path).html : esc(f.text)}</pre>`; }
   return `<span class="type">${esc(f.ext.replace('.', '').toUpperCase() || 'FILE')}</span>`;
 }
 

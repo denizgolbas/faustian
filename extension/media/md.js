@@ -17,7 +17,7 @@
   /** Converts blocks: heading, list, code block, table, quote, paragraph. */
   function markdown(src) {
     const out = [];
-    let para = [], list = null, code = null, table = [];
+    let para = [], list = null, code = null, codeLang = '', table = [];
     const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } };
     const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
     const flushTable = () => {
@@ -30,7 +30,7 @@
     for (const raw of src.split('\n')) {
       const line = raw.trim();
       if (line.startsWith('```')) {
-        if (code) { out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`); code = null; } else { closeAll(); code = []; }
+        if (code) { out.push(`<pre><code data-lang="${esc(codeLang)}">${esc(code.join('\n'))}</code></pre>`); code = null; } else { closeAll(); code = []; codeLang = line.slice(3).trim().split(/\s/)[0] || ''; }
         continue;
       }
       if (code) { code.push(raw); continue; }
@@ -44,7 +44,7 @@
       else { closeList(); flushTable(); para.push(line); }
     }
     closeAll();
-    if (code) { out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`); }
+    if (code) { out.push(`<pre><code data-lang="${esc(codeLang)}">${esc(code.join('\n'))}</code></pre>`); }
     return out.join('');
   }
 

@@ -24,6 +24,8 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 #main img.full { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 #main .pages { padding: 14px 0 30px; background: color-mix(in srgb, var(--vscode-foreground) 8%, var(--vscode-editor-background)); min-height: 100%; }
 #main canvas.page { display: block; margin: 0 auto 12px; background: #fff; box-shadow: 0 2px 10px #0006; }
+#main .code { display: flex; align-items: flex-start; min-width: max-content; }
+#main pre.ln { margin: 0; padding: 12px 10px 12px 14px; font: 12px/1.55 var(--vscode-editor-font-family, monospace); text-align: right; color: var(--muted); opacity: .6; user-select: none; position: sticky; left: 0; background: var(--vscode-editor-background); border-right: 1px solid var(--line); }
 #main pre.text { margin: 0; padding: 12px 16px; font: 12px/1.55 var(--vscode-editor-font-family, monospace); white-space: pre; tab-size: 4; }
 #main .md { padding: 16px 22px 40px; max-width: 900px; line-height: 1.6; font-size: 13.5px; }
 .md h1 { font-size: 21px; } .md h2 { font-size: 17px; margin-top: 22px; } .md h3, .md h4 { font-size: 14.5px; }
@@ -42,3 +44,22 @@ table.grid th { color: var(--muted); font-weight: 500; background: var(--vscode-
 table.grid td.rn { color: var(--muted); text-align: right; }
 table.grid tr.head td { font-weight: 600; background: var(--soft); }
 .note { color: var(--muted); padding: 10px 14px; }
+
+/* Code colours: Faustian Dark's own, and a light set for light themes. */
+:root { --hl-comment: #7c6c63; --hl-string: #e6b673; --hl-number: #d99a6c; --hl-keyword: #f0715a; --hl-punct: #b8a79b; --hl-function: #f3d08b; --hl-type: #7fb8a4; --hl-prop: #e8bfa6; --hl-meta: #7fa7c9; --hl-added: #8fbf7f; --hl-removed: #f0715a; }
+body.vscode-light { --hl-comment: #8a7d74; --hl-string: #9a5b00; --hl-number: #a3461d; --hl-keyword: #b3261e; --hl-punct: #5d5450; --hl-function: #7a5400; --hl-type: #1f6f5c; --hl-prop: #8c3f20; --hl-meta: #2f5f8a; --hl-added: #2e7d32; --hl-removed: #b3261e; }
+.hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.hljs-string, .hljs-regexp, .hljs-char.escape_, .hljs-attr + .hljs-string, .hljs-template-tag { color: var(--hl-string); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-variable.constant_, .hljs-bullet { color: var(--hl-number); }
+.hljs-keyword, .hljs-selector-tag, .hljs-tag, .hljs-name, .hljs-section, .hljs-doctag { color: var(--hl-keyword); }
+.hljs-operator, .hljs-punctuation { color: var(--hl-punct); }
+.hljs-title.function_, .hljs-title, .hljs-built_in { color: var(--hl-function); }
+.hljs-title.class_, .hljs-type, .hljs-title.class_.inherited__, .hljs-selector-class, .hljs-selector-id { color: var(--hl-type); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-params, .hljs-variable.language_, .hljs-template-variable, .hljs-selector-attr, .hljs-selector-pseudo { color: var(--hl-prop); }
+.hljs-meta, .hljs-meta .hljs-keyword { color: var(--hl-meta); }
+.hljs-meta .hljs-string { color: var(--hl-string); }
+.hljs-subst { color: var(--vscode-foreground); }
+.hljs-addition { color: var(--hl-added); }
+.hljs-deletion { color: var(--hl-removed); }
+.hljs-link { color: var(--vscode-textLink-foreground); text-decoration: underline; }
+.hljs-strong { font-weight: 700; } .hljs-emphasis { font-style: italic; }

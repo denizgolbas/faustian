@@ -147,6 +147,7 @@ class PreviewPanel {
   <div id="body"><div id="strip"></div><div id="main"></div></div>
   <script nonce="${nonce}">window.STR = ${strings}; Object.assign(window, ${JSON.stringify(globals)});</script>
   <script nonce="${nonce}" src="${asset('md.js')}"></script>
+  <script nonce="${nonce}" src="${asset('hljs', 'highlight.min.js')}"></script>
   <script nonce="${nonce}" type="module" src="${asset('previewview.js')}"></script>
 </body>
 </html>`;
