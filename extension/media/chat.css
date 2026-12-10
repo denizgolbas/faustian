@@ -118,3 +118,5 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 /* MCP servers that did not start: a quiet line, reasons when opened */
 .mcpline .thought { font-size: 12px; }
 .mcpline .body div { font-style: normal; margin-top: 2px; }
+#bar .mode.auto { color: var(--warn); }
+#bar .mode .autotag { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--vscode-foreground); }

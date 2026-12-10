@@ -1470,6 +1470,7 @@ function saveOpenChats() {
       // A message from another agent waits for its answer to go back; that cannot outlive Faustian.
       queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
       links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
+      autoApprove: !!x.autoApprove,
     }));
     try {
       const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
@@ -1499,6 +1500,7 @@ function restoreOpenChats(context) {
     const session = new AgentSession({ account, nickname: e.nickname && !taken.has(e.nickname) ? e.nickname : nextNickname(), cwd: e.cwd && fs.existsSync(e.cwd) ? e.cwd : HOME, command });
     openPanel(context, session);
     session.reopening = e.sessionId;
+    session.autoApprove = !!e.autoApprove;
     session.queued.push(...(Array.isArray(e.queued) ? e.queued.filter((q) => q && q.text) : []));
     log('chat brought back', { account: account.id, nickname: session.nickname, queued: session.queued.length });
     session.start(undefined, e.sessionId);
@@ -1644,6 +1646,7 @@ function attachPanel(context, session, panel) {
       case 'openDiff': openDiff(session, m.item, m.index); break;
       case 'showSubagent': showSubagent(session, m.item); break;
       case 'signin': session.answerSignIn(m.item, !!m.accept); break;
+      case 'autoApprove': session.setAutoApprove(!session.autoApprove); log('auto approve', { chat: session.nickname, on: session.autoApprove }); break;
       case 'attach': {
         const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });
         if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }

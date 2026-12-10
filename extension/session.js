@@ -313,6 +313,22 @@ class AgentSession {
     if (item && item.state !== 'skipped') { item.state = 'done'; this.touch(item); }
   }
 
+  /**
+   * Turns automatic approval on or off for this chat. Turned on while the agent waits, the waiting
+   * request is approved at once.
+   */
+  setAutoApprove(on) {
+    this.autoApprove = !!on;
+    this.append({ kind: 'notice', text: t(on ? 'autoApproveOn' : 'autoApproveOff') });
+    if (on) {
+      for (const item of this.items.filter((i) => i.kind === 'permission' && !i.decision)) {
+        const pick = item.options.find((o) => o.kind === 'allow_once') || item.options.find((o) => o.kind === 'allow_always');
+        if (pick) { this.decide(item.id, pick.id); }
+      }
+    }
+    this.onChange();
+  }
+
   /** Passes the choice made on a permission card to the agent. */
   decide(itemId, optionId) {
     const item = this.items.find((i) => i.id === itemId);
@@ -408,13 +424,17 @@ class AgentSession {
     const options = (params.options || []).map((o) => ({ id: o.optionId, name: o.name, kind: o.kind }));
     // Use the translated label when the kind is unambiguous; otherwise keep the agent's own wording.
     for (const o of options) { o.label = options.filter((x) => x.kind === o.kind).length === 1 && PERMISSION_LABELS[o.kind] ? t(PERMISSION_LABELS[o.kind]) : o.name; }
+    // With automatic approval on, Faustian answers by itself: allow once, never "always", which the
+    // agent would keep in its own settings beyond this chat.
+    const auto = this.autoApprove && (options.find((o) => o.kind === 'allow_once') || options.find((o) => o.kind === 'allow_always'));
     const item = this.append({
       kind: 'permission',
       title: call.title || '',
       detail: INPUT_KEYS.map((k) => raw[k]).find((v) => typeof v === 'string') || '',
       options,
-      decision: null,
+      decision: auto ? t('autoApproved') : null,
     });
+    if (auto) { return Promise.resolve({ outcome: { outcome: 'selected', optionId: auto.id } }); }
     this.setState('permission');
     return new Promise((resolve) => {
       const answer = (chosen) => resolve(chosen ? { outcome: { outcome: 'selected', optionId: chosen } } : { outcome: { outcome: 'cancelled' } });
@@ -603,6 +623,7 @@ class AgentSession {
         peers: this.peers,
         accounts: this.accounts || [],
         usage: this.usage,
+        autoApprove: !!this.autoApprove,
       },
       order: this.items.map((i) => i.id),
       items,

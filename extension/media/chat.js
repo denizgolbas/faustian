@@ -193,7 +193,7 @@
       </div>
       <div class="right">
         ${ctx}
-        ${mode ? `<button class="mode" data-act="mode">⚡ ${esc(mode.currentName)}</button>` : ''}
+        <button class="mode${meta.autoApprove ? ' auto' : ''}" data-act="mode">⚡ ${esc(mode ? mode.currentName : T('modeMenu'))}${meta.autoApprove ? `<span class="autotag">${esc(T('autoApproveTag'))}</span>` : ''}</button>
         <button id="go" data-act="${running && !input.value.trim() ? 'cancel' : 'send'}" aria-label="${esc(T(running ? 'aStop' : 'aSend'))}">${running && !input.value.trim() ? '<span class="sq"></span>' : '↑'}</button>
       </div>`;
     document.getElementById('go').toggleAttribute('disabled', !running && !input.value.trim());
@@ -312,7 +312,9 @@
         break;
       case 'mode':
         e.stopPropagation();
-        showMenu(t, meta.options.filter((o) => o.category === 'mode').map(optionSection));
+        // The agent's own modes, then Faustian's: approving every permission request by itself.
+        showMenu(t, [...meta.options.filter((o) => o.category === 'mode').map(optionSection),
+          { title: 'Faustian', items: [{ label: T('autoApproveItem'), hint: T('autoApproveHint'), checked: !!meta.autoApprove, pick: () => vscode.postMessage({ type: 'autoApprove' }) }] }]);
         break;
       default:
     }
