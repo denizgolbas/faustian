@@ -307,6 +307,10 @@ function commandFor(account) {
 }
 
 /** The first unused bird nickname; a numbered one when all are taken. */
+/** The bird nicknames of earlier versions: a chat brought back with one gets a new name. */
+const OLD_NICKNAMES = new Set(['Eagle', 'Hawk', 'Falcon', 'Kestrel', 'Crane', 'Stork', 'Gull', 'Owl', 'Heron', 'Swift', 'Kartal', 'Şahin', 'Atmaca', 'Doğan', 'Turna', 'Leylek', 'Martı', 'Baykuş', 'Balaban', 'Ebabil']);
+const oldNickname = (name) => !name || OLD_NICKNAMES.has(name) || /^(Bird|Kuş) \d+$/.test(name);
+
 function nextNickname() {
   const used = new Set([...open.values()].map((o) => o.session.nickname));
   return t('birds').split(',').find((b) => !used.has(b)) || t('birdFallback', open.size + 1);
@@ -1499,7 +1503,7 @@ function restoreOpenChats(context) {
     let command;
     try { command = commandFor(account); } catch { log('chat not brought back', { account: account.id }); continue; }
     const taken = new Set([...open.values()].map((o) => o.session.nickname));
-    const session = new AgentSession({ account, nickname: e.nickname && !taken.has(e.nickname) ? e.nickname : nextNickname(), cwd: e.cwd && fs.existsSync(e.cwd) ? e.cwd : HOME, command });
+    const session = new AgentSession({ account, nickname: !oldNickname(e.nickname) && !taken.has(e.nickname) ? e.nickname : nextNickname(), cwd: e.cwd && fs.existsSync(e.cwd) ? e.cwd : HOME, command });
     openPanel(context, session);
     session.reopening = e.sessionId;
     session.autoApprove = !!e.autoApprove;
@@ -1536,7 +1540,7 @@ function restoreChats(context) {
       }
       if (openChat(state.sessionId) || [...open.values()].some((o) => o.session.reopening === state.sessionId)) { panel.dispose(); return; }
       const taken = new Set([...open.values()].map((o) => o.session.nickname));
-      const session = new AgentSession({ account, nickname: state.nickname && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
+      const session = new AgentSession({ account, nickname: !oldNickname(state.nickname) && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
       session.reopening = state.sessionId;
       attachPanel(context, session, panel);
       log('chat restored', { account: account.id, cwd: session.cwd });
