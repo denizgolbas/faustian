@@ -20,6 +20,7 @@ const { HistoryPanel } = require('./history');
 const report = require('./report');
 const backup = require('./backup');
 const browser = require('./browser');
+const mcp = require('./mcp');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -349,6 +350,79 @@ function accountsState() {
       return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(ownerKey(a) || a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
+}
+
+/**
+ * The MCP sources a card's tool already reads by itself, so they are not handed to it again: Codex's
+ * config and Gemini's settings when the card shares them, Claude's settings for its own folder.
+ */
+function nativeMcp(account) {
+  const tool = TOOLS[account.tool];
+  const home = account.isDefault || !tool.env ? (path.isAbsolute(tool.home) ? tool.home : path.join(HOME, tool.home)) : account.directory;
+  const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
+  const native = [];
+  if (account.tool === 'claude' && (account.isDefault || same(path.join(home, '.claude.json'), path.join(HOME, '.claude.json')))) { native.push('claude'); }
+  if (account.tool === 'codex' && same(path.join(home, 'config.toml'), path.join(HOME, '.codex', 'config.toml'))) { native.push('codex'); }
+  if (account.tool === 'antigravity' || (account.tool === 'gemini' && account.isDefault)) { native.push('gemini'); }
+  return native;
+}
+
+/** Folders whose .mcp.json is read: the open folders, the open chats' folders and the known projects. */
+function mcpFolders() {
+  return [...new Set([...workspacePaths(), ...[...open.values()].map((o) => o.session.cwd), ...projects.list().map((p) => p.path)])].filter((d) => d && d !== HOME);
+}
+
+/** A command or address as the MCP panel shows it: what looks like a key is hidden. */
+function shownTarget(s) {
+  if (s.type !== 'stdio') {
+    try { const u = new URL(s.url); return `${u.origin}${u.pathname}`; } catch { return s.url ? '••••' : ''; }
+  }
+  const secret = (a) => /^(sk-|ghp_|gho_|xox|eyJ)/.test(a) || (a.length >= 24 && /^[A-Za-z0-9_\-.=+]+$/.test(a));
+  return [s.command, ...s.args].map((a, i, all) => (secret(a) || /(token|key|secret|password)$/i.test(all[i - 1] || '') ? '••••' : a)).join(' ');
+}
+
+/** The MCP panel state: every server, where it comes from and which accounts get it. */
+function mcpState() {
+  const accounts = loadAccounts();
+  const native = new Map(accounts.map((a) => [a.id, nativeMcp(a)]));
+  const name = (folder) => path.basename(folder);
+  return {
+    accounts: accounts.map((a) => ({ id: a.id, tool: a.tool, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
+    folders: [...new Set([...workspacePaths(), ...projects.list().filter((p) => p.lastUsed).map((p) => p.path)])].map((f) => ({ path: f, name: name(f) })),
+    servers: mcp.all(mcpFolders()).map((s) => ({
+      key: s.key, name: s.name, source: s.source, scope: s.scope, scopeShown: s.scope ? s.scope.replace(HOME, '~') : null, scopeName: s.scope ? name(s.scope) : null, type: s.type,
+      target: shownTarget(s), envKeys: Object.keys(s.env), headerKeys: Object.keys(s.headers), enabled: s.enabled, allowed: accounts.filter((a) => mcp.gets(s, a)).map((a) => a.id),
+      file: s.file.replace(HOME, '~'), native: accounts.filter((a) => native.get(a.id).includes(s.source)).map((a) => a.id),
+    })),
+  };
+}
+
+/** What the MCP panel asks for: switch a server, choose its accounts, add or remove one, open its file. */
+async function mcpAction(m) {
+  const server = mcp.all(mcpFolders()).find((s) => s.key === m.key);
+  if (m.type === 'mcpToggle' && server) { mcp.choose(server.key, { enabled: !server.enabled }); }
+  else if (m.type === 'mcpAccount' && server) {
+    const accounts = loadAccounts();
+    const ids = accounts.map((a) => a.id);
+    const now = new Set(accounts.filter((a) => mcp.gets(server, a)).map((a) => a.id));
+    if (now.has(m.account)) { now.delete(m.account); } else { now.add(m.account); }
+    mcp.choose(server.key, { accounts: ids.every((id) => now.has(id)) ? null : ids.filter((id) => now.has(id)) });
+  }
+  else if (m.type === 'mcpAdd') {
+    const s = m.server || {};
+    if (!/^[\w.-]+$/.test(s.name || '')) { vscode.window.showWarningMessage(t('mcpBadName')); return; }
+    if (s.type === 'stdio' ? !s.command : !/^https?:\/\//.test(s.url || '')) { vscode.window.showWarningMessage(t(s.type === 'stdio' ? 'mcpNoCommand' : 'mcpBadUrl')); return; }
+    mcp.add(s);
+    log('mcp added', { name: s.name, type: s.type, scope: s.scope || null });
+    if (panels && panels.mcp) { panels.mcp.post({ type: 'mcpAdded' }); }
+  }
+  else if (m.type === 'mcpRemove' && server && server.source === 'faustian') {
+    const yes = await vscode.window.showWarningMessage(t('mcpRemoveAsk', server.name), { modal: true }, t('mcpRemoveDo'));
+    if (yes !== t('mcpRemoveDo')) { return; }
+    mcp.remove(server.key);
+  }
+  else if (m.type === 'mcpFile' && server && fs.existsSync(server.file)) { await vscode.window.showTextDocument(vscode.Uri.file(server.file), { preview: true }); return; }
+  if (panels && panels.mcp) { panels.mcp.refresh(); }
 }
 
 function workspacePaths() {
@@ -1536,6 +1610,12 @@ function html(webview, root) {
 }
 
 function activate(context) {
+  // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
+  AgentSession.mcpFor = (account, cwd, caps) => {
+    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account));
+    log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name) });
+    return servers;
+  };
   i18n.setLanguage(vscode.env.language);
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
   log('activated', { version: context.extension.packageJSON.version });
@@ -1586,6 +1666,7 @@ function activate(context) {
     else if (m.type === 'reveal' && m.cwd && fs.existsSync(m.cwd)) { vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(m.cwd)); }
     else if (m.type === 'export') { exportReport(m); }
   });
+  panels.mcp = new SidePanel(context.extensionUri, 'mcp', mcpState, (m) => { mcpAction(m); });
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
   const notes = new NotesProvider();
   // New previews show up without a manual refresh while the panel is on screen.
@@ -1598,6 +1679,7 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.toggleAutoPreview', toggleAutoPreview),
     restoreChats(context),
     vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
+    vscode.window.registerWebviewViewProvider('faustian.mcp', panels.mcp),
     vscode.window.registerTreeDataProvider('faustian.notes', notes),
     vscode.commands.registerCommand('faustian.refreshNotes', () => notes.refresh()),
     vscode.commands.registerCommand('faustian.searchNotes', () => notes.search()),

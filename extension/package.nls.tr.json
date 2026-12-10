@@ -22,5 +22,6 @@
   "cfg.auto": "Ajanın yazdığı dosyaları sohbetin yanında kendiliğinden göster.",
   "cfg.auto.off": "Hiçbir zaman",
   "cfg.auto.media": "Resimler ve Markdown",
-  "cfg.auto.all": "Her dosya"
+  "cfg.auto.all": "Her dosya",
+  "views.mcp": "MCP Sunucuları"
 }

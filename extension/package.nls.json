@@ -22,5 +22,6 @@
   "cfg.auto": "Show files an agent writes beside its chat, by themselves.",
   "cfg.auto.off": "Never",
   "cfg.auto.media": "Images and Markdown",
-  "cfg.auto.all": "Every file"
+  "cfg.auto.all": "Every file",
+  "views.mcp": "MCP Servers"
 }

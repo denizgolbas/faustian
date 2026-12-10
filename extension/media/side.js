@@ -1,4 +1,4 @@
-// Side panels: the accounts and the recent previews. One script draws both; `window.KIND` says which.
+// Side panels: accounts, chats, recent previews and MCP servers. One script draws them all; `window.KIND` says which.
 (function () {
   const vscode = acquireVsCodeApi();
   const STR = window.STR || {};
@@ -133,12 +133,103 @@
     </div>`).join('')}</div>`;
   }
 
+  // ---- MCP ----
+
+  const SOURCE_NAMES = { faustian: 'mcpSrcFaustian', mcpjson: 'mcpSrcProject', claude: 'mcpSrcClaude', codex: 'mcpSrcCodex', gemini: 'mcpSrcGemini' };
+  /** The server opened in the list, and the add form while it is open. */
+  const mcpView = { open: null, adding: false, form: { name: '', type: 'stdio', command: '', url: '', pairs: '', scope: '' } };
+
+  /** A few names, then how many more. */
+  const listed = (names) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} +${names.length - 4}` : names.join(', '));
+
+  function mcpRow(s, st) {
+    const sel = mcpView.open === s.key;
+    const gets = (id) => s.native.includes(id) || s.allowed.includes(id);
+    const count = st.accounts.filter((a) => gets(a.id)).length;
+    const who = !s.enabled ? T('mcpOff') : count === st.accounts.length ? T('mcpAllAccounts') : T('mcpSomeAccounts', count, st.accounts.length);
+    const nativeNames = st.accounts.filter((a) => s.native.includes(a.id)).map((a) => a.name).join(', ');
+    const key = esc(s.key);
+    const detail = sel ? `<div class="hov">
+        <div class="kv"><span>${esc(T('mcpSource'))}</span><span>${esc(s.file)}</span><span>${esc(T('mcpWhere'))}</span><span>${esc(s.scopeShown || T('mcpEverywhere'))}</span>
+        ${s.envKeys.length ? `<span>${esc(T('mcpEnv'))}</span><span>${esc(listed(s.envKeys))}</span>` : ''}${s.headerKeys.length ? `<span>${esc(T('mcpHeaders'))}</span><span>${esc(listed(s.headerKeys))}</span>` : ''}</div>
+        <div class="lab">${esc(T('mcpAccounts'))}</div>
+        <div class="chips">${st.accounts.map((a) => `<button class="chip${gets(a.id) ? ' on' : ''}${s.native.includes(a.id) ? ' nat' : ''}" data-mcp="account" data-key="${key}" data-account="${esc(a.id)}" style="--c:${esc(a.color)}"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.short)}</button>`).join('')}</div>
+        ${nativeNames ? `<small class="wrap">${esc(T('mcpNative', nativeNames))}</small>` : ''}
+        <div class="btns"><button data-mcp="toggle" data-key="${key}">${esc(T(s.enabled ? 'mcpTurnOff' : 'mcpTurnOn'))}</button><button data-mcp="file" data-key="${key}">${esc(T('mcpOpenFile'))}</button>${s.source === 'faustian' ? `<button data-mcp="remove" data-key="${key}">${esc(T('mcpRemove'))}</button>` : ''}</div>
+      </div>` : '';
+    return `<div class="mrow${sel ? ' sel' : ''}${s.enabled ? '' : ' off'}" data-mrow="${key}">
+      <i class="dot" style="background:${s.enabled ? 'var(--ok)' : 'var(--muted)'}"></i><span class="t">${esc(s.name)}</span><span class="badge">${esc(T(s.type === 'stdio' ? 'mcpCommand' : 'mcpAddress'))}</span>
+      <span class="m">${esc(T(SOURCE_NAMES[s.source]))} · ${esc(who)}</span><span class="m tgt">${esc(s.target)}</span>
+      ${detail}</div>`;
+  }
+
+  function mcpForm(st) {
+    const f = mcpView.form;
+    const stdio = f.type === 'stdio';
+    return `<div class="card mform">
+      <input id="mf-name" placeholder="${esc(T('mcpName'))}" value="${esc(f.name)}">
+      <div class="seg"><button class="${stdio ? 'on' : ''}" data-mf="stdio">${esc(T('mcpCommand'))}</button><button class="${stdio ? '' : 'on'}" data-mf="http">${esc(T('mcpAddress'))}</button></div>
+      ${stdio ? `<input id="mf-command" placeholder="${esc(T('mcpCommandHint'))}" value="${esc(f.command)}">` : `<input id="mf-url" placeholder="${esc(T('mcpUrlHint'))}" value="${esc(f.url)}">`}
+      <textarea id="mf-pairs" rows="2" placeholder="${esc(T(stdio ? 'mcpEnvHint' : 'mcpHeadersHint'))}">${esc(f.pairs)}</textarea>
+      <select id="mf-scope"><option value="">${esc(T('mcpEverywhere'))}</option>${st.folders.map((d) => `<option value="${esc(d.path)}"${f.scope === d.path ? ' selected' : ''}>${esc(T('mcpInProject', d.name))}</option>`).join('')}</select>
+      <div class="btns"><button class="pri" data-mf="save">${esc(T('sSave'))}</button><button data-mf="cancel">${esc(T('sCancel'))}</button></div>
+    </div>`;
+  }
+
+  function mcp(st) {
+    const groups = new Map([['', []]]);
+    for (const s of st.servers) {
+      const g = s.scope || '';
+      if (!groups.has(g)) { groups.set(g, []); }
+      groups.get(g).push(s);
+    }
+    const body = [...groups].filter(([, list]) => list.length).map(([scope, list]) => `<div class="day">${esc(scope ? T('mcpInProject', list[0].scopeName) : T('mcpEverywhere'))}</div>${list.map((s) => mcpRow(s, st)).join('')}`).join('');
+    return `<div class="mtop">${mcpView.adding ? '' : `<button class="pri" data-mf="add">${esc(T('mcpAdd'))}</button>`}<small class="wrap">${esc(T('mcpNote'))}</small></div>
+      ${mcpView.adding ? mcpForm(st) : ''}${body || `<div class="empty">${esc(T('mcpEmpty'))}</div>`}`;
+  }
+
+  /** A typed command split into its words; quoted parts stay whole. */
+  const words = (text) => (text.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2'));
+
+  /** "NAME=value" (or "Header: value") lines as a map. */
+  const pairsOf = (text) => Object.fromEntries(text.split('\n').map((l) => l.match(/^\s*([^=:\s]+)\s*[=:]\s*(.*)$/)).filter(Boolean).map((m) => [m[1], m[2].trim()]));
+
+  /** Clicks inside the MCP panel: the form and opening rows stay here; changes go to the editor. */
+  function mcpClick(e) {
+    const f = e.target.closest('[data-mf]');
+    if (f) {
+      const act = f.dataset.mf;
+      if (act === 'add') { mcpView.adding = true; }
+      else if (act === 'cancel') { mcpView.adding = false; }
+      else if (act === 'stdio' || act === 'http') { mcpView.form.type = act; mcpView.form.pairs = ''; }
+      else if (act === 'save') {
+        const form = mcpView.form;
+        const [command, ...args] = words(form.command);
+        const pairs = pairsOf(form.pairs);
+        vscode.postMessage({ type: 'mcpAdd', server: { name: form.name.trim(), type: form.type, command, args, env: form.type === 'stdio' ? pairs : {}, url: form.url.trim(), headers: form.type === 'stdio' ? {} : pairs, scope: form.scope || null } });
+        return;
+      }
+      draw();
+      return;
+    }
+    const b = e.target.closest('[data-mcp]');
+    if (b) {
+      if (b.classList.contains('nat')) { return; }
+      vscode.postMessage({ type: { toggle: 'mcpToggle', account: 'mcpAccount', file: 'mcpFile', remove: 'mcpRemove' }[b.dataset.mcp], key: b.dataset.key, account: b.dataset.account });
+      return;
+    }
+    const row = e.target.closest('[data-mrow]');
+    if (row && !e.target.closest('.hov')) { mcpView.open = mcpView.open === row.dataset.mrow ? null : row.dataset.mrow; draw(); }
+  }
+
   const draw = () => {
     if (!last) { return; }
     // Typing in the search box redraws the list; the box keeps its focus and caret.
-    const typing = document.activeElement && document.activeElement.id === 'cq' ? document.activeElement.selectionStart : null;
-    root.innerHTML = { accounts, chats, previews }[window.KIND](last);
-    if (typing !== null) { const box = document.getElementById('cq'); box.focus(); box.setSelectionRange(typing, typing); }
+    const active = document.activeElement && document.activeElement.id && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) ? document.activeElement : null;
+    const typing = active ? { id: active.id, at: active.selectionStart } : null;
+    root.innerHTML = { accounts, chats, previews, mcp }[window.KIND](last);
+    const box = typing && document.getElementById(typing.id);
+    if (box) { box.focus(); if (typing.at !== null) { box.setSelectionRange(typing.at, typing.at); } }
   };
 
   /** Choosing a colour happens here in the panel; the editor hears of it only on Save. */
@@ -181,6 +272,7 @@
 
   document.addEventListener('click', (e) => {
     if (window.KIND === 'chats') { chatsClick(e); return; }
+    if (window.KIND === 'mcp') { mcpClick(e); return; }
     if (e.target.closest('input[type=color]')) { pickerOpen = true; return; }
     // A picker closed without a new colour says nothing: the next click anywhere ends the wait.
     const waited = pickerOpen;
@@ -195,6 +287,7 @@
   // The user's own colour: the card follows the picker as it moves, and is redrawn once it closes.
   document.addEventListener('input', (e) => {
     if (e.target.id === 'cq') { view.q = e.target.value; view.limit = 80; draw(); return; }
+    if (e.target.id && e.target.id.startsWith('mf-')) { mcpView.form[e.target.id.slice(3)] = e.target.value; return; }
     if (!picking || !e.target.matches('input[type=color]')) { return; }
     picking.color = e.target.value.toLowerCase();
     const card = e.target.closest('.card');
@@ -208,6 +301,7 @@
 
   window.addEventListener('message', (e) => {
     if (e.data.type === 'detail') { view.firsts.set(e.data.id, e.data.first || ''); draw(); return; }
+    if (e.data.type === 'mcpAdded') { mcpView.adding = false; mcpView.form = { name: '', type: 'stdio', command: '', url: '', pairs: '', scope: '' }; draw(); return; }
     if (e.data.type !== 'state') { return; }
     last = e.data;
     // The account being coloured may be gone by now.

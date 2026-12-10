@@ -112,6 +112,11 @@ class AgentSession {
     return all.sort((x, y) => y.updatedAt - x.updatedAt);
   }
 
+  /** The MCP servers this chat is given (see mcp.js); none when they cannot be read. */
+  mcpServers() {
+    try { return AgentSession.mcpFor(this.account, this.cwd, this.capabilities.mcpCapabilities || {}) || []; } catch { return []; }
+  }
+
   /**
    * Opens a chat in `this.cwd`: a new one, or an earlier one when `resumeId` is given.
    * @param {string} [prompt] First message to send.
@@ -125,7 +130,7 @@ class AgentSession {
         this.replaying = true;
         this.sessionId = resumeId;
         try {
-          session = await this.connection.request('session/load', { sessionId: resumeId, cwd: this.cwd, mcpServers: [] });
+          session = await this.connection.request('session/load', { sessionId: resumeId, cwd: this.cwd, mcpServers: this.mcpServers() });
         } catch {
           this.items = [];
           this.append({ kind: 'notice', text: t('resumeFailed') });
@@ -134,7 +139,7 @@ class AgentSession {
         this.onReplayed(this.replayedFiles);
       }
       if (!session) {
-        session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: [] });
+        session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: this.mcpServers() });
         this.sessionId = session.sessionId || '';
       }
       this.onSessionId(this.sessionId);
@@ -544,5 +549,11 @@ function parseOptions(raw) {
     return [{ id: o.id, name: o.name || o.id, category: o.category || '', current: o.currentValue || '', currentName: current ? current.name : String(o.currentValue || ''), choices }];
   });
 }
+
+/**
+ * Picks the MCP servers of a chat: (account, folder, what the agent can connect to) → servers.
+ * Set by the extension; a session on its own gets none.
+ */
+AgentSession.mcpFor = () => [];
 
 module.exports = { AgentSession };
