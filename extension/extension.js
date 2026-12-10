@@ -286,18 +286,36 @@ function logoOf(tool) {
   return null;
 }
 
+/**
+ * The account a card is signed in to, as the token log knows it ("claude:<account id>"), or null
+ * before the card's sign-in has been read.
+ */
+function ownerKey(account) {
+  const status = statuses.get(account.id);
+  return status && status.identity ? `${account.tool}:${status.identity}` : null;
+}
+
+/**
+ * Card id → owner, for log lines written without an owner (see tokenlog.ownerOf): what the cards
+ * are signed in to now, over what removed cards were last seen signed in to.
+ */
+function owners() {
+  const seen = tokenlog.db.cardOwners();
+  return { ...seen, ...Object.fromEntries(loadAccounts().map((a) => [a.id, ownerKey(a) || seen[a.id] || a.id])) };
+}
+
 /** The accounts panel state: saved accounts with their last read status. */
 function accountsState() {
   const accounts = loadAccounts();
   // What each account used in this Faustian; the bars above it are the whole account's, everyone's use.
-  const mine = tokenlog.recentTotals();
+  const mine = tokenlog.recentTotals(Date.now(), owners());
   return {
     palette: PALETTE,
     accounts: accounts.map((a, index) => {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(ownerKey(a) || a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -530,6 +548,8 @@ async function refreshUsage(force) {
     }
     statuses.set(a.id, next);
     guardDefault(a, next);
+    // Which account this card is signed in to: kept, so its use stays together if the card is added again.
+    if (next.identity) { tokenlog.db.noteCard({ account: a.id, owner: `${a.tool}:${next.identity}`, tool: a.tool, name: `${TOOLS[a.tool].name} · ${a.label}`, email: next.email, at: new Date().toISOString() }); }
   }));
   // When the usage service asked us to wait, come back once shortly after instead of at the next tick.
   if (!refreshUsage.retry && [...statuses.values()].some((st) => st.note === 'usageLimited')) {
@@ -563,8 +583,11 @@ function setAccountColor(account, color) {
 }
 
 /** Writes a turn to the token log and shows it on the account's card. */
-function recordTurn(entry) {
+function recordTurn(session, entry) {
   tokenlog.record(entry);
+  // What the chat is about is kept with the log, for reports made after its files are gone.
+  const first = session.items.find((i) => i.kind === 'user' && !i.label);
+  tokenlog.noteChat({ chat: entry.chat, account: entry.account, owner: entry.identity || entry.account, accountName: entry.accountName, title: session.topic() || entry.tab, first: first ? first.text : '', cwd: entry.cwd });
   chats.touch(entry.account, { sessionId: entry.chat, cwd: entry.cwd, title: entry.tab, updatedAt: Date.now() });
   if (panels) { panels.accounts.refresh(); refreshChatViews(); }
 }
@@ -628,7 +651,7 @@ function chatsState() {
   const openIds = new Set([...open.values()].map((o) => o.session.sessionId).filter(Boolean));
   return {
     loading: listingChats,
-    accounts: accounts.map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
+    accounts: accounts.map((a) => ({ id: a.id, who: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
     chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
       const mine = used.get(c.sessionId) || null;
       return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), mine };
@@ -673,10 +696,18 @@ async function exportReport(m) {
   if (!Array.isArray(m.accounts) || !m.accounts.length) { vscode.window.showWarningMessage(t('rpNoAccount')); return; }
   const accounts = loadAccounts();
   const known = new Map(chats.all(accounts.map((a) => a.id)).map((c) => [c.sessionId, c]));
+  // The log's own notes come first: they outlive the tool's chat files and removed accounts.
+  const notes = tokenlog.chatNotes();
   const data = report.build({ from: m.from, to: m.to, accounts: m.accounts, topics: !!m.topics }, {
-    accounts: accounts.map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] })),
-    chat: (id) => known.get(id) || null,
-    first: (accountId, id) => { const a = accounts.find((x) => x.id === accountId); return a ? chats.firstMessage(a, id) : ''; },
+    // Chosen by owner: cards signed in to one account count as one, and a card added again keeps its past.
+    accounts: [...new Map(accounts.map((a) => [ownerKey(a) || a.id, { id: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] }])).values()],
+    aliases: owners(),
+    chat: (id) => (notes.get(id) && notes.get(id).title ? { title: notes.get(id).title, cwd: notes.get(id).cwd } : known.get(id) || null),
+    first: (accountId, id) => {
+      if (notes.get(id) && notes.get(id).first) { return notes.get(id).first.replace(/\s+/g, ' ').trim().slice(0, 400); }
+      const a = accounts.find((x) => x.id === accountId);
+      return a ? chats.firstMessage(a, id) : '';
+    },
   });
   chats.flush();
   if (!data.turns) { vscode.window.showInformationMessage(t('rpNoTurns')); return; }
@@ -1161,8 +1192,11 @@ function attachPanel(context, session, panel) {
   };
   // Every turn goes into the token log with the account and the tab it ran in. A turn the agent
   // refused (a limit, a lost connection) used nothing and is left out.
-  session.onTurnUsage = (turn) => turn.stop !== 'error' && recordTurn({
+  session.onTurnUsage = (turn) => turn.stop !== 'error' && recordTurn(session, {
     account: session.account.id,
+    // The signed-in account behind the card, so its use stays together if the card is removed and added again.
+    identity: ownerKey(session.account) || undefined,
+    email: (statuses.get(session.account.id) || {}).email || undefined,
     accountName: `${TOOLS[session.account.tool].name} · ${session.account.label}`,
     tool: session.account.tool,
     tab: titleOf(session),
@@ -1335,7 +1369,9 @@ function activate(context) {
   };
   // The list is kept on disk; the agents are asked again when the panel is opened and the list is old.
   panels.chats.onVisible = () => refreshChats();
-  history = new HistoryPanel(context.extensionUri, () => ({ ...chatsState(), stats: tokenlog.stats() }), (list) => {
+  // The SQLite copy is filled from the log files when it is new or was deleted.
+  setTimeout(() => { const added = tokenlog.syncDb(owners()); if (added) { log('usage db filled', { turns: added }); } }, 4000);
+  history = new HistoryPanel(context.extensionUri, () => ({ ...chatsState(), stats: tokenlog.stats(new Date(), owners()) }), (list) => {
     const accounts = loadAccounts();
     const firsts = {};
     for (const { id, account } of list.slice(0, 80)) {
@@ -1402,6 +1438,7 @@ function activate(context) {
 
 function deactivate() {
   for (const { session } of open.values()) { session.close(); }
+  tokenlog.db.close();
 }
 
 module.exports = { activate, deactivate };

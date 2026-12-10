@@ -6,6 +6,9 @@ const path = require('path');
 const os = require('os');
 
 const DIR = path.join(os.homedir(), '.faustian', 'usage');
+const { UsageDb } = require('./usagedb');
+/** The SQLite copy of the log (see usagedb.js). */
+const db = new UsageDb(DIR);
 
 /**
  * Token counts of one turn. The split by model (`_meta.quota.model_usage`) is used when the agent
@@ -73,7 +76,9 @@ function record(entry) {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const at = new Date(entry.at || Date.now());
     // Each line says its week and month, so the files can be grouped by either without a calendar.
-    fs.appendFileSync(path.join(DIR, `${monthOf(at)}.jsonl`), JSON.stringify({ ...entry, at: at.toISOString(), week: weekOf(at), month: monthOf(at) }) + '\n', { mode: 0o600 });
+    const line = { ...entry, at: at.toISOString(), week: weekOf(at), month: monthOf(at) };
+    fs.appendFileSync(path.join(DIR, `${monthOf(at)}.jsonl`), JSON.stringify(line) + '\n', { mode: 0o600 });
+    db.addTurn(line, ownerOf(line));
   } catch { /* the log must never get in the way */ }
 }
 
@@ -99,7 +104,7 @@ const cache = new Map();
  * here, whoever else uses the same account elsewhere. Reads this month's and last month's files.
  * @returns {Map<string, {h5: number, d7: number, turns: number}>} Account id → totals.
  */
-function recentTotals(now = Date.now()) {
+function recentTotals(now = Date.now(), aliases = {}) {
   const totals = new Map();
   const months = [new Date(now), new Date(now - 7 * 86400000)].map((d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}.jsonl`);
   for (const name of new Set(months)) {
@@ -110,18 +115,19 @@ function recentTotals(now = Date.now()) {
       const rows = [];
       for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
         if (!line.trim()) { continue; }
-        try { const r = JSON.parse(line); if (r.tokens) { rows.push({ account: r.account, at: Date.parse(r.at), total: r.tokens.total || 0 }); } } catch { /* a half-written line */ }
+        try { const r = JSON.parse(line); if (r.tokens) { rows.push({ account: r.account, identity: r.identity, at: Date.parse(r.at), total: r.tokens.total || 0 }); } } catch { /* a half-written line */ }
       }
       cache.set(name, { size, rows });
     }
     for (const r of cache.get(name).rows) {
       const age = now - r.at;
       if (age > 7 * 86400000 || age < 0) { continue; }
-      const t = totals.get(r.account) || { h5: 0, d7: 0, turns: 0 };
+      const owner = ownerOf(r, aliases);
+      const t = totals.get(owner) || { h5: 0, d7: 0, turns: 0 };
       t.d7 += r.total;
       t.turns++;
       if (age <= 5 * 3600000) { t.h5 += r.total; }
-      totals.set(r.account, t);
+      totals.set(owner, t);
     }
   }
   return totals;
@@ -146,6 +152,16 @@ function byChat() {
   return chats;
 }
 
+/**
+ * Whose use a log line is: the signed-in account behind it (tool + the provider's account id), so
+ * a card removed and added again, or two cards signed in to one account, count as one. Lines
+ * written without it (older ones, or before the account was read) go by the card, through
+ * `aliases` (card id → its current owner) when given.
+ * @param {object} r A log line.
+ * @param {Record<string, string>} [aliases]
+ */
+const ownerOf = (r, aliases = {}) => r.identity || aliases[r.account] || r.account;
+
 /** An empty tally of turns, tokens and cost. */
 const tally = () => ({ turns: 0, counted: 0, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: {} });
 
@@ -165,7 +181,7 @@ function add(t, r) {
  * used the most this month.
  * @param {Date} [now]
  */
-function stats(now = new Date()) {
+function stats(now = new Date(), aliases = {}) {
   const rows = readAll();
   const lastWeekDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
   const lastMonthDay = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -203,15 +219,16 @@ function stats(now = new Date()) {
       const period = list.find((p) => p.key === key);
       if (!period) { continue; }
       add(period.total, r);
-      add(period.byAccount[r.account] || (period.byAccount[r.account] = tally()), r);
+      add(period.byAccount[ownerOf(r, aliases)] || (period.byAccount[ownerOf(r, aliases)] = tally()), r);
     }
-    const a = accounts[r.account] || (accounts[r.account] = { name: r.accountName, week: tally(), month: tally(), all: tally() });
+    const owner = ownerOf(r, aliases);
+    const a = accounts[owner] || (accounts[owner] = { name: r.accountName, week: tally(), month: tally(), all: tally() });
     a.name = r.accountName || a.name;
     add(a.all, r);
     if (week === keys.week) { add(a.week, r); }
     if (month === keys.month) { add(a.month, r); }
     if (month === keys.month && r.chat) {
-      const c = chats.get(r.chat) || { chat: r.chat, account: r.account, tab: '', total: tally() };
+      const c = chats.get(r.chat) || { chat: r.chat, account: r.account, owner, tab: '', total: tally() };
       c.tab = r.tab || c.tab;
       add(c.total, r);
       chats.set(r.chat, c);
@@ -221,4 +238,53 @@ function stats(now = new Date()) {
   return { keys, totals, weeks, months, accounts, top, turns: rows.length, since: rows.length ? rows.reduce((min, r) => (r.at < min ? r.at : min), rows[0].at) : null };
 }
 
-module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf, monthOf, tally, add };
+/**
+ * Brings the SQLite copy up to date with the log files (after it was deleted, or on first use).
+ * @param {Record<string, string>} [aliases] Card id → owner, for lines written without an owner.
+ * @returns {number} Turns added.
+ */
+function syncDb(aliases = {}) {
+  return db.sync(readAll(), chatNotes().values(), (r) => r.owner || ownerOf(r, aliases));
+}
+
+/** The chats noted so far (chat id + title), so each is written again only when its title changes. */
+let noted = null;
+const NOTES = () => path.join(DIR, 'chats.jsonl');
+
+/**
+ * Keeps what a chat was about next to the token log: its title, first message, account and folder.
+ * The report reads it from here, so it still has them after the tool's own chat files or the
+ * account are deleted. Appended only; a chat is written again when its title changes.
+ * @param {{chat: string, account: string, accountName: string, title: string, first: string, cwd: string}} info
+ */
+function noteChat(info) {
+  if (!info.chat) { return; }
+  if (!noted) { noted = new Set([...chatNotes().values()].map((n) => `${n.chat}\u0000${n.title}`)); }
+  const key = `${info.chat}\u0000${info.title}`;
+  if (noted.has(key)) { return; }
+  noted.add(key);
+  try {
+    fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
+    const note = { ...info, first: String(info.first || '').slice(0, 2000), at: new Date().toISOString() };
+    fs.appendFileSync(NOTES(), JSON.stringify(note) + '\n', { mode: 0o600 });
+    db.noteChat(note, info.owner || info.account);
+  } catch { /* the log must never get in the way */ }
+}
+
+/** What was noted about each chat, the latest note winning (the first message of the earliest kept). */
+function chatNotes() {
+  const notes = new Map();
+  let text = '';
+  try { text = fs.readFileSync(NOTES(), 'utf8'); } catch { return notes; }
+  for (const line of text.split('\n')) {
+    if (!line.trim()) { continue; }
+    try {
+      const n = JSON.parse(line);
+      const old = notes.get(n.chat);
+      notes.set(n.chat, { ...old, ...n, first: (old && old.first) || n.first });
+    } catch { /* a half-written line */ }
+  }
+  return notes;
+}
+
+module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf, monthOf, tally, add, noteChat, chatNotes, ownerOf, db, syncDb };

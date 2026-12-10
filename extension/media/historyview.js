@@ -101,7 +101,7 @@
     const max = Math.max(1, ...periods.map((p) => value(p.total)));
     const cols = periods.map((p, i) => {
       const segs = accounts.map((a) => {
-        const t = p.byAccount[a.id];
+        const t = p.byAccount[a.who];
         if (!t || !value(t)) { return ''; }
         const h = value(t) * 100 / max;
         return `<i class="seg" style="height:${h}%;background:${esc(a.color)}" data-tip="${esc(`${a.name}\n${label(p)}: ${full(value(t))}`)}"></i>`;
@@ -110,6 +110,15 @@
       return `<div class="col${i === periods.length - 1 ? ' now' : ''}"><span class="val">${v ? esc(compact(v)) : ''}</span><div class="stack">${segs}</div><span class="lab">${esc(label(p))}</span></div>`;
     }).join('');
     return `<div class="bars">${cols}</div>`;
+  }
+
+  /**
+   * The accounts as owners of use: cards signed in to the same account are one owner (the first card
+   * names it), as the log counts them together.
+   */
+  function owners() {
+    const seen = new Set();
+    return state.accounts.filter((a) => (seen.has(a.who) ? false : seen.add(a.who)));
   }
 
   /* ---------- report ---------- */
@@ -132,14 +141,22 @@
     return r ? r.map(dkey) : [rp.from, rp.to];
   }
 
+  /** The accounts a report can cover: the current ones, then removed ones that are still in the log. */
+  function reportAccounts() {
+    const removed = Object.entries((state.stats && state.stats.accounts) || {}).filter(([who]) => !owners().some((a) => a.who === who))
+      .map(([who, x]) => ({ who, name: `${x.name || who} (${T('rpRemoved')})`, color: '#8a817a' }));
+    return [...owners(), ...removed];
+  }
+
   function reportForm() {
     if (!rp.from) { [rp.from, rp.to] = presetRange(rp.preset); }
-    if (!rp.accs) { rp.accs = new Set(state.accounts.map((a) => a.id)); }
+    const accounts = reportAccounts();
+    if (!rp.accs) { rp.accs = new Set(accounts.map((a) => a.who)); }
     const presets = [['week', 'hThisWeek'], ['lastWeek', 'hLastWeek'], ['month', 'hThisMonth'], ['lastMonth', 'hLastMonth'], ['d30', 'rpLast30'], ['all', 'hAllTime']];
     return `<div class="rform">
       <div class="rrow"><span class="rl">${esc(T('rpRange'))}</span>${presets.map(([k, l]) => `<button class="chip${rp.preset === k ? ' on' : ''}" data-preset="${k}">${esc(T(l))}</button>`).join('')}
         <input type="date" id="rpFrom" value="${esc(rp.from)}"><span class="dim">–</span><input type="date" id="rpTo" value="${esc(rp.to)}"></div>
-      <div class="rrow"><span class="rl">${esc(T('rpAccounts'))}</span>${state.accounts.map((a) => `<button class="chip${rp.accs.has(a.id) ? ' on' : ''}" data-rpacc="${esc(a.id)}" style="--c:${esc(a.color)}"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</button>`).join('')}</div>
+      <div class="rrow"><span class="rl">${esc(T('rpAccounts'))}</span>${accounts.map((a) => `<button class="chip${rp.accs.has(a.who) ? ' on' : ''}" data-rpacc="${esc(a.who)}" style="--c:${esc(a.color)}"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</button>`).join('')}</div>
       <div class="rrow"><span class="rl">${esc(T('rpTopics'))}</span><div class="seg2"><button class="${rp.topics ? 'on' : ''}" data-topics="1">${esc(T('rpShow'))}</button><button class="${rp.topics ? '' : 'on'}" data-topics="0">${esc(T('rpHide'))}</button></div><span class="dim">${esc(T('rpTopicsHint'))}</span></div>
       <div class="rrow"><span class="rl"></span><button class="pri" data-export="pdf">${esc(T('rpPdf'))}</button><button data-export="xlsx">${esc(T('rpExcel'))}</button><span class="dim">${esc(T('rpMeasureHint', T(view.measure === 'output' ? 'hOutputTokens' : 'hAllTokens')))}</span></div>
     </div>`;
@@ -148,21 +165,21 @@
   function statsView() {
     const s = state.stats;
     if (!s || !s.turns) { return `<div class="stats"><div class="empty">${esc(T('tuEmpty'))}</div></div>`; }
-    const known = new Map(state.accounts.map((a) => [a.id, a]));
+    const known = new Map(owners().map((a) => [a.who, a]));
     // Accounts that appear in the log, in the order of the accounts list; removed ones in grey.
     const ids = Object.keys(s.accounts);
-    const accounts = [...state.accounts.filter((a) => ids.includes(a.id)), ...ids.filter((id) => !known.has(id)).map((id) => ({ id, name: s.accounts[id].name || id, color: '#7d6f68' }))];
+    const accounts = [...owners().filter((a) => ids.includes(a.who)), ...ids.filter((id) => !known.has(id)).map((id) => ({ who: id, name: s.accounts[id].name || id, color: '#7d6f68' }))];
     const weekLabel = (p) => new Date(p.start).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
     const monthLabel = (p) => new Date(p.start).toLocaleDateString(locale, { month: 'short', year: '2-digit' });
     const legend = `<div class="legend">${accounts.map((a) => `<span><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`).join('')}</div>`;
     const t = s.totals;
     const rows = accounts.map((a) => {
-      const x = s.accounts[a.id];
+      const x = s.accounts[a.who];
       const n = (tl) => (tl.counted ? full(value(tl)) : '—');
       return `<tr><td><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</td><td>${n(x.week)}</td><td>${n(x.month)}</td><td>${n(x.all)}</td><td>${x.all.turns}</td><td>${full(x.all.input)}</td><td>${full(x.all.output)}</td><td>${full(x.all.cacheRead)}</td><td>${esc(costText(x.all.cost))}</td></tr>`;
     }).join('');
     const top = s.top.map((c) => {
-      const a = known.get(c.account) || { color: '#7d6f68', name: c.account };
+      const a = known.get(c.owner) || { color: '#7d6f68', name: c.account };
       return `<div class="topc" data-resume="${esc(c.chat)}" data-account="${esc(c.account)}"><i class="sw" style="background:${esc(a.color)}"></i><span class="t">${esc(c.tab || T('untitledChat'))}</span><span class="n">${esc(compact(value(c.total)))}</span><span class="dim">${esc(T('hTurns', c.total.turns))}</span></div>`;
     }).join('');
     return `<div class="stats">

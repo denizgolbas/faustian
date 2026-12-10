@@ -22,8 +22,10 @@ const parseDay = (key) => { const [y, m, d] = key.split('-').map(Number); return
 function build(filter, ctx) {
   const start = parseDay(filter.from);
   const end = new Date(parseDay(filter.to).getTime() + DAY);
+  // Accounts are chosen by owner (see tokenlog.ownerOf), so a card added again keeps its history.
   const wanted = new Set(filter.accounts);
-  const rows = tokenlog.readAll().filter((r) => wanted.has(r.account) && new Date(r.at) >= start && new Date(r.at) < end);
+  const owner = (r) => tokenlog.ownerOf(r, ctx.aliases || {});
+  const rows = tokenlog.readAll().filter((r) => wanted.has(owner(r)) && new Date(r.at) >= start && new Date(r.at) < end);
   const days = Math.round((end - start) / DAY);
   // Bars per day for a month or less, per week up to half a year, per month beyond.
   const unit = days <= 31 ? 'day' : days <= 182 ? 'week' : 'month';
@@ -40,18 +42,18 @@ function build(filter, ctx) {
   for (const r of rows) {
     const at = new Date(r.at);
     tokenlog.add(totals, r);
-    tokenlog.add(byAccount[r.account] || (byAccount[r.account] = tokenlog.tally()), r);
+    tokenlog.add(byAccount[owner(r)] || (byAccount[owner(r)] = tokenlog.tally()), r);
     const bucket = buckets.find((b) => b.key === keyOf(at));
     if (bucket) {
       tokenlog.add(bucket.total, r);
-      tokenlog.add(bucket.byAccount[r.account] || (bucket.byAccount[r.account] = tokenlog.tally()), r);
+      tokenlog.add(bucket.byAccount[owner(r)] || (bucket.byAccount[owner(r)] = tokenlog.tally()), r);
     }
     if (r.tokens) {
       const models = r.tokens.models || { [r.model || '?']: r.tokens.total || 0 };
       for (const [m, v] of Object.entries(models)) { byModel[m] = (byModel[m] || 0) + v; }
     }
     if (r.chat) {
-      const c = chats.get(r.chat) || { chat: r.chat, account: r.account, tab: '', cwd: r.cwd || '', first: r.at, last: r.at, total: tokenlog.tally() };
+      const c = chats.get(r.chat) || { chat: r.chat, account: r.account, owner: owner(r), tab: '', cwd: r.cwd || '', first: r.at, last: r.at, total: tokenlog.tally() };
       c.tab = r.tab || c.tab;
       c.last = r.at;
       tokenlog.add(c.total, r);
@@ -62,7 +64,14 @@ function build(filter, ctx) {
     const known = ctx.chat(c.chat);
     return { ...c, title: (known && known.title) || c.tab, firstMessage: ctx.first(c.account, c.chat) };
   }) : null;
-  return { filter, unit, buckets, totals, byAccount, byModel, topics, chatCount: chats.size, accounts: ctx.accounts.filter((a) => wanted.has(a.id)), turns: rows.length, rows };
+  // An account removed since keeps the name its log lines carry, in grey.
+  const listed = ctx.accounts.filter((a) => wanted.has(a.id));
+  for (const id of wanted) {
+    if (listed.some((a) => a.id === id)) { continue; }
+    const named = [...rows].reverse().find((r) => owner(r) === id && r.accountName);
+    listed.push({ id, name: named ? named.accountName : id, color: '#8a817a' });
+  }
+  return { filter, unit, buckets, totals, byAccount, byModel, topics, chatCount: chats.size, accounts: listed, turns: rows.length, rows, owner };
 }
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -123,7 +132,7 @@ function html(report, opts) {
   const modelRows = models.map(([m, v]) => `<tr><td>${esc(m)}</td><td>${full(v)}</td><td>${t.total ? Math.round(v * 100 / t.total) : 0}%</td></tr>`).join('');
   const byId = new Map(report.accounts.map((a) => [a.id, a]));
   const topicRows = report.topics ? report.topics.map((c) => {
-    const a = byId.get(c.account) || { name: c.account, color: '#999' };
+    const a = byId.get(c.owner) || { name: c.account, color: '#999' };
     return `<tr><td class="nw">${esc(when(c.last))}</td><td><b>${esc(c.title || T('untitledChat'))}</b>${c.firstMessage ? `<div class="first">${esc(c.firstMessage.slice(0, 220))}</div>` : ''}</td><td class="nw"><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</td><td class="nw">${esc(c.cwd ? path.basename(c.cwd) : '')}</td><td>${c.total.turns}</td><td>${full(c.total.total)}</td><td>${full(c.total.output)}</td></tr>`;
   }).join('') : '';
   const unitName = T(report.unit === 'day' ? 'rpDaily' : report.unit === 'week' ? 'rpWeekly' : 'rpMonthly');
@@ -181,6 +190,7 @@ function sheets(report, opts) {
   const { T } = opts;
   const t = report.totals;
   const names = new Map(report.accounts.map((a) => [a.id, a.name]));
+  const owner = report.owner;
   const cost = (c) => Object.entries(c || {}).map(([k, v]) => `${v.toFixed(4)} ${k}`).join(' · ');
   const summary = [
     [T('rpTitle'), ''],
@@ -204,7 +214,7 @@ function sheets(report, opts) {
     ...report.rows.map((r) => {
       const k = r.tokens || {};
       const at = new Date(r.at);
-      return [at.toLocaleString(opts.locale), r.week || tokenlog.weekOf(at), r.month || tokenlog.monthOf(at), names.get(r.account) || r.accountName || r.account, r.tab || '', r.cwd ? path.basename(r.cwd) : '', r.model || '', k.total ?? '', k.input ?? '', k.output ?? '', k.cacheRead ?? '', k.cacheWrite ?? '', k.main ?? '', r.stop || '', r.ms ? Math.round(r.ms / 1000) : ''];
+      return [at.toLocaleString(opts.locale), r.week || tokenlog.weekOf(at), r.month || tokenlog.monthOf(at), names.get(owner(r)) || r.accountName || r.account, r.tab || '', r.cwd ? path.basename(r.cwd) : '', r.model || '', k.total ?? '', k.input ?? '', k.output ?? '', k.cacheRead ?? '', k.cacheWrite ?? '', k.main ?? '', r.stop || '', r.ms ? Math.round(r.ms / 1000) : ''];
     })];
   const list = [
     { name: T('rpSheetSummary'), rows: summary, widths: [26, 60] },
@@ -214,7 +224,7 @@ function sheets(report, opts) {
   ];
   if (report.topics) {
     list.push({ name: T('rpTopics'), widths: [18, 18, 44, 30, 22, 8, 14, 14, 80], rows: [[T('rpStarted'), T('chLast'), T('rpTopic'), T('tuAccount'), T('chProject'), T('tuTurns'), T('rpTotal'), T('tuOutput'), T('hFirst')],
-      ...report.topics.map((c) => [new Date(c.first).toLocaleString(opts.locale), new Date(c.last).toLocaleString(opts.locale), c.title || '', names.get(c.account) || c.account, c.cwd ? path.basename(c.cwd) : '', c.total.turns, c.total.total, c.total.output, c.firstMessage || ''])] });
+      ...report.topics.map((c) => [new Date(c.first).toLocaleString(opts.locale), new Date(c.last).toLocaleString(opts.locale), c.title || '', names.get(c.owner) || c.account, c.cwd ? path.basename(c.cwd) : '', c.total.turns, c.total.total, c.total.output, c.firstMessage || ''])] });
   }
   list.push({ name: T('rpSheetTurns'), rows: turns, widths: [18, 10, 9, 30, 36, 20, 16, 12, 10, 10, 12, 12, 12, 10, 8] });
   return workbook(list);
