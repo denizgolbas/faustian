@@ -1,7 +1,7 @@
 // Interface strings. English is the default; Turkish is used when the editor language is Turkish.
 const STRINGS = {
   en: {
-    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal',
+    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal,Tulumcu Hıdır,Kayıkçı Nuri,Muhtar Selami,Kuşçu Fikri,Lahanacı Kazım,Mısırcı Halil,Kuymakçı Hayri,Pestilci Zekeriya,Kel Mahmut,Kuru Ramiz,Gırgır Kadir,Ağzıgevşek Nurettin,Pehlivan İsmail,Saatçi Ömer,Yaylacı Ziya,Patlak Hakkı,Takvimci Sabri,Minibüsçü Necati,Bakkal Hilmi,Laf Ebesi Bayram,Kırk Yalan Kemal,Boşboğaz Nazım,Tekerlemeci Rüstem,Sinsi Tahsin,Uykucu Bekir,Zılgıtçı Ferhat,Mızıkçı Hamza,Çıtkırıldım Sadık,Turşucu Rahmi,Ayıboğan Yusuf,Hamsikoli Erol,Keşkekçi Ahmet,Fırtına Murat,Kaçamakçı Cafer,Kara Lastik Şükrü,Kirpi Selim,Tavşan Mehmet,Çakır Sefer,Düdüklü Vahit,Nazlı Mestan,Mangalcı Zeki,Yalancı Cevat,Hesapsız Ali,Maraba Faik',
     birdFallback: 'Uşak {0}',
     notInstalled: '{0} is not installed',
     nodeMissing: 'Node.js was not found',
@@ -110,7 +110,7 @@ const STRINGS = {
     usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'No provider signed in: only the free models are available.',
   },
   tr: {
-    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal',
+    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal,Tulumcu Hıdır,Kayıkçı Nuri,Muhtar Selami,Kuşçu Fikri,Lahanacı Kazım,Mısırcı Halil,Kuymakçı Hayri,Pestilci Zekeriya,Kel Mahmut,Kuru Ramiz,Gırgır Kadir,Ağzıgevşek Nurettin,Pehlivan İsmail,Saatçi Ömer,Yaylacı Ziya,Patlak Hakkı,Takvimci Sabri,Minibüsçü Necati,Bakkal Hilmi,Laf Ebesi Bayram,Kırk Yalan Kemal,Boşboğaz Nazım,Tekerlemeci Rüstem,Sinsi Tahsin,Uykucu Bekir,Zılgıtçı Ferhat,Mızıkçı Hamza,Çıtkırıldım Sadık,Turşucu Rahmi,Ayıboğan Yusuf,Hamsikoli Erol,Keşkekçi Ahmet,Fırtına Murat,Kaçamakçı Cafer,Kara Lastik Şükrü,Kirpi Selim,Tavşan Mehmet,Çakır Sefer,Düdüklü Vahit,Nazlı Mestan,Mangalcı Zeki,Yalancı Cevat,Hesapsız Ali,Maraba Faik',
     birdFallback: 'Uşak {0}',
     notInstalled: '{0} kurulu değil',
     nodeMissing: 'Node.js bulunamadı',
