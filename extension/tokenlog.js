@@ -8,12 +8,30 @@ const os = require('os');
 const DIR = path.join(os.homedir(), '.faustian', 'usage');
 
 /**
- * Token counts of one turn under common names. Agents report them in slightly different shapes;
- * a count an agent does not report stays out.
+ * Token counts of one turn. The split by model (`_meta.quota.model_usage`) is used when the agent
+ * sends it: for Claude it covers every call of the turn, subagents included, while `usage` is the
+ * main agent alone. The counts per model are kept too, and `main` is the main agent's total.
  * @param {object|null|undefined} usage The `usage` of the prompt response.
- * @returns {{input?: number, output?: number, cacheRead?: number, cacheWrite?: number, thought?: number, total?: number}|null}
+ * @param {object|null} [quota] The `_meta.quota` of the prompt response.
  */
-function tokensOf(usage) {
+function tokensOf(usage, quota) {
+  const main = countsOf(usage);
+  const models = quota && Array.isArray(quota.model_usage) ? quota.model_usage.filter((m) => m && m.token_count) : [];
+  if (!models.length) { return main; }
+  const tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, thought: 0, total: 0, models: {} };
+  for (const m of models) {
+    const c = countsOf(m.token_count) || {};
+    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite', 'thought', 'total']) { tokens[k] += c[k] || 0; }
+    tokens.models[m.model || '?'] = (tokens.models[m.model || '?'] || 0) + (c.total || 0);
+  }
+  // A split that adds up to less than the main agent alone is not trusted.
+  if (main && main.total > tokens.total) { return main; }
+  if (main) { tokens.main = main.total; }
+  return tokens;
+}
+
+/** Token counts under common names; agents report them in slightly different shapes. */
+function countsOf(usage) {
   if (!usage || typeof usage !== 'object') { return null; }
   const pick = (...keys) => { for (const k of keys) { if (Number.isFinite(usage[k])) { return usage[k]; } } return undefined; };
   const tokens = {
@@ -203,4 +221,4 @@ function stats(now = new Date()) {
   return { keys, totals, weeks, months, accounts, top, turns: rows.length, since: rows.length ? rows.reduce((min, r) => (r.at < min ? r.at : min), rows[0].at) : null };
 }
 
-module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf };
+module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf, monthOf, tally, add };

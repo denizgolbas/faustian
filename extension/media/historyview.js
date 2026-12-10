@@ -12,6 +12,8 @@
   let state = null;
   /** What the page keeps between redraws. */
   const view = { tab: 'chats', q: '', acc: null, folder: null, sel: null, limit: 120, firsts: new Map(), asked: new Set(), measure: 'total', tip: null };
+  /** The report form: open or not, the days (both included), the accounts and whether topics are listed. */
+  const rp = { open: false, preset: 'month', from: '', to: '', accs: null, topics: true };
 
   const dayDiff = (ms) => { const d = new Date(ms), n = new Date(); return Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000); };
   const shortWhen = (ms) => { const n = dayDiff(ms), d = new Date(ms); return n <= 0 ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : n === 1 ? T('yesterday') : d.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
@@ -110,6 +112,39 @@
     return `<div class="bars">${cols}</div>`;
   }
 
+  /* ---------- report ---------- */
+  const dkey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  /** The days a ready choice covers, up to today. */
+  function presetRange(name) {
+    const n = new Date();
+    const today = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
+    const plus = (d, days) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+    const since = state.stats && state.stats.since ? new Date(state.stats.since) : today;
+    const r = {
+      week: [monday, today],
+      lastWeek: [plus(monday, -7), plus(monday, -1)],
+      month: [new Date(today.getFullYear(), today.getMonth(), 1), today],
+      lastMonth: [new Date(today.getFullYear(), today.getMonth() - 1, 1), new Date(today.getFullYear(), today.getMonth(), 0)],
+      d30: [plus(today, -29), today],
+      all: [new Date(since.getFullYear(), since.getMonth(), since.getDate()), today],
+    }[name];
+    return r ? r.map(dkey) : [rp.from, rp.to];
+  }
+
+  function reportForm() {
+    if (!rp.from) { [rp.from, rp.to] = presetRange(rp.preset); }
+    if (!rp.accs) { rp.accs = new Set(state.accounts.map((a) => a.id)); }
+    const presets = [['week', 'hThisWeek'], ['lastWeek', 'hLastWeek'], ['month', 'hThisMonth'], ['lastMonth', 'hLastMonth'], ['d30', 'rpLast30'], ['all', 'hAllTime']];
+    return `<div class="rform">
+      <div class="rrow"><span class="rl">${esc(T('rpRange'))}</span>${presets.map(([k, l]) => `<button class="chip${rp.preset === k ? ' on' : ''}" data-preset="${k}">${esc(T(l))}</button>`).join('')}
+        <input type="date" id="rpFrom" value="${esc(rp.from)}"><span class="dim">–</span><input type="date" id="rpTo" value="${esc(rp.to)}"></div>
+      <div class="rrow"><span class="rl">${esc(T('rpAccounts'))}</span>${state.accounts.map((a) => `<button class="chip${rp.accs.has(a.id) ? ' on' : ''}" data-rpacc="${esc(a.id)}" style="--c:${esc(a.color)}"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.name)}</button>`).join('')}</div>
+      <div class="rrow"><span class="rl">${esc(T('rpTopics'))}</span><div class="seg2"><button class="${rp.topics ? 'on' : ''}" data-topics="1">${esc(T('rpShow'))}</button><button class="${rp.topics ? '' : 'on'}" data-topics="0">${esc(T('rpHide'))}</button></div><span class="dim">${esc(T('rpTopicsHint'))}</span></div>
+      <div class="rrow"><span class="rl"></span><button class="pri" data-export="pdf">${esc(T('rpPdf'))}</button><button data-export="xlsx">${esc(T('rpExcel'))}</button><span class="dim">${esc(T('rpMeasureHint', T(view.measure === 'output' ? 'hOutputTokens' : 'hAllTokens')))}</span></div>
+    </div>`;
+  }
+
   function statsView() {
     const s = state.stats;
     if (!s || !s.turns) { return `<div class="stats"><div class="empty">${esc(T('tuEmpty'))}</div></div>`; }
@@ -131,7 +166,8 @@
       return `<div class="topc" data-resume="${esc(c.chat)}" data-account="${esc(c.account)}"><i class="sw" style="background:${esc(a.color)}"></i><span class="t">${esc(c.tab || T('untitledChat'))}</span><span class="n">${esc(compact(value(c.total)))}</span><span class="dim">${esc(T('hTurns', c.total.turns))}</span></div>`;
     }).join('');
     return `<div class="stats">
-      <div class="srow"><div class="seg2"><button class="${view.measure === 'total' ? 'on' : ''}" data-measure="total">${esc(T('hAllTokens'))}</button><button class="${view.measure === 'output' ? 'on' : ''}" data-measure="output">${esc(T('hOutputTokens'))}</button></div><span class="dim">${esc(T(view.measure === 'total' ? 'hAllHint' : 'hOutputHint'))}</span></div>
+      <div class="srow"><button class="${rp.open ? 'pri' : ''} rbtn" data-report="1">${esc(T('rpButton'))}</button><div class="seg2"><button class="${view.measure === 'total' ? 'on' : ''}" data-measure="total">${esc(T('hAllTokens'))}</button><button class="${view.measure === 'output' ? 'on' : ''}" data-measure="output">${esc(T('hOutputTokens'))}</button></div><span class="dim">${esc(T(view.measure === 'total' ? 'hAllHint' : 'hOutputHint'))}</span></div>
+      ${rp.open ? reportForm() : ''}
       <div class="kpis">${kpi('hThisWeek', t.week, t.lastWeekSoFar, 'hVsLastWeek')}${kpi('hLastWeek', t.lastWeek)}${kpi('hThisMonth', t.month, t.lastMonthSoFar, 'hVsLastMonth')}${kpi('hLastMonth', t.lastMonth)}${kpi('hAllTime', t.all)}</div>
       ${legend}
       <div class="charts"><section><h4>${esc(T('hWeekly'))}</h4>${bars(s.weeks, weekLabel, accounts)}</section><section><h4>${esc(T('hMonthly'))}</h4>${bars(s.months, monthLabel, accounts)}</section></div>
@@ -151,11 +187,20 @@
   }
 
   document.addEventListener('input', (e) => { if (e.target.id === 'q') { view.q = e.target.value; view.limit = 120; draw(); } });
+  // Picking days by hand leaves the ready choices.
+  document.addEventListener('change', (e) => {
+    if (e.target.id === 'rpFrom' || e.target.id === 'rpTo') { rp[e.target.id === 'rpFrom' ? 'from' : 'to'] = e.target.value; rp.preset = null; draw(); }
+  });
   document.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-tab],[data-acc],[data-folder],[data-sel],[data-act],[data-more],[data-measure],[data-resume]');
+    const t = e.target.closest('[data-tab],[data-acc],[data-folder],[data-sel],[data-act],[data-more],[data-measure],[data-resume],[data-report],[data-preset],[data-rpacc],[data-topics],[data-export]');
     if (!t) { return; }
     const d = t.dataset;
-    if (d.tab) { view.tab = d.tab; }
+    if (d.report) { rp.open = !rp.open; }
+    else if (d.preset) { rp.preset = d.preset; [rp.from, rp.to] = presetRange(d.preset); }
+    else if (d.rpacc) { if (rp.accs.has(d.rpacc)) { rp.accs.delete(d.rpacc); } else { rp.accs.add(d.rpacc); } }
+    else if (d.topics) { rp.topics = d.topics === '1'; }
+    else if (d.export) { vscode.postMessage({ type: 'export', format: d.export, from: rp.from, to: rp.to, accounts: [...rp.accs], topics: rp.topics, measure: view.measure }); return; }
+    else if (d.tab) { view.tab = d.tab; }
     else if (d.measure) { view.measure = d.measure; }
     else if (d.acc !== undefined) { view.acc = d.acc || null; }
     else if (d.folder !== undefined) { view.folder = d.folder || null; }

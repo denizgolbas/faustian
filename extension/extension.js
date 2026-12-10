@@ -17,6 +17,7 @@ const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
 const { HistoryPanel } = require('./history');
+const report = require('./report');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -662,6 +663,57 @@ async function resumeWithOther(context, accountId, sessionId, cwd) {
   if (session) { await handOver(context, session, target.id); }
 }
 
+/**
+ * Writes a usage report for the chosen accounts and days, as PDF (with charts) or Excel, where the
+ * user chooses, then offers to open it.
+ * @param {{format: 'pdf'|'xlsx', from: string, to: string, accounts: string[], topics: boolean, measure: 'total'|'output'}} m
+ */
+async function exportReport(m) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(m.from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(m.to || '') || m.from > m.to) { vscode.window.showWarningMessage(t('rpBadRange')); return; }
+  if (!Array.isArray(m.accounts) || !m.accounts.length) { vscode.window.showWarningMessage(t('rpNoAccount')); return; }
+  const accounts = loadAccounts();
+  const known = new Map(chats.all(accounts.map((a) => a.id)).map((c) => [c.sessionId, c]));
+  const data = report.build({ from: m.from, to: m.to, accounts: m.accounts, topics: !!m.topics }, {
+    accounts: accounts.map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] })),
+    chat: (id) => known.get(id) || null,
+    first: (accountId, id) => { const a = accounts.find((x) => x.id === accountId); return a ? chats.firstMessage(a, id) : ''; },
+  });
+  chats.flush();
+  if (!data.turns) { vscode.window.showInformationMessage(t('rpNoTurns')); return; }
+  const pdf = m.format === 'pdf';
+  const downloads = path.join(HOME, 'Downloads');
+  const target = await vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.file(path.join(fs.existsSync(downloads) ? downloads : HOME, `faustian-${t('rpFileName')}-${m.from}_${m.to}.${pdf ? 'pdf' : 'xlsx'}`)),
+    filters: pdf ? { PDF: ['pdf'] } : { Excel: ['xlsx'] },
+  });
+  if (!target) { return; }
+  const opts = { T: t, locale: i18n.language() === 'tr' ? 'tr-TR' : 'en-GB', measure: m.measure === 'output' ? 'output' : 'total' };
+  try {
+    if (pdf) {
+      const page = path.join(os.tmpdir(), `faustian-report-${process.pid}.html`);
+      fs.writeFileSync(page, report.html(data, opts));
+      const ok = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('rpMaking') }, () => report.toPdf(page, target.fsPath));
+      if (!ok) {
+        // No browser to print with: the page opens in the default browser, to be saved as PDF from there.
+        const fallback = target.fsPath.replace(/\.pdf$/i, '') + '.html';
+        fs.copyFileSync(page, fallback);
+        vscode.env.openExternal(vscode.Uri.file(fallback));
+        vscode.window.showWarningMessage(t('rpNoBrowser', path.basename(fallback)));
+        return;
+      }
+    } else {
+      fs.writeFileSync(target.fsPath, report.sheets(data, opts));
+    }
+  } catch (err) {
+    vscode.window.showErrorMessage(t('rpFailed', err.message));
+    return;
+  }
+  log('report written', { format: m.format, turns: data.turns, accounts: m.accounts.length, topics: !!m.topics });
+  const answer = await vscode.window.showInformationMessage(t('rpDone', path.basename(target.fsPath)), t('rpOpen'), t('rpReveal'));
+  if (answer === t('rpOpen')) { vscode.env.openExternal(target); }
+  else if (answer === t('rpReveal')) { vscode.commands.executeCommand('revealFileInOS', target); }
+}
+
 /** A day heading for a moment: today, yesterday, this week or earlier. */
 function dayGroup(ms) {
   const now = new Date(), d = new Date(ms);
@@ -1120,7 +1172,7 @@ function attachPanel(context, session, panel) {
     model: session.modelName() || null,
     stop: turn.stop,
     ms: turn.ms,
-    tokens: tokenlog.tokensOf(turn.usage),
+    tokens: tokenlog.tokensOf(turn.usage, turn.quota),
     cost: turn.cost,
   });
   session.onFileTouched = (file) => addProduced(open.get(session.id), file);
@@ -1296,6 +1348,7 @@ function activate(context) {
     if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }
     else if (m.type === 'resumeOther') { resumeWithOther(context, m.account, m.id, m.cwd); }
     else if (m.type === 'reveal' && m.cwd && fs.existsSync(m.cwd)) { vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(m.cwd)); }
+    else if (m.type === 'export') { exportReport(m); }
   });
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
   const notes = new NotesProvider();

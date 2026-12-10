@@ -51,7 +51,8 @@ class AgentSession {
     /**
      * Called when a turn ends with what it used: the token counts the agent reported (null when it
      * reports none), the cost it reported for the turn, and how the turn ended.
-     * @type {(turn: {usage: object|null, cost: {amount: number, currency: string}|null, stop: string, ms: number}) => void}
+     * `quota` is the agent's split by model; for Claude only it includes the subagents' calls.
+     * @type {(turn: {usage: object|null, quota: object|null, cost: {amount: number, currency: string}|null, stop: string, ms: number}) => void}
      */
     this.onTurnUsage = () => {};
     /** The chat's running cost, when the agent reports one (OpenCode, for paid models). */
@@ -176,10 +177,13 @@ class AgentSession {
     this.append({ kind: 'user', text, label: opts.label || null });
     this.setState('running');
     const started = Date.now();
-    const costBefore = this.cost ? this.cost.amount : 0;
-    const used = (usage, stop) => {
-      const cost = this.cost && this.cost.amount !== costBefore ? { amount: this.cost.amount - costBefore, currency: this.cost.currency } : null;
-      try { this.onTurnUsage({ usage: usage || null, cost, stop, ms: Date.now() - started }); } catch { /* never breaks the chat */ }
+    // The agent reports the chat's running cost; a turn's cost is what it added. Until the first
+    // report the starting point is unknown (a reopened chat's first report carries its whole past).
+    const costBefore = this.cost ? this.cost.amount : null;
+    const used = (result, stop) => {
+      const cost = this.cost && costBefore !== null && this.cost.amount > costBefore ? { amount: this.cost.amount - costBefore, currency: this.cost.currency } : null;
+      const quota = result && result._meta && result._meta.quota || null;
+      try { this.onTurnUsage({ usage: result && result.usage || null, quota, cost, stop, ms: Date.now() - started }); } catch { /* never breaks the chat */ }
     };
     const finish = () => {
       const reply = this.items.slice(start).filter((i) => i.kind === 'agent').map((i) => i.text).join('\n\n').trim();
@@ -192,7 +196,7 @@ class AgentSession {
     this.connection.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] }).then(
       (result) => {
         const reason = result.stopReason || 'end_turn';
-        used(result.usage, reason);
+        used(result, reason);
         if (reason !== 'end_turn') { this.append({ kind: 'notice', text: STOP_TEXTS[reason] ? t(STOP_TEXTS[reason]) : t('stopOther', reason) }); }
         if (this.state !== 'ended') { this.setState('idle'); }
         finish();
