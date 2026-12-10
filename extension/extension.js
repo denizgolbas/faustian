@@ -661,6 +661,7 @@ function toggleLink(aId, bId) {
   links.set(aId, set);
   a.append({ kind: 'notice', text: t(on ? 'lConnected' : 'lDisconnected', b.nickname) });
   log('talks with', { from: a.nickname, to: b.nickname, on, toState: b.state });
+  saveOpenChats();
   introduce(a);
   if (!on) { a.preface = [t('lIntroGone', b.nickname), a.preface].filter(Boolean).join('\n\n'); }
   updatePeers();
@@ -849,6 +850,7 @@ async function resumeChat(context, accountId, sessionId, cwd) {
   let command;
   try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return null; }
   const session = new AgentSession({ account, nickname: nextNickname(), cwd: cwd && fs.existsSync(cwd) ? cwd : HOME, command });
+  session.reopening = sessionId;
   openPanel(context, session);
   log('chat resumed from history', { account: account.id });
   await session.start(undefined, sessionId);
@@ -1445,6 +1447,74 @@ function openPanel(context, session) {
 }
 
 /**
+ * The chats open in Faustian, kept so they come back when Faustian starts again: the editor does not
+ * bring back the tabs of a window without a folder, which is how Faustian is mostly used. Each chat
+ * keeps its account, folder, nickname, the messages waiting in its queue and the agents it talks with.
+ */
+const OPEN_FILE = path.join(DATA_DIR, 'open-chats.json');
+/** Set while Faustian shuts down, when tabs close without the user closing them. */
+let shuttingDown = false;
+/** False until the chats of last time were brought back: before that, saving would lose them. */
+let chatsBack = false;
+let openSaveTimer = null;
+
+/** Writes the open chats a moment after a change; a tab closed by shutting down is not counted. */
+function saveOpenChats() {
+  if (shuttingDown || !chatsBack || openSaveTimer) { return; }
+  openSaveTimer = setTimeout(() => {
+    openSaveTimer = null;
+    if (shuttingDown) { return; }
+    // A chat still connecting has no id yet; the one it is reopening counts.
+    const list = [...open.values()].map((o) => o.session).filter((x) => x.sessionId || x.reopening).map((x) => ({
+      accountId: x.account.id, sessionId: x.sessionId || x.reopening, cwd: x.cwd, nickname: x.nickname,
+      // A message from another agent waits for its answer to go back; that cannot outlive Faustian.
+      queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
+      links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
+    }));
+    try {
+      const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+      fs.renameSync(tmp, OPEN_FILE);
+    } catch { /* the list must never get in the way */ }
+  }, 1500);
+}
+
+/**
+ * Opens again the chats that were open when Faustian was closed, with their queues and the agents
+ * they talked with. Chats the editor brought back itself are left as they are.
+ */
+function restoreOpenChats(context) {
+  let list = [];
+  try { list = JSON.parse(fs.readFileSync(OPEN_FILE, 'utf8')); } catch { /* nothing kept yet */ }
+  chatsBack = true;
+  const back = [];
+  for (const e of Array.isArray(list) ? list : []) {
+    const there = e && e.sessionId && (openChat(e.sessionId) || [...open.values()].find((o) => o.session.reopening === e.sessionId));
+    if (there) { back.push([e, there.session]); continue; }
+    const account = e && loadAccounts().find((a) => a.id === e.accountId);
+    if (!account || !e.sessionId) { continue; }
+    let command;
+    try { command = commandFor(account); } catch { log('chat not brought back', { account: account.id }); continue; }
+    const taken = new Set([...open.values()].map((o) => o.session.nickname));
+    const session = new AgentSession({ account, nickname: e.nickname && !taken.has(e.nickname) ? e.nickname : nextNickname(), cwd: e.cwd && fs.existsSync(e.cwd) ? e.cwd : HOME, command });
+    openPanel(context, session);
+    session.reopening = e.sessionId;
+    session.queued.push(...(Array.isArray(e.queued) ? e.queued.filter((q) => q && q.text) : []));
+    log('chat brought back', { account: account.id, nickname: session.nickname, queued: session.queued.length });
+    session.start(undefined, e.sessionId);
+    back.push([e, session]);
+  }
+  for (const [e, session] of back) {
+    const peers = (e.links || []).map((id) => back.find(([x]) => x.sessionId === id)).filter(Boolean).map(([, peer]) => peer.id);
+    if (!peers.length) { continue; }
+    links.set(session.id, new Set(peers));
+    introduce(session);
+  }
+  updatePeers();
+  saveOpenChats();
+}
+
+/**
  * Reopens the chats that were open when the editor was closed. The editor brings their tabs back
  * and hands each one over with what its page saved: the account, the folder and the chat's id. The
  * agent is started again and plays the chat back.
@@ -1460,8 +1530,10 @@ function restoreChats(context) {
         panel.dispose();
         return;
       }
+      if (openChat(state.sessionId) || [...open.values()].some((o) => o.session.reopening === state.sessionId)) { panel.dispose(); return; }
       const taken = new Set([...open.values()].map((o) => o.session.nickname));
       const session = new AgentSession({ account, nickname: state.nickname && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
+      session.reopening = state.sessionId;
       attachPanel(context, session, panel);
       log('chat restored', { account: account.id, cwd: session.cwd });
       session.start(undefined, state.sessionId);
@@ -1546,7 +1618,7 @@ function attachPanel(context, session, panel) {
       if (renamed) { updatePeers(); }
     }
   };
-  session.onChange = () => { if (!timer) { timer = setTimeout(flush, 40); } };
+  session.onChange = () => { saveOpenChats(); if (!timer) { timer = setTimeout(flush, 40); } };
 
   panel.webview.onDidReceiveMessage(async (m) => {
     switch (m.type) {
@@ -1580,6 +1652,7 @@ function attachPanel(context, session, panel) {
   panel.onDidDispose(() => {
     session.close();
     open.delete(session.id);
+    saveOpenChats();
     syncTabColor();
     refreshChatViews();
     // Forget its settings and tell the agents that could message it.
@@ -1650,6 +1723,8 @@ function html(webview, root) {
 }
 
 function activate(context) {
+  // The chats open last time come back; the editor gets a few seconds to bring back its own tabs first.
+  setTimeout(() => restoreOpenChats(context), 4000);
   // Components are brought up to date before any agent starts on them.
   const adapterUpdate = updateAdapters().catch(() => {});
   AgentSession.beforeStart = () => adapterUpdate;
@@ -1764,6 +1839,7 @@ function activate(context) {
 }
 
 function deactivate() {
+  shuttingDown = true;
   for (const { session } of open.values()) { session.close(); }
   tokenlog.db.close();
 }
