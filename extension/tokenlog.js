@@ -32,6 +32,21 @@ function tokensOf(usage) {
 }
 
 /**
+ * The week a moment falls in, by the ISO calendar (weeks start on Monday): "2026-W50".
+ * @param {Date} d
+ */
+function weekOf(d) {
+  const day = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const weekday = day.getUTCDay() || 7;
+  day.setUTCDate(day.getUTCDate() + 4 - weekday);
+  const yearStart = new Date(Date.UTC(day.getUTCFullYear(), 0, 1));
+  return `${day.getUTCFullYear()}-W${String(Math.ceil(((day - yearStart) / 86400000 + 1) / 7)).padStart(2, '0')}`;
+}
+
+/** The month a moment falls in: "2026-12". */
+const monthOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+/**
  * Appends one turn to this month's file. Never throws: a full disk must not break a chat.
  * @param {object} entry What to keep: when, which account, which tab, the tokens and the cost.
  */
@@ -39,8 +54,8 @@ function record(entry) {
   try {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const at = new Date(entry.at || Date.now());
-    const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`;
-    fs.appendFileSync(path.join(DIR, `${month}.jsonl`), JSON.stringify({ ...entry, at: at.toISOString() }) + '\n', { mode: 0o600 });
+    // Each line says its week and month, so the files can be grouped by either without a calendar.
+    fs.appendFileSync(path.join(DIR, `${monthOf(at)}.jsonl`), JSON.stringify({ ...entry, at: at.toISOString(), week: weekOf(at), month: monthOf(at) }) + '\n', { mode: 0o600 });
   } catch { /* the log must never get in the way */ }
 }
 
@@ -113,4 +128,79 @@ function byChat() {
   return chats;
 }
 
-module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat };
+/** An empty tally of turns, tokens and cost. */
+const tally = () => ({ turns: 0, counted: 0, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: {} });
+
+/** Adds one logged turn to a tally. */
+function add(t, r) {
+  t.turns++;
+  if (r.tokens) {
+    t.counted++;
+    for (const k of ['total', 'input', 'output', 'cacheRead', 'cacheWrite']) { t[k] += r.tokens[k] || 0; }
+  }
+  if (r.cost && Number.isFinite(r.cost.amount)) { t.cost[r.cost.currency] = (t.cost[r.cost.currency] || 0) + r.cost.amount; }
+}
+
+/**
+ * Spending statistics from the whole log: totals for this and last week, this and last month and
+ * all time; the last 8 weeks and 6 months split by account; each account's totals; the chats that
+ * used the most this month.
+ * @param {Date} [now]
+ */
+function stats(now = new Date()) {
+  const rows = readAll();
+  const lastWeekDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+  const lastMonthDay = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const keys = { week: weekOf(now), lastWeek: weekOf(lastWeekDay), month: monthOf(now), lastMonth: monthOf(lastMonthDay) };
+  const totals = { week: tally(), lastWeek: tally(), lastWeekSoFar: tally(), month: tally(), lastMonth: tally(), lastMonthSoFar: tally(), all: tally() };
+  // How far into this week and this month we are: last week and last month are compared over the same stretch.
+  const thisMonday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const intoWeek = now - thisMonday;
+  const intoMonth = now - new Date(now.getFullYear(), now.getMonth(), 1);
+  const lastMonday = new Date(thisMonday.getFullYear(), thisMonday.getMonth(), thisMonday.getDate() - 7);
+  // The periods shown in the charts, oldest first, each with its first day.
+  const weeks = [];
+  for (let i = 7; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7 * i);
+    const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+    weeks.push({ key: weekOf(d), start: monday.getTime(), total: tally(), byAccount: {} });
+  }
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    months.push({ key: monthOf(d), start: d.getTime(), total: tally(), byAccount: {} });
+  }
+  const accounts = {};
+  const chats = new Map();
+  for (const r of rows) {
+    const at = new Date(r.at);
+    const week = r.week || weekOf(at);
+    const month = r.month || monthOf(at);
+    add(totals.all, r);
+    if (week === keys.week) { add(totals.week, r); }
+    if (week === keys.lastWeek) { add(totals.lastWeek, r); if (at - lastMonday <= intoWeek) { add(totals.lastWeekSoFar, r); } }
+    if (month === keys.month) { add(totals.month, r); }
+    if (month === keys.lastMonth) { add(totals.lastMonth, r); if (at - lastMonthDay <= intoMonth) { add(totals.lastMonthSoFar, r); } }
+    for (const [list, key] of [[weeks, week], [months, month]]) {
+      const period = list.find((p) => p.key === key);
+      if (!period) { continue; }
+      add(period.total, r);
+      add(period.byAccount[r.account] || (period.byAccount[r.account] = tally()), r);
+    }
+    const a = accounts[r.account] || (accounts[r.account] = { name: r.accountName, week: tally(), month: tally(), all: tally() });
+    a.name = r.accountName || a.name;
+    add(a.all, r);
+    if (week === keys.week) { add(a.week, r); }
+    if (month === keys.month) { add(a.month, r); }
+    if (month === keys.month && r.chat) {
+      const c = chats.get(r.chat) || { chat: r.chat, account: r.account, tab: '', total: tally() };
+      c.tab = r.tab || c.tab;
+      add(c.total, r);
+      chats.set(r.chat, c);
+    }
+  }
+  const top = [...chats.values()].sort((x, y) => y.total.total - x.total.total).slice(0, 10);
+  return { keys, totals, weeks, months, accounts, top, turns: rows.length, since: rows.length ? rows.reduce((min, r) => (r.at < min ? r.at : min), rows[0].at) : null };
+}
+
+module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf };

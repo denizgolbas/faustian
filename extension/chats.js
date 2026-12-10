@@ -84,22 +84,29 @@ function prune(accountIds) {
   if (changed) { save(); }
 }
 
-/** The first text of a JSON-lines transcript that matches `pick`, reading at most its first 512 KB. */
+/**
+ * The first text of a JSON-lines transcript that matches `pick`. The first message is near the top,
+ * so 64 KB are read first and more (up to 1 MB) only when it is not there yet.
+ */
 function firstLine(file, pick) {
-  let text = '';
+  let fd;
+  try { fd = fs.openSync(file, 'r'); } catch { return ''; }
   try {
-    const fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(512 * 1024);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    fs.closeSync(fd);
-    text = buf.toString('utf8', 0, n);
-  } catch { return ''; }
-  for (const line of text.split('\n')) {
-    let row;
-    try { row = JSON.parse(line); } catch { continue; }
-    const found = pick(row);
-    if (found) { return found.replace(/\s+/g, ' ').trim().slice(0, 400); }
-  }
+    for (const size of [64 * 1024, 1024 * 1024]) {
+      const buf = Buffer.alloc(size);
+      const n = fs.readSync(fd, buf, 0, size, 0);
+      const lines = buf.toString('utf8', 0, n).split('\n');
+      // The last line may be cut off by the read; it is read whole by the larger pass.
+      if (n === size) { lines.pop(); }
+      for (const line of lines) {
+        let row;
+        try { row = JSON.parse(line); } catch { continue; }
+        const found = pick(row);
+        if (found) { return found.replace(/\s+/g, ' ').trim().slice(0, 400); }
+      }
+      if (n < size) { break; }
+    }
+  } catch { /* unreadable: no first message */ } finally { fs.closeSync(fd); }
   return '';
 }
 
@@ -114,6 +121,26 @@ const ownWords = (s) => (typeof s === 'string' && s.trim() && !s.trimStart().sta
  */
 function firstMessage(account, sessionId) {
   if (!/^[\w-]+$/.test(sessionId)) { return ''; }
+  // A chat's first message never changes, so it is read once and kept with the list.
+  const s = load();
+  s.firsts = s.firsts || {};
+  if (sessionId in s.firsts) { return s.firsts[sessionId]; }
+  const first = readFirstMessage(account, sessionId);
+  s.firsts[sessionId] = first;
+  dirty = true;
+  return first;
+}
+
+/** True when first messages were read since the list was last written. */
+let dirty = false;
+
+/** Writes the first messages read so far (called once after a batch of them). */
+function flush() {
+  if (dirty) { dirty = false; save(); }
+}
+
+/** Reads the first message of a chat from the tool's files; see {@link firstMessage}. */
+function readFirstMessage(account, sessionId) {
   if (account.tool === 'claude') {
     const projects = path.join(account.directory, 'projects');
     let dirs = [];
@@ -156,4 +183,4 @@ function findCodexFile(root, sessionId) {
   return null;
 }
 
-module.exports = { all, stale, put, touch, prune, firstMessage };
+module.exports = { all, stale, put, touch, prune, firstMessage, flush };

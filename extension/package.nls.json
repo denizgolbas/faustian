@@ -5,6 +5,7 @@
   "cmd.refreshUsage": "Refresh Usage",
   "cmd.tokenUsage": "Token Usage",
   "cmd.searchChats": "Search Chats",
+  "cmd.openHistory": "History And Statistics",
   "cmd.refreshChats": "Refresh Chats",
   "views.chats": "Chats",
   "views.accounts": "Accounts",

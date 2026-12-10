@@ -16,6 +16,7 @@ const { PreviewPanel } = require('./preview');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
+const { HistoryPanel } = require('./history');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -564,7 +565,16 @@ function setAccountColor(account, color) {
 function recordTurn(entry) {
   tokenlog.record(entry);
   chats.touch(entry.account, { sessionId: entry.chat, cwd: entry.cwd, title: entry.tab, updatedAt: Date.now() });
-  if (panels) { panels.accounts.refresh(); panels.chats.refresh(); }
+  if (panels) { panels.accounts.refresh(); refreshChatViews(); }
+}
+
+/** The History tab; set in `activate`. @type {HistoryPanel} */
+let history = null;
+
+/** Redraws everything that lists chats: the Chats panel and the History tab. */
+function refreshChatViews() {
+  if (panels) { panels.chats.refresh(); }
+  if (history) { history.refresh(); }
 }
 
 /** True while the agents are being asked for their chats. */
@@ -580,7 +590,7 @@ async function refreshChats(force = false) {
   listingChats = true;
   const accounts = loadAccounts();
   chats.prune(accounts.map((a) => a.id));
-  panels.chats.refresh();
+  refreshChatViews();
   try {
     for (const account of accounts) {
       if (!force && !chats.stale(account.id)) { continue; }
@@ -599,11 +609,11 @@ async function refreshChats(force = false) {
       } finally {
         try { lister.close(); } catch { /* already gone */ }
       }
-      panels.chats.refresh();
+      refreshChatViews();
     }
   } finally {
     listingChats = false;
-    panels.chats.refresh();
+    refreshChatViews();
   }
 }
 
@@ -695,57 +705,6 @@ async function searchChats(context) {
   });
   pick.onDidHide(() => pick.dispose());
   pick.show();
-}
-
-/**
- * The token log as a Markdown page: totals per account (today, this month, all time) and per tab.
- * Read from the log files each time, so it always matches them.
- */
-function tokenReport(rows) {
-  const n = (v) => (Number.isFinite(v) ? Math.round(v).toLocaleString(i18n.language() === 'tr' ? 'tr-TR' : 'en-GB') : '');
-  const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
-  const day = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
-  const now = new Date();
-  const sum = (list) => {
-    const s = { turns: list.length, counted: 0, total: 0, input: 0, output: 0, cacheRead: 0, cost: new Map() };
-    for (const r of list) {
-      if (r.tokens) { s.counted++; for (const k of ['total', 'input', 'output', 'cacheRead']) { s[k] += r.tokens[k] || 0; } }
-      if (r.cost) { s.cost.set(r.cost.currency, (s.cost.get(r.cost.currency) || 0) + r.cost.amount); }
-    }
-    return s;
-  };
-  const tokens = (s) => (s.counted ? n(s.total) : s.turns ? t('tuNone') : '');
-  /** One count of a group, blank when no turn in it reported tokens. */
-  const part = (s, key) => (s.counted ? n(s[key]) : '');
-  const cost = (s) => [...s.cost].map(([c, a]) => `${a.toFixed(4)} ${c}`).join(', ');
-  const group = (key) => { const m = new Map(); for (const r of rows) { const k = key(r); if (!m.has(k)) { m.set(k, []); } m.get(k).push(r); } return m; };
-  const out = [`# ${t('tuTitle')}`, '', t('tuWhere', tokenlog.DIR.replace(HOME, '~')), '', t('tuNote'), ''];
-  if (!rows.length) { return [...out, t('tuEmpty'), ''].join('\n'); }
-  out.push(`## ${t('tuAccounts')}`, '', `| ${t('tuAccount')} | ${t('tuToday')} | ${t('tuMonth')} | ${t('tuAll')} | ${t('tuTurns')} | ${t('tuInput')} | ${t('tuOutput')} | ${t('tuCache')} | ${t('tuCost')} |`, '|---|--:|--:|--:|--:|--:|--:|--:|--:|');
-  for (const list of group((r) => r.account).values()) {
-    const all = sum(list);
-    const today = sum(list.filter((r) => day(new Date(r.at)) === day(now)));
-    const month = sum(list.filter((r) => { const d = new Date(r.at); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); }));
-    out.push(`| ${cell(list[list.length - 1].accountName)} | ${tokens(today)} | ${tokens(month)} | ${tokens(all)} | ${all.turns} | ${part(all, 'input')} | ${part(all, 'output')} | ${part(all, 'cacheRead')} | ${cost(all)} |`);
-  }
-  out.push('', `## ${t('tuTabs')}`, '', `| ${t('tuTab')} | ${t('tuAccount')} | ${t('tuProject')} | ${t('tuTurns')} | ${t('tuAll')} | ${t('tuOutput')} | ${t('tuLast')} |`, '|---|---|---|--:|--:|--:|---|');
-  // A chat keeps its id across restarts; its tab is listed under the title it had last.
-  const tabs = [...group((r) => r.chat || `${r.account}:${r.nickname}`).values()].sort((a, b) => b[b.length - 1].at.localeCompare(a[a.length - 1].at));
-  for (const list of tabs.slice(0, 200)) {
-    const last = list[list.length - 1];
-    const s = sum(list);
-    const when = new Date(last.at).toLocaleString(i18n.language() === 'tr' ? 'tr-TR' : 'en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    out.push(`| ${cell(last.tab)} | ${cell(last.accountName)} | ${cell(last.cwd === HOME ? t('tuFree') : path.basename(last.cwd || ''))} | ${s.turns} | ${tokens(s)} | ${part(s, 'output')} | ${when} |`);
-  }
-  return [...out, ''].join('\n');
-}
-
-/** Opens the token usage page, written fresh from the log next to it. */
-async function showTokenUsage() {
-  const file = path.join(tokenlog.DIR, 'summary.md');
-  fs.mkdirSync(tokenlog.DIR, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, tokenReport(tokenlog.readAll()));
-  await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(file));
 }
 
 /** Renames an account's card. Only the display name changes; the account's directory stays. */
@@ -1146,7 +1105,7 @@ function attachPanel(context, session, panel) {
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
-    if (panels) { panels.chats.refresh(); }
+    refreshChatViews();
   };
   // Every turn goes into the token log with the account and the tab it ran in. A turn the agent
   // refused (a limit, a lost connection) used nothing and is left out.
@@ -1227,7 +1186,7 @@ function attachPanel(context, session, panel) {
     session.close();
     open.delete(session.id);
     syncTabColor();
-    if (panels) { panels.chats.refresh(); }
+    refreshChatViews();
     // Forget its settings and tell the agents that could message it.
     for (const [id, set] of links) {
       if (!set.delete(session.id)) { continue; }
@@ -1318,11 +1277,26 @@ function activate(context) {
       else if (m.type === 'detail') {
         const account = loadAccounts().find((a) => a.id === m.account);
         panels.chats.post({ type: 'detail', id: m.id, first: account ? chats.firstMessage(account, m.id) : '' });
+        chats.flush();
       }
     }),
   };
   // The list is kept on disk; the agents are asked again when the panel is opened and the list is old.
   panels.chats.onVisible = () => refreshChats();
+  history = new HistoryPanel(context.extensionUri, () => ({ ...chatsState(), stats: tokenlog.stats() }), (list) => {
+    const accounts = loadAccounts();
+    const firsts = {};
+    for (const { id, account } of list.slice(0, 80)) {
+      const a = accounts.find((x) => x.id === account);
+      firsts[id] = a ? chats.firstMessage(a, id) : '';
+    }
+    chats.flush();
+    return firsts;
+  }, (m) => {
+    if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }
+    else if (m.type === 'resumeOther') { resumeWithOther(context, m.account, m.id, m.cwd); }
+    else if (m.type === 'reveal' && m.cwd && fs.existsSync(m.cwd)) { vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(m.cwd)); }
+  });
   panels.previews = new SidePanel(context.extensionUri, 'previews', previewsState, (m) => { if (m.type === 'preview') { openPreview(m.id); } }, () => previewRoots(workspacePaths()).map(([dir]) => vscode.Uri.file(dir)));
   const notes = new NotesProvider();
   // New previews show up without a manual refresh while the panel is on screen.
@@ -1351,7 +1325,8 @@ function activate(context) {
     vscode.window.registerWebviewViewProvider('faustian.accounts', panels.accounts),
     vscode.window.registerWebviewViewProvider('faustian.chats', panels.chats),
     vscode.commands.registerCommand('faustian.refreshUsage', () => refreshUsage(true)),
-    vscode.commands.registerCommand('faustian.tokenUsage', showTokenUsage),
+    vscode.commands.registerCommand('faustian.tokenUsage', () => { history.show('stats'); refreshChats(); }),
+    vscode.commands.registerCommand('faustian.openHistory', () => { history.show('chats'); refreshChats(); }),
     vscode.commands.registerCommand('faustian.searchChats', () => searchChats(context)),
     vscode.commands.registerCommand('faustian.refreshChats', () => refreshChats(true)),
     vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
