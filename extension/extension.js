@@ -970,13 +970,38 @@ async function signInWindow(account, BROWSER) {
   const binary = which(binaryOf(account.tool));
   if (!binary) { vscode.window.showErrorMessage(t('notInstalled', TOOLS[account.tool].name)); return; }
   if (!browser.hasBrowser()) { vscode.window.showWarningMessage(t('siNoBrowser')); }
-  const opened = browser.openedFile(account.id);
-  try { fs.rmSync(opened, { force: true }); } catch { /* not there */ }
   watchSignIn(account);
   const env = { ...process.env, PATH: SEARCH_PATH.join(':'), ...accountEnv(account), BROWSER };
   delete env.ELECTRON_RUN_AS_NODE;
+  let run = await runSignIn(account, binary, args, env, t('siProgress', account.label));
+  // Codex's device code is off in the ChatGPT account: its usual sign-in is used instead, which also
+  // opens the everyday browser by itself. Turning the setting on (in the account's own window) avoids that.
+  if (account.tool === 'codex' && !run.ok && /device[- ]?(code|auth)|cihaz kod/i.test(run.output) && /secur|güvenlik|enable|etkinle/i.test(run.output)) {
+    log('codex device code off, usual sign-in', { account: account.id });
+    vscode.window.showWarningMessage(t('siDeviceOff'), t('siDeviceOpen')).then((answer) => {
+      if (answer === t('siDeviceOpen')) { browser.open(account.id, 'https://chatgpt.com/#settings/Security'); }
+    });
+    run = await runSignIn(account, binary, ['login'], env, t('siProgressUsual', account.label));
+  }
+  log('sign-in finished', { account: account.id, ok: run.ok });
+  const status = await readStatus(account, { force: true, binary });
+  statuses.set(account.id, status);
+  if (panels) { panels.accounts.refresh(); }
+  if (run.ok && status.auth === 'ok') { vscode.window.showInformationMessage(t('siDone', account.label, status.email ? ` · ${status.email}` : '')); }
+  else if (!run.ok) { vscode.window.showWarningMessage(t('siFailed', account.label, run.output.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) || '—')); }
+}
+
+/**
+ * Runs a tool's sign-in command in the background under a cancellable notification. The page it
+ * asks for opens in the account's own window (through BROWSER, or from the address it prints); a
+ * one-time code it prints is copied and shown.
+ * @returns {Promise<{ok: boolean, output: string}>}
+ */
+function runSignIn(account, binary, args, env, title) {
+  const opened = browser.openedFile(account.id);
+  try { fs.rmSync(opened, { force: true }); } catch { /* not there */ }
   let output = '';
-  const ok = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('siProgress', account.label), cancellable: true }, (progress, cancel) => new Promise((resolve) => {
+  return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, (progress, cancel) => new Promise((resolve) => {
     const child = spawn(binary, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let shown = false;
     let coded = false;
@@ -998,15 +1023,9 @@ async function signInWindow(account, BROWSER) {
     child.stdout.on('data', read);
     child.stderr.on('data', read);
     cancel.onCancellationRequested(() => child.kill());
-    child.on('error', (err) => { output += err.message; clearTimeout(timer); resolve(false); });
-    child.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+    child.on('error', (err) => { output += err.message; clearTimeout(timer); resolve({ ok: false, output }); });
+    child.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, output }); });
   }));
-  log('sign-in finished', { account: account.id, ok });
-  const status = await readStatus(account, { force: true, binary });
-  statuses.set(account.id, status);
-  if (panels) { panels.accounts.refresh(); }
-  if (ok && status.auth === 'ok') { vscode.window.showInformationMessage(t('siDone', account.label, status.email ? ` · ${status.email}` : '')); }
-  else if (!ok) { vscode.window.showWarningMessage(t('siFailed', account.label, output.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) || '—')); }
 }
 
 /** Sign-in watchers by account id, so starting a second sign-in replaces the first watcher. */
