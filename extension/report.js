@@ -126,7 +126,7 @@ function html(report, opts) {
   const kpi = (k, v, sub) => `<div class="kpi"><small>${esc(T(k))}</small><b>${esc(v)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</div>`;
   const accountRows = report.accounts.map((a) => {
     const x = report.byAccount[a.id] || tokenlog.tally();
-    return `<tr><td><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</td><td>${x.turns}</td><td>${full(x.total)}</td><td>${full(x.input)}</td><td>${full(x.output)}</td><td>${full(x.cacheRead)}</td><td>${full(x.cacheWrite)}</td><td>${esc(costText(x.cost))}</td></tr>`;
+    return `<tr><td><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</td><td>${x.turns}</td><td>${full(x.total)}</td><td>${full(x.input)}</td><td>${full(x.output)}</td><td>${full(x.cacheRead)}</td><td>${full(x.cacheWrite)}</td><td>${x.sub ? full(x.sub) : '—'}</td><td>${esc(costText(x.cost))}</td></tr>`;
   }).join('');
   const models = Object.entries(report.byModel).sort((a, b) => b[1] - a[1]);
   const modelRows = models.map(([m, v]) => `<tr><td>${esc(m)}</td><td>${full(v)}</td><td>${t.total ? Math.round(v * 100 / t.total) : 0}%</td></tr>`).join('');
@@ -175,7 +175,7 @@ h2 { break-after: avoid; }
 <div class="legend">${report.accounts.map((a) => `<span><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</span>`).join('')}</div>
 <div class="chart">${chartSvg(report, opts.measure, compact, label)}</div>
 <h2>${esc(T('tuAccounts'))}</h2>
-<table><thead><tr><th>${esc(T('tuAccount'))}</th><th>${esc(T('tuTurns'))}</th><th>${esc(T('rpTotal'))}</th><th>${esc(T('tuInput'))}</th><th>${esc(T('tuOutput'))}</th><th>${esc(T('tuCache'))}</th><th>${esc(T('rpCacheWrite'))}</th><th>${esc(T('tuCost'))}</th></tr></thead><tbody>${accountRows}</tbody></table>
+<table><thead><tr><th>${esc(T('tuAccount'))}</th><th>${esc(T('tuTurns'))}</th><th>${esc(T('rpTotal'))}</th><th>${esc(T('tuInput'))}</th><th>${esc(T('tuOutput'))}</th><th>${esc(T('tuCache'))}</th><th>${esc(T('rpCacheWrite'))}</th><th>${esc(T('rpSub'))}</th><th>${esc(T('tuCost'))}</th></tr></thead><tbody>${accountRows}</tbody></table>
 ${models.length ? `<h2>${esc(T('rpModels'))}</h2><table><thead><tr><th>${esc(T('chModel'))}</th><th>${esc(T('rpTotal'))}</th><th>%</th></tr></thead><tbody>${modelRows}</tbody></table>` : ''}
 ${report.topics ? (report.topics.length ? `<table class="topics"><thead><tr class="cap"><th colspan="7"><h2>${esc(T('rpTopics'))}</h2></th></tr><tr><th>${esc(T('chLast'))}</th><th>${esc(T('rpTopic'))}</th><th>${esc(T('tuAccount'))}</th><th>${esc(T('chProject'))}</th><th>${esc(T('tuTurns'))}</th><th>${esc(T('rpTotal'))}</th><th>${esc(T('tuOutput'))}</th></tr></thead><tbody>${topicRows}</tbody></table>` : `<h2>${esc(T('rpTopics'))}</h2><p>${esc(T('rpNoTurns'))}</p>`) : ''}
 <p class="note">${esc(T('rpNote'))}</p>
@@ -207,8 +207,8 @@ function sheets(report, opts) {
   ];
   const periodHead = [T(report.unit === 'day' ? 'rpDay' : report.unit === 'week' ? 'rpWeek' : 'rpMonth'), T('rpTotal'), T('tuOutput'), ...report.accounts.map((a) => `${a.name} · ${T('rpTotal')}`), ...report.accounts.map((a) => `${a.name} · ${T('tuOutput')}`)];
   const periods = [periodHead, ...report.buckets.map((b) => [b.key, b.total.total, b.total.output, ...report.accounts.map((a) => (b.byAccount[a.id] || {}).total || 0), ...report.accounts.map((a) => (b.byAccount[a.id] || {}).output || 0)])];
-  const accounts = [[T('tuAccount'), T('tuTurns'), T('rpTotal'), T('tuInput'), T('tuOutput'), T('tuCache'), T('rpCacheWrite'), T('tuCost')],
-    ...report.accounts.map((a) => { const x = report.byAccount[a.id] || tokenlog.tally(); return [a.name, x.turns, x.total, x.input, x.output, x.cacheRead, x.cacheWrite, cost(x.cost)]; })];
+  const accounts = [[T('tuAccount'), T('tuTurns'), T('rpTotal'), T('tuInput'), T('tuOutput'), T('tuCache'), T('rpCacheWrite'), T('rpSub'), T('tuCost')],
+    ...report.accounts.map((a) => { const x = report.byAccount[a.id] || tokenlog.tally(); return [a.name, x.turns, x.total, x.input, x.output, x.cacheRead, x.cacheWrite, x.sub, cost(x.cost)]; })];
   const models = [[T('chModel'), T('rpTotal')], ...Object.entries(report.byModel).sort((a, b) => b[1] - a[1])];
   const turns = [[T('rpWhen'), T('rpWeek'), T('rpMonth'), T('tuAccount'), T('rpTopic'), T('chProject'), T('chModel'), T('rpTotal'), T('tuInput'), T('tuOutput'), T('tuCache'), T('rpCacheWrite'), T('rpMain'), T('rpStop'), T('rpSeconds')],
     ...report.rows.map((r) => {

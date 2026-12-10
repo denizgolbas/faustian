@@ -76,7 +76,7 @@
     return `<div class="pv"><h3>${esc(c.title || T('untitledChat'))}</h3>
       <div class="acc">${logo(a)}<span>${esc(a.name)}</span></div>
       ${first ? `<div class="bubble"><small>${esc(T('hFirst'))}</small>${esc(first)}</div>` : ''}
-      <div class="stat">${stat('chProject', folder(c))}${stat('chLast', longWhen(c.updatedAt))}${c.mine && c.mine.model ? stat('chModel', c.mine.model) : ''}${c.mine ? stat('chMine', T('chMineVal', c.mine.turns, c.mine.counted ? compact(c.mine.total) : '—')) : ''}</div>
+      <div class="stat">${stat('chProject', folder(c))}${stat('chLast', longWhen(c.updatedAt))}${c.mine && c.mine.model ? stat('chModel', c.mine.model) : ''}${c.mine ? stat('chMine', T('chMineVal', c.mine.turns, c.mine.counted ? compact(c.mine.total) : '—')) : ''}${c.mine && c.mine.sub ? stat('hSubShare', T('hSubShareVal', compact(c.mine.sub), Math.round(c.mine.sub * 100 / c.mine.total))) : ''}</div>
       <div class="path">${esc(c.cwdShown)}</div>
       <div class="btns"><button class="pri" data-act="resume" data-id="${esc(c.sessionId)}">${esc(T(c.open ? 'chFocus' : 'chResume'))}</button>
       ${state.accounts.length > 1 ? `<button data-act="resumeOther" data-id="${esc(c.sessionId)}">${esc(T('chResumeOther'))}</button>` : ''}

@@ -142,9 +142,9 @@ function byChat() {
   const chats = new Map();
   for (const r of readAll()) {
     if (!r.chat) { continue; }
-    const c = chats.get(r.chat) || { turns: 0, total: 0, output: 0, counted: 0, model: null, tab: '' };
+    const c = chats.get(r.chat) || { turns: 0, total: 0, output: 0, counted: 0, sub: 0, model: null, tab: '' };
     c.turns++;
-    if (r.tokens) { c.counted++; c.total += r.tokens.total || 0; c.output += r.tokens.output || 0; }
+    if (r.tokens) { c.counted++; c.total += r.tokens.total || 0; c.output += r.tokens.output || 0; c.sub += subOf(r); }
     c.model = r.model || c.model;
     c.tab = r.tab || c.tab;
     chats.set(r.chat, c);
@@ -162,8 +162,11 @@ function byChat() {
  */
 const ownerOf = (r, aliases = {}) => r.identity || aliases[r.account] || r.account;
 
+/** Tokens a turn spent in subagents: its total beyond the main agent's, when the agent told them apart. */
+const subOf = (r) => (r.tokens && Number.isFinite(r.tokens.main) ? Math.max(0, (r.tokens.total || 0) - r.tokens.main) : 0);
+
 /** An empty tally of turns, tokens and cost. */
-const tally = () => ({ turns: 0, counted: 0, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: {} });
+const tally = () => ({ turns: 0, counted: 0, total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, sub: 0, cost: {} });
 
 /** Adds one logged turn to a tally. */
 function add(t, r) {
@@ -171,6 +174,7 @@ function add(t, r) {
   if (r.tokens) {
     t.counted++;
     for (const k of ['total', 'input', 'output', 'cacheRead', 'cacheWrite']) { t[k] += r.tokens[k] || 0; }
+    t.sub += subOf(r);
   }
   if (r.cost && Number.isFinite(r.cost.amount)) { t.cost[r.cost.currency] = (t.cost[r.cost.currency] || 0) + r.cost.amount; }
 }

@@ -115,7 +115,7 @@
       return `<div class="step ${th.cls}">${open ? th.html : th.html.split('</div>')[0] + '</div>'}</div>`;
     }).join('');
     const clamp = (label, text, md) => (text ? `<div class="sub-part ${open ? 'open' : ''}"><span class="lab">${esc(T(label))}</span><div class="txt">${md ? `<div class="md">${markdown(text)}</div>` : esc(text)}</div></div>` : '');
-    const html = `<div class="head sub-head" data-act="toggle-sub" data-key="${item.id}"><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(item.title || item.agentType)}</span>${item.title && item.agentType ? `<span class="tag">${esc(item.agentType)}</span>` : ''}<span class="tag">${esc(item.tools.length === 1 ? T('subTool1') : T('subTools', item.tools.length))}</span>${!running && cls === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
+    const html = `<div class="head sub-head" data-act="toggle-sub" data-key="${item.id}"><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(item.title || item.agentType)}</span>${item.title && item.agentType ? `<span class="tag">${esc(item.agentType)}</span>` : ''}${item.tools.length ? `<span class="tag">${esc(item.tools.length === 1 ? T('subTool1') : T('subTools', item.tools.length))}</span>` : ''}${!running && cls === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
       <div class="sub">${clamp('subTask', item.prompt, false)}${hidden > 0 && shown.length ? `<div class="sub-more">${esc(T('subMore', hidden))}</div>` : ''}${tools}${clamp('subResult', item.report, true)}</div>`;
     return { cls, html };
   }
@@ -221,6 +221,8 @@
     const running = meta.state === 'running' || meta.state === 'permission';
     // The chat's accent (composer border, working mark) is the account's colour, like its tab.
     document.documentElement.style.setProperty('--accent', meta.account.color || TOOL_COLORS[meta.account.tool] || '#d97757');
+    // The subagents pill shows only in a chat that has subagents: how many, and how many still run.
+    const subsAll = subagents().length;
     const subsRunning = subagents().filter((i) => i.state === 'running').length;
     const linked = meta.peers.filter((p) => p.linked).map((p) => (p.title.length > 22 ? p.title.slice(0, 20) + '…' : p.title));
     const others = (meta.accounts || []).length;
@@ -228,7 +230,7 @@
       <div class="left">
         <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
         <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
-        <button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsRunning === 1 ? T('subPill1') : T('subPill', subsRunning))}</button>
+        ${subsAll ? `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsAll === 1 ? T('subPill1') : T('subPill', subsAll))}${subsRunning ? `<span class="dim">${esc(T('subPillRunning', subsRunning))}</span>` : ''}</button>` : ''}
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         <span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
