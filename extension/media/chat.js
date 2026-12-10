@@ -211,15 +211,21 @@
     const picks = [];
     menu.innerHTML = sections.map((s) => (s.title ? `<h6>${esc(s.title)}</h6>` : '') + s.items.map((it) => {
       picks.push(it.pick);
-      return `<div class="it" data-pick="${picks.length - 1}"><span class="chk"${it.color ? ` style="color:${it.color}"` : ''}>${it.mark || (it.checked ? '✓' : '')}</span><span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`;
+      return `<div class="it${it.toggle ? ' tg' : ''}" data-pick="${picks.length - 1}"><span class="chk"${it.color ? ` style="color:${it.color}"` : ''}>${it.mark || (it.checked ? '✓' : '')}</span><span>${esc(it.label)}</span>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</div>`;
     }).join('')).join('') || `<h6>${esc(T('noOptions'))}</h6>`;
     menu.hidden = false;
     const r = anchor.getBoundingClientRect();
     menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
     menu.style.top = Math.max(8, r.top - menu.offsetHeight - 6) + 'px';
+    // A toggle (such as an agent to talk with) keeps the menu open, so several can be ticked in a row.
     menu.onclick = (e) => {
       const it = e.target.closest('[data-pick]');
       if (it) { picks[Number(it.dataset.pick)](); }
+      if (it && it.classList.contains('tg')) {
+        const mark = it.querySelector('.chk');
+        mark.textContent = mark.textContent ? '' : '✓';
+        return;
+      }
       menu.hidden = true;
     };
   }
@@ -282,7 +288,7 @@
         break;
       case 'links':
         e.stopPropagation();
-        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.title, hint: `${p.nickname} · ${p.label}`, checked: p.linked, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
+        showMenu(t, [{ title: T(meta.peers.length ? 'lTalksWith' : 'noPeers'), items: meta.peers.map((p) => ({ label: p.title, hint: `${p.nickname} · ${p.label}`, checked: p.linked, toggle: true, pick: () => vscode.postMessage({ type: 'link', peer: p.id }) })) }]);
         break;
       case 'settings':
         e.stopPropagation();
