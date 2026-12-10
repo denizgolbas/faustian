@@ -73,6 +73,21 @@
         node.innerHTML = sub.html;
         break;
       }
+      case 'mcp': {
+        // MCP servers that did not start: one line, the reasons when opened.
+        const all = [...item.failed.map((x) => ({ ...x, auth: false })), ...item.auth.map((x) => ({ ...x, auth: true }))];
+        node.className = 'notice mcpline';
+        node.innerHTML = `<div class="thought ${opened.has(item.id) ? 'open' : ''}" data-act="toggle-thought" data-key="${item.id}">${esc(all.length === 1 ? T('mcpLine1', all[0].name) : T('mcpLine', all.length, all.map((x) => x.name).join(', ')))}<div class="body">${all.map((x) => `<div><b>${esc(x.name)}</b>: ${esc(x.auth ? T('mcpNeedsSignIn') : x.why || T('mcpNoStart'))}</div>`).join('')}</div></div>`;
+        break;
+      }
+      case 'signin': {
+        const states = { waiting: T('mcpSignInWaiting'), done: T('mcpSignInDone'), skipped: T('mcpSignInSkipped') };
+        if (item.state === 'ask' || item.state === 'waiting') { node.classList.add('run'); } else if (item.state === 'done') { node.classList.add('ok'); }
+        node.innerHTML = `<div class="perm"><div class="head"><b>${esc(T('mcpSignInTitle'))}</b><span class="sum">${esc(item.server)}</span></div><div class="dec">${esc(T('mcpSignInText', item.server))}</div>${item.state === 'ask'
+          ? `<div class="btns"><button class="btn pri" data-act="signin" data-item="${item.id}" data-accept="1">${esc(T('mcpSignInDo'))}</button><button class="btn" data-act="signin" data-item="${item.id}">${esc(T('mcpSignInSkip'))}</button></div>`
+          : `<div class="dec">${esc(states[item.state] || '')}</div>`}</div>`;
+        break;
+      }
       case 'plan':
         node.innerHTML = `<div class="plan"><b>${esc(T('plan'))}</b>${item.entries.map((e) => `<div class="${e.done ? 'done' : ''}">${e.done ? '✓' : '○'} ${esc(e.text)}</div>`).join('')}</div>`;
         break;
@@ -253,6 +268,7 @@
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
       case 'show-sub': showSubagent(d.key); break;
+      case 'signin': vscode.postMessage({ type: 'signin', item: d.item, accept: d.accept === '1' }); break;
       case 'toggle':
       case 'toggle-thought':
         if (window.getSelection().toString()) { break; }

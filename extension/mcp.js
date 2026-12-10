@@ -216,6 +216,20 @@ function all(folders = []) {
 /** True when an account gets a server: the accounts picked for it, or else the tools it is for. */
 const gets = (s, account) => (s.accounts ? s.accounts.includes(account.id) : !s.tools || s.tools.includes(account.tool));
 
+/**
+ * True when a server's command can be found: an absolute path that exists, a relative one inside
+ * `cwd`, or a name on the search path. A server whose command is missing would only fail to start.
+ */
+function commandFound(s, cwd, searchPath = []) {
+  if (s.type !== 'stdio') { return true; }
+  const cmd = s.command;
+  if (!cmd) { return false; }
+  if (path.isAbsolute(cmd)) { return fs.existsSync(cmd); }
+  if (cmd.includes('/')) { return !!cwd && fs.existsSync(path.join(cwd, cmd)); }
+  const dirs = [...searchPath, ...String(process.env.PATH || '').split(path.delimiter)].filter(Boolean);
+  return dirs.some((dir) => { try { return fs.statSync(path.join(dir, cmd)).isFile(); } catch { return false; } });
+}
+
 /** True when `folder` is `scope` or inside it. */
 const within = (folder, scope) => {
   const rel = path.relative(scope, folder);
@@ -228,8 +242,10 @@ const within = (folder, scope) => {
  * @param {string} cwd The chat's folder.
  * @param {{http?: boolean, sse?: boolean}} caps What the agent said it can connect to.
  * @param {string[]} native Sources the account's tool already reads by itself.
+ * @param {{path?: string[], skipped?: string[]}} [opts] Where commands are looked for; `skipped`
+ *   collects the servers left out because their command is missing.
  */
-function forSession(account, cwd, caps = {}, native = []) {
+function forSession(account, cwd, caps = {}, native = [], opts = {}) {
   const folders = [];
   for (let dir = cwd; dir && dir !== HOME && dir !== path.dirname(dir); dir = path.dirname(dir)) { folders.push(dir); }
   const picked = new Map();
@@ -238,6 +254,7 @@ function forSession(account, cwd, caps = {}, native = []) {
     if (s.scope && !within(cwd, s.scope)) { continue; }
     if (!gets(s, account)) { continue; }
     if ((s.type === 'http' && !caps.http) || (s.type === 'sse' && !caps.sse) || (s.type === 'stdio' && !s.command) || (s.type !== 'stdio' && !s.url)) { continue; }
+    if (!commandFound(s, cwd, opts.path)) { if (opts.skipped) { opts.skipped.push(s.name); } continue; }
     picked.set(s.name, s.type === 'stdio'
       ? { name: s.name, command: s.command, args: s.args, env: Object.entries(s.env).map(([name, value]) => ({ name, value })) }
       : { type: s.type, name: s.name, url: s.url, headers: Object.entries(s.headers).map(([name, value]) => ({ name, value })) });
@@ -275,4 +292,4 @@ function remove(key) {
   save(data);
 }
 
-module.exports = { all, forSession, gets, choose, add, remove, parseToml, FILE };
+module.exports = { all, forSession, gets, commandFound, choose, add, remove, parseToml, FILE };

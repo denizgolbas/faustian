@@ -114,3 +114,7 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 #bar .pill[disabled] { cursor: default; }
 @media (max-width: 720px) { #bar .ctx { display: none; } }
 .pill .tool { display: inline-grid; flex: none; } .pill .tool svg { width: 13px; height: 13px; display: block; }
+
+/* MCP servers that did not start: a quiet line, reasons when opened */
+.mcpline .thought { font-size: 12px; }
+.mcpline .body div { font-style: normal; margin-top: 2px; }

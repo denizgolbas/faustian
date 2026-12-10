@@ -159,7 +159,7 @@
       </div>` : '';
     return `<div class="mrow${sel ? ' sel' : ''}${s.enabled ? '' : ' off'}" data-mrow="${key}">
       <i class="dot" style="background:${s.enabled ? 'var(--ok)' : 'var(--muted)'}"></i><span class="t">${esc(s.name)}</span><span class="badge">${esc(T(s.type === 'stdio' ? 'mcpCommand' : 'mcpAddress'))}</span>
-      <span class="m">${esc(T(SOURCE_NAMES[s.source]))} · ${esc(who)}</span><span class="m tgt">${esc(s.target)}</span>
+      <span class="m">${esc(T(SOURCE_NAMES[s.source]))} · ${esc(who)}${s.missing ? ` · <span class="miss">${esc(T('mcpMissing'))}</span>` : ''}</span><span class="m tgt">${esc(s.target)}</span>
       ${detail}</div>`;
   }
 

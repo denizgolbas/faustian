@@ -417,7 +417,7 @@ function mcpState() {
     servers: mcp.all(mcpFolders()).map((s) => ({
       key: s.key, name: s.name, source: s.source, scope: s.scope, scopeShown: s.scope ? s.scope.replace(HOME, '~') : null, scopeName: s.scope ? name(s.scope) : null, type: s.type,
       target: shownTarget(s), envKeys: Object.keys(s.env), headerKeys: Object.keys(s.headers), enabled: s.enabled, allowed: accounts.filter((a) => mcp.gets(s, a)).map((a) => a.id),
-      file: s.file.replace(HOME, '~'), native: accounts.filter((a) => native.get(a.id).includes(s.source)).map((a) => a.id),
+      missing: !mcp.commandFound(s, s.scope, SEARCH_PATH), file: s.file.replace(HOME, '~'), native: accounts.filter((a) => native.get(a.id).includes(s.source)).map((a) => a.id),
     })),
   };
 }
@@ -1587,6 +1587,8 @@ function attachPanel(context, session, panel) {
     cost: turn.cost,
   });
   session.onFileTouched = (file) => addProduced(open.get(session.id), file);
+  // A sign-in page the agent hands over opens in this account's own browser window, where it stays signed in.
+  session.onOpenUrl = (url) => { if (/^https?:\/\//.test(url)) { browser.open(session.account.id, url); log('mcp sign-in opened', { chat: session.nickname }); } };
   // A reopened chat gets back the documents it had produced, without anything popping up.
   session.onReplayed = (files) => {
     const entry = open.get(session.id);
@@ -1641,6 +1643,7 @@ function attachPanel(context, session, panel) {
       case 'openFile': openFile(session, m.path, m.line); break;
       case 'openDiff': openDiff(session, m.item, m.index); break;
       case 'showSubagent': showSubagent(session, m.item); break;
+      case 'signin': session.answerSignIn(m.item, !!m.accept); break;
       case 'attach': {
         const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });
         if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }
@@ -1730,8 +1733,9 @@ function activate(context) {
   AgentSession.beforeStart = () => adapterUpdate;
   // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
   AgentSession.mcpFor = (account, cwd, caps) => {
-    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account));
-    log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name) });
+    const skipped = [];
+    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account), { path: SEARCH_PATH, skipped });
+    log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name), missingCommand: skipped });
     return servers;
   };
   i18n.setLanguage(vscode.env.language);

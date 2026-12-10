@@ -65,6 +65,8 @@ class AgentSession {
     this.dirty = new Set();
     /** Called whenever something changes (to refresh the screen). @type {() => void} */
     this.onChange = () => {};
+    /** Opens a page the agent handed over (set by the extension: the account's own browser window). */
+    this.onOpenUrl = () => {};
     /** What the agent said it can do; set by `connect`. */
     this.capabilities = {};
     // The process itself runs in the home folder; each chat names its own folder when it is opened.
@@ -85,7 +87,9 @@ class AgentSession {
     const init = await this.connection.request('initialize', {
       protocolVersion: 1,
       // `subagents` asks the agent to report subagents as their own updates instead of one opaque tool call.
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {} },
+      // `elicitation.url`: the agent may hand over a sign-in page (MCP servers that need OAuth);
+      // `session.notices`: warnings come as notices instead of lines in the reply.
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {}, elicitation: { url: {} }, session: { notices: {} } },
       clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
     });
     this.capabilities = init.agentCapabilities || {};
@@ -180,6 +184,7 @@ class AgentSession {
       return;
     }
     const start = this.items.length;
+    this.mcpItem = null;
     this.append({ kind: 'user', text, label: opts.label || null });
     this.setState('running');
     // Each turn has a number, so the answer of a turn given up on (see cancel) cannot end a later one.
@@ -258,6 +263,56 @@ class AgentSession {
     this.connection.stop();
   }
 
+  /**
+   * A warning or note from the agent. Notes about MCP servers that did not start are gathered in
+   * one line per message, so a chat does not open with a wall of them.
+   */
+  notice(u) {
+    const title = String(u.title || '');
+    const one = title.match(/^MCP server "(.+)" (failed to start|needs authentication)$/);
+    const many = title.match(/^\d+ MCP servers failed to start$/);
+    if (one || many) {
+      if (!this.mcpItem || !this.items.includes(this.mcpItem)) { this.mcpItem = this.append({ kind: 'mcp', failed: [], auth: [] }); }
+      const names = one ? [one[1]] : [...String(u.description || '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+      const list = one && one[2] === 'needs authentication' ? this.mcpItem.auth : this.mcpItem.failed;
+      // The agent's stock sentence says nothing; only an actual error is kept.
+      const why = String(u.description || '').replace(/^(The tools of .+? are|Its tools are) unavailable (in this session|until the server is authenticated)\.\s*(Run \/mcp for the error\.)?\s*/, '').trim();
+      for (const name of names) { if (!list.some((x) => x.name === name)) { list.push({ name, why }); } }
+      this.touch(this.mcpItem);
+      return;
+    }
+    this.append({ kind: 'notice', text: [title, u.description].filter(Boolean).join(': ') });
+  }
+
+  /**
+   * The agent hands over a page for the user to visit, such as an MCP server's sign-in. It is shown
+   * as a card; the page opens when the user chooses Sign In, and the agent hears of the choice.
+   */
+  elicitation(params) {
+    if (params.mode !== 'url' || !params.url) { return Promise.resolve({ action: 'decline' }); }
+    const server = (String(params.message || '').match(/MCP server (.+)$/) || [])[1] || '';
+    const item = this.append({ kind: 'signin', server, message: String(params.message || ''), url: params.url, elicitationId: params.elicitationId || '', state: 'ask' });
+    return new Promise((resolve) => { this.waiters.set(item.id, (choice) => resolve({ action: choice === 'accept' ? 'accept' : choice === 'decline' ? 'decline' : 'cancel' })); });
+  }
+
+  /** The user's choice on a sign-in card: open the page (accept) or skip it (decline). */
+  answerSignIn(itemId, accept) {
+    const item = this.items.find((i) => i.id === itemId && i.kind === 'signin');
+    if (!item || item.state !== 'ask') { return; }
+    item.state = accept ? 'waiting' : 'skipped';
+    if (accept) { this.onOpenUrl(item.url); }
+    this.touch(item);
+    const resolve = this.waiters.get(itemId);
+    this.waiters.delete(itemId);
+    if (resolve) { resolve(accept ? 'accept' : 'decline'); }
+  }
+
+  /** The agent says a page handed over earlier is done with (the sign-in went through). */
+  elicitationDone(elicitationId) {
+    const item = elicitationId && this.items.find((i) => i.kind === 'signin' && i.elicitationId === elicitationId);
+    if (item && item.state !== 'skipped') { item.state = 'done'; this.touch(item); }
+  }
+
   /** Passes the choice made on a permission card to the agent. */
   decide(itemId, optionId) {
     const item = this.items.find((i) => i.id === itemId);
@@ -284,6 +339,7 @@ class AgentSession {
   // ---- From the agent ----
 
   handleNotification(method, params) {
+    if (method === 'elicitation/complete') { this.elicitationDone(params && params.elicitationId); return; }
     if (method !== 'session/update' || !params.update) { return; }
     const u = params.update;
     switch (u.sessionUpdate) {
@@ -292,6 +348,7 @@ class AgentSession {
       case 'agent_thought_chunk': this.appendChunk('thought', textOf(u.content)); break;
       case 'tool_call':
       case 'tool_call_update': this.mergeTool(u); break;
+      case 'notice': this.notice(u); break;
       case 'plan': {
         const entries = (u.entries || []).map((e) => ({ text: e.content || '', done: e.status === 'completed' }));
         const last = [...this.items].reverse().find((i) => i.kind === 'plan');
@@ -324,6 +381,8 @@ class AgentSession {
     switch (method) {
       case 'session/request_permission':
         return this.permission(params);
+      case 'elicitation/create':
+        return this.elicitation(params || {});
       case 'fs/read_text_file': {
         let text = fs.readFileSync(params.path, 'utf8');
         if (params.line || params.limit) {

@@ -99,3 +99,4 @@ img.logo { background: none; }
 .seg button:first-child { border-radius: 4px 0 0 4px; } .seg button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
 .seg button.on { background: var(--vscode-button-secondaryBackground); color: var(--vscode-foreground); }
 .mform .btns { margin-top: 2px; }
+.mrow .m .miss { color: var(--warn); }
