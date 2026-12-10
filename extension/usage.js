@@ -142,13 +142,41 @@ async function claude(account, s, opts) {
     return;
   }
   const json = await response.json();
-  for (const [name, label] of [['five_hour', 'win5h'], ['seven_day', 'winWeek'], ['seven_day_opus', 'winWeekOpus'], ['seven_day_sonnet', 'winWeekSonnet']]) {
-    const w = json[name];
-    if (!w || typeof w.utilization !== 'number') { continue; }
-    s.windows.push({ name: label, percent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null });
-  }
+  s.windows = claudeWindows(json);
   s.updatedAt = now;
   storeUsage(key, { askedAt: now, retryAt: 0, at: now, windows: s.windows });
+}
+
+/**
+ * The limits of a Claude usage reading. The service lists them in `limits`: the overall ones and
+ * those that apply to one model (Fable and the like), each named by the service. Older readings
+ * only have the fixed fields, which are used when the list is missing.
+ * @returns {{name: string, group?: string, percent: number, resetsAt: number|null}[]}
+ */
+function claudeWindows(json) {
+  const windows = [];
+  if (Array.isArray(json.limits) && json.limits.length) {
+    for (const l of json.limits) {
+      const percent = typeof l.percent_precise === 'number' ? l.percent_precise : l.percent;
+      if (typeof percent !== 'number') { continue; }
+      const kind = String(l.kind || '') + ' ' + String(l.group || '');
+      const name = /five|5h|session|hour/i.test(kind) ? 'win5h' : 'winWeek';
+      const scope = l.scope || {};
+      const group = (scope.model && scope.model.display_name) || (scope.surface && (scope.surface.display_name || scope.surface)) || null;
+      windows.push({ name, ...(group ? { group: String(group) } : {}), percent, resetsAt: l.resets_at ? Date.parse(l.resets_at) : null });
+    }
+    // The five-hour window, when the service still gives it only in its own field.
+    if (!windows.some((w) => w.name === 'win5h' && !w.group) && json.five_hour && typeof json.five_hour.utilization === 'number') {
+      windows.unshift({ name: 'win5h', percent: json.five_hour.utilization, resetsAt: json.five_hour.resets_at ? Date.parse(json.five_hour.resets_at) : null });
+    }
+    return windows;
+  }
+  for (const [field, name] of [['five_hour', 'win5h'], ['seven_day', 'winWeek'], ['seven_day_opus', 'winWeekOpus'], ['seven_day_sonnet', 'winWeekSonnet']]) {
+    const w = json[field];
+    if (!w || typeof w.utilization !== 'number') { continue; }
+    windows.push({ name, percent: w.utilization, resetsAt: w.resets_at ? Date.parse(w.resets_at) : null });
+  }
+  return windows;
 }
 
 // ---- Codex ----
