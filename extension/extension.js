@@ -635,6 +635,7 @@ function toggleLink(aId, bId) {
   if (on) { set.add(bId); } else { set.delete(bId); }
   links.set(aId, set);
   a.append({ kind: 'notice', text: t(on ? 'lConnected' : 'lDisconnected', b.nickname) });
+  log('talks with', { from: a.nickname, to: b.nickname, on, toState: b.state });
   introduce(a);
   if (!on) { a.preface = [t('lIntroGone', b.nickname), a.preface].filter(Boolean).join('\n\n'); }
   updatePeers();
@@ -656,6 +657,7 @@ function autoRelay(session, reply) {
       return;
     }
     session.autoRelays += 1;
+    log('relay sent', { from: session.nickname, to: target.nickname, toState: target.state, chars: match[2].length, count: session.autoRelays });
     relay(session, target.id, match[2]);
   }
 }
@@ -667,10 +669,22 @@ function autoRelay(session, reply) {
 function relay(from, toId, text) {
   const target = open.get(toId)?.session;
   if (!target || !text) { return; }
+  // A message the other agent cannot take now is not dropped in silence: the sender's chat says why
+  // it waits (busy, or waiting for the user's permission in its own tab) or that it was not delivered.
+  if (!['idle', 'running', 'permission', 'starting'].includes(target.state)) {
+    from.append({ kind: 'notice', text: t('lUnreachable', target.nickname) });
+    log('relay not delivered', { from: from.nickname, to: target.nickname, toState: target.state });
+    return;
+  }
+  if (target.state === 'permission') { from.append({ kind: 'notice', text: t('lWaitsPermission', target.nickname) }); }
+  else if (target.state !== 'idle') { from.append({ kind: 'notice', text: t('lQueued', target.nickname) }); }
   target.autoRelays = from.autoRelays;
   target.send(t('relayAsk', from.nickname, TOOLS[from.account.tool].name, text), {
     label: `${from.nickname} → ${target.nickname}`,
-    onDone: (reply) => { if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); } },
+    onDone: (reply) => {
+      log('relay answered', { from: target.nickname, to: from.nickname, chars: (reply || '').length, toState: from.state });
+      if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); }
+    },
   });
 }
 
@@ -1500,6 +1514,7 @@ function attachPanel(context, session, panel) {
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
       const renamed = panel.title !== title;
+      if (session.state !== lastState) { log('chat state', { chat: session.nickname, account: session.account.id, from: lastState, to: session.state, queued: session.queued.length }); }
       lastState = session.state;
       panel.title = title;
       // Other chats list this one by its tab title.

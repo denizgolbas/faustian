@@ -68,6 +68,7 @@ const STRINGS = {
     noOptions: 'No options',
     aAttach: 'Attach File', aCommands: 'Commands', aSend: 'Send', aStop: 'Stop', aUnqueue: 'Remove From Queue',
     noPeers: 'No other agents are open',
+    lUnreachable: '{0} is closed or could not start; the message was not delivered.', lWaitsPermission: '{0} is waiting for your permission in its own tab; the message is delivered after that.', lQueued: '{0} is busy; the message waits in its queue and is delivered when it finishes.', 
     relayAsk: 'Message from {0} ({1}), another agent working alongside you:\n\n{2}\n\nIf it asks you to do something, do it, then reply with what you did and what came out of it; if it asks a question, answer it. Your reply will be passed back to {0}.',
     relayReply: 'You sent this message to {0}:\n\n{2}\n\n{0} replied:\n\n{1}',
     // notes and previews
@@ -171,6 +172,7 @@ const STRINGS = {
     noOptions: 'Seçenek yok',
     aAttach: 'Dosya Ekle', aCommands: 'Komutlar', aSend: 'Gönder', aStop: 'Durdur', aUnqueue: 'Sıradan Çıkar',
     noPeers: 'Başka açık ajan yok',
+    lUnreachable: '{0} kapalı ya da başlatılamadı; mesaj iletilmedi.', lWaitsPermission: '{0} kendi sekmesinde senden izin bekliyor; mesaj ondan sonra iletilecek.', lQueued: '{0} meşgul; mesaj onun sırasına alındı, işi bitince iletilecek.', 
     relayAsk: 'Yanında çalışan başka bir ajandan, {0} ({1}) ajanından mesaj:\n\n{2}\n\nBir iş istiyorsa işi yap, sonra ne yaptığını ve sonucunu yaz; bir soru soruyorsa cevapla. Cevabın {0} ajanına geri iletilecek.',
     relayReply: '{0} ajanına şu mesajı gönderdin:\n\n{2}\n\n{0} şöyle cevap verdi:\n\n{1}',
     nInstructions: 'Ajan Talimatları', nMemory: 'Claude Hafızası', nSpecs: 'Spec ve Notlar', nSkills: 'Skill ve Komutlar',
