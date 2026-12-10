@@ -675,8 +675,10 @@ function autoRelay(session, reply) {
   const peers = linkedTo(session);
   if (!reply || !peers.length) { return; }
   for (const line of reply.split('\n')) {
-    const match = line.trim().match(/^@([^:\s]+):\s*(.+)$/);
-    const target = match && peers.find((p) => p.nickname.toLowerCase() === match[1].toLowerCase());
+    // A nickname can have two words ("Varyemez Temel"): the whole of it or its last word ("Temel") will do.
+    const match = line.trim().match(/^@([^:\n]{1,40}):\s*(.+)$/);
+    const said = match && match[1].trim().toLocaleLowerCase('tr-TR');
+    const target = match && peers.find((p) => { const name = p.nickname.toLocaleLowerCase('tr-TR'); return name === said || name.split(' ').pop() === said; });
     if (!target) { continue; }
     if (session.autoRelays >= AUTO_RELAY_LIMIT) {
       session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });

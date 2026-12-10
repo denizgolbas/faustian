@@ -1,8 +1,8 @@
 // Interface strings. English is the default; Turkish is used when the editor language is Turkish.
 const STRINGS = {
   en: {
-    birds: 'Eagle,Hawk,Falcon,Kestrel,Crane,Stork,Gull,Owl,Heron,Swift',
-    birdFallback: 'Bird {0}',
+    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal',
+    birdFallback: 'Uşak {0}',
     notInstalled: '{0} is not installed',
     nodeMissing: 'Node.js was not found',
     npmMissing: 'npm was not found; install Node.js first',
@@ -110,8 +110,8 @@ const STRINGS = {
     usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'No provider signed in: only the free models are available.',
   },
   tr: {
-    birds: 'Kartal,Şahin,Atmaca,Doğan,Turna,Leylek,Martı,Baykuş,Balaban,Ebabil',
-    birdFallback: 'Kuş {0}',
+    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal',
+    birdFallback: 'Uşak {0}',
     notInstalled: '{0} kurulu değil',
     nodeMissing: 'Node.js bulunamadı',
     npmMissing: 'npm bulunamadı; önce Node.js kurulmalı',
