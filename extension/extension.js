@@ -28,7 +28,7 @@ const DATA_DIR = path.join(HOME, '.faustian');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const ADAPTERS_DIR = path.join(DATA_DIR, 'adapters');
 const ADAPTERS = path.join(ADAPTERS_DIR, 'node_modules', '@agentclientprotocol');
-const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.115.1', '@agentclientprotocol/codex-acp@2.13.0'];
+const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.116.0', '@agentclientprotocol/codex-acp@2.13.0'];
 // When the editor is launched from the desktop the PATH is short, so well-known install
 // directories are searched too (macOS and Linux).
 const SEARCH_PATH = [...new Set([
@@ -244,6 +244,31 @@ async function installAdapters() {
   if (code !== 0) { vscode.window.showErrorMessage(t('adaptersFailed', code)); return false; }
   vscode.window.showInformationMessage(t('adaptersDone'));
   return true;
+}
+
+/** True when an installed component is older than the pinned one (a missing one is installed on demand). */
+function adaptersOutdated() {
+  return ADAPTER_PACKAGES.some((spec) => {
+    const at = spec.lastIndexOf('@');
+    const name = spec.slice(0, at);
+    try { return JSON.parse(fs.readFileSync(path.join(ADAPTERS, ...name.split('/').slice(1), 'package.json'), 'utf8')).version !== spec.slice(at + 1); } catch { return false; }
+  });
+}
+
+/**
+ * Brings installed components up to the pinned versions when Faustian starts, before any agent
+ * runs on them; agents wait for it (see AgentSession.beforeStart).
+ */
+async function updateAdapters() {
+  if (!fs.existsSync(ADAPTERS_DIR) || !adaptersOutdated()) { return; }
+  const npm = which('npm');
+  if (!npm) { return; }
+  const code = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('adaptersUpdating') }, () => new Promise((resolve) => {
+    const child = spawn(npm, ['install', '--prefix', ADAPTERS_DIR, '--no-audit', '--no-fund', ...ADAPTER_PACKAGES], { env: { ...process.env, PATH: SEARCH_PATH.join(':') }, stdio: 'ignore' });
+    child.on('error', () => resolve(-1));
+    child.on('exit', resolve);
+  }));
+  log('components updated', { code, packages: ADAPTER_PACKAGES });
 }
 
 /**
@@ -1625,6 +1650,9 @@ function html(webview, root) {
 }
 
 function activate(context) {
+  // Components are brought up to date before any agent starts on them.
+  const adapterUpdate = updateAdapters().catch(() => {});
+  AgentSession.beforeStart = () => adapterUpdate;
   // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
   AgentSession.mcpFor = (account, cwd, caps) => {
     const servers = mcp.forSession(account, cwd, caps, nativeMcp(account));

@@ -80,6 +80,7 @@ class AgentSession {
    * be listed; `open` then opens a chat. Throws when the agent cannot be reached.
    */
   async connect() {
+    await AgentSession.beforeStart();
     this.connection.start();
     const init = await this.connection.request('initialize', {
       protocolVersion: 1,
@@ -181,6 +182,8 @@ class AgentSession {
     const start = this.items.length;
     this.append({ kind: 'user', text, label: opts.label || null });
     this.setState('running');
+    // Each turn has a number, so the answer of a turn given up on (see cancel) cannot end a later one.
+    const turn = this.turn = (this.turn || 0) + 1;
     const started = Date.now();
     // The agent reports the chat's running cost; a turn's cost is what it added. Until the first
     // report the starting point is unknown (a reopened chat's first report carries its whole past).
@@ -202,13 +205,14 @@ class AgentSession {
       (result) => {
         const reason = result.stopReason || 'end_turn';
         used(result, reason);
+        if (turn !== this.turn) { return; }
         if (reason !== 'end_turn') { this.append({ kind: 'notice', text: STOP_TEXTS[reason] ? t(STOP_TEXTS[reason]) : t('stopOther', reason) }); }
         if (this.state !== 'ended') { this.setState('idle'); }
         finish();
         this.sendNextQueued();
       },
       (err) => {
-        if (this.state === 'ended') { return; }
+        if (this.state === 'ended' || turn !== this.turn) { return; }
         this.append({ kind: 'notice', text: t('error', err.message) });
         used(null, 'error');
         this.setState('idle');
@@ -233,6 +237,19 @@ class AgentSession {
     this.connection.notify('session/cancel', { sessionId: this.sessionId });
     for (const resolve of this.waiters.values()) { resolve(null); }
     this.waiters.clear();
+    // An agent that never answers a stop (it holds a turn it is no longer running) would keep the
+    // chat busy for good: after a few seconds the turn is given up, the chat is free again and the
+    // next queued message goes.
+    const turn = this.turn;
+    if (['running', 'permission'].includes(this.state)) {
+      setTimeout(() => {
+        if (turn !== this.turn || !['running', 'permission'].includes(this.state)) { return; }
+        this.turn += 1;
+        this.append({ kind: 'notice', text: t('stopForced') });
+        this.setState('idle');
+        this.sendNextQueued();
+      }, 5000);
+    }
   }
 
   close() {
@@ -555,5 +572,8 @@ function parseOptions(raw) {
  * Set by the extension; a session on its own gets none.
  */
 AgentSession.mcpFor = () => [];
+
+/** Awaited before an agent process starts (the extension waits there for a component update). */
+AgentSession.beforeStart = async () => {};
 
 module.exports = { AgentSession };
