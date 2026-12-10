@@ -7,7 +7,7 @@ const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(Stri
 const head = document.getElementById('head');
 const strip = document.getElementById('strip');
 const main = document.getElementById('main');
-let state = { chat: null, files: [] };
+let state = { chat: null, files: [], sub: null };
 let selected = null;
 let pdfjsReady = null;
 /** Bumped whenever another file is shown, so a slow drawing of the previous one stops. */
@@ -140,11 +140,63 @@ function highlightBlocks(root) {
   }
 }
 
+// ---- Subagent ----
+
+/** Boxes the user expanded in the subagent view. */
+const opened = new Set();
+const steps = window.FaustianSteps({ T, esc, opened });
+/** The subagent drawn in the main area, for redrawing it when a box is opened. */
+let shownSub = null;
+
+const subKey = (sub) => `sub:${sub.id}`;
+const subState = (sub) => (sub.state === 'running' ? 'run' : sub.stopReason && sub.stopReason !== 'end_turn' ? 'bad' : 'ok');
+const toolCount = (sub) => (sub.tools.length === 1 ? T('subTool1') : T('subTools', sub.tools.length));
+
+/**
+ * Draws a subagent: its task, every tool call with its diff or output, and its report. While it
+ * runs the view stays at the bottom when it was there, so new steps come into sight.
+ * @param {object} sub The subagent's transcript item.
+ * @param {boolean} [fresh] First drawing (opened from the chat): starts at the latest step.
+ */
+function showSub(sub, fresh) {
+  const token = fresh ? ++drawing : drawing;
+  const atBottom = main.scrollHeight - main.scrollTop - main.clientHeight < 60;
+  const top = main.scrollTop;
+  shownSub = sub;
+  const running = sub.state === 'running';
+  const tools = sub.tools.map((tool) => { const th = steps.toolHtml(tool); return `<div class="step ${th.cls}">${th.html}</div>`; }).join('');
+  main.className = '';
+  main.innerHTML = `<div class="subview">
+    <div class="sv-head"><span class="sdot ${subState(sub)}"></span><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(sub.title || sub.agentType || '')}</span>${sub.title && sub.agentType ? `<span class="tag">${esc(sub.agentType)}</span>` : ''}${sub.tools.length ? `<span class="tag">${esc(toolCount(sub))}</span>` : ''}${subState(sub) === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}</div>
+    ${sub.prompt ? `<section><h6>${esc(T('subTask'))}</h6><div class="md">${markdown(sub.prompt)}</div></section>` : ''}
+    <section><h6>${esc(T('subSteps'))}</h6>${tools || `<div class="note">${esc(T('subNoSteps'))}</div>`}${running ? `<div class="working"><i>✳</i>${esc(T('subWorking'))}</div>` : ''}</section>
+    ${sub.report ? `<section><h6>${esc(T('subResult'))}</h6><div class="md">${markdown(sub.report)}</div></section>` : ''}
+  </div>`;
+  highlightBlocks(main);
+  main.onclick = (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el) { return; }
+    const d = el.dataset;
+    if (d.act === 'toggle') { if (opened.has(d.key)) { opened.delete(d.key); } else { opened.add(d.key); } showSub(shownSub); }
+    else if (d.act === 'file' && d.path) { vscodeApi.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); }
+    else if (d.act === 'diff') { vscodeApi.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); }
+  };
+  main.scrollTop = (fresh ? running : running && atBottom) ? main.scrollHeight : fresh ? 0 : top;
+  if (fresh && token === drawing) { vscodeApi.postMessage({ type: 'rendered', file: subKey(sub), kind: 'subagent', tools: sub.tools.length, running }); }
+}
+
+/** The strip card of the subagent: its state, kind and tool count. */
+function subCard(sub) {
+  return `<div class="card subcard" data-file="${esc(subKey(sub))}"><div class="thumb sub-thumb"><span class="sdot ${subState(sub)}"></span><b>${esc(T('vSubagent'))}</b><small>${esc([sub.agentType, toolCount(sub)].filter(Boolean).join(' · '))}</small></div><div class="cap">${esc(sub.title || sub.agentType || T('vSubagent'))}</div></div>`;
+}
+
 /** Shows a file's content in the main area. */
 async function showContent(c) {
   const token = ++drawing;
   main.onclick = null;
   let extra = {};
+  if (c.kind === 'subagent') { showSub(c.sub, true); return; }
+  shownSub = null;
   if (c.kind === 'image') { main.className = 'center'; main.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; }
   else if (c.kind === 'pdf') { extra = await showPdf(c.src, token); }
   else if (c.kind === 'table') { showTable(c.table, 0); extra = { sheets: c.table.sheets.length }; }
@@ -164,7 +216,10 @@ function select(file) {
   selected = file;
   for (const card of strip.children) { card.classList.toggle('on', card.dataset.file === file); }
   const f = state.files.find((x) => x.path === file);
-  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : '';
+  const sub = state.sub && subKey(state.sub) === file ? state.sub : null;
+  const openButton = head.querySelector('[data-act="open"]');
+  if (openButton) { openButton.style.display = sub ? 'none' : ''; }
+  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : '';
   vscodeApi.postMessage({ type: 'select', file });
 }
 
@@ -172,15 +227,16 @@ function draw() {
   const chat = state.chat || {};
   document.documentElement.style.setProperty('--accent', chat.color || '');
   head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
-  strip.className = state.files.length > 1 ? '' : 'single';
-  strip.innerHTML = state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('');
-  if (!state.files.length) {
+  strip.className = state.files.length + (state.sub ? 1 : 0) > 1 ? '' : 'single';
+  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('');
+  if (!state.files.length && !state.sub) {
     drawing += 1;
     main.className = 'center';
     main.innerHTML = `<div class="empty">${esc(T('previewEmpty'))}</div>`;
     return;
   }
-  select(state.select && state.files.some((f) => f.path === state.select) ? state.select : state.files[0].path);
+  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...state.files.map((f) => f.path)];
+  select(keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : keys[0]);
 }
 
 strip.addEventListener('click', (e) => {
@@ -188,10 +244,18 @@ strip.addEventListener('click', (e) => {
   if (card) { select(card.dataset.file); }
 });
 head.addEventListener('click', (e) => {
-  if (e.target.closest('[data-act="open"]') && selected) { vscodeApi.postMessage({ type: 'open', file: selected }); }
+  if (e.target.closest('[data-act="open"]') && selected && !selected.startsWith('sub:')) { vscodeApi.postMessage({ type: 'open', file: selected }); }
 });
 window.addEventListener('message', (e) => {
   if (e.data.type === 'state') { state = e.data; draw(); }
   else if (e.data.type === 'content' && e.data.file === selected) { showContent(e.data); }
+  else if (e.data.type === 'sub') {
+    // A subagent changed: its card is redrawn, and the view when it is the one shown.
+    state.sub = e.data.sub;
+    const card = strip.querySelector('.subcard');
+    if (card) { card.outerHTML = subCard(e.data.sub); strip.querySelector('.subcard').classList.toggle('on', selected === subKey(e.data.sub)); }
+    else { draw(); }
+    if (selected === subKey(e.data.sub) && shownSub) { showSub(e.data.sub); }
+  }
 });
 vscodeApi.postMessage({ type: 'ready' });

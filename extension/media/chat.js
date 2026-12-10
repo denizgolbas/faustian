@@ -11,8 +11,6 @@
   const STR = window.STR || {};
   /** Interface string for `key`, with `{0}`, `{1}`… replaced by `args`. */
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
-  const VERBS = { read: 'vRead', edit: 'vEdit', delete: 'vDelete', move: 'vMove', search: 'vSearch', execute: 'vExecute', think: 'vThink', fetch: 'vFetch' };
-  const FILE_KINDS = ['read', 'edit', 'delete', 'move'];
 
   /** @type {Map<string, any>} */
   const items = new Map();
@@ -25,99 +23,28 @@
   const { esc, markdown } = window.FaustianMarkdown;
   const busy = () => ['starting', 'running', 'permission'].includes(meta.state);
 
-  // ---- File diff ----
-
-  /**
-   * Line diff of two texts (longest common subsequence). Returns `null` for very long files.
-   * @returns {{mark: string, text: string}[] | null}
-   */
-  function diffLines(oldText, newText) {
-    const a = oldText ? oldText.split('\n') : [], b = newText.split('\n');
-    if (a.length * b.length > 400000) { return null; }
-    const n = a.length, m = b.length;
-    const t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-    for (let i = n - 1; i >= 0; i--) { for (let j = m - 1; j >= 0; j--) { t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]); } }
-    const all = [];
-    let i = 0, j = 0;
-    while (i < n && j < m) {
-      if (a[i] === b[j]) { all.push({ mark: ' ', text: a[i] }); i++; j++; }
-      else if (t[i + 1][j] >= t[i][j + 1]) { all.push({ mark: '-', text: a[i++] }); }
-      else { all.push({ mark: '+', text: b[j++] }); }
-    }
-    while (i < n) { all.push({ mark: '-', text: a[i++] }); }
-    while (j < m) { all.push({ mark: '+', text: b[j++] }); }
-    return all;
-  }
-
-  /** Diff box: file name, counts, changed lines and two lines of context. */
-  function diffBox(item, index) {
-    const d = item.diffs[index];
-    const all = diffLines(d.oldText, d.newText);
-    const name = d.path.split('/').pop();
-    let body = `<div class="gap">${esc(T('diffTooLong'))}</div>`, added = '', removed = '';
-    if (all) {
-      added = all.filter((l) => l.mark === '+').length;
-      removed = all.filter((l) => l.mark === '-').length;
-      const keep = new Set();
-      all.forEach((l, k) => { if (l.mark !== ' ') { for (let x = k - 2; x <= k + 2; x++) { keep.add(x); } } });
-      let prev = -1;
-      body = all.map((l, k) => {
-        if (!keep.has(k)) { return ''; }
-        const gap = prev >= 0 && k > prev + 1 ? '<div class="gap">⋯</div>' : '';
-        prev = k;
-        return `${gap}<div class="l ${l.mark === '+' ? 'a' : l.mark === '-' ? 'd' : ''}">${esc(l.mark + ' ' + l.text)}</div>`;
-      }).join('');
-    }
-    return `<div class="diff"><div class="dh"><span>${esc(name)}</span><span class="add">+${added}</span><span class="del">−${removed}</span><span class="grow"></span><a data-act="diff" data-item="${item.id}" data-index="${index}">${esc(T('openDiff'))}</a></div><div class="lines">${body}</div></div>`;
-  }
+  // Tool calls, diffs and input/output boxes are drawn by the code shared with the preview panel (media/steps.js).
+  const { ioBox, toolHtml } = window.FaustianSteps({ T, esc, opened });
 
   // ---- Transcript items ----
 
-  function ioBox(key, rows) {
-    const shown = rows.filter((r) => r[1]);
-    if (!shown.length) { return ''; }
-    return `<div class="io ${opened.has(key) ? 'open' : ''}" data-act="toggle" data-key="${key}">${shown.map((r) => `<div class="row"><span class="lab">${r[0]}</span><pre>${esc(r[1].length > 20000 ? r[1].slice(0, 20000) + '\n…' : r[1])}</pre></div>`).join('')}</div>`;
-  }
-
-  function shortPath(p) {
-    const parts = p.split('/').filter(Boolean);
-    return parts.length > 3 ? '…/' + parts.slice(-2).join('/') : p;
-  }
-
-  function toolHtml(item) {
-    const verb = T(VERBS[item.toolKind] || 'vOther');
-    const isFile = FILE_KINDS.includes(item.toolKind);
-    const loc = item.locations[0];
-    const target = isFile ? (item.input || (loc && loc.path) || item.title) : item.toolKind === 'execute' ? (item.note || item.title) : (item.input || item.title);
-    const sum = isFile
-      ? `<span class="path" data-act="file" data-path="${esc(item.input || (loc && loc.path) || '')}" data-line="${loc && loc.line || ''}">${esc(shortPath(target))}</span>`
-      : `<span class="sum">${esc(target)}</span>`;
-    let body = '';
-    if (item.toolKind === 'execute') { body = ioBox(item.id, [['IN', item.input], ['OUT', item.output]]); }
-    else if (item.diffs.length) { body = item.diffs.map((_, i) => diffBox(item, i)).join(''); }
-    else if (item.toolKind !== 'read' && item.output) { body = ioBox(item.id, [['OUT', item.output]]); }
-    const cls = item.status === 'completed' ? 'ok' : item.status === 'failed' ? 'bad' : 'run';
-    return { cls, html: `<div class="head"><b>${verb}</b>${sum}${item.status === 'failed' ? `<span class="fail">${esc(T('failed'))}</span>` : ''}</div>${body}` };
-  }
-
   /**
-   * A subagent: header with title and state, then the task, its tool calls and its report. While it
-   * runs the latest tool calls are shown; when it is done it collapses to the header and the result.
+   * A subagent: header with title and state, then the task, its latest tool calls while it runs and
+   * its report. Clicking it shows the whole subagent, live, in the preview panel beside the chat.
    */
   function subagentHtml(item) {
-    const open = opened.has(item.id);
     const running = item.state === 'running';
     const cls = running ? 'run' : item.stopReason && item.stopReason !== 'end_turn' ? 'bad' : 'ok';
-    const shown = open ? item.tools : running ? item.tools.slice(-3) : [];
+    const shown = running ? item.tools.slice(-3) : [];
     const hidden = item.tools.length - shown.length;
     const tools = shown.map((tool) => {
       const th = toolHtml(tool);
-      return `<div class="step ${th.cls}">${open ? th.html : th.html.split('</div>')[0] + '</div>'}</div>`;
+      return `<div class="step ${th.cls}">${th.html.split('</div>')[0]}</div></div>`;
     }).join('');
-    const clamp = (label, text, md) => (text ? `<div class="sub-part ${open ? 'open' : ''}"><span class="lab">${esc(T(label))}</span><div class="txt">${md ? `<div class="md">${markdown(text)}</div>` : esc(text)}</div></div>` : '');
-    const html = `<div class="head sub-head" data-act="toggle-sub" data-key="${item.id}"><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(item.title || item.agentType)}</span>${item.title && item.agentType ? `<span class="tag">${esc(item.agentType)}</span>` : ''}${item.tools.length ? `<span class="tag">${esc(item.tools.length === 1 ? T('subTool1') : T('subTools', item.tools.length))}</span>` : ''}${!running && cls === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}<span class="chev">${open ? '▾' : '▸'}</span></div>
-      <div class="sub">${clamp('subTask', item.prompt, false)}${hidden > 0 && shown.length ? `<div class="sub-more">${esc(T('subMore', hidden))}</div>` : ''}${tools}${clamp('subResult', item.report, true)}</div>`;
-    return { cls, html };
+    const clamp = (label, text, md) => (text ? `<div class="sub-part"><span class="lab">${esc(T(label))}</span><div class="txt">${md ? `<div class="md">${markdown(text)}</div>` : esc(text)}</div></div>` : '');
+    const html = `<div class="head sub-head" data-act="show-sub" data-key="${item.id}"><b>${esc(T('vSubagent'))}</b><span class="sum">${esc(item.title || item.agentType)}</span>${item.title && item.agentType ? `<span class="tag">${esc(item.agentType)}</span>` : ''}${item.tools.length ? `<span class="tag">${esc(item.tools.length === 1 ? T('subTool1') : T('subTools', item.tools.length))}</span>` : ''}${!running && cls === 'bad' ? `<span class="fail">${esc(T('subStopped'))}</span>` : ''}<span class="chev">${esc(T('subShow'))} ›</span></div>
+      <div class="sub" data-act="show-sub" data-key="${item.id}">${clamp('subTask', item.prompt, false)}${hidden > 0 && shown.length ? `<div class="sub-more">${esc(T('subMore', hidden))}</div>` : ''}${tools}${clamp('subResult', item.report, true)}</div>`;
+    return { cls: `${cls}${item.id === shownSub ? ' shown' : ''}`, html };
   }
 
   /** Paints an item into its DOM node. */
@@ -142,7 +69,7 @@
       }
       case 'subagent': {
         const sub = subagentHtml(item);
-        node.classList.add(sub.cls);
+        node.classList.add(...sub.cls.split(' '));
         node.innerHTML = sub.html;
         break;
       }
@@ -201,12 +128,25 @@
   /** This chat's subagents, in the order they were launched. */
   const subagents = () => order.map((id) => items.get(id)).filter((i) => i && i.kind === 'subagent');
 
-  /** Scrolls to a subagent's box and opens it. */
+  /** The subagent shown in the preview panel, marked in the transcript. */
+  let shownSub = null;
+
+  /** Shows a subagent, live, in the preview panel beside the chat, and marks its box here. */
+  function showSubagent(id) {
+    const before = shownSub;
+    shownSub = id;
+    for (const key of [before, id]) {
+      const node = key && log.querySelector(`[data-id="${key}"]`);
+      if (node && items.get(key)) { paint(node, items.get(key)); }
+    }
+    vscode.postMessage({ type: 'showSubagent', item: id });
+  }
+
+  /** Scrolls to a subagent's box and shows it in the preview panel. */
   function revealSubagent(id) {
     const node = log.querySelector(`[data-id="${id}"]`);
     if (!node) { return; }
-    opened.add(id);
-    paint(node, items.get(id));
+    showSubagent(id);
     node.scrollIntoView({ block: 'center', behavior: 'smooth' });
     node.classList.add('flash');
     setTimeout(() => node.classList.remove('flash'), 1200);
@@ -306,12 +246,7 @@
       case 'unqueue': vscode.postMessage({ type: 'unqueue', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
-      case 'toggle-sub': {
-        if (opened.has(d.key)) { opened.delete(d.key); } else { opened.add(d.key); }
-        const node = log.querySelector(`[data-id="${d.key}"]`);
-        if (node) { paint(node, items.get(d.key)); }
-        break;
-      }
+      case 'show-sub': showSubagent(d.key); break;
       case 'toggle':
       case 'toggle-thought':
         if (window.getSelection().toString()) { break; }

@@ -418,8 +418,41 @@ function frontChat() {
 function syncPreview(select) {
   const entry = frontChat();
   if (!entry || !preview) { return; }
+  if (select) { entry.select = select; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
-  preview.show({ title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, select);
+  const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
+  const valid = entry.select && (entry.files.includes(entry.select) || (sub && entry.select === subKey(sub.id)));
+  preview.show({ id: entry.session.id, title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
+}
+
+/** The preview panel's name for a chat's subagent, next to the paths of its files. */
+const subKey = (id) => `sub:${id}`;
+
+/** True while the preview panel follows a running subagent of this chat. */
+function watchingSubagent(entry) {
+  const sub = entry.sub && entry.session.findItem(entry.sub);
+  return !!sub && sub.state === 'running' && entry.select === subKey(sub.id);
+}
+
+/**
+ * Shows a subagent of a chat in the preview panel beside it: its task, every tool call and its
+ * report, kept up to date while it runs.
+ */
+function showSubagent(session, itemId) {
+  const entry = open.get(session.id);
+  if (!entry || !session.findItem(itemId)) { return; }
+  entry.sub = itemId;
+  syncPreview(subKey(itemId));
+  if (preview) { preview.reveal(); }
+}
+
+/** What the preview panel asks of the chat it shows: open a file or a diff, or remember a pick. */
+function previewAction(m) {
+  const entry = [...open.values()].find((o) => o.session.id === m.chat);
+  if (!entry) { return; }
+  if (m.type === 'openFile') { openFile(entry.session, m.path, m.line); }
+  else if (m.type === 'openDiff') { openDiff(entry.session, m.item, m.index); }
+  else if (m.type === 'select') { entry.select = m.file; }
 }
 
 /**
@@ -440,7 +473,8 @@ function addProduced(entry, file) {
   }
   entry.files = [file, ...entry.files.filter((f) => f !== file)].slice(0, 60);
   log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
-  if (frontChat() === entry) { syncPreview(file); }
+  // A file a running subagent writes joins the list without taking the panel away from it.
+  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) ? undefined : file); }
 }
 
 /**
@@ -1381,6 +1415,8 @@ function attachPanel(context, session, panel) {
   const flush = (full) => {
     timer = null;
     if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
+    const entry = open.get(session.id);
+    if (entry && entry.sub && preview) { preview.updateSub(session.id, session.findItem(entry.sub)); }
     const subagents = runningSubagents();
     if (subagents !== shownSubagents || colorOf() !== shownColor) {
       shownSubagents = subagents;
@@ -1418,6 +1454,7 @@ function attachPanel(context, session, panel) {
       case 'handover': handOver(context, session, m.account); break;
       case 'openFile': openFile(session, m.path, m.line); break;
       case 'openDiff': openDiff(session, m.item, m.index); break;
+      case 'showSubagent': showSubagent(session, m.item); break;
       case 'attach': {
         const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });
         if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }
@@ -1477,6 +1514,7 @@ function html(webview, root) {
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+  <link rel="stylesheet" href="${asset('steps.css')}">
   <link rel="stylesheet" href="${asset('chat.css')}">
 </head>
 <body>
@@ -1491,6 +1529,7 @@ function html(webview, root) {
   <div id="menu" hidden></div>
   <script nonce="${nonce}">window.STR = ${strings};</script>
   <script nonce="${nonce}" src="${asset('md.js')}"></script>
+  <script nonce="${nonce}" src="${asset('steps.js')}"></script>
   <script nonce="${nonce}" src="${asset('chat.js')}"></script>
 </body>
 </html>`;
@@ -1551,7 +1590,7 @@ function activate(context) {
   const notes = new NotesProvider();
   // New previews show up without a manual refresh while the panel is on screen.
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
-  preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log);
+  preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log, previewAction);
   selfTest(context);
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },

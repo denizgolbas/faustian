@@ -47,7 +47,7 @@ const STRINGS = {
     rejectAlways: 'Always Reject',
     // chat screen
     vRead: 'Read', vEdit: 'Edited', vDelete: 'Deleted', vMove: 'Moved', vSearch: 'Searched', vExecute: 'Ran', vThink: 'Thought', vFetch: 'Fetched', vOther: 'Tool',
-    vSubagent: 'Subagent', subTask: 'Task', subResult: 'Result', subTool1: '1 tool', subTools: '{0} tools', subPill1: '1 subagent', subPill: '{0} subagents', subPillRunning: '{0} running', subList: 'Subagents', subListRunning: 'Running', subListDone: 'Finished', subNone: 'No subagents in this chat yet',
+    vSubagent: 'Subagent', subShow: 'Show Beside', subSteps: 'Steps', subNoSteps: 'No tool calls yet.', subWorking: 'Working…', subGone: 'This subagent is no longer in the chat.', subTask: 'Task', subResult: 'Result', subTool1: '1 tool', subTools: '{0} tools', subPill1: '1 subagent', subPill: '{0} subagents', subPillRunning: '{0} running', subList: 'Subagents', subListRunning: 'Running', subListDone: 'Finished', subNone: 'No subagents in this chat yet',
     subRunning1: '1 subagent running', subRunning: '{0} subagents running', subStopped: 'stopped', subMore: '{0} earlier',
     thought: 'Thought',
     failed: 'failed',
@@ -149,7 +149,7 @@ const STRINGS = {
     rejectOnce: 'Reddet',
     rejectAlways: 'Hep Reddet',
     vRead: 'Okudu', vEdit: 'Düzenledi', vDelete: 'Sildi', vMove: 'Taşıdı', vSearch: 'Aradı', vExecute: 'Çalıştırdı', vThink: 'Düşündü', vFetch: 'İndirdi', vOther: 'Araç',
-    vSubagent: 'Alt Ajan', subTask: 'Görev', subResult: 'Sonuç', subTool1: '1 araç', subTools: '{0} araç', subPill1: '1 alt ajan', subPill: '{0} alt ajan', subPillRunning: '{0} çalışıyor', subList: 'Alt Ajanlar', subListRunning: 'Çalışıyor', subListDone: 'Bitti', subNone: 'Bu sohbette henüz alt ajan yok',
+    vSubagent: 'Alt Ajan', subShow: 'Yanda Göster', subSteps: 'Adımlar', subNoSteps: 'Henüz araç çağrısı yok.', subWorking: 'Çalışıyor…', subGone: 'Bu alt ajan artık sohbette yok.', subTask: 'Görev', subResult: 'Sonuç', subTool1: '1 araç', subTools: '{0} araç', subPill1: '1 alt ajan', subPill: '{0} alt ajan', subPillRunning: '{0} çalışıyor', subList: 'Alt Ajanlar', subListRunning: 'Çalışıyor', subListDone: 'Bitti', subNone: 'Bu sohbette henüz alt ajan yok',
     subRunning1: '1 alt ajan çalışıyor', subRunning: '{0} alt ajan çalışıyor', subStopped: 'durdu', subMore: '{0} önceki',
     thought: 'Düşündü',
     failed: 'başarısız',
