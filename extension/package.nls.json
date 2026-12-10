@@ -5,6 +5,8 @@
   "cmd.refreshUsage": "Refresh Usage",
   "cmd.tokenUsage": "Token Usage",
   "cmd.searchChats": "Search Chats",
+  "cmd.backup": "Back Up Faustian Data",
+  "cmd.restore": "Restore A Backup",
   "cmd.openHistory": "History And Statistics",
   "cmd.refreshChats": "Refresh Chats",
   "views.chats": "Chats",

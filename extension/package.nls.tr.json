@@ -5,6 +5,8 @@
   "cmd.refreshUsage": "Kullanımı Yenile",
   "cmd.tokenUsage": "Token Kullanımı",
   "cmd.searchChats": "Sohbet Ara",
+  "cmd.backup": "Faustian Verilerini Yedekle",
+  "cmd.restore": "Yedeği Geri Yükle",
   "cmd.openHistory": "Geçmiş Ve İstatistik",
   "cmd.refreshChats": "Sohbetleri Yenile",
   "views.chats": "Sohbetler",

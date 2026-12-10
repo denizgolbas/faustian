@@ -247,6 +247,11 @@ function syncDb(aliases = {}) {
   return db.sync(readAll(), chatNotes().values(), (r) => r.owner || ownerOf(r, aliases));
 }
 
+/** Forgets what was read from the files, after they were changed from outside (a restored backup). */
+function reload() {
+  noted = null;
+}
+
 /** The chats noted so far (chat id + title), so each is written again only when its title changes. */
 let noted = null;
 const NOTES = () => path.join(DIR, 'chats.jsonl');
@@ -287,4 +292,4 @@ function chatNotes() {
   return notes;
 }
 
-module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf, monthOf, tally, add, noteChat, chatNotes, ownerOf, db, syncDb };
+module.exports = { DIR, tokensOf, record, readAll, recentTotals, byChat, stats, weekOf, monthOf, tally, add, noteChat, chatNotes, ownerOf, db, syncDb, reload };

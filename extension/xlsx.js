@@ -20,7 +20,7 @@ function crc32(buf) {
 
 /**
  * Packs files into a zip archive (deflated).
- * @param {{name: string, data: string}[]} files
+ * @param {{name: string, data: string|Buffer}[]} files
  * @returns {Buffer}
  */
 function zip(files) {
@@ -29,7 +29,7 @@ function zip(files) {
   let offset = 0;
   for (const file of files) {
     const name = Buffer.from(file.name, 'utf8');
-    const raw = Buffer.from(file.data, 'utf8');
+    const raw = Buffer.isBuffer(file.data) ? file.data : Buffer.from(file.data, 'utf8');
     const packed = zlib.deflateRawSync(raw);
     const crc = crc32(raw);
     const local = Buffer.alloc(30);
@@ -120,4 +120,33 @@ function workbook(sheets) {
   return zip(files);
 }
 
-module.exports = { workbook };
+/**
+ * Reads the files of a zip archive (stored or deflated entries; no zip64). Used to restore a backup.
+ * @param {Buffer} buf
+ * @returns {{name: string, data: Buffer}[]}
+ */
+function unzip(buf) {
+  let end = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) { if (buf.readUInt32LE(i) === 0x06054b50) { end = i; break; } }
+  if (end < 0) { throw new Error('not a zip file'); }
+  const count = buf.readUInt16LE(end + 10);
+  let at = buf.readUInt32LE(end + 16);
+  const files = [];
+  for (let n = 0; n < count; n++) {
+    if (buf.readUInt32LE(at) !== 0x02014b50) { throw new Error('damaged zip file'); }
+    const method = buf.readUInt16LE(at + 10);
+    const size = buf.readUInt32LE(at + 20);
+    const nameLength = buf.readUInt16LE(at + 28);
+    const extra = buf.readUInt16LE(at + 30);
+    const comment = buf.readUInt16LE(at + 32);
+    const local = buf.readUInt32LE(at + 42);
+    const name = buf.toString('utf8', at + 46, at + 46 + nameLength);
+    const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+    const packed = buf.subarray(start, start + size);
+    if (!name.endsWith('/')) { files.push({ name, data: method === 8 ? zlib.inflateRawSync(packed) : Buffer.from(packed) }); }
+    at += 46 + nameLength + extra + comment;
+  }
+  return files;
+}
+
+module.exports = { workbook, zip, unzip };

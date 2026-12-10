@@ -18,6 +18,7 @@ const tokenlog = require('./tokenlog');
 const chats = require('./chats');
 const { HistoryPanel } = require('./history');
 const report = require('./report');
+const backup = require('./backup');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -745,6 +746,64 @@ async function exportReport(m) {
   else if (answer === t('rpReveal')) { vscode.commands.executeCommand('revealFileInOS', target); }
 }
 
+/** Today as YYYY-MM-DD, for file names. */
+const today = () => report.dayKey(new Date());
+
+/** Saves a backup of Faustian's data (token log, chat topics, account cards, logos) where the user chooses. */
+async function backupData(context) {
+  const downloads = path.join(HOME, 'Downloads');
+  const target = await vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.file(path.join(fs.existsSync(downloads) ? downloads : HOME, `faustian-${t('bkFileName')}-${today()}.zip`)),
+    filters: { [t('bkFilter')]: ['zip'] },
+  });
+  if (!target) { return; }
+  try {
+    const { bytes, manifest } = backup.make(DATA_DIR, { version: context.extension.packageJSON.version, host: os.hostname() });
+    fs.writeFileSync(target.fsPath, bytes, { mode: 0o600 });
+    log('backup written', { turns: manifest.turns, files: manifest.files.length });
+    const answer = await vscode.window.showInformationMessage(t('bkDone', path.basename(target.fsPath), manifest.turns), t('rpReveal'));
+    if (answer === t('rpReveal')) { vscode.commands.executeCommand('revealFileInOS', target); }
+  } catch (err) {
+    vscode.window.showErrorMessage(t('bkFailed', err.message));
+  }
+}
+
+/**
+ * Restores a backup by merging it into the current data, after showing what it adds. The current
+ * data is backed up first, into ~/.faustian/backups.
+ */
+async function restoreData(context) {
+  const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('bkFilter')]: ['zip'] }, openLabel: t('bkRestoreDo') });
+  if (!picked || !picked[0]) { return; }
+  let bytes, preview;
+  try {
+    bytes = fs.readFileSync(picked[0].fsPath);
+    preview = backup.restore(bytes, DATA_DIR, { dryRun: true });
+  } catch (err) {
+    vscode.window.showErrorMessage(err.notBackup ? t('bkNotBackup') : t('bkFailed', err.message));
+    return;
+  }
+  const made = new Date(preview.manifest.made).toLocaleString(i18n.language() === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (!preview.turns && !preview.chats && !preview.cards && !preview.logos) { vscode.window.showInformationMessage(t('bkNothing', made)); return; }
+  const answer = await vscode.window.showWarningMessage(t('bkAsk', made, preview.turns, preview.chats, preview.cards), { modal: true }, t('bkRestoreDo'));
+  if (answer !== t('bkRestoreDo')) { return; }
+  try {
+    const safety = path.join(DATA_DIR, 'backups', `before-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`);
+    fs.mkdirSync(path.dirname(safety), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(safety, backup.make(DATA_DIR, { version: context.extension.packageJSON.version, reason: 'before-restore' }).bytes, { mode: 0o600 });
+    const done = backup.restore(bytes, DATA_DIR);
+    tokenlog.reload();
+    tokenlog.syncDb(owners());
+    log('backup restored', { turns: done.turns, chats: done.chats, cards: done.cards, logos: done.logos });
+    if (panels) { panels.accounts.refresh(); }
+    refreshChatViews();
+    if (done.cards) { refreshUsage(true); }
+    vscode.window.showInformationMessage(t('bkRestored', done.turns, done.chats, done.cards, path.basename(safety)));
+  } catch (err) {
+    vscode.window.showErrorMessage(t('bkFailed', err.message));
+  }
+}
+
 /** A day heading for a moment: today, yesterday, this week or earlier. */
 function dayGroup(ms) {
   const now = new Date(), d = new Date(ms);
@@ -1417,6 +1476,8 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.tokenUsage', () => { history.show('stats'); refreshChats(); }),
     vscode.commands.registerCommand('faustian.openHistory', () => { history.show('chats'); refreshChats(); }),
     vscode.commands.registerCommand('faustian.searchChats', () => searchChats(context)),
+    vscode.commands.registerCommand('faustian.backup', () => backupData(context)),
+    vscode.commands.registerCommand('faustian.restore', () => restoreData(context)),
     vscode.commands.registerCommand('faustian.refreshChats', () => refreshChats(true)),
     vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
     vscode.commands.registerCommand('faustian.addAccount', addAccount),
