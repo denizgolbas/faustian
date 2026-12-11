@@ -333,11 +333,17 @@ class AgentSession {
   }
 
   /** The user's choice on a sign-in card: open the page (accept) or skip it (decline). */
-  answerSignIn(itemId, accept) {
+  async answerSignIn(itemId, accept) {
     const item = this.items.find((i) => i.id === itemId && i.kind === 'signin');
-    if (!item || item.state !== 'ask') { return; }
+    if (!item || item.state !== 'ask' || item.opening) { return; }
+    if (accept) {
+      // Where the page opens is asked first; the card stays as it was when that is left unanswered.
+      item.opening = true;
+      const opened = await Promise.resolve(this.onOpenUrl(item.url, item.server || '')).catch(() => false);
+      item.opening = false;
+      if (opened === false || item.state !== 'ask') { return; }
+    }
     item.state = accept ? 'waiting' : 'skipped';
-    if (accept) { this.onOpenUrl(item.url); }
     this.touch(item);
     const resolve = this.waiters.get(itemId);
     this.waiters.delete(itemId);

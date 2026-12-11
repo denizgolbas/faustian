@@ -48,4 +48,9 @@ function opener(accountId) {
   return file;
 }
 
-module.exports = { open, opener, openedFile, profileOf, hasBrowser: () => !!findBrowser() };
+/** Opens an address in the user's usual browser, exactly as given. */
+function openUsual(url) {
+  spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+}
+
+module.exports = { open, openUsual, opener, openedFile, profileOf, hasBrowser: () => !!findBrowser() };

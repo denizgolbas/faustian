@@ -462,6 +462,25 @@ function signInsOf(s, claudes) {
 }
 
 /**
+ * Opens an MCP server's sign-in page where the user picks: the account's own browser window (which
+ * remembers that account), their usual browser, or nowhere, with the address copied instead.
+ * @returns {Promise<boolean>} False when the question was left unanswered.
+ */
+async function openSignInPage(account, url, server, from) {
+  const choice = await vscode.window.showQuickPick([
+    ...(browser.hasBrowser() ? [{ label: `$(window) ${t('mcpOpenOwn')}`, description: t('mcpOpenOwnHint', account.label), how: 'own' }] : []),
+    { label: `$(globe) ${t('mcpOpenUsual')}`, description: t('mcpOpenUsualHint'), how: 'usual' },
+    { label: `$(copy) ${t('mcpOpenCopy')}`, description: t('mcpOpenCopyHint'), how: 'copy' },
+  ], { placeHolder: t('mcpOpenWhere', server || 'MCP', account.label), ignoreFocusOut: true });
+  if (!choice) { return false; }
+  if (choice.how === 'own') { browser.open(account.id, url); }
+  else if (choice.how === 'usual') { browser.openUsual(url); }
+  else { await vscode.env.clipboard.writeText(url); vscode.window.setStatusBarMessage(t('mcpOpenCopied'), 5000); }
+  log('mcp sign-in opened', { account: account.id, server: server || null, from, how: choice.how });
+  return true;
+}
+
+/**
  * Signs a Claude account in to one MCP server, from the MCP panel. `again` forgets the current
  * sign-in first, so Claude asks for a new one.
  */
@@ -482,9 +501,11 @@ async function mcpSignIn(account, server, again) {
     const name = (String(params.message || '').match(/MCP server (.+)$/) || [])[1] || '';
     if (params.mode !== 'url' || !params.url || name !== server.name) { return Promise.resolve({ action: 'cancel' }); }
     asked = true;
-    browser.open(account.id, params.url);
-    log('mcp sign-in opened', { account: account.id, server: server.name, from: 'panel' });
-    return Promise.resolve({ action: 'accept' });
+    return openSignInPage(account, params.url, server.name, 'panel').then((opened) => {
+      if (opened) { return { action: 'accept' }; }
+      finish('cancel');
+      return { action: 'cancel' };
+    });
   };
   session.elicitationDone = () => finish(true);
   mcpSigningIn.set(key, { session, done: finish });
@@ -1718,7 +1739,7 @@ function attachPanel(context, session, panel) {
   });
   session.onFileTouched = (file) => addProduced(open.get(session.id), file);
   // A sign-in page the agent hands over opens in this account's own browser window, where it stays signed in.
-  session.onOpenUrl = (url) => { if (/^https?:\/\//.test(url)) { browser.open(session.account.id, url); log('mcp sign-in opened', { chat: session.nickname }); } };
+  session.onOpenUrl = (url, server) => (/^https?:\/\//.test(url) ? openSignInPage(session.account, url, server, session.nickname) : false);
   // A reopened chat gets back the documents it had produced, without anything popping up.
   session.onReplayed = (files) => {
     const entry = open.get(session.id);
