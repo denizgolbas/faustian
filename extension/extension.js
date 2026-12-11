@@ -1368,22 +1368,20 @@ async function newChat(context, account) {
     if (answer !== t('adaptersInstall') || !(await installAdapters())) { return; }
     try { command = commandFor(picked.account); } catch (again) { vscode.window.showErrorMessage(again.message); return; }
   }
-  // The agent is started first, so the account's earlier chats can be offered: the folders it has
-  // worked in become projects to pick, and a folder's chats can be continued.
+  // The folder picker opens at once; the agent starts behind it. Once it answers, the folders it has
+  // worked in join the picker as projects, and a folder's chats can be continued.
   const session = new AgentSession({ account: picked.account, nickname: nextNickname(), cwd: HOME, command });
-  let earlier = [];
-  try {
-    earlier = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: t('connecting', TOOLS[picked.account.tool].name) }, async () => {
-      await session.connect();
-      return session.listSessions().catch(() => []);
-    });
-  } catch (err) {
+  const listing = session.connect()
+    .then(() => session.listSessions().catch(() => []))
+    .then((list) => ({ list }), (error) => ({ error }));
+  const place = await pickPlace(listing);
+  if (!place) { session.close(); return; }
+  const { list: earlier, error } = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: t('connecting', TOOLS[picked.account.tool].name) }, () => listing);
+  if (error) {
     session.close();
-    vscode.window.showErrorMessage(t('startFailed', err.message));
+    vscode.window.showErrorMessage(t('startFailed', error.message));
     return;
   }
-  const place = await pickPlace(earlier);
-  if (!place) { session.close(); return; }
   let resumeId = null;
   const chats = earlier.filter((c) => c.cwd === place.cwd);
   if (chats.length) {
@@ -1419,34 +1417,56 @@ function when(ms) {
  * Asks where the agent should work: the free area (no project, the home folder) or a project
  * folder. Offered, in order: the folder open in the window, the folders this account already has
  * chats in (whatever program they were made in), folders used before, and repositories on disk.
- * @param {{cwd: string, updatedAt: number}[]} earlier The account's earlier chats.
+ * The picker shows at once; the folders with chats are added when the agent has listed them.
+ * @param {Promise<{list?: {cwd: string, updatedAt: number}[], error?: Error}>} listing The account's earlier chats, on their way.
  * @returns {Promise<{cwd: string, project: boolean} | undefined>}
  */
-async function pickPlace(earlier) {
+async function pickPlace(listing) {
   const open = workspacePaths();
-  // Folders with chats, newest chat first, each with how many chats it has.
-  const withChats = new Map();
-  for (const chat of earlier) {
-    if (chat.cwd === HOME || open.includes(chat.cwd) || !fs.existsSync(chat.cwd)) { continue; }
-    const entry = withChats.get(chat.cwd) || { count: 0, last: 0 };
-    entry.count += 1;
-    entry.last = Math.max(entry.last, chat.updatedAt);
-    withChats.set(chat.cwd, entry);
-  }
-  const listed = projects.list().filter((p) => !open.includes(p.path) && !withChats.has(p.path));
   const item = (folder, note) => ({ label: `$(folder) ${path.basename(folder)}`, description: [note, path.dirname(folder).replace(HOME, '~')].filter(Boolean).join(' · '), cwd: folder, project: true });
   const chatNote = (c) => `${c.count === 1 ? t('chats1') : t('chats', c.count)} · ${when(c.last)}`;
-  const picked = await vscode.window.showQuickPick(
-    [
+  const itemsFor = (earlier) => {
+    // Folders with chats, newest chat first, each with how many chats it has.
+    const withChats = new Map();
+    for (const chat of earlier) {
+      if (chat.cwd === HOME || open.includes(chat.cwd) || !fs.existsSync(chat.cwd)) { continue; }
+      const entry = withChats.get(chat.cwd) || { count: 0, last: 0 };
+      entry.count += 1;
+      entry.last = Math.max(entry.last, chat.updatedAt);
+      withChats.set(chat.cwd, entry);
+    }
+    const listed = projects.list().filter((p) => !open.includes(p.path) && !withChats.has(p.path));
+    return [
       { label: `$(comment) ${t('freeArea')}`, description: t('freeAreaHint'), cwd: HOME, project: false },
       { label: t('projects'), kind: vscode.QuickPickItemKind.Separator },
       ...open.map((f) => item(f, t('openHere'))),
       ...[...withChats.entries()].sort((x, y) => y[1].last - x[1].last).slice(0, 40).map(([folder, c]) => item(folder, chatNote(c))),
       ...listed.map((p) => item(p.path, p.lastUsed ? t('usedBefore') : '')),
       { label: `$(folder-opened) ${t('chooseFolder')}`, choose: true },
-    ],
-    { placeHolder: t('pickPlace'), matchOnDescription: true },
-  );
+    ];
+  };
+  const quick = vscode.window.createQuickPick();
+  quick.placeholder = t('pickPlace');
+  quick.matchOnDescription = true;
+  quick.items = itemsFor([]);
+  quick.busy = true;
+  const picked = await new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => { if (!settled) { settled = true; resolve(value); quick.dispose(); } };
+    quick.onDidAccept(() => finish(quick.selectedItems[0]));
+    quick.onDidHide(() => finish(undefined));
+    listing.then(({ list, error }) => {
+      if (settled) { return; }
+      quick.busy = false;
+      // A failed start is reported once a place is picked; the picker is left as it is.
+      if (error || !list.length) { return; }
+      const active = quick.activeItems[0];
+      quick.items = itemsFor(list);
+      const again = active && quick.items.find((i) => i.label === active.label && i.cwd === active.cwd && i.choose === active.choose);
+      if (again) { quick.activeItems = [again]; }
+    });
+    quick.show();
+  });
   if (!picked) { return undefined; }
   if (!picked.choose) { return { cwd: picked.cwd, project: picked.project }; }
   const chosen = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, canSelectMany: false, defaultUri: vscode.Uri.file(HOME), openLabel: t('chooseFolderDo') });
