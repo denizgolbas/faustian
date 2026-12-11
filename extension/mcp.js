@@ -255,11 +255,16 @@ function forSession(account, cwd, caps = {}, native = [], opts = {}) {
     if (!gets(s, account)) { continue; }
     if ((s.type === 'http' && !caps.http) || (s.type === 'sse' && !caps.sse) || (s.type === 'stdio' && !s.command) || (s.type !== 'stdio' && !s.url)) { continue; }
     if (!commandFound(s, cwd, opts.path)) { if (opts.skipped) { opts.skipped.push(s.name); } continue; }
-    picked.set(s.name, s.type === 'stdio'
-      ? { name: s.name, command: s.command, args: s.args, env: Object.entries(s.env).map(([name, value]) => ({ name, value })) }
-      : { type: s.type, name: s.name, url: s.url, headers: Object.entries(s.headers).map(([name, value]) => ({ name, value })) });
+    picked.set(s.name, entryOf(s));
   }
   return [...picked.values()];
+}
+
+/** A server as a chat is given it (ACP's `mcpServers`). */
+function entryOf(s) {
+  return s.type === 'stdio'
+    ? { name: s.name, command: s.command, args: s.args, env: Object.entries(s.env).map(([name, value]) => ({ name, value })) }
+    : { type: s.type, name: s.name, url: s.url, headers: Object.entries(s.headers).map(([name, value]) => ({ name, value })) };
 }
 
 /** Keeps a choice about a server: on or off, and which accounts get it (`null` for all). */
@@ -292,4 +297,4 @@ function remove(key) {
   save(data);
 }
 
-module.exports = { all, forSession, gets, commandFound, choose, add, remove, parseToml, FILE };
+module.exports = { all, forSession, gets, commandFound, choose, add, remove, parseToml, FILE, entryOf };

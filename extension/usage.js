@@ -71,15 +71,71 @@ async function readStatus(account, opts = {}) {
  * a fallback) it is the `.credentials.json` file in the account directory.
  */
 function claudeCredentials(account) {
+  return claudeStore(account).data?.claudeAiOauth || null;
+}
+
+/** The Keychain item of a Claude account's sign-ins (macOS). */
+const keychainService = (account) => (account.isDefault ? 'Claude Code-credentials' : 'Claude Code-credentials-' + crypto.createHash('sha256').update(account.directory.normalize('NFC')).digest('hex').slice(0, 8));
+
+/**
+ * Everything a Claude account keeps signed in: the account itself (`claudeAiOauth`) and its MCP
+ * servers (`mcpOAuth`). From the Keychain on macOS, else from `.credentials.json`.
+ * @returns {{data: object|null, where: 'keychain'|'file'|null}}
+ */
+function claudeStore(account) {
   if (process.platform === 'darwin') {
-    const service = account.isDefault ? 'Claude Code-credentials' : 'Claude Code-credentials-' + crypto.createHash('sha256').update(account.directory.normalize('NFC')).digest('hex').slice(0, 8);
     try {
-      const raw = execFileSync('/usr/bin/security', ['find-generic-password', '-s', service, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const raw = execFileSync('/usr/bin/security', ['find-generic-password', '-s', keychainService(account), '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
       const parsed = JSON.parse(raw.trim());
-      if (parsed.claudeAiOauth) { return parsed.claudeAiOauth; }
+      if (parsed && typeof parsed === 'object') { return { data: parsed, where: 'keychain' }; }
     } catch { /* not in the Keychain; try the file */ }
   }
-  return readJSON(path.join(account.directory, '.credentials.json'))?.claudeAiOauth || null;
+  const file = readJSON(path.join(account.directory, '.credentials.json'));
+  return file ? { data: file, where: 'file' } : { data: null, where: null };
+}
+
+/**
+ * A Claude account's MCP sign-ins, by server name: `in` (signed in, or able to renew), `expired`
+ * (the key ran out and cannot be renewed) or `out` (a sign-in was started but never finished).
+ * Servers the account never signed in to are not listed.
+ * @returns {Map<string, 'in'|'expired'|'out'>}
+ */
+function claudeMcpSignIns(account) {
+  const found = new Map();
+  for (const entry of Object.values(claudeStore(account).data?.mcpOAuth || {})) {
+    if (!entry || !entry.serverName) { continue; }
+    const state = entry.refreshToken || (entry.accessToken && !(typeof entry.expiresAt === 'number' && entry.expiresAt < Date.now())) ? 'in'
+      : entry.accessToken ? 'expired' : 'out';
+    // A server can have more than one entry (its address changed): the best one counts.
+    const order = { in: 2, expired: 1, out: 0 };
+    if (!found.has(entry.serverName) || order[state] > order[found.get(entry.serverName)]) { found.set(entry.serverName, state); }
+  }
+  return found;
+}
+
+/**
+ * Forgets a Claude account's sign-in to one MCP server, as `claude mcp logout` does; the account's
+ * own sign-in and its other servers are left as they are.
+ * @returns {boolean} Whether there was one to forget.
+ */
+function forgetClaudeMcp(account, serverName) {
+  const store = claudeStore(account);
+  const all = store.data && store.data.mcpOAuth;
+  if (!all) { return false; }
+  const keys = Object.keys(all).filter((k) => all[k] && all[k].serverName === serverName);
+  if (!keys.length) { return false; }
+  for (const k of keys) { delete all[k]; }
+  const text = JSON.stringify(store.data);
+  if (store.where === 'keychain') {
+    const service = keychainService(account);
+    const info = execFileSync('/usr/bin/security', ['find-generic-password', '-s', service], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const owner = (info.match(/"acct"<blob>="([^"]*)"/) || [])[1] || os.userInfo().username;
+    // Through standard input, as Claude Code itself writes it, so the keys never show in a process list.
+    execFileSync('/usr/bin/security', ['-i'], { input: `add-generic-password -U -a "${owner.replace(/"/g, '')}" -s "${service}" -X "${Buffer.from(text, 'utf8').toString('hex')}"\n`, stdio: ['pipe', 'ignore', 'pipe'] });
+  } else {
+    fs.writeFileSync(path.join(account.directory, '.credentials.json'), text, { mode: 0o600 });
+  }
+  return true;
 }
 
 async function claude(account, s, opts) {
@@ -345,4 +401,4 @@ function gemini(account, s) {
   s.note = 'usageNotAvailable';
 }
 
-module.exports = { readStatus };
+module.exports = { readStatus, claudeMcpSignIns, forgetClaudeMcp };

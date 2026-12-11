@@ -142,25 +142,68 @@
   /** A few names, then how many more. */
   const listed = (names) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} +${names.length - 4}` : names.join(', '));
 
-  function mcpRow(s, st) {
-    const sel = mcpView.open === s.key;
+  /** True in the editor tab: a server opens in a dialog over the list instead of under its row. */
+  const wide = () => document.body.classList.contains('wide');
+
+  /** Each Claude account's sign-in to the server, with what can be done about it. */
+  function mcpSignIns(s, st) {
+    if (!s.signIns || !s.signIns.length) { return ''; }
+    const key = esc(s.key);
+    const rows = s.signIns.map((x) => {
+      const a = st.accounts.find((y) => y.id === x.account);
+      if (!a) { return ''; }
+      const btn = (act, label, pri) => `<button class="${pri ? 'pri' : ''}" data-mcp="${act}" data-key="${key}" data-account="${esc(a.id)}">${esc(T(label))}</button>`;
+      const acts = x.state === 'busy' ? btn('signInCancel', 'sCancel')
+        : x.state === 'in' ? btn('signInAgain', 'mcpSignInAgain') + btn('signOut', 'mcpSignOut')
+        : btn('signIn', 'mcpSignInDo', true) + (x.state === 'expired' ? btn('signOut', 'mcpSignOut') : '');
+      return `<div class="auth"><i class="dot" style="background:${esc(a.color)}"></i><span class="who">${esc(a.short)}</span><span class="st ${esc(x.state)}">${esc(T('mcpAuth_' + x.state))}</span><span class="acts">${acts}</span></div>`;
+    }).join('');
+    return `<div class="lab">${esc(T('mcpSignIns'))}</div><div class="auths">${rows}</div><small class="wrap">${esc(T('mcpAuthNote'))}</small>`;
+  }
+
+  /** "2 of 3 signed in", for the row. */
+  function signedCount(s) {
+    if (!s.signIns || !s.signIns.length) { return ''; }
+    const n = s.signIns.filter((x) => x.state === 'in').length;
+    return ` · <span class="${n === s.signIns.length ? 'okc' : 'miss'}">${esc(T('mcpSignedCount', n, s.signIns.length))}</span>`;
+  }
+
+  function mcpDetail(s, st) {
     const gets = (id) => s.native.includes(id) || s.allowed.includes(id);
-    const count = st.accounts.filter((a) => gets(a.id)).length;
-    const who = !s.enabled ? T('mcpOff') : count === st.accounts.length ? T('mcpAllAccounts') : T('mcpSomeAccounts', count, st.accounts.length);
     const nativeNames = st.accounts.filter((a) => s.native.includes(a.id)).map((a) => a.name).join(', ');
     const key = esc(s.key);
-    const detail = sel ? `<div class="hov">
+    return `<div class="hov">
         <div class="kv"><span>${esc(T('mcpSource'))}</span><span>${esc(s.file)}</span><span>${esc(T('mcpWhere'))}</span><span>${esc(s.scopeShown || T('mcpEverywhere'))}</span>
         ${s.envKeys.length ? `<span>${esc(T('mcpEnv'))}</span><span>${esc(listed(s.envKeys))}</span>` : ''}${s.headerKeys.length ? `<span>${esc(T('mcpHeaders'))}</span><span>${esc(listed(s.headerKeys))}</span>` : ''}</div>
         <div class="lab">${esc(T('mcpAccounts'))}</div>
         <div class="chips">${st.accounts.map((a) => `<button class="chip${gets(a.id) ? ' on' : ''}${s.native.includes(a.id) ? ' nat' : ''}" data-mcp="account" data-key="${key}" data-account="${esc(a.id)}" style="--c:${esc(a.color)}"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.short)}</button>`).join('')}</div>
         ${nativeNames ? `<small class="wrap">${esc(T('mcpNative', nativeNames))}</small>` : ''}
+        ${mcpSignIns(s, st)}
         <div class="btns"><button data-mcp="toggle" data-key="${key}">${esc(T(s.enabled ? 'mcpTurnOff' : 'mcpTurnOn'))}</button><button data-mcp="file" data-key="${key}">${esc(T('mcpOpenFile'))}</button>${s.source === 'faustian' ? `<button data-mcp="remove" data-key="${key}">${esc(T('mcpRemove'))}</button>` : ''}</div>
-      </div>` : '';
+      </div>`;
+  }
+
+  function mcpRow(s, st) {
+    const sel = mcpView.open === s.key;
+    const gets = (id) => s.native.includes(id) || s.allowed.includes(id);
+    const count = st.accounts.filter((a) => gets(a.id)).length;
+    const who = !s.enabled ? T('mcpOff') : count === st.accounts.length ? T('mcpAllAccounts') : T('mcpSomeAccounts', count, st.accounts.length);
+    const key = esc(s.key);
     return `<div class="mrow${sel ? ' sel' : ''}${s.enabled ? '' : ' off'}" data-mrow="${key}">
       <i class="dot" style="background:${s.enabled ? 'var(--ok)' : 'var(--muted)'}"></i><span class="t">${esc(s.name)}</span><span class="badge">${esc(T(s.type === 'stdio' ? 'mcpCommand' : 'mcpAddress'))}</span>
-      <span class="m">${esc(T(SOURCE_NAMES[s.source]))} · ${esc(who)}${s.missing ? ` · <span class="miss">${esc(T('mcpMissing'))}</span>` : ''}</span><span class="m tgt">${esc(s.target)}</span>
-      ${detail}</div>`;
+      <span class="m">${esc(T(SOURCE_NAMES[s.source]))} · ${esc(who)}${signedCount(s)}${s.missing ? ` · <span class="miss">${esc(T('mcpMissing'))}</span>` : ''}</span><span class="m tgt">${esc(s.target)}</span>
+      ${sel && !wide() ? mcpDetail(s, st) : ''}</div>`;
+  }
+
+  /** The server opened in the tab, as a dialog over the list. */
+  function mcpModal(st) {
+    const s = wide() && st.servers.find((x) => x.key === mcpView.open);
+    if (!s) { return ''; }
+    return `<div class="mback" data-mclose="1"><div class="modal" role="dialog" aria-label="${esc(s.name)}">
+      <div class="mhead"><i class="dot" style="background:${s.enabled ? 'var(--ok)' : 'var(--muted)'}"></i><b>${esc(s.name)}</b><span class="badge">${esc(T(s.type === 'stdio' ? 'mcpCommand' : 'mcpAddress'))}</span><button class="x" data-mclose="1" title="${esc(T('sClose'))}">×</button></div>
+      <div class="tgt">${esc(s.target)}</div>
+      ${mcpDetail(s, st)}
+    </div></div>`;
   }
 
   function mcpForm(st) {
@@ -185,7 +228,7 @@
     }
     const body = [...groups].filter(([, list]) => list.length).map(([scope, list]) => `<div class="day">${esc(scope ? T('mcpInProject', list[0].scopeName) : T('mcpEverywhere'))}</div>${list.map((s) => mcpRow(s, st)).join('')}`).join('');
     return `<div class="mtop">${mcpView.adding ? '' : `<button class="pri" data-mf="add">${esc(T('mcpAdd'))}</button>`}<small class="wrap">${esc(T('mcpNote'))}</small></div>
-      ${mcpView.adding ? mcpForm(st) : ''}${body || `<div class="empty">${esc(T('mcpEmpty'))}</div>`}`;
+      ${mcpView.adding ? mcpForm(st) : ''}${body || `<div class="empty">${esc(T('mcpEmpty'))}</div>`}${mcpModal(st)}`;
   }
 
   /** A typed command split into its words; quoted parts stay whole. */
@@ -196,6 +239,9 @@
 
   /** Clicks inside the MCP panel: the form and opening rows stay here; changes go to the editor. */
   function mcpClick(e) {
+    // The dialog closes from its × or a click beside it.
+    const close = e.target.closest('[data-mclose]');
+    if (close && (e.target === close || close.classList.contains('x'))) { mcpView.open = null; draw(); return; }
     const f = e.target.closest('[data-mf]');
     if (f) {
       const act = f.dataset.mf;
@@ -215,11 +261,11 @@
     const b = e.target.closest('[data-mcp]');
     if (b) {
       if (b.classList.contains('nat')) { return; }
-      vscode.postMessage({ type: { toggle: 'mcpToggle', account: 'mcpAccount', file: 'mcpFile', remove: 'mcpRemove' }[b.dataset.mcp], key: b.dataset.key, account: b.dataset.account });
+      vscode.postMessage({ type: { toggle: 'mcpToggle', account: 'mcpAccount', file: 'mcpFile', remove: 'mcpRemove', signIn: 'mcpSignIn', signInAgain: 'mcpSignInAgain', signOut: 'mcpSignOut', signInCancel: 'mcpSignInCancel' }[b.dataset.mcp], key: b.dataset.key, account: b.dataset.account });
       return;
     }
     const row = e.target.closest('[data-mrow]');
-    if (row && !e.target.closest('.hov')) { mcpView.open = mcpView.open === row.dataset.mrow ? null : row.dataset.mrow; draw(); }
+    if (row && !e.target.closest('.hov') && !e.target.closest('.modal')) { mcpView.open = mcpView.open === row.dataset.mrow ? null : row.dataset.mrow; draw(); }
   }
 
   const draw = () => {
@@ -259,7 +305,7 @@
       return true;
     }
     const row = e.target.closest('[data-row]');
-    if (row && !e.target.closest('.hov')) {
+    if (row && !e.target.closest('.hov') && !e.target.closest('.modal')) {
       const id = row.dataset.row;
       view.sel = view.sel === id ? null : id;
       const c = state.chats.find((x) => x.sessionId === id);
@@ -307,6 +353,10 @@
     // The account being coloured may be gone by now.
     if (picking && !(last.accounts || []).some((a) => a.id === picking.id)) { picking = null; }
     if (!pickerOpen) { draw(); }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && window.KIND === 'mcp' && wide() && mcpView.open) { mcpView.open = null; draw(); }
   });
 
   vscode.postMessage({ type: 'ready' });

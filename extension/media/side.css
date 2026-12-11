@@ -106,3 +106,30 @@ body.wide { padding: 18px 24px 32px; font-size: 13px; }
 body.wide #root { max-width: 860px; margin: 0 auto; }
 body.wide .mrow { margin: 0 -12px; padding: 7px 12px; border-radius: 4px; }
 body.wide .mform { max-width: 560px; }
+
+/* MCP sign-ins per account. */
+.auths { display: flex; flex-direction: column; gap: 3px; margin-bottom: 4px; }
+.auth { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 3px 0; }
+.auth .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.auth .st { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.auth .st.in { color: var(--ok); }
+.auth .st.expired { color: var(--warn); }
+.auth .st.busy { color: var(--vscode-textLink-foreground); }
+.auth .acts { grid-column: 2 / span 2; display: flex; gap: 4px; flex-wrap: wrap; margin: 0; padding: 0; border: none; }
+.mrow { grid-template-columns: 7px minmax(0, 1fr) auto; }
+.mrow .hov, .auth { min-width: 0; }
+body.wide .auth { grid-template-columns: 8px minmax(0, 1fr) auto auto; }
+body.wide .auth .acts { grid-column: auto; }
+.mrow .m .okc { color: var(--ok); }
+.hov small.wrap { display: block; margin: 2px 0 8px; color: var(--muted); }
+
+/* A server opened in the tab: a dialog over the list. */
+.mback { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-start; justify-content: center; padding: 9vh 16px 16px; }
+.modal { width: min(640px, 100%); max-height: 80vh; overflow: auto; background: var(--vscode-editorWidget-background, var(--vscode-editor-background)); border: 1px solid var(--line); border-radius: 9px; padding: 14px 16px 12px; box-shadow: 0 14px 44px rgba(0, 0, 0, .5); cursor: default; }
+.mhead { display: flex; align-items: center; gap: 8px; }
+.mhead b { font-size: 14px; font-weight: 600; }
+.mhead .badge { margin-right: auto; }
+.mhead .x { border: none; background: none; font-size: 18px; line-height: 1; padding: 0 4px; color: var(--muted); }
+.modal .tgt { font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; color: var(--muted); margin: 3px 0 0 15px; overflow-wrap: anywhere; }
+.modal .hov { margin: 12px 0 0; background: none; border: none; padding: 0; }
+.modal .hov .btns { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }

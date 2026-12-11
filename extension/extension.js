@@ -7,7 +7,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { AgentSession } = require('./session');
 const { SidePanel } = require('./sidebar');
-const { readStatus } = require('./usage');
+const usage = require('./usage');
+const { readStatus } = usage;
 const { NotesProvider } = require('./notes');
 const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
@@ -413,6 +414,7 @@ function shownTarget(s) {
 /** The MCP panel state: every server, where it comes from and which accounts get it. */
 function mcpState() {
   const accounts = loadAccounts();
+  const claudes = claudeSignIns(accounts);
   const native = new Map(accounts.map((a) => [a.id, nativeMcp(a)]));
   const name = (folder) => path.basename(folder);
   return {
@@ -422,8 +424,94 @@ function mcpState() {
       key: s.key, name: s.name, source: s.source, scope: s.scope, scopeShown: s.scope ? s.scope.replace(HOME, '~') : null, scopeName: s.scope ? name(s.scope) : null, type: s.type,
       target: shownTarget(s), envKeys: Object.keys(s.env), headerKeys: Object.keys(s.headers), enabled: s.enabled, allowed: accounts.filter((a) => mcp.gets(s, a)).map((a) => a.id),
       missing: !mcp.commandFound(s, s.scope, SEARCH_PATH), file: s.file.replace(HOME, '~'), native: accounts.filter((a) => native.get(a.id).includes(s.source)).map((a) => a.id),
+      signIns: signInsOf(s, claudes),
     })),
   };
+}
+
+// ---- MCP sign-ins per account ----
+// A server that signs in with OAuth is signed in to by each Claude account on its own; Claude keeps
+// the sign-in with the account. Signing in from the MCP panel opens a chat-less session of that
+// account with only that server: Claude asks for the sign-in as it would at a chat's start, the page
+// opens in the account's own browser window, and the session closes once Claude says it went through.
+
+/** Sign-ins under way, by `account|server`: the session waiting for it. @type {Map<string, {session: AgentSession, done: (ok: boolean) => void}>} */
+const mcpSigningIn = new Map();
+
+/** Claude accounts and what each has signed in to, read once per panel state. */
+function claudeSignIns(accounts) {
+  return accounts.filter((a) => a.tool === 'claude').map((a) => {
+    let seen = new Map();
+    try { seen = usage.claudeMcpSignIns(a); } catch { /* unreadable: shown as not signed in */ }
+    let asked = {};
+    try { asked = JSON.parse(fs.readFileSync(path.join(a.isDefault ? path.join(HOME, '.claude') : a.directory, 'mcp-needs-auth-cache.json'), 'utf8')) || {}; } catch { /* none */ }
+    return { account: a, seen, asked: new Set(Object.keys(asked)) };
+  });
+}
+
+/**
+ * A server's sign-in per Claude account that gets it, or null for a server that does not sign in
+ * (a command, or an address no account was ever asked to sign in to).
+ */
+function signInsOf(s, claudes) {
+  if (s.type === 'stdio' || !claudes.some((c) => c.seen.has(s.name) || c.asked.has(s.name))) { return null; }
+  return claudes.filter((c) => mcp.gets(s, c.account) || nativeMcp(c.account).includes(s.source)).map((c) => ({
+    account: c.account.id,
+    state: mcpSigningIn.has(`${c.account.id}|${s.name}`) ? 'busy' : c.seen.get(s.name) || 'out',
+  }));
+}
+
+/**
+ * Signs a Claude account in to one MCP server, from the MCP panel. `again` forgets the current
+ * sign-in first, so Claude asks for a new one.
+ */
+async function mcpSignIn(account, server, again) {
+  const key = `${account.id}|${server.name}`;
+  if (mcpSigningIn.has(key)) { return; }
+  if (again) { try { usage.forgetClaudeMcp(account, server.name); } catch (err) { log('mcp sign-out failed', { account: account.id, server: server.name, error: err.message }); } }
+  let command;
+  try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return; }
+  const cwd = server.scope && fs.existsSync(server.scope) ? server.scope : HOME;
+  const session = new AgentSession({ account, nickname: '', cwd, command });
+  // Only this server, unless Claude reads it from its own settings (then it comes by itself).
+  session.mcpServers = () => (nativeMcp(account).includes(server.source) ? [] : [mcp.entryOf(server)]);
+  let finish;
+  const done = new Promise((resolve) => { finish = resolve; });
+  let asked = false;
+  session.elicitation = (params) => {
+    const name = (String(params.message || '').match(/MCP server (.+)$/) || [])[1] || '';
+    if (params.mode !== 'url' || !params.url || name !== server.name) { return Promise.resolve({ action: 'cancel' }); }
+    asked = true;
+    browser.open(account.id, params.url);
+    log('mcp sign-in opened', { account: account.id, server: server.name, from: 'panel' });
+    return Promise.resolve({ action: 'accept' });
+  };
+  session.elicitationDone = () => finish(true);
+  mcpSigningIn.set(key, { session, done: finish });
+  if (panels && panels.mcp) { panels.mcp.refresh(); }
+  // Claude waits up to ten minutes for a sign-in; a server that asks for none is settled sooner.
+  const timer = setTimeout(() => finish(false), 10 * 60 * 1000);
+  const quiet = setTimeout(() => { if (!asked) { finish(null); } }, 45 * 1000);
+  let ok = false;
+  try {
+    await session.connect();
+    await session.open();
+    ok = await done;
+  } catch (err) {
+    log('mcp sign-in failed', { account: account.id, server: server.name, error: err.message });
+  } finally {
+    clearTimeout(timer);
+    clearTimeout(quiet);
+    mcpSigningIn.delete(key);
+    try { session.close(); } catch { /* already gone */ }
+  }
+  const now = (() => { try { return usage.claudeMcpSignIns(account).get(server.name); } catch { return null; } })();
+  log('mcp sign-in finished', { account: account.id, server: server.name, ok, now });
+  if (now === 'in') { vscode.window.setStatusBarMessage(t('mcpSignedInTo', server.name, account.label), 5000); }
+  else if (ok === 'cancel') { /* the user stopped it */ }
+  else if (ok !== null && ok !== undefined) { vscode.window.showWarningMessage(t('mcpSignInNotDone', server.name, account.label)); }
+  else { vscode.window.showInformationMessage(t('mcpNoSignInAsked', server.name)); }
+  if (panels && panels.mcp) { panels.mcp.refresh(); }
 }
 
 /** What the MCP panel asks for: switch a server, choose its accounts, add or remove one, open its file. */
@@ -449,6 +537,20 @@ async function mcpAction(m) {
     const yes = await vscode.window.showWarningMessage(t('mcpRemoveAsk', server.name), { modal: true }, t('mcpRemoveDo'));
     if (yes !== t('mcpRemoveDo')) { return; }
     mcp.remove(server.key);
+  }
+  else if (['mcpSignIn', 'mcpSignInAgain', 'mcpSignOut', 'mcpSignInCancel'].includes(m.type) && server) {
+    const account = loadAccounts().find((a) => a.id === m.account && a.tool === 'claude');
+    if (!account) { return; }
+    if (m.type === 'mcpSignInCancel') { const busy = mcpSigningIn.get(`${account.id}|${server.name}`); if (busy) { busy.done('cancel'); } return; }
+    if (m.type === 'mcpSignOut') {
+      const yes = await vscode.window.showWarningMessage(t('mcpSignOutAsk', server.name, account.label), { modal: true }, t('mcpSignOut'));
+      if (yes !== t('mcpSignOut')) { return; }
+      try { usage.forgetClaudeMcp(account, server.name); log('mcp signed out', { account: account.id, server: server.name }); }
+      catch (err) { vscode.window.showErrorMessage(err.message); }
+    } else {
+      mcpSignIn(account, server, m.type === 'mcpSignInAgain');
+      return;
+    }
   }
   else if (m.type === 'mcpFile' && server && fs.existsSync(server.file)) { await vscode.window.showTextDocument(vscode.Uri.file(server.file), { preview: true }); return; }
   if (panels && panels.mcp) { panels.mcp.refresh(); }
