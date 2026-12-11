@@ -3,15 +3,38 @@
 (function () {
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-  /** Inline formats: code, bold, italic, link. */
+  /** Web addresses in already-escaped text become links; stray punctuation after them stays text. */
+  function linkify(html, hold = (x) => x) {
+    return html
+      .replace(/&lt;(https?:\/\/(?:[^\s&<]|&amp;)+)&gt;/g, (all, url) => hold(`<a href="${url}">${url}</a>`))
+      .replace(/\bhttps?:\/\/(?:[^\s&<\u0000]|&amp;)+/g, (url) => {
+        let tail = '';
+        for (;;) {
+          const m = url.match(/[.,;:!?'*\]]+$/) || (url.endsWith(')') && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length ? [')'] : null);
+          if (!m) { break; }
+          tail = m[0] + tail;
+          url = url.slice(0, -m[0].length);
+        }
+        return hold(`<a href="${url}">${url}</a>`) + tail;
+      });
+  }
+
+  /** Inline formats: code, bold, italic, link, bare web address. */
   function inline(s) {
-    return esc(s)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?![*\w])/g, '$1<i>$2</i>')
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>')
+    // Code and links are set aside first, so formatting never reaches into them.
+    const kept = [];
+    const hold = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+    let out = esc(s)
+      .replace(/`([^`]+)`/g, (all, code) => hold(`<code>${code}</code>`))
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, (all, text, url) => hold(`<a href="${url}">${text}</a>`))
       // Links to local files open in the editor instead of leaving it.
-      .replace(/\[([^\]]+)\]\(file:\/\/(\/[^)\s]+)\)/g, (all, text, file) => `<a class="path" data-act="file" data-path="${decodeURIComponent(file)}">${text}</a>`);
+      .replace(/\[([^\]]+)\]\(file:\/\/(\/[^)\s]+)\)/g, (all, text, file) => hold(`<a class="path" data-act="file" data-path="${decodeURIComponent(file)}">${text}</a>`));
+    out = linkify(out, hold)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?![*\w])/g, '$1<i>$2</i>');
+    // Restored twice: a link's text may itself hold set-aside code.
+    for (let i = 0; i < 2; i++) { out = out.replace(/\u0000(\d+)\u0000/g, (all, n) => kept[n]); }
+    return out;
   }
 
   /** Converts blocks: heading, list, code block, table, quote, paragraph. */
@@ -48,5 +71,5 @@
     return out.join('');
   }
 
-  window.FaustianMarkdown = { esc, inline, markdown };
+  window.FaustianMarkdown = { esc, inline, linkify, markdown };
 })();

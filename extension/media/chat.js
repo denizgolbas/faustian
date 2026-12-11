@@ -20,7 +20,7 @@
   let meta = { state: 'starting', options: [], commands: [], queued: [], peers: [], accounts: [], nickname: '', account: { tool: 'claude', label: '' }, usage: null };
 
   // The Markdown renderer is shared with the preview panel (media/md.js).
-  const { esc, markdown } = window.FaustianMarkdown;
+  const { esc, linkify, markdown } = window.FaustianMarkdown;
   const busy = () => ['starting', 'running', 'permission'].includes(meta.state);
 
   // Tool calls, diffs and input/output boxes are drawn by the code shared with the preview panel (media/steps.js).
@@ -53,7 +53,7 @@
     switch (item.kind) {
       case 'user':
         node.className = 'user';
-        node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><time>${item.label ? `<b>${esc(item.label)}</b> · ` : ''}${new Date(item.time).toLocaleTimeString(STR.lang === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</time><div class="box">${esc(item.text)}</div>`;
+        node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><time>${item.label ? `<b>${esc(item.label)}</b> · ` : ''}${new Date(item.time).toLocaleTimeString(STR.lang === 'tr' ? 'tr-TR' : 'en-GB', { hour: '2-digit', minute: '2-digit' })}</time><div class="box">${linkify(esc(item.text))}</div>`;
         break;
       case 'agent':
         node.innerHTML = `<button class="copy" data-act="copy" data-key="${item.id}">${esc(T('copy'))}</button><div class="md">${markdown(item.text)}</div>`;
