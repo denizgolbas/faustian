@@ -291,8 +291,45 @@ class AgentSession {
   elicitation(params) {
     if (params.mode !== 'url' || !params.url) { return Promise.resolve({ action: 'decline' }); }
     const server = (String(params.message || '').match(/MCP server (.+)$/) || [])[1] || '';
+    // Claude asks at chat start for every server that needs a sign-in, one after the other. That is
+    // put off: the server stays listed as needing one, and the agent asks through the server's
+    // authenticate tool when it actually needs it (see signInFromTool).
+    if (String(params.elicitationId || '').startsWith('mcp-oauth-') && server) {
+      this.signInLater(server);
+      return Promise.resolve({ action: 'cancel' });
+    }
     const item = this.append({ kind: 'signin', server, message: String(params.message || ''), url: params.url, elicitationId: params.elicitationId || '', state: 'ask' });
     return new Promise((resolve) => { this.waiters.set(item.id, (choice) => resolve({ action: choice === 'accept' ? 'accept' : choice === 'decline' ? 'decline' : 'cancel' })); });
+  }
+
+  /** Notes in the chat's MCP line that a server needs a sign-in, asked for when the agent uses it. */
+  signInLater(server) {
+    if (!this.mcpItem || !this.items.includes(this.mcpItem)) { this.mcpItem = this.append({ kind: 'mcp', failed: [], auth: [] }); }
+    if (!this.mcpItem.auth.some((x) => x.name === server)) { this.mcpItem.auth.push({ name: server, why: '' }); }
+    this.touch(this.mcpItem);
+  }
+
+  /**
+   * Claude gives a server that needs a sign-in a stand-in tool, `mcp__<server>__authenticate`; the
+   * agent calls it when it needs the server and gets the sign-in address back. That address becomes
+   * a sign-in card. Claude itself waits for the sign-in to come back; once the agent uses one of the
+   * server's real tools, the card reads as signed in.
+   */
+  signInFromTool(tool) {
+    const name = tool.name || '';
+    const auth = /^mcp__(.+)__authenticate$/.exec(name);
+    if (auth) {
+      if (tool.status !== 'completed' || tool.signin || this.replaying) { return; }
+      const url = (tool.output.match(/https?:\/\/[^\s<>"'`]+/) || [])[0];
+      if (!url) { return; }
+      tool.signin = true;
+      this.append({ kind: 'signin', server: auth[1], prefix: `mcp__${auth[1]}__`, url, elicitationId: '', state: 'ask' });
+      return;
+    }
+    if (!name.startsWith('mcp__')) { return; }
+    for (const item of this.items) {
+      if (item.kind === 'signin' && item.prefix && item.state === 'waiting' && name.startsWith(item.prefix)) { item.state = 'done'; this.touch(item); }
+    }
   }
 
   /** The user's choice on a sign-in card: open the page (accept) or skip it (decline). */
@@ -512,6 +549,8 @@ class AgentSession {
         tool = this.append(fresh);
       }
     }
+    const toolName = u.name || (u._meta && u._meta.claudeCode && u._meta.claudeCode.toolName);
+    if (typeof toolName === 'string' && toolName) { tool.name = toolName; }
     if (typeof u.title === 'string') { tool.title = u.title; }
     if (typeof u.kind === 'string') { tool.toolKind = u.kind; }
     if (typeof u.status === 'string') { tool.status = u.status; }
@@ -533,6 +572,7 @@ class AgentSession {
       tool.diffs = [{ path: written.path, oldText: '', newText: written.content }];
     }
     if (['completed', 'failed'].includes(tool.status)) { this.writes.delete(u.toolCallId); }
+    this.signInFromTool(tool);
     // Report a finished edit once, so the file can be previewed beside the chat.
     // During a playback the file is only noted (once, when its edit is complete), never announced.
     if (this.replaying && !tool.noted && tool.status === 'completed' && ['edit', 'move'].includes(tool.toolKind)) {
