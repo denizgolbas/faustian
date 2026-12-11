@@ -23,5 +23,6 @@
   "cfg.auto.off": "Hiçbir zaman",
   "cfg.auto.media": "Resimler ve Markdown",
   "cfg.auto.all": "Her dosya",
-  "views.mcp": "MCP Sunucuları"
+  "views.mcp": "MCP Sunucuları",
+  "cmd.openMcp": "MCP Sunucularını Sekmede Aç"
 }

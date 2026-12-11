@@ -100,3 +100,9 @@ img.logo { background: none; }
 .seg button.on { background: var(--vscode-button-secondaryBackground); color: var(--vscode-foreground); }
 .mform .btns { margin-top: 2px; }
 .mrow .m .miss { color: var(--warn); }
+
+/* The same panel opened as an editor tab: a readable column with a little more room. */
+body.wide { padding: 18px 24px 32px; font-size: 13px; }
+body.wide #root { max-width: 860px; margin: 0 auto; }
+body.wide .mrow { margin: 0 -12px; padding: 7px 12px; border-radius: 4px; }
+body.wide .mform { max-width: 560px; }

@@ -17,37 +17,67 @@ class SidePanel {
     this.onAction = onAction;
     this.extraRoots = extraRoots;
     this.view = null;
+    /** The same page opened as an editor tab, when it is (see openTab). @type {vscode.WebviewPanel|null} */
+    this.tab = null;
     /** Called when the panel becomes visible (used to refresh data). @type {() => void} */
     this.onVisible = () => {};
   }
 
   resolveWebviewView(view) {
     this.view = view;
-    view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), ...this.extraRoots()] };
-    view.webview.html = this.html(view.webview);
-    view.webview.onDidReceiveMessage((m) => {
-      if (m.type === 'ready') { this.refresh(); this.onVisible(); } else { this.onAction(m); }
-    });
+    this.setUp(view.webview, false);
     view.onDidChangeVisibility(() => { if (view.visible) { this.refresh(); this.onVisible(); } });
     view.onDidDispose(() => { this.view = null; });
   }
 
+  /**
+   * Opens the same page in an editor tab, with room to read it; brings the tab forward when it is
+   * already open. Both show the same state, and a change made in one redraws the other.
+   * @param {string} title Tab title.
+   */
+  openTab(title) {
+    if (this.tab) { this.tab.reveal(); return; }
+    const tab = vscode.window.createWebviewPanel(`faustian.${this.kind}Tab`, title, vscode.ViewColumn.Active, { retainContextWhenHidden: true });
+    this.tab = tab;
+    tab.iconPath = vscode.Uri.joinPath(this.root, 'media', 'activity.svg');
+    this.setUp(tab.webview, true);
+    tab.onDidChangeViewState(() => { if (tab.visible) { this.refresh(); } });
+    tab.onDidDispose(() => { this.tab = null; });
+  }
+
+  setUp(webview, wide) {
+    webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), ...this.extraRoots()] };
+    webview.html = this.html(webview, wide);
+    webview.onDidReceiveMessage((m) => {
+      if (m.type === 'ready') { this.refresh(); this.onVisible(); } else { this.onAction(m); }
+    });
+  }
+
+  /** The pages showing this panel now: the side view and the tab. */
+  shown() {
+    return [this.view, this.tab].filter((v) => v && v.visible).map((v) => v.webview);
+  }
+
   /** Redraws the panel with the current state. */
   refresh() {
-    if (this.view && this.view.visible) { this.view.webview.postMessage({ type: 'state', ...this.getState(this) }); }
+    const pages = this.shown();
+    if (!pages.length) { return; }
+    const state = { type: 'state', ...this.getState(this) };
+    for (const page of pages) { page.postMessage(state); }
   }
 
   /** Sends a message to the panel's page (an answer to something it asked for). */
   post(message) {
-    if (this.view) { this.view.webview.postMessage(message); }
+    for (const v of [this.view, this.tab]) { if (v) { v.webview.postMessage(message); } }
   }
 
   /** Address a local file can be loaded from inside this panel. */
   fileUri(file) {
-    return this.view ? this.view.webview.asWebviewUri(vscode.Uri.file(file)).toString() : null;
+    const v = this.view || this.tab;
+    return v ? v.webview.asWebviewUri(vscode.Uri.file(file)).toString() : null;
   }
 
-  html(webview) {
+  html(webview, wide = false) {
     const asset = (file) => webview.asWebviewUri(vscode.Uri.joinPath(this.root, 'media', file));
     const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const strings = JSON.stringify({ lang: i18n.language(), ...i18n.all() }).replace(/</g, '\\u003c');
@@ -58,7 +88,7 @@ class SidePanel {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource}; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <link rel="stylesheet" href="${asset('side.css')}">
 </head>
-<body>
+<body${wide ? ' class="wide"' : ''}>
   <div id="root"></div>
   <script nonce="${nonce}">window.STR = ${strings}; window.KIND = ${JSON.stringify(this.kind)};</script>
   <script nonce="${nonce}" src="${asset('side.js')}"></script>

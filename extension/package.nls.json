@@ -23,5 +23,6 @@
   "cfg.auto.off": "Never",
   "cfg.auto.media": "Images and Markdown",
   "cfg.auto.all": "Every file",
-  "views.mcp": "MCP Servers"
+  "views.mcp": "MCP Servers",
+  "cmd.openMcp": "Open MCP Servers In A Tab"
 }

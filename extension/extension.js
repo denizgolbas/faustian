@@ -1830,6 +1830,7 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.refreshUsage', () => refreshUsage(true)),
     vscode.commands.registerCommand('faustian.tokenUsage', () => { history.show('stats'); refreshChats(); }),
     vscode.commands.registerCommand('faustian.openHistory', () => { history.show('chats'); refreshChats(); }),
+    vscode.commands.registerCommand('faustian.openMcp', () => { panels.mcp.openTab(t('mcpTabTitle')); }),
     vscode.commands.registerCommand('faustian.searchChats', () => searchChats(context)),
     vscode.commands.registerCommand('faustian.backup', () => backupData(context)),
     vscode.commands.registerCommand('faustian.restore', () => restoreData(context)),
