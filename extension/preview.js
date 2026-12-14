@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { readTable } = require('./tables');
 const i18n = require('./i18n');
+const simulators = require('./simulators');
 
 const HOME = os.homedir();
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
@@ -56,6 +57,102 @@ class PreviewPanel {
     this.ready = false;
     /** What is shown: the chat, its files (newest first) and the subagent picked in it. */
     this.current = { chat: null, files: [], select: null, sub: null };
+    /** The booted simulators, shown as cards after the files; their screens stream while picked. */
+    this.sims = [];
+    this.simMark = '';
+    this.simTimer = null;
+    /** Bumped to stop the screen streaming now. */
+    this.streamToken = 0;
+    this.ack = null;
+    this.lastFrame = null;
+  }
+
+  /** Sets the simulator list ahead of the panel's own check, so a simulator can be shown at once. */
+  setSims(list) {
+    this.sims = list;
+    this.simMark = JSON.stringify(list);
+  }
+
+  /** Checks every few seconds, while the panel is in sight, which simulators are booted. */
+  watchSims() {
+    clearInterval(this.simTimer);
+    const tick = async () => {
+      if (!this.panel || !this.panel.visible) { return; }
+      const list = await simulators.booted();
+      const mark = JSON.stringify(list);
+      if (mark === this.simMark || !this.panel) { return; }
+      this.setSims(list);
+      this.post();
+    };
+    tick();
+    this.simTimer = setInterval(tick, 5000);
+  }
+
+  /** Streams a simulator's screen: a new picture as soon as the page has shown the last one. */
+  startStream(udid, key) {
+    const token = ++this.streamToken;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      while (this.panel && token === this.streamToken) {
+        if (!this.panel.visible) { await sleep(500); continue; }
+        const started = Date.now();
+        let file;
+        try { file = await simulators.shot(udid); }
+        catch (err) {
+          if (token !== this.streamToken || !this.panel) { break; }
+          this.panel.webview.postMessage({ type: 'frameError', file: key });
+          await sleep(2000);
+          continue;
+        }
+        if (token !== this.streamToken || !this.panel) { break; }
+        this.lastFrame = file;
+        this.panel.webview.postMessage({ type: 'frame', file: key, src: `${this.panel.webview.asWebviewUri(vscode.Uri.file(file))}?t=${Date.now()}` });
+        await new Promise((r) => { this.ack = r; setTimeout(r, 1500); });
+        this.ack = null;
+        const wait = 120 - (Date.now() - started);
+        if (wait > 0) { await sleep(wait); }
+      }
+    })();
+  }
+
+  stopStream() {
+    this.streamToken += 1;
+    if (this.ack) { this.ack(); }
+  }
+
+  /** What the page asks of the simulator shown: a touch, a swipe, typing, the home button. */
+  async simInput(m) {
+    const key = this.current.select || '';
+    if (!key.startsWith('sim:') || m.file !== key) { return; }
+    const udid = key.slice(4);
+    const a = Array.isArray(m.a) ? m.a.map(Number) : [];
+    try {
+      if (m.type === 'simTap' && a.length === 2) { await simulators.tap(udid, a[0], a[1]); }
+      else if (m.type === 'simSwipe' && a.length === 4) { await simulators.swipe(udid, a[0], a[1], a[2], a[3]); }
+      else if (m.type === 'simText' && typeof m.text === 'string' && m.text) { await simulators.type(udid, m.text); }
+      else if (m.type === 'simKey') { await simulators.key(udid, String(m.key)); }
+      else if (m.type === 'simHome') { await simulators.home(udid); }
+    } catch (err) {
+      this.log('simulator input failed', { type: m.type, error: String(err && err.message || err).slice(0, 300) });
+      vscode.window.setStatusBarMessage(i18n.t('simFailed', String(err && err.message || err).split('\n')[0].slice(0, 120)), 5000);
+    }
+  }
+
+  /** Keeps the picture shown last on the Desktop. */
+  saveFrame() {
+    if (!this.lastFrame || !fs.existsSync(this.lastFrame)) { return; }
+    const sim = this.sims.find((s) => `sim:${s.udid}` === this.current.select);
+    const d = new Date();
+    const two = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
+    const name = `${(sim ? sim.name : 'Simulator').replace(/[/\\:]/g, '-')} ${stamp}.jpg`;
+    const target = path.join(HOME, 'Desktop', name);
+    try {
+      fs.copyFileSync(this.lastFrame, target);
+      vscode.window.setStatusBarMessage(i18n.t('simSaved', name), 5000);
+    } catch (err) {
+      vscode.window.showWarningMessage(String(err.message || err));
+    }
   }
 
   /**
@@ -71,11 +168,12 @@ class PreviewPanel {
     this.current = { chat, files, select: select || files[0] || (sub ? `sub:${sub.id}` : null), sub: sub || null };
     this.subMark = '';
     if (!this.panel) {
-      if (!files.length && !sub) { return; }
+      if (!files.length && !sub && !String(this.current.select || '').startsWith('sim:')) { return; }
       this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: (chatColumn || 1) + 1, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
       this.panel.iconPath = new vscode.ThemeIcon('eye');
       this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
-      this.panel.onDidDispose(() => { this.panel = null; this.ready = false; });
+      this.panel.onDidDispose(() => { this.stopStream(); clearInterval(this.simTimer); this.panel = null; this.ready = false; });
+      this.watchSims();
       this.allow();
       this.panel.webview.html = this.html(this.panel.webview);
       return;
@@ -110,6 +208,10 @@ class PreviewPanel {
       if (this.act && chat) { this.act({ type: 'select', chat, file: m.file }); }
       this.sendContent(m.file);
     }
+    else if (m.type === 'frameShown') { if (this.ack) { this.ack(); } }
+    else if (['simTap', 'simSwipe', 'simText', 'simKey', 'simHome'].includes(m.type)) { this.simInput(m); }
+    else if (m.type === 'simSave') { this.saveFrame(); }
+    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { simulators.front(); }
     else if ((m.type === 'openFile' || m.type === 'openDiff') && this.act && chat) { this.act({ ...m, chat }); }
     else if (m.type === 'open' && isWeb(m.file)) { require('./browser').openUsual(m.file); }
     else if (m.type === 'open') { this.openFile(m.file, this.panel.viewColumn); }
@@ -119,7 +221,7 @@ class PreviewPanel {
   /** Lets the page load the files it shows (by their folders) and its own scripts. */
   allow() {
     const folders = [...new Set(this.current.files.filter((f) => !isWeb(f)).map((f) => path.dirname(f)))].map((d) => vscode.Uri.file(d));
-    this.panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), ...folders] };
+    this.panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), vscode.Uri.file(simulators.DIR), ...folders] };
   }
 
   /** Address of a file for the page; the modified time makes a rewritten file show its new content. */
@@ -144,12 +246,26 @@ class PreviewPanel {
       else if (kind === 'text' || kind === 'markdown') { card.text = (readText(file) || '').split('\n').slice(0, 14).map((l) => l.slice(0, 60)).join('\n'); }
       return card;
     });
-    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub });
+    const sims = this.sims.map((s) => ({ ...s, key: `sim:${s.udid}` }));
+    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims });
   }
 
   /** Sends the full content of the file picked in the page. */
   sendContent(file) {
     if (!this.panel) { return; }
+    if (String(file).startsWith('sim:')) {
+      const sim = this.sims.find((s) => `sim:${s.udid}` === file);
+      if (!sim) { return; }
+      this.current.select = file;
+      this.stopStream();
+      simulators.canTouch().then((touch) => {
+        if (!this.panel || this.current.select !== file) { return; }
+        this.panel.webview.postMessage({ type: 'content', file, kind: 'sim', name: sim.name, runtime: sim.runtime, touch });
+        this.startStream(sim.udid, file);
+      });
+      return;
+    }
+    this.stopStream();
     const sub = this.current.sub;
     if (sub && file === `sub:${sub.id}`) {
       this.current.select = file;

@@ -19,6 +19,7 @@
   "views.notes": "Notlar",
   "views.previews": "Önizleme",
   "cmd.toggleAutoPreview": "Otomatik Önizlemeyi Değiştir",
+  "cmd.showSimulator": "Simülatörü Önizlemede Göster",
   "cfg.auto": "Ajanın yazdığı dosyaları sohbetin yanında kendiliğinden göster.",
   "cfg.auto.off": "Hiçbir zaman",
   "cfg.auto.media": "Resimler ve Markdown",

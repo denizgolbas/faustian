@@ -14,6 +14,7 @@ const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const { PreviewPanel } = require('./preview');
+const simulators = require('./simulators');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
@@ -647,7 +648,7 @@ function syncPreview(select) {
   if (select) { entry.select = select; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
-  const valid = entry.select && (entry.files.includes(entry.select) || (sub && entry.select === subKey(sub.id)));
+  const valid = entry.select && (entry.files.includes(entry.select) || entry.select.startsWith('sim:') || (sub && entry.select === subKey(sub.id)));
   preview.show({ id: entry.session.id, title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
 }
 
@@ -700,7 +701,27 @@ function addProduced(entry, file) {
   entry.files = [file, ...entry.files.filter((f) => f !== file)].slice(0, 60);
   log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
   // A file a running subagent writes joins the list without taking the panel away from it.
-  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) ? undefined : file); }
+  // Nor does it take the panel away from a simulator being watched.
+  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || String(entry.select || '').startsWith('sim:') ? undefined : file); }
+}
+
+/** Shows a booted simulator's screen in the preview beside the chat in front, asking which when several run. */
+async function showSimulator() {
+  const list = await simulators.booted();
+  if (!list.length) { vscode.window.showInformationMessage(t('simNone')); return; }
+  const entry = frontChat();
+  if (!entry || !preview) { vscode.window.showInformationMessage(t('simNoChat')); return; }
+  let sim = list[0];
+  if (list.length > 1) {
+    const picked = await vscode.window.showQuickPick(list.map((s) => ({ label: `$(device-mobile) ${s.name}`, description: s.runtime, sim: s })), { placeHolder: t('simPick') });
+    if (!picked) { return; }
+    sim = picked.sim;
+  }
+  preview.setSims(list);
+  entry.select = `sim:${sim.udid}`;
+  log('simulator shown', { name: sim.name, runtime: sim.runtime });
+  syncPreview();
+  preview.reveal();
 }
 
 /**
@@ -1967,6 +1988,7 @@ function activate(context) {
     { dispose: () => clearInterval(previewTimer) },
     { dispose: () => preview.dispose() },
     vscode.commands.registerCommand('faustian.toggleAutoPreview', toggleAutoPreview),
+    vscode.commands.registerCommand('faustian.showSimulator', showSimulator),
     restoreChats(context),
     vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
     vscode.window.registerWebviewViewProvider('faustian.mcp', panels.mcp),

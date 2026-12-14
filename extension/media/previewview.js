@@ -7,7 +7,7 @@ const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(Stri
 const head = document.getElementById('head');
 const strip = document.getElementById('strip');
 const main = document.getElementById('main');
-let state = { chat: null, files: [], sub: null };
+let state = { chat: null, files: [], sub: null, sims: [] };
 let selected = null;
 let pdfjsReady = null;
 /** Bumped whenever another file is shown, so a slow drawing of the previous one stops. */
@@ -190,6 +190,48 @@ function subCard(sub) {
   return `<div class="card subcard" data-file="${esc(subKey(sub))}"><div class="thumb sub-thumb"><span class="sdot ${subState(sub)}"></span><b>${esc(T('vSubagent'))}</b><small>${esc([sub.agentType, toolCount(sub)].filter(Boolean).join(' · '))}</small></div><div class="cap">${esc(sub.title || sub.agentType || T('vSubagent'))}</div></div>`;
 }
 
+/** The strip card of a booted simulator. */
+function simCard(s) {
+  return `<div class="card simcard" data-file="${esc(s.key)}"><div class="thumb sub-thumb"><b>${esc(T('simCard'))}</b><small>${esc(s.runtime || '')}</small></div><div class="cap">${esc(s.name)}</div></div>`;
+}
+
+/**
+ * A simulator's screen, redrawn with each picture that arrives. With touch on, a click is a tap, a
+ * drag is a swipe, and typing goes to the simulator while the screen has the focus.
+ */
+function showSim(c) {
+  main.className = 'sim';
+  main.innerHTML = `<div class="simbar">${c.touch ? `<button data-sim="home">${esc(T('simHome'))}</button>` : ''}<button data-sim="save">${esc(T('simSave'))}</button><span>${esc(T(c.touch ? 'simTouchHint' : 'simWatchOnly'))}</span></div><div class="simwrap"><div class="simwait">${esc(T('simNoFrame'))}</div><img class="simimg${c.touch ? ' touch' : ''}" tabindex="0" draggable="false" alt="" hidden></div>`;
+  const img = main.querySelector('.simimg');
+  img.onload = () => { img.hidden = false; const w = main.querySelector('.simwait'); if (w) { w.remove(); } vscodeApi.postMessage({ type: 'frameShown' }); };
+  img.onerror = () => vscodeApi.postMessage({ type: 'frameShown' });
+  main.querySelector('.simbar').onclick = (e) => {
+    const b = e.target.closest('[data-sim]');
+    if (b) { vscodeApi.postMessage({ type: b.dataset.sim === 'home' ? 'simHome' : 'simSave', file: c.file }); }
+  };
+  if (!c.touch) { return; }
+  let down = null;
+  const frac = (x, y) => { const r = img.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; };
+  img.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; img.focus(); e.preventDefault(); });
+  img.addEventListener('pointerup', (e) => {
+    if (!down) { return; }
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8;
+    const a = moved ? [...frac(down.x, down.y), ...frac(e.clientX, e.clientY)] : frac(e.clientX, e.clientY);
+    vscodeApi.postMessage({ type: moved ? 'simSwipe' : 'simTap', file: c.file, a });
+    down = null;
+  });
+  // Letters are sent in small batches; Enter, Backspace, Escape and Tab one by one.
+  let typed = '';
+  let timer = null;
+  const flush = () => { clearTimeout(timer); if (typed) { vscodeApi.postMessage({ type: 'simText', file: c.file, text: typed }); typed = ''; } };
+  const keys = { Enter: 'return', Backspace: 'delete', Escape: 'escape', Tab: 'tab' };
+  img.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) { return; }
+    if (e.key.length === 1) { typed += e.key; clearTimeout(timer); timer = setTimeout(flush, 150); e.preventDefault(); }
+    else if (keys[e.key]) { flush(); vscodeApi.postMessage({ type: 'simKey', file: c.file, key: keys[e.key] }); e.preventDefault(); }
+  });
+}
+
 /** Shows a file's content in the main area. */
 async function showContent(c) {
   const token = ++drawing;
@@ -197,6 +239,7 @@ async function showContent(c) {
   let extra = {};
   if (c.kind === 'subagent') { showSub(c.sub, true); return; }
   shownSub = null;
+  if (c.kind === 'sim') { showSim(c); vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: 'sim', touch: c.touch }); return; }
   if (c.kind === 'web') {
     main.className = 'web';
     main.innerHTML = `<div class="webnote">${esc(T('previewWebNote'))}</div><iframe src="${esc(c.url)}" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"></iframe>`;
@@ -222,25 +265,27 @@ function select(file) {
   for (const card of strip.children) { card.classList.toggle('on', card.dataset.file === file); }
   const f = state.files.find((x) => x.path === file);
   const sub = state.sub && subKey(state.sub) === file ? state.sub : null;
+  const sim = (state.sims || []).find((s) => s.key === file);
   const openButton = head.querySelector('[data-act="open"]');
-  if (openButton) { openButton.style.display = sub ? 'none' : ''; openButton.textContent = T(f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
-  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : '';
+  if (openButton) { openButton.style.display = sub ? 'none' : ''; openButton.textContent = T(sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
+  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : '';
   vscodeApi.postMessage({ type: 'select', file });
 }
 
 function draw() {
   const chat = state.chat || {};
   document.documentElement.style.setProperty('--accent', chat.color || '');
-  head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
-  strip.className = state.files.length + (state.sub ? 1 : 0) > 1 ? '' : 'single';
-  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('');
-  if (!state.files.length && !state.sub) {
+  const sims = state.sims || [];
+  head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length || sims.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
+  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length > 1 ? '' : 'single';
+  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('');
+  if (!state.files.length && !state.sub && !sims.length) {
     drawing += 1;
     main.className = 'center';
     main.innerHTML = `<div class="empty">${esc(T('previewEmpty'))}</div>`;
     return;
   }
-  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...state.files.map((f) => f.path)];
+  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...state.files.map((f) => f.path), ...sims.map((s) => s.key)];
   select(keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : keys[0]);
 }
 
@@ -254,6 +299,8 @@ head.addEventListener('click', (e) => {
 window.addEventListener('message', (e) => {
   if (e.data.type === 'state') { state = e.data; draw(); }
   else if (e.data.type === 'content' && e.data.file === selected) { showContent(e.data); }
+  else if (e.data.type === 'frame' && e.data.file === selected) { const img = main.querySelector('.simimg'); if (img) { img.src = e.data.src; } else { vscodeApi.postMessage({ type: 'frameShown' }); } }
+  else if (e.data.type === 'frameError' && e.data.file === selected) { const w = main.querySelector('.simwait'); if (w) { w.textContent = T('simNoFrame'); } }
   else if (e.data.type === 'sub') {
     // A subagent changed: its card is redrawn, and the view when it is the one shown.
     state.sub = e.data.sub;
