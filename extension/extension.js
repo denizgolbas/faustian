@@ -728,6 +728,37 @@ async function showSimulator() {
  * A web link clicked in a chat: opened in the usual browser, shown in the preview beside the chat
  * (where it joins the chat's list like a file), or copied.
  */
+/** File endings for things dropped without a name (a pasted screenshot is only "image/png"). */
+const DROP_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/heic': '.heic', 'image/tiff': '.tiff', 'application/pdf': '.pdf', 'text/plain': '.txt' };
+
+/**
+ * Keeps a file dropped or pasted into a chat in the chat's folder, under .faustian/attachments
+ * (which ignores itself in git), and returns its path from the folder; null when it failed.
+ * Spaces and other marks become dashes, so the path stays one word after the "@".
+ */
+function saveDropped(cwd, name, mime, data) {
+  try {
+    if (typeof data !== 'string') { throw new Error('no content'); }
+    const dir = path.join(cwd, '.faustian', 'attachments');
+    fs.mkdirSync(dir, { recursive: true });
+    const ignore = path.join(dir, '.gitignore');
+    if (!fs.existsSync(ignore)) { fs.writeFileSync(ignore, '*\n'); }
+    const given = path.basename(String(name || ''));
+    const ext = (path.extname(given) || DROP_EXT[mime] || '').toLowerCase().replace(/[^.\w]/g, '');
+    const d = new Date();
+    const stamp = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join('-');
+    const base = path.basename(given, path.extname(given)).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[-.]+|-+$/g, '').slice(0, 80) || `pasted-${stamp}`;
+    let file = path.join(dir, base + ext);
+    for (let n = 2; fs.existsSync(file); n++) { file = path.join(dir, `${base}-${n}${ext}`); }
+    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    log('file dropped into chat', { file: path.relative(cwd, file), bytes: fs.statSync(file).size });
+    return path.relative(cwd, file);
+  } catch (err) {
+    vscode.window.showWarningMessage(t('dropFailed', name || '?', String(err && err.message || err)));
+    return null;
+  }
+}
+
 async function openLink(entry, url, how) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) { return; }
   if (how === 'copy') { await vscode.env.clipboard.writeText(url); vscode.window.setStatusBarMessage(t('linkCopied'), 2000); return; }
@@ -1838,6 +1869,12 @@ function attachPanel(context, session, panel) {
         if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }
         break;
       }
+      case 'dropFile': {
+        const saved = saveDropped(session.cwd, m.name, m.mime, m.data);
+        if (saved) { panel.webview.postMessage({ type: 'insert', text: '@' + saved + ' ' }); }
+        break;
+      }
+      case 'dropFailed': vscode.window.showWarningMessage(t('dropFailed', m.name || '?', t(m.why === 'size' ? 'dropTooBig' : 'dropUnreadable'))); break;
       default:
     }
   });

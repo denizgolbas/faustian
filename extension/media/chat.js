@@ -379,6 +379,56 @@
   });
   input.addEventListener('input', () => { grow(); renderBar(); });
 
+  // ---- Files dropped or pasted into the chat ----
+  // A dragged file reaches a webview as its content, never as a path; so does a macOS screenshot's
+  // floating thumbnail dragged before it has been saved. The extension keeps a copy in the chat's
+  // folder and the message gets its path. Taking the drag here also stops the editor from opening
+  // the file in a tab instead.
+  const hasFiles = (e) => !!e.dataTransfer && Array.prototype.some.call(e.dataTransfer.items || [], (i) => i.kind === 'file');
+  let dragDepth = 0;
+  const dragDone = () => { dragDepth = 0; document.body.classList.remove('dropping'); };
+  document.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) { return; }
+    e.preventDefault();
+    dragDepth++;
+    document.body.classList.add('dropping');
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) { return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDone(); } });
+  document.addEventListener('drop', (e) => {
+    dragDone();
+    const files = e.dataTransfer && e.dataTransfer.files;
+    if (!files || !files.length) { return; }
+    e.preventDefault();
+    takeFiles(files);
+  });
+  input.addEventListener('paste', (e) => {
+    const files = e.clipboardData && e.clipboardData.files;
+    if (!files || !files.length) { return; }
+    e.preventDefault();
+    takeFiles(files);
+  });
+
+  const MAX_DROP = 50 * 1024 * 1024;
+  async function takeFiles(list) {
+    for (const f of Array.from(list)) {
+      if (f.size > MAX_DROP) { vscode.postMessage({ type: 'dropFailed', name: f.name, why: 'size' }); continue; }
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); }
+        vscode.postMessage({ type: 'dropFile', name: f.name || '', mime: f.type || '', data: btoa(bin) });
+      } catch {
+        // A folder, or a file that could not be read.
+        vscode.postMessage({ type: 'dropFailed', name: f.name, why: 'read' });
+      }
+    }
+  }
+
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (m.type === 'insert') {
