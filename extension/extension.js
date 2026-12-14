@@ -704,6 +704,20 @@ function addProduced(entry, file) {
 }
 
 /**
+ * A web link clicked in a chat: opened in the usual browser, shown in the preview beside the chat
+ * (where it joins the chat's list like a file), or copied.
+ */
+async function openLink(entry, url, how) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) { return; }
+  if (how === 'copy') { await vscode.env.clipboard.writeText(url); vscode.window.setStatusBarMessage(t('linkCopied'), 2000); return; }
+  if (how !== 'preview' || !entry) { browser.openUsual(url); return; }
+  entry.files = [url, ...entry.files.filter((f) => f !== url)].slice(0, 60);
+  log('link previewed', { chat: entry.session.nickname, host: (() => { try { return new URL(url).host; } catch { return ''; } })() });
+  if (frontChat() === entry) { syncPreview(url); }
+  if (preview) { preview.reveal(); }
+}
+
+/**
  * Self-check, run once when the file ~/.faustian/selftest exists: shows sample files of every kind
  * in the preview panel and logs what the panel reports, so the feature can be verified from the log.
  */
@@ -1795,6 +1809,7 @@ function attachPanel(context, session, panel) {
       case 'openDiff': openDiff(session, m.item, m.index); break;
       case 'showSubagent': showSubagent(session, m.item); break;
       case 'signin': session.answerSignIn(m.item, !!m.accept); break;
+      case 'openLink': openLink(open.get(session.id), m.url, m.how); break;
       case 'copy': if (typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage(t('copiedStatus'), 1500); } break;
       case 'autoApprove': session.setAutoApprove(!session.autoApprove); log('auto approve', { chat: session.nickname, on: session.autoApprove }); break;
       case 'attach': {

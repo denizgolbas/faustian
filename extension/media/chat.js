@@ -283,6 +283,22 @@
 
   // ---- Events ----
 
+  // A web link asks where it opens: the browser, the preview beside the chat, or the clipboard.
+  // Caught before the editor's own handler, which would open it in the browser straight away.
+  window.addEventListener('click', (e) => {
+    const link = e.target.closest && e.target.closest('a[href]');
+    if (!link || !/^https?:\/\//i.test(link.getAttribute('href') || '')) { return; }
+    e.preventDefault();
+    e.stopPropagation();
+    const url = link.getAttribute('href');
+    const go = (how) => () => vscode.postMessage({ type: 'openLink', url, how });
+    showMenu(link, [{ title: url.length > 60 ? url.slice(0, 58) + '…' : url, items: [
+      { label: T('linkBrowser'), pick: go('browser') },
+      { label: T('linkPreview'), pick: go('preview') },
+      { label: T('linkCopy'), pick: go('copy') },
+    ] }]);
+  }, true);
+
   document.addEventListener('click', (e) => {
     if (!menu.hidden && !e.target.closest('#menu')) { menu.hidden = true; }
     const link = e.target.closest('a[href]');

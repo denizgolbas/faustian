@@ -197,7 +197,11 @@ async function showContent(c) {
   let extra = {};
   if (c.kind === 'subagent') { showSub(c.sub, true); return; }
   shownSub = null;
-  if (c.kind === 'image') { main.className = 'center'; main.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; }
+  if (c.kind === 'web') {
+    main.className = 'web';
+    main.innerHTML = `<div class="webnote">${esc(T('previewWebNote'))}</div><iframe src="${esc(c.url)}" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"></iframe>`;
+  }
+  else if (c.kind === 'image') { main.className = 'center'; main.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; }
   else if (c.kind === 'pdf') { extra = await showPdf(c.src, token); }
   else if (c.kind === 'table') { showTable(c.table, 0); extra = { sheets: c.table.sheets.length }; }
   else if (c.kind === 'markdown') { main.className = ''; main.innerHTML = `<div class="md">${markdown(c.text)}</div>`; highlightBlocks(main); }
@@ -207,6 +211,7 @@ async function showContent(c) {
 }
 
 function thumb(f) {
+  if (f.kind === 'web') { return `<span class="type web">${esc(f.host || 'WEB')}</span>`; }
   if (f.kind === 'image') { return `<img loading="lazy" src="${esc(f.src)}" alt="">`; }
   if (f.text) { return `<pre class="hljs">${f.kind === 'text' ? highlight(f.text, f.path).html : esc(f.text)}</pre>`; }
   return `<span class="type">${esc(f.ext.replace('.', '').toUpperCase() || 'FILE')}</span>`;
@@ -218,7 +223,7 @@ function select(file) {
   const f = state.files.find((x) => x.path === file);
   const sub = state.sub && subKey(state.sub) === file ? state.sub : null;
   const openButton = head.querySelector('[data-act="open"]');
-  if (openButton) { openButton.style.display = sub ? 'none' : ''; }
+  if (openButton) { openButton.style.display = sub ? 'none' : ''; openButton.textContent = T(f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
   head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : '';
   vscodeApi.postMessage({ type: 'select', file });
 }

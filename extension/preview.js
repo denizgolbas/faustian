@@ -12,8 +12,12 @@ const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
 const TABLES = new Set(['.xlsx', '.xlsm', '.csv', '.tsv']);
 const TEXT_LIMIT = 400 * 1024;
 
+/** True for a web address shown in the panel instead of a file. */
+const isWeb = (item) => /^https?:\/\//i.test(item);
+
 /** The kind of preview a file gets. */
 function kindOf(file) {
+  if (isWeb(file)) { return 'web'; }
   const ext = path.extname(file).toLowerCase();
   if (IMAGES.has(ext)) { return 'image'; }
   if (ext === '.pdf') { return 'pdf'; }
@@ -107,13 +111,14 @@ class PreviewPanel {
       this.sendContent(m.file);
     }
     else if ((m.type === 'openFile' || m.type === 'openDiff') && this.act && chat) { this.act({ ...m, chat }); }
+    else if (m.type === 'open' && isWeb(m.file)) { require('./browser').openUsual(m.file); }
     else if (m.type === 'open') { this.openFile(m.file, this.panel.viewColumn); }
     else if (m.type === 'rendered') { this.log('preview rendered', m); }
   }
 
   /** Lets the page load the files it shows (by their folders) and its own scripts. */
   allow() {
-    const folders = [...new Set(this.current.files.map((f) => path.dirname(f)))].map((d) => vscode.Uri.file(d));
+    const folders = [...new Set(this.current.files.filter((f) => !isWeb(f)).map((f) => path.dirname(f)))].map((d) => vscode.Uri.file(d));
     this.panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), ...folders] };
   }
 
@@ -127,8 +132,13 @@ class PreviewPanel {
   /** Sends the list of files with what the strip needs: a small image or the first lines of text. */
   post() {
     if (!this.panel || !this.ready) { return; }
-    const files = this.current.files.filter((f) => fs.existsSync(f)).map((file) => {
+    const files = this.current.files.filter((f) => isWeb(f) || fs.existsSync(f)).map((file) => {
       const kind = kindOf(file);
+      if (kind === 'web') {
+        let u = null;
+        try { u = new URL(file); } catch { /* shown as given */ }
+        return { path: file, name: u ? (u.host + u.pathname).replace(/\/$/, '') : file, ext: '', where: u ? u.host : '', host: u ? u.host : '', kind };
+      }
       const card = { path: file, name: path.basename(file), ext: path.extname(file).toLowerCase(), where: path.dirname(file).replace(HOME, '~'), kind };
       if (kind === 'image') { card.src = this.src(file); }
       else if (kind === 'text' || kind === 'markdown') { card.text = (readText(file) || '').split('\n').slice(0, 14).map((l) => l.slice(0, 60)).join('\n'); }
@@ -151,7 +161,8 @@ class PreviewPanel {
     const kind = kindOf(file);
     const message = { type: 'content', file, kind };
     try {
-      if (kind === 'image' || kind === 'pdf') { message.src = this.src(file); }
+      if (kind === 'web') { message.url = file; }
+      else if (kind === 'image' || kind === 'pdf') { message.src = this.src(file); }
       else if (kind === 'table') { message.table = readTable(file); }
       else {
         message.text = readText(file);
@@ -177,7 +188,7 @@ class PreviewPanel {
 <html>
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} blob: data:; font-src ${webview.cspSource} data:; connect-src ${webview.cspSource}; worker-src ${webview.cspSource} blob:; script-src 'nonce-${nonce}' ${webview.cspSource} blob: 'wasm-unsafe-eval';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} blob: data:; font-src ${webview.cspSource} data:; connect-src ${webview.cspSource}; frame-src http: https:; worker-src ${webview.cspSource} blob:; script-src 'nonce-${nonce}' ${webview.cspSource} blob: 'wasm-unsafe-eval';">
   <link rel="stylesheet" href="${asset('steps.css')}">
   <link rel="stylesheet" href="${asset('preview.css')}">
 </head>
