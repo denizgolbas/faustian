@@ -286,7 +286,17 @@ function draw() {
     return;
   }
   const keys = [...(state.sub ? [subKey(state.sub)] : []), ...state.files.map((f) => f.path), ...sims.map((s) => s.key)];
-  select(keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : keys[0]);
+  // A simulator is shown only when picked: its card is in every chat's list, and a chat with
+  // nothing of its own to show must not fall back to it.
+  const pick = keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : state.sub ? subKey(state.sub) : null;
+  if (pick) { select(pick); return; }
+  drawing += 1;
+  selected = null;
+  strip.querySelectorAll('.card').forEach((c) => c.classList.remove('on'));
+  main.className = 'center';
+  main.innerHTML = `<div class="empty">${esc(T('previewEmptySims'))}</div>`;
+  // Nothing is shown: a simulator another chat was watching stops streaming.
+  vscodeApi.postMessage({ type: 'select', file: null });
 }
 
 strip.addEventListener('click', (e) => {
