@@ -46,6 +46,8 @@ class AgentSession {
     this.onReplayed = () => {};
     /** Called with the path of a file once the agent has finished writing it. @type {(file: string) => void} */
     this.onFileTouched = () => {};
+    /** Called with an image or document the agent looked at or opened with `open`. @type {(file: string) => void} */
+    this.onFileShown = () => {};
     /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
     this.onTurnEnd = () => {};
     /**
@@ -138,7 +140,7 @@ class AgentSession {
         this.replaying = true;
         this.sessionId = resumeId;
         try {
-          session = await this.connection.request('session/load', { sessionId: resumeId, cwd: this.cwd, mcpServers: this.mcpServers() });
+          session = await this.requestWithNote('session/load', { sessionId: resumeId, cwd: this.cwd, mcpServers: this.mcpServers() });
         } catch {
           this.items = [];
           this.append({ kind: 'notice', text: t('resumeFailed') });
@@ -147,7 +149,7 @@ class AgentSession {
         this.onReplayed(this.replayedFiles);
       }
       if (!session) {
-        session = await this.connection.request('session/new', { cwd: this.cwd, mcpServers: this.mcpServers() });
+        session = await this.requestWithNote('session/new', { cwd: this.cwd, mcpServers: this.mcpServers() });
         this.sessionId = session.sessionId || '';
       }
       this.onSessionId(this.sessionId);
@@ -157,6 +159,21 @@ class AgentSession {
     } catch (err) {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
+    }
+  }
+
+  /**
+   * Opens or reopens a chat with Faustian's note added to the agent's instructions, when the agent
+   * takes one (Claude Code and Codex). An agent that refuses the note gets the request without it.
+   */
+  async requestWithNote(method, params) {
+    const note = AgentSession.systemNote();
+    if (!note || !(this.capabilities.sessionCapabilities || {}).systemPrompt) { return this.connection.request(method, params); }
+    try {
+      return await this.connection.request(method, { ...params, systemPrompt: { mode: 'append', content: [{ type: 'text', text: note }] } });
+    } catch (err) {
+      AgentSession.log('system note refused', { chat: this.nickname, method, error: String(err && err.message || err).slice(0, 200) });
+      return this.connection.request(method, params);
     }
   }
 
@@ -639,7 +656,13 @@ class AgentSession {
       const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
       if (file) { tool.noted = true; this.replayedFiles.push(path.isAbsolute(file) ? file : path.join(this.cwd, file)); }
     }
-    if (this.replaying) { tool.reported = true; }
+    if (this.replaying) { tool.reported = true; tool.shown = true; }
+    // An image the agent looked at, or a document it opened in another app to show it, is shown
+    // beside the chat too: the user then sees what the agent is talking about.
+    if (tool.status === 'completed' && !tool.shown) {
+      tool.shown = true;
+      for (const file of shownFiles(tool, this.cwd)) { this.onFileShown(file); }
+    }
     if (tool.status === 'completed' && !tool.reported && ['edit', 'move'].includes(tool.toolKind)) {
       const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
       if (file) {
@@ -739,6 +762,35 @@ function textOf(content) {
   return content && typeof content.text === 'string' ? content.text : '';
 }
 
+/** Images and documents worth showing beside the chat when an agent opens them. */
+const SHOWABLE = /\.(png|jpe?g|gif|webp|svg|pdf|xlsx|xlsm|csv|tsv|md|html?)$/i;
+/** Of those, what an agent merely reading is worth showing: what it looks at, not what it studies. */
+const SEEN = /\.(png|jpe?g|gif|webp|svg|pdf)$/i;
+
+/**
+ * The files a finished tool call showed: an image or PDF it read, or documents a shell command
+ * opened with macOS `open` (following a `cd` before it). Only files that exist.
+ */
+function shownFiles(tool, cwd) {
+  const home = os.homedir();
+  const abs = (dir, file) => path.resolve(dir, file.replace(/^~(?=\/|$)/, home));
+  const out = [];
+  if (tool.toolKind === 'read') {
+    const file = (tool.locations[0] && tool.locations[0].path) || tool.input;
+    if (file && SEEN.test(file)) { out.push(abs(cwd, file)); }
+  } else if (tool.toolKind === 'execute' && /(^|[\s;&|(])open\s/.test(tool.input || '')) {
+    let dir = cwd;
+    for (const part of tool.input.replace(/\\ /g, '\u0000').split(/&&|\|\||;|\n/)) {
+      const words = (part.trim().match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2').replace(/\u0000/g, ' '));
+      if (words[0] === 'cd' && words[1]) { dir = abs(dir, words[1]); }
+      else if (words[0] === 'open') {
+        for (const w of words.slice(1)) { if (!w.startsWith('-') && SHOWABLE.test(w)) { out.push(abs(dir, w)); } }
+      }
+    }
+  }
+  return out.filter((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } });
+}
+
 /** Reads the ACP `configOptions` array: keeps select options only and flattens grouped choices. */
 function parseOptions(raw) {
   return (Array.isArray(raw) ? raw : []).flatMap((o) => {
@@ -755,6 +807,9 @@ function parseOptions(raw) {
  * Set by the extension; a session on its own gets none.
  */
 AgentSession.mcpFor = () => [];
+
+/** What Faustian adds to an agent's instructions when a chat opens; set by the extension. */
+AgentSession.systemNote = () => '';
 
 /** Writes to the extension's log; set by the extension. */
 AgentSession.log = () => {};

@@ -1851,6 +1851,7 @@ function attachPanel(context, session, panel) {
     cost: turn.cost,
   });
   session.onFileTouched = (file) => addProduced(open.get(session.id), file);
+  session.onFileShown = (file) => addProduced(open.get(session.id), file);
   // A sign-in page the agent hands over opens in this account's own browser window, where it stays signed in.
   session.onOpenUrl = (url, server) => (/^https?:\/\//.test(url) ? openSignInPage(session.account, url, server, session.nickname) : false);
   // A reopened chat gets back the documents it had produced, without anything popping up.
@@ -2014,6 +2015,14 @@ function activate(context) {
   const adapterUpdate = updateAdapters().catch(() => {});
   AgentSession.beforeStart = () => adapterUpdate;
   AgentSession.log = log;
+  // Agents learn that the user has a preview beside the chat, so that they point at files there
+  // instead of opening them in another app.
+  AgentSession.systemNote = () => (autoPreviewMode() === 'off' ? '' : [
+    'You are running inside Faustian, an editor that shows this chat in a tab. Beside the chat the user has a preview panel.',
+    'To show the user an image, PDF, spreadsheet, CSV, Markdown or HTML file, write its full absolute path in your reply, one path per file and no wildcards; Faustian then shows it in that panel.',
+    'Images and PDFs you read with your file reading tool are shown there as well.',
+    'Do not open files with `open`, a browser or another app to show them to the user, unless the user asks for that app.',
+  ].join(' '));
   // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
   AgentSession.mcpFor = (account, cwd, caps) => {
     const skipped = [];
