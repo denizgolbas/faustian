@@ -198,6 +198,10 @@
     setTimeout(() => node.classList.remove('flash'), 1200);
   }
 
+  // MCP servers can be reconnected, which also fetches their tools again, in agents whose adapter
+  // has the /mcp command for it (Claude Code and Codex).
+  const canRefreshMcp = () => ['claude', 'codex'].includes(meta.account.tool) && meta.commands.some((c) => c.name === 'mcp');
+
   function renderBar() {
     const settings = meta.options.filter((o) => o.category !== 'mode');
     const mode = meta.options.find((o) => o.category === 'mode');
@@ -216,6 +220,7 @@
       <div class="left">
         <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
         <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
+        ${canRefreshMcp() ? `<button class="ic" data-act="mcpRefresh" aria-label="${esc(T('aMcpRefresh'))}" title="${esc(T('aMcpRefresh'))}">↻</button>` : ''}
         ${subsAll ? `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsAll === 1 ? T('subPill1') : T('subPill', subsAll))}${subsRunning ? `<span class="dim">${esc(T('subPillRunning', subsRunning))}</span>` : ''}</button>` : ''}
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         <span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
@@ -310,6 +315,7 @@
       case 'send': send(); break;
       case 'cancel': vscode.postMessage({ type: 'cancel' }); break;
       case 'attach': vscode.postMessage({ type: 'attach' }); break;
+      case 'mcpRefresh': vscode.postMessage({ type: 'mcpRefresh' }); break;
       case 'decide': vscode.postMessage({ type: 'decide', item: d.item, option: d.option }); break;
       case 'unqueue': vscode.postMessage({ type: 'unqueue', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;

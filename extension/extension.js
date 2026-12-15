@@ -1869,6 +1869,14 @@ function attachPanel(context, session, panel) {
         if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }
         break;
       }
+      case 'mcpRefresh': {
+        // Reconnecting every server makes the agent fetch their tools again; a server that gained
+        // tools after the chat started shows them from the next message on.
+        const text = session.account.tool === 'codex' ? '/mcp reconnect' : '/mcp reconnect all';
+        log('mcp refresh', { chat: session.nickname, state: session.state });
+        session.send(text, { label: t('mcpRefreshLabel') });
+        break;
+      }
       case 'dropFile': {
         const saved = saveDropped(session.cwd, m.name, m.mime, m.data);
         if (saved) { panel.webview.postMessage({ type: 'insert', text: '@' + saved + ' ' }); }
