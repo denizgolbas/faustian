@@ -233,8 +233,8 @@
         <button id="go" data-act="${running && !input.value.trim() ? 'cancel' : 'send'}" aria-label="${esc(T(running ? 'aStop' : 'aSend'))}">${running && !input.value.trim() ? '<span class="sq"></span>' : '↑'}</button>
       </div>`;
     document.getElementById('go').toggleAttribute('disabled', !running && !input.value.trim());
-    input.placeholder = busy() ? T('placeholderBusy') : T('placeholder', meta.nickname);
-    queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}<span>${esc(q)}</span><button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
+    input.placeholder = busy() ? T(meta.canSteer && (meta.state === 'running' || meta.state === 'permission') ? 'placeholderSteer' : 'placeholderBusy') : T('placeholder', meta.nickname);
+    queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}<span>${esc(q)}</span>${(meta.steerable || [])[i] ? `<button data-act="steerQueued" data-index="${i}" aria-label="${esc(T('aSteerQueued'))}" title="${esc(T('aSteerQueued'))}">↑</button>` : ''}<button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
   }
 
   function send() {
@@ -318,6 +318,7 @@
       case 'mcpRefresh': vscode.postMessage({ type: 'mcpRefresh' }); break;
       case 'decide': vscode.postMessage({ type: 'decide', item: d.item, option: d.option }); break;
       case 'unqueue': vscode.postMessage({ type: 'unqueue', index: Number(d.index) }); break;
+      case 'steerQueued': vscode.postMessage({ type: 'steerQueued', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
       case 'show-sub': showSubagent(d.key); break;

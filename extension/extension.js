@@ -1902,6 +1902,7 @@ function attachPanel(context, session, panel) {
       case 'decide': session.decide(m.item, m.option); break;
       case 'option': session.setOption(m.id, m.value); break;
       case 'unqueue': session.queued.splice(m.index, 1); session.onChange(); break;
+      case 'steerQueued': session.steerQueued(m.index); break;
       case 'link': toggleLink(session.id, m.peer); break;
       case 'handover': handOver(context, session, m.account); break;
       case 'openFile': openFile(session, m.path, m.line); break;
@@ -2012,6 +2013,7 @@ function activate(context) {
   // Components are brought up to date before any agent starts on them.
   const adapterUpdate = updateAdapters().catch(() => {});
   AgentSession.beforeStart = () => adapterUpdate;
+  AgentSession.log = log;
   // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
   AgentSession.mcpFor = (account, cwd, caps) => {
     const skipped = [];

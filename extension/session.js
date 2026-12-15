@@ -93,6 +93,9 @@ class AgentSession {
       clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
     });
     this.capabilities = init.agentCapabilities || {};
+    // Whether a message can join the turn that is running (Claude Code and Codex), the way typing
+    // during a turn works in their own apps, instead of waiting for the turn to end.
+    this.canSteer = !!(init._meta && init._meta.steering && init._meta.steering.supported);
   }
 
   /**
@@ -177,6 +180,12 @@ class AgentSession {
    */
   send(text, opts = {}) {
     if (this.state !== 'idle') {
+      // The user's own message joins the running turn; a message with a sender or waiting for its
+      // reply needs a turn of its own, so it waits.
+      if (['running', 'permission'].includes(this.state) && this.canSteer && !opts.label && !opts.onDone) {
+        this.steer(text);
+        return;
+      }
       if (['running', 'permission', 'starting'].includes(this.state)) {
         this.queued.push({ text, ...opts });
         this.onChange();
@@ -224,6 +233,40 @@ class AgentSession {
         finish();
       },
     );
+  }
+
+  /**
+   * Adds a message to the turn that is running. The agent takes it in at its next step (after an
+   * open permission question is answered). When the turn ended meanwhile the message is sent as
+   * a new one; when the agent refuses, it waits in the queue as before.
+   */
+  async steer(text) {
+    try {
+      const result = await this.connection.request('_session/steering', {
+        sessionId: this.sessionId,
+        prompt: [{ type: 'text', text }],
+        _meta: { steering: { idleBehavior: 'promptRequired' } },
+      });
+      if (result && result.outcome === 'injected') {
+        this.append({ kind: 'user', text, label: null });
+        return;
+      }
+    } catch (err) {
+      AgentSession.log('steer failed', { chat: this.nickname, error: String(err && err.message || err).slice(0, 200) });
+    }
+    // No turn to join (it ended meanwhile), or the agent would not take it: the ordinary way.
+    if (this.state === 'idle') { this.send(text); return; }
+    this.queued.push({ text });
+    this.onChange();
+  }
+
+  /** Sends a queued message of the user's into the running turn now, instead of after it. */
+  steerQueued(index) {
+    const q = this.queued[index];
+    if (!q || q.label || q.onDone || !this.canSteer || !['running', 'permission'].includes(this.state)) { return; }
+    this.queued.splice(index, 1);
+    this.onChange();
+    this.steer(q.text);
   }
 
   sendNextQueued() {
@@ -677,6 +720,9 @@ class AgentSession {
         options: this.options,
         commands: this.commands,
         queued: this.queued.map((q) => q.text),
+        canSteer: !!this.canSteer,
+        // Which queued messages can join the running turn now.
+        steerable: this.canSteer && ['running', 'permission'].includes(this.state) ? this.queued.map((q) => !q.label && !q.onDone) : [],
         peers: this.peers,
         accounts: this.accounts || [],
         usage: this.usage,
@@ -709,6 +755,9 @@ function parseOptions(raw) {
  * Set by the extension; a session on its own gets none.
  */
 AgentSession.mcpFor = () => [];
+
+/** Writes to the extension's log; set by the extension. */
+AgentSession.log = () => {};
 
 /** Awaited before an agent process starts (the extension waits there for a component update). */
 AgentSession.beforeStart = async () => {};
