@@ -111,7 +111,7 @@ const STRINGS = {
     sLoading: 'Reading usage…', sUpdated: 'Read {0}', sResets: 'resets {0}', sToday: 'today', sTomorrow: 'tomorrow', sOver80: 'over 80%', sLimit: 'limit reached',
     win5h: '5-Hour Window', winWeek: 'Weekly', win5hShort: '5 Hours', winWeekShort: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)',
     signInMissing: 'Not signed in.',
-    usageAsleep: 'Signed in. Usage is read again once this account has been used: start an agent with it.', signInExpired: 'The sign-in has expired. Sign in again.',
+    usageAsleep: 'Signed in. Its sign-in key is being renewed; usage is read again in a moment (or start an agent with it).', signInExpired: 'The sign-in has expired. Sign in again.',
     usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'No provider signed in: only the free models are available.',
   },
   tr: {
@@ -222,7 +222,7 @@ const STRINGS = {
     sLoading: 'Kullanım okunuyor…', sUpdated: 'Okundu: {0}', sResets: 'sıfırlanma {0}', sToday: 'bugün', sTomorrow: 'yarın', sOver80: '%80 üstü', sLimit: 'limit doldu',
     win5h: '5 Saatlik Pencere', winWeek: 'Haftalık', win5hShort: '5 Saat', winWeekShort: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)',
     signInMissing: 'Giriş yapılmamış.',
-    usageAsleep: 'Giriş geçerli. Kullanım, bu hesap bir kez kullanılınca yeniden okunur: bu hesapla bir ajan başlat.', signInExpired: 'Girişin süresi dolmuş. Yeniden giriş yap.',
+    usageAsleep: 'Giriş geçerli. Giriş anahtarı yenileniyor; kullanım birazdan yeniden okunur (ya da bu hesapla bir ajan başlat).', signInExpired: 'Girişin süresi dolmuş. Yeniden giriş yap.',
     usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor. Birkaç dakika sonra yeniden sorulur.', usageNone: 'Henüz kullanım kaydı yok; ilk istekten sonra görünür.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Sağlayıcı girişi yok: yalnızca ücretsiz modeller kullanılabilir.',
   },
 };

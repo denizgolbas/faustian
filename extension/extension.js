@@ -909,6 +909,43 @@ function relay(from, toId, text) {
   });
 }
 
+/** Claude accounts whose sign-in key is being renewed ('busy'), or when that was last tried. */
+const waking = new Map();
+
+/**
+ * Renews a Claude account's sign-in key, which runs out after a few hours without use and with it
+ * the usage readings. Opening a chat session lets Claude Code renew the key itself, the way it does
+ * for any chat; no message is sent and no chat is kept. Tried at most every half hour per account.
+ * @returns {Promise<object|null>} The account's new reading when the key was renewed.
+ */
+async function wakeClaude(account) {
+  const last = waking.get(account.id);
+  if (last === 'busy' || (last && Date.now() - last < 30 * 60000)) { return null; }
+  waking.set(account.id, 'busy');
+  const started = Date.now();
+  let waker = null;
+  try {
+    waker = new AgentSession({ account, nickname: '', cwd: HOME, command: commandFor(account) });
+    waker.mcpServers = () => [];
+    waker.elicitation = () => Promise.resolve({ action: 'cancel' });
+    await Promise.race([
+      waker.connect().then(() => waker.open()),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 45000)),
+    ]);
+    // The renewal is written while the session starts its connections; give it a moment.
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+  } catch (err) {
+    log('usage wake failed', { account: account.id, error: String(err && err.message || err).slice(0, 200) });
+  } finally {
+    try { if (waker) { waker.close(); } } catch { /* already gone */ }
+    waking.set(account.id, Date.now());
+  }
+  const fresh = await readStatus(account, { force: true, binary: which(binaryOf(account.tool)) });
+  const renewed = fresh.note !== 'usageAsleep';
+  log('usage wake', { account: account.id, renewed, read: !!(fresh.windows && fresh.windows.length), ms: Date.now() - started });
+  return renewed ? fresh : null;
+}
+
 /** Reads sign-in and usage for every account and redraws the accounts panel. */
 async function refreshUsage(force) {
   await Promise.all(loadAccounts().map(async (a) => {
@@ -930,6 +967,16 @@ async function refreshUsage(force) {
     refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
   }
   if (panels) { panels.accounts.refresh(); }
+  // A Claude account unused for hours shows its old reading until its key is renewed: renew it in
+  // the background, then read it again.
+  for (const a of loadAccounts()) {
+    if (a.tool !== 'claude' || (statuses.get(a.id) || {}).note !== 'usageAsleep') { continue; }
+    wakeClaude(a).then((fresh) => {
+      if (!fresh || !fresh.windows || !fresh.windows.length) { return; }
+      statuses.set(a.id, fresh);
+      if (panels) { panels.accounts.refresh(); }
+    }).catch(() => {});
+  }
 }
 
 /**
