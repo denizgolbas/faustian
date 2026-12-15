@@ -401,6 +401,15 @@ class AgentSession {
     if (method === 'elicitation/complete') { this.elicitationDone(params && params.elicitationId); return; }
     if (method !== 'session/update' || !params.update) { return; }
     const u = params.update;
+    // The agent also sends updates of a subagent's own session. Its tool calls belong inside the
+    // subagent's item; its settings, commands, plan, usage and text are its own, not the chat's (a
+    // subagent may run on another model and without plan mode). Who started or ended, and the
+    // messages between them, still count.
+    const from = params.sessionId;
+    if (from && this.sessionId && from !== this.sessionId) {
+      if (u.sessionUpdate === 'tool_call' || u.sessionUpdate === 'tool_call_update') { this.mergeTool(u, from); return; }
+      if (u.sessionUpdate !== 'subagent_update' && u.sessionUpdate !== 'session_message') { return; }
+    }
     switch (u.sessionUpdate) {
       case 'user_message_chunk': this.appendChunk('user', textOf(u.content)); break;
       case 'agent_message_chunk': this.appendChunk('agent', textOf(u.content)); break;
@@ -420,6 +429,8 @@ class AgentSession {
         this.onChange();
         break;
       case 'config_option_update':
+        // With a parent tool call it only reports the model a subagent answered with.
+        if (u._meta && u._meta.claudeCode && u._meta.claudeCode.parentToolUseId) { break; }
         this.options = parseOptions(u.configOptions);
         this.onChange();
         break;
@@ -539,12 +550,12 @@ class AgentSession {
    * Finds the tool call or adds it, then overwrites the fields that arrived. A tool call made by a
    * subagent is kept inside that subagent's item instead of the main transcript.
    */
-  mergeTool(u) {
+  mergeTool(u, subId) {
     if (!u.toolCallId) { return; }
     const parent = u._meta && u._meta.claudeCode && u._meta.claudeCode.parentToolUseId;
     const owner = parent && this.taskIds.has(parent)
       ? this.subagent(this.taskIds.get(parent))
-      : this.items.find((i) => i.kind === 'subagent' && i.tools.some((x) => x.toolId === u.toolCallId)) || null;
+      : this.items.find((i) => i.kind === 'subagent' && i.tools.some((x) => x.toolId === u.toolCallId)) || (subId ? this.subagent(subId) : null);
     let tool = owner ? owner.tools.find((x) => x.toolId === u.toolCallId) : this.items.find((i) => i.kind === 'tool' && i.toolId === u.toolCallId);
     if (!tool) {
       const fresh = { kind: 'tool', toolId: u.toolCallId, title: '', toolKind: 'other', status: 'pending', diffs: [], locations: [], output: '', input: '', note: '' };
