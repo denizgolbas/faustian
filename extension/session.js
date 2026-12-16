@@ -817,4 +817,4 @@ AgentSession.log = () => {};
 /** Awaited before an agent process starts (the extension waits there for a component update). */
 AgentSession.beforeStart = async () => {};
 
-module.exports = { AgentSession };
+module.exports = { AgentSession, shownFiles };

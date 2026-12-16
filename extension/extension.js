@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { AgentSession } = require('./session');
+const { AgentSession, shownFiles } = require('./session');
 const { SidePanel } = require('./sidebar');
 const usage = require('./usage');
 const { readStatus } = usage;
@@ -803,19 +803,48 @@ async function selfTest(context) {
  */
 function previewMentionedFiles(reply, entry) {
   if (!reply || !entry || autoPreviewMode() === 'off') { return; }
+  const found = mentionedFiles(reply, entry.session.cwd);
+  log('reply mentions', found);
+  // Added last to first, so the first one mentioned ends up newest and is the one shown.
+  for (const file of found.slice(0, 12).reverse()) { addProduced(entry, file); }
+}
+
+/** The documents on disk a reply points at, in the order it mentions them. */
+function mentionedFiles(reply, cwd) {
   // Documents worth showing when they are merely mentioned; source files named in passing are not.
   const documents = 'png|jpe?g|gif|webp|svg|pdf|xlsx|xlsm|csv|tsv|md|sql|html?';
   const pattern = new RegExp(`file:\\/\\/(\\/[^\\s)\\]>"'\`]+)|(?:^|[\\s(\`"'\\[])((?:\\/|~\\/|\\.{0,2}\\/)?[\\w.@%+\\-\\/]+\\.(?:${documents}))(?=$|[\\s)\`"'\\],.:;])`, 'gim');
   const found = new Set();
-  for (const match of reply.matchAll(pattern)) {
+  for (const match of String(reply || '').matchAll(pattern)) {
     let file = match[1] ? decodeURIComponent(match[1]) : match[2];
     if (file.startsWith('~/')) { file = path.join(HOME, file.slice(2)); }
-    if (!path.isAbsolute(file)) { file = path.join(entry.session.cwd || HOME, file); }
+    if (!path.isAbsolute(file)) { file = path.join(cwd || HOME, file); }
     try { if (fs.statSync(file).isFile()) { found.add(file); } } catch { /* not a file on disk */ }
   }
-  log('reply mentions', [...found]);
-  // Added last to first, so the first one mentioned ends up newest and is the one shown.
-  for (const file of [...found].slice(0, 12).reverse()) { addProduced(entry, file); }
+  return [...found];
+}
+
+/**
+ * The files a reopened chat had put beside it, oldest first, found again in its played-back
+ * transcript the way they were found while it ran: files its agent (or a subagent) edited, images
+ * and documents it looked at or opened, and documents its replies point at.
+ */
+function replayedFiles(session) {
+  const out = [];
+  const fromTool = (tool) => {
+    if (tool.status !== 'completed') { return; }
+    if (['edit', 'move'].includes(tool.toolKind)) {
+      const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
+      if (file) { out.push(path.isAbsolute(file) ? file : path.join(session.cwd, file)); }
+    }
+    out.push(...shownFiles(tool, session.cwd));
+  };
+  for (const item of session.items) {
+    if (item.kind === 'tool') { fromTool(item); }
+    else if (item.kind === 'subagent') { item.tools.forEach(fromTool); }
+    else if (item.kind === 'agent') { out.push(...mentionedFiles(item.text, session.cwd).reverse()); }
+  }
+  return out;
 }
 
 /** Switches auto preview between off, images and documents, and every file. */
@@ -1872,11 +1901,20 @@ function attachPanel(context, session, panel) {
   session.onFileShown = (file) => addProduced(open.get(session.id), file);
   // A sign-in page the agent hands over opens in this account's own browser window, where it stays signed in.
   session.onOpenUrl = (url, server) => (/^https?:\/\//.test(url) ? openSignInPage(session.account, url, server, session.nickname) : false);
-  // A reopened chat gets back the documents it had produced, without anything popping up.
-  session.onReplayed = (files) => {
+  // A reopened chat gets back the files it had put beside it, by the same rules as while it ran
+  // (the auto preview setting), and the preview shows them if the chat is in front.
+  session.onReplayed = () => {
     const entry = open.get(session.id);
-    const documents = files.filter((f) => { const ext = path.extname(f).toLowerCase(); return (MEDIA.has(ext) || ext === '.md' || !!VIEWERS[ext]) && fs.existsSync(f); });
-    if (entry && documents.length) { entry.files = [...new Set(documents.reverse())].slice(0, 60); }
+    if (!entry) { return; }
+    const mode = autoPreviewMode();
+    const files = mode === 'off' ? [] : replayedFiles(session).filter((f) => {
+      const ext = path.extname(f).toLowerCase();
+      if (mode === 'media' && !(MEDIA.has(ext) || ext === '.md' || !!VIEWERS[ext])) { return false; }
+      try { return fs.statSync(f).isFile(); } catch { return false; }
+    });
+    entry.files = [...new Set(files.reverse())].slice(0, 60);
+    log('chat replayed', { chat: session.nickname, files: entry.files.length, front: frontChat() === entry });
+    if (frontChat() === entry) { syncPreview(); }
   };
 
   let timer = null;
