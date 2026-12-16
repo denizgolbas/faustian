@@ -1702,9 +1702,23 @@ function syncTabColor() {
   }, 60);
 }
 
+/**
+ * Where a new chat tab goes: in the group of the other chats, never in the preview's group beside
+ * them, whichever group has the focus.
+ */
+function chatColumn() {
+  const previewColumn = preview && preview.panel ? preview.panel.viewColumn : undefined;
+  const entries = [...open.values()].filter((o) => o.panel.viewColumn && o.panel.viewColumn !== previewColumn);
+  const shown = entries.find((o) => o.panel.active) || entries.find((o) => o.panel.visible) || entries[entries.length - 1];
+  if (shown) { return shown.panel.viewColumn; }
+  const active = vscode.window.tabGroups.activeTabGroup.viewColumn;
+  if (previewColumn && active === previewColumn) { return previewColumn > 1 ? previewColumn - 1 : vscode.ViewColumn.Beside; }
+  return vscode.ViewColumn.Active;
+}
+
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
-  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), vscode.ViewColumn.Active, { retainContextWhenHidden: true });
+  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), chatColumn(), { retainContextWhenHidden: true });
   attachPanel(context, session, panel);
 }
 
