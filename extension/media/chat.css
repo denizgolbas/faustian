@@ -68,6 +68,11 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 .working i { color: var(--accent); font-style: normal; font-weight: 700; animation: spin 2.4s linear infinite; display: inline-block; }
 .working span { background: linear-gradient(90deg, var(--faint) 0%, var(--faint) 40%, var(--fg) 50%, var(--faint) 60%, var(--faint) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.6s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* A subagent at work: a green dot that breathes. */
+.pill .dot { background: var(--muted); }
+.pill .dot.live { background: var(--ok); animation: live 1.6s ease-out infinite; }
+.pill .dim.live { color: var(--ok); }
+@keyframes live { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); } 100% { box-shadow: 0 0 0 5px transparent; } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
 .empty { color: var(--muted); text-align: center; margin-top: 20vh !important; line-height: 1.6; }
 .empty b { display: block; font-size: 20px; font-weight: 650; letter-spacing: -.3px; color: var(--fg); margin-bottom: 6px; }

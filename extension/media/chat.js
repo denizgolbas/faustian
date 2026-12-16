@@ -221,7 +221,7 @@
         <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
         <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
         ${canRefreshMcp() ? `<button class="ic" data-act="mcpRefresh" aria-label="${esc(T('aMcpRefresh'))}" title="${esc(T('aMcpRefresh'))}">↻</button>` : ''}
-        ${subsAll ? `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot" style="background:${subsRunning ? 'var(--warn)' : 'var(--muted)'}"></span>${esc(subsAll === 1 ? T('subPill1') : T('subPill', subsAll))}${subsRunning ? `<span class="dim">${esc(T('subPillRunning', subsRunning))}</span>` : ''}</button>` : ''}
+        ${subsAll ? `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot${subsRunning ? ' live' : ''}"></span>${esc(subsAll === 1 ? T('subPill1') : T('subPill', subsAll))}${subsRunning ? `<span class="dim live">${esc(T('subPillRunning', subsRunning))}</span>` : ''}</button>` : ''}
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         <span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
@@ -341,7 +341,8 @@
           label: i.title || i.agentType || T('vSubagent'),
           hint: [i.agentType, i.tools.length === 1 ? T('subTool1') : T('subTools', i.tools.length)].filter(Boolean).join(' · '),
           mark: '●',
-          color: i.state === 'running' ? 'var(--warn)' : i.stopReason && i.stopReason !== 'end_turn' ? 'var(--bad)' : 'var(--ok)',
+          // Green while it works; once done, grey, or red when it stopped early.
+          color: i.state === 'running' ? 'var(--ok)' : i.stopReason && i.stopReason !== 'end_turn' ? 'var(--bad)' : 'var(--muted)',
           pick: () => revealSubagent(i.id),
         });
         const all = subagents();
