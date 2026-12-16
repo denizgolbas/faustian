@@ -23,6 +23,7 @@ const report = require('./report');
 const backup = require('./backup');
 const browser = require('./browser');
 const mcp = require('./mcp');
+const agentmarks = require('./agentmarks');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -1864,7 +1865,10 @@ function attachPanel(context, session, panel) {
     tokens: tokenlog.tokensOf(turn.usage, turn.quota),
     cost: turn.cost,
   });
-  session.onFileTouched = (file) => addProduced(open.get(session.id), file);
+  session.onFileTouched = (file, tool) => {
+    addProduced(open.get(session.id), file);
+    agentmarks.noteEdit(file, tool && tool.diffs, { name: session.nickname, color: colorOf() });
+  };
   session.onFileShown = (file) => addProduced(open.get(session.id), file);
   // A sign-in page the agent hands over opens in this account's own browser window, where it stays signed in.
   session.onOpenUrl = (url, server) => (/^https?:\/\//.test(url) ? openSignInPage(session.account, url, server, session.nickname) : false);
@@ -2148,6 +2152,34 @@ function activate(context) {
   status.command = 'faustian.newChat';
   status.show();
   context.subscriptions.push(status);
+  agentmarks.activate(context);
+  showRunning(context);
+}
+
+/** A status bar item that counts the agents at work; it opens the one that is working, or lets you pick one. */
+function showRunning(context) {
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 1001);
+  item.command = 'faustian.showRunning';
+  const busy = () => [...open.values()].filter((o) => ['running', 'permission'].includes(o.session.state));
+  let shown = '';
+  const update = () => {
+    const list = busy();
+    const waiting = list.filter((o) => o.session.state === 'permission').length;
+    const text = !list.length ? '' : waiting ? `$(bell-dot) ${t('runningWaiting', list.length, waiting)}` : `$(loading~spin) ${list.length === 1 ? t('running1') : t('runningN', list.length)}`;
+    if (text === shown) { return; }
+    shown = text;
+    item.text = text;
+    item.tooltip = list.map((o) => `${o.session.nickname} · ${titleOf(o.session)}`).join('\n');
+    item.backgroundColor = waiting ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+    if (text) { item.show(); } else { item.hide(); }
+  };
+  const timer = setInterval(update, 1000);
+  context.subscriptions.push(item, { dispose: () => clearInterval(timer) }, vscode.commands.registerCommand('faustian.showRunning', async () => {
+    const list = busy();
+    if (!list.length) { return; }
+    const pick = list.length === 1 ? list[0] : (await vscode.window.showQuickPick(list.map((o) => ({ label: o.session.nickname, description: titleOf(o.session), detail: o.session.state === 'permission' ? t('runningAsks') : undefined, o })), { placeHolder: t('runningPick') }) || {}).o;
+    if (pick) { pick.panel.reveal(); }
+  }));
 }
 
 function deactivate() {

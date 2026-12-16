@@ -667,7 +667,7 @@ class AgentSession {
       const file = (tool.diffs[0] && tool.diffs[0].path) || (tool.locations[0] && tool.locations[0].path) || tool.input;
       if (file) {
         tool.reported = true;
-        this.onFileTouched(path.isAbsolute(file) ? file : path.join(this.cwd, file));
+        this.onFileTouched(path.isAbsolute(file) ? file : path.join(this.cwd, file), tool);
       }
     }
     this.touch(owner || tool);

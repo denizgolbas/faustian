@@ -2,7 +2,7 @@
   "name": "faustian",
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
-  "version": "0.1.71",
+  "version": "0.1.72",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -363,6 +363,18 @@
         "label": "Faustian Dark",
         "uiTheme": "vs-dark",
         "path": "./themes/faustian-dark.json"
+      }
+    ],
+    "colors": [
+      {
+        "id": "faustian.agentEdit",
+        "description": "The badge on files an agent has just changed.",
+        "defaults": {
+          "dark": "#ff8f5e",
+          "light": "#c2410c",
+          "highContrast": "#ff8f5e",
+          "highContrastLight": "#c2410c"
+        }
       }
     ]
   }
