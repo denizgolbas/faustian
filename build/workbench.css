@@ -110,6 +110,11 @@
 .monaco-workbench .notifications-toasts .notification-toast,
 .monaco-workbench .notifications-center { border-radius: 12px !important; }
 
+/* While something is dragged, the editor turns off pointer events on every webview so that it can
+   take the drop itself; a file dropped on a chat then opened in a tab instead. Faustian's pages keep
+   their pointer events (the inline style loses to !important), so a chat gets what is dropped on it. */
+iframe.webview[src*="extensionId=faustian.faustian&"] { pointer-events: auto !important; }
+
 /* Inputs and buttons. */
 .monaco-workbench .monaco-inputbox { border-radius: 8px !important; }
 .monaco-workbench .monaco-button { border-radius: 7px !important; }

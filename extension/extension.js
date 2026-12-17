@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const { AgentSession, shownFiles } = require('./session');
 const { SidePanel } = require('./sidebar');
 const usage = require('./usage');
@@ -732,6 +732,12 @@ async function showSimulator() {
 /** File endings for things dropped without a name (a pasted screenshot is only "image/png"). */
 const DROP_EXT = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/heic': '.heic', 'image/tiff': '.tiff', 'application/pdf': '.pdf', 'text/plain': '.txt' };
 
+/** True for HEIF/HEIC content (an ISO media file whose brand is an image one), whatever the file is called. */
+function isHeic(bytes) {
+  if (bytes.length < 12 || bytes.toString('latin1', 4, 8) !== 'ftyp') { return false; }
+  return ['heic', 'heix', 'hevc', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1'].includes(bytes.toString('latin1', 8, 12));
+}
+
 /**
  * Keeps a file dropped or pasted into a chat in the chat's folder, under .faustian/attachments
  * (which ignores itself in git), and returns its path from the folder; null when it failed.
@@ -749,9 +755,22 @@ function saveDropped(cwd, name, mime, data) {
     const d = new Date();
     const stamp = [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()].map((v) => String(v).padStart(2, '0')).join('-');
     const base = path.basename(given, path.extname(given)).replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^[-.]+|-+$/g, '').slice(0, 80) || `pasted-${stamp}`;
-    let file = path.join(dir, base + ext);
-    for (let n = 2; fs.existsSync(file); n++) { file = path.join(dir, `${base}-${n}${ext}`); }
-    fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    const bytes = Buffer.from(data, 'base64');
+    // macOS saves HDR screenshots as HEIC even when they are named .jpg; agents and the preview
+    // cannot read HEIC, so on macOS it is turned into a real JPEG.
+    const heic = isHeic(bytes) && process.platform === 'darwin';
+    const finalExt = heic ? '.jpg' : ext === '.jpg' && isHeic(bytes) ? '.heic' : ext;
+    let file = path.join(dir, base + finalExt);
+    for (let n = 2; fs.existsSync(file); n++) { file = path.join(dir, `${base}-${n}${finalExt}`); }
+    if (heic) {
+      const raw = `${file}.heic`;
+      fs.writeFileSync(raw, bytes);
+      try { execFileSync('/usr/bin/sips', ['-s', 'format', 'jpeg', raw, '--out', file], { stdio: 'ignore', timeout: 30000 }); }
+      catch { fs.renameSync(raw, (file = file.replace(/\.jpg$/, '.heic'))); }
+      if (fs.existsSync(raw)) { fs.unlinkSync(raw); }
+    } else {
+      fs.writeFileSync(file, bytes);
+    }
     log('file dropped into chat', { file: path.relative(cwd, file), bytes: fs.statSync(file).size });
     return path.relative(cwd, file);
   } catch (err) {
@@ -2192,6 +2211,28 @@ function activate(context) {
   context.subscriptions.push(status);
   agentmarks.activate(context);
   showRunning(context);
+  reloadButton(context);
+}
+
+/**
+ * A reload button in the status bar: reloading the window activates a newly installed Faustian.
+ * It stops the agents' running turns, so it asks first while any agent is working.
+ */
+function reloadButton(context) {
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 999);
+  item.text = '$(refresh)';
+  item.tooltip = t('reloadTip');
+  item.command = 'faustian.reloadWindow';
+  item.show();
+  context.subscriptions.push(item, vscode.commands.registerCommand('faustian.reloadWindow', async () => {
+    const busy = [...open.values()].filter((o) => ['running', 'permission'].includes(o.session.state)).map((o) => o.session.nickname);
+    if (busy.length) {
+      const yes = await vscode.window.showWarningMessage(t('reloadAsk', busy.join(', ')), { modal: true }, t('reloadDo'));
+      if (yes !== t('reloadDo')) { return; }
+    }
+    log('window reload', { busy });
+    vscode.commands.executeCommand('workbench.action.reloadWindow');
+  }));
 }
 
 /** A status bar item that counts the agents at work; it opens the one that is working, or lets you pick one. */

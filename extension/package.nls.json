@@ -25,5 +25,6 @@
   "cfg.auto.media": "Images and Markdown",
   "cfg.auto.all": "Every file",
   "views.mcp": "MCP Servers",
-  "cmd.openMcp": "Open MCP Servers In A Tab"
+  "cmd.openMcp": "Open MCP Servers In A Tab",
+  "cmd.reloadWindow": "Reload Window"
 }

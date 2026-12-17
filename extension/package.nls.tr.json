@@ -25,5 +25,6 @@
   "cfg.auto.media": "Resimler ve Markdown",
   "cfg.auto.all": "Her dosya",
   "views.mcp": "MCP Sunucuları",
-  "cmd.openMcp": "MCP Sunucularını Sekmede Aç"
+  "cmd.openMcp": "MCP Sunucularını Sekmede Aç",
+  "cmd.reloadWindow": "Pencereyi Yenile"
 }
