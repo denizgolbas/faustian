@@ -79,7 +79,7 @@ async function main() {
   const transcriptA = Array.from({ length: 30 }, (_, i) => ({ at: i, kind: 'agent', text: `line ${i}` }));
   const w1 = await fakeWindow('One', [chat('c1', 'Deli Recep'), chat('c2', 'Varyemez Temel', 'running')], { c1: transcriptA });
   const w2 = await fakeWindow('Two', [chat('c3', 'Uzun Temel')], {});
-  check('windows are told the hub protocol', w1.protocol === 2);
+  check('windows are told the hub protocol', w1.protocol === 3);
   await sleep(300);
 
   const list = await c.call('chats.list');

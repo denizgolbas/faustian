@@ -16,7 +16,7 @@ const DIR = path.join(HOME, '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
 const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -32,6 +32,10 @@ let disposed = false;
 const following = new Set();
 const lastActivity = new Map();
 const waiting = new Map(); // devices request -> resolve
+/** Work items (workitems/window.js): operations waiting for their result, and the handler of what the hub sends. */
+const calls = new Map();
+let nextCall = 1;
+let projects = null;
 
 const t = (...a) => host.t(...a);
 const log = (...a) => host.log(...a);
@@ -96,6 +100,7 @@ async function connect(start) {
   send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
   await sendConfig(false);
   sendChats();
+  if (projects) { projects.connected(); }
   return true;
 }
 
@@ -140,6 +145,8 @@ async function onHub(m) {
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
       break;
     }
+    case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
+    case 'project': if (projects) { projects.changed(m.project); } break;
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
     default:
   }
@@ -176,6 +183,8 @@ async function answer(m) {
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
         return { ok: true, data: transcript(session, m) };
       }
+      case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
+      case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };
       case 'start': {
         const account = host.accounts().find((a) => a.id === m.account);
         const folder = typeof m.folder === 'string' ? path.resolve(m.folder) : '';
@@ -234,6 +243,7 @@ function sendChats() {
     t: 'chats',
     list: host.sessions().map((s) => ({
       id: s.id,
+      sessionId: s.sessionId || s.reopening || '',
       nickname: s.nickname,
       tool: s.account.tool,
       toolName: host.toolName(s.account.tool),
@@ -355,4 +365,22 @@ function settingsChanged(e) {
   if (conn && e.affectsConfiguration('faustian.remote')) { sendConfig(false); }
 }
 
-module.exports = { init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged };
+/**
+ * Runs a work-item operation in the hub's projects service. `as`: the session id of the chat whose
+ * reply asked for it (the text protocol), so the hub checks it as that agent.
+ * @returns {Promise<{ok: boolean, data?: any, error?: string, current?: object}>}
+ */
+async function call(op, args, as) {
+  if (!(await connect(true))) { return { ok: false, error: t('remoteHubFailed') }; }
+  return new Promise((resolve) => {
+    const id = nextCall++;
+    const timer = setTimeout(() => { calls.delete(id); resolve({ ok: false, error: 'the hub did not answer' }); }, 120000);
+    calls.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    send({ t: 'op', id, op, args: args || {}, ...(as ? { as } : {}) });
+  });
+}
+
+/** Work items take what the hub sends about projects, and answer its requests to open chats. */
+function useProjects(handler) { projects = handler; if (conn) { handler.connected(); } }
+
+module.exports = { call, useProjects, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged };

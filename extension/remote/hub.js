@@ -18,6 +18,7 @@ const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
+const workitems = require('./projects');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
@@ -26,7 +27,7 @@ const CHAT_ASSETS = new Set(['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.
 const PAIR_FOR = 2 * 60 * 1000;
 const IDLE_EXIT = Number(process.env.FAUSTIAN_HUB_IDLE_MS) || 5 * 60 * 1000;
 /** Raised when windows and the hub must change together; a window replaces an older hub. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -86,7 +87,8 @@ function onWindowMessage(win, m) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
-    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; broadcastChats(); break;
+    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; broadcastChats(); workitems.chatsChanged(); break;
+    case 'op': workitems.fromWindow(win, m).then((r) => toWindow(win, { ...r, t: 'opResult', id: m.id })); break;
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
       for (const phone of phones) { if (phone.authed && phone.follows.has(chatKey)) { sendPhone(phone, { t: 'update', chat: chatKey, msg: m.msg }); } }
@@ -474,7 +476,9 @@ async function runOp(client, name, args) {
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
-    default: return { ok: false, error: `not built yet: ${name}` };
+    default:
+      if (workitems.handles(name)) { return workitems.fromClient(client, name, args, grantsOf(client)); }
+      return { ok: false, error: `not built yet: ${name}` };
   }
 }
 
@@ -567,7 +571,7 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); broadcastChats(); }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); broadcastChats(); workitems.chatsChanged(); }
       if (peer && peer.kind === 'client') { clients.delete(peer.client); }
       idleCheck();
     });
@@ -591,5 +595,6 @@ function idleCheck() {
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));
 
+workitems.init({ windows: () => windows, toWindow, toWindows, ask, allChats, log });
 startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
 

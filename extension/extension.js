@@ -27,6 +27,7 @@ const mcp = require('./mcp');
 const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
+const workitems = require('./workitems/window');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -1891,7 +1892,7 @@ function attachPanel(context, session, panel) {
   // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); workitems.turnEnded(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
@@ -2255,6 +2256,18 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.remote.namedTunnelToken', () => remote.setNamedToken()),
     vscode.workspace.onDidChangeConfiguration((e) => remote.settingsChanged(e)),
   );
+  // Projects: work items kept by the hub, started and continued in chats here.
+  workitems.init({
+    context,
+    log,
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    startChat: (account, cwd) => startChat(context, account, cwd),
+    canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
+    sessions: () => [...open.values()].map((o) => o.session),
+    knownFolders: () => projects.list().map((p) => p.path),
+  });
 }
 
 /**
