@@ -5,6 +5,8 @@
 //
 // Argument types: 'string', 'integer', 'boolean'; `required` lists what must be given.
 // Grants: read (see), message (steer), start (start agents), permissions (answer cards).
+// `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
+// keeps it from the agents inside Faustian whatever their grants (see the hub).
 
 const OPS = [
   {
@@ -15,6 +17,7 @@ const OPS = [
   },
   {
     name: 'chats.list',
+    tool: 'list_chats',
     grant: 'read',
     description: 'The chats open in every Faustian window, with their state.',
     args: {
@@ -24,6 +27,7 @@ const OPS = [
   },
   {
     name: 'chat.read',
+    tool: 'read_chat',
     grant: 'read',
     description: 'A page of a chat\'s transcript, newest last, in short text.',
     args: {
@@ -35,15 +39,73 @@ const OPS = [
   },
   {
     name: 'accounts.list',
+    tool: 'list_accounts',
     grant: 'read',
     description: 'The agent accounts set up in Faustian.',
     args: {},
   },
   {
     name: 'projects.list',
+    tool: 'list_projects',
     grant: 'read',
     description: 'The known projects, and the folders of open chats.',
     args: {},
+  },
+  {
+    name: 'chat.send',
+    tool: 'send_message',
+    grant: 'message',
+    description: 'Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its nickname (or the last word of it) or its key (window:chat).' },
+      text: { type: 'string', required: true, maxLength: 100000, description: 'The message.' },
+      wait: { type: 'boolean', description: 'Wait for the reply (false by default).' },
+      timeoutSeconds: { type: 'integer', min: 1, max: 600, description: 'How long to wait for the reply (45 by default).' },
+    },
+  },
+  {
+    name: 'reply.wait',
+    tool: 'wait_reply',
+    grant: 'message',
+    description: 'Waits for the reply to a message sent earlier with send_message or start_agent.',
+    args: {
+      messageId: { type: 'string', required: true, description: 'The messageId send_message or start_agent gave.' },
+      timeoutSeconds: { type: 'integer', min: 1, max: 600, description: 'How long to wait (45 by default).' },
+    },
+  },
+  {
+    name: 'chat.stop',
+    tool: 'stop',
+    grant: 'message',
+    description: 'Stops the turn a chat is running.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its nickname or its key.' },
+    },
+  },
+  {
+    name: 'permission.answer',
+    tool: 'answer_permission',
+    grant: 'permissions',
+    agents: false,
+    description: 'Answers a chat\'s open permission question: allow it once, or reject it. Read the chat first for the question\'s item and option ids.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its nickname or its key.' },
+      item: { type: 'string', required: true, description: 'The permission question\'s id (read_chat gives it).' },
+      option: { type: 'string', required: true, description: 'The id of an "allow once" or "reject" option of that question.' },
+    },
+  },
+  {
+    name: 'agent.start',
+    tool: 'start_agent',
+    grant: 'start',
+    description: 'Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects); the new agent and its starter can message each other.',
+    args: {
+      account: { type: 'string', required: true, description: 'The account\'s id or label (from list_accounts).' },
+      folder: { type: 'string', required: true, description: 'The folder the agent works in.' },
+      prompt: { type: 'string', maxLength: 100000, description: 'The first message.' },
+      wait: { type: 'boolean', description: 'Wait for the reply to the first message (false by default).' },
+      timeoutSeconds: { type: 'integer', min: 1, max: 600, description: 'How long to wait (45 by default).' },
+    },
   },
 ];
 
@@ -64,7 +126,7 @@ function check(op, args) {
     } else if (typeof value !== spec.type) {
       return `${op.name}: ${name} must be a ${spec.type}`;
     }
-    if (spec.type === 'string' && value.length > 10000) { return `${op.name}: ${name} is too long`; }
+    if (spec.type === 'string' && value.length > (spec.maxLength || 10000)) { return `${op.name}: ${name} is too long`; }
   }
   for (const name of Object.keys(args)) {
     if (!op.args[name]) { return `${op.name}: unknown argument ${name}`; }

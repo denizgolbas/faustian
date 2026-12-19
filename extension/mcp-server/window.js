@@ -1,0 +1,289 @@
+// The window's side of the Faustian MCP server (see server.js and remote/agents.js): each chat's
+// token, the `faustian` server handed to the chat's agent, and the requests the hub sends a window
+// about its own chats: messages from agents and MCP clients, their replies, the shared hop counter
+// and caps, the question "X wants to message Y. Allow?", stopping a turn, answering a permission
+// question for an outside client, and starting an agent. Message text is never logged.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const vscode = require('vscode');
+
+const HOME = os.homedir();
+const SERVER = path.join(__dirname, 'server.js');
+/** At most this many messages an hour from one agent, until the user writes to its chat. */
+const HOURLY = 30;
+/** At most this many of an agent's messages waiting for a reply at once. */
+const WAITING = 4;
+/** At most this many agents started by one agent, until the user writes to its chat. */
+const STARTS = 3;
+/** How long the user has to answer "X wants to message Y. Allow?" (the hub waits a little longer). */
+const REACH_ASK = 120 * 1000;
+/** Modes in which an agent runs without permission questions (Claude Code, Codex, Gemini). */
+const AUTOMATIC_MODE = /bypass|full.?access|yolo|dont.?ask/i;
+
+/** What extension.js gives (see init). */
+let host = null;
+/** "Allow?" questions open now, so one question answers two calls for the same pair. */
+const asking = new Map();
+
+const t = (...a) => host.t(...a);
+const log = (...a) => host.log(...a);
+const cfg = () => vscode.workspace.getConfiguration('faustian.mcp');
+
+function init(h) { host = h; }
+
+/** The MCP settings the hub applies across windows. */
+function settings() {
+  return { agents: cfg().get('agents', true), reach: cfg().get('agentReach', 'ask'), mayStart: cfg().get('agentsMayStart', true) };
+}
+
+/** True when a chat runs without permission questions: automatic approval or an automatic mode. */
+const automatic = (s) => !!s.autoApprove || (s.options || []).some((o) => o.category === 'mode' && AUTOMATIC_MODE.test(String(o.current || '')));
+
+/** What the hub needs to know of a chat beyond the phone's list: whom it is linked to. */
+function chatInfo(s) {
+  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent ? { startedByAgent: true } : {}) };
+}
+
+/**
+ * A chat's tab opened: its token is made (a fresh one each time the agent starts), put in the
+ * agent's environment and given to the hub, which tells from it which chat calls.
+ */
+function attach(session) {
+  session.chatToken = crypto.randomBytes(24).toString('base64url');
+  // A `faustian` server the agent's tool reads from its own settings finds the chat's token here,
+  // and acts as this chat, never as the outside client whose token it was set up with.
+  if (session.connection && session.connection.spec) { session.connection.spec.env = { ...session.connection.spec.env, FAUSTIAN_CHAT_TOKEN: session.chatToken }; }
+  session.mcpIncoming = new Map();
+  host.toHub({ t: 'chatToken', chat: session.id, token: session.chatToken });
+}
+
+/** A chat closed: its token goes, and whoever waits for its reply is told. */
+function detach(session) {
+  host.toHub({ t: 'chatTokenDrop', chat: session.id });
+  for (const messageId of (session.mcpIncoming || new Map()).keys()) { host.toHub({ t: 'done', messageId, reply: '', state: 'closed' }); }
+  session.mcpIncoming = new Map();
+}
+
+/** This window joined a hub (again): the open chats' tokens, which it keeps in memory only. */
+function joined() {
+  for (const s of host.sessions()) { if (s.chatToken) { host.toHub({ t: 'chatToken', chat: s.id, token: s.chatToken }); } }
+}
+
+/** The user wrote to a chat: its caps start again, as its hop counter does. */
+function userWrote(session) {
+  session.mcpUserAt = Date.now();
+  session.mcpSent = [];
+  session.mcpStarted = 0;
+}
+
+/** The `faustian` server for a chat's agent (see mcp.js), or null when agents do not get it. */
+function server(session) {
+  if (!session || !session.chatToken || !settings().agents) { return null; }
+  return {
+    name: 'faustian',
+    command: process.execPath,
+    args: [SERVER],
+    env: [{ name: 'ELECTRON_RUN_AS_NODE', value: '1' }, { name: 'FAUSTIAN_CHAT_TOKEN', value: session.chatToken }],
+  };
+}
+
+/** What Faustian adds to the agent's instructions when it has the `faustian` server. */
+function note(session) {
+  if (!session || !session.mcpGiven) { return ''; }
+  return [
+    'Other agents work alongside you in Faustian, each in its own chat. The tools of the `faustian` MCP server reach them:',
+    'list_chats lists them (canMessage says whom you may message; "ask" means the user is asked first), read_chat reads one, send_message sends one a message (with wait: true its reply comes back in the same call; otherwise it comes to your chat as a new message), wait_reply waits for a reply, start_agent starts a new agent in your folder, and stop stops a turn.',
+    'Name a chat by its nickname. Message other agents only when it helps the task. Permission questions are answered by the user only.',
+  ].join(' ');
+}
+
+const sessionNamed = (id) => host.sessionOf(id);
+const closed = () => ({ ok: false, error: t('remoteNoChat') });
+const fromLabel = (from) => (from.kind === 'client' ? t('mcpClientLabel', from.name) : from.nickname);
+
+/**
+ * Counts one message of an agent: the hop counter it shares with `@Name:` lines (the user writing
+ * sets it back to 0), the messages of the last hour, and those waiting for a reply. '' when it may
+ * go, else why not; the chat says so when the counter runs out, as for `@Name:` lines.
+ */
+function charge(session, pending, to) {
+  const now = Date.now();
+  if (session.autoRelays >= host.limit) {
+    session.append({ kind: 'notice', text: t('lLimit', host.limit) });
+    log('mcp refused', { from: session.nickname, to, why: 'hop limit' });
+    return `Stopped after ${host.limit} automatic messages between agents. The user has to write to your chat before you message agents again.`;
+  }
+  session.mcpSent = (session.mcpSent || []).filter((x) => now - x < 3600 * 1000);
+  if (session.mcpSent.length >= HOURLY) { log('mcp refused', { from: session.nickname, to, why: 'hourly cap' }); return `You have sent ${HOURLY} messages to agents in the last hour; wait for the user to write to your chat.`; }
+  if ((pending || []).filter((x) => x > (session.mcpUserAt || 0)).length >= WAITING) { log('mcp refused', { from: session.nickname, to, why: 'waiting cap' }); return `${WAITING} of your messages are still waiting for a reply; wait for those first (wait_reply).`; }
+  session.autoRelays += 1;
+  session.mcpSent.push(now);
+  return '';
+}
+
+/** Gives a message to a chat; its reply goes to the hub when the turn for it ends. */
+function deliver(target, text, label, messageId) {
+  const status = target.state === 'idle' ? 'delivered' : 'queued';
+  if (messageId) { target.mcpIncoming.set(messageId, true); }
+  target.send(text, {
+    label,
+    onDone: messageId ? (reply) => {
+      if (!target.mcpIncoming.delete(messageId)) { return; }
+      host.toHub({ t: 'done', messageId, reply, state: target.state });
+    } : undefined,
+  });
+  return status;
+}
+
+/** What the hub asks this window about agents and MCP clients. */
+async function answer(m) {
+  switch (m.kind) {
+    case 'outgoing': {
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      const no = charge(session, m.pending, m.to);
+      if (no) { return { ok: false, error: no }; }
+      log('mcp message sent', { from: session.nickname, to: m.to, count: session.autoRelays });
+      return { ok: true, data: { hops: session.autoRelays, nickname: session.nickname, toolName: host.toolName(session.account.tool) } };
+    }
+    case 'message': {
+      const target = sessionNamed(m.chat);
+      if (!target) { return closed(); }
+      if (!['idle', 'running', 'permission', 'starting'].includes(target.state)) { return { ok: false, error: t('lUnreachable', target.nickname) }; }
+      // A chat that runs whatever it is asked without a card is only for those allowed to.
+      if (m.from.kind === 'client' && !m.autoChats && automatic(target)) {
+        log('mcp refused', { from: fromLabel(m.from), to: target.nickname, why: 'automatic chat' });
+        return { ok: false, error: `${target.nickname} runs without permission questions (automatic approval or an automatic mode); messaging it needs the autoChats grant.` };
+      }
+      let text = m.text;
+      let label = fromLabel(m.from);
+      if (m.from.kind === 'chat') {
+        // As `@Name:` relays: the sender's counter goes with the message.
+        target.autoRelays = Number.isInteger(m.hops) ? m.hops : target.autoRelays;
+        text = t('relayAsk', m.from.nickname, m.from.toolName || '', m.text);
+        label = `${m.from.nickname} → ${target.nickname}`;
+      }
+      const status = deliver(target, text, label, m.messageId);
+      log('mcp message in', { from: fromLabel(m.from), to: target.nickname, status, state: target.state });
+      return { ok: true, data: { status, state: target.state } };
+    }
+    case 'deliver': {
+      // The reply to an agent's message nobody waited for: a new message in its chat, as relays do.
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      session.send(t('relayReply', m.from, m.reply, m.text), { label: `${m.from} → ${session.nickname}` });
+      log('mcp reply delivered', { from: m.from, to: session.nickname });
+      return { ok: true };
+    }
+    case 'reach': return reach(m);
+    case 'stop': {
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      log('mcp stop', { from: fromLabel(m.from), chat: session.nickname, state: session.state });
+      await host.chatAction(session, { type: 'cancel' });
+      // The agent answers a stop in a moment; the state after it is what the caller wants to know.
+      for (let i = 0; i < 30 && ['running', 'permission'].includes(session.state); i++) { await new Promise((r) => setTimeout(r, 100)); }
+      return { ok: true, data: { state: session.state } };
+    }
+    case 'decide': {
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      // The hub lets only outside clients with the permissions grant this far; agents never.
+      if (m.from.kind !== 'client') { return { ok: false, error: 'agents cannot answer permission questions' }; }
+      const item = session.items.find((i) => i.id === m.item && i.kind === 'permission');
+      if (!item) { return { ok: false, error: 'no such permission question' }; }
+      if (item.decision) { return { ok: false, error: `already answered: ${item.decision}` }; }
+      const option = (item.options || []).find((o) => o.id === m.option);
+      if (!option) { return { ok: false, error: 'no such option' }; }
+      // "Allow always" would be kept in the agent's own settings, as automatic approval: the user's choice only.
+      if (!['allow_once', 'reject_once'].includes(option.kind)) { return { ok: false, error: 'only "allow once" and "reject" can be chosen through MCP' }; }
+      await host.chatAction(session, { type: 'decide', item: item.id, option: option.id });
+      log('mcp permission answered', { from: fromLabel(m.from), chat: session.nickname, kind: option.kind });
+      return { ok: true, data: { chat: session.nickname, decision: item.decision, kind: option.kind } };
+    }
+    case 'startAgent': return startAgent(m);
+    default: return { ok: false, error: 'unknown request' };
+  }
+}
+
+/**
+ * An agent wants to reach a chat it is not linked to (faustian.mcp.agentReach is `ask`): the user
+ * is asked in this window, without blocking the editor. Allow links them as the chat menu would.
+ */
+async function reach(m) {
+  const target = sessionNamed(m.chat);
+  if (!target) { return closed(); }
+  const pair = `${m.from.key}>${target.id}`;
+  if (!asking.has(pair)) {
+    const allow = t('mcpReachAllow');
+    // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny,
+    // so a later call asks again instead of waiting on a question the user no longer sees.
+    const question = Promise.race([
+      vscode.window.showInformationMessage(t('mcpReachAsk', m.from.nickname, target.nickname), allow, t('mcpReachDeny')).then((pick) => pick === allow),
+      new Promise((r) => setTimeout(() => r(false), REACH_ASK)),
+    ]);
+    asking.set(pair, question);
+    question.then(() => asking.delete(pair), () => asking.delete(pair));
+  }
+  const allowed = await asking.get(pair);
+  log('mcp reach', { from: m.from.nickname, to: target.nickname, allowed });
+  if (!allowed) { return { ok: false, error: `The user did not allow you to reach ${target.nickname}.` }; }
+  const from = sessionNamed(m.from.chat);
+  if (from) { host.link(from.id, target.id); return { ok: true, data: {} }; }
+  // The sender is in another window: the hub keeps the link while both chats are open.
+  target.append({ kind: 'notice', text: t('mcpReachedFrom', m.from.nickname) });
+  return { ok: true, data: { cross: true } };
+}
+
+/** Starts an agent for an agent of this window or for an outside client. */
+async function startAgent(m) {
+  const byAgent = m.from.kind === 'chat';
+  const caller = byAgent ? sessionNamed(m.from.chat) : null;
+  if (byAgent && !caller) { return closed(); }
+  if (byAgent) {
+    if (!settings().mayStart) { return { ok: false, error: 'Faustian is set not to let agents start agents (faustian.mcp.agentsMayStart).' }; }
+    // One level only: an agent started by an agent starts none.
+    if (caller.startedByAgent) { return { ok: false, error: 'an agent started by another agent cannot start agents' }; }
+    if ((caller.mcpStarted || 0) >= STARTS) { return { ok: false, error: `You have started ${STARTS} agents; the user has to write to your chat before you start more.` }; }
+  }
+  const wanted = String(m.account || '').trim().toLowerCase();
+  const account = host.accounts().find((a) => a.id === m.account || a.label.toLowerCase() === wanted || `${host.toolName(a.tool)} · ${a.label}`.toLowerCase() === wanted);
+  if (!account) { return { ok: false, error: `${t('remoteNoAccount')} (list_accounts)` }; }
+  const raw = String(m.folder || '').trim();
+  const folder = path.resolve(raw === '~' ? HOME : raw.startsWith('~/') ? path.join(HOME, raw.slice(2)) : raw);
+  let isDir = false;
+  try { isDir = fs.statSync(folder).isDirectory(); } catch { /* missing */ }
+  if (!raw || !isDir) { return { ok: false, error: t('remoteNoFolder') }; }
+  if (byAgent) {
+    // Never anywhere on disk: the caller's own folder or a project the user already works in.
+    const allowed = new Set([caller.cwd, ...host.projects().map((p) => p.path)].filter(Boolean).map((p) => path.resolve(p)));
+    if (!allowed.has(folder)) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
+    if (m.prompt) { const no = charge(caller, m.pending, 'a new agent'); if (no) { return { ok: false, error: no }; } }
+  }
+  const session = host.startChat(account, folder);
+  if (!session) { return { ok: false, error: t('remoteStartFailed') }; }
+  const accountName = `${host.toolName(account.tool)} · ${account.label}`;
+  const by = byAgent ? caller.nickname : t('mcpClientLabel', m.from.name);
+  session.append({ kind: 'notice', text: t('mcpStartedBy', by, accountName) });
+  log('mcp agent started', { by, account: account.id, folder, prompt: !!m.prompt });
+  if (byAgent) {
+    caller.mcpStarted = (caller.mcpStarted || 0) + 1;
+    session.startedByAgent = caller.id;
+    // The two can message each other from the start.
+    host.link(caller.id, session.id);
+    host.link(session.id, caller.id);
+  }
+  if (m.prompt) {
+    if (byAgent) {
+      session.autoRelays = caller.autoRelays;
+      deliver(session, t('relayAsk', caller.nickname, host.toolName(caller.account.tool), m.prompt), `${caller.nickname} → ${session.nickname}`, m.messageId);
+    } else {
+      deliver(session, m.prompt, t('mcpClientLabel', m.from.name), m.messageId);
+    }
+  }
+  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder } };
+}
+
+module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic };

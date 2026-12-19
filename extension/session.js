@@ -127,7 +127,7 @@ class AgentSession {
 
   /** The MCP servers this chat is given (see mcp.js); none when they cannot be read. */
   mcpServers() {
-    try { return AgentSession.mcpFor(this.account, this.cwd, this.capabilities.mcpCapabilities || {}) || []; } catch { return []; }
+    try { return AgentSession.mcpFor(this.account, this.cwd, this.capabilities.mcpCapabilities || {}, this) || []; } catch { return []; }
   }
 
   /**
@@ -170,7 +170,7 @@ class AgentSession {
    * takes one (Claude Code and Codex). An agent that refuses the note gets the request without it.
    */
   async requestWithNote(method, params) {
-    const note = AgentSession.systemNote();
+    const note = AgentSession.systemNote(this);
     if (!note || !(this.capabilities.sessionCapabilities || {}).systemPrompt) { return this.connection.request(method, params); }
     try {
       return await this.connection.request(method, { ...params, systemPrompt: { mode: 'append', content: [{ type: 'text', text: note }] } });
@@ -826,12 +826,12 @@ function parseOptions(raw) {
 }
 
 /**
- * Picks the MCP servers of a chat: (account, folder, what the agent can connect to) → servers.
- * Set by the extension; a session on its own gets none.
+ * Picks the MCP servers of a chat: (account, folder, what the agent can connect to, the session)
+ * → servers. Set by the extension; a session on its own gets none.
  */
 AgentSession.mcpFor = () => [];
 
-/** What Faustian adds to an agent's instructions when a chat opens; set by the extension. */
+/** What Faustian adds to an agent's instructions when a chat opens (given the session); set by the extension. */
 AgentSession.systemNote = () => '';
 
 /** Writes to the extension's log; set by the extension. */

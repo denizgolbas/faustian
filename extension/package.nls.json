@@ -56,5 +56,13 @@
   "cfg.remote.expiryHours": "Phone access turns itself off this many hours after it was turned on.",
   "cfg.remote.keepAwake": "Keep this computer from sleeping while phone access is on and a phone was connected in the last hour.",
   "cfg.remote.namedHostname": "The address of your Cloudflare named tunnel, such as faustian.example.com. Its token is set with Faustian: Set The Named Tunnel Token and kept in the editor's secret storage.",
-  "cfg.remote.pageUrl": "The phone page used when the phone connects through a tunnel. Its messages are encrypted on the phone; the page itself never sees them."
+  "cfg.remote.pageUrl": "The phone page used when the phone connects through a tunnel. Its messages are encrypted on the phone; the page itself never sees them.",
+  "cmd.mcpConnect": "Connect An MCP Client",
+  "cmd.mcpClients": "MCP Clients",
+  "cfg.mcp.agents": "Give the agents Faustian starts the built-in faustian MCP server, through which they reach the other agents: list them, read their chats, message them and wait for their replies, start agents.",
+  "cfg.mcp.agentReach": "Which chats an agent may read, message and stop through the faustian MCP server, besides the ones it is linked to (Talks With) and the ones it started.",
+  "cfg.mcp.reach.ask": "Ask in the other chat's window first; Allow links the two chats",
+  "cfg.mcp.reach.linked": "Only linked chats; others are refused without asking",
+  "cfg.mcp.reach.all": "Every open chat, without asking",
+  "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (at most 3 per agent until you write to it; an agent started by an agent starts none)."
 }

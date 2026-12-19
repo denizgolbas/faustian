@@ -18,7 +18,9 @@ class NotRunning extends Error {
 
 class LinkClient extends EventEmitter {
   /**
-   * @param {{name: string, version?: string, socket?: string, reconnect?: boolean, timeout?: number}} opts
+   * @param {{name: string, version?: string, token?: string, socket?: string, reconnect?: boolean, timeout?: number}} opts
+   *   `token`: a chat's token (an agent inside Faustian) or an outside client's; the hub decides
+   *   from it who calls and what it may do. Without one a client may only read.
    */
   constructor(opts) {
     super();
@@ -40,7 +42,7 @@ class LinkClient extends EventEmitter {
       conn.once('error', () => { this.ready = null; reject(new NotRunning()); });
       conn.on('connect', () => {
         conn.on('error', () => {});
-        conn.write(JSON.stringify({ t: 'hello', role: 'client', client: { name: this.opts.name, version: this.opts.version || '' } }) + '\n');
+        conn.write(JSON.stringify({ t: 'hello', role: 'client', ...(this.opts.token ? { token: this.opts.token } : {}), client: { name: this.opts.name, version: this.opts.version || '' } }) + '\n');
       });
       conn.on('data', (chunk) => {
         buffer += chunk.toString('utf8');
@@ -82,7 +84,7 @@ class LinkClient extends EventEmitter {
       if (!p) { return; }
       this.pending.delete(m.id);
       clearTimeout(p.timer);
-      if (m.ok) { p.resolve(m.data); } else { const err = new Error(m.error || 'failed'); err.code = 'REFUSED'; p.reject(err); }
+      if (m.ok) { p.resolve(m.data); } else { const err = new Error(m.error || 'failed'); err.code = m.code || 'REFUSED'; p.reject(err); }
       return;
     }
     if (m.t === 'event') { this.emit('event', m); }

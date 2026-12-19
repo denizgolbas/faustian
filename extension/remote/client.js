@@ -96,6 +96,8 @@ async function connect(start) {
   send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
   await sendConfig(false);
   sendChats();
+  // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
+  if (host.agentLink) { host.agentLink.joined(); }
   return true;
 }
 
@@ -141,6 +143,7 @@ async function onHub(m) {
       break;
     }
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
+    case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
     default:
   }
 }
@@ -176,6 +179,9 @@ async function answer(m) {
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
         return { ok: true, data: transcript(session, m) };
       }
+      // Messages between agents and from MCP clients (mcp-server/window.js).
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver':
+        return await host.agentLink.answer(m);
       case 'start': {
         const account = host.accounts().find((a) => a.id === m.account);
         const folder = typeof m.folder === 'string' ? path.resolve(m.folder) : '';
@@ -246,7 +252,9 @@ function sendChats() {
       autoApprove: !!s.autoApprove,
       options: (s.options || []).map((o) => ({ id: o.id, category: o.category, choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
       lastActivity: lastActivity.get(s.id) || 0,
+      ...(host.agentLink ? host.agentLink.chatInfo(s) : {}),
     })),
+    ...(host.agentLink ? { mcp: host.agentLink.settings() } : {}),
   });
 }
 
@@ -355,4 +363,17 @@ function settingsChanged(e) {
   if (conn && e.affectsConfiguration('faustian.remote')) { sendConfig(false); }
 }
 
-module.exports = { init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged };
+/** Sends a message to the hub when this window is joined to it; false when it is not. */
+function toHub(msg) { if (!conn || conn.destroyed) { return false; } send(msg); return true; }
+
+/** Asks the hub something of its own (the MCP clients) and waits for the answer. */
+function hubRequest(msg, timeout = 5000) {
+  return new Promise((resolve) => {
+    const id = Math.random().toString(36).slice(2);
+    const timer = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: t('mcpNoHub') }); }, timeout);
+    waiting.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    if (!toHub({ ...msg, id })) { clearTimeout(timer); waiting.delete(id); resolve({ ok: false, error: t('mcpNoHub') }); }
+  });
+}
+
+module.exports = { init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };

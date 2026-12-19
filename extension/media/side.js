@@ -135,7 +135,7 @@
 
   // ---- MCP ----
 
-  const SOURCE_NAMES = { faustian: 'mcpSrcFaustian', mcpjson: 'mcpSrcProject', claude: 'mcpSrcClaude', codex: 'mcpSrcCodex', gemini: 'mcpSrcGemini' };
+  const SOURCE_NAMES = { builtin: 'mcpSrcBuiltin', faustian: 'mcpSrcFaustian', mcpjson: 'mcpSrcProject', claude: 'mcpSrcClaude', codex: 'mcpSrcCodex', gemini: 'mcpSrcGemini' };
   /** The server opened in the list, and the add form while it is open. */
   const mcpView = { open: null, adding: false, form: { name: '', type: 'stdio', command: '', url: '', pairs: '', scope: '' } };
 
