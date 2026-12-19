@@ -121,7 +121,7 @@ function discovery() {
   const list = engines.candidates({ home, env: {}, ...posix });
   const ids = list.map((c) => c.id);
   check('contexts found; current one first', ids[0] === 'context:desktop-linux' && list[0].current, ids);
-  check('one socket listed once (a link to it is the same)', list.filter((c) => c.endpoint.path && fs.realpathSync(c.endpoint.path) === fs.realpathSync(desktopSock)).length === 1, ids);
+  check('one socket listed once (a link to it is the same)', list.filter((c) => c.endpoint.path && !c.endpoint.path.startsWith('\\\\.\\pipe\\') && fs.realpathSync(c.endpoint.path) === fs.realpathSync(desktopSock)).length === 1, ids);
   check('ssh and tls contexts parsed', list.some((c) => c.endpoint.kind === 'ssh' && c.endpoint.target === 'deploy@build.example' && c.endpoint.port === 2222) && list.some((c) => c.endpoint.kind === 'tcp' && c.endpoint.tls && String(c.endpoint.tls.ca) === 'CA'), list.map((c) => c.endpoint));
   check('known sockets: OrbStack and a colima profile', list.some((c) => c.endpoint.path && c.endpoint.path.includes('.orbstack')) && list.some((c) => c.endpoint.path && c.endpoint.path.includes(path.join('.colima', 'work'))));
   const withHost = engines.candidates({ home, env: { DOCKER_HOST: 'tcp://127.0.0.1:2375' }, ...posix });

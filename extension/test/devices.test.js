@@ -408,7 +408,8 @@ async function main() {
   await testService();
   await testRuns();
   console.log(`\n${passed} passed, ${failed} failed`);
-  fs.rmSync(HOME, { recursive: true, force: true });
+  // Windows keeps a folder busy for a moment after the process that ran in it is ended.
+  try { fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (err) { console.log('note: the scratch folder was left:', err.code); }
   process.exit(failed ? 1 : 0);
 }
 
