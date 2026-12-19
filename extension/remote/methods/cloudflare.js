@@ -1,12 +1,13 @@
 // Cloudflare tunnels for phone access: finds `cloudflared` or installs it in ~/.faustian/bin
-// (Cloudflare's own release, checked against the checksum in its release notes and GitHub's digest),
+// (Cloudflare's own release, checked against GitHub's digest, the checksum in its release notes and,
+// on macOS, Cloudflare's code signature),
 // and runs a quick tunnel (a random trycloudflare.com address, no account) or a named tunnel
 // (the user's own hostname, from a token). The tunnels only forward to the hub's local port.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 
 const BIN_DIR = path.join(os.homedir(), '.faustian', 'bin');
 const OWN = path.join(BIN_DIR, 'cloudflared');
@@ -30,6 +31,15 @@ function assetName() {
   throw new Error(`no cloudflared build for ${process.platform}`);
 }
 
+/** On macOS the program must carry Cloudflare's own valid signature. */
+const CLOUDFLARE_TEAM = '68WVV388M8';
+function checkSignature(file) {
+  const verify = spawnSync('codesign', ['--verify', '--strict', file], { encoding: 'utf8' });
+  if (verify.status !== 0) { throw new Error('cloudflared is not validly signed'); }
+  const info = spawnSync('codesign', ['-dv', file], { encoding: 'utf8' }).stderr || '';
+  if (!new RegExp(`^TeamIdentifier=${CLOUDFLARE_TEAM}$`, 'm').test(info)) { throw new Error('cloudflared is not signed by Cloudflare'); }
+}
+
 /** Downloads Cloudflare's latest release into ~/.faustian/bin and returns its path. */
 async function install(log) {
   const name = assetName();
@@ -42,25 +52,52 @@ async function install(log) {
   const response = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'Faustian' }, signal: AbortSignal.timeout(180000) });
   if (!response.ok) { throw new Error(`download failed: ${response.status}`); }
   const bytes = Buffer.from(await response.arrayBuffer());
-  const sum = crypto.createHash('sha256').update(bytes).digest('hex');
-  if (sum !== listed[1] || (asset.digest && asset.digest !== `sha256:${sum}`)) { throw new Error('the download does not match its published checksum'); }
+  const sha = (data) => crypto.createHash('sha256').update(data).digest('hex');
+  // GitHub's digest covers the file as downloaded; the release notes list the file itself for
+  // plain binaries, and the program inside for the macOS archives.
+  if (asset.digest && asset.digest !== `sha256:${sha(bytes)}`) { throw new Error('the download does not match its GitHub digest'); }
   fs.mkdirSync(BIN_DIR, { recursive: true, mode: 0o700 });
   const temp = path.join(BIN_DIR, `.cloudflared-${process.pid}`);
-  if (name.endsWith('.tgz')) {
-    const archive = `${temp}.tgz`;
-    fs.writeFileSync(archive, bytes, { mode: 0o600 });
-    fs.mkdirSync(temp, { recursive: true });
-    execFileSync('tar', ['-xzf', archive, '-C', temp]);
-    fs.renameSync(path.join(temp, 'cloudflared'), OWN);
+  let binary = temp;
+  try {
+    if (name.endsWith('.tgz')) {
+      const archive = `${temp}.tgz`;
+      fs.writeFileSync(archive, bytes, { mode: 0o600 });
+      fs.mkdirSync(temp, { recursive: true });
+      try { execFileSync('tar', ['-xzf', archive, '-C', temp]); } finally { fs.rmSync(archive, { force: true }); }
+      binary = path.join(temp, 'cloudflared');
+    } else {
+      fs.writeFileSync(temp, bytes, { mode: 0o700 });
+    }
+    if (sha(fs.readFileSync(binary)) !== listed[1] && sha(bytes) !== listed[1]) { throw new Error('the download does not match the checksum in its release notes'); }
+    if (process.platform === 'darwin') { checkSignature(binary); }
+    fs.chmodSync(binary, 0o755);
+    fs.renameSync(binary, OWN);
+  } finally {
     fs.rmSync(temp, { recursive: true, force: true });
-    fs.rmSync(archive, { force: true });
-  } else {
-    fs.writeFileSync(temp, bytes, { mode: 0o700 });
-    fs.renameSync(temp, OWN);
   }
-  fs.chmodSync(OWN, 0o755);
   log('cloudflared installed', { version: release.tag_name, file: OWN });
   return OWN;
+}
+
+/**
+ * A quick tunnel prints its address some 20-30 s before the name resolves. Asking the computer's own
+ * resolver that early makes it remember "no such name" for a minute (and so the phone, if it asks
+ * the same resolver), so the name is checked with Cloudflare's DNS over HTTPS instead. Calls `done`
+ * once it resolves (or after 90 s anyway), while `alive()` holds.
+ */
+async function whenResolvable(url, alive, done) {
+  const host = new URL(url).hostname;
+  const until = Date.now() + 90000;
+  while (alive() && Date.now() < until) {
+    try {
+      const response = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) });
+      const answer = response.ok ? await response.json() : null;
+      if (answer && Array.isArray(answer.Answer) && answer.Answer.some((r) => r.type === 1)) { break; }
+    } catch { /* try again */ }
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  if (alive()) { done(); }
 }
 
 /**
@@ -80,7 +117,7 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true 
     if (!binary) {
       if (!allowInstall) { update({ state: 'failed', error: 'cloudflared is not installed' }); return; }
       update({ state: 'installing' });
-      try { binary = await install(log); } catch (err) { update({ state: 'failed', error: `installing cloudflared: ${err.message}` }); return; }
+      try { binary = await install(log); } catch (err) { log('cloudflared install failed', { error: err.message }); update({ state: 'failed', error: `installing cloudflared: ${err.message}` }); return; }
     }
     if (stopped) { return; }
     update({ state: 'starting' });
@@ -90,13 +127,14 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true 
     // The named tunnel's token goes in the environment, not on the command line, where any process could read it.
     const env = kind === 'named' ? { ...process.env, TUNNEL_TOKEN: token } : process.env;
     child = spawn(binary, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const me = child;
     const started = Date.now();
     let ready = false;
     const read = (chunk) => {
       const text = chunk.toString();
       if (kind === 'quick') {
         const found = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(text);
-        if (found && !ready) { ready = true; pause = 2000; update({ state: 'ready', url: found[0] }); }
+        if (found && !ready) { ready = true; pause = 2000; whenResolvable(found[0], () => child === me, () => update({ state: 'ready', url: found[0] })); }
       } else if (!ready && /Registered tunnel connection/i.test(text)) {
         ready = true; pause = 2000; update({ state: 'ready', url: `https://${hostname}` });
       }
