@@ -40,9 +40,15 @@ bundle_extension() {
   node "$ROOT/build/patch-product.js" "$app/product.json" "$VERSION"
   # Faustian's own stylesheet goes over the editor's; the editor's checksum of that file is updated with it.
   node "$ROOT/build/patch-workbench.js" "$app"
+  # The base editor's name in its interface strings becomes Faustian's.
+  node "$ROOT/build/patch-strings.js" "$app"
   # The watermark of an empty editor is the base editor's logo: ours goes in its place, wherever it is kept.
   find "$app/out" -name 'letterpress-*.svg' | while read -r file; do
     if [ -f "$ROOT/assets/letterpress/$(basename "$file")" ]; then cp "$ROOT/assets/letterpress/$(basename "$file")" "$file"; fi
+  done
+  # The base editor's logo is also the welcome tab's icon, the title bar's and the update notice's.
+  for name in code-icon.svg vscode-icon.svg; do
+    if [ -f "$app/out/media/$name" ]; then cp "$ROOT/assets/icon.svg" "$app/out/media/$name"; fi
   done
 }
 

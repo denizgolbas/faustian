@@ -58,5 +58,18 @@
   "cfg.remote.expiryHours": "Telefon erişimi açıldıktan bu kadar saat sonra kendiliğinden kapanır.",
   "cfg.remote.keepAwake": "Telefon erişimi açıkken ve son bir saatte bir telefon bağlandıysa bilgisayar uykuya geçmesin.",
   "cfg.remote.namedHostname": "Cloudflare adlı tünelinin adresi, örneğin faustian.example.com. Anahtarı Faustian: Adlı Tünelin Anahtarını Gir ile girilir ve editörün gizli deposunda tutulur.",
-  "cfg.remote.pageUrl": "Telefon tünel üzerinden bağlanırken kullanılan sayfa. Mesajlar telefonda şifrelenir; sayfanın kendisi onları görmez."
+  "cfg.remote.pageUrl": "Telefon tünel üzerinden bağlanırken kullanılan sayfa. Mesajlar telefonda şifrelenir; sayfanın kendisi onları görmez.",
+  "walk.title": "Ajanlarınızı Kurun",
+  "walk.description": "Giriş yapın, bir ajan başlatın, sohbetlerinize terminalden ya da telefondan ulaşın.",
+  "walk.alt": "Faustian logosu",
+  "walk.accounts": "Ajanlarınıza giriş yapın",
+  "walk.accounts.text": "Faustian; Claude Code, Codex ve diğer kodlama ajanlarını kendi aboneliklerinizle çalıştırır. Girişi tarayıcınızda yaparsınız.\n[Hesap Ekle](command:faustian.addAccount)",
+  "walk.chat": "Bir ajan başlatın",
+  "walk.chat.text": "Ajan sohbeti, dosyalarınızın yanında bir sekmede açılır. Her sohbete bir ad verilir; sonra kolayca bulursunuz.\n[Yeni Ajan Sohbeti](command:faustian.newChat)",
+  "walk.cli": "Faustian'ı terminalden kullanın",
+  "walk.cli.text": "faustian komutu, sohbetlerinizi her kabuktan listeler, okur ve çalışırken izler.\n['faustian' Komutunu Kur](command:faustian.cli.install)",
+  "walk.phone": "Ajanlarınızı telefondan izleyin",
+  "walk.phone.text": "Bilgisayardan uzaktayken sohbetleri okumak ve ajanlara yanıt vermek için bir telefon eşleştirin.\n[Telefonu Eşleştir](command:faustian.remote.pair)",
+  "walk.mcp": "Araçları bağlayın",
+  "walk.mcp.text": "MCP sunucularını bir kez ekleyin; ajanlarınız hepsini kullanabilsin.\n[MCP Sunucularını Aç](command:faustian.openMcp)"
 }
