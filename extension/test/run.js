@@ -7,8 +7,10 @@ const { spawn } = require('child_process');
 
 const LIMIT = Number(process.env.FAUSTIAN_TEST_TIMEOUT_MS) || 5 * 60 * 1000;
 const named = process.argv.slice(2);
+// Tests of things one platform does not have: the snap (Linux packaging, POSIX paths and sh).
+const NOT_ON = { win32: ['snap.test.js'] };
 const files = named.length ? named.map((f) => path.resolve(f))
-  : fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js') && !f.includes('-live')).sort().map((f) => path.join(__dirname, f));
+  : fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js') && !f.includes('-live') && !(NOT_ON[process.platform] || []).includes(f)).sort().map((f) => path.join(__dirname, f));
 
 function runOne(file) {
   return new Promise((resolve) => {
