@@ -171,6 +171,7 @@ async function answer(m) {
         return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
       case 'folders': return { ok: true, data: folders(m.path) };
       case 'projects': return { ok: true, data: projectList() };
+      case 'docker': return host.docker ? host.docker(m.op, m.args, m.grants) : { ok: false, error: 'Docker is not available in this window' };
       case 'transcript': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }

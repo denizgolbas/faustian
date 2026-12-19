@@ -1,6 +1,11 @@
 # Plan: Docker management in Faustian
 
-Status: proposal. Nothing here is built yet.
+Status: phase 1 built in the window. That covers the Engine API client and engine detection (Docker Desktop, OrbStack,
+colima, Podman, contexts), the event stream, and the Docker view with projects, containers, images, volumes and networks. It
+also covers the actions with modal confirmations, logs and inspect in the preview panel, and exec in a terminal. On the
+resources side, R1 is built (the RAM gauge and the resources view grouped by owner) along with the first R2 actions: end
+an agent's process and shut down a simulator. Link has the read and operate rows; the destroy rows are left out. Not built
+yet: the MCP tools, the hub-resident service, phase 2 (start on open), notifications, and the R2 alerts, guard and limits.
 
 ## Goal
 

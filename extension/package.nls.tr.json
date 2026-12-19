@@ -56,5 +56,22 @@
   "cfg.remote.expiryHours": "Telefon erişimi açıldıktan bu kadar saat sonra kendiliğinden kapanır.",
   "cfg.remote.keepAwake": "Telefon erişimi açıkken ve son bir saatte bir telefon bağlandıysa bilgisayar uykuya geçmesin.",
   "cfg.remote.namedHostname": "Cloudflare adlı tünelinin adresi, örneğin faustian.example.com. Anahtarı Faustian: Adlı Tünelin Anahtarını Gir ile girilir ve editörün gizli deposunda tutulur.",
-  "cfg.remote.pageUrl": "Telefon tünel üzerinden bağlanırken kullanılan sayfa. Mesajlar telefonda şifrelenir; sayfanın kendisi onları görmez."
+  "cfg.remote.pageUrl": "Telefon tünel üzerinden bağlanırken kullanılan sayfa. Mesajlar telefonda şifrelenir; sayfanın kendisi onları görmez.",
+  "cmd.docker": "Docker",
+  "cmd.dockerOpenTab": "Docker'ı Sekmede Aç",
+  "cmd.dockerChooseEngine": "Motor Seç",
+  "cmd.dockerShowLogs": "Günlükleri Göster",
+  "cmd.dockerOpenTerminal": "Konteynerde Terminal Aç",
+  "cmd.dockerCleanUp": "Temizle",
+  "cmd.dockerInstallExtensions": "Docker Eklentilerini Kur",
+  "cmd.resources": "Kaynaklar",
+  "cmd.resourcesOpenTab": "Kaynakları Sekmede Aç",
+  "views.docker": "Docker",
+  "views.resources": "Kaynaklar",
+  "cfg.docker.enabled": "Docker görünümü: motorlar, compose projeleri, konteynerler, günlükler ve Temizle.",
+  "cfg.docker.engine": "Faustian'ın kullandığı konteyner motoru: auto ya da bir docker bağlamının veya motorun adı (desktop-linux, orbstack gibi). docker CLI'nin geçerli bağlamını değiştirmez.",
+  "cfg.docker.terminalLocation": "Konteynerdeki terminalin açılacağı yer.",
+  "cfg.docker.term.editor": "Sohbetin yanında, düzenleyici sekmesi olarak",
+  "cfg.docker.term.panel": "Terminal panelinde",
+  "cfg.resources.gauge": "Durum çubuğunda, bellek baskısına göre renklenen bellek göstergesini göster."
 }

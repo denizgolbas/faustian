@@ -65,6 +65,11 @@ class PreviewPanel {
     this.streamToken = 0;
     this.ack = null;
     this.lastFrame = null;
+    /**
+     * Cards another part of Faustian adds after the files, in every chat's strip (Docker logs and
+     * inspect views, keys starting with `dk:`): `{cards(), open(key, post), close(), message(m)}`.
+     */
+    this.extra = null;
   }
 
   /** Sets the simulator list ahead of the panel's own check, so a simulator can be shown at once. */
@@ -168,7 +173,7 @@ class PreviewPanel {
     this.current = { chat, files, select: select || files[0] || (sub ? `sub:${sub.id}` : null), sub: sub || null };
     this.subMark = '';
     if (!this.panel) {
-      if (!files.length && !sub && !String(this.current.select || '').startsWith('sim:')) { return; }
+      if (!files.length && !sub && !/^(sim|dk):/.test(String(this.current.select || ''))) { return; }
       this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: (chatColumn || 1) + 1, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
       this.panel.iconPath = new vscode.ThemeIcon('eye');
       this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
@@ -204,6 +209,7 @@ class PreviewPanel {
   receive(m) {
     const chat = this.current.chat && this.current.chat.id;
     if (m.type === 'ready') { this.ready = true; this.post(); }
+    else if (this.extra && /^docker[A-Z]/.test(String(m.type))) { this.extra.message(m); }
     else if (m.type === 'select') {
       if (this.act && chat) { this.act({ type: 'select', chat, file: m.file }); }
       this.sendContent(m.file);
@@ -247,12 +253,20 @@ class PreviewPanel {
       return card;
     });
     const sims = this.sims.map((s) => ({ ...s, key: `sim:${s.udid}` }));
-    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims });
+    const docker = this.extra ? this.extra.cards() : [];
+    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, docker });
   }
 
   /** Sends the full content of the file picked in the page. */
   sendContent(file) {
     if (!this.panel) { return; }
+    if (this.extra && !String(file).startsWith('dk:')) { this.extra.close(); }
+    if (this.extra && String(file).startsWith('dk:')) {
+      this.stopStream();
+      this.current.select = file;
+      this.extra.open(file, (message) => { if (this.panel) { this.panel.webview.postMessage(message); } });
+      return;
+    }
     if (String(file).startsWith('sim:')) {
       const sim = this.sims.find((s) => `sim:${s.udid}` === file);
       if (!sim) { return; }
@@ -315,6 +329,7 @@ class PreviewPanel {
   <script nonce="${nonce}" src="${asset('md.js')}"></script>
   <script nonce="${nonce}" src="${asset('hljs', 'highlight.min.js')}"></script>
   <script nonce="${nonce}" src="${asset('steps.js')}"></script>
+  <script nonce="${nonce}" src="${asset('dockerview.js')}"></script>
   <script nonce="${nonce}" type="module" src="${asset('previewview.js')}"></script>
 </body>
 </html>`;

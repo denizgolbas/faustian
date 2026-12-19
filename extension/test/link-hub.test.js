@@ -41,6 +41,7 @@ function fakeWindow(label, chats, sessions) {
           }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'a1', toolName: 'Claude Code', label: 'Work' }] }; }
           if (m.kind === 'projects') { reply = { ok: true, data: [{ name: 'proj', path: '/p/proj' }] }; }
+          if (m.kind === 'docker') { reply = { ok: true, data: { op: m.op, args: m.args, grants: m.grants } }; }
           s.write(JSON.stringify({ t: 'reply', id: m.id, ...reply }) + '\n');
         }
       }
@@ -109,6 +110,13 @@ async function main() {
   check('accounts through a window', accounts.length === 1 && accounts[0].label === 'Work');
   const projects = await c.call('projects.list');
   check('projects through a window', projects.length === 1 && projects[0].name === 'proj');
+  // Docker lives in the windows for now: read rows go to a window with the client's grants.
+  const docker = await c.call('docker.logs', { target: 'api', tail: 50 });
+  check('docker reads go to a window with the grants', docker.op === 'docker.logs' && docker.args.tail === 50 && docker.grants.join() === 'read', docker);
+  const restart = await c.call('docker.restart', { target: 'api' }).catch((e) => e);
+  check('docker restart needs the docker grant', restart instanceof Error && /docker grant/.test(restart.message));
+  const prune = await c.call('docker.prune', {}).catch((e) => e);
+  check('docker prune is not a Link operation', prune instanceof Error && /unknown operation/.test(prune.message));
 
   // A client that behaves like a window registers nothing and gets no requests.
   const rogue = await new Promise((resolve) => {

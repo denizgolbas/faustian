@@ -24,6 +24,8 @@ const report = require('./report');
 const backup = require('./backup');
 const browser = require('./browser');
 const mcp = require('./mcp');
+const dockerui = require('./dockerui');
+const resourcesui = require('./resourcesui');
 const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
@@ -652,7 +654,7 @@ function syncPreview(select) {
   if (select) { entry.select = select; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
-  const valid = entry.select && (entry.files.includes(entry.select) || entry.select.startsWith('sim:') || (sub && entry.select === subKey(sub.id)));
+  const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|dk):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
   preview.show({ id: entry.session.id, title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
 }
 
@@ -706,7 +708,30 @@ function addProduced(entry, file) {
   log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
   // A file a running subagent writes joins the list without taking the panel away from it.
   // Nor does it take the panel away from a simulator being watched.
-  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || String(entry.select || '').startsWith('sim:') ? undefined : file); }
+  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || /^(sim|dk):/.test(String(entry.select || '')) ? undefined : file); }
+}
+
+/** Shows a Docker card (logs, compose output, inspect) in the preview beside the chat in front, or on its own. */
+function showDockerCard(key) {
+  if (!preview) { return; }
+  const entry = frontChat();
+  if (entry) { entry.select = key; syncPreview(); }
+  else { preview.show({ id: 'docker', title: 'Docker', color: '' }, [], vscode.ViewColumn.One, key); }
+  preview.reveal();
+}
+
+/** Puts text into the message box of the chat in front, for the user to add to and send; false when no chat is open. */
+function toFrontComposer(text) {
+  const entry = frontChat();
+  if (!entry) { return false; }
+  entry.panel.webview.postMessage({ type: 'insert', text });
+  entry.panel.reveal(entry.panel.viewColumn, false);
+  return true;
+}
+
+/** Each open chat's agent process, for the Resources view. */
+function agentProcesses() {
+  return [...open.values()].map((o) => ({ id: o.session.id, name: o.session.nickname, color: o.session.account.color || TOOL_COLORS[o.session.account.tool], pid: o.session.connection && o.session.connection.child ? o.session.connection.child.pid : 0, state: o.session.state }));
 }
 
 /** Shows a booted simulator's screen in the preview beside the chat in front, asking which when several run. */
@@ -2179,6 +2204,10 @@ function activate(context) {
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
   preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log, previewAction);
   selfTest(context);
+  // Docker and memory (docs/plans/docker.md) live in their own modules; their logs, compose output
+  // and inspect views are cards of the preview panel.
+  dockerui.activate(context, { log, searchPath: SEARCH_PATH, preview: () => preview, showCard: showDockerCard, toChat: toFrontComposer, openLink: (url, how) => openLink(frontChat(), url, how) });
+  resourcesui.activate(context, { log, searchPath: SEARCH_PATH, sessions: agentProcesses, docker: dockerui.getService, wantStats: dockerui.wantStats });
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },
     { dispose: () => preview.dispose() },
@@ -2245,6 +2274,7 @@ function activate(context) {
     toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
     titleOf,
     projects: () => projects.list(),
+    docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
   });
   context.subscriptions.push(

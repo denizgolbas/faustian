@@ -4,7 +4,8 @@
 // arguments and grants against it; the rules themselves are kept by the hub and the windows.
 //
 // Argument types: 'string', 'integer', 'boolean'; `required` lists what must be given.
-// Grants: read (see), message (steer), start (start agents), permissions (answer cards).
+// Grants: read (see), message (steer), start (start agents), permissions (answer cards), docker
+// (start, stop and restart containers; see docker/ops.js for the tiers).
 
 const OPS = [
   {
@@ -45,6 +46,7 @@ const OPS = [
     description: 'The known projects, and the folders of open chats.',
     args: {},
   },
+  ...require('../docker/ops').linkRows(),
 ];
 
 const byName = Object.fromEntries(OPS.map((op) => [op.name, op]));

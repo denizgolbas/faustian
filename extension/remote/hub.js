@@ -474,7 +474,15 @@ async function runOp(client, name, args) {
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
-    default: return { ok: false, error: `not built yet: ${name}` };
+    default:
+      // Docker lives in the windows for now (phase 1 of the Docker plan); the client's grants go
+      // with the request, and the window's Docker service applies the tier rules.
+      if (name.startsWith('docker.')) {
+        const win = windows.values().next().value;
+        if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+        return ask(win, { kind: 'docker', op: name, args, grants: [...grantsOf(client)] }, 60000);
+      }
+      return { ok: false, error: `not built yet: ${name}` };
   }
 }
 
