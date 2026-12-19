@@ -101,6 +101,14 @@ cd Faustian-linux-x64
 ./install.sh    # installs under ~/.local/share/faustian and adds a menu entry
 ```
 
+**Ubuntu App Center / Snap Store** (coming with 2.0)
+
+```sh
+sudo snap install faustian --classic
+```
+
+The snap updates itself through the Snap Store, so Faustian's own release notice is off there, and the `faustian` command is on your PATH already. It needs classic confinement because Faustian runs your own agent CLIs, shells and tools in any folder, like the `code` and `codium` snaps. See [build/linux/SNAP.md](build/linux/SNAP.md).
+
 **Updates**
 
 Faustian checks this repository's releases when it starts and every six hours. When a newer release is out, it says so once, and a download item stays in the status bar until you update. *Download* fetches the build for your machine and tells you how to put it in place: on macOS, quit Faustian, replace `Faustian.app` and clear the quarantine flag again (the dialog copies the command); on Linux, run `./install.sh` from the new archive. Settings, chats and accounts live outside the app and are kept.

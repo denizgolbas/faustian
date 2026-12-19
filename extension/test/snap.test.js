@@ -39,6 +39,27 @@ check('a path inside goes through current', through === path.join(path.dirname(t
 check('a path outside is unchanged', snap.lasting('/usr/bin/env') === '/usr/bin/env');
 check('a missing path is unchanged', snap.lasting(path.join(ext, 'no-such-file')) === path.join(ext, 'no-such-file'));
 
+process.env.SNAP_USER_COMMON = '/home/u/snap/faustian/common';
+const env = {
+  GTK_PATH: `${top}/usr/lib/x86_64-linux-gnu/gtk-3.0`, GTK_PATH_VSCODE_SNAP_ORIG: '/usr/lib/gtk',
+  GIO_MODULE_DIR: '/home/u/snap/faustian/common/.cache/gio-modules', GIO_MODULE_DIR_VSCODE_SNAP_ORIG: '',
+  GDK_PIXBUF_MODULEDIR: `${top}/usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders`,
+  XDG_DATA_DIRS: `${top}/usr/share:/usr/local/share:/usr/share`,
+  LOCPATH: '/opt/locale', PATH: `${top}/usr/bin:/usr/bin`,
+};
+snap.restoreEnv(env);
+check('restoreEnv: a saved value comes back', env.GTK_PATH === '/usr/lib/gtk' && !('GTK_PATH_VSCODE_SNAP_ORIG' in env), JSON.stringify(env));
+check('restoreEnv: a value saved as empty is removed', !('GIO_MODULE_DIR' in env) && !('GIO_MODULE_DIR_VSCODE_SNAP_ORIG' in env));
+check('restoreEnv: a snap path with nothing saved is removed', !('GDK_PIXBUF_MODULEDIR' in env));
+check('restoreEnv: only the snap parts of a list go', env.XDG_DATA_DIRS === '/usr/local/share:/usr/share', env.XDG_DATA_DIRS);
+check('restoreEnv: the user\'s own values stay', env.LOCPATH === '/opt/locale');
+check('restoreEnv: other variables are not touched', env.PATH === `${top}/usr/bin:/usr/bin`);
+delete process.env.SNAP_USER_COMMON;
+delete process.env.SNAP;
+const outside = { GDK_PIXBUF_MODULEDIR: `${top}/x` };
+fresh().restoreEnv(outside);
+check('restoreEnv: nothing changes outside a snap', outside.GDK_PIXBUF_MODULEDIR === `${top}/x`);
+
 if (saved === undefined) { delete process.env.SNAP; } else { process.env.SNAP = saved; }
 
 // ---------------------------------------------------------------- the launcher in a fake snap

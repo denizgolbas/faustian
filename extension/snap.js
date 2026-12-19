@@ -28,4 +28,36 @@ function lasting(file) {
   return path.join(path.dirname(snap), 'current', path.relative(snap, full));
 }
 
-module.exports = { inSnap, lasting };
+// What the snap's electron-launch sets for the editor's own GTK and graphics. The editor puts most
+// of them back before starting the extension host, but not all (GDK_PIXBUF_MODULEDIR stays), and
+// programs the agents start (a GTK app, an image tool) would load the snap's modules with it.
+const SET_BY_SNAP = [
+  'GDK_PIXBUF_MODULEDIR', 'GDK_PIXBUF_MODULE_FILE', 'GIO_MODULE_DIR', 'GSETTINGS_SCHEMA_DIR', 'GTK_PATH',
+  'GTK_EXE_PREFIX', 'GTK_IM_MODULE_FILE', 'LOCPATH', 'LIBGL_DRIVERS_PATH', 'GBM_BACKENDS_PATH',
+  'VK_ADD_DRIVER_FILES', '__EGL_VENDOR_LIBRARY_FILENAMES', 'SPA_PLUGIN_DIR', 'PIPEWIRE_CONFIG_NAME',
+  'PIPEWIRE_MODULE_DIR', 'XDG_DATA_DIRS', 'XDG_CONFIG_DIRS',
+];
+
+/**
+ * Gives this process (and so everything it starts: agents, the hub, tools) the user's environment
+ * instead of the snap's: a value saved by electron-launch as <NAME>_VSCODE_SNAP_ORIG comes back,
+ * and otherwise the parts that point into the snap's folders are dropped. Nothing outside a snap.
+ */
+function restoreEnv(env = process.env) {
+  if (!inSnap()) { return; }
+  const dirs = [process.env.SNAP, process.env.SNAP_USER_DATA, process.env.SNAP_USER_COMMON].filter(Boolean);
+  const snaps = (part) => dirs.some((dir) => part === dir || part.startsWith(dir + '/'));
+  for (const key of SET_BY_SNAP) {
+    const saved = env[`${key}_VSCODE_SNAP_ORIG`];
+    if (saved !== undefined) {
+      if (saved) { env[key] = saved; } else { delete env[key]; }
+      delete env[`${key}_VSCODE_SNAP_ORIG`];
+      continue;
+    }
+    if (env[key] === undefined) { continue; }
+    const kept = env[key].split(':').filter((part) => part && !snaps(part));
+    if (kept.length) { env[key] = kept.join(':'); } else { delete env[key]; }
+  }
+}
+
+module.exports = { inSnap, lasting, restoreEnv };

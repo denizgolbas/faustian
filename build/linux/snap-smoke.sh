@@ -91,6 +91,8 @@ hub="$(pgrep -f 'extensions/faustian/remote/hub.js' | while read -r pid; do tr '
 if [ -n "$hub" ]; then
   pass "the hub runs: pid $hub, $(readlink "/proc/$hub/exe")"
   env_hub="$(tr '\0' '\n' < "/proc/$hub/environ")"
+  # Only the variables the snap could have changed are kept, for the artifacts.
+  grep -E '^(SNAP[A-Z_]*|GTK_[A-Z_]+|GIO_MODULE_DIR|GSETTINGS_SCHEMA_DIR|GDK_[A-Z_]+|LOCPATH|LIBGL_DRIVERS_PATH|GBM_BACKENDS_PATH|LD_LIBRARY_PATH|XDG_[A-Z_]+|[A-Z_]+_VSCODE_SNAP_ORIG)=' <<<"$env_hub" > "$S/hub-env.log" || true
   leaked="$(grep -E '^(GTK_PATH|GTK_EXE_PREFIX|GTK_IM_MODULE_FILE|GIO_MODULE_DIR|GDK_PIXBUF_MODULE_FILE|GDK_PIXBUF_MODULEDIR|LOCPATH|LIBGL_DRIVERS_PATH|LD_LIBRARY_PATH)=.*/snap/' <<<"$env_hub" || true)"
   if [ -z "$leaked" ]; then pass "programs the extension starts get the user's environment, not the snap's"; else fail "the snap's environment reached the hub: $leaked"; fi
   if grep -q '_VSCODE_SNAP_ORIG=' <<<"$env_hub"; then warn "the hub still sees *_VSCODE_SNAP_ORIG variables"; fi
@@ -120,16 +122,26 @@ if [ $? = 0 ] && [ -x "$bin" ]; then
   mkdir -p "$S/www" && echo faustian-smoke > "$S/www/index.html"
   (cd "$S/www" && python3 -m http.server 8765 --bind 127.0.0.1 > "$S/www.log" 2>&1) &
   started+=($!)
-  url="$(timeout 120 env ELECTRON_RUN_AS_NODE=1 "$APP/codium" -e "
-    const t = require('$CF').tunnel('quick', { port: 8765, log: () => {}, update: (u) => {
-      if (u.state === 'ready') { console.log(u.url); t.stop(); setTimeout(() => process.exit(0), 500); }
-    } });" 2>&1 | tail -1)"
-  if [[ "$url" == https://*trycloudflare.com ]]; then
-    body="$(curl -fsS --max-time 30 --retry 5 --retry-delay 3 "$url/" 2>&1 || true)"
+  # The tunnel keeps running while the page is fetched through it, then it is stopped.
+  ELECTRON_RUN_AS_NODE=1 "$APP/codium" -e "
+    require('$CF').tunnel('quick', { port: 8765, log: () => {}, update: (u) => { if (u.state === 'ready') { console.log(u.url); } } });
+    setTimeout(() => process.exit(0), 240000);" > "$S/tunnel.log" 2>&1 &
+  tunnel=$!
+  started+=($tunnel)
+  wait_for 120 grep -q 'trycloudflare.com' "$S/tunnel.log"
+  url="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$S/tunnel.log" | head -1)"
+  if [ -n "$url" ]; then
+    body="$(curl -fsS --max-time 30 --retry 10 --retry-delay 5 --retry-all-errors "$url/" 2>&1 || true)"
     if [ "$body" = faustian-smoke ]; then pass "a quick tunnel reached the local page: $url"; else warn "a quick tunnel came up ($url) but the page did not answer through it: $body"; fi
   else
-    warn "no quick tunnel: $url"
+    warn "no quick tunnel: $(tail -3 "$S/tunnel.log")"
   fi
+  kill "$tunnel" 2>/dev/null
+  pkill -f "$S/home/.faustian/bin/cloudflared" 2>/dev/null
+elif [ "$(curl -s https://api.github.com/rate_limit | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).rate.remaining)}catch{console.log("?")}})')" = 0 ]; then
+  # cloudflared's release list comes from the API of the code host, which allows a shared runner
+  # few requests an hour: an empty answer then is the runner's limit, not Faustian.
+  warn "cloudflared not checked: the API rate limit for this runner is used up ($bin)"
 else
   fail "cloudflared: $bin"
 fi

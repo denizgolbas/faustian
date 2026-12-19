@@ -2161,6 +2161,8 @@ function html(webview, root) {
 }
 
 function activate(context) {
+  // In the snap, what the agents and tools start with is the user's environment, not the snap's.
+  require('./snap').restoreEnv();
   // The chats open last time come back; the editor gets a few seconds to bring back its own tabs first.
   setTimeout(() => restoreOpenChats(context), 4000);
   // Components are brought up to date before any agent starts on them.
