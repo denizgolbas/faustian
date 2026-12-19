@@ -76,6 +76,8 @@ const panels = {};
 const SCENES = {
   async overview(context) {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(() => {}, () => {});
+    await vscode.commands.executeCommand('vscode.setEditorLayout', { orientation: 0, groups: [{ size: 0.62 }, { size: 0.38 }] });
     const c = demo.chats(SHOP, now);
     chatPanel(context, c.temel.title, ACCOUNTS.personal, c.temel.items, c.temel.meta);
     chatPanel(context, c.nazli.title, ACCOUNTS.zen, c.nazli.items, c.nazli.meta);
@@ -84,7 +86,6 @@ const SCENES = {
     const files = demo.previewFiles.map((f) => path.join(SHOP, f));
     preview.show({ id: 'demo', title: c.recep.title, color: ACCOUNTS.work.color }, files, vscode.ViewColumn.One, files[0]);
     await sleep(800);
-    await vscode.commands.executeCommand('vscode.setEditorLayout', { orientation: 0, groups: [{ size: 0.62 }, { size: 0.38 }] });
     await vscode.commands.executeCommand('workbench.view.extension.faustian');
   },
   async mcp(context) {
@@ -135,6 +136,7 @@ exports.activate = (context) => {
     fs.rmSync(next, { force: true });
     try {
       await SCENES[scene](context);
+      await vscode.commands.executeCommand('notifications.clearAll').then(() => {}, () => {});
       fs.writeFileSync(path.join(DIR, 'done.json'), JSON.stringify({ id, ok: true }));
     } catch (err) {
       fs.writeFileSync(path.join(DIR, 'done.json'), JSON.stringify({ id, ok: false, error: String(err && err.stack || err) }));

@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon et Intel) et Linux (x64 et ARM64). Il vous faut Node.js 22 ou plus récent, ainsi que les outils en ligne de commande des agents que vous voulez utiliser."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon et Intel), Linux (x64 et ARM64) et Windows (x64). Il vous faut Node.js 22 ou plus récent, ainsi que les outils en ligne de commande des agents que vous voulez utiliser."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon et Intel), Linux (x64 et ARM64) et Windows (x64 et ARM64). Il vous faut Node.js 22 ou plus récent, ainsi que les outils en ligne de commande des agents que vous voulez utiliser."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

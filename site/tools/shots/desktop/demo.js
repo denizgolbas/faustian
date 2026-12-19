@@ -36,11 +36,27 @@ function seed(home, now = Date.now()) {
     fs.writeFileSync(path.join(shop, file), text);
   }
   fs.mkdirSync(path.join(home, 'Projects', 'blog'), { recursive: true });
+  const blog = path.join(home, 'Projects', 'blog');
+
+  // The Chats list, as if each account had just been asked for its chats.
+  const H = 3600e3;
+  const list = {
+    'claude-work': [['Switch line totals to roundMoney', shop, 0.1], ['Fix the checkout tests', shop, 0.2], ['Speed up the product list', shop, 26], ['Add a sitemap', blog, 30]],
+    'codex-personal': [['Review the checkout flow', shop, 0.5], ['Fix the reset link', shop, 50]],
+    'opencode-zen': [['Add the install steps', blog, 0.8], ['Write the release notes', blog, 75]],
+    'claude-personal': [['Plan the coupon rules', shop, 120]],
+  };
+  const store = { accounts: {} };
+  for (const [id, rows] of Object.entries(list)) {
+    store.accounts[id] = { listedAt: now, chats: rows.map(([title, cwd, hoursAgo], i) => ({ sessionId: `demo-${id}-${i}`, cwd, title, updatedAt: now - hoursAgo * H })) };
+  }
+  fs.writeFileSync(path.join(data, 'chats.json'), JSON.stringify(store));
 
   // About 16 weeks of turns, a little more each week, spread over the accounts.
   const names = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
   const models = { claude: 'Opus', codex: 'GPT-5', opencode: 'Big Pickle' };
-  const tabs = ['Switch line totals to roundMoney', 'Review the checkout flow', 'Add the install steps', 'Fix the reset link', 'Speed up the product list'];
+  const tabs = ['Switch line totals to roundMoney', 'Review the checkout flow', 'Add the install steps', 'Fix the reset link', 'Speed up the product list', 'Merge a guest cart on sign-in', 'Explain declined cards', 'Add a sitemap', 'Write the release notes', 'Require a postcode', 'Plan the coupon rules'];
+  const notes = new Map();
   const weight = { 'claude-work': 1, 'claude-personal': 0.35, 'codex-personal': 0.6, 'opencode-zen': 0.25 };
   let seedNo = 7;
   const rnd = () => { seedNo = (seedNo * 16807) % 2147483647; return seedNo / 2147483647; };
@@ -58,16 +74,22 @@ function seed(home, now = Date.now()) {
         const d = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
         d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
         const week = `${d.getUTCFullYear()}-W${String(Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400e3 + 1) / 7)).padStart(2, '0')}`;
-        const tab = tabs[Math.floor(rnd() * tabs.length)];
+        const chatNo = Math.floor(day / 3);
+        const chat = `demo-${a.id}-${chatNo}`;
+        const tab = tabs[(chatNo + a.id.length) % tabs.length];
+        if (!notes.has(chat)) { notes.set(chat, { chat, account: a.id, accountName: `${names[a.tool]} · ${a.label}`, title: tab, first: tab, cwd: shop, at: at.toISOString() }); }
         (lines[month] = lines[month] || []).push(JSON.stringify({
-          account: a.id, identity: a.id, accountName: `${names[a.tool]} · ${a.label}`, tool: a.tool, tab, nickname: 'Deli Recep',
-          chat: `demo-${a.id}-${Math.floor(day / 3)}`, cwd: shop, model: models[a.tool], stop: 'end_turn', ms: Math.round(20000 + rnd() * 90000),
+          // The owner key the window gives a signed-in card: tool and identity (see the usage stub in shotmain.js).
+          account: a.id, identity: `${a.tool}:${a.id}`, accountName: `${names[a.tool]} · ${a.label}`, tool: a.tool, tab, nickname: 'Deli Recep',
+          chat, cwd: shop, model: models[a.tool], stop: 'end_turn', ms: Math.round(20000 + rnd() * 90000),
           tokens: { input, output, cacheRead, cacheWrite: 0, thought: 0, total: input + output + cacheRead }, at: at.toISOString(), week, month,
         }));
       }
     }
   }
-  for (const [month, rows] of Object.entries(lines)) { fs.writeFileSync(path.join(data, 'usage', `${month}.jsonl`), rows.sort().join('\n') + '\n'); }
+  const at = (line) => JSON.parse(line).at;
+  for (const [month, rows] of Object.entries(lines)) { fs.writeFileSync(path.join(data, 'usage', `${month}.jsonl`), rows.sort((x, y) => (at(x) < at(y) ? -1 : 1)).join('\n') + '\n'); }
+  fs.writeFileSync(path.join(data, 'usage', 'chats.jsonl'), [...notes.values()].map((n) => JSON.stringify(n)).join('\n') + '\n');
   return { shop };
 }
 

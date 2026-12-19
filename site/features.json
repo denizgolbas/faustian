@@ -2,6 +2,7 @@
   "repo": "denizgolbas/faustian",
   "site": "https://denizgolbas.github.io/faustian/",
   "newDays": 45,
+  "macosNotarizedSince": "v2.0.0-beta.2",
   "features": [
     { "id": "tabs", "section": "tabs", "since": "v0.1.0-beta.1", "images": ["overview", "chat"],
       "text": "Any agent in any tab: Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode side by side, each with the account you pick, in one chat screen (steps, diffs, permission cards, a composer for model, effort and mode).",

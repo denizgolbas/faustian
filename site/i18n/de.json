@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon und Intel) und Linux (x64 und ARM64). Du brauchst Node.js 22 oder neuer und die Kommandozeilen-Tools der Agenten, die du nutzen willst."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon und Intel), Linux (x64 und ARM64) und Windows (x64). Du brauchst Node.js 22 oder neuer und die Kommandozeilen-Tools der Agenten, die du nutzen willst."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon und Intel), Linux (x64 und ARM64) und Windows (x64 und ARM64). Du brauchst Node.js 22 oder neuer und die Kommandozeilen-Tools der Agenten, die du nutzen willst."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

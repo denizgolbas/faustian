@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon и Intel) и Linux (x64 и ARM64). Нужны Node.js 22 или новее и инструменты командной строки агентов, которыми вы хотите пользоваться."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon и Intel), Linux (x64 и ARM64) и Windows (x64). Нужны Node.js 22 или новее и инструменты командной строки агентов, которыми вы хотите пользоваться."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon и Intel), Linux (x64 и ARM64) и Windows (x64 и ARM64). Нужны Node.js 22 или новее и инструменты командной строки агентов, которыми вы хотите пользоваться."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

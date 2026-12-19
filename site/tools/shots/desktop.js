@@ -24,7 +24,9 @@ const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? 
 const APP = opt('--app', process.env.FAUSTIAN_APP || path.join(REPO, '.work', 'darwin-arm64', 'Faustian.app'));
 const PORT = +opt('--port', process.env.FAUSTIAN_SHOTS_PORT || 9381);
 const SCENES = args.length ? args : ['overview', 'editor', 'stats', 'mcp', 'projects', 'docker'];
-const S = path.join(os.tmpdir(), 'faustian-demo', 'desktop');
+// The real path (macOS's temp folder is behind a link), so the window shortens it to ~ under HOME;
+// short, because the hub's socket (HOME/.faustian/remote/hub.sock) must fit in 103 characters.
+const S = path.join(fs.realpathSync(os.tmpdir()), 'fdesk');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** The scratch folder: a copy of the extension that starts with shotmain.js, and the demo HOME. */
@@ -61,7 +63,8 @@ async function launch({ ext, home, shop }) {
   if (!fs.existsSync(path.join(APP, 'Contents', 'MacOS', 'Faustian'))) { throw new Error(`no Faustian at ${APP}: pass --app, or build one with build/build.sh`); }
   // A copy (a clone on APFS: instant, no space) inside the scratch folder, so the paths the window
   // shows (the built-in faustian command, for one) hold no real folder or user name.
-  const app = path.join(S, 'Faustian.app');
+  fs.mkdirSync(path.join(home, 'Applications'), { recursive: true });
+  const app = path.join(home, 'Applications', 'Faustian.app');
   execFileSync('cp', ['-cR', APP, app]);
   const bin = path.join(app, 'Contents', 'MacOS', 'Faustian');
   const child = spawn(bin, ['--use-mock-keychain', '--password-store=basic', `--user-data-dir=${path.join(S, 'ud')}`, `--extensions-dir=${path.join(S, 'ext')}`,
@@ -135,9 +138,24 @@ async function main() {
       if (!r) { throw new Error(`nothing matches ${selector}`); }
       return r;
     };
+    const fold = async (titles) => {
+      for (const title of titles) {
+        await page.evaluate((t) => {
+          const h = [...document.querySelectorAll('.part.sidebar .pane-header')].find((e) => e.getAttribute('aria-expanded') === 'true' && (e.querySelector('.title') || e).textContent.trim().toLowerCase() === t.toLowerCase());
+          if (h) { h.click(); }
+        }, title);
+      }
+    };
     const save = async (name, clip) => {
+      // A development window says so in its title; a user's window does not.
+      await page.evaluate(() => {
+        const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) { if (n.nodeValue.includes('[Extension Development Host] ')) { n.nodeValue = n.nodeValue.replace('[Extension Development Host] ', ''); } }
+      });
       assertClean(await pageTexts(page), name);
-      const png = await page.screenshot({ type: 'png', ...(clip ? { clip } : {}) });
+      const area = clip || { x: 0, y: 0, width: 1600, height: 900 };
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png', clip: { ...area, scale: 1 } });
+      const png = Buffer.from(shot.data, 'base64');
       const size = await saveWebp(canvas, png, IMAGES, name);
       console.log(`  ${name}: ${size.width}×${size.height}`);
     };
@@ -146,10 +164,15 @@ async function main() {
       await scene(dirs.ext, name);
       await sleep(name === 'overview' ? 3500 : 2500);
       if (name === 'overview') {
+        // Room for the Chats list: fold the other sections of the sidebar.
+        await fold(['Notes', 'Previews', 'MCP Servers', 'Docker', 'Resources', 'Devices', 'Simulators']);
+        await sleep(1200);
         await save('overview');
-        await save('accounts', await box('.part.sidebar'));
         await save('chat', await box('.editor-group-container', 0));
         await save('preview', await box('.editor-group-container', 1));
+        await fold(['Chats']);
+        await sleep(1200);
+        await save('accounts', await box('.part.sidebar'));
       } else if (name === 'editor') {
         const editor = await box('.part.editor');
         const side = await box('.part.sidebar');

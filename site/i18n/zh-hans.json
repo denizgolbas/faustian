@@ -482,8 +482,8 @@
     "text": "macOS（Apple Silicon 和 Intel）和 Linux（x64 和 ARM64）。需要 Node.js 22 或更高版本，以及你要使用的智能体的命令行工具。"
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS（Apple Silicon 和 Intel）、Linux（x64 和 ARM64）和 Windows（x64）。需要 Node.js 22 或更高版本，以及你要使用的智能体的命令行工具。"
+    "en": "c0d24ade",
+    "text": "macOS（Apple Silicon 和 Intel）、Linux（x64 和 ARM64）和 Windows（x64 和 ARM64）。需要 Node.js 22 或更高版本，以及你要使用的智能体的命令行工具。"
   },
   "faq.editor.q": {
     "en": "17d7cce7",

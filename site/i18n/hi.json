@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon और Intel) और Linux (x64 और ARM64)। आपको Node.js 22 या नया चाहिए, और उन एजेंटों के कमांड-लाइन टूल जिन्हें आप इस्तेमाल करना चाहते हैं।"
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon और Intel), Linux (x64 और ARM64) और Windows (x64)। आपको Node.js 22 या नया चाहिए, और उन एजेंटों के कमांड-लाइन टूल जिन्हें आप इस्तेमाल करना चाहते हैं।"
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon और Intel), Linux (x64 और ARM64) और Windows (x64 और ARM64)। आपको Node.js 22 या नया चाहिए, और उन एजेंटों के कमांड-लाइन टूल जिन्हें आप इस्तेमाल करना चाहते हैं।"
   },
   "faq.editor.q": {
     "en": "17d7cce7",

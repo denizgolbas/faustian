@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon i Intel) i Linux (x64 i ARM64). Potrzebujesz Node.js 22 lub nowszego oraz narzędzi wiersza poleceń agentów, których chcesz używać."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon i Intel), Linux (x64 i ARM64) i Windows (x64). Potrzebujesz Node.js 22 lub nowszego oraz narzędzi wiersza poleceń agentów, których chcesz używać."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon i Intel), Linux (x64 i ARM64) i Windows (x64 i ARM64). Potrzebujesz Node.js 22 lub nowszego oraz narzędzi wiersza poleceń agentów, których chcesz używać."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

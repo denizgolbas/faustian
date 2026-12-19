@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon ve Intel) ve Linux (x64 ve ARM64). Node.js 22 ya da daha yenisi ve kullanmak istediğiniz ajanların komut satırı araçları gerekir."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon ve Intel), Linux (x64 ve ARM64) ve Windows (x64). Node.js 22 ya da daha yenisi ve kullanmak istediğiniz ajanların komut satırı araçları gerekir."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon ve Intel), Linux (x64 ve ARM64) ve Windows (x64 ve ARM64). Node.js 22 ya da daha yenisi ve kullanmak istediğiniz ajanların komut satırı araçları gerekir."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

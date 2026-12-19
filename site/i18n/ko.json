@@ -482,8 +482,8 @@
     "text": "macOS(Apple Silicon 및 Intel)와 Linux(x64 및 ARM64)입니다. Node.js 22 이상과, 사용하려는 에이전트의 명령줄 도구가 필요합니다."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS(Apple Silicon 및 Intel), Linux(x64 및 ARM64), Windows(x64)입니다. Node.js 22 이상과, 사용하려는 에이전트의 명령줄 도구가 필요합니다."
+    "en": "c0d24ade",
+    "text": "macOS(Apple Silicon 및 Intel), Linux(x64 및 ARM64), Windows(x64 및 ARM64)입니다. Node.js 22 이상과, 사용하려는 에이전트의 명령줄 도구가 필요합니다."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

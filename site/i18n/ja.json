@@ -482,8 +482,8 @@
     "text": "macOS（Apple SiliconとIntel）とLinux（x64とARM64）です。Node.js 22以降と、使いたいエージェントのコマンドラインツールが必要です。"
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS（Apple SiliconとIntel）、Linux（x64とARM64）、Windows（x64）です。Node.js 22以降と、使いたいエージェントのコマンドラインツールが必要です。"
+    "en": "c0d24ade",
+    "text": "macOS（Apple SiliconとIntel）、Linux（x64とARM64）、Windows（x64とARM64）です。Node.js 22以降と、使いたいエージェントのコマンドラインツールが必要です。"
   },
   "faq.editor.q": {
     "en": "17d7cce7",

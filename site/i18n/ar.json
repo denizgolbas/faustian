@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon وIntel) وLinux (x64 وARM64). تحتاج إلى Node.js 22 أو أحدث، وإلى أدوات سطر الأوامر للوكلاء الذين تريد استخدامهم."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon وIntel) وLinux (x64 وARM64) وWindows (x64). تحتاج إلى Node.js 22 أو أحدث، وإلى أدوات سطر الأوامر للوكلاء الذين تريد استخدامهم."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon وIntel) وLinux (x64 وARM64) وWindows (x64 وARM64). تحتاج إلى Node.js 22 أو أحدث، وإلى أدوات سطر الأوامر للوكلاء الذين تريد استخدامهم."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

@@ -482,8 +482,8 @@
     "text": "macOS (Apple Silicon en Intel) en Linux (x64 en ARM64). Je hebt Node.js 22 of nieuwer nodig, en de commandoregeltools van de agents die je wilt gebruiken."
   },
   "faq.systems.aWin": {
-    "en": "6e9881d3",
-    "text": "macOS (Apple Silicon en Intel), Linux (x64 en ARM64) en Windows (x64). Je hebt Node.js 22 of nieuwer nodig, en de commandoregeltools van de agents die je wilt gebruiken."
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon en Intel), Linux (x64 en ARM64) en Windows (x64 en ARM64). Je hebt Node.js 22 of nieuwer nodig, en de commandoregeltools van de agents die je wilt gebruiken."
   },
   "faq.editor.q": {
     "en": "17d7cce7",

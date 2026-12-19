@@ -314,12 +314,16 @@ function releaseAssets(offered) {
 }
 
 /** The facts the page's data-if conditions test. */
-function releaseFacts(offered, buildInfo, notes) {
+function releaseFacts(offered, buildInfo, notes, notarizedSince) {
   const assets = releaseAssets(offered);
+  // build-info.json says how the macOS build was signed; releases from before it existed count as
+  // notarized from features.json's macosNotarizedSince on.
+  const macos = buildInfo && buildInfo.macos ? buildInfo.macos
+    : offered && notarizedSince && compareVersions(offered.tag_name, notarizedSince) >= 0 ? 'notarized' : 'adhoc';
   return {
     release: !!offered,
     prerelease: !!(offered && offered.prerelease),
-    notarized: !!(buildInfo && buildInfo.macos === 'notarized'),
+    notarized: macos === 'notarized',
     winsigned: !!(buildInfo && buildInfo.windows === 'signed'),
     windows: Object.keys(assets).some((k) => k.startsWith('win32-')),
     whatsnew: notes.length > 0,
@@ -576,7 +580,7 @@ function build(out, data, options = {}) {
   const now = data.now || Date.now();
   const states = featureStates(config, { releases: data.releases, offered, prs: data.prs, isAncestor: data.isAncestor, now });
   const notes = offered ? whatsNew(offered.body) : [];
-  const facts = releaseFacts(offered, data.buildInfo, notes);
+  const facts = releaseFacts(offered, data.buildInfo, notes, config.macosNotarizedSince);
   const assets = releaseAssets(offered);
   const ctx = { langs, english, states, facts, assets, offered, notes, imagesDir, site: config.site, repo: config.repo };
 
