@@ -5,6 +5,8 @@ name: Windows
 # Runs by hand and on pull requests that touch the build or the extension.
 on:
   workflow_dispatch:
+  push:
+    branches: [feature/windows] # TEMPORARY: until the workflow is on main
   pull_request:
     paths:
       - 'build/**'
@@ -33,25 +35,31 @@ jobs:
         run: node test/run.js
 
       - name: VSCodium download cache
+        if: ${{ !cancelled() }}
         uses: actions/cache@v4
         with:
           path: .cache
           key: vscodium-win32-x64-${{ hashFiles('build/VSCODIUM_VERSION') }}-rcedit-2.0.0
 
       - name: Inno Setup
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
 
       - name: Build
+        id: build
+        if: ${{ !cancelled() }}
         env:
           FAUSTIAN_REQUIRE_INSTALLER: '1'
         run: build/build.sh win32-x64 "0.0.0-ci.${{ github.run_number }}"
 
       - name: Smoke launch
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node build/windows/smoke.js ".work/win32-x64/Faustian-win32-x64" "$RUNNER_TEMP/smoke"
 
       - name: Installer installs and uninstalls
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -73,6 +81,7 @@ jobs:
           Write-Host 'installer: installed, ran, uninstalled'
 
       - name: cloudflared download and signature check
+        if: ${{ !cancelled() }}
         working-directory: extension
         run: |
           export USERPROFILE="$RUNNER_TEMP/cf-home" HOME="$RUNNER_TEMP/cf-home"
