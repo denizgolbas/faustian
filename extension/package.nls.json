@@ -58,5 +58,18 @@
   "cfg.remote.expiryHours": "Phone access turns itself off this many hours after it was turned on.",
   "cfg.remote.keepAwake": "Keep this computer from sleeping while phone access is on and a phone was connected in the last hour.",
   "cfg.remote.namedHostname": "The address of your Cloudflare named tunnel, such as faustian.example.com. Its token is set with Faustian: Set The Named Tunnel Token and kept in the editor's secret storage.",
-  "cfg.remote.pageUrl": "The phone page used when the phone connects through a tunnel. Its messages are encrypted on the phone; the page itself never sees them."
+  "cfg.remote.pageUrl": "The phone page used when the phone connects through a tunnel. Its messages are encrypted on the phone; the page itself never sees them.",
+  "walk.title": "Set Up Your Agents",
+  "walk.description": "Sign in, start an agent, and reach your chats from a terminal or a phone.",
+  "walk.alt": "The Faustian logo",
+  "walk.accounts": "Sign in to your agents",
+  "walk.accounts.text": "Faustian runs Claude Code, Codex and other coding agents with your own subscriptions. You sign in through your browser.\n[Add Account](command:faustian.addAccount)",
+  "walk.chat": "Start an agent",
+  "walk.chat.text": "An agent chat opens in a tab beside your files. Each chat gets a name, so you can find it again later.\n[New Agent Chat](command:faustian.newChat)",
+  "walk.cli": "Use Faustian from a terminal",
+  "walk.cli.text": "The faustian command lists your chats, reads them and follows them as they run, from any shell.\n[Install 'faustian' Command](command:faustian.cli.install)",
+  "walk.phone": "Follow your agents from a phone",
+  "walk.phone.text": "Pair a phone to read chats and answer agents while you are away from the computer.\n[Pair A Phone](command:faustian.remote.pair)",
+  "walk.mcp": "Connect tools",
+  "walk.mcp.text": "Add MCP servers once, and your agents can use them.\n[Open MCP Servers](command:faustian.openMcp)"
 }

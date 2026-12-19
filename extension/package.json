@@ -3,6 +3,7 @@
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
   "version": "0.1.79",
+  "icon": "media/icon.png",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -333,7 +334,8 @@
       "editor.guides.indentation": true,
       "terminal.integrated.fontFamily": "'SF Mono', Menlo, monospace",
       "terminal.integrated.lineHeight": 1.25,
-      "terminal.integrated.cursorStyle": "line"
+      "terminal.integrated.cursorStyle": "line",
+      "workbench.welcomePage.extraAnnouncements": false
     },
     "viewsContainers": {
       "activitybar": [
@@ -534,6 +536,75 @@
           "highContrast": "#ff8f5e",
           "highContrastLight": "#c2410c"
         }
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "%walk.title%",
+        "description": "%walk.description%",
+        "steps": [
+          {
+            "id": "accounts",
+            "title": "%walk.accounts%",
+            "description": "%walk.accounts.text%",
+            "media": {
+              "image": "media/walkthrough.svg",
+              "altText": "%walk.alt%"
+            },
+            "completionEvents": [
+              "onCommand:faustian.addAccount"
+            ]
+          },
+          {
+            "id": "chat",
+            "title": "%walk.chat%",
+            "description": "%walk.chat.text%",
+            "media": {
+              "image": "media/walkthrough.svg",
+              "altText": "%walk.alt%"
+            },
+            "completionEvents": [
+              "onCommand:faustian.newChat"
+            ]
+          },
+          {
+            "id": "cli",
+            "title": "%walk.cli%",
+            "description": "%walk.cli.text%",
+            "media": {
+              "image": "media/walkthrough.svg",
+              "altText": "%walk.alt%"
+            },
+            "completionEvents": [
+              "onCommand:faustian.cli.install"
+            ]
+          },
+          {
+            "id": "phone",
+            "title": "%walk.phone%",
+            "description": "%walk.phone.text%",
+            "media": {
+              "image": "media/walkthrough.svg",
+              "altText": "%walk.alt%"
+            },
+            "completionEvents": [
+              "onCommand:faustian.remote.pair"
+            ]
+          },
+          {
+            "id": "mcp",
+            "title": "%walk.mcp%",
+            "description": "%walk.mcp.text%",
+            "media": {
+              "image": "media/walkthrough.svg",
+              "altText": "%walk.alt%"
+            },
+            "completionEvents": [
+              "onCommand:faustian.openMcp"
+            ]
+          }
+        ]
       }
     ]
   },

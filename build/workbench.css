@@ -149,3 +149,25 @@
 
 /* Override the editor's inline drag style so files can be dropped into a chat. */
 iframe.webview[src*="extensionId=faustian.faustian&"] { pointer-events: auto !important; }
+
+/* Welcome page: Faustian's logo beside the name, and its own line under it in place of the base editor's. */
+.gettingStartedContainer .header .product-name::before {
+  content: "";
+  display: inline-block;
+  width: 1.1em;
+  height: 1.1em;
+  margin-right: 0.35em;
+  vertical-align: -0.18em;
+  border-radius: 22%;
+  background: url("../../media/code-icon.svg") center / contain no-repeat;
+}
+.gettingStartedContainer .header .subtitle { font-size: 0 !important; margin: 10px 0 18px !important; }
+.gettingStartedContainer .header .subtitle::after {
+  content: "One editor for every coding agent";
+  display: block;
+  font-size: 18px;
+  line-height: 1.4;
+}
+html[lang^="tr"] .gettingStartedContainer .header .subtitle::after { content: "Her kodlama ajanı için tek editör"; }
+/* The base editor's announcements are about the base editor. */
+.gettingStartedContainer .index-list.announcements { display: none; }
