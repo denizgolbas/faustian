@@ -1,66 +1,48 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Faustian</title>
+  <desc>Faust kneels and reaches for a horned figure with a terminal face and a spark on its chest.</desc>
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+    <linearGradient id="tile" x2="0" y2="1">
       <stop offset="0" stop-color="#1c1c21"/>
       <stop offset="1" stop-color="#0b0b0d"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.66" cy="0.36" r="0.55">
-      <stop offset="0" stop-color="#ff6a3d" stop-opacity="0.38"/>
-      <stop offset="1" stop-color="#ff6a3d" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="ember" gradientUnits="userSpaceOnUse" x1="0" y1="196" x2="0" y2="770">
+    <linearGradient id="ember" gradientUnits="userSpaceOnUse" x1="512" y1="190" x2="512" y2="811">
       <stop offset="0" stop-color="#ff8f5e"/>
+      <stop offset="0.53" stop-color="#ff6a3d"/>
       <stop offset="1" stop-color="#e2532f"/>
     </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0.02"/>
-    </linearGradient>
-    <clipPath id="clip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
   </defs>
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
-  <g clip-path="url(#clip)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#glow)"/>
-    <!-- ground -->
-    <rect x="100" y="770" width="824" height="154" fill="#000" opacity="0.35"/>
 
-    <!-- the agent: a horned robot; its face is a command prompt, an AI spark on its chest, a cable for a tail -->
-    <g fill="url(#ember)">
-      <!-- body -->
-      <path d="M580 770 L600 482 Q602 452 632 452 L704 452 Q734 452 736 482 L756 770 Z"/>
-      <!-- neck -->
-      <rect x="648" y="424" width="40" height="34"/>
-      <!-- head -->
-      <rect x="590" y="296" width="156" height="134" rx="34"/>
-      <!-- horns -->
-      <path d="M612 306 Q570 238 610 196 Q618 262 656 298 Z"/>
-      <path d="M724 306 Q766 238 726 196 Q718 262 680 298 Z"/>
-      <!-- tail tip -->
-      <path d="M806 600 L852 584 L836 634 Z"/>
-    </g>
-    <!-- face screen and prompt glyph -->
-    <rect x="610" y="320" width="116" height="84" rx="18" fill="#0b0b0d"/>
-    <g fill="none" stroke="#ececf1" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M634 344 L656 362 L634 380"/>
-      <path d="M672 382 L702 382"/>
-    </g>
-    <!-- AI spark on the chest -->
-    <path d="M668 520 Q676 556 712 564 Q676 572 668 608 Q660 572 624 564 Q660 556 668 520 Z" fill="#0b0b0d"/>
-    <!-- arm and cable tail -->
-    <g fill="none" stroke="#ff6a3d" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M608 512 L556 548 L532 590" stroke-width="28"/>
-      <path d="M748 716 Q850 724 830 626" stroke-width="20"/>
-    </g>
-    <circle cx="556" cy="548" r="17" fill="#0b0b0d" stroke="#ff6a3d" stroke-width="8"/>
+  <path fill="url(#tile)" stroke="#ececf1" stroke-width="3" stroke-opacity="0.12"
+        d="M385 102H639C738 102 787 102 840 138C858 150 874 166 886 184C922 237 922 286 922 385
+           V639C922 738 922 787 886 840C874 858 858 874 840 886C787 922 738 922 639 922
+           H385C286 922 237 922 184 886C166 874 150 858 138 840C102 787 102 738 102 639
+           V385C102 286 102 237 138 184C150 166 166 150 184 138C237 102 286 102 385 102Z"/>
 
-    <!-- the person: kneeling, head bowed -->
-    <g fill="none" stroke="#ececf1" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M290 752 L398 752" stroke-width="40"/>
-      <path d="M302 700 L388 742" stroke-width="50"/>
-      <path d="M304 694 Q342 610 422 632" stroke-width="58"/>
-      <path d="M410 660 L476 748" stroke-width="28"/>
-    </g>
-    <circle cx="460" cy="650" r="40" fill="#ececf1"/>
+  <!-- Mephistopheles -->
+  <g transform="rotate(-6 571 380)">
+    <path fill="url(#ember)"
+          d="M405 341C346 298 320 236 329 159C378 239 447 267 504 267H638
+             C698 267 771 242 814 195C809 265 787 302 737 341V417
+             Q737 483 671 483H471Q405 483 405 417Z"/>
+    <rect x="450" y="308" width="242" height="134" rx="33" fill="#0b0b0d"/>
+    <path d="M501 343L540 375L501 407M583 407H632" fill="none" stroke="#ececf1"
+          stroke-width="32" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  <path fill="url(#ember)"
+        d="M435 569L503 541C524 532 545 529 566 527L656 517Q723 510 741 576
+           C770 686 783 754 836 811H454C510 744 511 668 547 586L461 629
+           C422 648 394 586 435 569Z"/>
+  <path fill="#0b0b0d" d="M636 558C648 615 666 633 720 645C666 657 648 675 636 732
+                           C624 675 606 657 552 645C606 633 624 615 636 558Z"/>
+
+  <!-- Faust -->
+  <g fill="#ececf1">
+    <circle cx="319" cy="489" r="56"/>
+    <path d="M268 597L335 666L388 640" fill="none" stroke="#ececf1"
+          stroke-width="50" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M207 665Q215 603 252 571C282 546 325 580 306 619L277 680L384 741
+             Q402 752 402 775Q402 811 366 811H221A30 30 0 0 1 221 751H279
+             L232 724Q202 706 207 665Z"/>
+  </g>
 </svg>

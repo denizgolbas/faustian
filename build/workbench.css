@@ -1,120 +1,151 @@
-/* Faustian's layer over the editor's own stylesheet: appended to workbench.desktop.main.css by build/patch-workbench.js.
-   Only shapes, spacing and type live here; colours come from the theme (--vscode-*), so other themes still work. */
+/* Appended to workbench.desktop.main.css by patch-workbench.js.
+   Keep the grid, tab hit targets and virtualized row measurements native. */
+.monaco-workbench {
+  --faustian-edge: var(--vscode-surface-border, var(--vscode-widget-border));
+  --faustian-control-radius: 6px;
+}
 
-/* Islands: the side bars, the editor and the panel are rounded cards on the window's chrome. */
-.monaco-workbench.floating-panels .part.sidebar,
-.monaco-workbench.floating-panels .part.auxiliarybar,
-.monaco-workbench.floating-panels .part.panel,
-.monaco-workbench.floating-panels .part.editor {
-  border-radius: 14px !important;
-  border: 1px solid var(--vscode-widget-border, rgba(255, 255, 255, 0.06)) !important;
+/* Join the activity bar to the primary sidebar. The workbench already handles
+   mirrored layouts, hidden sidebars and compact mode at the shared edge. */
+.monaco-workbench.floating-panels:not(.modern-ui-compact) {
+  --vscode-cornerRadius-large: 10px;
+  --modern-ui-floating-card-border-color: var(--faustian-edge);
+}
+.monaco-workbench.floating-panels .part:is(.sidebar, .auxiliarybar, .panel) {
   overflow: hidden;
 }
-.monaco-workbench.floating-panels .part.sidebar > .content,
-.monaco-workbench.floating-panels .part.auxiliarybar > .content { border-radius: 0 0 14px 14px; }
-
-/* The activity bar is a bare rail beside the islands: no card, rounded icon buttons, the active one tinted with the accent. */
-.monaco-workbench .part.activitybar {
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
+.monaco-workbench.modern-ui .part.activitybar {
+  --vscode-cornerRadius-small: 8px;
 }
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item {
-  margin: 3px auto;
+.monaco-workbench.modern-ui .part.activitybar .action-item.icon.checked .active-item-indicator {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vscode-activityBar-foreground) 18%, transparent);
+}
+
+/* Use the installed icon theme for the compact command center. */
+.monaco-workbench .part.titlebar > .titlebar-container > .titlebar-center > .window-title
+  > .command-center .action-item.command-center-center {
+  height: 25px;
+  max-width: 480px;
+  border-radius: 7px;
+}
+.monaco-workbench .command-center .command-center-quick-pick.compact-mode:not(:has(.search-icon))::before {
+  content: var(--vscode-icon-search-content);
+  font: 14px/1 var(--vscode-icon-search-font-family);
+  align-self: center;
+  margin-inline: 2px 8px;
+  opacity: .8;
+}
+.monaco-workbench .command-center .search-label {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* A quiet title row above each navigation tree and tool panel. */
+.monaco-workbench .part:is(.sidebar, .auxiliarybar, .panel) > .title {
+  box-shadow: inset 0 -1px var(--faustian-edge);
+}
+.monaco-workbench.modern-ui .part.pane-composite-part > .title > .title-label h2 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.monaco-workbench.modern-ui .part:is(.sidebar, .auxiliarybar) .pane > .pane-header > .title {
+  font-size: 11px;
+  letter-spacing: .055em;
+  font-weight: 600;
+}
+.monaco-workbench .part:is(.sidebar, .auxiliarybar) .monaco-list .monaco-list-row {
+  border-radius: var(--faustian-control-radius);
+}
+.monaco-workbench .part.sidebar .monaco-list-row.selected:has(.explorer-item) {
+  box-shadow: inset 2px 0 var(--vscode-list-highlightForeground);
+}
+
+/* Modern tabs paint their own .tab-fill. Extend just that layer to the editor
+   edge, leaving close buttons, pinned tabs and the drag overlay in place. */
+.monaco-workbench.modern-ui-tabs:not(.modern-ui-connected-editor-tabs, .hc-light, .hc-black) .part.editor {
+  --modern-ui-editor-tab-active-foreground: var(--vscode-tab-activeForeground);
+  --modern-ui-editor-tab-inactive-foreground: var(--vscode-tab-inactiveForeground);
+  --modern-ui-editor-tab-unfocused-inactive-foreground: var(--vscode-tab-unfocusedInactiveForeground);
+  --modern-ui-editor-tab-unfocused-active-foreground: var(--vscode-tab-unfocusedActiveForeground);
+  --modern-ui-editor-tab-unfocused-active-background: var(--vscode-tab-unfocusedActiveBackground);
+  --modern-ui-editor-tab-active-border-top: var(--vscode-tab-activeBorderTop);
+  --modern-ui-editor-tab-last-pinned-border: var(--vscode-tab-lastPinnedBorder);
+}
+.monaco-workbench.modern-ui-tabs:not(.modern-ui-connected-editor-tabs) .part.editor .tabs-container > .tab > .tab-fill {
+  border-radius: var(--faustian-control-radius);
+}
+.monaco-workbench.modern-ui-tabs:not(.modern-ui-connected-editor-tabs, .hc-light, .hc-black)
+  .part.editor .tab:not(.selected, :hover, .sticky):has(+ .tab:not(.selected, :hover)) > .tab-fill {
+  background-image: linear-gradient(var(--faustian-edge), var(--faustian-edge));
+  background-position: right center;
+  background-size: 1px 14px;
+  background-repeat: no-repeat;
+}
+.monaco-workbench.modern-ui-tabs:not(.modern-ui-connected-editor-tabs, .hc-light, .hc-black)
+  .part.editor .tabs-container > .tab.active > .tab-fill {
+  inset-block: -2px -4px;
+  border-radius: 7px 7px 0 0;
+  background-image: linear-gradient(transparent 30%, var(--vscode-editor-background));
+  background-origin: border-box;
+}
+.monaco-workbench.modern-ui-tabs:not(.modern-ui-connected-editor-tabs, .hc-light, .hc-black)
+  .part.editor .editor-group-container.active .tabs-container > .tab.active:not(.multi-selected) > .tab-fill::before {
+  height: 2px;
+  inset-inline: 8px;
+  border-radius: 2px;
+}
+.monaco-workbench .part.editor .tab.active .tab-label {
+  font-weight: 600;
+}
+.monaco-workbench .part.editor .breadcrumbs-control .monaco-breadcrumb-item {
+  font-size: 12px;
+}
+.monaco-workbench .part.editor .monaco-editor .margin-view-overlays .current-line-margin {
+  box-shadow: inset 2px 0 var(--vscode-editorCursor-foreground);
+}
+
+/* Underline text tabs in the panel. Keep the native fill on icon-only tabs. */
+.monaco-workbench.modern-ui-tabs:not(.hc-light, .hc-black) .part.panel > .title .composite-bar
+  .action-item.checked:not(.icon) {
+  --modern-ui-tab-active-background: transparent;
+}
+.monaco-workbench.modern-ui-tabs:not(.hc-light, .hc-black) .part.panel > .title .composite-bar
+  .action-item.checked:not(.icon) > .active-item-indicator::after {
+  content: "";
+  position: absolute;
+  inset: auto 8px 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--vscode-panelTitle-activeBorder);
+  pointer-events: none;
+}
+.monaco-workbench .part.statusbar > .items-container > .statusbar-item {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.monaco-workbench .part.statusbar .statusbar-item > .statusbar-item-label {
+  border-radius: 5px;
+}
+.monaco-workbench .part.statusbar .statusbar-item[id="faustian.faustian"] span.codicon-comment-discussion {
+  color: var(--vscode-activityBar-foreground);
+}
+
+/* Round the painted surfaces without shrinking scrollbar hit areas or
+   suppressing keyboard focus rings. */
+.monaco-workbench .monaco-scrollable-element > .scrollbar > .slider {
+  border-radius: 8px;
+}
+.monaco-workbench :is(.quick-input-widget, .monaco-hover, .suggest-widget, .notifications-center) {
   border-radius: 10px;
-  transition: background-color 150ms ease-out;
 }
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item:hover {
-  background-color: var(--vscode-toolbar-hoverBackground, rgba(255, 255, 255, 0.06));
+.monaco-workbench :is(.monaco-inputbox, .monaco-button, .quick-input-list .monaco-list-row) {
+  border-radius: var(--faustian-control-radius);
 }
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item.checked {
-  background-color: color-mix(in srgb, var(--vscode-button-background) 16%, transparent);
-}
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item.checked .action-label.codicon { color: var(--vscode-button-background) !important; }
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item.checked .action-label.uri-icon { background-color: var(--vscode-button-background) !important; }
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item.checked .active-item-indicator::before,
-.monaco-workbench .part.activitybar .monaco-action-bar .action-item.checked .active-item-indicator { border: 0 !important; background: transparent !important; }
-.monaco-workbench .part.activitybar .monaco-action-bar .badge .badge-content {
-  min-width: 14px !important; height: 14px !important; line-height: 14px !important;
-  font-size: 9px !important; padding: 0 4px !important; border-radius: 7px !important;
+@media (prefers-reduced-motion: no-preference) {
+  .monaco-workbench.monaco-enable-motion :is(.command-center-center, .tab-fill, .active-item-indicator) {
+    transition: background-color 120ms ease, border-color 120ms ease;
+  }
 }
 
-/* Title bar: a quiet strip, the search box a rounded pill in the middle. */
-.monaco-workbench .part.titlebar { border-bottom: 0 !important; }
-.monaco-workbench .part.titlebar .command-center .command-center-center {
-  height: 28px !important;
-  border-radius: 9px !important;
-  background-color: var(--vscode-input-background) !important;
-  border: 1px solid var(--vscode-widget-border, rgba(255, 255, 255, 0.08)) !important;
-}
-.monaco-workbench .part.titlebar .command-center .command-center-center:hover {
-  border-color: var(--vscode-focusBorder) !important;
-}
-.monaco-workbench .part.titlebar .command-center .search-label { font-size: 12.5px; letter-spacing: -0.005em; }
-
-/* Section headers: small, spaced capitals. */
-.monaco-workbench .pane-composite-part .title-label h2,
-.monaco-workbench .pane > .pane-header .title {
-  font-size: 11px !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.08em !important;
-  text-transform: uppercase !important;
-}
-.monaco-workbench .pane > .pane-header { border-radius: 0 !important; }
-
-/* Lists and trees: rounded, inset rows. */
-.monaco-workbench .part.sidebar .monaco-list .monaco-list-row,
-.monaco-workbench .part.auxiliarybar .monaco-list .monaco-list-row {
-  border-radius: 7px !important;
-}
-.monaco-workbench .part.sidebar .monaco-list .monaco-scrollable-element > .monaco-list-rows,
-.monaco-workbench .part.auxiliarybar .monaco-list .monaco-scrollable-element > .monaco-list-rows { padding: 0 6px; box-sizing: border-box; }
-.monaco-workbench .monaco-list:focus .monaco-list-row.focused.selected { outline: 0 !important; }
-
-/* Tabs: pills on the editor card, the active one raised. */
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab {
-  border-radius: 8px !important;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
-}
-.monaco-workbench .part.editor > .content .editor-group-container > .title .tabs-container > .tab .tab-label { font-size: 12.5px; }
-
-/* Breadcrumbs a step quieter than the code. */
-.monaco-workbench .part.editor .breadcrumbs-control .monaco-breadcrumb-item { font-size: 12px; }
-
-/* Status bar: thin and muted; the accent only where something is running. */
-.monaco-workbench .part.statusbar { border-top: 0 !important; box-shadow: none !important; }
-.monaco-workbench .part.statusbar > .items-container > .statusbar-item { font-size: 11.5px; }
-.monaco-workbench .part.statusbar > .items-container > .statusbar-item > .statusbar-item-label { border-radius: 6px !important; }
-
-/* Scrollbars: thin, rounded. */
-.monaco-workbench .monaco-scrollable-element > .scrollbar > .slider { border-radius: 4px; }
-.monaco-workbench .monaco-scrollable-element > .scrollbar.vertical > .slider { left: 3px !important; width: 6px !important; }
-.monaco-workbench .monaco-scrollable-element > .scrollbar.horizontal > .slider { top: 3px !important; height: 6px !important; }
-
-/* Floating things: the command palette, menus, hovers, suggestions and notifications share one shape. */
-.monaco-workbench .quick-input-widget {
-  border-radius: 14px !important;
-  border: 1px solid var(--vscode-widget-border, rgba(255, 255, 255, 0.1)) !important;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55) !important;
-  overflow: hidden;
-}
-.monaco-workbench .quick-input-widget .monaco-inputbox { border-radius: 9px !important; }
-.monaco-workbench .quick-input-list .monaco-list-row { border-radius: 8px !important; }
-.monaco-workbench .quick-input-list .monaco-list-rows { padding: 0 6px; box-sizing: border-box; }
-.monaco-menu-container .monaco-scrollable-element,
-.monaco-workbench .context-view .monaco-menu { border-radius: 12px !important; }
-.monaco-menu .monaco-action-bar.vertical .action-menu-item { border-radius: 7px !important; }
-.monaco-workbench .monaco-hover,
-.monaco-editor .suggest-widget,
-.monaco-editor .find-widget { border-radius: 10px !important; overflow: hidden; }
-.monaco-workbench .notifications-toasts .notification-toast,
-.monaco-workbench .notifications-center { border-radius: 12px !important; }
-
-/* While something is dragged, the editor turns off pointer events on every webview so that it can
-   take the drop itself; a file dropped on a chat then opened in a tab instead. Faustian's pages keep
-   their pointer events (the inline style loses to !important), so a chat gets what is dropped on it. */
+/* Override the editor's inline drag style so files can be dropped into a chat. */
 iframe.webview[src*="extensionId=faustian.faustian&"] { pointer-events: auto !important; }
-
-/* Inputs and buttons. */
-.monaco-workbench .monaco-inputbox { border-radius: 8px !important; }
-.monaco-workbench .monaco-button { border-radius: 7px !important; }
