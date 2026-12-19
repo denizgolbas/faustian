@@ -25,10 +25,47 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # With the signing secrets set (see build/macos/README.md), macOS builds are signed with the
+      # Developer ID and notarized; without them they are signed ad hoc, as before.
+      - name: Import the signing certificate
+        if: runner.os == 'macOS'
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -z "$CERT_P12_BASE64" ]; then echo "No signing certificate: the build is signed ad hoc"; exit 0; fi
+          KEYCHAIN="$RUNNER_TEMP/faustian-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
+          if [ -z "$IDENTITY" ]; then echo "The certificate holds no Developer ID Application identity" >&2; exit 1; fi
+          echo "FAUSTIAN_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "FAUSTIAN_SIGN_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          if [ -n "$NOTARY_KEY_BASE64" ]; then
+            echo "$NOTARY_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            echo "FAUSTIAN_NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+            echo "FAUSTIAN_NOTARY_KEY_ID=$NOTARY_KEY_ID" >> "$GITHUB_ENV"
+            echo "FAUSTIAN_NOTARY_ISSUER=$NOTARY_ISSUER" >> "$GITHUB_ENV"
+          fi
       - name: Build
         run: |
           sed -i.bak "s#__REPO__#${GITHUB_REPOSITORY}#g" build/patch-product.js
           build/build.sh "${{ matrix.target }}" "${GITHUB_REF_NAME}"
+      - name: Remove the signing keychain
+        if: always() && runner.os == 'macOS'
+        run: |
+          if [ -n "${FAUSTIAN_SIGN_KEYCHAIN:-}" ]; then security delete-keychain "$FAUSTIAN_SIGN_KEYCHAIN" || true; fi
+          rm -f "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
