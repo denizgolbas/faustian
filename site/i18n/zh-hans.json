@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "以工作项树呈现的项目，显示各项的状态和进度"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "设备视图，显示模拟器和项目的各种运行方式"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Docker 视图，显示一个 compose 项目及其容器"

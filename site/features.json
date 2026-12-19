@@ -40,7 +40,7 @@
       "text": "MCP servers set up in Claude, Codex and Gemini settings are found and shared with every agent and account." },
     { "id": "projects", "section": "projects", "prs": [13], "images": ["projects"],
       "text": "Projects as a tree of work items: start each in its own git worktree with the agent and account you choose, review and accept it, and watch progress roll up." },
-    { "id": "sims-run", "section": "simulators", "prs": [14], "images": ["simulator"],
+    { "id": "sims-run", "section": "simulators", "prs": [14],
       "text": "Run iOS and Android apps (Xcode, Expo, React Native, Gradle) on a simulator with one click, and watch and tap the screen in the preview beside the chat." },
     { "id": "sim-preview", "parent": "previews", "since": "v0.1.0-beta.11",
       "text": "A booted iOS simulator can be watched and tapped in the preview, on macOS." },

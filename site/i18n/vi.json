@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Một dự án dạng cây đầu việc, kèm trạng thái và tiến độ"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "Khung thiết bị với các trình giả lập và những cách chạy một dự án"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Khung Docker với một dự án compose và các container của nó"

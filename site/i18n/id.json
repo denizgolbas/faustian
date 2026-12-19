@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Proyek sebagai pohon item pekerjaan dengan status dan progresnya"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "Tampilan perangkat dengan simulator dan cara-cara sebuah proyek dapat dijalankan"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Tampilan Docker dengan proyek compose dan kontainernya"

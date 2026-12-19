@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "以工作項目樹狀結構呈現的專案，顯示各項目的狀態和進度"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "裝置檢視，顯示模擬器和專案的各種執行方式"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Docker 檢視，顯示一個 compose 專案及其容器"

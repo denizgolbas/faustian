@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Ein Projekt als Baum aus Aufgaben mit Status und Fortschritt"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "Die Geräteansicht mit Simulatoren und den Möglichkeiten, ein Projekt auszuführen"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Die Docker-Ansicht mit einem Compose-Projekt und seinen Containern"

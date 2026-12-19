@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Projekt jako drzewo zadań ze statusem i postępem"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "Widok urządzeń z symulatorami i sposobami uruchomienia projektu"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Widok Dockera z projektem compose i jego kontenerami"

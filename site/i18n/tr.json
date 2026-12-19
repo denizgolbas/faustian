@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Durumları ve ilerlemeleriyle bir iş ağacı olarak gösterilen bir proje"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "Simülatörleri ve projenin çalıştırılabileceği yolları gösteren Cihazlar görünümü"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "Bir compose projesi ve konteynerleriyle Docker görünümü"

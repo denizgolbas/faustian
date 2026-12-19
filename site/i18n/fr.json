@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Un projet sous forme d'arbre de tâches, avec leur état et leur avancement"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "La vue des appareils, avec les simulateurs et les façons de lancer un projet"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "La vue Docker avec un projet compose et ses conteneurs"

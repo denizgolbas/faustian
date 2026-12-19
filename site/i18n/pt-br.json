@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Um projeto como árvore de itens de trabalho, com status e progresso"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "A visão de dispositivos com simuladores e as formas como um projeto pode rodar"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "A visão do Docker com um projeto compose e seus contêineres"

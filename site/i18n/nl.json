@@ -617,10 +617,6 @@
     "en": "8f89ca6d",
     "text": "Een project als boom van taken met hun status en voortgang"
   },
-  "simulators.alt": {
-    "en": "588f7292",
-    "text": "De apparatenweergave met simulators en de manieren waarop een project kan draaien"
-  },
   "docker.alt": {
     "en": "299f0abf",
     "text": "De Docker-weergave met een compose-project en zijn containers"
