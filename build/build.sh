@@ -83,11 +83,14 @@ case "$TARGET" in
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
     # An asset-catalog icon would win over the .icns file; drop it so our icon shows.
     /usr/libexec/PlistBuddy -c 'Delete :CFBundleIconName' "$PLIST" 2>/dev/null || true
-    # The bundle changed, so the original signature is invalid. Sign ad hoc (no Apple Developer ID).
-    codesign --force --deep --sign - "$APP"
+    # The bundle changed, so the original signature is invalid. Signed with a Developer ID when one
+    # is given (FAUSTIAN_SIGN_IDENTITY), ad hoc otherwise; then notarized when an App Store Connect
+    # key is given (see build/macos/).
+    "$ROOT/build/macos/sign.sh" "$APP"
     OUT="$DIST/Faustian-$VERSION-$TARGET.zip"
     rm -f "$OUT"
     ditto -c -k --keepParent "$APP" "$OUT"
+    "$ROOT/build/macos/notarize.sh" "$APP" "$OUT"
     ;;
   linux-*)
     DIR="$WORK/Faustian-$TARGET"
