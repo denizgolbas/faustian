@@ -5,8 +5,6 @@ name: Windows
 # Runs by hand and on pull requests that touch the build or the extension.
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/windows] # TEMPORARY: until the workflow is on main
   pull_request:
     paths:
       - 'build/**'
