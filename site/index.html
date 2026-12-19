@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faustian: one editor for every coding agent</title>
+<meta name="description" content="An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every chat starts with the account you pick.">
+<meta property="og:title" content="Faustian">
+<meta property="og:description" content="One editor for every coding agent. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI in one chat screen, each chat with the account you pick.">
+<meta property="og:image" content="https://denizgolbas.github.io/faustian/images/overview.png">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" type="image/png" href="icon-512.png">
+<style>
+  :root {
+    --bg: #0b0b0d;
+    --raise: #131316;
+    --card: #17171b;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.14);
+    --text: #ececf1;
+    --muted: #9a9aa6;
+    --dim: #6c6c77;
+    --ember: #ff6a3d;
+    --ember-hi: #ff8f5e;
+    --ember-lo: #e2532f;
+    --ok: #4ade80;
+    --radius: 16px;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  img { display: block; max-width: 100%; height: auto; }
+  code, kbd { font-family: var(--mono); font-size: 0.88em; }
+  .wrap { width: min(1160px, 100% - 48px); margin-inline: auto; }
+
+  /* Navigation */
+  nav {
+    position: sticky; top: 0; z-index: 10;
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    backdrop-filter: saturate(160%) blur(14px);
+    -webkit-backdrop-filter: saturate(160%) blur(14px);
+    border-bottom: 1px solid var(--line);
+  }
+  nav .wrap { display: flex; align-items: center; gap: 28px; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; text-decoration: none; }
+  .brand img { width: 28px; height: 28px; }
+  nav .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
+  nav .links a { color: var(--muted); text-decoration: none; transition: color 120ms; }
+  nav .links a:hover { color: var(--text); }
+  nav .gh { display: inline-flex; align-items: center; gap: 7px; }
+  @media (max-width: 720px) { nav .links a:not(.gh) { display: none; } }
+
+  /* Hero */
+  .hero { position: relative; padding: 88px 0 40px; text-align: center; overflow: hidden; }
+  .hero::before {
+    content: ""; position: absolute; inset: -240px 0 auto; height: 720px; z-index: -1;
+    background: radial-gradient(closest-side, rgba(255, 106, 61, 0.22), transparent 72%);
+    left: 50%; width: 1100px; transform: translateX(-50%);
+  }
+  .hero .logo { width: 132px; height: 132px; margin: 0 auto 26px; filter: drop-shadow(0 18px 40px rgba(255, 106, 61, 0.25)); }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px 5px 10px; margin-bottom: 22px;
+    border: 1px solid var(--line-strong); border-radius: 999px; font-size: 13px; color: var(--muted);
+    background: var(--raise); text-decoration: none;
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ember); box-shadow: 0 0 0 4px rgba(255, 106, 61, 0.18); }
+  .badge b { color: var(--text); font-weight: 600; }
+  h1 {
+    margin: 0 auto; max-width: 15ch; font-size: clamp(40px, 6.4vw, 72px); line-height: 1.04;
+    letter-spacing: -0.035em; font-weight: 720;
+  }
+  h1 em { font-style: normal; background: linear-gradient(180deg, var(--ember-hi), var(--ember-lo)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { max-width: 640px; margin: 22px auto 0; font-size: clamp(17px, 2vw, 19px); color: var(--muted); }
+  .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 34px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border-radius: 12px;
+    font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid var(--line-strong);
+    transition: transform 120ms, background-color 120ms, border-color 120ms, box-shadow 120ms;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn.primary { background: linear-gradient(180deg, var(--ember-hi), var(--ember)); color: #140804; border-color: transparent; box-shadow: 0 10px 30px rgba(255, 106, 61, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+  .btn.primary:hover { box-shadow: 0 14px 36px rgba(255, 106, 61, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+  .btn.ghost { background: var(--raise); color: var(--text); }
+  .btn.ghost:hover { border-color: rgba(255, 255, 255, 0.24); }
+  .btn svg { width: 18px; height: 18px; }
+  .meta { margin-top: 14px; font-size: 13px; color: var(--dim); }
+  .meta a { color: var(--muted); }
+  .agents { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 36px; }
+  .agents span { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--raise); font-size: 13px; color: var(--muted); }
+
+  /* Window frame around the main screenshot */
+  .shot { margin: 56px auto 0; position: relative; }
+  .frame {
+    border-radius: 14px; overflow: hidden; border: 1px solid var(--line-strong); background: #0e0e11;
+    box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.6), 0 -20px 80px rgba(255, 106, 61, 0.08);
+  }
+  .caption { margin-top: 14px; text-align: center; font-size: 13px; color: var(--dim); }
+
+  /* Sections */
+  section { padding: 104px 0 0; }
+  .eyebrow { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ember); }
+  h2 { margin: 10px 0 0; font-size: clamp(30px, 4vw, 44px); line-height: 1.1; letter-spacing: -0.028em; font-weight: 700; max-width: 22ch; }
+  .sub { margin: 16px 0 0; max-width: 640px; color: var(--muted); font-size: 17px; }
+
+  /* Feature grid */
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 44px; }
+  @media (max-width: 960px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } }
+  .feature {
+    padding: 24px; border-radius: var(--radius); background: linear-gradient(180deg, var(--card), var(--raise));
+    border: 1px solid var(--line); transition: border-color 160ms, transform 160ms;
+  }
+  .feature:hover { border-color: rgba(255, 106, 61, 0.35); transform: translateY(-2px); }
+  .feature .icon {
+    width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; margin-bottom: 16px;
+    background: rgba(255, 106, 61, 0.12); color: var(--ember-hi); border: 1px solid rgba(255, 106, 61, 0.22);
+  }
+  .feature .icon svg { width: 20px; height: 20px; }
+  .feature h3 { margin: 0; font-size: 17px; letter-spacing: -0.01em; }
+  .feature p { margin: 8px 0 0; color: var(--muted); font-size: 15px; }
+
+  /* Split rows: text beside a screenshot */
+  .split { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; margin-top: 64px; }
+  .split.flip { grid-template-columns: 1.25fr 1fr; }
+  .split.flip .text { order: 2; }
+  @media (max-width: 900px) { .split, .split.flip { grid-template-columns: 1fr; gap: 28px; } .split.flip .text { order: 0; } }
+  .split h3 { margin: 0; font-size: 26px; letter-spacing: -0.02em; line-height: 1.2; }
+  .split p { color: var(--muted); }
+  .split ul { margin: 18px 0 0; padding: 0; list-style: none; }
+  .split li { position: relative; padding-left: 22px; margin: 9px 0; color: var(--muted); font-size: 15px; }
+  .split li::before { content: ""; position: absolute; left: 2px; top: 0.62em; width: 8px; height: 8px; border-radius: 2px; background: var(--ember); transform: rotate(45deg); }
+  .split li b { color: var(--text); font-weight: 600; }
+  .tall { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; align-items: start; }
+  .tall .frame { border-radius: 12px; }
+
+  /* Downloads */
+  .downloads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 44px; }
+  @media (max-width: 780px) { .downloads { grid-template-columns: 1fr; } }
+  .platform { min-width: 0; padding: 28px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--raise); }
+  .platform.mine { border-color: rgba(255, 106, 61, 0.45); background: linear-gradient(180deg, rgba(255, 106, 61, 0.07), var(--raise) 60%); }
+  .platform header { display: flex; align-items: center; gap: 12px; }
+  .platform header svg { width: 26px; height: 26px; }
+  .platform h3 { margin: 0; font-size: 20px; }
+  .platform .yours { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ember-hi); display: none; }
+  .platform.mine .yours { display: inline; }
+  .files { display: grid; gap: 8px; margin: 20px 0 22px; }
+  .file {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 11px; text-decoration: none;
+    border: 1px solid var(--line); background: var(--bg); transition: border-color 120ms, background-color 120ms;
+  }
+  .file:hover { border-color: rgba(255, 106, 61, 0.5); background: #100f11; }
+  .file .name { font-weight: 600; font-size: 15px; }
+  .file .detail { color: var(--dim); font-size: 13px; }
+  .file .size { margin-left: auto; color: var(--dim); font-size: 13px; font-family: var(--mono); }
+  .file svg { width: 18px; height: 18px; color: var(--ember-hi); flex: none; }
+  .steps { margin: 0; padding-left: 20px; color: var(--muted); font-size: 15px; }
+  .steps li { margin: 8px 0; }
+  .cmd {
+    display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 10px 10px 14px; border-radius: 10px;
+    background: #070708; border: 1px solid var(--line); font-family: var(--mono); font-size: 13px; color: var(--text); overflow-x: auto;
+  }
+  .cmd code { white-space: pre; flex: 1; }
+  .cmd code::before { content: "$ "; color: var(--dim); }
+  @media (max-width: 620px) { .cmd code { white-space: pre-wrap; word-break: break-all; } }
+  .copy {
+    flex: none; border: 1px solid var(--line-strong); background: var(--raise); color: var(--muted); border-radius: 7px;
+    font: 600 12px/1 -apple-system, system-ui, sans-serif; padding: 7px 10px; cursor: pointer;
+  }
+  .copy:hover { color: var(--text); }
+  .note { margin-top: 12px; font-size: 13px; color: var(--dim); }
+
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+  @media (max-width: 900px) { .facts { grid-template-columns: 1fr; } }
+  .fact { min-width: 0; padding: 22px 24px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--raise); }
+  .fact h4 { margin: 0 0 6px; font-size: 15px; }
+  .fact p, .fact ul { margin: 0; color: var(--muted); font-size: 14px; }
+  .fact ul { padding-left: 18px; }
+
+  /* The name */
+  .bargain { margin-top: 104px; padding: 56px; border-radius: 22px; border: 1px solid var(--line); background: radial-gradient(120% 140% at 0% 0%, rgba(255, 106, 61, 0.12), transparent 50%), var(--raise); display: grid; grid-template-columns: 160px 1fr; gap: 40px; align-items: center; }
+  @media (max-width: 720px) { .bargain { grid-template-columns: 1fr; padding: 32px; } }
+  .bargain blockquote { margin: 0; font-size: clamp(20px, 2.6vw, 26px); line-height: 1.4; letter-spacing: -0.015em; }
+  .bargain p { margin: 14px 0 0; color: var(--muted); }
+
+  footer { margin-top: 120px; padding: 36px 0 48px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
+  footer .links { margin-left: auto; display: flex; gap: 22px; }
+  footer a { color: var(--muted); text-decoration: none; }
+  footer a:hover { color: var(--text); }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="icon-512.png" alt="">Faustian</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#screens">Screens</a>
+      <a href="#download">Download</a>
+      <a class="gh" href="https://github.com/denizgolbas/faustian">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="wrap">
+    <img class="logo" src="icon-512.png" alt="The Faustian icon: a horned agent with a terminal for a face, and a person kneeling before it">
+    <a class="badge" id="release-badge" href="https://github.com/denizgolbas/faustian/releases"><span class="dot"></span><span>Beta · <b id="release-name">see the latest release</b></span></a>
+    <h1>One editor for <em>every coding agent</em></h1>
+    <p class="lede">Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor.</p>
+    <div class="cta">
+      <a class="btn primary" id="hero-download" href="#download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+        <span id="hero-download-label">Download Faustian</span>
+      </a>
+      <a class="btn ghost" href="https://github.com/denizgolbas/faustian">View on GitHub</a>
+    </div>
+    <p class="meta"><span id="hero-meta">For macOS and Linux</span> · Free and open source (MIT) · <a href="#download">Other platforms</a></p>
+    <div class="agents" aria-label="Supported agents">
+      <span>Claude Code</span><span>Codex</span><span>Antigravity</span><span>Grok</span><span>OpenCode</span><span>Gemini CLI</span>
+    </div>
+    <figure class="shot" style="margin-inline:0">
+      <div class="frame"><img src="images/overview.png" width="3200" height="1800" alt="Faustian: accounts with usage on the left, a chat with a running subagent, a diff and a permission card in the middle, the chat's preview on the right"></div>
+      <figcaption class="caption">Faustian with sample data, in the Faustian Dark theme.</figcaption>
+    </figure>
+  </div>
+</header>
+
+<main>
+<section id="features">
+  <div class="wrap">
+    <div class="eyebrow">What it does</div>
+    <h2>Every agent, every account, one familiar editor.</h2>
+    <p class="sub">Faustian is a build of VSCodium with the Faustian extension built in, so files, tabs, search, git and language support work the way you already know.</p>
+    <div class="grid">
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
+        <h3>One chat for every agent</h3>
+        <p>The same timeline, diff boxes, permission cards and composer, whether the agent is Claude, Codex or Gemini.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M17 11a3 3 0 100-6M3 21v-1a6 6 0 0112 0v1M21 21v-1a5 5 0 00-3-4.6"/></svg></div>
+        <h3>Pick the account per chat</h3>
+        <p>Each account has its own directory, so several Claude, Codex or Gemini sign-ins live side by side. Sign-ins happen in that account's own browser window.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M17.5 10v4"/></svg></div>
+        <h3>Subagents in their own boxes</h3>
+        <p>Each subagent an agent launches gets a box in the chat: its task, its tool calls while it runs, and its report.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M15 9h3M15 13h3"/></svg></div>
+        <h3>A preview beside the chat</h3>
+        <p>Images, Markdown, PDFs, spreadsheets and code the agent writes or points at show up next to its chat, and follow you as you switch chats.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></div>
+        <h3>See what the agents changed</h3>
+        <p>Lines an agent just changed carry its colour and name in the editor; its initials mark the file in the tree and on the tab.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10H7z"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg></div>
+        <h3>MCP servers for every agent</h3>
+        <p>Servers from Claude, Codex and Gemini settings are found and shared; add more, switch them off, or give them to chosen accounts only.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5M4 19h16"/><path d="M8 15l3-4 3 2 5-6"/></svg></div>
+        <h3>History and statistics</h3>
+        <p>Every chat of every account in one list. Token use by week and month, per account, with reports as PDF or Excel.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10M7 12h6"/><path d="M3 5a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2h-6l-5 4v-4H5a2 2 0 01-2-2z"/></svg></div>
+        <h3>Agents that talk to each other</h3>
+        <p>Let a chat message other open agents, and bring their replies back. Or hand a chat to another account when one hits its limit.</p>
+      </article>
+      <article class="feature">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg></div>
+        <h3>Tells you about new releases</h3>
+        <p>Faustian checks for a newer release and points you to the download for your machine. Nothing is installed by itself.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section id="screens">
+  <div class="wrap">
+    <div class="eyebrow">A closer look</div>
+    <h2>Built around the chat, never far from the code.</h2>
+
+    <div class="split">
+      <div class="text">
+        <h3>A chat that shows its work</h3>
+        <p>Agents run without a terminal and report every step to the editor.</p>
+        <ul>
+          <li><b>Diffs</b> for every edit, opened in the editor's own diff view.</li>
+          <li><b>Permission cards</b> when an agent asks, or automatic approval per chat.</li>
+          <li><b>Model, effort and mode</b> chosen from the composer.</li>
+          <li><b>Messages join the running turn</b> in Claude Code and Codex.</li>
+        </ul>
+      </div>
+      <div class="tall">
+        <div class="frame"><img src="images/chat.png" width="1592" height="1665" loading="lazy" alt="A chat: a subagent box, an edit with its diff, a command with its output, a permission card and a queued message"></div>
+        <div class="frame"><img src="images/accounts.png" width="600" height="1665" loading="lazy" alt="Account cards with plan, usage windows and actions"></div>
+      </div>
+    </div>
+
+    <div class="split flip">
+      <div class="text">
+        <h3>The editor knows who did what</h3>
+        <p>When several agents work in one project, each change is marked with the agent that made it.</p>
+        <ul>
+          <li><b>Coloured lines</b> with the agent's name and how long ago.</li>
+          <li><b>Initials</b> on the file in the tree and on its tab.</li>
+          <li><b>Marks follow the lines</b> as others move, and fade after an hour.</li>
+        </ul>
+      </div>
+      <div class="frame"><img src="images/editor.png" width="1900" height="640" loading="lazy" alt="The editor after an agent's edit: the changed lines in the agent's colour with its name, and its initials on the file in the tree and on the tab"></div>
+    </div>
+
+    <div class="split">
+      <div class="text">
+        <h3>Previews that follow the chat</h3>
+        <p>The files a chat's agent produces appear beside it, live.</p>
+        <ul>
+          <li><b>Images, Markdown, PDFs</b>, spreadsheets and highlighted code.</li>
+          <li><b>Subagents</b> shown as they run: task, tool calls, report.</li>
+          <li><b>iOS simulators</b> streamed into the preview on macOS.</li>
+        </ul>
+      </div>
+      <div class="frame" style="max-width:360px;justify-self:center"><img src="images/preview.png" width="886" height="1665" loading="lazy" alt="The preview panel showing a Markdown file, with the chat's other files and a simulator in a strip"></div>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <div class="eyebrow">Download</div>
+    <h2>Get Faustian.</h2>
+    <p class="sub" id="download-sub">Builds for macOS and Linux, from the latest release on GitHub.</p>
+
+    <div class="downloads">
+      <div class="platform" id="mac">
+        <header>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.76c-.02-2.33 1.9-3.45 1.99-3.5-1.08-1.59-2.77-1.8-3.37-1.83-1.43-.15-2.8.85-3.52.85-.73 0-1.84-.83-3.03-.81-1.55.02-2.99.91-3.79 2.3-1.62 2.81-.41 6.96 1.16 9.24.78 1.11 1.7 2.36 2.9 2.32 1.17-.05 1.6-.75 3.01-.75 1.4 0 1.8.75 3.03.72 1.25-.02 2.04-1.13 2.8-2.25.89-1.29 1.25-2.55 1.27-2.61-.03-.01-2.43-.93-2.45-3.68zM14.06 5.92c.64-.78 1.07-1.85.95-2.92-.92.04-2.04.61-2.7 1.38-.59.68-1.11 1.78-.97 2.83 1.03.08 2.07-.52 2.72-1.29z"/></svg>
+          <h3>macOS</h3><span class="yours">Your system</span>
+        </header>
+        <div class="files">
+          <a class="file" data-asset="darwin-arm64" href="https://github.com/denizgolbas/faustian/releases">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+            <div><div class="name">Apple Silicon</div><div class="detail">M1, M2, M3, M4 and later · .zip</div></div><span class="size"></span>
+          </a>
+          <a class="file" data-asset="darwin-x64" href="https://github.com/denizgolbas/faustian/releases">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+            <div><div class="name">Intel</div><div class="detail">x86-64 Macs · .zip</div></div><span class="size"></span>
+          </a>
+        </div>
+        <ol class="steps">
+          <li>Unzip, and move <code>Faustian.app</code> to Applications.</li>
+          <li>The build is signed ad hoc, not notarised by Apple, so clear the quarantine flag once:
+            <div class="cmd"><code>xattr -dr com.apple.quarantine /Applications/Faustian.app</code><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li>Open Faustian.</li>
+        </ol>
+      </div>
+
+      <div class="platform" id="linux">
+        <header>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 9l3 2.5L7 14M12 14h4M9 21h6"/></svg>
+          <h3>Linux</h3><span class="yours">Your system</span>
+        </header>
+        <div class="files">
+          <a class="file" data-asset="linux-x64" href="https://github.com/denizgolbas/faustian/releases">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+            <div><div class="name">x64</div><div class="detail">Most PCs · .tar.gz</div></div><span class="size"></span>
+          </a>
+          <a class="file" data-asset="linux-arm64" href="https://github.com/denizgolbas/faustian/releases">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+            <div><div class="name">ARM64</div><div class="detail">ARM machines · .tar.gz</div></div><span class="size"></span>
+          </a>
+        </div>
+        <ol class="steps">
+          <li>Unpack the archive and run the installer from its folder:
+            <div class="cmd"><code>./install.sh</code><button class="copy" type="button">Copy</button></div>
+          </li>
+          <li>Start Faustian from the application menu, or run <code>faustian</code>.</li>
+        </ol>
+        <p class="note">It installs under <code>~/.local/share/faustian</code> and adds a menu entry.</p>
+      </div>
+    </div>
+
+    <div class="facts">
+      <div class="fact">
+        <h4>Requirements</h4>
+        <ul>
+          <li>Node.js 22 or newer</li>
+          <li>The agent CLIs you want to use, installed and signed in: <code>claude</code>, <code>codex</code>, <code>agy</code>, <code>grok</code>, <code>opencode</code>, <code>gemini</code></li>
+        </ul>
+      </div>
+      <div class="fact">
+        <h4>Updates</h4>
+        <p>Faustian checks for newer releases and tells you, with the download for your machine. Replace the app (or run <code>./install.sh</code> again); settings, chats and accounts are kept.</p>
+      </div>
+      <div class="fact">
+        <h4>Status: beta</h4>
+        <p>Tested so far on macOS (Apple Silicon) with Claude Code, Codex, Antigravity and OpenCode. Gemini CLI chats and the Linux builds are not yet verified. <a href="https://github.com/denizgolbas/faustian/releases">All releases</a></p>
+      </div>
+    </div>
+
+    <div class="bargain">
+      <img src="icon-512.png" width="160" height="160" alt="">
+      <div>
+        <blockquote>A Faustian bargain trades tomorrow for convenience today.</blockquote>
+        <p>Developers building tools for the agents that may replace them is that bargain; the icon is a person kneeling before an agent.</p>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Faustian · MIT License · Built on <a href="https://vscodium.com">VSCodium</a></span>
+    <div class="links">
+      <a href="https://github.com/denizgolbas/faustian">GitHub</a>
+      <a href="https://github.com/denizgolbas/faustian/releases">Releases</a>
+      <a href="https://github.com/denizgolbas/faustian/issues">Issues</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Fills the download links from the newest release on GitHub, and points the main button at the
+// build for this machine. Without the API (offline, rate limited) every link stays on the releases page.
+(function () {
+  var REPO = 'denizgolbas/faustian';
+  var NAMES = { 'darwin-arm64': 'macOS · Apple Silicon', 'darwin-x64': 'macOS · Intel', 'linux-x64': 'Linux · x64', 'linux-arm64': 'Linux · ARM64' };
+
+  function guessPlatform() {
+    var ua = navigator.userAgent || '';
+    var platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+    if (/Mac/i.test(platform) || /Macintosh/.test(ua)) { return Promise.resolve(macArch()); }
+    if (/Linux/i.test(platform) && !/Android/i.test(ua)) { return Promise.resolve(/aarch64|arm64/i.test(ua + platform) ? 'linux-arm64' : 'linux-x64'); }
+    return Promise.resolve(null);
+  }
+  // Only Chromium browsers tell the CPU; elsewhere a Mac is taken as Apple Silicon, with Intel one line below.
+  function macArch() {
+    if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+      return navigator.userAgentData.getHighEntropyValues(['architecture']).then(function (v) {
+        return v.architecture === 'x86' ? 'darwin-x64' : 'darwin-arm64';
+      }, function () { return 'darwin-arm64'; });
+    }
+    return 'darwin-arm64';
+  }
+  function mb(bytes) { return (bytes / 1048576).toFixed(0) + ' MB'; }
+
+  var mine = guessPlatform().then(function (key) { return Promise.resolve(key); });
+
+  mine.then(function (key) {
+    if (!key) { return; }
+    var box = document.getElementById(key.indexOf('darwin') === 0 ? 'mac' : 'linux');
+    box.classList.add('mine');
+    document.getElementById('hero-download-label').textContent = 'Download for ' + NAMES[key];
+  });
+
+  fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } })
+    .then(function (r) { if (!r.ok) { throw new Error(r.status); } return r.json(); })
+    .then(function (list) {
+      var release = list.filter(function (r) { return !r.draft; })
+        .sort(function (a, b) { return Date.parse(b.published_at) - Date.parse(a.published_at); })[0];
+      if (!release) { return; }
+      var version = release.tag_name.replace(/^v/, '');
+      var date = new Date(release.published_at).toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
+      document.getElementById('release-name').textContent = version;
+      document.getElementById('release-badge').href = release.html_url;
+      document.getElementById('download-sub').innerHTML = 'Version <b>' + version + '</b>, released ' + date + '. <a href="' + release.html_url + '">What’s new</a>';
+      var byKey = {};
+      document.querySelectorAll('.file[data-asset]').forEach(function (link) {
+        var key = link.getAttribute('data-asset');
+        var asset = (release.assets || []).filter(function (a) { return a.name.indexOf('-' + key + '.') !== -1; })[0];
+        if (!asset) { return; }
+        byKey[key] = asset.browser_download_url;
+        link.href = asset.browser_download_url;
+        link.querySelector('.size').textContent = mb(asset.size);
+      });
+      mine.then(function (key) {
+        if (key && byKey[key]) {
+          document.getElementById('hero-download').href = byKey[key];
+          document.getElementById('hero-meta').textContent = version + ' · ' + NAMES[key];
+        }
+      });
+    })
+    .catch(function () { /* the links stay on the releases page */ });
+
+  document.querySelectorAll('.copy').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var text = button.parentNode.querySelector('code').textContent;
+      navigator.clipboard.writeText(text).then(function () {
+        button.textContent = 'Copied';
+        setTimeout(function () { button.textContent = 'Copy'; }, 1400);
+      });
+    });
+  });
+})();
+</script>
+</body>
+</html>

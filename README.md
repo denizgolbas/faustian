@@ -2,6 +2,8 @@
 
 <h1 align="center">Faustian</h1>
 
+<p align="center"><a href="https://denizgolbas.github.io/faustian/">Website</a> · <a href="https://github.com/denizgolbas/faustian/releases">Download</a></p>
+
 An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
