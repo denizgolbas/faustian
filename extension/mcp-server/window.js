@@ -259,14 +259,15 @@ async function startAgent(m) {
   const account = host.accounts().find((a) => a.id === m.account || a.label.toLowerCase() === wanted || `${host.toolName(a.tool)} · ${a.label}`.toLowerCase() === wanted);
   if (!account) { return { ok: false, error: `${t('remoteNoAccount')} (list_accounts)` }; }
   const raw = String(m.folder || '').trim();
-  const folder = path.resolve(raw === '~' ? HOME : raw.startsWith('~/') ? path.join(HOME, raw.slice(2)) : raw);
+  const folder = path.resolve(require('../platform').expandHome(raw, HOME));
   let isDir = false;
   try { isDir = fs.statSync(folder).isDirectory(); } catch { /* missing */ }
   if (!raw || !isDir) { return { ok: false, error: t('remoteNoFolder') }; }
   if (byAgent) {
     // Never anywhere on disk: the caller's own folder or a project the user already works in.
-    const allowed = new Set([caller.cwd, ...host.projects().map((p) => p.path)].filter(Boolean).map((p) => path.resolve(p)));
-    if (!allowed.has(folder)) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
+    // Compared as the system does: on Windows case and slashes do not matter.
+    const allowed = [caller.cwd, ...host.projects().map((p) => p.path)].filter(Boolean);
+    if (!allowed.some((p) => require('../platform').samePath(p, folder))) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
     if (m.prompt) { const no = charge(caller, m.pending, 'a new agent'); if (no) { return { ok: false, error: no }; } }
   }
   const terminal = m.from.kind === 'terminal';

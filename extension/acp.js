@@ -1,6 +1,6 @@
 // ACP (Agent Client Protocol) connection: runs the agent as a child process and exchanges
 // one JSON-RPC 2.0 message per line over stdio. No terminal is involved.
-const { spawn } = require('child_process');
+const platform = require('./platform');
 
 class ACPConnection {
   /**
@@ -25,7 +25,10 @@ class ACPConnection {
 
   start() {
     const { executable, args, env, cwd } = this.spec;
-    this.child = spawn(executable, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    // PATH is set under the one name the system uses (Windows has `Path`); a `.cmd` agent starts
+    // without a shell (see platform.spawnSpec).
+    const merged = { ...process.env, ...env };
+    this.child = platform.spawnProgram(executable, args, { cwd, env: env && env.PATH ? platform.withPath(merged, env.PATH) : merged, stdio: ['pipe', 'pipe', 'pipe'] });
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', (chunk) => this.consume(chunk));
     this.child.stderr.setEncoding('utf8');
@@ -49,7 +52,8 @@ class ACPConnection {
   }
 
   stop() {
-    if (this.child && this.child.exitCode === null) { this.child.kill(); }
+    // The agent and everything it started (on Windows a kill would end only the first process).
+    if (this.child && this.child.exitCode === null) { platform.killTree(this.child); }
   }
 
   write(message) {

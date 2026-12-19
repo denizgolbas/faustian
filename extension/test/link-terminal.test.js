@@ -12,7 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-terminal-'));
-process.env.HOME = HOME;
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient, rawLink } = require('./fakes');
 
 const CLI = path.join(__dirname, '..', 'cli', 'faustian.js');
@@ -22,7 +22,7 @@ const until = async (fn, ms = 5000) => { for (let i = 0; i < ms / 50; i++) { if 
 /** Runs the faustian command to its end, as the user's terminal unless `env` says otherwise. */
 function cli(args, env = {}) {
   return new Promise((resolve) => {
-    const clean = { ...process.env, HOME, NO_COLOR: '1', FAUSTIAN_LAUNCH: '' };
+    const clean = { ...process.env, HOME, USERPROFILE: HOME, NO_COLOR: '1', FAUSTIAN_LAUNCH: '' };
     delete clean.FAUSTIAN_CHAT;
     delete clean.FAUSTIAN_CHAT_TOKEN;
     const child = spawn(process.execPath, [CLI, ...args], { env: { ...clean, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });

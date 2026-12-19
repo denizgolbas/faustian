@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const platform = require('../platform');
 const { EventEmitter } = require('events');
 const engines = require('./engines');
 const compose = require('./compose');
@@ -312,7 +312,7 @@ class DockerService extends EventEmitter {
 
   /** The docker (or podman) program that runs compose and terminals. */
   cli() {
-    const find = (name) => [...this.searchPath, ...(this.env.PATH || '').split(':')].filter(Boolean).map((d) => path.join(d, name)).find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } });
+    const find = (name) => platform.which(name, [...this.searchPath, ...platform.envValue(this.env, 'PATH').split(path.delimiter)].filter(Boolean));
     const docker = find('docker');
     if (docker && (!this.engine || this.engine.kind !== 'podman' || !find('podman'))) { return { bin: docker, name: 'docker' }; }
     const podman = find('podman');
@@ -321,7 +321,7 @@ class DockerService extends EventEmitter {
 
   /** The environment a child (compose, a terminal) gets to reach the engine in use. */
   childEnv() {
-    const env = { ...this.env, PATH: [...new Set([...(this.env.PATH || '').split(':'), ...this.searchPath])].filter(Boolean).join(':') };
+    const env = platform.withPath(this.env, [...new Set([...platform.envValue(this.env, 'PATH').split(path.delimiter), ...this.searchPath])].filter(Boolean));
     for (const [k, v] of Object.entries(compose.engineEnv(this.engine))) { if (v) { env[k] = v; } else { delete env[k]; } }
     return env;
   }
@@ -336,7 +336,7 @@ class DockerService extends EventEmitter {
     if (!project.configFiles.length || !project.filesExist) { throw new Error(`the compose files of ${project.name} are not on this computer`); }
     const cmd = compose.composeCommand({ bin: cli.bin, engine: this.engine, project, action, services });
     this.log('docker compose', { project: project.name, action });
-    return spawn(cmd.command, cmd.args, { cwd: cmd.cwd, env: this.childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    return platform.spawnProgram(cmd.command, cmd.args, { cwd: cmd.cwd, env: this.childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
   }
 
   /** The exec command for a terminal in a container: bash when it has one, else sh. */
@@ -378,7 +378,7 @@ class DockerService extends EventEmitter {
       case 'docker.engines': return this.engineList();
       case 'docker.projects': {
         let list = this.grouped().projects;
-        if (args.folder) { const f = path.resolve(args.folder); list = list.filter((p) => p.workingDir === f || p.workingDir.startsWith(f + path.sep)); }
+        if (args.folder) { const f = path.resolve(args.folder); list = list.filter((p) => platform.isInside(p.workingDir, f)); }
         return list.map((p) => ({ name: p.name, folder: p.workingDir, repo: p.repo, worktree: p.worktree, running: p.running, total: p.total, health: p.health, services: p.services.map(withStats) }));
       }
       case 'docker.containers': {

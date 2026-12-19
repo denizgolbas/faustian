@@ -26,7 +26,9 @@ const DENY_DIRS = new Set(['.ssh', '.aws', '.gnupg', '.git', '.kube', '.docker',
  * Folders never served from the home folder: Faustian's own (devices, keys, accounts) and the
  * agents' homes, where sign-ins are kept. The window adds each account's own folder.
  */
-const DENY_HOME = ['.faustian', '.claude', '.claude.json', '.codex', '.gemini', '.grok', '.config/opencode', '.local/share/opencode', '.config/gh', '.cloudflared'];
+const DENY_HOME = ['.faustian', '.claude', '.claude.json', '.codex', '.gemini', '.grok', '.config/opencode', '.local/share/opencode', '.config/gh', '.cloudflared',
+  // Windows keeps programs' sign-ins, browser profiles and tokens under AppData (gh, npm, Docker…).
+  ...(process.platform === 'win32' ? ['AppData'] : [])];
 
 /** Longest text shown; longer text is cut, with a note. */
 const TEXT_MAX = 1024 * 1024;

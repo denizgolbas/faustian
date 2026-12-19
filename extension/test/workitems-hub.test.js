@@ -8,9 +8,9 @@ const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
 const HOME = fs.mkdtempSync(path.join(process.env.WORKITEMS_TMP || os.tmpdir(), 'h-'));
-process.env.HOME = HOME;
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const link = require('../link/client');
-const SOCK = path.join(HOME, '.faustian', 'remote', 'hub.sock');
+const SOCK = require('../platform').hubSocket(HOME);
 
 let failed = 0;
 let passed = 0;
@@ -63,10 +63,10 @@ async function main() {
   git(repo, 'commit', '-q', '-m', 'first');
 
   const hubPath = path.join(__dirname, '..', 'remote', 'hub.js');
-  const hub = spawn(process.env.HUB_NODE || process.execPath, [hubPath], { env: { ...gitEnv, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
+  const hub = spawn(process.env.HUB_NODE || process.execPath, [hubPath], { env: { ...gitEnv, HOME, USERPROFILE: HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
   process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } if (!process.env.KEEP_TMP) { try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } } });
-  for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
-  check('hub socket is up', fs.existsSync(SOCK));
+  for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
+  check('hub socket is up', require('../platform').hubUp(SOCK));
 
   const w1 = await fakeWindow('One');
   const w2 = await fakeWindow('Two');

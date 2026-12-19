@@ -18,7 +18,7 @@ const CLI = path.join(__dirname, '..', 'cli', 'faustian.js');
 const HUB = path.join(__dirname, '..', 'remote', 'hub.js');
 const schema = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'cli', 'schema.json'), 'utf8'));
 const homeOf = (name) => { const h = path.join(ROOT, name); fs.mkdirSync(path.join(h, '.faustian', 'remote'), { recursive: true, mode: 0o700 }); return h; };
-const sockOf = (home) => path.join(home, '.faustian', 'remote', 'hub.sock');
+const sockOf = (home) => require('../platform').hubSocket(home);
 const children = [];
 
 let failed = 0;
@@ -29,7 +29,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Runs the CLI to its end: its exit code, standard output and error. */
 function run(home, args, { env = {}, input } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, NO_COLOR: '1', FAUSTIAN_LAUNCH: '', FAUSTIAN_CHAT: '', FAUSTIAN_CHAT_TOKEN: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1', FAUSTIAN_LAUNCH: '', FAUSTIAN_CHAT: '', FAUSTIAN_CHAT_TOKEN: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = ''; let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
@@ -40,7 +40,7 @@ function run(home, args, { env = {}, input } = {}) {
 
 /** Starts the CLI and leaves it running (follow, --wait); `.done` resolves as run() does. */
 function startCli(home, args, env = {}) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, NO_COLOR: '1', FAUSTIAN_CHAT: '', FAUSTIAN_CHAT_TOKEN: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1', FAUSTIAN_CHAT: '', FAUSTIAN_CHAT_TOKEN: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   children.push(child);
   const r = { child, out: '', err: '' };
   child.stdout.on('data', (d) => { r.out += d; });
@@ -116,7 +116,7 @@ function fakeWindow(home, label, chats, sessions) {
 }
 
 function startHub(home) {
-  const hub = spawn(process.env.HUB_NODE || process.execPath, [HUB], { env: { ...process.env, HOME: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
+  const hub = spawn(process.env.HUB_NODE || process.execPath, [HUB], { env: { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
   children.push(hub);
   return hub;
 }
@@ -228,11 +228,13 @@ async function notRunning() {
   check('not running: --json error document', j.code === 3 && doc.error.code === 'not-running' && !matches(doc, 'error'), j.out);
   const sj = await run(home, ['status', '--json']);
   check('not running: status --json', sj.code === 3 && !matches(JSON.parse(sj.out), 'status') && JSON.parse(sj.out).running === false);
-  // A socket left over from a crash, with nobody behind it.
-  fs.writeFileSync(sockOf(home), '');
-  const stale = await run(home, ['chats']);
-  check('a stale socket file counts as not running', stale.code === 3, JSON.stringify(stale));
-  fs.rmSync(sockOf(home));
+  // A socket left over from a crash, with nobody behind it (a named pipe on Windows is never left over).
+  if (process.platform !== 'win32') {
+    fs.writeFileSync(sockOf(home), '');
+    const stale = await run(home, ['chats']);
+    check('a stale socket file counts as not running', stale.code === 3, JSON.stringify(stale));
+    fs.rmSync(sockOf(home));
+  }
 
   // --launch: the "app" starts a hub and a window joins it; the command then goes on.
   const app = path.join(ROOT, 'fake-app.js');
@@ -240,7 +242,7 @@ async function notRunning() {
     const { spawn } = require('child_process'); const net = require('net'); const fs = require('fs');
     const hub = spawn(process.env.HUB_NODE || process.execPath, [${JSON.stringify(HUB)}], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '500' }, stdio: 'ignore' });
     const sock = ${JSON.stringify(sockOf(home))};
-    const join = () => { if (!fs.existsSync(sock)) { setTimeout(join, 100); return; } const s = net.connect(sock);
+    const join = () => { const s = net.connect(sock);
       s.on('connect', () => { s.write(JSON.stringify({ t: 'hello', role: 'window', label: 'Launched' }) + '\\n'); s.write(JSON.stringify({ t: 'chats', list: [{ id: 'l1', nickname: 'Yeni Gelen', tool: 'claude', toolName: 'Claude Code', accountLabel: 'Work', cwd: '/p', state: 'idle' }] }) + '\\n'); });
       s.on('error', () => setTimeout(join, 100)); setTimeout(() => { s.destroy(); hub.kill(); process.exit(0); }, 6000); };
     join();`);
@@ -252,7 +254,7 @@ async function notRunning() {
 async function realHub() {
   const home = homeOf('hub');
   const hub = startHub(home);
-  for (let i = 0; i < 50 && !fs.existsSync(sockOf(home)); i++) { await sleep(100); }
+  for (let i = 0; i < 50 && !require('../platform').hubUp(sockOf(home)); i++) { await sleep(100); }
 
   // A hub with no window is "not running" for the CLI.
   const empty = await run(home, ['chats']);
@@ -405,7 +407,7 @@ async function realHub() {
 
   // Link: chat.follow is a read operation; unfollow and a second follower count right.
   const link = require('../link/client');
-  process.env.HOME = home;
+  process.env.HOME = home; process.env.USERPROFILE = home;
   const a = link.connect({ name: 'a', reconnect: false, socket: sockOf(home) });
   const b = link.connect({ name: 'b', reconnect: false, socket: sockOf(home) });
   const events = [];

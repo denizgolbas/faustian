@@ -1,0 +1,108 @@
+name: Windows
+
+# Faustian on Windows: the unit tests, the Windows build (zip and installer), a smoke launch of the
+# built app, the installer installing and uninstalling, and the cloudflared download check.
+# Runs by hand and on pull requests that touch the build or the extension.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'build/**'
+      - 'extension/**'
+      - 'assets/**'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unit tests
+        working-directory: extension
+        run: node test/run.js
+
+      - name: VSCodium download cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: vscodium-win32-x64-${{ hashFiles('build/VSCODIUM_VERSION') }}-rcedit-2.0.0
+
+      - name: Inno Setup
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build
+        id: build
+        if: ${{ !cancelled() }}
+        env:
+          FAUSTIAN_REQUIRE_INSTALLER: '1'
+        run: build/build.sh win32-x64 "0.0.0-ci.${{ github.run_number }}"
+
+      - name: Smoke launch
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node build/windows/smoke.js ".work/win32-x64/Faustian-win32-x64" "$RUNNER_TEMP/smoke"
+
+      - name: Installer installs and uninstalls
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'installed'
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$dir", '/TASKS=addtopath' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "setup exited with $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\Faustian.exe")) { throw 'Faustian.exe was not installed' }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($path -split ';') -notcontains "$dir\bin") { throw "bin is not on the user's PATH: $path" }
+          $version = & cmd /c "$dir\bin\faustian.cmd" --version
+          Write-Host "installed faustian --version: $version"
+          if ($LASTEXITCODE -ne 0) { throw 'faustian --version failed' }
+          $p = Start-Process -FilePath "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\Faustian.exe") { throw 'the uninstaller left Faustian.exe' }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if (($path -split ';') -contains "$dir\bin") { throw 'the uninstaller left bin on the PATH' }
+          Write-Host 'installer: installed, ran, uninstalled'
+
+      - name: cloudflared download and signature check
+        if: ${{ !cancelled() }}
+        working-directory: extension
+        run: |
+          export USERPROFILE="$RUNNER_TEMP/cf-home" HOME="$RUNNER_TEMP/cf-home"
+          mkdir -p "$USERPROFILE"
+          node -e "require('./remote/methods/cloudflare').install(console.log).then((f) => { console.log('PASS cloudflared installed and verified:', f); }, (e) => { console.log('FAIL cloudflared:', e.message); process.exit(1); })"
+
+      - name: Upload the build
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: faustian-win32-x64
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          if-no-files-found: warn
+
+      - name: Upload the smoke launch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-launch
+          path: |
+            ${{ runner.temp }}/smoke/smoke.png
+            ${{ runner.temp }}/smoke/app.log
+            ${{ runner.temp }}/smoke/home/.faustian/remote/hub.log
+          if-no-files-found: ignore

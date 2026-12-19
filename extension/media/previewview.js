@@ -98,7 +98,7 @@ const LANG_BY_NAME = { dockerfile: 'dockerfile', containerfile: 'dockerfile', ma
 /** The language a file is highlighted as: from its name or extension, `null` when unknown. */
 function languageOf(file) {
   const hljs = window.hljs;
-  const name = String(file).split('/').pop().toLowerCase();
+  const name = String(file).split(/[\\/]/).pop().toLowerCase();
   if (LANG_BY_NAME[name]) { return LANG_BY_NAME[name]; }
   if (name.endsWith('.blade.php')) { return 'php'; }
   if (name.startsWith('dockerfile')) { return 'dockerfile'; }
@@ -215,7 +215,7 @@ function runCard(r) {
 /** The bar above a run's screen: its state, its errors (links to their lines), and its buttons. */
 function runBar(r) {
   const active = !['stopped', 'failed'].includes(r.state);
-  const errors = (r.errors || []).slice(0, 8).map((e) => `<li>${e.file ? `<a data-file="${esc(e.file)}" data-line="${e.line}">${esc(e.file.split('/').pop())}:${e.line}</a> ` : ''}${esc(e.message)}</li>`).join('');
+  const errors = (r.errors || []).slice(0, 8).map((e) => `<li>${e.file ? `<a data-file="${esc(e.file)}" data-line="${e.line}">${esc(e.file.split(/[\\/]/).pop())}:${e.line}</a> ` : ''}${esc(e.message)}</li>`).join('');
   return `<div class="runbar" data-run="${esc(r.id)}"><span class="sdot ${runDot(r)}"></span><b>${esc(r.name)}</b><span class="rstate">${esc(runWords(r))}${r.native === false && r.state === 'running' && r.kind === 'expo' ? ` · ${esc(T('runNoBuild'))}` : ''}</span>`
     + `<span class="grow"></span><button data-run-act="log">${esc(T('runLog'))}</button>${active ? `<button data-run-act="reload">${esc(T('runReload'))}</button><button data-run-act="stop">${esc(T('runStop'))}</button>` : `<button data-run-act="again">${esc(T('runAgain'))}</button>`}`
     + `${r.error && !errors ? `<div class="rerr">${esc(r.error)}</div>` : ''}${errors ? `<ul class="rerr">${errors}</ul>` : ''}</div>`;

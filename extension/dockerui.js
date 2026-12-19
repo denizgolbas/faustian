@@ -40,7 +40,7 @@ let taskCount = 0;
 const conf = () => vscode.workspace.getConfiguration('faustian.docker');
 const enabled = () => conf().get('enabled', true) !== false;
 const folders = () => (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
-const tilde = (p) => (p && p.startsWith(HOME) ? '~' + p.slice(HOME.length) : p || '');
+const tilde = (p) => require('./platform').tildePath(p, HOME);
 const gb = (b) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GB` : b >= 1024 ** 2 ? `${Math.round(b / 1024 ** 2)} MB` : `${Math.round((b || 0) / 1024)} KB`);
 
 /**

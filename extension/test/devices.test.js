@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-devices-'));
-process.env.HOME = HOME; // the service keeps its state under ~/.faustian/devices
+process.env.HOME = HOME; process.env.USERPROFILE = HOME; // the service keeps its state under ~/.faustian/devices
 const env = require('../devices/env');
 const ios = require('../devices/ios');
 const projects = require('../devices/projects');
@@ -323,16 +323,22 @@ if (args[0] === 'expo' && args[1] === 'start') {
 } else { process.exit(2); }
 `);
   fs.chmodSync(script, 0o755);
+  if (process.platform === 'win32') {
+    // Windows finds programs by extension: an npm-style shim that runs the script with node.
+    fs.copyFileSync(script, script + '.js');
+    fs.writeFileSync(script + '.cmd', '@"%~dp0\\node.exe" "%~dp0\\npx.js" %*\r\n');
+    return script + '.cmd';
+  }
   return script;
 }
 
 async function testRuns() {
   const bin = path.join(HOME, 'bin');
-  fakeNpx(bin);
+  const npx = fakeNpx(bin);
   const npmLog = path.join(HOME, 'npx.log');
   process.env.FAKE_LOG = npmLog;
   env.configure({ path: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'] });
-  check('tools: found on the given path', env.tools().npx === path.join(bin, 'npx'));
+  check('tools: found on the given path', env.tools().npx === npx, env.tools().npx);
   const fake = fakeIos();
   const state = {};
   const runs = new Runs({ state, save: () => {}, log: () => {}, ios: fake, metroLinger: 200 });
@@ -402,7 +408,8 @@ async function main() {
   await testService();
   await testRuns();
   console.log(`\n${passed} passed, ${failed} failed`);
-  fs.rmSync(HOME, { recursive: true, force: true });
+  // Windows keeps a folder busy for a moment after the process that ran in it is ended.
+  try { fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (err) { console.log('note: the scratch folder was left:', err.code); }
   process.exit(failed ? 1 : 0);
 }
 

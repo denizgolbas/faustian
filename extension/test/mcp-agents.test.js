@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-agents-'));
-process.env.HOME = HOME;
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient, rawLink } = require('./fakes');
 
 const SECRET = 'SECRET-TEXT-7731';

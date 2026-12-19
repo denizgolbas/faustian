@@ -23,7 +23,7 @@ const openedFile = (accountId) => path.join(DIR, `${accountId.replace(/[^\w.-]/g
 function open(accountId, url) {
   const browser = findBrowser();
   if (!browser) {
-    spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    require('./platform').openDefault(url);
     return false;
   }
   fs.mkdirSync(profileOf(accountId), { recursive: true, mode: 0o700 });
@@ -39,6 +39,7 @@ function open(accountId, url) {
 function opener(accountId) {
   fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
   const browser = findBrowser();
+  if (process.platform === 'win32') { return windowsOpener(accountId, browser); }
   const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
   const file = path.join(DIR, `open-${accountId.replace(/[^\w.-]/g, '_')}.sh`);
   const launch = browser
@@ -48,9 +49,22 @@ function opener(accountId) {
   return file;
 }
 
+/**
+ * The opener on Windows: a batch file. The address comes in quoted (%1 keeps the quotes), so an `&`
+ * in it stays part of it; `start` returns at once, as the shell script's `&` does.
+ */
+function windowsOpener(accountId, browser) {
+  const file = path.join(DIR, `open-${accountId.replace(/[^\w.-]/g, '_')}.cmd`);
+  const launch = browser
+    ? `if not exist "${profileOf(accountId)}" mkdir "${profileOf(accountId)}"\r\nstart "" "${browser}" "--user-data-dir=${profileOf(accountId)}" --no-first-run --no-default-browser-check --app=%1`
+    : 'start "" %1';
+  fs.writeFileSync(file, `@echo off\r\nrem Opens a sign-in page for one Faustian account in its own browser profile.\r\n>> "${openedFile(accountId)}" echo %1\r\n${launch}\r\nexit /b 0\r\n`);
+  return file;
+}
+
 /** Opens an address in the user's usual browser, exactly as given. */
 function openUsual(url) {
-  spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+  require('./platform').openDefault(url);
 }
 
 module.exports = { open, openUsual, opener, openedFile, profileOf, hasBrowser: () => !!findBrowser() };

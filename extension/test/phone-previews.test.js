@@ -6,8 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-previews-')));
-process.env.HOME = HOME; // the rules deny folders of the home folder (~/.faustian, the agents' homes)
+const HOME = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-previews-')));
+process.env.HOME = HOME; process.env.USERPROFILE = HOME; // the rules deny folders of the home folder (~/.faustian, the agents' homes)
 const files = require('../remote/files');
 const phoneFiles = require('../remote/phonefiles');
 

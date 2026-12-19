@@ -4,11 +4,12 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { samePath } = require('../platform');
 
 /** Runs git in `cwd`; resolves with `{ code, stdout, stderr }`, never rejects. */
 function git(cwd, args, { input, timeout = 60000 } = {}) {
   return new Promise((resolve) => {
-    const child = execFile('git', args, { cwd, timeout, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }, (err, stdout, stderr) => {
+    const child = execFile('git', args, { cwd, timeout, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }, windowsHide: true }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : 1) : 0, stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
     if (input !== undefined) { child.stdin.end(input); }
@@ -52,12 +53,14 @@ async function ensureWorktree(home, id, branch, base) {
   ignoreAll(root);
   const worktree = path.join(root, id);
   const list = await ok(home, ['worktree', 'list', '--porcelain']);
-  // git lists real paths, and the home folder may be reached through a link (/var is /private/var on macOS).
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  // git lists real paths, and the home folder may be reached through a link (/var is /private/var on
+  // macOS); on Windows it writes C:/Users/… where Node writes C:\Users\…, in either case, and long
+  // names where a path may hold short ones (C:\Users\RUNNER~1): the native realpath expands those.
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
   const there = list.split('\n\n').map((block) => ({
     path: (/^worktree (.*)$/m.exec(block) || [])[1],
     branch: ((/^branch refs\/heads\/(.*)$/m.exec(block) || [])[1]) || '',
-  })).find((w) => w.path && real(w.path) === real(worktree));
+  })).find((w) => w.path && samePath(real(w.path), real(worktree)));
   if (there && fs.existsSync(worktree)) { return { worktree, branch: there.branch || branch, base, reused: true }; }
   if (there) { await git(home, ['worktree', 'prune']); }
   if (await refExists(home, `refs/heads/${branch}`)) {

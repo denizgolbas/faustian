@@ -9,7 +9,9 @@ const vscode = require('vscode');
 const { DEFAULT_GRANTS, GRANTS } = require('../remote/agents');
 const snap = require('../snap');
 
-const BIN = path.join(os.homedir(), '.faustian', 'bin', 'faustian-mcp');
+// On Windows the command is a batch file, which clients start through `cmd /c` (see run()).
+const WIN = process.platform === 'win32';
+const BIN = path.join(os.homedir(), '.faustian', 'bin', WIN ? 'faustian-mcp.cmd' : 'faustian-mcp');
 const SERVER = path.join(__dirname, 'server.js');
 
 /** What extension.js gives: t, log and the remote client (for the hub). */
@@ -34,7 +36,15 @@ const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
  * the command clients keep stays the same when Faustian is updated or moved. Written at each start.
  */
 function writeCommand() {
-  const text = [
+  const text = WIN ? [
+    '@echo off',
+    'rem The Faustian MCP server, for MCP clients outside Faustian. Faustian writes this file each time',
+    'rem it starts, so it runs the current build. Set FAUSTIAN_MCP_TOKEN to the token that',
+    'rem "Faustian: Connect An MCP Client" gave.',
+    'set ELECTRON_RUN_AS_NODE=1',
+    `"${process.execPath}" "${SERVER}" %*`,
+    '',
+  ].join('\r\n') : [
     '#!/bin/sh',
     '# The Faustian MCP server, for MCP clients outside Faustian. Faustian writes this file each time',
     '# it starts, so it runs the current build. Set FAUSTIAN_MCP_TOKEN to the token that',
@@ -77,12 +87,13 @@ async function connect() {
 
 /** The settings to paste, each with a copy button. The token is shown here once and kept nowhere. */
 function showSettings(name, token, grants) {
-  const bin = BIN;
+  const { command, args } = run();
+  const shown = [command, ...args].map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(' ');
   const snippets = [
-    { title: t('mcpSnippetDesktop'), text: JSON.stringify({ mcpServers: { faustian: { command: bin, env: { FAUSTIAN_MCP_TOKEN: token } } } }, null, 2) },
-    { title: t('mcpSnippetCode'), text: `claude mcp add faustian -e FAUSTIAN_MCP_TOKEN=${token} -- ${/\s/.test(bin) ? JSON.stringify(bin) : bin}` },
-    { title: t('mcpSnippetCodex'), text: `[mcp_servers.faustian]\ncommand = ${JSON.stringify(bin)}\nenv = { FAUSTIAN_MCP_TOKEN = ${JSON.stringify(token)} }\ntool_timeout_sec = 660` },
-    { title: t('mcpSnippetOther'), text: `command: ${bin}\nFAUSTIAN_MCP_TOKEN=${token}` },
+    { title: t('mcpSnippetDesktop'), text: JSON.stringify({ mcpServers: { faustian: { command, ...(args.length ? { args } : {}), env: { FAUSTIAN_MCP_TOKEN: token } } } }, null, 2) },
+    { title: t('mcpSnippetCode'), text: `claude mcp add faustian -e FAUSTIAN_MCP_TOKEN=${token} -- ${shown}` },
+    { title: t('mcpSnippetCodex'), text: `[mcp_servers.faustian]\ncommand = ${JSON.stringify(command)}\n${args.length ? `args = ${JSON.stringify(args)}\n` : ''}env = { FAUSTIAN_MCP_TOKEN = ${JSON.stringify(token)} }\ntool_timeout_sec = 660` },
+    { title: t('mcpSnippetOther'), text: `command: ${shown}\nFAUSTIAN_MCP_TOKEN=${token}` },
   ];
   const panel = vscode.window.createWebviewPanel('faustian.mcpConnect', t('mcpConnectedTitle', name), vscode.ViewColumn.Active, { enableScripts: true });
   const nonce = Math.random().toString(36).slice(2);
@@ -105,6 +116,12 @@ ${snippets.map((s, i) => `<div class="s"><div class="h"><span>${esc(s.title)}</s
   });
   panel.onDidDispose(() => { snippets.length = 0; });
 }
+
+/**
+ * The command a client runs. A batch file cannot be started on its own by most clients on Windows
+ * (Node refuses to without a shell), so there it is `cmd /c <file>`.
+ */
+const run = () => (WIN ? { command: 'cmd', args: ['/c', BIN] } : { command: BIN, args: [] });
 
 /** Faustian: MCP Clients: change what a client may do, or remove it. */
 async function manage() {

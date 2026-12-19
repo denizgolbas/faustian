@@ -836,7 +836,7 @@
       "workbench.list.smoothScrolling": true,
       "workbench.tree.indent": 12,
       "workbench.tree.renderIndentGuides": "onHover",
-      "editor.fontFamily": "'SF Mono', Menlo, Monaco, 'Courier New', monospace",
+      "editor.fontFamily": "'SF Mono', Menlo, Monaco, 'Cascadia Mono', Consolas, 'Courier New', monospace",
       "editor.fontSize": 13,
       "editor.lineHeight": 1.65,
       "editor.letterSpacing": -0.1,
@@ -848,7 +848,7 @@
       "editor.minimap.showSlider": "mouseover",
       "editor.renderLineHighlight": "all",
       "editor.guides.indentation": true,
-      "terminal.integrated.fontFamily": "'SF Mono', Menlo, monospace",
+      "terminal.integrated.fontFamily": "'SF Mono', Menlo, 'Cascadia Mono', Consolas, monospace",
       "terminal.integrated.lineHeight": 1.25,
       "terminal.integrated.cursorStyle": "line",
       "workbench.welcomePage.extraAnnouncements": false

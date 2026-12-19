@@ -37,15 +37,15 @@ xattr -dr com.apple.quarantine /Applications/Faustian.app
 
 **Linux:** unpack the archive and run `./install.sh`. A snap for the Ubuntu App Center is coming (`sudo snap install faustian --classic`).
 
-**Windows:** coming soon.
+**Windows:** run `Faustian-<version>-win32-x64-setup.exe`. It installs for your user, with no administrator rights, and puts the `faustian` command on your PATH. A zip is published too. The builds are not code-signed yet, so the first launch shows "Windows protected your PC": click **More info**, then **Run anyway**. Everything works as on macOS and Linux except iOS simulators.
 
 Faustian tells you when a new release is out. Settings, chats and accounts are kept when you update.
 
-**Requirements:** Node.js 22 or newer, and the agent CLIs you want to use (`claude`, `codex`, `gemini`, `opencode`, `agy`, `grok`), installed and signed in.
+**Requirements:** macOS, Linux or Windows; Node.js 22 or newer, and the agent CLIs you want to use (`claude`, `codex`, `gemini`, `opencode`, `agy`, `grok`), installed and signed in.
 
 ## Quick start
 
-1. Click **New Agent** in the status bar, or press `Cmd+Shift+J` (`Ctrl+Shift+J` on Linux).
+1. Click **New Agent** in the status bar, or press `Cmd+Shift+J` (`Ctrl+Shift+J` on Linux and Windows).
 2. Pick an account and a folder, type, and send.
 3. To use your phone: run **Faustian: Pair A Phone** and scan the QR code.
 
@@ -63,10 +63,10 @@ faustian allow Recep      # answer its permission card
 ## Build from source
 
 ```sh
-build/build.sh darwin-arm64      # or darwin-x64, linux-x64, linux-arm64
+build/build.sh darwin-arm64      # or darwin-x64, linux-x64, linux-arm64, win32-x64, win32-arm64
 ```
 
-The script downloads the pinned VSCodium release, rebrands it, bundles `extension/`, and writes the package to `dist/`. Pushing a `v*` tag builds every target and publishes a release; tags with a suffix (`v2.0.0-beta.1`) are pre-releases.
+The script downloads the pinned VSCodium release, rebrands it, bundles `extension/`, and writes the package to `dist/`. Windows packages need Windows (Git Bash) for the exe icon and the installer. Pushing a `v*` tag builds every target and publishes a release; tags with a suffix (`v2.0.0-beta.1`) are pre-releases.
 
 ## About the name
 

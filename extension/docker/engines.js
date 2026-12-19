@@ -8,6 +8,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { EngineApi } = require('./api');
+const platform = require('../platform');
 
 const NAMES = { desktop: 'Docker Desktop', orbstack: 'OrbStack', colima: 'colima', podman: 'Podman', rancher: 'Rancher Desktop', lima: 'Lima', engine: 'Docker Engine', remote: 'Remote engine' };
 
@@ -19,6 +20,9 @@ function parseHost(url) {
   const text = String(url || '').trim();
   let m;
   if ((m = /^unix:\/\/(.+)$/.exec(text))) { return { kind: 'unix', path: m[1] }; }
+  // Docker Desktop on Windows: npipe:////./pipe/docker_engine. A named pipe is reached like a Unix
+  // socket (http's socketPath takes either), so it is one here too.
+  if ((m = /^npipe:\/\/(.+)$/.exec(text))) { return { kind: 'unix', path: m[1].replace(/\//g, '\\') }; }
   if ((m = /^tcp:\/\/\[?([^\]/]+?)\]?:(\d+)\/?$/.exec(text))) { return { kind: 'tcp', host: m[1], port: Number(m[2]) }; }
   if ((m = /^tcp:\/\/([^:/]+)\/?$/.exec(text))) { return { kind: 'tcp', host: m[1], port: 2375 }; }
   if ((m = /^ssh:\/\/([^/:]+)(?::(\d+))?\/?$/.exec(text))) { return { kind: 'ssh', target: m[1], port: m[2] ? Number(m[2]) : undefined }; }
@@ -28,7 +32,9 @@ function parseHost(url) {
 
 /** The engine a socket's path suggests, before it is asked. */
 function kindFromPath(p) {
-  const s = String(p || '');
+  const s = String(p || '').replace(/\\/g, '/');
+  if (/\/pipe\/docker/i.test(s)) { return 'desktop'; }
+  if (/\/pipe\/podman/i.test(s)) { return 'podman'; }
   if (s.includes('/.orbstack/')) { return 'orbstack'; }
   if (s.includes('/.colima/') || s.includes('/colima/')) { return 'colima'; }
   if (s.includes('/.rd/')) { return 'rancher'; }
@@ -64,6 +70,12 @@ function describe(info, version, endpoint) {
 
 /** How to start an engine of this kind, shown beside a stopped one. */
 function startHint(kind, endpoint) {
+  if (process.platform === 'win32') {
+    const desktop = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Docker', 'Docker', 'Docker Desktop.exe');
+    if (kind === 'desktop') { return { command: desktop, args: [], text: `"${desktop}"` }; }
+    if (kind === 'podman') { return { command: 'podman', args: ['machine', 'start'], text: 'podman machine start' }; }
+    if (kind === 'rancher') { return null; }
+  }
   if (kind === 'desktop') { return { command: 'open', args: ['-a', 'Docker'], text: 'open -a Docker' }; }
   if (kind === 'orbstack') { return { command: 'open', args: ['-a', 'OrbStack'], text: 'open -a OrbStack' }; }
   if (kind === 'rancher') { return { command: 'open', args: ['-a', 'Rancher Desktop'], text: 'open -a "Rancher Desktop"' }; }
@@ -78,7 +90,7 @@ function startHint(kind, endpoint) {
 }
 
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-const exists = (p) => { try { fs.statSync(p); return true; } catch { return false; } };
+const exists = (p) => { if (platform.isPipe(p)) { return platform.pipeExists(p); } try { fs.statSync(p); return true; } catch { return false; } };
 const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
 
 /**
@@ -108,8 +120,10 @@ function readContexts(home) {
     list.push({ name: meta.Name, description: (meta.Metadata && meta.Metadata.Description) || '', host: ep.Host, endpoint });
   }
   // `default` is the docker CLI's own: DOCKER_HOST, else the usual socket.
-  if (!list.some((c) => c.name === 'default') && process.platform !== 'win32') {
-    list.push({ name: 'default', description: '', host: 'unix:///var/run/docker.sock', endpoint: { kind: 'unix', path: '/var/run/docker.sock' } });
+  if (!list.some((c) => c.name === 'default')) {
+    // On Windows the docker CLI's default is Docker Desktop's named pipe.
+    const host = process.platform === 'win32' ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock';
+    list.push({ name: 'default', description: '', host, endpoint: parseHost(host) });
   }
   return { current: config.currentContext || 'default', list };
 }
@@ -118,7 +132,9 @@ function readContexts(home) {
 const contextHash = (name) => crypto.createHash('sha256').update(name).digest('hex');
 
 /** Sockets known engines make, in the order they are offered. */
-function knownSockets(home, env = process.env) {
+function knownSockets(home, env = process.env, platformName = process.platform) {
+  // Windows: the named pipes of Docker Desktop (its Linux engine) and of Podman's default machine.
+  if (platformName === 'win32') { return ['\\\\.\\pipe\\docker_engine', '\\\\.\\pipe\\dockerDesktopLinuxEngine', '\\\\.\\pipe\\podman-machine-default']; }
   const list = [
     path.join(home, '.docker', 'run', 'docker.sock'),
     path.join(home, '.docker', 'desktop', 'docker.sock'),
@@ -155,9 +171,9 @@ function podmanMachineSocket(searchPath) {
 /**
  * Every candidate engine, before any is asked: from the environment, the contexts and the known
  * sockets, without two for the same socket.
- * @param {{home: string, env: object, shellEnv?: object, podmanSocket?: string|null}} o
+ * @param {{home: string, env: object, shellEnv?: object, podmanSocket?: string|null, platformName?: string}} o
  */
-function candidates({ home, env, shellEnv = {}, podmanSocket = null }) {
+function candidates({ home, env, shellEnv = {}, podmanSocket = null, platformName = process.platform }) {
   const out = [];
   const seen = new Set();
   const key = (ep) => (ep.kind === 'unix' ? `unix:${real(ep.path)}` : ep.kind === 'tcp' ? `tcp:${ep.host}:${ep.port}` : `ssh:${ep.target}:${ep.port || ''}`);
@@ -188,9 +204,10 @@ function candidates({ home, env, shellEnv = {}, podmanSocket = null }) {
     if (c.endpoint.kind === 'unix' && !exists(c.endpoint.path)) { continue; }
     add({ id: `context:${c.name}`, name: c.name, source: 'context', context: c.name, description: c.description, host: c.host, endpoint: c.endpoint, current: !dockerHost && c.name === currentName });
   }
-  for (const p of [...(podmanSocket ? [podmanSocket] : []), ...knownSockets(home, env)]) {
+  for (const p of [...(podmanSocket ? [podmanSocket] : []), ...knownSockets(home, env, platformName)]) {
     if (!exists(p)) { continue; }
-    add({ id: `host:unix://${p}`, name: kindFromPath(p) === 'engine' ? path.basename(path.dirname(p)) || p : NAMES[kindFromPath(p)], source: 'socket', context: null, host: `unix://${p}`, endpoint: { kind: 'unix', path: p }, current: false });
+    const host = platform.isPipe(p) ? `npipe://${p.replace(/\\/g, '/')}` : `unix://${p}`;
+    add({ id: `host:${host}`, name: kindFromPath(p) === 'engine' ? path.basename(path.dirname(p)) || p : NAMES[kindFromPath(p)], source: 'socket', context: null, host, endpoint: { kind: 'unix', path: p }, current: false });
   }
   return out;
 }

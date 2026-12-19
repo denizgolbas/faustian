@@ -2,6 +2,7 @@
 // build came from (no account, nothing about you is sent) and compares release dates, so a build on
 // the prerelease channel hears of every newer release and a stable build only of stable ones.
 // Installing stays in your hands: Faustian points you to the download and says how to put it in place.
+// On Windows it can also put it in place itself, after you quit (see winupdate.js).
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
@@ -86,8 +87,27 @@ function start(context, log) {
     }
   };
 
+  /** Windows: download now, replace after quit, start again. */
+  const installOnWindows = async (release) => {
+    log('update install', { from: version, to: versionOf(release) });
+    try {
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('updateWinDownloading', versionOf(release)) }, () => require('./winupdate').prepare(release, vscode.env.appRoot, log));
+    } catch (error) {
+      log('update install failed', { error: error.message });
+      const pick = await vscode.window.showWarningMessage(t('updateWinFailed', error.message), t('updateDownload'));
+      if (pick) { await vscode.env.openExternal(vscode.Uri.parse(assetFor(release))); }
+      return;
+    }
+    await vscode.commands.executeCommand('workbench.action.quit');
+  };
+
   const offer = async () => {
     if (!found) { return; }
+    if (process.platform === 'win32') {
+      const pick = await vscode.window.showInformationMessage(t('updateReady', versionOf(found), version), t('updateWinInstall'), t('updateNotes'));
+      if (pick === t('updateWinInstall')) { await installOnWindows(found); } else if (pick === t('updateNotes')) { vscode.env.openExternal(vscode.Uri.parse(found.html_url)); }
+      return;
+    }
     const pick = await vscode.window.showInformationMessage(t('updateReady', versionOf(found), version), t('updateDownload'), t('updateNotes'));
     if (pick === t('updateDownload')) {
       log('update download', { from: version, to: versionOf(found) });

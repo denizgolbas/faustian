@@ -236,7 +236,11 @@ function findBrowser() {
   const home = mac.map((p) => path.join(os.homedir(), p));
   const linux = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'microsoft-edge-stable', 'brave-browser', 'vivaldi']
     .flatMap((n) => ['/usr/bin', '/usr/local/bin', '/snap/bin', '/opt/google/chrome'].map((d) => path.join(d, n)));
-  return [...mac, ...home, ...linux].find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return true; } catch { return false; } }) || null;
+  // Windows: Chrome, Edge, Brave and Vivaldi where their installers put them (Edge comes with Windows).
+  const win = process.platform !== 'win32' ? [] : [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean).flatMap((root) => [
+    ['Google', 'Chrome', 'Application', 'chrome.exe'], ['Microsoft', 'Edge', 'Application', 'msedge.exe'], ['BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'], ['Vivaldi', 'Application', 'vivaldi.exe'],
+  ].map((parts) => path.join(root, ...parts)));
+  return [...win, ...mac, ...home, ...linux].find((p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; } }) || null;
 }
 
 /**
@@ -249,7 +253,7 @@ function toPdf(htmlFile, pdfFile) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-pdf-'));
   try { fs.rmSync(pdfFile, { force: true }); } catch { /* not there */ }
   return new Promise((resolve) => {
-    execFile(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, '--no-pdf-header-footer', '--print-to-pdf-no-header', `--print-to-pdf=${pdfFile}`, `file://${htmlFile}`], { timeout: 60000 }, () => {
+    execFile(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', `--user-data-dir=${profile}`, '--no-pdf-header-footer', '--print-to-pdf-no-header', `--print-to-pdf=${pdfFile}`, require('url').pathToFileURL(htmlFile).href], { timeout: 60000 }, () => {
       fs.rm(profile, { recursive: true, force: true }, () => {});
       let ok = false;
       try { ok = fs.statSync(pdfFile).size > 0; } catch { /* not written */ }

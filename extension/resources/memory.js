@@ -101,8 +101,12 @@ async function sample() {
     try { psi = parsePsi(fs.readFileSync('/proc/pressure/memory', 'utf8')); } catch { /* an older kernel */ }
     return { at: Date.now(), ...linuxFigures({ meminfo, psi }) };
   }
+  // Windows (and anything else): what Node reads, the system's available memory. With no pressure
+  // figure to read, nearly full memory stands for it.
   const total = os.totalmem();
-  return { at: Date.now(), total, used: total - os.freemem(), app: 0, wired: 0, compressed: 0, cached: 0, free: os.freemem(), swapUsed: 0, swapTotal: 0, pressure: 'normal' };
+  const used = total - os.freemem();
+  const pressure = used / total >= 0.97 ? 'critical' : used / total >= 0.9 ? 'warning' : 'normal';
+  return { at: Date.now(), total, used, app: 0, wired: 0, compressed: 0, cached: 0, free: os.freemem(), swapUsed: 0, swapTotal: 0, pressure };
 }
 
 /**
