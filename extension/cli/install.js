@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { execFileSync } = require('child_process');
+const snap = require('../snap');
 
 const BIN = path.join(os.homedir(), '.local', 'bin');
 const LINK = path.join(BIN, 'faustian');
@@ -58,6 +59,8 @@ async function install(context, t) {
     try { windowsPath(dir, true); vscode.window.showInformationMessage(t('cliInstalled', path.join(dir, 'faustian.cmd'))); } catch (err) { vscode.window.showErrorMessage(t('cliInstallFailed', err.message)); }
     return;
   }
+  // The snap puts the command in /snap/bin, which is on PATH already.
+  if (snap.inSnap()) { vscode.window.showInformationMessage(t('cliSnap')); return; }
   try {
     const to = target(context);
     fs.mkdirSync(BIN, { recursive: true });
@@ -83,6 +86,7 @@ function uninstall(t, context) {
     try { windowsPath(dir, false); vscode.window.showInformationMessage(t('cliUninstalled', dir)); } catch (err) { vscode.window.showErrorMessage(t('cliInstallFailed', err.message)); }
     return;
   }
+  if (snap.inSnap() && !ours(LINK)) { vscode.window.showInformationMessage(t('cliSnapRemove')); return; }
   if (!ours(LINK)) { vscode.window.showInformationMessage(t('cliNotInstalled', LINK)); return; }
   fs.rmSync(LINK, { force: true });
   vscode.window.showInformationMessage(t('cliUninstalled', LINK));

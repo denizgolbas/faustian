@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { DEFAULT_GRANTS, GRANTS } = require('../remote/agents');
+const snap = require('../snap');
 
 // On Windows the command is a batch file, which clients start through `cmd /c` (see run()).
 const WIN = process.platform === 'win32';
@@ -48,7 +49,8 @@ function writeCommand() {
     '# The Faustian MCP server, for MCP clients outside Faustian. Faustian writes this file each time',
     '# it starts, so it runs the current build. Set FAUSTIAN_MCP_TOKEN to the token that',
     '# "Faustian: Connect An MCP Client" gave.',
-    `ELECTRON_RUN_AS_NODE=1 exec ${quote(process.execPath)} ${quote(SERVER)} "$@"`,
+    // In a snap, through its `current` link, so the command still works after the snap updates.
+    `ELECTRON_RUN_AS_NODE=1 exec ${quote(snap.lasting(process.execPath))} ${quote(snap.lasting(SERVER))} "$@"`,
     '',
   ].join('\n');
   try {

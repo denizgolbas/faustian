@@ -294,6 +294,46 @@ function updateRun(r) {
 // Building runs show their time going up.
 setInterval(() => { for (const r of state.runs || []) { if (['building', 'installing', 'launching', 'starting'].includes(r.state)) { updateRun(r); } } }, 1000);
 
+/**
+ * A change in full, line by line, with the old and new line numbers (the phone's "Show diff"; the
+ * editor opens its own diff view instead).
+ */
+function showDiff(c) {
+  main.className = '';
+  const all = steps.diffLines(c.oldText || '', c.newText || '');
+  if (!all) { main.innerHTML = `<div class="note">${esc(T('diffTooLong'))}</div>${codeView(c.newText || '', c.name).html}`; return; }
+  let a = 0, b = 0;
+  const rows = all.map((l) => {
+    const left = l.mark === '+' ? '' : ++a;
+    const right = l.mark === '-' ? '' : ++b;
+    return `<tr class="${l.mark === '+' ? 'a' : l.mark === '-' ? 'd' : ''}"><td class="n">${left}</td><td class="n">${right}</td><td class="m">${l.mark === ' ' ? '' : l.mark === '-' ? '−' : '+'}</td><td class="t">${esc(l.text)}</td></tr>`;
+  }).join('');
+  const added = all.filter((l) => l.mark === '+').length;
+  const removed = all.filter((l) => l.mark === '-').length;
+  main.innerHTML = `<div class="fdiff-head"><b>${esc(c.name || '')}</b><span class="add">+${added}</span><span class="del">−${removed}</span></div><table class="fdiff">${rows}</table>`;
+}
+
+/**
+ * An HTML file, drawn as a page in a frame that runs no scripts, has no origin of its own and
+ * loads nothing from the network: only pictures already inside the file (data:) show.
+ */
+function showHtml(c) {
+  main.className = 'web';
+  main.innerHTML = `<div class="webnote">${esc(T('previewHtmlNote'))}</div><iframe sandbox="" referrerpolicy="no-referrer"></iframe>`;
+  const csp = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; media-src data: blob:; form-action 'none'";
+  main.querySelector('iframe').srcdoc = `<meta http-equiv="Content-Security-Policy" content="${csp}">${c.text || ''}`;
+}
+
+/** Where a line of the code shown starts, a few lines above it so it is not at the very top. */
+function lineTop(line) {
+  const ln = main.querySelector('pre.ln');
+  const count = ln ? ln.textContent.split('\n').length : 0;
+  return ln && count ? Math.max(0, (line - 4) * (ln.scrollHeight / count)) : 0;
+}
+
+/** A note under a text that was cut. */
+const cutNote = (c) => (c.cut ? `<div class="note">${esc(T('previewCut', Math.round(c.cut.shown / 1024), Math.round(c.cut.total / 1024)))}</div>` : '');
+
 /** Shows a file's content in the main area. */
 async function showContent(c) {
   const token = ++drawing;
@@ -310,15 +350,20 @@ async function showContent(c) {
   else if (c.kind === 'image') { main.className = 'center'; main.innerHTML = `<img class="full" src="${esc(c.src)}" alt="">`; }
   else if (c.kind === 'pdf') { extra = await showPdf(c.src, token); }
   else if (c.kind === 'table') { showTable(c.table, 0); extra = { sheets: c.table.sheets.length }; }
-  else if (c.kind === 'markdown') { main.className = ''; main.innerHTML = `<div class="md">${markdown(c.text)}</div>`; highlightBlocks(main); }
-  else if (c.kind === 'text') { main.className = ''; const view = codeView(c.text, c.file); main.innerHTML = view.html; extra = { language: view.language }; }
+  else if (c.kind === 'markdown') { main.className = ''; main.innerHTML = `<div class="md">${markdown(c.text)}</div>${cutNote(c)}`; highlightBlocks(main); }
+  else if (c.kind === 'text') { main.className = ''; const view = codeView(c.text, c.file); main.innerHTML = view.html + cutNote(c); extra = { language: view.language }; }
+  else if (c.kind === 'html') { showHtml(c); }
+  else if (c.kind === 'diff') { showDiff(c); }
+  // A word instead of the file: loading, refused, too large.
+  else if (c.kind === 'message') { main.className = 'center'; main.innerHTML = `<div class="empty${c.wait ? ' wait' : ''}">${esc(c.text)}</div>`; }
   else { main.className = 'center'; main.innerHTML = `<div class="empty">${esc(T('previewNone'))}</div>`; }
-  if (token === drawing) { main.scrollTop = 0; vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: c.kind, ...extra }); }
+  if (token === drawing) { main.scrollTop = c.line > 1 ? lineTop(c.line) : 0; vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: c.kind, ...extra }); }
 }
 
 function thumb(f) {
   if (f.kind === 'web') { return `<span class="type web">${esc(f.host || 'WEB')}</span>`; }
-  if (f.kind === 'image') { return `<img loading="lazy" src="${esc(f.src)}" alt="">`; }
+  // Phones get pictures only when one is opened: until then the card shows its type.
+  if (f.kind === 'image' && f.src) { return `<img loading="lazy" src="${esc(f.src)}" alt="">`; }
   if (f.text) { return `<pre class="hljs">${f.kind === 'text' ? highlight(f.text, f.path).html : esc(f.text)}</pre>`; }
   return `<span class="type">${esc(f.ext.replace('.', '').toUpperCase() || 'FILE')}</span>`;
 }

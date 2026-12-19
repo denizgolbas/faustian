@@ -40,6 +40,19 @@ else
   editor=""
 fi
 
+# Inside the snap (Snap Store), the editor runs without Chromium's setuid sandbox helper, which a
+# snap cannot carry, as the code and codium snaps do. The CLI starts the editor through this script
+# too (faustian open), so that it gets the same flag.
+sandbox=""
+if [ -n "${SNAP:-}" ] && [ -n "$electron" ]; then
+  snap_root="$(cd "$SNAP" 2>/dev/null && pwd -P)" || snap_root=""
+  case "$here" in
+    "${snap_root:-/nonexistent}"/*)
+      sandbox="--no-sandbox"
+      [ -n "${FAUSTIAN_LAUNCH_COMMAND:-}" ] || export FAUSTIAN_LAUNCH_COMMAND="'$here/faustian' open" ;;
+  esac
+fi
+
 run_cli() {
   if [ -n "$electron" ]; then
     FAUSTIAN_EDITOR="$editor" ELECTRON_RUN_AS_NODE=1 exec "$electron" "$cli" "$@"
@@ -49,7 +62,9 @@ run_cli() {
 
 open_editor() {
   if [ -z "$editor" ]; then echo "faustian: Faustian's app was not found next to this command" >&2; exit 1; fi
-  exec "$editor" "$@"
+  # The CLI runs as Node (ELECTRON_RUN_AS_NODE), and an editor it starts must not.
+  unset ELECTRON_RUN_AS_NODE
+  exec "$editor" $sandbox "$@"
 }
 
 case "$1" in

@@ -21,7 +21,10 @@ function runOne(file) {
     child.on('close', (code) => {
       clearTimeout(timer);
       const count = (word) => (out.match(new RegExp(`^${word}\\b`, 'gm')) || []).length;
-      resolve({ file: path.basename(file), code, passed: count('PASS'), failed: count('FAIL'), seconds: Math.round((Date.now() - started) / 1000) });
+      // A file built on assert prints one total instead ("remote crypto: 271 checks passed").
+      const total = /(\d+) checks passed/.exec(out);
+      const passed = count('PASS') || (total && code === 0 ? Number(total[1]) : 0);
+      resolve({ file: path.basename(file), code, passed, failed: count('FAIL'), seconds: Math.round((Date.now() - started) / 1000) });
     });
   });
 }

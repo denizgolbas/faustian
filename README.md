@@ -101,6 +101,14 @@ cd Faustian-linux-x64
 ./install.sh    # installs under ~/.local/share/faustian and adds a menu entry
 ```
 
+**Ubuntu App Center / Snap Store** (coming with 2.0)
+
+```sh
+sudo snap install faustian --classic
+```
+
+The snap updates itself through the Snap Store, so Faustian's own release notice is off there, and the `faustian` command is on your PATH already. It needs classic confinement because Faustian runs your own agent CLIs, shells and tools in any folder, like the `code` and `codium` snaps. See [build/linux/SNAP.md](build/linux/SNAP.md).
+
 **Windows** (x64; an ARM build is published too, untested)
 
 - **Installer:** run `Faustian-<version>-win32-x64-setup.exe`. It installs for your user only, with no administrator rights, into `%LOCALAPPDATA%\Programs\Faustian`, adds a Start menu entry, and puts the `faustian` command on your PATH (open a new terminal to use it). Uninstall it from *Settings → Apps*.

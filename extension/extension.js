@@ -2160,6 +2160,8 @@ function html(webview, root) {
 }
 
 function activate(context) {
+  // In the snap, what the agents and tools start with is the user's environment, not the snap's.
+  require('./snap').restoreEnv();
   // Faustian's folder keeps sign-ins and keys: owner-only, also on Windows, where modes do nothing.
   platform.protectDir(DATA_DIR);
   // The chats open last time come back; the editor gets a few seconds to bring back its own tabs first.
@@ -2337,6 +2339,10 @@ function activate(context) {
     projects: () => projects.list(),
     docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
+    // The phone's previews (remote/phonefiles.js): what the preview panel lists for a chat.
+    chatFiles: (id) => open.get(id)?.files || [],
+    workspaceRoots: workspacePaths,
+    mentionedFiles,
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });

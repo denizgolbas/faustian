@@ -7,6 +7,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const { t } = require('./i18n');
+const snap = require('./snap');
 
 const DEFAULT_REPO = 'denizgolbas/faustian';
 const FIRST_CHECK = 15 * 1000;
@@ -61,6 +62,16 @@ function appBundle() {
 }
 
 function start(context, log) {
+  // snapd updates the snap by itself: nothing to look for, and the commands say where updates come from.
+  if (snap.inSnap()) {
+    log('updates come from the Snap Store');
+    const say = () => vscode.window.showInformationMessage(t('updateSnap'));
+    context.subscriptions.push(
+      vscode.commands.registerCommand('faustian.checkForUpdates', say),
+      vscode.commands.registerCommand('faustian.showUpdate', say),
+    );
+    return;
+  }
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 998);
   item.command = 'faustian.showUpdate';
   const { version, repo } = installed();

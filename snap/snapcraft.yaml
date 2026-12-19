@@ -1,0 +1,214 @@
+# Faustian as a snap, for the Snap Store and the Ubuntu App Center. See build/linux/SNAP.md.
+#
+# The snap packages the Linux archive that build/build.sh makes; it does not build the editor again.
+# Build that archive first, then the snap, from the repository's top folder:
+#
+#   build/build.sh linux-x64          # or linux-arm64 on an arm64 machine
+#   snapcraft pack                    # Faustian's part takes dist/Faustian-*-linux-<arch>.tar.gz
+#
+# The layout follows Visual Studio Code's own core24 snap (microsoft/vscode,
+# resources/linux/snap/), which also packages a prebuilt editor: the editor under
+# usr/share/<name>, the libraries Electron needs as stage packages, ELF files patched to use
+# them and core24's C library, and electron-launch to set up the desktop environment.
+name: faustian
+title: Faustian
+summary: Agent code editor; Claude Code, Codex, Gemini and more in one chat screen
+description: |
+  Faustian is a code editor for working with coding agents. Claude Code, Codex, Antigravity,
+  Grok, OpenCode and Gemini CLI share one chat screen, and every tab runs the agent and the
+  account you choose. Agents run in the background and talk to the editor over the Agent Client
+  Protocol, with diffs, permission cards, subagents and previews beside the chat.
+
+  It is a rebranded build of VSCodium with the Faustian extension built in, so files, tabs,
+  search, git and language support work as in the editor you already know. Your chats can also
+  be followed and answered from your phone's browser, encrypted end to end.
+
+  Faustian runs the agent CLIs you have installed (claude, codex, gemini, opencode and others),
+  your shells, git and toolchains, in any project folder, which is why it uses classic
+  confinement like the code and codium snaps.
+license: MIT
+contact: https://github.com/denizgolbas/faustian/issues
+issues: https://github.com/denizgolbas/faustian/issues
+source-code: https://github.com/denizgolbas/faustian
+website: https://denizgolbas.github.io/faustian/
+icon: assets/icon-512.png
+
+# The version and the grade come from the archive: its version as the build wrote it in
+# product.json, and devel for a pre-release (0.2.0-beta.1), stable otherwise.
+adopt-info: faustian
+
+base: core24
+confinement: classic
+compression: lzo
+
+platforms:
+  amd64:
+  arm64:
+
+lint:
+  ignore:
+    - unused-library
+
+parts:
+  faustian:
+    plugin: dump
+    # build.sh's output folder. The pull step takes this machine's archive from it and unpacks the
+    # editor into usr/share/faustian; the dump plugin then copies that into the snap.
+    source: dist
+    override-pull: |
+      set -eu
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        amd64) target=linux-x64 ;;
+        arm64) target=linux-arm64 ;;
+        *) echo "Faustian has no build for $CRAFT_ARCH_BUILD_FOR" >&2; exit 1 ;;
+      esac
+      # The newest archive for this machine, should dist/ hold several.
+      archive="$(ls -t "$CRAFT_PROJECT_DIR"/dist/Faustian-*-"$target".tar.gz 2>/dev/null | head -n 1)"
+      if [ -z "$archive" ]; then
+        echo "No dist/Faustian-*-$target.tar.gz: run build/build.sh $target first" >&2
+        exit 1
+      fi
+      echo "Packaging $archive"
+      rm -rf "$CRAFT_PART_SRC"
+      mkdir -p "$CRAFT_PART_SRC/usr/share/faustian"
+      tar -xzf "$archive" -C "$CRAFT_PART_SRC/usr/share/faustian" --strip-components=1
+    override-build: |
+      set -eu
+      craftctl default
+      app="$CRAFT_PART_INSTALL/usr/share/faustian"
+      # The archive's installer copies it into ~/.local; the snap is installed by snapd instead.
+      rm -f "$app/install.sh"
+      # A snap cannot carry a setuid helper: the editor runs with --no-sandbox, as code and codium do.
+      chmod 0755 "$app/chrome-sandbox"
+      patchelf --force-rpath --set-rpath '$ORIGIN/../../lib/'"$CRAFT_ARCH_TRIPLET_BUILD_FOR"':$ORIGIN:/snap/core24/current/lib/'"$CRAFT_ARCH_TRIPLET_BUILD_FOR" "$app/chrome_crashpad_handler"
+      version="$(sed -n 's/^ *"faustianVersion": *"\([^"]*\)".*/\1/p' "$app/resources/app/product.json")"
+      if [ -z "$version" ]; then echo "product.json has no faustianVersion" >&2; exit 1; fi
+      craftctl set version="$version"
+      case "$version" in
+        *-*) craftctl set grade=devel ;;
+        *) craftctl set grade=stable ;;
+      esac
+    build-packages:
+      - patchelf
+    build-attributes:
+      - enable-patchelf
+    # The libraries Electron needs that a desktop may lack, as in Visual Studio Code's core24 snap.
+    stage-packages:
+      - ca-certificates
+      - libasound2t64
+      - libatk-bridge2.0-0t64
+      - libatk1.0-0t64
+      - libatspi2.0-0t64
+      - libcairo2
+      - libcanberra-gtk3-module
+      - libcurl4t64
+      - libegl1
+      - libdrm2
+      - libgbm1
+      - libgl1
+      - libgles2
+      - libgl1-mesa-dri
+      - libegl-mesa0
+      - libglx-mesa0
+      - libglu1-mesa
+      - libglut3.12
+      - libvulkan1
+      - mesa-vulkan-drivers
+      - libglib2.0-0t64
+      - libgtk-3-0t64
+      - libgtk-3-bin
+      - libgtk-3-common
+      - libibus-1.0-5
+      - ibus-gtk3
+      - fcitx5-frontend-gtk3
+      - libnss3
+      - libpango-1.0-0
+      - librsvg2-common
+      - libdecor-0-0
+      - libdecor-0-plugin-1-cairo
+      - libdecor-0-plugin-1-gtk
+      - libpipewire-0.3-0t64
+      - libpipewire-0.3-modules
+      - libpulse0
+      - libpulse-mainloop-glib0
+      - pipewire-bin
+      - pipewire-pulse
+      - va-driver-all
+      - vdpau-driver-all
+      - libva-drm2
+      - libva2
+      - hicolor-icon-theme
+      - adwaita-icon-theme
+      - gtk-update-icon-cache
+      - shared-mime-info
+      - libsecret-1-0
+      - libwayland-egl1
+      - libxcomposite1
+      - libxdamage1
+      - libxfixes3
+      - libxkbcommon0
+      - libxkbfile1
+      - libxrandr2
+      - libxss1
+      - locales-all
+      - packagekit-gtk3-module
+      - xdg-utils
+    prime:
+      - -usr/share/doc
+      - -usr/share/fonts
+      - -usr/share/lintian
+      - -usr/share/man
+
+  # electron-launch and the desktop entries (snap/local).
+  launcher:
+    plugin: dump
+    source: snap/local
+
+  # locales-all uses relative links into C.utf8, which libc-bin provides.
+  locale-c-utf8:
+    plugin: nil
+    stage-packages:
+      - libc-bin
+    stage:
+      - usr/lib/locale/C.utf8
+
+  # Files that core24 already has are left out of the snap, which runs on core24's libraries.
+  cleanup:
+    after:
+      - faustian
+      - launcher
+      - locale-c-utf8
+    plugin: nil
+    build-snaps:
+      - core24
+    build-packages:
+      - patchelf
+    override-prime: |
+      set -eux
+      for snap in "core24"; do
+        (
+          cd "/snap/$snap/current"
+          find . -path ./usr/lib/locale -prune -o -type f,l -exec sh -c 'prime=$1; shift; for p; do target="$prime/$p"; if [ -L "$target" ] || [ -f "$target" ]; then rm -f "$target"; fi; done' _ "$CRAFT_PRIME" {} +
+        )
+      done
+      broken_locale_link=$(find "$CRAFT_PRIME/usr/lib/locale" -xtype l -print -quit)
+      test -z "$broken_locale_link"
+      patchelf --print-rpath "$CRAFT_PRIME/usr/share/faustian/chrome_crashpad_handler"
+      ARCH_TRIPLET="$CRAFT_ARCH_TRIPLET_BUILD_FOR"
+      for f in "$CRAFT_PRIME/usr/lib/$ARCH_TRIPLET"/libpulse.so.0.*; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+          patchelf --force-rpath --set-rpath '$ORIGIN:$ORIGIN/pulseaudio:/snap/core24/current/lib/'"$ARCH_TRIPLET" "$f"
+        fi
+      done
+
+apps:
+  # The `faustian` command: the CLI for its commands (faustian status, chats, follow…), the
+  # editor for anything else (faustian ., faustian file.txt), as in the Linux archive.
+  faustian:
+    command: bin/electron-launch $SNAP/usr/share/faustian/faustian
+    desktop: usr/share/applications/faustian.desktop
+
+  # faustian:// links.
+  url-handler:
+    command: bin/electron-launch $SNAP/usr/share/faustian/faustian --open-url
+    desktop: usr/share/applications/faustian-url-handler.desktop

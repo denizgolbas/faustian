@@ -23,11 +23,19 @@ const agents = require('./agents');
 const { compact } = require('../link/transcript');
 const workitems = require('./projects');
 const deviceService = require('../devices/service');
+const ios = require('../devices/ios');
+const files = require('./files');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
 const MEDIA = path.join(__dirname, '..', 'media');
-const CHAT_ASSETS = new Set(['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.css']);
+/** What the phone page may load of the editor's own screens (`/remote/chat/<name>`): name → file under media/. */
+const CHAT_ASSETS = new Map([
+  ...['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.css', 'previewview.js', 'preview.css'].map((n) => [n, n]),
+  ['highlight.min.js', 'hljs/highlight.min.js'], ['pdf.min.mjs', 'pdfjs/pdf.min.mjs'], ['pdf.worker.min.mjs', 'pdfjs/pdf.worker.min.mjs'],
+]);
+/** Base64 characters in one chunk of a file sent to a phone. */
+const CHUNK = 512 * 1024;
 const PAIR_FOR = 2 * 60 * 1000;
 const IDLE_EXIT = Number(process.env.FAUSTIAN_HUB_IDLE_MS) || 5 * 60 * 1000;
 /** Raised when windows and the hub must change together; a window replaces an older hub. */
@@ -36,9 +44,9 @@ const PROTOCOL = 3;
  * The services this hub runs, told to every window: a window replaces a hub that lacks one it
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
-const FEATURES = ['mcp', 'projects', 'devices', 'docker'];
+const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 platform.protectDir(path.dirname(DIR));
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
@@ -82,7 +90,12 @@ const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findCh
 const deviceSvc = deviceService.create({
   log,
   emit: (msg) => toWindows(msg),
-  toViewer: (winId, msg) => { const win = windows.get(winId); if (win) { toWindow(win, msg); } },
+  // A viewer is a window, or a phone watching a screen in its previews (`phone:<id>`).
+  toViewer: (viewer, msg) => {
+    if (viewer.startsWith('phone:')) { for (const p of phones) { if (p.authed && p.viewer === viewer) { sendPhone(p, msg); } } return; }
+    const win = windows.get(viewer);
+    if (win) { toWindow(win, msg); }
+  },
   // Erase and delete asked by a Link caller: the user answers in a window; no window, no.
   confirm: async (what) => {
     const win = windows.values().next().value;
@@ -227,7 +240,9 @@ function securityHeaders(res, type) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http: https: ws: wss:; frame-src 'self'; base-uri 'none'; form-action 'none'");
+  // blob: for the previews: files arrive over the encrypted channel and are shown from memory
+  // (images, PDFs drawn by pdf.js in a worker).
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: http: https: ws: wss:; worker-src 'self' blob:; frame-src 'self'; base-uri 'none'; form-action 'none'");
 }
 
 function serveHttp(req, res) {
@@ -243,7 +258,7 @@ function serveHttp(req, res) {
   }
   let file = null;
   const m = /^\/remote\/(chat\/)?([\w.-]*)$/.exec(url.pathname);
-  if (m && m[1] && CHAT_ASSETS.has(m[2])) { file = path.join(MEDIA, m[2]); }
+  if (m && m[1] && CHAT_ASSETS.has(m[2])) { file = path.join(MEDIA, CHAT_ASSETS.get(m[2])); }
   else if (m && !m[1]) { const name = m[2] || 'index.html'; if (!name.startsWith('.')) { file = path.join(MEDIA, 'remote', name); } }
   if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
   securityHeaders(res, TYPES[path.extname(file)] || 'application/octet-stream');
@@ -261,7 +276,7 @@ function onUpgrade(req, socket) {
 function sendPhone(phone, msg) { if (phone.channel) { phone.conn.send(JSON.stringify(phone.channel.wrap(msg))); } }
 
 function onPhone(conn) {
-  const phone = { conn, device: null, channel: null, follows: new Set(), authed: false, posts: [], phoneNonce: null };
+  const phone = { conn, device: null, channel: null, follows: new Set(), authed: false, posts: [], phoneNonce: null, viewer: `phone:${crypto.randomBytes(6).toString('hex')}`, watching: null };
   phones.add(phone);
   let first = true;
   conn.on('message', async (text) => {
@@ -287,6 +302,7 @@ function onPhone(conn) {
   conn.on('close', () => {
     phones.delete(phone);
     for (const chatKey of phone.follows) { unfollow(chatKey); }
+    deviceSvc.gone(phone.viewer);
     if (phone.authed) { log('phone disconnected', { device: phone.device.id }); sendStatus(); }
   });
 }
@@ -390,7 +406,7 @@ async function onPhoneMessage(phone, m) {
   // At most 30 actions in 10 seconds from one phone.
   const now = Date.now();
   phone.posts = phone.posts.filter((t) => now - t < 10000);
-  if (m.t !== 'follow' && m.t !== 'unfollow' && m.t !== 'list') {
+  if (m.t !== 'follow' && m.t !== 'unfollow' && m.t !== 'list' && m.t !== 'simAck') {
     if (phone.posts.length >= 30) { reply({ ok: false, error: 'too many requests' }); return; }
     phone.posts.push(now);
   }
@@ -420,6 +436,8 @@ async function onPhoneMessage(phone, m) {
       reply(await ask(w.win, { kind: 'upload', chat: w.chat, name: m.name, mime: m.mime, data: m.data }, 60000));
       return;
     }
+    case 'previews': case 'file': await phonePreview(phone, m, reply); return;
+    case 'simWatch': case 'simAck': case 'simInput': await phoneScreen(phone, m, reply); return;
     case 'accounts': case 'folders': case 'start': {
       const win = windows.get(m.window) || windows.values().next().value;
       if (!win) { reply({ ok: false, error: 'no window is open' }); return; }
@@ -431,6 +449,99 @@ async function onPhoneMessage(phone, m) {
     }
     default: reply({ ok: false, error: 'unknown request' });
   }
+}
+
+// ---------------------------------------------------------------- phone previews
+
+/**
+ * A phone's previews of a chat, read only: the list (from the chat's window, with the booted
+ * devices added here) and one file's content. The window applies the path rules (remote/files.js);
+ * the denylist is checked here too, before asking and on the real path the window read. Images
+ * and PDFs come in chunks, so one large file never makes one huge frame.
+ */
+async function phonePreview(phone, m, reply) {
+  const w = windowOf(m.chat);
+  if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
+  if (m.t === 'previews') {
+    // Listing the devices can take a moment: the files are not kept waiting for it, and the
+    // devices follow when they come later.
+    const later = phoneSims();
+    const [answer, early] = await Promise.all([ask(w.win, { kind: 'previews', chat: w.chat }), Promise.race([later, new Promise((r) => setTimeout(() => r(null), 300))])]);
+    if (answer.ok && answer.data) { answer.data.sims = early || []; }
+    reply(answer);
+    if (!early && answer.ok) { later.then((list) => { if (list.length && phones.has(phone)) { sendPhone(phone, { t: 'sims', chat: m.chat, list }); } }); }
+    return;
+  }
+  const chat = w.win.chats.find((x) => x.id === w.chat) || {};
+  const asked = typeof m.path === 'string' ? m.path : '';
+  const full = asked ? path.resolve(chat.cwd || os.homedir(), asked.replace(/^~(?=\/|$)/, os.homedir())) : '';
+  if (!full || files.denied(full)) {
+    log('phone file refused', { device: phone.device.id, chat: m.chat, why: 'denied' });
+    reply({ ok: false, error: 'denied', code: 'denied' });
+    return;
+  }
+  const answer = await ask(w.win, { kind: 'file', chat: w.chat, path: asked }, 60000);
+  const data = answer.ok && answer.data ? answer.data : null;
+  if (data && (typeof data.real !== 'string' || files.denied(data.real))) {
+    log('phone file refused', { device: phone.device.id, chat: m.chat, why: 'denied' });
+    reply({ ok: false, error: 'denied', code: 'denied' });
+    return;
+  }
+  // Who read what kind and how much; never the content.
+  log('phone file', { device: phone.device.id, chat: m.chat, ok: !!data, kind: data ? data.kind : answer.error, bytes: data ? data.size : 0 });
+  if (!data) { reply(answer); return; }
+  delete data.real;
+  if (typeof data.data === 'string' && data.data.length > CHUNK) {
+    const all = data.data;
+    data.chunks = Math.ceil(all.length / CHUNK);
+    delete data.data;
+    for (let i = 0; i < data.chunks; i++) {
+      if (!phones.has(phone)) { return; }
+      sendPhone(phone, { t: 'chunk', id: m.id, n: i, data: all.slice(i * CHUNK, (i + 1) * CHUNK) });
+      // Encrypting a large file takes a while: other phones and windows get their turn between chunks.
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+  reply({ ok: true, data });
+}
+
+let touchIos = null;
+/**
+ * The booted simulators and emulators, for a phone's previews: the list is not kept waiting for
+ * them, so a slow simulator list gives none this time.
+ */
+async function phoneSims() {
+  try {
+    const list = await Promise.race([deviceSvc.refresh(false), new Promise((r) => setTimeout(() => r([]), 10000))]);
+    const booted = (list || []).filter((d) => d.state === 'booted');
+    // Whether touches work (idb on iOS) is asked once.
+    if (touchIos === null && booted.some((d) => d.platform !== 'android')) { touchIos = await ios.canTouch().catch(() => false); }
+    return booted.map((d) => ({ udid: d.id, name: d.name, runtime: d.runtime || '', platform: d.platform || 'ios', touch: d.platform === 'android' ? true : !!touchIos }));
+  } catch { return []; }
+}
+
+const INPUTS = new Set(['tap', 'swipe', 'text', 'key', 'home']);
+
+/**
+ * A device's screen on a phone: watching it (frames come as the phone shows the last one), and
+ * touches through the same input path as the preview panel's, within the phone's rate limit.
+ * Input goes only to the device the phone is watching.
+ */
+async function phoneScreen(phone, m, reply) {
+  const id = String(m.device || '');
+  if (m.t === 'simAck') { deviceSvc.ack(phone.viewer, id); return; }
+  if (m.t === 'simWatch') {
+    if (phone.watching && (phone.watching !== id || !m.on)) { deviceSvc.watch(phone.viewer, phone.watching, false); phone.watching = null; }
+    if (m.on && id) { phone.watching = id; deviceSvc.watch(phone.viewer, id, true); }
+    reply({ ok: true });
+    return;
+  }
+  const action = String(m.action || '');
+  if (!id || id !== phone.watching || !INPUTS.has(action)) { reply({ ok: false, error: 'not allowed from a phone' }); return; }
+  log('phone device input', { device: phone.device.id, action });
+  const num = (v) => Math.min(Math.max(Number(v) || 0, 0), 1);
+  const args = { device: id, action, x: num(m.x), y: num(m.y), x2: num(m.x2), y2: num(m.y2), ...(action === 'text' ? { text: String(m.text || '').slice(0, 500) } : {}), ...(action === 'key' ? { key: String(m.key || '').slice(0, 20) } : {}) };
+  try { await deviceSvc.call('device.input', args, { from: 'phone' }); reply({ ok: true }); } catch (err) { reply({ ok: false, error: String(err.message || err).split('\n')[0].slice(0, 200) }); }
 }
 
 function revoke(id) {
