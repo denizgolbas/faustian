@@ -102,7 +102,7 @@ The threat is remote code execution: anyone who controls a chat can make an agen
 
 - **Off by default.** It is turned on per window with *Faustian: Pair A Phone* or *Faustian: Phone Access*, and turns itself off after a set time (`faustian.remote.expiryHours`, default 12). The status bar shows it while it is on.
 - **Pairing by QR code.**
-  - Faustian shows a QR code with the address, the active addresses, a one-time pairing code (expires in 2 minutes) and the computer's public key.
+  - Faustian shows a QR code with the active addresses, a one-time pairing code (expires in 2 minutes) and the computer's public key.
   - The phone generates its own key pair and sends its public key with the pairing code.
   - Faustian asks on the computer, "Allow this phone?", showing the phone's browser and a short code to compare.
   - Each device gets an id and a long random token.
