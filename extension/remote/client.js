@@ -1,6 +1,7 @@
-// Phone access, the window's side: connects this window to the hub (remote/hub.js, started when
-// needed), tells it which chats are open here, answers what phones ask for, and shows the pairing
-// QR code, the approval of a new phone, the paired devices and a status bar item.
+// The window's side of the hub (remote/hub.js): every window starts the hub if none runs and joins
+// it, tells it which chats are open here, and answers what phones and Link clients (the MCP
+// server, the CLI) ask for. For phone access it shows the pairing QR code, the approval of a new
+// phone, the paired devices and a status bar item.
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
@@ -8,11 +9,14 @@ const path = require('path');
 const { spawn } = require('child_process');
 const vscode = require('vscode');
 const qr = require('./qr');
+const { transcript } = require('../link/transcript');
 
 const HOME = os.homedir();
 const DIR = path.join(HOME, '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
 const SECRET = 'faustian.remote.namedTunnelToken';
+/** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
+const PROTOCOL = 2;
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -23,6 +27,8 @@ let item = null;
 let pairPanel = null;
 let pairTimer = null;
 let chatsTimer = null;
+let reconnectWait = 1000;
+let disposed = false;
 const following = new Set();
 const lastActivity = new Map();
 const waiting = new Map(); // devices request -> resolve
@@ -34,9 +40,19 @@ function init(h) {
   host = h;
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
   item.command = 'faustian.remote.menu';
-  host.context.subscriptions.push(item, { dispose: () => conn && conn.destroy() });
-  // A hub already running for another window: this window joins it without asking.
-  connect(false).catch(() => {});
+  host.context.subscriptions.push(item, { dispose: () => { disposed = true; if (conn) { conn.destroy(); } } });
+  // Every window joins the hub, starting it when none runs: agents and Link clients need it whether
+  // or not phone access is on.
+  connect(true).catch(() => {});
+}
+
+/** The hub went away (it was replaced, or it stopped): join it again, starting a new one. */
+function reconnectLater() {
+  if (disposed) { return; }
+  setTimeout(() => {
+    if (disposed || (conn && !conn.destroyed)) { return; }
+    connect(true).then((ok) => { reconnectWait = ok ? 1000 : Math.min(reconnectWait * 2, 60000); if (!ok) { reconnectLater(); } }).catch(() => reconnectLater());
+  }, reconnectWait);
 }
 
 // ---------------------------------------------------------------- the hub
@@ -75,10 +91,10 @@ async function connect(start) {
       onHub(m).catch((err) => log('remote message failed', { error: err.message }));
     }
   });
-  s.on('close', () => { conn = null; following.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); });
+  s.on('close', () => { conn = null; following.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
-  send({ t: 'hello', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
-  await sendConfig(start);
+  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
+  await sendConfig(false);
   sendChats();
   return true;
 }
@@ -100,12 +116,17 @@ async function sendConfig(turningOn) {
 
 async function onHub(m) {
   switch (m.t) {
-    case 'welcome': windowId = m.window; break;
+    case 'welcome':
+      windowId = m.window;
+      // A hub from an older build (one that ran only for phone access) is asked to end; the window
+      // then starts the current one.
+      if (!m.protocol || m.protocol < PROTOCOL) { log('replacing an older hub', { protocol: m.protocol || 1 }); send({ t: m.protocol ? 'quit' : 'off' }); }
+      break;
     case 'status':
       status = m;
       showStatus();
       if (pairPanel) { pairPanel.webview.postMessage({ type: 'status', status: m }); }
-      if (!m.on) { conn && conn.destroy(); }
+      if (!m.on) { closePairing(); }
       break;
     case 'follow':
       if (m.on) { following.add(m.chat); } else { following.delete(m.chat); }
@@ -149,6 +170,12 @@ async function answer(m) {
       case 'accounts':
         return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
       case 'folders': return { ok: true, data: folders(m.path) };
+      case 'projects': return { ok: true, data: projectList() };
+      case 'transcript': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        return { ok: true, data: transcript(session, m) };
+      }
       case 'start': {
         const account = host.accounts().find((a) => a.id === m.account);
         const folder = typeof m.folder === 'string' ? path.resolve(m.folder) : '';
@@ -183,6 +210,14 @@ function folders(at) {
     folders: list.map((name) => ({ name, path: path.join(dir, name) })),
     projects: at ? [] : host.projects().slice(0, 30).map((p) => ({ name: path.basename(p.path), path: p.path, display: display(p.path) })),
   };
+}
+
+/** The known projects and the folders of open chats, for Link. */
+function projectList() {
+  const known = host.projects().map((p) => ({ name: path.basename(p.path), path: p.path, display: display(p.path) }));
+  const open = [...new Set(host.sessions().map((s) => s.cwd).filter(Boolean))].map((p) => ({ name: path.basename(p), path: p, display: display(p) }));
+  const seen = new Set();
+  return [...open.map((p) => ({ ...p, open: true })), ...known].filter((p) => (seen.has(p.path) ? false : seen.add(p.path)));
 }
 
 // ---------------------------------------------------------------- chats
@@ -235,7 +270,7 @@ function showStatus() {
 }
 
 async function pair() {
-  if (!(await connect(true))) { vscode.window.showErrorMessage(t('remoteHubFailed')); return; }
+  if (!status.on && !(await turnOn())) { return; }
   send({ t: 'pairStart' });
 }
 

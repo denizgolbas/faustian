@@ -1,0 +1,180 @@
+// The hub core and Faustian Link, end to end: a real hub in a scratch home, two fake windows on its
+// socket, and a Link client. Run: node test/link-hub.test.js (any Node; HUB_NODE picks the hub's).
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-link-'));
+process.env.HOME = HOME; // Link finds the socket under the home it runs in
+const link = require('../link/client');
+const ops = require('../link/ops');
+const SOCK = path.join(HOME, '.faustian', 'remote', 'hub.sock');
+const PORT = 47398;
+
+let failed = 0;
+let passed = 0;
+const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra || '')); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function fakeWindow(label, chats, sessions) {
+  return new Promise((resolve) => {
+    const s = net.connect(SOCK);
+    const w = { s, label, status: null, requests: [], id: null };
+    let buf = '';
+    s.on('data', (d) => {
+      buf += d;
+      let at;
+      while ((at = buf.indexOf('\n')) >= 0) {
+        const m = JSON.parse(buf.slice(0, at)); buf = buf.slice(at + 1);
+        if (m.t === 'welcome') { w.id = m.window; w.protocol = m.protocol; resolve(w); }
+        if (m.t === 'status') { w.status = m; }
+        if (m.t === 'request') {
+          w.requests.push(m.kind);
+          let reply = { ok: false, error: 'no' };
+          if (m.kind === 'transcript') {
+            const items = sessions[m.chat] || [];
+            const end = Number.isInteger(m.before) ? m.before : items.length;
+            const start = Math.max(0, end - (m.limit || 20));
+            reply = { ok: true, data: { state: 'idle', items: items.slice(start, end), nextBefore: start || null } };
+          }
+          if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'a1', toolName: 'Claude Code', label: 'Work' }] }; }
+          if (m.kind === 'projects') { reply = { ok: true, data: [{ name: 'proj', path: '/p/proj' }] }; }
+          s.write(JSON.stringify({ t: 'reply', id: m.id, ...reply }) + '\n');
+        }
+      }
+    });
+    s.on('connect', () => {
+      s.write(JSON.stringify({ t: 'hello', role: 'window', label }) + '\n');
+      s.write(JSON.stringify({ t: 'chats', list: chats }) + '\n');
+    });
+  });
+}
+
+const chat = (id, nickname, state = 'idle') => ({ id, nickname, tool: 'claude', toolName: 'Claude Code', accountLabel: 'Work', cwd: '/p/proj', project: 'proj', title: 't', state, autoApprove: false, options: [] });
+// The Same Wi-Fi server listens on the computer's network addresses, not on loopback.
+const lanAddress = () => Object.values(os.networkInterfaces()).flat().find((a) => a && a.family === 'IPv4' && !a.internal);
+const portOpen = (port) => new Promise((r) => {
+  const a = lanAddress();
+  if (!a) { r(false); return; }
+  const s = net.connect(port, a.address);
+  s.once('connect', () => { s.destroy(); r(true); });
+  s.once('error', () => r(false));
+});
+
+async function main() {
+  const hubPath = path.join(__dirname, '..', 'remote', 'hub.js');
+  const hub = spawn(process.env.HUB_NODE || process.execPath, [hubPath], { env: { ...process.env, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
+  process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); });
+  for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
+  check('hub socket is up', fs.existsSync(SOCK));
+
+  // Link with no window yet: it connects; asking for accounts says no window is open.
+  const c = link.connect({ name: 'test', reconnect: false });
+  const me = await c.call('whoami');
+  check('whoami: a client with the read grant', me.role === 'client' && me.grants.includes('read'), JSON.stringify(me));
+  try { await c.call('accounts.list'); check('accounts with no window refused', false); } catch (err) { check('accounts with no window refused', /no Faustian window/.test(err.message), err.message); }
+
+  const transcriptA = Array.from({ length: 30 }, (_, i) => ({ at: i, kind: 'agent', text: `line ${i}` }));
+  const w1 = await fakeWindow('One', [chat('c1', 'Deli Recep'), chat('c2', 'Varyemez Temel', 'running')], { c1: transcriptA });
+  const w2 = await fakeWindow('Two', [chat('c3', 'Uzun Temel')], {});
+  check('windows are told the hub protocol', w1.protocol === 2);
+  await sleep(300);
+
+  const list = await c.call('chats.list');
+  check('chats of both windows listed', list.length === 3 && new Set(list.map((x) => x.window)).size === 2, JSON.stringify(list.map((x) => x.key)));
+  check('a chat summary has key, nickname, state', list.every((x) => x.key && x.nickname && x.state));
+  const running = await c.call('chats.list', { state: 'running' });
+  check('chats filtered by state', running.length === 1 && running[0].nickname === 'Varyemez Temel');
+
+  const page = await c.call('chat.read', { chat: 'Deli Recep', limit: 10 });
+  check('chat.read by nickname: last page', page.items.length === 10 && page.items[9].text === 'line 29' && page.nextBefore === 20, JSON.stringify(page).slice(0, 200));
+  const page2 = await c.call('chat.read', { chat: list.find((x) => x.nickname === 'Deli Recep').key, before: page.nextBefore, limit: 10 });
+  check('chat.read by key, the page before', page2.items[0].text === 'line 10' && page2.chat.endsWith(':c1'));
+  const byLast = await c.call('chat.read', { chat: 'Recep' }).catch((e) => e);
+  check('a nickname\'s last word finds the chat', byLast.items && byLast.items.length === 20);
+  const twice = await c.call('chat.read', { chat: 'Temel' }).catch((e) => e);
+  check('a word two chats share is an error naming both', twice instanceof Error && /2 chats/.test(twice.message), String(twice.message));
+  const none = await c.call('chat.read', { chat: 'Nobody' }).catch((e) => e);
+  check('an unknown chat is an error', none instanceof Error && /no chat named/.test(none.message));
+  const bad = await c.call('chat.read', { chat: 'Deli Recep', limit: 1000 }).catch((e) => e);
+  check('arguments are checked against the table', bad instanceof Error && /at most 100/.test(bad.message), String(bad.message));
+  const extra = await c.call('chat.read', { chat: 'Deli Recep', nope: 1 }).catch((e) => e);
+  check('unknown arguments are refused', extra instanceof Error && /unknown argument/.test(extra.message));
+  const unknown = await c.call('chat.delete', {}).catch((e) => e);
+  check('unknown operations are refused', unknown instanceof Error && /unknown operation/.test(unknown.message));
+
+  const accounts = await c.call('accounts.list');
+  check('accounts through a window', accounts.length === 1 && accounts[0].label === 'Work');
+  const projects = await c.call('projects.list');
+  check('projects through a window', projects.length === 1 && projects[0].name === 'proj');
+
+  // A client that behaves like a window registers nothing and gets no requests.
+  const rogue = await new Promise((resolve) => {
+    const s = net.connect(SOCK);
+    s.on('connect', () => {
+      s.write(JSON.stringify({ t: 'hello', role: 'client', client: { name: 'rogue' } }) + '\n');
+      s.write(JSON.stringify({ t: 'chats', list: [chat('x1', 'Sahte Ajan')] }) + '\n');
+      s.write(JSON.stringify({ t: 'config', config: { expiresAt: Date.now() + 3600e3, methods: ['lan'], lanPort: PORT } }) + '\n');
+      setTimeout(() => resolve(s), 400);
+    });
+  });
+  const after = await c.call('chats.list');
+  check('a client cannot register chats', !after.some((x) => x.nickname === 'Sahte Ajan'));
+  check('a client cannot turn on phone access', !(await portOpen(PORT)) && !(w1.status && w1.status.on));
+  rogue.destroy();
+
+  // Phone access on and off from a window: the socket stays up.
+  w1.s.write(JSON.stringify({ t: 'config', config: { methods: ['lan'], lanPort: PORT, expiresAt: Date.now() + 3600e3 } }) + '\n');
+  for (let i = 0; i < 30 && !(await portOpen(PORT)); i++) { await sleep(100); }
+  check('phone access on: its port listens', await portOpen(PORT));
+  check('windows are told it is on', w1.status && w1.status.on === true && w2.status && w2.status.on === true);
+  w1.s.write(JSON.stringify({ t: 'off' }) + '\n');
+  await sleep(500);
+  check('phone access off: its port closes', !(await portOpen(PORT)));
+  check('windows are told it is off', w1.status && w1.status.on === false);
+  check('the socket stays up after phone access is off', (await c.call('chats.list')).length === 3);
+  check('the hub still runs', hub.exitCode === null);
+  // Settings sent without a time do not turn it back on.
+  w1.s.write(JSON.stringify({ t: 'config', config: { methods: ['lan'], lanPort: PORT } }) + '\n');
+  await sleep(400);
+  check('settings alone leave phone access off', !(await portOpen(PORT)));
+
+  // A window closing takes its chats with it.
+  w2.s.destroy();
+  await sleep(300);
+  check('a closed window\'s chats are gone', (await c.call('chats.list')).length === 2);
+
+  // A transcript page, as the window builds it.
+  const { transcript } = require('../link/transcript');
+  const items = [
+    { kind: 'user', text: 'hi', label: 'A → B' },
+    { kind: 'agent', text: 'x'.repeat(3000) },
+    { kind: 'tool', title: 'Edit', toolKind: 'edit', status: 'completed', diffs: [{ path: '/a.js', oldText: 'secret old', newText: 'secret new' }], locations: [], output: Array.from({ length: 20 }, (_, i) => i).join('\n') },
+    { kind: 'permission', id: 'p1', title: 'Run', detail: 'ls', options: [{ id: 'o1', label: 'Allow', kind: 'allow_once' }], decision: null },
+  ];
+  const tr = transcript({ nickname: 'N', state: 'permission', items }, {});
+  check('transcript: sender kept, long text cut with a note', tr.items[0].from === 'A → B' && tr.items[1].text.length < 2100 && /1000 more characters/.test(tr.items[1].text));
+  check('transcript: tools give paths, no diffs, a few output lines', tr.items[2].paths[0] === '/a.js' && !JSON.stringify(tr.items[2]).includes('secret') && tr.items[2].output.split('\n').length === 8);
+  check('transcript: the open permission card is given', tr.permission && tr.permission.id === 'p1' && tr.permission.options[0].kind === 'allow_once');
+  const tp = transcript({ nickname: 'N', state: 'idle', items }, { limit: 2, before: 3 });
+  check('transcript: paging', tp.items.map((i) => i.at).join() === '1,2' && tp.nextBefore === 1);
+
+  // The table covers what the hub answers.
+  check('every operation in the table has a grant and a description', ops.OPS.every((op) => op.grant && op.description));
+
+  // The last window and client gone: the hub ends after its idle time.
+  w1.s.destroy();
+  c.close();
+  for (let i = 0; i < 40 && hub.exitCode === null; i++) { await sleep(100); }
+  check('the hub ends once nothing is connected', hub.exitCode === 0, String(hub.exitCode));
+
+  const logText = fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8');
+  check('the log records clients and phone access', /client connected/.test(logText) && /phone access on/.test(logText) && /phone access off/.test(logText));
+
+  console.log(`\nlink and hub: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });
