@@ -23,6 +23,14 @@ button { font: inherit; color: inherit; }
 #view { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
 #view.frame { overflow: hidden; }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: #141417; }
+iframe[hidden] { display: none; }
+
+/* Chat and Previews, while a chat is open. */
+#tabs { display: flex; gap: 6px; padding: 6px 14px 8px; border-bottom: 1px solid var(--line); }
+#tabs[hidden] { display: none; }
+#tabs button { flex: 1; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
+#tabs button.on { background: var(--card); color: var(--text); border-color: var(--line2); }
+.toast { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 18px); padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line2); font-size: 14px; z-index: 10; }
 
 .pad { padding: 16px 14px calc(env(safe-area-inset-bottom) + 24px); }
 .note { color: var(--muted); font-size: 14px; }

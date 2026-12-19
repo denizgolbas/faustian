@@ -11,6 +11,7 @@ const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
+const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
 const DIR = path.join(HOME, '.faustian', 'remote');
@@ -19,10 +20,12 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices', 'docker'];
+const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
+/** The phone's previews of this window's chats (remote/phonefiles.js). */
+let previews = null;
 let conn = null;
 let windowId = '';
 let status = { on: false, methods: [], phones: 0, addresses: [] };
@@ -49,6 +52,7 @@ const log = (...a) => host.log(...a);
 
 function init(h) {
   host = h;
+  previews = phoneFiles.create(h);
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
   item.command = 'faustian.remote.menu';
   host.context.subscriptions.push(item, { dispose: () => { disposed = true; if (conn) { conn.destroy(); } } });
@@ -78,9 +82,27 @@ function tryConnect() {
   });
 }
 
-/** Connects to the hub; with `start`, starts it first when none is running. */
-async function connect(start) {
-  if (conn && !conn.destroyed) { return true; }
+/** A join in progress: callers at the same moment wait for it instead of joining twice. */
+let joining = null;
+
+/**
+ * Connects to the hub; with `start`, starts it first when none is running. Two joins at once
+ * (activation, a work item or a device call) would start two hubs and leave this window joined
+ * twice, one of them a window that never answers; they share one instead.
+ */
+function connect(start) {
+  if (conn && !conn.destroyed) { return Promise.resolve(true); }
+  if (joining) {
+    // A join that may not start the hub does not answer one that may: try again after it.
+    return joining.start || !start ? joining : joining.then((ok) => ok || connect(true));
+  }
+  const p = join(start).finally(() => { if (joining === p) { joining = null; } });
+  p.start = !!start;
+  joining = p;
+  return p;
+}
+
+async function join(start) {
   let s = await tryConnect();
   if (!s && start) {
     const hub = path.join(__dirname, 'hub.js');
@@ -197,6 +219,8 @@ async function answer(m) {
       case 'accounts':
         return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
       case 'folders': return { ok: true, data: folders(m.path) };
+      // A phone's previews: read only, by the path rules of remote/files.js.
+      case 'previews': case 'file': return previews.answer(m);
       case 'projects': return { ok: true, data: projectList() };
       case 'confirmDevice': {
         // A Link caller wants to erase or delete a device: only the user can allow it.

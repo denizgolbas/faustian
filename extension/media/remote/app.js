@@ -20,6 +20,8 @@
     chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
+    chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
+    refused: { denied: 'Bu dosya telefonda hiç gösterilmez (anahtarlar, parolalar, .env, .git ve hesap klasörleri).', outside: 'Telefonda yalnızca bu sohbetin klasöründeki ya da ajanının gösterdiği dosyalar açılır.', missing: 'Dosya artık yerinde değil.', notFile: 'Bu bir dosya değil.', bad: 'Geçersiz yol.', other: 'Dosya açılamadı.' },
   } : {
     pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
     compare: 'Check that the computer shows the same code, and approve it there.', pairing: 'Pairing…', connecting: 'Connecting…',
@@ -29,6 +31,8 @@
     chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
+    chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
+    refused: { denied: 'This file is never shown on the phone (keys, passwords, .env, .git and account folders).', outside: 'The phone opens only files in this chat\'s folder, or ones its agent pointed at.', missing: 'The file is not there any more.', notFile: 'This is not a file.', bad: 'Not a valid path.', other: 'The file could not be opened.' },
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -39,6 +43,18 @@
 
   // ---- Connection ----
   let sock = null, channel = null, computer = null, strings = null, chats = [], following = null, waiting = new Map(), nextId = 1;
+  /** Parts of a large file the hub sends ahead of its reply, by request. */
+  const chunks = new Map();
+  /** The Previews tab of the chat open (previews.js). */
+  const previews = window.FaustianPhonePreviews({
+    request: (m, timeout) => request(m, timeout),
+    send: (m) => send(m),
+    W,
+    host: view,
+    cwd: () => (chats.find((x) => following && x.key === following.key) || {}).cwd || '',
+    show: () => showTab('previews'),
+    toast: (text) => toast(text),
+  });
 
   /** Addresses this page may open: an HTTPS page cannot reach plain HTTP ones. */
   const usable = (list) => list.filter((u) => location.protocol !== 'https:' || u.startsWith('https://'));
@@ -102,8 +118,8 @@
   }
 
   function send(m) { if (sock && channel) { sock.send(JSON.stringify(channel.wrap(m))); } }
-  function request(m) {
-    return new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ ...m, id }); setTimeout(() => { if (waiting.delete(id)) { resolve({ ok: false, error: 'timeout' }); } }, 60000); });
+  function request(m, timeout = 60000) {
+    return new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ ...m, id }); setTimeout(() => { chunks.delete(id); if (waiting.delete(id)) { resolve({ ok: false, error: 'timeout' }); } }, timeout); });
   }
 
   function onMessage(m) {
@@ -118,8 +134,18 @@
       }
       case 'addresses': { const pc = store.computers[computer.fp]; pc.addresses = mergeAddresses(m.list, pc.addresses); save(store); break; }
       case 'chats': chats = m.list || []; if (!following) { showChats(); } else { updateHeader(); } break;
-      case 'update': if (following && m.chat === following.key && following.frame) { following.frame.contentWindow.postMessage(m.msg, '*'); } break;
-      case 'reply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
+      case 'update': if (following && m.chat === following.key && following.frame) { following.frame.contentWindow.postMessage(m.msg, '*'); previews.update(m.msg || {}); } break;
+      case 'chunk': { if (!waiting.has(m.id)) { break; } const list = chunks.get(m.id) || []; list[m.n] = m.data; chunks.set(m.id, list); break; }
+      case 'reply': {
+        const done = waiting.get(m.id);
+        // A file sent in chunks: its parts are put back together before the reply is given.
+        if (m.data && m.data.chunks) { m.data.data = (chunks.get(m.id) || []).join(''); }
+        chunks.delete(m.id);
+        if (done) { waiting.delete(m.id); done(m); }
+        break;
+      }
+      case 'devFrame': previews.frame(m); break;
+      case 'sims': previews.sims(m); break;
       default:
     }
   }
@@ -194,6 +220,8 @@
   const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
   function showChats() {
     following = null;
+    previews.close();
+    $('#tabs').hidden = true;
     $('#back').hidden = true;
     $('#sub').textContent = '';
     const order = { permission: 0, running: 1, starting: 2 };
@@ -207,12 +235,38 @@
   function updateHeader() {
     if (!following) { return; }
     const c = chats.find((x) => x.key === following.key);
-    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [W.states[c.state] || c.state, c.toolName && `${c.toolName} · ${c.accountLabel}`].filter(Boolean).join(' · '); }
+    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [W.states[c.state] || c.state, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '); }
+  }
+
+  /** Chat or Previews, while a chat is open. The hidden one stays as it was, its place kept. */
+  function showTab(which) {
+    if (!following || !following.frame) { return; }
+    $('#tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === which));
+    const before = following.tab;
+    following.tab = which;
+    if (which === 'previews' && before !== 'previews') { previews.showTab(); }
+    if (which === 'chat' && before !== 'chat') { previews.hideTab(); }
+    following.frame.hidden = which !== 'chat';
+    view.querySelectorAll('iframe.previews').forEach((f) => { f.hidden = which !== 'previews'; });
+  }
+
+  function toast(text) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = text;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 3500);
   }
 
   function openChat(key) {
     if (following) { send({ t: 'unfollow', chat: following.key }); }
-    following = { key, frame: null, meta: null };
+    previews.close();
+    previews.open(key);
+    following = { key, frame: null, meta: null, tab: 'chat' };
+    const tabs = $('#tabs');
+    tabs.innerHTML = `<button data-tab="chat" class="on">${esc(W.chatTab)}</button><button data-tab="previews">${esc(W.previewsTab)}</button>`;
+    tabs.hidden = false;
+    tabs.querySelectorAll('button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
     $('#back').hidden = false;
     updateHeader();
     // The editor's chat screen, in a frame of this page (same origin, so the same strict rules apply).
@@ -226,10 +280,15 @@
 
   /** What the chat screen asks for: some things are done here on the phone, the rest goes to the computer. */
   window.addEventListener('message', async (e) => {
+    if (following && e.data && e.data.faustianPreview && previews.owns(e.source)) { previews.fromFrame(e.data.msg || {}); return; }
     if (!following || !following.frame || e.source !== following.frame.contentWindow || !e.data || !e.data.faustianChat) { return; }
     const msg = e.data.msg || {};
     const c = chats.find((x) => x.key === following.key) || {};
-    if (msg.type === 'ready' || msg.type === 'copy' || msg.type === 'openFile' || msg.type === 'openDiff' || msg.type === 'showSubagent') { return; }
+    // Files, diffs and subagents open in the Previews tab, read only.
+    if (msg.type === 'openFile') { if (typeof msg.path === 'string' && msg.path) { previews.openFile(msg.path, msg.line); } return; }
+    if (msg.type === 'openDiff') { previews.openDiff(msg.item, msg.index); return; }
+    if (msg.type === 'showSubagent') { previews.showSub(msg.item); return; }
+    if (msg.type === 'ready' || msg.type === 'copy') { return; }
     if (msg.type === 'attach') { $('#file').click(); return; }
     if (msg.type === 'openLink') { window.open(msg.url, '_blank', 'noopener'); return; }
     if (msg.type === 'autoApprove' && !c.autoApprove && !confirm(W.autoAsk)) { return; }
@@ -289,8 +348,9 @@
 
   $('#back').onclick = () => { if (following && following.key) { send({ t: 'unfollow', chat: following.key }); } $('#heading').textContent = (store.computers[computer && computer.fp] || {}).name || 'Faustian'; showChats(); };
 
-  // The chat frame asks the page for the computer's strings before chat.js starts.
-  window.FaustianPhone = { strings: () => strings || {} };
+  // The chat frame asks the page for the computer's strings before chat.js starts. A diff opens
+  // on the phone, not in an editor, so its link says so.
+  window.FaustianPhone = { strings: () => ({ ...(strings || {}), openDiff: (strings && strings.phoneShowDiff) || W.showDiff }) };
 
   // ---- Start ----
   const params = new URLSearchParams(location.hash.slice(1));
