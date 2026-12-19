@@ -171,6 +171,18 @@
         "icon": "$(key)"
       },
       {
+        "command": "faustian.mcp.connectClient",
+        "title": "%cmd.mcpConnect%",
+        "category": "Faustian",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "faustian.mcp.clients",
+        "title": "%cmd.mcpClients%",
+        "category": "Faustian",
+        "icon": "$(list-unordered)"
+      },
+      {
         "command": "faustian.cli.install",
         "title": "%cmd.cliInstall%",
         "category": "Faustian",
@@ -485,6 +497,28 @@
           "type": "string",
           "default": "https://denizgolbas.github.io/faustian/remote/",
           "description": "%cfg.remote.pageUrl%"
+        },
+        "faustian.mcp.agents": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.mcp.agents%"
+        },
+        "faustian.mcp.agentReach": {
+          "type": "string",
+          "enum": ["ask", "linked", "all"],
+          "enumDescriptions": ["%cfg.mcp.reach.ask%", "%cfg.mcp.reach.linked%", "%cfg.mcp.reach.all%"],
+          "default": "ask",
+          "description": "%cfg.mcp.agentReach%"
+        },
+        "faustian.mcp.agentsMayStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.mcp.agentsMayStart%"
+        },
+        "faustian.cli.unattendedAutoApprove": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.cli.unattendedAutoApprove%"
         }
       }
     },

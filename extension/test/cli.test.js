@@ -1,8 +1,8 @@
 // The faustian command, end to end: the CLI (cli/faustian.js) run as a process against
 //   1. nothing (Faustian not running), and --launch starting a fake app;
 //   2. a real hub in a scratch home with fake windows: outputs, --json against cli/schema.json,
-//      exit codes, follow with chat.follow events, and the steering commands answering
-//      "not available yet" while the hub lacks their operations;
+//      exit codes, follow with chat.follow events, the steering commands reaching the window as
+//      the user's terminal, and the FAUSTIAN_CHAT guard;
 //   3. a fake Link hub that has the steering operations as the MCP plan names them (chat.send,
 //      reply.wait, chat.stop, agent.start, permission.answer), for send --wait, allow and start.
 // Run: node test/cli.test.js (any Node; HUB_NODE picks the hub's).
@@ -29,7 +29,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Runs the CLI to its end: its exit code, standard output and error. */
 function run(home, args, { env = {}, input } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, NO_COLOR: '1', FAUSTIAN_LAUNCH: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, NO_COLOR: '1', FAUSTIAN_LAUNCH: '', FAUSTIAN_CHAT: '', FAUSTIAN_CHAT_TOKEN: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     let out = ''; let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
@@ -40,7 +40,7 @@ function run(home, args, { env = {}, input } = {}) {
 
 /** Starts the CLI and leaves it running (follow, --wait); `.done` resolves as run() does. */
 function startCli(home, args, env = {}) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, NO_COLOR: '1', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: home, NO_COLOR: '1', FAUSTIAN_CHAT: '', FAUSTIAN_CHAT_TOKEN: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   children.push(child);
   const r = { child, out: '', err: '' };
   child.stdout.on('data', (d) => { r.out += d; });
@@ -75,7 +75,7 @@ const MODE = { id: 'mode', category: 'mode', current: 'default', choices: [{ val
 function fakeWindow(home, label, chats, sessions) {
   return new Promise((resolve) => {
     const s = net.connect(sockOf(home));
-    const w = { s, label, id: null, follows: new Set(), chats };
+    const w = { s, label, id: null, follows: new Set(), chats, asked: [] };
     let buf = '';
     w.send = (m) => s.write(JSON.stringify(m) + '\n');
     w.setChats = (list) => { w.chats = list; w.send({ t: 'chats', list }); };
@@ -98,6 +98,15 @@ function fakeWindow(home, label, chats, sessions) {
           if (m.kind === 'transcript') { reply = sessions[m.chat] ? { ok: true, data: transcript(sessions[m.chat], m) } : { ok: false, error: 'This chat is closed.' }; }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'claude-work', toolName: 'Claude Code', label: 'Work', color: '#f00' }, { id: 'codex-home', toolName: 'Codex', label: 'Home' }] }; }
           if (m.kind === 'projects') { reply = { ok: true, data: [{ name: 'proj', path: '/p/proj', display: '/p/proj', open: true }, { name: 'site', path: '/p/site', display: '/p/site' }] }; }
+          // Steering, as mcp-server/window.js answers it (the real window code is tested in
+          // link-terminal.test.js); what was asked is kept for the checks.
+          if (['message', 'stop', 'decide', 'startAgent', 'control'].includes(m.kind)) { w.asked.push(m); }
+          if (m.kind === 'reach') { reply = { ok: true, data: {} }; } // the user allows an agent to read another chat
+          if (m.kind === 'message') { reply = { ok: true, data: { status: 'delivered', state: 'running' } }; }
+          if (m.kind === 'stop') { reply = { ok: true, data: { state: 'idle' } }; }
+          if (m.kind === 'decide') { reply = { ok: true, data: { decision: m.option } }; }
+          if (m.kind === 'startAgent') { reply = { ok: true, data: { chat: 'c9', nickname: 'Yeni Ali', account: 'Claude Code · Work', folder: m.folder } }; }
+          if (m.kind === 'control') { reply = { ok: true, data: m.what === 'option' ? { option: m.option, current: m.value } : { autoApprove: !!m.on } }; }
           w.send({ t: 'reply', id: m.id, ...reply });
         }
       }
@@ -311,17 +320,34 @@ async function realHub() {
   const pj = JSON.parse((await run(home, ['permissions', '--json'])).out);
   check('permissions --json matches the schema', !matches(pj, 'permissions') && pj.permissions[0].id === 'p1');
 
-  // Steering: the hub has no such operations yet, so the commands say so.
+  // Steering: from the user's terminal (no token, no FAUSTIAN_CHAT) the hub lets every command
+  // through to the window of the chat.
+  const kinds = { send: 'message', stop: 'stop', start: 'startAgent', allow: 'decide', reject: 'decide', mode: 'control', 'auto-approve': 'control' };
   for (const args of [['send', 'Recep', 'hello'], ['stop', 'Recep'], ['start', '--account', 'claude/work', '--folder', ROOT], ['allow', 'Varyemez Temel'], ['reject', 'varyemez temel'], ['mode', 'Recep', 'default'], ['auto-approve', 'Recep', 'off']]) {
+    const asked = w1.asked.length;
     const r = await run(home, args);
-    check(`${args[0]}: not available yet (exit 1)`, r.code === 1 && /not available yet/.test(r.err), JSON.stringify(r));
+    const got = w1.asked[asked];
+    check(`${args[0]}: from the terminal, to the window as the user`, r.code === 0 && got && got.kind === kinds[args[0]] && got.from && got.from.kind === 'terminal', JSON.stringify({ r, got }));
   }
-  const naj = JSON.parse((await run(home, ['stop', 'Recep', '--json'])).out);
-  check('not available, as JSON', naj.error.code === 'not-available');
+  const started = w1.asked.find((m) => m.kind === 'startAgent');
+  check('start: the account and the folder reach the window', started.account === 'claude-work' && started.folder === ROOT);
+  const startOut = await run(home, ['start', '--account', 'claude/work', '--folder', ROOT, '--json']);
+  check('start --json gives the new chat\'s key', JSON.parse(startOut.out).key === `${w1.id}:c9`, startOut.out);
+  const decided = w1.asked.filter((m) => m.kind === 'decide');
+  check('allow and reject pick the card\'s options', decided[0].item === 'p1' && decided[0].option === 'once' && decided[1].option === 'no');
   const autoNo = await run(home, ['auto-approve', 'Recep', 'on']);
   check('auto-approve on without a terminal or --yes: exit 5', autoNo.code === 5 && /--yes/.test(autoNo.err), JSON.stringify(autoNo));
   const autoYes = await run(home, ['auto-approve', 'Recep', 'on', '--yes']);
-  check('auto-approve on --yes goes to the hub', autoYes.code === 1 && /not available yet/.test(autoYes.err));
+  const autoAsked = w1.asked[w1.asked.length - 1];
+  check('auto-approve on --yes goes to the window, which asks (confirmed: yes)', autoYes.code === 0 && autoAsked.what === 'autoApprove' && autoAsked.on === true && autoAsked.confirmed === 'yes', JSON.stringify(autoAsked));
+  // Run by an agent (FAUSTIAN_CHAT in its environment): no more than the agent.
+  const asAgent = { env: { FAUSTIAN_CHAT: `${w1.id}:c1` } };
+  const agentAllow = await run(home, ['allow', 'Varyemez Temel'], asAgent);
+  check('FAUSTIAN_CHAT: allow is refused (exit 5)', agentAllow.code === 5 && /agents cannot/.test(agentAllow.err), JSON.stringify(agentAllow));
+  const agentAuto = await run(home, ['auto-approve', 'Recep', 'off', '--json'], asAgent);
+  check('FAUSTIAN_CHAT: auto-approve is refused, as JSON', agentAuto.code === 5 && JSON.parse(agentAuto.out).error.code === 'not-allowed', agentAuto.out);
+  const agentRead = await run(home, ['chats'], asAgent);
+  check('FAUSTIAN_CHAT: reading still works', agentRead.code === 0 && /Deli Recep/.test(agentRead.out));
   const modeNo = await run(home, ['mode', 'Recep', 'bypassPermissions']);
   check('an automatic mode without --yes: exit 5', modeNo.code === 5 && /without asking/.test(modeNo.err), JSON.stringify(modeNo));
   const modeShow = await run(home, ['mode', 'Recep']);
@@ -386,7 +412,7 @@ async function realHub() {
   const me = await a.call('whoami');
   const fol = await a.call('chat.follow', { chat: 'Varyemez Temel' });
   await b.call('chat.follow', { chat: 'Varyemez Temel' });
-  check('chat.follow with the read grant only', me.grants.join() === 'read' && fol.chat === `${w1.id}:c2` && fol.state === 'permission');
+  check('chat.follow (a read operation) for a local client', me.role === 'terminal' && me.grants.includes('read') && fol.chat === `${w1.id}:c2` && fol.state === 'permission');
   w1.update('c2', [{ id: 'p1', kind: 'permission', title: 'Run rm -rf build', detail: 'rm -rf build', options: [], decision: 'Allow' }], 'running');
   await until(() => events.length);
   check('a chat.update event carries the changed items as chat.read gives them', events[0].event === 'chat.update' && events[0].state === 'running' && events[0].items[0].at === 0 && events[0].items[0].decision === 'Allow', JSON.stringify(events[0]));

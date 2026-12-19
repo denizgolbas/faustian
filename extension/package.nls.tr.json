@@ -71,5 +71,14 @@
   "walk.phone": "Ajanlarınızı telefondan izleyin",
   "walk.phone.text": "Bilgisayardan uzaktayken sohbetleri okumak ve ajanlara yanıt vermek için bir telefon eşleştirin.\n[Telefonu Eşleştir](command:faustian.remote.pair)",
   "walk.mcp": "Araçları bağlayın",
-  "walk.mcp.text": "MCP sunucularını bir kez ekleyin; ajanlarınız hepsini kullanabilsin.\n[MCP Sunucularını Aç](command:faustian.openMcp)"
+  "walk.mcp.text": "MCP sunucularını bir kez ekleyin; ajanlarınız hepsini kullanabilsin.\n[MCP Sunucularını Aç](command:faustian.openMcp)",
+  "cmd.mcpConnect": "Bir MCP İstemcisi Bağla",
+  "cmd.mcpClients": "MCP İstemcileri",
+  "cfg.mcp.agents": "Faustian'ın başlattığı ajanlara yerleşik faustian MCP sunucusunu ver; onunla diğer ajanlara ulaşırlar: listelerler, sohbetlerini okurlar, mesaj atıp cevap beklerler, ajan başlatırlar.",
+  "cfg.mcp.agentReach": "Bir ajanın faustian MCP sunucusuyla bağlı olduğu (Şununla Konuşur) ve başlattığı sohbetler dışında hangi sohbetleri okuyup mesaj atabileceği ve durdurabileceği.",
+  "cfg.mcp.reach.ask": "Önce diğer sohbetin penceresinde sor; İzin Ver iki sohbeti bağlar",
+  "cfg.mcp.reach.linked": "Yalnızca bağlı sohbetler; diğerleri sormadan reddedilir",
+  "cfg.mcp.reach.all": "Açık her sohbet, sormadan",
+  "cfg.mcp.agentsMayStart": "Ajanların faustian MCP sunucusuyla kendi klasörlerinde ya da bilinen bir projede başka ajanlar başlatmasına izin ver (sen yazana kadar ajan başına en çok 3; bir ajanın başlattığı ajan başlatamaz).",
+  "cfg.cli.unattendedAutoApprove": "Bir betiğin faustian ... --yes ile otomatik onayı ya da otomatik bir modu, pencere önce sana sormadan açmasına izin ver. Kapalıyken bir pencere sorar; bilgisayar başındaki biri yanıtlamalı."
 }

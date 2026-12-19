@@ -137,10 +137,12 @@ function fromHub(err, op) {
   if (err instanceof CliError) { return err; }
   if (err && err.code === 'NOT_RUNNING') { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
   if (err && err.code === 'TIMEOUT') { return new CliError(EXIT.timeout, 'timeout', err.message); }
+  // Run inside an agent's chat that Faustian no longer has: its token names nobody now.
+  if (err && err.code === 'NOT_CONNECTED') { return new CliError(EXIT.notAllowed, 'not-allowed', 'not allowed: this command runs in an agent\'s chat that Faustian no longer knows (FAUSTIAN_CHAT_TOKEN)'); }
   const msg = String((err && err.message) || err);
   if (/^unknown operation|^not built yet/.test(msg)) { return new CliError(EXIT.failed, 'not-available', `not available yet: this Faustian has no ${op} operation`); }
   if (/no Faustian window is open/.test(msg)) { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
-  if (/^not allowed|needs the \S+ grant|refused/i.test(msg)) { return new CliError(EXIT.notAllowed, 'not-allowed', msg); }
+  if (/^not allowed|needs the \S+ grant|refused|agents cannot|did not allow|not confirmed/i.test(msg)) { return new CliError(EXIT.notAllowed, 'not-allowed', msg); }
   if (/names \d+ chats/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
   if (/no chat named|no such|is closed|is gone|does not exist/i.test(msg)) { return new CliError(EXIT.notFound, 'no-chat', msg); }
   return new CliError(EXIT.failed, 'failed', msg);
@@ -162,11 +164,23 @@ async function hubStatus(ctx) {
 }
 
 /**
+ * Where this command runs, for the hub: inside an agent's chat (Faustian sets FAUSTIAN_CHAT and
+ * the chat's token for its agents), where it may do no more than that agent; otherwise it is the
+ * user's own terminal.
+ */
+function whereRun() {
+  const out = {};
+  if (process.env.FAUSTIAN_CHAT_TOKEN) { out.token = process.env.FAUSTIAN_CHAT_TOKEN; }
+  if (process.env.FAUSTIAN_CHAT) { out.chat = process.env.FAUSTIAN_CHAT; }
+  return out;
+}
+
+/**
  * Connects, making sure a window is there to answer. When Faustian is not running: starts it with
  * --launch (or FAUSTIAN_LAUNCH=1), asks on a terminal, and otherwise ends with code 3.
  */
 async function ready(ctx, folder) {
-  ctx.client = link.connect({ name: 'faustian-cli', reconnect: false, timeout: 60000 });
+  ctx.client = link.connect({ name: 'faustian-cli', reconnect: false, timeout: 60000, ...whereRun() });
   const status = await hubStatus(ctx);
   if (status && status.windows.length) { return status; }
   let launch = !!ctx.flags.launch || process.env.FAUSTIAN_LAUNCH === '1';
@@ -291,7 +305,7 @@ async function confirmAutomatic(ctx, chat, what) {
 // ---------------------------------------------------------------- reading
 
 async function cmdStatus(ctx) {
-  ctx.client = link.connect({ name: 'faustian-cli', reconnect: false, timeout: 10000 });
+  ctx.client = link.connect({ name: 'faustian-cli', reconnect: false, timeout: 10000, ...whereRun() });
   const status = await hubStatus(ctx);
   if (!status || !status.windows.length) {
     if (ctx.json) { ctx.emit({ running: false }); } else { ctx.line('Faustian is not running.'); }
@@ -584,7 +598,7 @@ async function cmdSend(ctx) {
   // Following starts before the message goes, so the turn it starts cannot be missed.
   const watch = ctx.flags.wait ? await startWatch(ctx, chat) : null;
   const sent = await call(ctx, 'chat.send', { chat: chat.key, text, ...(ctx.flags.queue ? { queue: true } : {}) });
-  const how = (sent && (sent.state || sent.status)) || 'sent';
+  const how = (sent && (sent.status || sent.state)) || 'sent';
   if (!ctx.flags.wait) {
     if (ctx.json) { ctx.emit({ chat: chat.key, ...(sent && typeof sent === 'object' ? sent : {}) }); } else { ctx.note(`Sent to ${chat.nickname} (${how}).`); }
     return EXIT.ok;

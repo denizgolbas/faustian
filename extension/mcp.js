@@ -15,7 +15,16 @@ const CODEX_FILE = path.join(HOME, '.codex', 'config.toml');
 const GEMINI_FILE = path.join(HOME, '.gemini', 'settings.json');
 
 /** Where a server comes from, in the order a name given twice is settled (first wins). */
-const SOURCES = ['faustian', 'mcpjson', 'claude', 'codex', 'gemini'];
+const SOURCES = ['builtin', 'faustian', 'mcpjson', 'claude', 'codex', 'gemini'];
+
+/**
+ * Faustian's own server (`faustian`, see mcp-server/), set by the extension: listed first, so a
+ * server of the same name found elsewhere does not replace it. Each chat gets its own copy with the
+ * chat's token (`builtin` in forSession); it can be turned off or given to chosen accounts.
+ * @type {{name: string, command: string, args: string[]}|null}
+ */
+let BUILTIN = null;
+function setBuiltin(server) { BUILTIN = server; }
 
 /**
  * The tools a server set up for one tool goes to until the user picks its accounts: a tool's own
@@ -205,7 +214,8 @@ const keyOf = (s) => `${s.source}:${s.scope || ''}:${s.name}`;
 function all(folders = []) {
   const data = load();
   const own = data.servers.map((s) => ({ ...s, source: 'faustian', file: FILE, env: s.env || {}, headers: s.headers || {}, args: s.args || [] }));
-  const found = [...own, ...[...new Set(folders)].flatMap(mcpJsonServers), ...claudeServers(), ...codexServers(), ...geminiServers()];
+  const builtin = BUILTIN ? [{ name: BUILTIN.name, source: 'builtin', scope: null, file: '', type: 'stdio', command: BUILTIN.command, args: BUILTIN.args, env: {}, url: '', headers: {}, off: false }] : [];
+  const found = [...builtin, ...own, ...[...new Set(folders)].flatMap(mcpJsonServers), ...claudeServers(), ...codexServers(), ...geminiServers()];
   return found.map((s) => {
     const choice = data.choices[keyOf(s)] || {};
     const accounts = Array.isArray(choice.accounts) ? choice.accounts : null;
@@ -242,8 +252,9 @@ const within = (folder, scope) => {
  * @param {string} cwd The chat's folder.
  * @param {{http?: boolean, sse?: boolean}} caps What the agent said it can connect to.
  * @param {string[]} native Sources the account's tool already reads by itself.
- * @param {{path?: string[], skipped?: string[]}} [opts] Where commands are looked for; `skipped`
- *   collects the servers left out because their command is missing.
+ * @param {{path?: string[], skipped?: string[], builtin?: object|null}} [opts] Where commands are
+ *   looked for; `skipped` collects the servers left out because their command is missing; `builtin`
+ *   is this chat's own entry for Faustian's server (none: the chat does not get it).
  */
 function forSession(account, cwd, caps = {}, native = [], opts = {}) {
   const folders = [];
@@ -253,6 +264,7 @@ function forSession(account, cwd, caps = {}, native = [], opts = {}) {
     if (!s.enabled || picked.has(s.name) || native.includes(s.source)) { continue; }
     if (s.scope && !within(cwd, s.scope)) { continue; }
     if (!gets(s, account)) { continue; }
+    if (s.source === 'builtin') { if (opts.builtin) { picked.set(s.name, opts.builtin); } continue; }
     if ((s.type === 'http' && !caps.http) || (s.type === 'sse' && !caps.sse) || (s.type === 'stdio' && !s.command) || (s.type !== 'stdio' && !s.url)) { continue; }
     if (!commandFound(s, cwd, opts.path)) { if (opts.skipped) { opts.skipped.push(s.name); } continue; }
     picked.set(s.name, entryOf(s));
@@ -297,4 +309,4 @@ function remove(key) {
   save(data);
 }
 
-module.exports = { all, forSession, gets, commandFound, choose, add, remove, parseToml, FILE, entryOf };
+module.exports = { all, forSession, gets, commandFound, choose, add, remove, parseToml, FILE, entryOf, setBuiltin };

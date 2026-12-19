@@ -24,6 +24,8 @@ const report = require('./report');
 const backup = require('./backup');
 const browser = require('./browser');
 const mcp = require('./mcp');
+const agentLink = require('./mcp-server/window');
+const mcpClients = require('./mcp-server/clients');
 const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
@@ -893,7 +895,9 @@ const linkedTo = (session) => [...(links.get(session.id) || [])].map((id) => ope
 /** Tells an agent, in front of its next prompt, which agents it is connected to and how to message them. */
 function introduce(session) {
   const peers = linkedTo(session);
-  session.preface = peers.length ? t('lIntro', peers.map((p) => `${p.nickname} (${TOOLS[p.account.tool].name}, ${p.cwd.replace(HOME, '~')})`).join('; ')) : '';
+  // Before its agent has started, a chat is taken to get the `faustian` server when it would be offered.
+  const mcpTools = session.mcpGiven !== undefined ? session.mcpGiven : !!agentLink.server(session);
+  session.preface = peers.length ? t(mcpTools ? 'lIntroMcp' : 'lIntro', peers.map((p) => `${p.nickname} (${TOOLS[p.account.tool].name}, ${p.cwd.replace(HOME, '~')})`).join('; ')) : '';
 }
 
 /** Sets whether agent `aId` may message agent `bId`; toggles the current setting. */
@@ -1659,13 +1663,13 @@ async function pickPlace(listing) {
   return chosen && chosen[0] ? { cwd: chosen[0].fsPath, project: true } : undefined;
 }
 
-/** Starts a chat without asking anything: this account, this folder, this first message. */
-function startChat(context, account, cwd, prompt) {
+/** Starts a chat without asking anything: this account, this folder, this first message; or an earlier chat again (`resumeId`). */
+function startChat(context, account, cwd, prompt, resumeId) {
   let command;
   try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return null; }
   const session = new AgentSession({ account, nickname: nextNickname(), cwd, command });
   openPanel(context, session);
-  session.start(prompt);
+  session.start(prompt, resumeId);
   return session;
 }
 
@@ -1891,6 +1895,7 @@ function attachPanel(context, session, panel) {
   // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
+  agentLink.attach(session);
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
@@ -1975,6 +1980,7 @@ function attachPanel(context, session, panel) {
   });
   panel.onDidDispose(() => {
     session.close();
+    agentLink.detach(session);
     open.delete(session.id);
     remote.chatsChanged();
     saveOpenChats();
@@ -2006,6 +2012,7 @@ async function chatAction(context, session, m, insert) {
         break;
       }
       session.autoRelays = 0;
+      agentLink.userWrote(session);
       session.send(m.text);
       break;
     case 'cancel': session.cancel(); break;
@@ -2109,16 +2116,21 @@ function activate(context) {
   AgentSession.log = log;
   // Agents learn that the user has a preview beside the chat, so that they point at files there
   // instead of opening them in another app.
-  AgentSession.systemNote = () => (autoPreviewMode() === 'off' ? '' : [
+  // Agents with the `faustian` server also learn that they can reach the other agents with it.
+  AgentSession.systemNote = (session) => [autoPreviewMode() === 'off' ? '' : [
     'You are running inside Faustian, an editor that shows this chat in a tab. Beside the chat the user has a preview panel.',
     'To show the user an image, PDF, spreadsheet, CSV, Markdown or HTML file, write its full absolute path in your reply, one path per file and no wildcards; Faustian then shows it in that panel.',
     'Images and PDFs you read with your file reading tool are shown there as well.',
     'Do not open files with `open`, a browser or another app to show them to the user, unless the user asks for that app.',
-  ].join(' '));
+  ].join(' '), agentLink.note(session)].filter(Boolean).join('\n\n');
   // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
-  AgentSession.mcpFor = (account, cwd, caps) => {
+  // Faustian's own `faustian` server comes first, with the chat's token (see mcp-server/).
+  mcp.setBuiltin({ name: 'faustian', command: process.execPath, args: [path.join(__dirname, 'mcp-server', 'server.js')] });
+  AgentSession.mcpFor = (account, cwd, caps, session) => {
     const skipped = [];
-    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account), { path: SEARCH_PATH, skipped });
+    const builtin = agentLink.server(session);
+    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account), { path: SEARCH_PATH, skipped, builtin });
+    if (session) { session.mcpGiven = !!builtin && servers.includes(builtin); }
     log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name), missingCommand: skipped });
     return servers;
   };
@@ -2231,10 +2243,28 @@ function activate(context) {
   reloadButton(context);
   updates.start(context, log);
   context.subscriptions.push(vscode.commands.registerCommand('faustian.chooseAgentNames', () => names.pickStyle(t)));
+  // Agents and MCP clients reach this window's chats through the hub (mcp-server/).
+  agentLink.init({
+    t,
+    log,
+    sessionOf: (id) => open.get(id)?.session || null,
+    sessions: () => [...open.values()].map((o) => o.session),
+    links,
+    link: (a, b) => { if (!(links.get(a) || new Set()).has(b)) { toggleLink(a, b); } },
+    limit: AUTO_RELAY_LIMIT,
+    toHub: (msg) => remote.toHub(msg),
+    chatAction: (session, m) => chatAction(context, session, m, () => {}),
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    projects: () => projects.list(),
+    startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
+  });
+  mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
   require('./cli/install').activate(context, t);
   // Phone access: this window joins the hub if one runs, and answers the phones through it.
   remote.init({
+    agentLink,
     context,
     t,
     log,

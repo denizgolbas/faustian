@@ -1,6 +1,6 @@
 # Plan: a Faustian MCP server
 
-Status: proposal. Nothing here is built yet.
+Status: phases 0 to 2 are built. Phase 1: `extension/mcp-server/server.js` (stdio, no SDK), the tools on Link operations, the built-in `faustian` server for every chat with its token, the note to the agent, reach (`faustian.mcp.agentReach`), the shared hop counter, circles, caps, labels, the reply store (`remote/agents.js`). Phase 2: `~/.faustian/bin/faustian-mcp`, *Connect An MCP Client* and *MCP Clients*, hashed client tokens and grants, `answer_permission` (allow once or reject). Also built: the user's terminal and the `FAUSTIAN_CHAT` guard (below), for the CLI. Not built: the README and website section, phase 3 (resources and progress notifications), a "signed in" flag in `list_accounts`; not tried with Claude Desktop, Codex or a real agent, only with stub agents and the test window. One change from the text: the hub logs every call (`hub.log`); `faustian.log` has what each window did.
 
 This plan builds on the hub from phone access (`docs/plans/remote-access.md`, PR #2, branch `feature/remote-access`). It cannot land before that does.
 
@@ -220,6 +220,13 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
 - Tools of a grant that is off are not listed in `tools/list`; a call to one anyway is refused by the hub.
 - A message to a chat in automatic approval or an automatic mode is refused without `autoChats`: it would run whatever the client asks without anyone seeing a card.
 - With no token, or one that was removed, the server answers every tool with "not connected: run Faustian: Connect An MCP Client".
+
+### The user's terminal (the `faustian` command)
+
+- A Link client with neither a token nor a chat is the user's own terminal, trusted as the editor is: every grant above, and `control` (`chat.option`, `chat.autoApprove`, which have no MCP tool), which no outside client or agent gets. Its messages are the user's own (no label; they set the hop counter and caps back; they join a running turn unless `--queue`), it may answer any option of a card, "allow always" too, and start agents in any folder, also continuing an earlier chat (`sessionId`).
+- Automatic modes and automatic approval need a confirmation: the nickname typed on a terminal (`confirmed: 'typed'`), or a script's `--yes` (`'yes'`), which the window confirms in a modal dialog unless `faustian.cli.unattendedAutoApprove` is on.
+- An agent's shell gets no more than the agent: Faustian puts `FAUSTIAN_CHAT` (the chat's id) and the chat's token in every agent's environment, the CLI sends both, and the hub then treats the command as that chat (agent rules, no `permissions`, no `control`). A chat that is gone leaves it reading only. This guards against mistakes; an agent can clear the variables, and its own permission to run commands stays the boundary.
+- The MCP server without a token is never taken for the terminal.
 
 ## Voice commands, later
 

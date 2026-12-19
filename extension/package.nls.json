@@ -71,5 +71,14 @@
   "walk.phone": "Follow your agents from a phone",
   "walk.phone.text": "Pair a phone to read chats and answer agents while you are away from the computer.\n[Pair A Phone](command:faustian.remote.pair)",
   "walk.mcp": "Connect tools",
-  "walk.mcp.text": "Add MCP servers once, and your agents can use them.\n[Open MCP Servers](command:faustian.openMcp)"
+  "walk.mcp.text": "Add MCP servers once, and your agents can use them.\n[Open MCP Servers](command:faustian.openMcp)",
+  "cmd.mcpConnect": "Connect An MCP Client",
+  "cmd.mcpClients": "MCP Clients",
+  "cfg.mcp.agents": "Give the agents Faustian starts the built-in faustian MCP server, through which they reach the other agents: list them, read their chats, message them and wait for their replies, start agents.",
+  "cfg.mcp.agentReach": "Which chats an agent may read, message and stop through the faustian MCP server, besides the ones it is linked to (Talks With) and the ones it started.",
+  "cfg.mcp.reach.ask": "Ask in the other chat's window first; Allow links the two chats",
+  "cfg.mcp.reach.linked": "Only linked chats; others are refused without asking",
+  "cfg.mcp.reach.all": "Every open chat, without asking",
+  "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (at most 3 per agent until you write to it; an agent started by an agent starts none).",
+  "cfg.cli.unattendedAutoApprove": "Let a script turn on automatic approval or an automatic mode with faustian ... --yes without the window asking you first. Off: a dialog asks, which someone must answer at the computer."
 }
