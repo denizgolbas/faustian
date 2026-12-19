@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://denizgolbas.github.io/faustian/">Website</a> · <a href="https://github.com/denizgolbas/faustian/releases">Download</a></p>
 
-An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every chat starts with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
+An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every tab runs the agent you choose: Claude in one tab, Codex in the next, Gemini beside them, each with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
@@ -20,11 +20,13 @@ A Faustian bargain trades tomorrow for convenience today. Developers building to
 
 ## What it does
 
+- **Any agent in any tab.** Every chat tab runs the agent and account you pick for it, so Claude, Codex, Antigravity, Grok, OpenCode and Gemini can work side by side in one window, in the same project or in different ones.
 - **One chat for every agent.** The same timeline, diff boxes, permission cards and composer whether the agent is Claude, Codex or Gemini.
 - **Pick the account per chat.** Each account has its own directory, so several Claude, Codex or Gemini sign-ins can live side by side. Faustian never uses a tool's usual sign-in (`~/.claude`, `~/.codex`), which changes whenever you sign in to another account in the terminal; older cards that did are moved to a folder of their own and keep their earlier chats and settings through links. Only Antigravity, which has a single sign-in, uses its own.
 - **Sign-in in the account's own browser window.** A sign-in page opens in a Chrome/Edge/Chromium profile kept for that account (`~/.faustian/browser/<account>`), never in your everyday browser, which would approve with whatever account is open there. Claude signs in through it directly; Codex uses its device code (copied for you). Each account's window remembers its own sign-in for next time.
 - **Subagents.** Each subagent an agent launches gets its own box in the chat: its task, its tool calls while it runs, and its report.
 - **Agents that talk to each other.** Set, per chat, which other open agents it may message; replies are brought back.
+- **Agent names in your language.** Every agent gets a name, so you can tell them apart and they can address each other. Pick the style with *Choose Agent Names* (in the Accounts panel's `...` menu) or the `faustian.agentNames` setting: by the editor's language (the default), Turkish, English, German, Spanish, Italian, French, Japanese, mythology, or your own list (`faustian.agentNamesCustom`). Open chats keep their names; an agent can be addressed by the last word of its name.
 - **Accounts panel.** Plan, sign-in state and usage windows per account; add an account or start an agent with one.
 - **Notes panel.** Agent instructions (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), Claude memory, specs, skills and commands in one tree, with preview, edit and search.
 - **Automatic approval per chat.** In the mode menu, *Approve Permissions Automatically* makes Faustian answer every permission request of that chat with "allow once" (never "always", which the agent would keep in its own settings). Useful where an agent's own modes still ask, such as Antigravity's Auto mode, which asks before anything it does not count as safe. A tag on the bar shows it is on; it is kept when Faustian restarts.

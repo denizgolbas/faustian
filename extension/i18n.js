@@ -1,8 +1,10 @@
 // Interface strings. English is the default; Turkish is used when the editor language is Turkish.
 const STRINGS = {
   en: {
-    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal,Tulumcu Hıdır,Kayıkçı Nuri,Muhtar Selami,Kuşçu Fikri,Lahanacı Kazım,Mısırcı Halil,Kuymakçı Hayri,Pestilci Zekeriya,Kel Mahmut,Kuru Ramiz,Gırgır Kadir,Ağzıgevşek Nurettin,Pehlivan İsmail,Saatçi Ömer,Yaylacı Ziya,Patlak Hakkı,Takvimci Sabri,Minibüsçü Necati,Bakkal Hilmi,Laf Ebesi Bayram,Kırk Yalan Kemal,Boşboğaz Nazım,Tekerlemeci Rüstem,Sinsi Tahsin,Uykucu Bekir,Zılgıtçı Ferhat,Mızıkçı Hamza,Çıtkırıldım Sadık,Turşucu Rahmi,Ayıboğan Yusuf,Hamsikoli Erol,Keşkekçi Ahmet,Fırtına Murat,Kaçamakçı Cafer,Kara Lastik Şükrü,Kirpi Selim,Tavşan Mehmet,Çakır Sefer,Düdüklü Vahit,Nazlı Mestan,Mangalcı Zeki,Yalancı Cevat,Hesapsız Ali,Maraba Faik',
-    birdFallback: 'Uşak {0}',
+    nameFallback: 'Agent {0}',
+    namesPick: 'Agent Names', namesPickHint: 'The names new agents get; open chats keep theirs', namesSaved: 'Agent names: {0}. New agents get them; open chats keep theirs.',
+    namesCustomEmpty: 'your own list', namesCustomTitle: 'Your Agent Names', namesCustomPrompt: 'Names separated by commas, such as: Ada, Linus, Grace Hopper. An agent can be addressed by the last word of its name.',
+    'names.auto': 'Editor language', 'names.turkish': 'Turkish', 'names.english': 'English', 'names.german': 'German', 'names.spanish': 'Spanish', 'names.italian': 'Italian', 'names.french': 'French', 'names.japanese': 'Japanese', 'names.mythology': 'Mythology', 'names.custom': 'Custom',
     notInstalled: '{0} is not installed',
     nodeMissing: 'Node.js was not found',
     npmMissing: 'npm was not found; install Node.js first',
@@ -122,8 +124,10 @@ const STRINGS = {
     usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests right now. It is asked again in a few minutes.', usageNone: 'No usage recorded yet; it appears after the first request.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'No provider signed in: only the free models are available.',
   },
   tr: {
-    birds: 'Varyemez Temel,Sidikli Cumali,Fıkracı Dursun,Hamsici İdris,Uyanık Rıza,Deli Recep,Kemençeci Hüsnü,Horoncu Şaban,Çaycı Yakup,Fındıkçı Osman,Kaptan Hamdi,Uzun Hasan,Karayağız Yaşar,Gazozcu Ramazan,Telaşlı Muhittin,Dalgacı Cemal,Tulumcu Hıdır,Kayıkçı Nuri,Muhtar Selami,Kuşçu Fikri,Lahanacı Kazım,Mısırcı Halil,Kuymakçı Hayri,Pestilci Zekeriya,Kel Mahmut,Kuru Ramiz,Gırgır Kadir,Ağzıgevşek Nurettin,Pehlivan İsmail,Saatçi Ömer,Yaylacı Ziya,Patlak Hakkı,Takvimci Sabri,Minibüsçü Necati,Bakkal Hilmi,Laf Ebesi Bayram,Kırk Yalan Kemal,Boşboğaz Nazım,Tekerlemeci Rüstem,Sinsi Tahsin,Uykucu Bekir,Zılgıtçı Ferhat,Mızıkçı Hamza,Çıtkırıldım Sadık,Turşucu Rahmi,Ayıboğan Yusuf,Hamsikoli Erol,Keşkekçi Ahmet,Fırtına Murat,Kaçamakçı Cafer,Kara Lastik Şükrü,Kirpi Selim,Tavşan Mehmet,Çakır Sefer,Düdüklü Vahit,Nazlı Mestan,Mangalcı Zeki,Yalancı Cevat,Hesapsız Ali,Maraba Faik',
-    birdFallback: 'Uşak {0}',
+    nameFallback: 'Uşak {0}',
+    namesPick: 'Ajan İsimleri', namesPickHint: 'Yeni ajanların alacağı isimler; açık sohbetler kendi isimlerini korur', namesSaved: 'Ajan isimleri: {0}. Yeni ajanlar bunları alır; açık sohbetler kendi isimlerini korur.',
+    namesCustomEmpty: 'kendi listen', namesCustomTitle: 'Kendi Ajan İsimlerin', namesCustomPrompt: 'Virgülle ayrılmış isimler, örneğin: Ada, Linus, Grace Hopper. Bir ajana isminin son kelimesiyle de seslenilebilir.',
+    'names.auto': 'Editörün dili', 'names.turkish': 'Türkçe', 'names.english': 'İngilizce', 'names.german': 'Almanca', 'names.spanish': 'İspanyolca', 'names.italian': 'İtalyanca', 'names.french': 'Fransızca', 'names.japanese': 'Japonca', 'names.mythology': 'Mitoloji', 'names.custom': 'Kendi listem',
     notInstalled: '{0} kurulu değil',
     nodeMissing: 'Node.js bulunamadı',
     npmMissing: 'npm bulunamadı; önce Node.js kurulmalı',

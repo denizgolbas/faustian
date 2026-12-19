@@ -28,5 +28,18 @@
   "cmd.openMcp": "Open MCP Servers In A Tab",
   "cmd.reloadWindow": "Reload Window",
   "cmd.checkForUpdates": "Check For Updates",
-  "cfg.updates": "Check GitHub every few hours for a newer Faustian release and tell you about it. Nothing is installed by itself."
+  "cfg.updates": "Check GitHub every few hours for a newer Faustian release and tell you about it. Nothing is installed by itself.",
+  "cmd.chooseAgentNames": "Choose Agent Names",
+  "cfg.names": "The names new agents get. Open chats keep theirs; an agent can be addressed by the last word of its name.",
+  "cfg.names.auto": "By the editor's language (Turkish, German, Spanish, Italian, French or Japanese; English otherwise)",
+  "cfg.names.turkish": "Black Sea characters: Varyemez Temel, Deli Recep…",
+  "cfg.names.english": "Lucky Jack, Grumpy Fred, Captain Pete…",
+  "cfg.names.german": "Fleißiger Fritz, Schlauer Hans, Kapitän Klaus…",
+  "cfg.names.spanish": "Don Pepe, Tía Lola, Capitán Paco…",
+  "cfg.names.italian": "Zio Gino, Nonna Pina, Capitano Rocco…",
+  "cfg.names.french": "Tonton Marcel, Tata Josette, Capitaine Albert…",
+  "cfg.names.japanese": "Taro-kun, Hanako-chan, Kenji-sensei…",
+  "cfg.names.mythology": "Mephisto, Prometheus, Hermes, Odin…",
+  "cfg.names.custom": "Your own list, from Agent Names Custom",
+  "cfg.namesCustom": "Your own agent names, used when Agent Names is Custom."
 }

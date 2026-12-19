@@ -25,6 +25,7 @@ const browser = require('./browser');
 const mcp = require('./mcp');
 const agentmarks = require('./agentmarks');
 const updates = require('./updates');
+const names = require('./names');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -310,14 +311,14 @@ function commandFor(account) {
   return { executable: node, args: [entry], env };
 }
 
-/** The first unused bird nickname; a numbered one when all are taken. */
 /** The bird nicknames of earlier versions: a chat brought back with one gets a new name. */
 const OLD_NICKNAMES = new Set(['Eagle', 'Hawk', 'Falcon', 'Kestrel', 'Crane', 'Stork', 'Gull', 'Owl', 'Heron', 'Swift', 'Kartal', 'Şahin', 'Atmaca', 'Doğan', 'Turna', 'Leylek', 'Martı', 'Baykuş', 'Balaban', 'Ebabil']);
 const oldNickname = (name) => !name || OLD_NICKNAMES.has(name) || /^(Bird|Kuş) \d+$/.test(name);
 
+/** The first name of the chosen style (`faustian.agentNames`) that no open chat has; a numbered one when all are taken. */
 function nextNickname() {
   const used = new Set([...open.values()].map((o) => o.session.nickname));
-  return t('birds').split(',').find((b) => !used.has(b)) || t('birdFallback', open.size + 1);
+  return names.nextName(used, (n) => t('nameFallback', n));
 }
 
 /** What a chat's tab shows: the topic once it is known, the model before that. */
@@ -2214,6 +2215,7 @@ function activate(context) {
   showRunning(context);
   reloadButton(context);
   updates.start(context, log);
+  context.subscriptions.push(vscode.commands.registerCommand('faustian.chooseAgentNames', () => names.pickStyle(t)));
 }
 
 /**

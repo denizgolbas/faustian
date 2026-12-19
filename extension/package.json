@@ -2,7 +2,7 @@
   "name": "faustian",
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
-  "version": "0.1.78",
+  "version": "0.1.79",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -132,6 +132,12 @@
         "title": "%cmd.checkForUpdates%",
         "category": "Faustian",
         "icon": "$(cloud-download)"
+      },
+      {
+        "command": "faustian.chooseAgentNames",
+        "title": "%cmd.chooseAgentNames%",
+        "category": "Faustian",
+        "icon": "$(symbol-text)"
       }
     ],
     "keybindings": [
@@ -233,6 +239,11 @@
           "command": "faustian.newChat",
           "when": "view == faustian.accounts",
           "group": "navigation@0"
+        },
+        {
+          "command": "faustian.chooseAgentNames",
+          "when": "view == faustian.accounts",
+          "group": "names@1"
         }
       ],
       "view/item/context": [
@@ -341,6 +352,43 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.updates%"
+        },
+        "faustian.agentNames": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "turkish",
+            "english",
+            "german",
+            "spanish",
+            "italian",
+            "french",
+            "japanese",
+            "mythology",
+            "custom"
+          ],
+          "default": "auto",
+          "enumDescriptions": [
+            "%cfg.names.auto%",
+            "%cfg.names.turkish%",
+            "%cfg.names.english%",
+            "%cfg.names.german%",
+            "%cfg.names.spanish%",
+            "%cfg.names.italian%",
+            "%cfg.names.french%",
+            "%cfg.names.japanese%",
+            "%cfg.names.mythology%",
+            "%cfg.names.custom%"
+          ],
+          "description": "%cfg.names%"
+        },
+        "faustian.agentNamesCustom": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%cfg.namesCustom%"
         }
       }
     },
