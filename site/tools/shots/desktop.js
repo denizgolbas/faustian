@@ -23,7 +23,7 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
 const APP = opt('--app', process.env.FAUSTIAN_APP || path.join(REPO, '.work', 'darwin-arm64', 'Faustian.app'));
 const PORT = +opt('--port', process.env.FAUSTIAN_SHOTS_PORT || 9381);
-const SCENES = args.length ? args : ['overview', 'editor', 'stats', 'mcp', 'projects', 'docker'];
+const SCENES = args.length ? args : ['overview', 'stats', 'editor', 'mcp', 'projects', 'docker'];
 // The real path (macOS's temp folder is behind a link), so the window shortens it to ~ under HOME;
 // short, because the hub's socket (HOME/.faustian/remote/hub.sock) must fit in 103 characters.
 const S = path.join(fs.realpathSync(os.tmpdir()), 'fdesk');
@@ -178,7 +178,8 @@ async function main() {
         const side = await box('.part.sidebar');
         await save('editor', { x: side.x, y: side.y, width: editor.x + editor.width - side.x, height: 400 });
       } else if (name === 'projects') {
-        await save('projects', await box('.part.sidebar'));
+        const side = await box('.part.sidebar');
+        await save('projects', { ...side, height: 520 });
       } else {
         await save(name, await box('.part.editor'));
       }
