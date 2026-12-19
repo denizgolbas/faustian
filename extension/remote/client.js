@@ -7,6 +7,7 @@ const os = require('os');
 const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
@@ -32,6 +33,10 @@ let disposed = false;
 const following = new Set();
 const lastActivity = new Map();
 const waiting = new Map(); // devices request -> resolve
+/** Device events from the hub (lists, runs, frames) for devicesui.js; `connected` after each join. */
+const devEvents = new EventEmitter();
+const devCalls = new Map(); // id -> { resolve, reject, timer }
+let devNext = 1;
 
 const t = (...a) => host.t(...a);
 const log = (...a) => host.log(...a);
@@ -91,11 +96,12 @@ async function connect(start) {
       onHub(m).catch((err) => log('remote message failed', { error: err.message }));
     }
   });
-  s.on('close', () => { conn = null; following.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
+  s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
   send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
   await sendConfig(false);
   sendChats();
+  devEvents.emit('connected');
   return true;
 }
 
@@ -120,7 +126,8 @@ async function onHub(m) {
       windowId = m.window;
       // A hub from an older build (one that ran only for phone access) is asked to end; the window
       // then starts the current one.
-      if (!m.protocol || m.protocol < PROTOCOL) { log('replacing an older hub', { protocol: m.protocol || 1 }); send({ t: m.protocol ? 'quit' : 'off' }); }
+      // So is one without the device service.
+      if (!m.protocol || m.protocol < PROTOCOL || !(m.features || []).includes('devices')) { log('replacing an older hub', { protocol: m.protocol || 1 }); send({ t: m.protocol ? 'quit' : 'off' }); }
       break;
     case 'status':
       status = m;
@@ -140,6 +147,12 @@ async function onHub(m) {
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
       break;
     }
+    case 'devReply': {
+      const c = devCalls.get(m.id);
+      if (c) { devCalls.delete(m.id); clearTimeout(c.timer); if (m.ok) { c.resolve(m.data); } else { c.reject(Object.assign(new Error(m.error || 'failed'), { data: m.data })); } }
+      break;
+    }
+    case 'devEvent': case 'devFrame': devEvents.emit(m.t, m); break;
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
     default:
   }
@@ -171,6 +184,12 @@ async function answer(m) {
         return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
       case 'folders': return { ok: true, data: folders(m.path) };
       case 'projects': return { ok: true, data: projectList() };
+      case 'confirmDevice': {
+        // A Link caller wants to erase or delete a device: only the user can allow it.
+        const yes = t(m.what === 'erase' ? 'devEraseYes' : 'devDeleteYes');
+        const pick = await vscode.window.showWarningMessage(t(m.what === 'erase' ? 'devEraseAsk' : 'devDeleteAsk', m.device), { modal: true, detail: t('devAskedBy', m.caller || 'Link', m.runtime || '') }, yes);
+        return { ok: true, data: { yes: pick === yes } };
+      }
       case 'transcript': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
@@ -355,4 +374,22 @@ function settingsChanged(e) {
   if (conn && e.affectsConfiguration('faustian.remote')) { sendConfig(false); }
 }
 
-module.exports = { init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged };
+/**
+ * Calls the hub's device service (devices/service.js). `confirmed` says the user has already
+ * agreed to an erase or delete in this window.
+ */
+async function devCall(op, args = {}, { confirmed = false, timeout = 15 * 60 * 1000 } = {}) {
+  if (!conn && !(await connect(true))) { throw new Error(t('remoteHubFailed')); }
+  return new Promise((resolve, reject) => {
+    const id = devNext++;
+    const timer = setTimeout(() => { devCalls.delete(id); reject(new Error(`${op}: no answer in time`)); }, timeout);
+    devCalls.set(id, { resolve, reject, timer });
+    send({ t: 'dev', id, op, args, confirmed });
+  });
+}
+
+/** Sends a device message (watch, ack, list, config) when the hub is there. */
+function devSend(msg) { send(msg); }
+const devConnected = () => !!(conn && !conn.destroyed);
+
+module.exports = { devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged };

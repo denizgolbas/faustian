@@ -15,7 +15,7 @@ const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const remote = require('./remote/client');
 const { PreviewPanel } = require('./preview');
-const simulators = require('./simulators');
+const devicesui = require('./devicesui');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
@@ -652,8 +652,8 @@ function syncPreview(select) {
   if (select) { entry.select = select; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
-  const valid = entry.select && (entry.files.includes(entry.select) || entry.select.startsWith('sim:') || (sub && entry.select === subKey(sub.id)));
-  preview.show({ id: entry.session.id, title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
+  const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|run):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
+  preview.show({ id: entry.session.id, title: titleOf(entry.session), color, cwd: entry.session.cwd }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
 }
 
 /** The preview panel's name for a chat's subagent, next to the paths of its files. */
@@ -706,26 +706,53 @@ function addProduced(entry, file) {
   log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
   // A file a running subagent writes joins the list without taking the panel away from it.
   // Nor does it take the panel away from a simulator being watched.
-  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || String(entry.select || '').startsWith('sim:') ? undefined : file); }
+  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || /^(sim|run):/.test(String(entry.select || '')) ? undefined : file); }
 }
 
-/** Shows a booted simulator's screen in the preview beside the chat in front, asking which when several run. */
+/**
+ * Shows a device's screen in the preview beside the chat in front, asking which when several are
+ * there. Shut-down devices are listed too: picking one boots it (see devicesui.js).
+ */
 async function showSimulator() {
-  const list = await simulators.booted();
+  if (!preview) { return; }
+  let list;
+  try { list = await devicesui.listForShow(); } catch (err) { vscode.window.showErrorMessage(t('devFailed', err.message)); return; }
   if (!list.length) { vscode.window.showInformationMessage(t('simNone')); return; }
-  const entry = frontChat();
-  if (!entry || !preview) { vscode.window.showInformationMessage(t('simNoChat')); return; }
-  let sim = list[0];
-  if (list.length > 1) {
-    const picked = await vscode.window.showQuickPick(list.map((s) => ({ label: `$(device-mobile) ${s.name}`, description: s.runtime, sim: s })), { placeHolder: t('simPick') });
+  list.sort((a, b) => (b.state === 'booted') - (a.state === 'booted') || a.name.localeCompare(b.name));
+  let device = list.length === 1 || (list[0].state === 'booted' && list[1].state !== 'booted') ? list[0] : null;
+  if (!device) {
+    const picked = await vscode.window.showQuickPick(list.map((d) => ({ label: `${d.state === 'booted' ? '$(circle-filled)' : '$(circle-outline)'} ${d.name}`, description: [d.runtime, t(`devState.${d.state}`)].filter(Boolean).join(' · '), d })), { placeHolder: t('simPick') });
     if (!picked) { return; }
-    sim = picked.sim;
+    device = picked.d;
   }
-  preview.setSims(list);
-  entry.select = `sim:${sim.udid}`;
-  log('simulator shown', { name: sim.name, runtime: sim.runtime });
-  syncPreview();
+  try { await devicesui.showDevice(device); } catch (err) { vscode.window.showErrorMessage(t('devFailed', err.message)); }
+}
+
+/**
+ * Picks a card (`sim:<id>` or `run:<id>`) in the preview beside the chat in front. With no chat
+ * open, the preview shows it on its own, for the workspace's folder.
+ */
+function showDeviceKey(key) {
+  const entry = frontChat();
+  if (!preview) { return; }
+  if (entry) { entry.select = key; syncPreview(); }
+  else { preview.show({ id: 'devices', title: t('devPreviewTitle'), color: '', cwd: (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath || '' }, [], vscode.ViewColumn.Active, key); }
   preview.reveal();
+}
+
+/** Shows a device's screen in the preview. */
+function showDeviceCard(device) {
+  if (!preview) { return; }
+  preview.setSims([...preview.sims.filter((s) => s.udid !== device.id).map((s) => ({ ...s, id: s.udid, state: 'booted' })), device]);
+  log('device shown', { name: device.name, runtime: device.runtime });
+  showDeviceKey(`sim:${device.id}`);
+}
+
+/** Shows a run's card in the preview, so its progress and then its screen show there. */
+function showRunCard(run) {
+  if (!preview) { return; }
+  preview.runs.set(run.id, run);
+  showDeviceKey(`run:${run.id}`);
 }
 
 /**
@@ -2247,6 +2274,8 @@ function activate(context) {
     projects: () => projects.list(),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
   });
+  // Devices and runs (devicesui.js; the work is done by the hub's device service).
+  devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
   context.subscriptions.push(
     vscode.commands.registerCommand('faustian.remote.pair', () => remote.pair()),
     vscode.commands.registerCommand('faustian.remote.menu', () => remote.menu()),

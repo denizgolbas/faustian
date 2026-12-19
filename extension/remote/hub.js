@@ -18,6 +18,7 @@ const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
+const deviceService = require('../devices/service');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
@@ -65,6 +66,19 @@ const approvals = new Map(); // id -> { phone, resolve }
 const methods = new Map(); // name -> { handle, state, urls, error }
 let localServer = null;
 let localPort = 0;
+/** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
+const deviceSvc = deviceService.create({
+  log,
+  emit: (msg) => toWindows(msg),
+  toViewer: (winId, msg) => { const win = windows.get(winId); if (win) { toWindow(win, msg); } },
+  // Erase and delete asked by a Link caller: the user answers in a window; no window, no.
+  confirm: async (what) => {
+    const win = windows.values().next().value;
+    if (!win) { return false; }
+    const answer = await ask(win, { kind: 'confirmDevice', ...what }, 120000);
+    return !!(answer.ok && answer.data && answer.data.yes);
+  },
+});
 
 // ---------------------------------------------------------------- windows
 
@@ -105,6 +119,12 @@ function onWindowMessage(win, m) {
     case 'revoke': revoke(m.device); break;
     case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;
+    // Devices (devices/service.js): calls, screens and settings from the window's preview and commands.
+    case 'dev': deviceSvc.call(m.op, m.args || {}, { from: 'window', confirmed: !!m.confirmed }).then((data) => toWindow(win, { t: 'devReply', id: m.id, ok: true, data }), (err) => toWindow(win, { t: 'devReply', id: m.id, ok: false, error: err.message, data: err.data })); break;
+    case 'devWatch': deviceSvc.watch(win.id, String(m.device || ''), !!m.on); break;
+    case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
+    case 'devList': deviceSvc.listen(win.id, !!m.on); break;
+    case 'devConfig': deviceSvc.configure(m.config); break;
     default:
   }
 }
@@ -422,7 +442,7 @@ function join(conn, m) {
   const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
   windows.set(win.id, win);
   clearTimeout(idleTimer);
-  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL });
+  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL, features: ['devices'] });
   return { kind: 'window', win };
 }
 
@@ -474,7 +494,9 @@ async function runOp(client, name, args) {
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
-    default: return { ok: false, error: `not built yet: ${name}` };
+    default:
+      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: client.name }) }; }
+      return { ok: false, error: `not built yet: ${name}` };
   }
 }
 
@@ -531,6 +553,8 @@ function phoneOff(why) {
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
   phoneOff(why);
+  // Devices Faustian booted are shut down when Faustian closes, not when a newer hub takes over.
+  deviceSvc.close(why !== 'a window replaced the hub');
   log('hub stopped', { why });
   setTimeout(() => process.exit(0), 300);
 }
@@ -567,7 +591,7 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); broadcastChats(); }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); deviceSvc.gone(peer.win.id); broadcastChats(); }
       if (peer && peer.kind === 'client') { clients.delete(peer.client); }
       idleCheck();
     });
