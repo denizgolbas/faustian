@@ -38,8 +38,9 @@ function check(value, schema, where, out) {
     if (schema.items) { value.forEach((v, i) => check(v, schema.items, `${where}[${i}]`, out)); }
   }
   if (value && typeof value === 'object' && !Array.isArray(value) && schema.properties) {
-    for (const key of schema.required || []) { if (value[key] === undefined) { out.push(`${where === '' ? '' : where + '.'}${key}: is required`); } }
+    for (const key of schema.required || []) { if (value[key] === undefined || value[key] === null) { out.push(`${where === '' ? '' : where + '.'}${key}: is required`); } }
     for (const [key, v] of Object.entries(value)) {
+      if (v === undefined) { continue; }
       const name = where === '' ? key : `${where}.${key}`;
       if (schema.properties[key]) { check(v, schema.properties[key], name, out); continue; }
       if (schema.additionalProperties === false) { out.push(where === '' && LATER[key] ? `${key}: ${LATER[key]} are not built yet` : `${name}: unknown field`); }
