@@ -1,0 +1,323 @@
+// Phone access, the window's side: connects this window to the hub (remote/hub.js, started when
+// needed), tells it which chats are open here, answers what phones ask for, and shows the pairing
+// QR code, the approval of a new phone, the paired devices and a status bar item.
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const { spawn } = require('child_process');
+const vscode = require('vscode');
+const qr = require('./qr');
+
+const HOME = os.homedir();
+const DIR = path.join(HOME, '.faustian', 'remote');
+const SOCK = path.join(DIR, 'hub.sock');
+const SECRET = 'faustian.remote.namedTunnelToken';
+
+/** What extension.js gives: its helpers, so this file needs nothing of its internals. */
+let host = null;
+let conn = null;
+let windowId = '';
+let status = { on: false, methods: [], phones: 0, addresses: [] };
+let item = null;
+let pairPanel = null;
+let pairTimer = null;
+let chatsTimer = null;
+const following = new Set();
+const lastActivity = new Map();
+const waiting = new Map(); // devices request -> resolve
+
+const t = (...a) => host.t(...a);
+const log = (...a) => host.log(...a);
+
+function init(h) {
+  host = h;
+  item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
+  item.command = 'faustian.remote.menu';
+  host.context.subscriptions.push(item, { dispose: () => conn && conn.destroy() });
+  // A hub already running for another window: this window joins it without asking.
+  connect(false).catch(() => {});
+}
+
+// ---------------------------------------------------------------- the hub
+
+function send(msg) { if (conn && !conn.destroyed) { conn.write(JSON.stringify(msg) + '\n'); } }
+
+function tryConnect() {
+  return new Promise((resolve) => {
+    const s = net.connect(SOCK);
+    s.once('connect', () => resolve(s));
+    s.once('error', () => resolve(null));
+  });
+}
+
+/** Connects to the hub; with `start`, starts it first when none is running. */
+async function connect(start) {
+  if (conn && !conn.destroyed) { return true; }
+  let s = await tryConnect();
+  if (!s && start) {
+    const hub = path.join(__dirname, 'hub.js');
+    const child = spawn(process.execPath, [hub], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: true, stdio: 'ignore' });
+    child.unref();
+    log('remote hub started', { pid: child.pid });
+    for (let i = 0; i < 40 && !s; i++) { await new Promise((r) => setTimeout(r, 150)); s = await tryConnect(); }
+  }
+  if (!s) { return false; }
+  conn = s;
+  let buffer = '';
+  s.on('data', (chunk) => {
+    buffer += chunk.toString('utf8');
+    let at;
+    while ((at = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, at);
+      buffer = buffer.slice(at + 1);
+      let m; try { m = JSON.parse(line); } catch { continue; }
+      onHub(m).catch((err) => log('remote message failed', { error: err.message }));
+    }
+  });
+  s.on('close', () => { conn = null; following.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); });
+  s.on('error', () => {});
+  send({ t: 'hello', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
+  await sendConfig(start);
+  sendChats();
+  return true;
+}
+
+/** The settings, to the hub. The time it turns off is only set when the user turns it on. */
+async function sendConfig(turningOn) {
+  const cfg = vscode.workspace.getConfiguration('faustian.remote');
+  const config = {
+    methods: cfg.get('methods', ['auto']),
+    lanPort: cfg.get('lanPort', 47321),
+    pageUrl: cfg.get('pageUrl', ''),
+    keepAwake: cfg.get('keepAwake', true),
+    namedHostname: cfg.get('namedTunnelHostname', ''),
+    namedToken: (await host.context.secrets.get(SECRET)) || '',
+  };
+  if (turningOn) { config.expiresAt = Date.now() + Math.max(1, cfg.get('expiryHours', 12)) * 3600 * 1000; }
+  send({ t: 'config', config });
+}
+
+async function onHub(m) {
+  switch (m.t) {
+    case 'welcome': windowId = m.window; break;
+    case 'status':
+      status = m;
+      showStatus();
+      if (pairPanel) { pairPanel.webview.postMessage({ type: 'status', status: m }); }
+      if (!m.on) { conn && conn.destroy(); }
+      break;
+    case 'follow':
+      if (m.on) { following.add(m.chat); } else { following.delete(m.chat); }
+      break;
+    case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
+    case 'pairing': showPairing(m.link, m.expires); break;
+    case 'paired': closePairing(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
+    case 'approve': {
+      const yes = t('remoteApproveYes');
+      const pick = await vscode.window.showWarningMessage(t('remoteApprove', m.name), { modal: true, detail: t('remoteApproveDetail', m.compare) }, yes);
+      send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
+      break;
+    }
+    case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
+    default:
+  }
+}
+
+/** What a phone asks of this window. */
+async function answer(m) {
+  try {
+    switch (m.kind) {
+      case 'full': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        return { ok: true, data: { type: 'update', full: true, ...session.snapshot(true) } };
+      }
+      case 'post': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        log('phone action', { chat: session.nickname, kind: m.msg.type, device: m.device });
+        await host.chatAction(session, m.msg, null);
+        return { ok: true };
+      }
+      case 'upload': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        const saved = host.saveDropped(session.cwd, m.name, m.mime, m.data);
+        return saved ? { ok: true, data: { insert: '@' + saved + ' ' } } : { ok: false, error: t('dropUnreadable') };
+      }
+      case 'accounts':
+        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
+      case 'folders': return { ok: true, data: folders(m.path) };
+      case 'start': {
+        const account = host.accounts().find((a) => a.id === m.account);
+        const folder = typeof m.folder === 'string' ? path.resolve(m.folder) : '';
+        if (!account) { return { ok: false, error: t('remoteNoAccount') }; }
+        if (!folder || !isDir(folder)) { return { ok: false, error: t('remoteNoFolder') }; }
+        log('phone start', { account: account.id, folder });
+        const session = host.startChat(account, folder);
+        return session ? { ok: true, data: { chat: session.id } } : { ok: false, error: t('remoteStartFailed') };
+      }
+      default: return { ok: false, error: 'unknown request' };
+    }
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+const display = (p) => (p === HOME ? '~' : p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
+
+/** A folder for the phone's folder picker: its subfolders, and the known projects at the start. */
+function folders(at) {
+  const dir = typeof at === 'string' && at ? path.resolve(at) : HOME;
+  if (!isDir(dir)) { throw new Error(t('remoteNoFolder')); }
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { /* unreadable: no subfolders */ }
+  const list = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort((a, b) => a.localeCompare(b)).slice(0, 300);
+  const parent = path.dirname(dir);
+  return {
+    path: dir,
+    display: display(dir),
+    parent: parent !== dir ? parent : null,
+    folders: list.map((name) => ({ name, path: path.join(dir, name) })),
+    projects: at ? [] : host.projects().slice(0, 30).map((p) => ({ name: path.basename(p.path), path: p.path, display: display(p.path) })),
+  };
+}
+
+// ---------------------------------------------------------------- chats
+
+/** The open chats, for the phones' list. Sent a moment after they change. */
+function chatsChanged() {
+  if (!conn || chatsTimer) { return; }
+  chatsTimer = setTimeout(() => { chatsTimer = null; sendChats(); }, 300);
+}
+
+function sendChats() {
+  if (!conn) { return; }
+  send({
+    t: 'chats',
+    list: host.sessions().map((s) => ({
+      id: s.id,
+      nickname: s.nickname,
+      tool: s.account.tool,
+      toolName: host.toolName(s.account.tool),
+      accountLabel: s.account.label,
+      color: s.account.color || '',
+      cwd: s.cwd,
+      project: path.basename(s.cwd || ''),
+      title: host.titleOf(s),
+      state: s.state,
+      autoApprove: !!s.autoApprove,
+      options: (s.options || []).map((o) => ({ id: o.id, category: o.category, choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
+      lastActivity: lastActivity.get(s.id) || 0,
+    })),
+  });
+}
+
+/** A round of changes of a chat: to the phones following it, and its line in their list. */
+function chatUpdated(session, msg) {
+  if (!conn) { return; }
+  lastActivity.set(session.id, Date.now());
+  if (following.has(session.id)) { send({ t: 'update', chat: session.id, msg }); }
+  chatsChanged();
+}
+
+// ---------------------------------------------------------------- the user's side
+
+function showStatus() {
+  if (!item) { return; }
+  if (!status.on) { item.hide(); return; }
+  item.text = `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}`;
+  const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${x.error})` : ''}`);
+  item.tooltip = [t('remoteOnTip', status.phones || 0), ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
+  item.show();
+}
+
+async function pair() {
+  if (!(await connect(true))) { vscode.window.showErrorMessage(t('remoteHubFailed')); return; }
+  send({ t: 'pairStart' });
+}
+
+function showPairing(link, expires) {
+  if (!pairPanel) {
+    pairPanel = vscode.window.createWebviewPanel('faustian.remotePair', t('remotePairTitle'), vscode.ViewColumn.Active, { enableScripts: true });
+    pairPanel.onDidDispose(() => { pairPanel = null; clearTimeout(pairTimer); });
+  }
+  const svg = qr.svg(link, { dark: '#0b0b0d', light: '#ffffff' });
+  const nonce = Math.random().toString(36).slice(2);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const methods = (status.methods || []).map((x) => `<li>${esc(t(`remoteMethod.${x.name}`))}: ${esc(t(`remoteState.${x.state}`))}${x.urls && x.urls.length ? ` · <code>${esc(x.urls[0])}</code>` : ''}${x.error ? ` · ${esc(x.error)}` : ''}</li>`).join('');
+  pairPanel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);display:flex;flex-direction:column;align-items:center;padding:28px;gap:14px;text-align:center}
+.qr{background:#fff;padding:16px;border-radius:14px;width:300px;height:300px}.qr svg{width:100%;height:100%}
+p{max-width:520px;line-height:1.5;margin:0;color:var(--vscode-descriptionForeground)}h2{margin:0}ul{list-style:none;padding:0;margin:0;font-size:12px;color:var(--vscode-descriptionForeground)}code{font-size:11px}</style></head>
+<body><h2>${esc(t('remotePairTitle'))}</h2><div class="qr">${svg}</div><p>${esc(t('remotePairHow'))}</p><p id="left"></p><ul>${methods}</ul>
+<script nonce="${nonce}">const end=${Number(expires)};const el=document.getElementById('left');const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));el.textContent=${JSON.stringify(t('remotePairLeft'))}.replace('{0}',s);};tick();setInterval(tick,1000);</script></body></html>`;
+  pairPanel.reveal();
+  // A code lasts two minutes; a new one is shown before it runs out.
+  clearTimeout(pairTimer);
+  pairTimer = setTimeout(() => { if (pairPanel && conn) { send({ t: 'pairStart' }); } }, Math.max(10000, expires - Date.now() - 15000));
+}
+
+function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
+
+function devices() {
+  if (!conn) { return Promise.resolve([]); }
+  return new Promise((resolve) => {
+    waiting.set('devices', resolve);
+    send({ t: 'devices' });
+    setTimeout(() => { if (waiting.delete('devices')) { resolve([]); } }, 3000);
+  });
+}
+
+async function showDevices() {
+  const list = await devices();
+  if (!list.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
+  const pick = await vscode.window.showQuickPick(list.map((d) => ({
+    label: `${d.online ? '$(circle-filled) ' : ''}${d.name}`,
+    description: t('remoteLastSeen', new Date(d.lastSeen).toLocaleString()),
+    detail: t('remoteRevokeHint'),
+    id: d.id,
+  })), { placeHolder: t('remoteDevicesTitle') });
+  if (!pick) { return; }
+  const yes = t('remoteRevokeYes');
+  if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', pick.label.replace(/^\$\([^)]*\) /, '')), { modal: true }, yes)) === yes) { send({ t: 'revoke', device: pick.id }); }
+}
+
+async function turnOn() {
+  if (!(await connect(true))) { vscode.window.showErrorMessage(t('remoteHubFailed')); return false; }
+  await sendConfig(true);
+  return true;
+}
+
+function turnOff() { send({ t: 'off' }); }
+
+async function menu() {
+  const on = !!(conn && status.on);
+  const pick = await vscode.window.showQuickPick([
+    { label: `$(device-mobile) ${t('remotePair')}`, run: pair },
+    on ? { label: `$(debug-stop) ${t('remoteTurnOff')}`, run: turnOff } : { label: `$(play) ${t('remoteTurnOn')}`, run: turnOn },
+    { label: `$(list-unordered) ${t('remoteDevices')}`, run: showDevices },
+    { label: `$(key) ${t('remoteNamedToken')}`, run: setNamedToken },
+    { label: `$(gear) ${t('remoteSettings')}`, run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'faustian.remote') },
+  ], { placeHolder: on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip') });
+  if (pick) { await pick.run(); }
+}
+
+/** The named tunnel's token, kept in the editor's secret storage; never shown again. */
+async function setNamedToken() {
+  const token = await vscode.window.showInputBox({ title: t('remoteNamedToken'), prompt: t('remoteNamedTokenPrompt'), password: true, ignoreFocusOut: true });
+  if (token === undefined) { return; }
+  if (token.trim()) { await host.context.secrets.store(SECRET, token.trim()); } else { await host.context.secrets.delete(SECRET); }
+  if (conn) { await sendConfig(false); }
+  vscode.window.showInformationMessage(t(token.trim() ? 'remoteNamedTokenSaved' : 'remoteNamedTokenCleared'));
+}
+
+/** Settings changed while the hub runs: it gets them at once. */
+function settingsChanged(e) {
+  if (conn && e.affectsConfiguration('faustian.remote')) { sendConfig(false); }
+}
+
+module.exports = { init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged };

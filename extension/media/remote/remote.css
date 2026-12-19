@@ -1,0 +1,56 @@
+:root {
+  --bg: #0b0b0d; --raise: #141417; --card: #1a1a1f; --line: rgba(255, 255, 255, .08); --line2: rgba(255, 255, 255, .14);
+  --text: #ececf1; --muted: #a3a3ad; --dim: #6c6c77; --ember: #ff6a3d; --ember-hi: #ff8f5e; --ok: #4cc38a; --warn: #f0b041; --bad: #ff5f57;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+body { display: flex; flex-direction: column; height: 100dvh; }
+button { font: inherit; color: inherit; }
+
+#top {
+  display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+  border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px);
+}
+#top .title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+#top .title b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#top .title span { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.icon { border: 0; background: transparent; font-size: 30px; line-height: 1; width: 34px; height: 34px; padding: 0; color: var(--ember-hi); }
+.link { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.link::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.link.on::before { background: var(--ok); }
+.link.wait::before { background: var(--warn); }
+
+#view { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
+#view.frame { overflow: hidden; }
+iframe { border: 0; width: 100%; height: 100%; display: block; background: #141417; }
+
+.pad { padding: 16px 14px calc(env(safe-area-inset-bottom) + 24px); }
+.note { color: var(--muted); font-size: 14px; }
+.center { min-height: 70dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 24px; }
+.center h2 { margin: 0; font-size: 20px; }
+.code { font: 700 34px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .18em; color: var(--ember-hi); padding: 14px 18px; border: 1px solid var(--line2); border-radius: 14px; background: var(--raise); }
+.spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--line2); border-top-color: var(--ember); animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.group { margin: 18px 2px 8px; font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+.chat {
+  display: grid; grid-template-columns: 10px 1fr auto; gap: 4px 12px; align-items: center; width: 100%; text-align: left;
+  padding: 14px; margin-bottom: 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--raise);
+}
+.chat:active { background: var(--card); }
+.chat .dot { width: 10px; height: 10px; border-radius: 50%; grid-row: span 2; }
+.chat .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat .what { grid-column: 2; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat .state { grid-row: span 2; font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.chat .state.running { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.chat .state.permission { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.chat .state.error { color: var(--bad); }
+
+.primary, .secondary {
+  display: block; width: 100%; padding: 14px; border-radius: 13px; font-weight: 600; text-align: center; border: 1px solid var(--line2);
+}
+.primary { background: linear-gradient(180deg, var(--ember-hi), var(--ember)); color: #140804; border-color: transparent; }
+.secondary { background: var(--raise); }
+.row { display: block; width: 100%; text-align: left; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--raise); margin-bottom: 8px; }
+.row small { display: block; color: var(--muted); font-size: 13px; }
+.warn { color: var(--warn); font-size: 13px; }
