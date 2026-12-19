@@ -136,7 +136,11 @@ function discovery() {
   check('describe: Podman by its component', engines.describe({ OperatingSystem: 'fedora' }, { Components: [{ Name: 'Podman Engine' }] }, { kind: 'unix', path: '/run/podman/podman.sock' }).kind === 'podman');
   check('describe: colima by its path', engines.describe({ OperatingSystem: 'Ubuntu 24.04' }, {}, { kind: 'unix', path: '/u/.colima/default/docker.sock' }).kind === 'colima');
   check('label', engines.label({ about: { product: 'OrbStack', cpus: 8, memory: 16 * 1024 ** 3 } }) === 'OrbStack · 8 CPUs · 16.0 GB');
-  check('start hints', engines.startHint('colima', { path: '/u/.colima/work/docker.sock' }).text === 'colima start --profile work' && engines.startHint('desktop').text === 'open -a Docker');
+  if (process.platform === 'win32') {
+    check('start hints (Windows): Docker Desktop.exe, podman machine start', /Docker Desktop\.exe"$/.test(engines.startHint('desktop').text) && engines.startHint('podman').text === 'podman machine start');
+  } else {
+    check('start hints', engines.startHint('colima', { path: '/u/.colima/work/docker.sock' }).text === 'colima start --profile work' && engines.startHint('desktop').text === 'open -a Docker');
+  }
   const es = [{ id: 'a', name: 'a', state: 'stopped', current: true }, { id: 'b', name: 'b', state: 'running' }, { id: 'c', name: 'orb', context: 'orb', state: 'running' }];
   check('choose: setting, then saved, then current running, then first running', engines.choose(es, { setting: 'orb' }).id === 'c' && engines.choose(es, { saved: 'b' }).id === 'b' && engines.choose(es, {}).id === 'b');
 }
@@ -396,9 +400,11 @@ async function withFakeEngine() {
   const { DockerService } = require('../docker/service');
   const home = path.join(TMP, 'home2');
   fs.mkdirSync(home, { recursive: true });
-  const sock = path.join(TMP, 'fake.sock');
+  // A named pipe on Windows, as Docker Desktop's; a Unix socket elsewhere.
+  const sock = process.platform === 'win32' ? `\\\\.\\pipe\\faustian-docker-test-${process.pid}` : path.join(TMP, 'fake.sock');
+  const host = process.platform === 'win32' ? `npipe://${sock.replace(/\\/g, '/')}` : `unix://${sock}`;
   const { server, state } = await fakeEngine(sock);
-  const svc = new DockerService({ home, env: { DOCKER_HOST: `unix://${sock}`, PATH: '' }, log: () => {} });
+  const svc = new DockerService({ home, env: { DOCKER_HOST: host, PATH: '' }, log: () => {} });
   svc.shellEnv = {};
   const t0 = Date.now();
   await svc.refreshEngines();
