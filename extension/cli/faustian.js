@@ -198,13 +198,20 @@ function launchCommand(folder) {
   return null;
 }
 
+/** Starts the editor in the background. This CLI runs as the editor's Node; the editor must not. */
+function startEditor(cmd) {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore', env });
+  child.on('error', () => {});
+  child.unref();
+}
+
 async function launchAndWait(ctx, folder) {
   const cmd = launchCommand(folder);
   if (!cmd) { throw new CliError(EXIT.notRunning, 'not-running', 'Faustian is not running, and this command cannot start it here. Start it, then try again.'); }
   ctx.note('Starting Faustian…');
-  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
-  child.on('error', () => {});
-  child.unref();
+  startEditor(cmd);
   const until = Date.now() + (ctx.flags['launch-timeout'] || 30) * 1000;
   while (Date.now() < until) {
     await new Promise((r) => setTimeout(r, 400));
@@ -796,9 +803,7 @@ async function cmdOpen(ctx) {
   const folder = ctx.rest[0] ? path.resolve(ctx.rest[0]) : undefined;
   const cmd = launchCommand(folder);
   if (!cmd) { throw new CliError(EXIT.failed, 'failed', 'cannot start Faustian from here'); }
-  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
-  child.on('error', () => {});
-  child.unref();
+  startEditor(cmd);
   return EXIT.ok;
 }
 

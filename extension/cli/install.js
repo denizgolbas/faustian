@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
+const snap = require('../snap');
 
 const BIN = path.join(os.homedir(), '.local', 'bin');
 const LINK = path.join(BIN, 'faustian');
@@ -24,6 +25,8 @@ function ours(file) {
 const onPath = () => String(process.env.PATH || '').split(path.delimiter).some((p) => path.resolve(p) === BIN);
 
 async function install(context, t) {
+  // The snap puts the command in /snap/bin, which is on PATH already.
+  if (snap.inSnap()) { vscode.window.showInformationMessage(t('cliSnap')); return; }
   try {
     const to = target(context);
     fs.mkdirSync(BIN, { recursive: true });
@@ -43,6 +46,7 @@ async function install(context, t) {
 }
 
 function uninstall(t) {
+  if (snap.inSnap() && !ours(LINK)) { vscode.window.showInformationMessage(t('cliSnapRemove')); return; }
   if (!ours(LINK)) { vscode.window.showInformationMessage(t('cliNotInstalled', LINK)); return; }
   fs.rmSync(LINK, { force: true });
   vscode.window.showInformationMessage(t('cliUninstalled', LINK));

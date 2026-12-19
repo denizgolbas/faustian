@@ -1,0 +1,18 @@
+[Desktop Entry]
+Name=Faustian
+Comment=Agent code editor
+GenericName=Text Editor
+Exec=faustian %F
+Icon=${SNAP}/usr/share/faustian/faustian.png
+Type=Application
+StartupNotify=false
+StartupWMClass=Faustian
+Categories=TextEditor;Development;IDE;
+MimeType=text/plain;inode/directory;
+Actions=new-empty-window;
+Keywords=faustian;agent;claude;codex;gemini;
+
+[Desktop Action new-empty-window]
+Name=New Empty Window
+Exec=faustian --new-window %F
+Icon=${SNAP}/usr/share/faustian/faustian.png
