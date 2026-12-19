@@ -8,10 +8,10 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-devhub-'));
-process.env.HOME = HOME;
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const link = require('../link/client');
 const ops = require('../link/ops');
-const SOCK = path.join(HOME, '.faustian', 'remote', 'hub.sock');
+const SOCK = require('../platform').hubSocket(HOME);
 
 let failed = 0;
 let passed = 0;
@@ -39,9 +39,9 @@ function fakeWindow() {
 }
 
 async function main() {
-  const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
+  const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, USERPROFILE: HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
   process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing its log */ } });
-  for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
+  for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
   const w = await fakeWindow();
   check('the hub says it has the device service', (w.welcome.features || []).includes('devices'));
 

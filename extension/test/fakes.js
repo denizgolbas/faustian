@@ -10,7 +10,7 @@ const Module = require('module');
 const { spawn } = require('child_process');
 
 const HOME = process.env.HOME;
-const SOCK = path.join(HOME, '.faustian', 'remote', 'hub.sock');
+const SOCK = require('../platform').hubSocket(HOME);
 const SERVER = path.join(__dirname, '..', 'mcp-server', 'server.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -52,8 +52,8 @@ function fresh(rel) { const p = require.resolve(rel); delete require.cache[p]; r
 // ------------------------------------------------------------ the hub
 
 async function startHub(extraEnv = {}) {
-  const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500', ...extraEnv }, stdio: 'inherit' });
-  for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
+  const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, USERPROFILE: HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500', ...extraEnv }, stdio: 'inherit' });
+  for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
   return hub;
 }
 
@@ -236,7 +236,7 @@ function mcpClient(env = {}, home = HOME) {
   const clean = { ...process.env };
   delete clean.FAUSTIAN_CHAT_TOKEN;
   delete clean.FAUSTIAN_MCP_TOKEN;
-  const child = spawn(process.execPath, [SERVER], { env: { ...clean, HOME: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [SERVER], { env: { ...clean, HOME: home, USERPROFILE: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const pending = new Map();
   const lines = [];
   let stderr = '';

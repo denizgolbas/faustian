@@ -35,9 +35,33 @@ function linuxProcesses() {
   return out;
 }
 
+/**
+ * The processes on Windows, from one PowerShell call (wmic is gone from recent Windows): the
+ * working set as resident size, and the program's full path when Windows gives it, so the editor's
+ * own processes are found by their folder. Starting PowerShell costs about half a second of CPU,
+ * so a list is kept for ten seconds.
+ */
+const WIN_PS = "Get-CimInstance Win32_Process | ForEach-Object { '{0} {1} {2} 0 {3}' -f $_.ProcessId, $_.ParentProcessId, [int64]($_.WorkingSetSize / 1024), $(if ($_.ExecutablePath) { $_.ExecutablePath } else { $_.Name }) }";
+const winCache = { at: 0, list: null, pending: null };
+function windowsProcesses() {
+  if (winCache.list && Date.now() - winCache.at < 10000) { return Promise.resolve(winCache.list); }
+  if (winCache.pending) { return winCache.pending; }
+  winCache.pending = new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_PS], { timeout: 15000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, out) => {
+      winCache.pending = null;
+      if (err) { reject(err); return; }
+      winCache.list = parsePs(String(out).replace(/\r/g, ''));
+      winCache.at = Date.now();
+      resolve(winCache.list);
+    });
+  });
+  return winCache.pending;
+}
+
 /** Every process, once. */
 function listProcesses() {
   if (process.platform === 'linux') { return Promise.resolve(linuxProcesses()); }
+  if (process.platform === 'win32') { return windowsProcesses(); }
   return new Promise((resolve, reject) => {
     execFile('/bin/ps', ['-axo', 'pid=,ppid=,rss=,%cpu=,comm='], { timeout: 5000, maxBuffer: 16 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(parsePs(out))));
   });
@@ -100,7 +124,7 @@ function appRoot(t, pid, execPath) {
   let at = t.byPid.get(pid);
   while (at) {
     const parent = t.byPid.get(at.ppid);
-    if (!parent || parent.pid <= 1 || !String(parent.comm).startsWith(bundle)) { break; }
+    if (!parent || parent.pid <= 1 || !(process.platform === 'win32' ? String(parent.comm).toLowerCase().startsWith(bundle.toLowerCase()) : String(parent.comm).startsWith(bundle))) { break; }
     at = parent;
   }
   return at ? at.pid : pid;

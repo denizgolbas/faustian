@@ -3,6 +3,7 @@
 // output given line by line.
 const { spawn } = require('child_process');
 const env = require('./env');
+const platform = require('../platform');
 
 /**
  * Starts a job.
@@ -12,7 +13,9 @@ const env = require('./env');
  * @returns {{proc: import('child_process').ChildProcess, done: Promise<number>, kill: (signal?: string) => void}}
  */
 function job(cmd, args, opts = {}) {
-  const proc = spawn(cmd, args, { cwd: opts.cwd, env: { ...env.tools().env, ...(opts.env || {}) }, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  const childEnv = { ...env.tools().env, ...(opts.env || {}) };
+  const spec = platform.spawnSpec(cmd, args, { env: childEnv });
+  const proc = spawn(spec.command, spec.args, { cwd: opts.cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', ...spec.options });
   const split = (stream) => {
     let buf = '';
     proc[stream === 'out' ? 'stdout' : 'stderr'].on('data', (d) => {
@@ -33,6 +36,8 @@ function job(cmd, args, opts = {}) {
   });
   const kill = (signal = 'SIGTERM') => {
     if (proc.exitCode !== null || proc.signalCode) { return; }
+    // Windows has no process groups: the tree is ended with taskkill.
+    if (process.platform === 'win32') { platform.killTree(proc); return; }
     try { process.kill(-proc.pid, signal); } catch { try { proc.kill(signal); } catch { /* gone */ } }
   };
   return { proc, done, kill };

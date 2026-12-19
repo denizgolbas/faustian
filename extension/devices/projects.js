@@ -91,7 +91,7 @@ function detect(root) {
       if (exists(path.join(dir, 'android'))) { found.push({ name: `${app.name} · React Native Android`, kind: 'react-native', platform: 'android', folder: dir, module: 'app', bundle: applicationId(path.join(dir, 'android', 'app')) }); }
     }
   }
-  const insideJs = (p) => [...jsRoots].some((r) => p === r || p.startsWith(r + path.sep));
+  const insideJs = (p) => [...jsRoots].some((r) => require('../platform').isInside(p, r));
   for (const dir of folders(root, 2)) {
     // The native folders of an Expo or React Native app belong to that app's configurations.
     if (insideJs(dir)) { continue; }

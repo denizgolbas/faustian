@@ -5,6 +5,13 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+const platform = require('./platform');
+
+/** execFileSync for a tool, which on Windows may be a `.cmd` (see platform.spawnSpec). */
+function runTool(binary, args, options) {
+  const spec = platform.spawnSpec(binary, args, { env: options.env || process.env });
+  return execFileSync(spec.command, spec.args, { ...options, ...spec.options });
+}
 
 const HOME = os.homedir();
 
@@ -319,7 +326,7 @@ function antigravity(s, opts) {
   if (!opts.binary) { s.note = 'signInMissing'; return; }
   let out = '';
   try {
-    out = execFileSync(opts.binary, ['usage', '--json'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
+    out = runTool(opts.binary, ['usage', '--json'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch (err) {
     out = String((err && (err.stdout || err.stderr)) || '');
   }
@@ -361,7 +368,7 @@ function grok(account, s, opts) {
   s.plan = 'Grok';
   let out = '';
   try {
-    out = execFileSync(opts.binary, ['models'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(account.isDefault ? {} : { GROK_HOME: home }) } });
+    out = runTool(opts.binary, ['models'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(account.isDefault ? {} : { GROK_HOME: home }) } });
   } catch (err) {
     out = String((err && (err.stdout || err.stderr)) || '');
   }

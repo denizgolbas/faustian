@@ -18,6 +18,7 @@ const link = require('../link/client');
 const ops = require('../link/ops');
 const render = require('../link/render');
 const modes = require('../link/modes');
+const platform = require('../platform');
 
 /** Exit codes, as the plan fixes them for scripts. */
 const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3, notFound: 4, notAllowed: 5, permission: 6, timeout: 124 };
@@ -128,7 +129,7 @@ function table(rows) {
   return rows.map((r) => r.map((cell, i) => (i === r.length - 1 ? String(cell || '') : String(cell || '') + ' '.repeat(widths[i] - width(cell || '') + 2))).join('').trimEnd()).join('\n') + '\n';
 }
 
-const display = (p) => { const home = os.homedir(); return p === home ? '~' : p && p.startsWith(home + path.sep) ? '~' + p.slice(home.length) : (p || ''); };
+const display = (p) => platform.tildePath(p, os.homedir());
 
 // ---------------------------------------------------------------- the hub
 
@@ -192,17 +193,30 @@ async function ready(ctx, folder) {
 /** How Faustian is started: the app by its bundle id on macOS, the launcher elsewhere. */
 function launchCommand(folder) {
   const extra = folder ? [folder] : [];
-  if (process.env.FAUSTIAN_LAUNCH_COMMAND) { return ['/bin/sh', ['-c', `${process.env.FAUSTIAN_LAUNCH_COMMAND} "$@"`, 'sh', ...extra]]; }
+  if (process.env.FAUSTIAN_LAUNCH_COMMAND) {
+    if (process.platform === 'win32') { return [process.env.COMSPEC || 'cmd.exe', ['/d', '/s', '/c', `"${[process.env.FAUSTIAN_LAUNCH_COMMAND, ...extra.map((a) => platform.cmdArg(a))].join(' ')}"`], { windowsVerbatimArguments: true }]; }
+    return ['/bin/sh', ['-c', `${process.env.FAUSTIAN_LAUNCH_COMMAND} "$@"`, 'sh', ...extra]];
+  }
   if (process.platform === 'darwin') { return ['open', ['-b', 'dev.faustian.editor', ...extra]]; }
   if (process.env.FAUSTIAN_EDITOR) { return [process.env.FAUSTIAN_EDITOR, extra]; }
   return null;
+}
+
+/**
+ * How the editor is started: on its own, never as Node. The CLI runs with ELECTRON_RUN_AS_NODE=1
+ * (see cli/faustian), and the editor started with that in its environment would run as Node too.
+ */
+function launchOptions(cmd) {
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return { detached: true, stdio: 'ignore', env, ...(cmd[2] || {}) };
 }
 
 async function launchAndWait(ctx, folder) {
   const cmd = launchCommand(folder);
   if (!cmd) { throw new CliError(EXIT.notRunning, 'not-running', 'Faustian is not running, and this command cannot start it here. Start it, then try again.'); }
   ctx.note('Starting Faustian…');
-  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
+  const child = spawn(cmd[0], cmd[1], launchOptions(cmd));
   child.on('error', () => {});
   child.unref();
   const until = Date.now() + (ctx.flags['launch-timeout'] || 30) * 1000;
@@ -263,7 +277,7 @@ function resolveAccount(list, handle) {
 /** A folder by path (relative to here), `.`, or a known project's name. */
 async function resolveFolder(ctx, given) {
   if (!given) { return process.cwd(); }
-  const full = path.resolve(given.replace(/^~(?=\/|$)/, os.homedir()));
+  const full = path.resolve(platform.expandHome(given, os.homedir()));
   try { if (fs.statSync(full).isDirectory()) { return full; } } catch { /* not a path: maybe a project's name */ }
   const projects = await call(ctx, 'projects.list');
   const hits = projects.filter((p) => p.name.toLowerCase() === given.toLowerCase());
@@ -331,7 +345,7 @@ async function cmdChats(ctx) {
   let list = await call(ctx, 'chats.list');
   if (flags.waiting) { list = list.filter((x) => x.state === 'permission'); }
   if (flags.tool) { const t = flags.tool.toLowerCase(); list = list.filter((x) => String(x.tool).toLowerCase() === t || String(x.toolName).toLowerCase().includes(t)); }
-  if (flags.folder) { const f = path.resolve(flags.folder); list = list.filter((x) => x.folder === f || String(x.folder).startsWith(f + path.sep)); }
+  if (flags.folder) { const f = path.resolve(flags.folder); list = list.filter((x) => platform.isInside(x.folder, f)); }
   if (flags.window) { const w = flags.window.toLowerCase(); list = list.filter((x) => x.window === flags.window || String(x.windowLabel).toLowerCase() === w); }
   if (ctx.json) { ctx.emit({ chats: list }); return EXIT.ok; }
   if (!list.length) { ctx.note('No open chats.'); return EXIT.ok; }
@@ -796,7 +810,7 @@ async function cmdOpen(ctx) {
   const folder = ctx.rest[0] ? path.resolve(ctx.rest[0]) : undefined;
   const cmd = launchCommand(folder);
   if (!cmd) { throw new CliError(EXIT.failed, 'failed', 'cannot start Faustian from here'); }
-  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
+  const child = spawn(cmd[0], cmd[1], launchOptions(cmd));
   child.on('error', () => {});
   child.unref();
   return EXIT.ok;

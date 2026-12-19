@@ -41,7 +41,7 @@ function vmProcesses(kind, procs) {
  * @param {{kind: string, about?: {memory: number}}} engine
  */
 async function vmLimit(engine, { home = os.homedir(), searchPath = [] } = {}) {
-  const which = (name) => searchPath.map((d) => path.join(d, name)).find((p) => fs.existsSync(p));
+  const which = (name) => require('../platform').which(name, searchPath);
   const fallback = (engine.about && engine.about.memory) || 0;
   if (engine.kind === 'desktop') { return desktopLimit(home) || fallback; }
   if (engine.kind === 'orbstack' && which('orb')) {

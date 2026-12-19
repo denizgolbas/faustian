@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-mcp-'));
-process.env.HOME = HOME;
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient } = require('./fakes');
 const ops = require('../link/ops');
 
@@ -112,7 +112,7 @@ async function main() {
   viaBin.child.kill();
   const { spawn } = require('child_process');
   const ran = await new Promise((resolve) => {
-    const env = { ...process.env, HOME, FAUSTIAN_MCP_TOKEN: made.data.token };
+    const env = { ...process.env, HOME, USERPROFILE: HOME, FAUSTIAN_MCP_TOKEN: made.data.token };
     delete env.FAUSTIAN_CHAT_TOKEN;
     const c = spawn(bin, [], { env, stdio: ['pipe', 'pipe', 'ignore'] });
     let out = '';

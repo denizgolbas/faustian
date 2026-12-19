@@ -1,4 +1,4 @@
-// Faustian Link's client: joins the hub's socket (~/.faustian/remote/hub.sock) as a client and
+// Faustian Link's client: joins the hub's socket (~/.faustian/remote/hub.sock, a named pipe on Windows) as a client and
 // calls operations (see ops.js). Used by the MCP server and the CLI; runs on any Node, the
 // editor's own included, and needs nothing installed.
 //
@@ -7,10 +7,9 @@
 //   const chats = await c.call('chats.list');
 const net = require('net');
 const os = require('os');
-const path = require('path');
 const { EventEmitter } = require('events');
 
-const SOCK = path.join(os.homedir(), '.faustian', 'remote', 'hub.sock');
+const SOCK = require('../platform').hubSocket(os.homedir());
 
 class NotRunning extends Error {
   constructor() { super('Faustian is not running'); this.code = 'NOT_RUNNING'; }

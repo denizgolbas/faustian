@@ -175,7 +175,11 @@ class NotesProvider {
   linkClaude(node) {
     if (!node || !node.folder) { return; }
     try {
-      fs.symlinkSync('AGENTS.md', path.join(node.folder, 'CLAUDE.md'));
+      // Windows links files only in developer mode; there CLAUDE.md imports AGENTS.md instead.
+      try { fs.symlinkSync('AGENTS.md', path.join(node.folder, 'CLAUDE.md')); } catch (err) {
+        if (process.platform !== 'win32') { throw err; }
+        fs.writeFileSync(path.join(node.folder, 'CLAUDE.md'), '@AGENTS.md\n', { flag: 'wx' });
+      }
       vscode.window.showInformationMessage(t('nLinked'));
     } catch (err) {
       vscode.window.showErrorMessage(err.message);

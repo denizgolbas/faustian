@@ -64,7 +64,10 @@ function parseAdbDevices(text) {
 async function running() {
   if (!env.tools().adb) { return new Map(); }
   // No emulator process, nothing to ask: asking adb would start its server for nothing.
-  try { if (!/qemu-system|emulator\b/.test(await run('ps', ['-axo', 'comm='], { timeout: 5000 }))) { return new Map(); } } catch { /* ask adb */ }
+  // (Windows has no `ps`: adb is asked.)
+  if (process.platform !== 'win32') {
+    try { if (!/qemu-system|emulator\b/.test(await run('ps', ['-axo', 'comm='], { timeout: 5000 }))) { return new Map(); } } catch { /* ask adb */ }
+  }
   let text = '';
   try { text = await adb(['devices', '-l'], { timeout: 8000 }); } catch { return new Map(); }
   const out = new Map();
@@ -117,7 +120,7 @@ async function boot(name) {
   const serial = `emulator-${port}`;
   const emulator = env.tools().emulator;
   if (!emulator) { throw new Error('the Android emulator was not found; set faustian.devices.androidSdk'); }
-  const proc = spawn(emulator, ['-avd', name, '-port', String(port), '-no-window', '-no-boot-anim', '-no-audio', '-no-snapshot-save'], { env: { ...env.tools().env, ...avdEnv() }, stdio: 'ignore', detached: true });
+  const proc = spawn(emulator, ['-avd', name, '-port', String(port), '-no-window', '-no-boot-anim', '-no-audio', '-no-snapshot-save'], { env: { ...env.tools().env, ...avdEnv() }, stdio: 'ignore', detached: true, windowsHide: true });
   proc.unref();
   started.set(name, { proc, serial });
   serials.set(name, serial);
@@ -139,15 +142,16 @@ async function shutdown(name) {
 }
 function shutdownDetached(name) {
   const serial = serials.get(name);
-  if (serial) { spawn(adbPath(), ['-s', serial, 'emu', 'kill'], { stdio: 'ignore', detached: true }).unref(); }
+  if (serial) { spawn(adbPath(), ['-s', serial, 'emu', 'kill'], { stdio: 'ignore', detached: true, windowsHide: true }).unref(); }
 }
 
 /** Wipes an AVD's data: started once with -wipe-data and shut down again. */
 async function erase(name) {
   const emulator = env.tools().emulator;
-  const proc = spawn(emulator, ['-avd', name, '-no-window', '-no-boot-anim', '-no-audio', '-wipe-data'], { env: { ...env.tools().env, ...avdEnv() }, stdio: 'ignore', detached: true });
+  const proc = spawn(emulator, ['-avd', name, '-no-window', '-no-boot-anim', '-no-audio', '-wipe-data'], { env: { ...env.tools().env, ...avdEnv() }, stdio: 'ignore', detached: true, windowsHide: true });
   proc.unref();
   await new Promise((r) => setTimeout(r, 8000));
+  if (process.platform === 'win32') { require('../platform').killTree(proc); return; }
   try { process.kill(-proc.pid, 'SIGTERM'); } catch { /* gone */ }
 }
 
@@ -181,7 +185,7 @@ async function screenshot(name, file) {
   const serial = await serialOf(name);
   await new Promise((resolve, reject) => {
     const out = fs.createWriteStream(file);
-    const p = spawn(adbPath(), ['-s', serial, 'exec-out', 'screencap', '-p'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(adbPath(), ['-s', serial, 'exec-out', 'screencap', '-p'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     p.stdout.pipe(out);
     p.on('error', reject);
     p.on('exit', (code) => out.end(() => (code === 0 ? resolve() : reject(new Error(`screencap failed (${code})`)))));
@@ -249,7 +253,7 @@ async function privacy(name, action, service, pkg) {
 async function record(name, file) {
   const serial = await serialOf(name);
   const remote = `/sdcard/faustian-${Date.now()}.mp4`;
-  const p = spawn(adbPath(), ['-s', serial, 'shell', 'screenrecord', '--time-limit', '180', remote], { stdio: 'ignore' });
+  const p = spawn(adbPath(), ['-s', serial, 'shell', 'screenrecord', '--time-limit', '180', remote], { stdio: 'ignore', windowsHide: true });
   await new Promise((r) => setTimeout(r, 800));
   return {
     file,
@@ -273,7 +277,7 @@ function logStream(name, { pkg }, onLine) {
     const serial = await serialOf(name);
     const pid = (await sh(name, ['pidof', pkg]).catch(() => '')).trim().split(/\s+/)[0];
     if (stopped) { return; }
-    child = spawn(adbPath(), ['-s', serial, 'logcat', '-v', 'brief', '-T', '1', ...(pid ? [`--pid=${pid}`] : ['ReactNativeJS:V', '*:S'])], { stdio: ['ignore', 'pipe', 'ignore'] });
+    child = spawn(adbPath(), ['-s', serial, 'logcat', '-v', 'brief', '-T', '1', ...(pid ? [`--pid=${pid}`] : ['ReactNativeJS:V', '*:S'])], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     let buf = '';
     child.stdout.on('data', (d) => {
       buf += d;

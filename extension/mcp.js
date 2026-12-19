@@ -235,8 +235,10 @@ function commandFound(s, cwd, searchPath = []) {
   const cmd = s.command;
   if (!cmd) { return false; }
   if (path.isAbsolute(cmd)) { return fs.existsSync(cmd); }
-  if (cmd.includes('/')) { return !!cwd && fs.existsSync(path.join(cwd, cmd)); }
+  if (/[\\/]/.test(cmd)) { return !!cwd && fs.existsSync(path.join(cwd, cmd)); }
   const dirs = [...searchPath, ...String(process.env.PATH || '').split(path.delimiter)].filter(Boolean);
+  // On Windows `npx` is npx.cmd: the name is tried with each program extension.
+  if (process.platform === 'win32') { return !!require('./platform').which(cmd, dirs); }
   return dirs.some((dir) => { try { return fs.statSync(path.join(dir, cmd)).isFile(); } catch { return false; } });
 }
 

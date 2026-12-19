@@ -1,6 +1,6 @@
 // Cloudflare tunnels for phone access: finds `cloudflared` or installs it in ~/.faustian/bin
-// (Cloudflare's own release, checked against GitHub's digest, the checksum in its release notes and,
-// on macOS, Cloudflare's code signature),
+// (Cloudflare's own release, checked against GitHub's digest, the checksum in its release notes and
+// Cloudflare's code signature: codesign on macOS, Authenticode on Windows),
 // and runs a quick tunnel (a random trycloudflare.com address, no account) or a named tunnel
 // (the user's own hostname, from a token). The tunnels only forward to the hub's local port.
 const fs = require('fs');
@@ -8,12 +8,15 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn, spawnSync, execFileSync } = require('child_process');
+const platform = require('../../platform');
 
 const BIN_DIR = path.join(os.homedir(), '.faustian', 'bin');
-const OWN = path.join(BIN_DIR, 'cloudflared');
+const WIN = process.platform === 'win32';
+const OWN = path.join(BIN_DIR, WIN ? 'cloudflared.exe' : 'cloudflared');
 const RELEASES = 'https://api.github.com/repos/cloudflare/cloudflared/releases/latest';
 
 function find() {
+  if (WIN) { return platform.which('cloudflared', [...platform.searchPath(), BIN_DIR]); }
   const dirs = [...String(process.env.PATH || '').split(':'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', BIN_DIR];
   for (const dir of dirs) {
     const file = path.join(dir, 'cloudflared');
@@ -24,6 +27,8 @@ function find() {
 
 /** The release file for this machine, by the names Cloudflare uses. */
 function assetName() {
+  // No Windows build for ARM: the x64 one runs there under emulation.
+  if (process.platform === 'win32') { return `cloudflared-windows-${process.arch === 'ia32' ? '386' : 'amd64'}.exe`; }
   const arch = { arm64: 'arm64', x64: 'amd64' }[process.arch];
   if (!arch) { throw new Error(`no cloudflared build for ${process.arch}`); }
   if (process.platform === 'darwin') { return `cloudflared-darwin-${arch}.tgz`; }
@@ -38,6 +43,15 @@ function checkSignature(file) {
   if (verify.status !== 0) { throw new Error('cloudflared is not validly signed'); }
   const info = spawnSync('codesign', ['-dv', file], { encoding: 'utf8' }).stderr || '';
   if (!new RegExp(`^TeamIdentifier=${CLOUDFLARE_TEAM}$`, 'm').test(info)) { throw new Error('cloudflared is not signed by Cloudflare'); }
+}
+
+/** On Windows its Authenticode signature must be valid and Cloudflare's. */
+function checkWindowsSignature(file) {
+  const script = '$s = Get-AuthenticodeSignature -LiteralPath $env:FAUSTIAN_FILE; "$($s.Status)|$($s.SignerCertificate.Subject)"';
+  const out = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, FAUSTIAN_FILE: file }, windowsHide: true, timeout: 60000 });
+  const [status, subject] = String(out.stdout || '').trim().split('|');
+  if (status !== 'Valid') { throw new Error(`cloudflared's signature is not valid (${status || out.error || 'unknown'})`); }
+  if (!/\bO=Cloudflare, Inc\.?(,|$)/i.test(subject || '')) { throw new Error('cloudflared is not signed by Cloudflare'); }
 }
 
 /** Downloads Cloudflare's latest release into ~/.faustian/bin and returns its path. */
@@ -67,14 +81,18 @@ async function install(log) {
       try { execFileSync('tar', ['-xzf', archive, '-C', temp]); } finally { fs.rmSync(archive, { force: true }); }
       binary = path.join(temp, 'cloudflared');
     } else {
-      fs.writeFileSync(temp, bytes, { mode: 0o700 });
+      // A Windows program needs its extension to be run, and to be checked as one.
+      binary = WIN ? `${temp}.exe` : temp;
+      fs.writeFileSync(binary, bytes, { mode: 0o700 });
     }
     if (sha(fs.readFileSync(binary)) !== listed[1] && sha(bytes) !== listed[1]) { throw new Error('the download does not match the checksum in its release notes'); }
     if (process.platform === 'darwin') { checkSignature(binary); }
+    if (WIN) { checkWindowsSignature(binary); }
     fs.chmodSync(binary, 0o755);
     fs.renameSync(binary, OWN);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
+    if (WIN) { fs.rmSync(`${temp}.exe`, { force: true }); }
   }
   log('cloudflared installed', { version: release.tag_name, file: OWN });
   return OWN;
@@ -126,7 +144,7 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true 
       : ['tunnel', '--no-autoupdate', 'run'];
     // The named tunnel's token goes in the environment, not on the command line, where any process could read it.
     const env = kind === 'named' ? { ...process.env, TUNNEL_TOKEN: token } : process.env;
-    child = spawn(binary, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(binary, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     const me = child;
     const started = Date.now();
     let ready = false;

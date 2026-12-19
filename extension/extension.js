@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { execFileSync } = require('child_process');
 const { AgentSession, shownFiles } = require('./session');
 const { SidePanel } = require('./sidebar');
 const usage = require('./usage');
@@ -31,6 +31,7 @@ const resourcesui = require('./resourcesui');
 const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
+const platform = require('./platform');
 const workitems = require('./workitems/window');
 
 const { t } = i18n;
@@ -41,11 +42,9 @@ const ADAPTERS_DIR = path.join(DATA_DIR, 'adapters');
 const ADAPTERS = path.join(ADAPTERS_DIR, 'node_modules', '@agentclientprotocol');
 const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.116.0', '@agentclientprotocol/codex-acp@2.13.0'];
 // When the editor is launched from the desktop the PATH is short, so well-known install
-// directories are searched too (macOS and Linux).
-const SEARCH_PATH = [...new Set([
-  path.join(HOME, '.local/bin'), path.join(HOME, '.local/share/mise/shims'), path.join(HOME, '.npm-global/bin'), path.join(HOME, '.bun/bin'), path.join(HOME, '.opencode/bin'),
-  '/opt/homebrew/bin', '/usr/local/bin', '/snap/bin', ...(process.env.PATH || '').split(':').filter(Boolean), '/usr/bin', '/bin',
-])];
+// directories are searched too (each system's own, see platform.js).
+const SEARCH_PATH = platform.searchPath(HOME);
+const PATH_VALUE = SEARCH_PATH.join(path.delimiter);
 /** Where programs keep their data by the XDG convention; the user's own setting wins. */
 const XDG_DATA = process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share');
 const TOOLS = {
@@ -84,11 +83,7 @@ let panels = null;
 
 /** Finds the full path of an executable, or `null`. */
 function which(name) {
-  for (const dir of SEARCH_PATH) {
-    const full = path.join(dir, name);
-    try { fs.accessSync(full, fs.constants.X_OK); return full; } catch { /* next directory */ }
-  }
-  return null;
+  return platform.which(name, SEARCH_PATH);
 }
 
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
@@ -130,7 +125,7 @@ function linkShared(tool, directory, history) {
     const source = path.join(from, name);
     const target = path.join(directory, name);
     try {
-      if (fs.existsSync(source) && !fs.existsSync(target) && !fs.lstatSync(target, { throwIfNoEntry: false })) { fs.symlinkSync(source, target); }
+      if (fs.existsSync(source) && !fs.existsSync(target) && !fs.lstatSync(target, { throwIfNoEntry: false })) { platform.linkPath(source, target); }
     } catch { /* a part that cannot be linked is simply not shared */ }
   }
 }
@@ -248,7 +243,7 @@ async function installAdapters() {
   const manifest = path.join(ADAPTERS_DIR, 'package.json');
   if (!fs.existsSync(manifest)) { fs.writeFileSync(manifest, '{"name":"faustian-adapters","private":true}'); }
   const code = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('adaptersInstalling') }, () => new Promise((resolve) => {
-    const child = spawn(npm, ['install', '--prefix', ADAPTERS_DIR, '--no-audit', '--no-fund', ...ADAPTER_PACKAGES], { env: { ...process.env, PATH: SEARCH_PATH.join(':') }, stdio: 'ignore' });
+    const child = platform.spawnProgram(npm, ['install', '--prefix', ADAPTERS_DIR, '--no-audit', '--no-fund', ...ADAPTER_PACKAGES], { env: platform.withPath(process.env, PATH_VALUE), stdio: 'ignore' });
     child.on('error', () => resolve(-1));
     child.on('exit', resolve);
   }));
@@ -275,7 +270,7 @@ async function updateAdapters() {
   const npm = which('npm');
   if (!npm) { return; }
   const code = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('adaptersUpdating') }, () => new Promise((resolve) => {
-    const child = spawn(npm, ['install', '--prefix', ADAPTERS_DIR, '--no-audit', '--no-fund', ...ADAPTER_PACKAGES], { env: { ...process.env, PATH: SEARCH_PATH.join(':') }, stdio: 'ignore' });
+    const child = platform.spawnProgram(npm, ['install', '--prefix', ADAPTERS_DIR, '--no-audit', '--no-fund', ...ADAPTER_PACKAGES], { env: platform.withPath(process.env, PATH_VALUE), stdio: 'ignore' });
     child.on('error', () => resolve(-1));
     child.on('exit', resolve);
   }));
@@ -305,15 +300,17 @@ function commandFor(account) {
   const tool = TOOLS[account.tool];
   const binary = which(binaryOf(account.tool));
   if (!binary) { throw new Error(t('notInstalled', tool.name)); }
-  const env = { PATH: SEARCH_PATH.join(':'), ...accountEnv(account) };
+  const env = { PATH: PATH_VALUE, ...accountEnv(account) };
   // Tools that speak ACP themselves need no adapter.
   if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
   const node = which('node');
   if (!node) { throw new Error(t('nodeMissing')); }
   const entry = path.join(ADAPTERS, tool.adapter, 'dist', 'index.js');
   if (!fs.existsSync(entry)) { throw Object.assign(new Error(t('adaptersMissing')), { missingAdapters: true }); }
-  // Make the adapter use the agent installed on this machine instead of its bundled copy.
-  env[tool.binaryEnv] = binary;
+  // Make the adapter use the agent installed on this machine instead of its bundled copy. On Windows
+  // an npm-installed Claude is a `.cmd` the adapter cannot start; its script runs on Node instead.
+  const shim = account.tool === 'claude' && /\.cmd$/i.test(binary) ? platform.readShim(binary) : null;
+  env[tool.binaryEnv] = shim && shim.js ? shim.target : binary;
   return { executable: node, args: [entry], env };
 }
 
@@ -894,7 +891,7 @@ function mentionedFiles(reply, cwd) {
   const found = new Set();
   for (const match of String(reply || '').matchAll(pattern)) {
     let file = match[1] ? decodeURIComponent(match[1]) : match[2];
-    if (file.startsWith('~/')) { file = path.join(HOME, file.slice(2)); }
+    file = platform.expandHome(file, HOME);
     if (!path.isAbsolute(file)) { file = path.join(cwd || HOME, file); }
     try { if (fs.statSync(file).isFile()) { found.add(file); } } catch { /* not a file on disk */ }
   }
@@ -1447,10 +1444,12 @@ async function signIn(account) {
   // Other tools ask questions while signing in (which provider, which method): the terminal.
   // The account directory is written into the command itself, so the sign-in cannot fall back to
   // the usual one if the terminal's environment is lost or overridden.
-  const quoted = "'" + account.directory.replace(/'/g, "'\\''") + "'";
-  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { ...accountEnv(account), BROWSER } });
+  // On Windows the terminal is PowerShell, whatever the user's default, so the line is written in its syntax.
+  const win = process.platform === 'win32';
+  const quoted = "'" + account.directory.replace(/'/g, win ? "''" : "'\\''") + "'";
+  const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { ...accountEnv(account), BROWSER }, ...(win ? { shellPath: 'powershell.exe' } : {}) });
   terminal.show();
-  terminal.sendText(`${TOOLS[account.tool].env}=${quoted} ${TOOLS[account.tool].login}`);
+  terminal.sendText(win ? `$env:${TOOLS[account.tool].env}=${quoted}; ${TOOLS[account.tool].login}` : `${TOOLS[account.tool].env}=${quoted} ${TOOLS[account.tool].login}`);
   watchSignIn(account);
 }
 
@@ -1471,7 +1470,7 @@ async function signInWindow(account, BROWSER) {
   if (!binary) { vscode.window.showErrorMessage(t('notInstalled', TOOLS[account.tool].name)); return; }
   if (!browser.hasBrowser()) { vscode.window.showWarningMessage(t('siNoBrowser')); }
   watchSignIn(account);
-  const env = { ...process.env, PATH: SEARCH_PATH.join(':'), ...accountEnv(account), BROWSER };
+  const env = platform.withPath({ ...process.env, ...accountEnv(account), BROWSER }, PATH_VALUE);
   delete env.ELECTRON_RUN_AS_NODE;
   let run = await runSignIn(account, binary, args, env, t('siProgress', account.label));
   // Codex's device code is off in the ChatGPT account: its usual sign-in is used instead, which also
@@ -1502,10 +1501,10 @@ function runSignIn(account, binary, args, env, title) {
   try { fs.rmSync(opened, { force: true }); } catch { /* not there */ }
   let output = '';
   return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title, cancellable: true }, (progress, cancel) => new Promise((resolve) => {
-    const child = spawn(binary, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = platform.spawnProgram(binary, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let shown = false;
     let coded = false;
-    const timer = setTimeout(() => child.kill(), 15 * 60 * 1000);
+    const timer = setTimeout(() => platform.killTree(child), 15 * 60 * 1000);
     const read = (chunk) => {
       output = (output + chunk.toString().replace(/\u001b\[[0-9;]*m/g, '')).slice(-4000);
       const code = !coded && (output.match(/one-time code[\s\S]*?\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b/) || [])[1];
@@ -1522,7 +1521,7 @@ function runSignIn(account, binary, args, env, title) {
     };
     child.stdout.on('data', read);
     child.stderr.on('data', read);
-    cancel.onCancellationRequested(() => child.kill());
+    cancel.onCancellationRequested(() => platform.killTree(child));
     child.on('error', (err) => { output += err.message; clearTimeout(timer); resolve({ ok: false, output }); });
     child.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, output }); });
   }));
@@ -2161,6 +2160,8 @@ function html(webview, root) {
 }
 
 function activate(context) {
+  // Faustian's folder keeps sign-ins and keys: owner-only, also on Windows, where modes do nothing.
+  platform.protectDir(DATA_DIR);
   // The chats open last time come back; the editor gets a few seconds to bring back its own tabs first.
   setTimeout(() => restoreOpenChats(context), 4000);
   // Components are brought up to date before any agent starts on them.

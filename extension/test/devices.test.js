@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-devices-'));
-process.env.HOME = HOME; // the service keeps its state under ~/.faustian/devices
+process.env.HOME = HOME; process.env.USERPROFILE = HOME; // the service keeps its state under ~/.faustian/devices
 const env = require('../devices/env');
 const ios = require('../devices/ios');
 const projects = require('../devices/projects');

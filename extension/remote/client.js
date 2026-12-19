@@ -11,10 +11,10 @@ const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
+const platform = require('../platform');
 
 const HOME = os.homedir();
-const DIR = path.join(HOME, '.faustian', 'remote');
-const SOCK = path.join(DIR, 'hub.sock');
+const SOCK = platform.hubSocket(HOME);
 const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
@@ -84,7 +84,7 @@ async function connect(start) {
   let s = await tryConnect();
   if (!s && start) {
     const hub = path.join(__dirname, 'hub.js');
-    const child = spawn(process.execPath, [hub], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, [hub], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
     log('remote hub started', { pid: child.pid });
     for (let i = 0; i < 40 && !s; i++) { await new Promise((r) => setTimeout(r, 150)); s = await tryConnect(); }
@@ -232,7 +232,7 @@ async function answer(m) {
 }
 
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
-const display = (p) => (p === HOME ? '~' : p.startsWith(HOME + path.sep) ? '~' + p.slice(HOME.length) : p);
+const display = (p) => platform.tildePath(p, HOME);
 
 /** A folder for the phone's folder picker: its subfolders, and the known projects at the start. */
 function folders(at) {

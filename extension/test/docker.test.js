@@ -126,7 +126,7 @@ function discovery() {
   check('DOCKER_HOST comes first and is the current one', withHost[0].source === 'env' && withHost[0].current && !withHost.find((c) => c.id === 'context:desktop-linux').current);
   const viaShell = engines.candidates({ home, env: {}, shellEnv: { DOCKER_CONTEXT: 'server' } });
   check('DOCKER_CONTEXT from the login shell picks the context', viaShell[0].id === 'context:server');
-  check('parseHost', engines.parseHost('unix:///var/run/docker.sock').path === '/var/run/docker.sock' && engines.parseHost('tcp://h:1').port === 1 && engines.parseHost('ssh://u@h').target === 'u@h' && engines.parseHost('npipe:////./pipe/x') === null);
+  check('parseHost', engines.parseHost('unix:///var/run/docker.sock').path === '/var/run/docker.sock' && engines.parseHost('tcp://h:1').port === 1 && engines.parseHost('ssh://u@h').target === 'u@h' && engines.parseHost('npipe:////./pipe/x').path === '\\\\.\\pipe\\x');
   check('kind from a socket path', engines.kindFromPath('/u/.orbstack/run/docker.sock') === 'orbstack' && engines.kindFromPath('/u/.colima/default/docker.sock') === 'colima' && engines.kindFromPath('/run/user/1/podman/podman.sock') === 'podman' && engines.kindFromPath('/u/.docker/run/docker.sock') === 'desktop');
   check('describe: Docker Desktop', engines.describe({ OperatingSystem: 'Docker Desktop', NCPU: 8, MemTotal: 16 * 1024 ** 3 }, { Version: '29.5' }, { kind: 'unix', path: '/x' }).kind === 'desktop');
   check('describe: OrbStack', engines.describe({ OperatingSystem: 'OrbStack' }, {}, null).kind === 'orbstack');

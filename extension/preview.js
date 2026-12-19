@@ -277,7 +277,7 @@ class PreviewPanel {
     const sims = this.sims.map((s) => ({ ...s, key: `sim:${s.udid}` }));
     // The runs of the chat's folder, newest first; a run another folder started is not shown here.
     const folder = this.current.chat && this.current.chat.cwd;
-    const runs = [...this.runs.values()].filter((r) => !folder || r.folder === folder || r.folder.startsWith(folder + path.sep)).sort((a, b) => b.startedAt - a.startedAt).slice(0, 4).map((r) => ({ ...r, key: `run:${r.id}` }));
+    const runs = [...this.runs.values()].filter((r) => !folder || require('./platform').isInside(r.folder, folder)).sort((a, b) => b.startedAt - a.startedAt).slice(0, 4).map((r) => ({ ...r, key: `run:${r.id}` }));
     const docker = this.extra ? this.extra.cards() : [];
     this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs, docker });
   }

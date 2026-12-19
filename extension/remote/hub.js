@@ -1,5 +1,6 @@
 // The hub: one small process for every Faustian window on this computer, running while any window
-// is open. Its core is a local socket (~/.faustian/remote/hub.sock, owner-only) that every window
+// is open. Its core is a local socket (~/.faustian/remote/hub.sock, owner-only; a named pipe on
+// Windows, see platform.js) that every window
 // joins to register its chats and answer requests, and that clients (Faustian Link: the MCP server,
 // the CLI) join to call operations (see link/ops.js). Phone access is a part of it that turns on
 // and off without ending the process: the phone page, the connection methods (Same Wi-Fi,
@@ -12,19 +13,19 @@ const net = require('net');
 const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
 const ws = require('./ws');
 const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
+const platform = require('../platform');
 const agents = require('./agents');
 const { compact } = require('../link/transcript');
 const workitems = require('./projects');
 const deviceService = require('../devices/service');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
-const SOCK = path.join(DIR, 'hub.sock');
+const SOCK = platform.hubSocket();
 const MEDIA = path.join(__dirname, '..', 'media');
 const CHAT_ASSETS = new Set(['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.css']);
 const PAIR_FOR = 2 * 60 * 1000;
@@ -39,6 +40,7 @@ const FEATURES = ['mcp', 'projects', 'devices', 'docker'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
+platform.protectDir(path.dirname(DIR));
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
 
 function log(what, data) {
@@ -611,9 +613,8 @@ function keepAwake() {
   clearTimeout(awakeTimer);
   awakeTimer = setTimeout(() => { if (awake) { awake.kill(); awake = null; } }, 60 * 60 * 1000);
   if (awake) { return; }
-  const cmd = process.platform === 'darwin' ? ['caffeinate', ['-i', '-w', String(process.pid)]]
-    : ['systemd-inhibit', ['--what=sleep:idle', '--who=Faustian', '--why=Phone access', 'sleep', 'infinity']];
-  try { awake = spawn(cmd[0], cmd[1], { stdio: 'ignore' }); awake.on('error', () => { awake = null; }); awake.on('exit', () => { awake = null; }); } catch { awake = null; }
+  awake = platform.keepAwake(process.pid);
+  if (awake) { awake.on('error', () => { awake = null; }); awake.on('exit', () => { awake = null; }); }
 }
 
 /** Ends phone access: the methods, the phones, pairing and keep-awake. The socket stays up. */
@@ -683,9 +684,9 @@ function startSocket() {
     // Another hub may be running; if nobody answers there, the socket is left over from a crash.
     const probe = net.connect(SOCK);
     probe.on('connect', () => { probe.end(); log('another hub is running'); process.exit(0); });
-    probe.on('error', () => { fs.rmSync(SOCK, { force: true }); server.listen(SOCK); });
+    probe.on('error', () => { platform.clearStaleSocket(SOCK); server.listen(SOCK); });
   });
-  server.listen(SOCK, () => { try { fs.chmodSync(SOCK, 0o600); } catch { /* ignore */ } log('hub started', { pid: process.pid, port: localPort }); });
+  server.listen(SOCK, () => { platform.protectSocket(SOCK); log('hub started', { pid: process.pid, port: localPort }); });
 }
 
 let idleTimer = null;

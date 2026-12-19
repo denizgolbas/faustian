@@ -16,7 +16,7 @@ const UDID = process.env.FAUSTIAN_TEST_DEVICE;
 if (!UDID) { console.log('SKIP devices live test: set FAUSTIAN_TEST_DEVICE to a throwaway simulator'); process.exit(0); }
 const APP = process.env.FAUSTIAN_TEST_APP;
 const HOME = process.env.FAUSTIAN_TEST_HOME || fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-live-'));
-const SOCK = path.join(HOME, '.faustian', 'remote', 'hub.sock');
+const SOCK = require('../platform').hubSocket(HOME);
 
 let failed = 0;
 let passed = 0;
@@ -59,10 +59,10 @@ function cpuOf(match) {
 
 async function main() {
   // A socket left by an earlier run of this test in the same home.
-  fs.rmSync(SOCK, { force: true });
-  const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '3000', FAUSTIAN_DEVICES_IDLE_CHECK_MS: '1000' }, stdio: 'inherit' });
+  require('../platform').clearStaleSocket(SOCK);
+  const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, USERPROFILE: HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '3000', FAUSTIAN_DEVICES_IDLE_CHECK_MS: '1000' }, stdio: 'inherit' });
   process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } });
-  for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
+  for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
   const w = await fakeWindow();
   // No idle shutdown until the end of the test.
   w.send({ t: 'devConfig', config: { idleMinutes: 0, fps: 15 } });

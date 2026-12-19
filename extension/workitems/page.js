@@ -119,7 +119,7 @@ async function onMessage(entry, m) {
     case 'openFile': {
       const dir = it.runtime && it.runtime.worktree && fs.existsSync(it.runtime.worktree) ? it.runtime.worktree : p.folder;
       const file = path.resolve(dir, m.file || '');
-      if (!file.startsWith(dir) || !fs.existsSync(file)) { vscode.window.showWarningMessage(t('fileOpenFailed', m.file)); return; }
+      if (!require('../platform').isInside(file, dir) || !fs.existsSync(file)) { vscode.window.showWarningMessage(t('fileOpenFailed', m.file)); return; }
       const line = Math.max(0, (Number(m.line) || 1) - 1);
       vscode.window.showTextDocument(vscode.Uri.file(file), { selection: new vscode.Range(line, 0, line, 0) });
       return;
