@@ -1,6 +1,11 @@
-# Publishes the website (site/index.html with the README's screenshots and the icon) to GitHub Pages.
-# The page reads the download links from the latest release by itself, so releases need no new deploy.
+# Builds the website (site/tools/build.js) and publishes it to GitHub Pages. The build reads the
+# releases and pull requests from GitHub, so download links, "New" labels and the changelog come
+# from the release the page offers; the browser asks GitHub for nothing.
 # It also carries the phone page (/remote/), which phones use when they connect through a tunnel.
+#
+# Pages deploys only from main (the github-pages environment allows no other branch): a release
+# that is published or edited (its notes feed the changelog) asks for a run on main. Releases made
+# by release.yml ask for one themselves, since its token's events start no workflows.
 name: Site
 
 on:
@@ -8,7 +13,6 @@ on:
     branches: [main]
     paths:
       - site/**
-      - docs/images/**
       - assets/icon-512.png
       - extension/media/remote/**
       - extension/media/chat.js
@@ -19,31 +23,60 @@ on:
       - extension/media/previewview.js
       - extension/media/preview.css
       - .github/workflows/pages.yml
+  release:
+    types: [published, edited]
+  # Weekly, so "New" labels end on time even without a release.
+  schedule:
+    - cron: '17 6 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'release' && 'release' || 'deploy' }}
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  # A release event runs on its tag, where Pages may not deploy: run again on main.
+  redispatch:
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Rebuild the website from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+
+  deploy:
+    if: github.event_name != 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble the site
+        with:
+          # Every tag and commit: the build checks which release carries each feature's pull requests.
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test the builder
+        run: node site/tools/test/build.test.js
+      - name: Build the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node site/tools/build.js _site
+      - name: Add the phone page
         run: |
-          mkdir -p _site/images
-          cp site/index.html site/llms.txt site/sitemap.xml _site/
-          cp docs/images/*.png _site/images/
-          cp assets/icon-512.png _site/
           # The phone page for connections through a tunnel: the same files the hub serves on Wi-Fi.
           mkdir -p _site/remote/chat
           cp extension/media/remote/* _site/remote/
