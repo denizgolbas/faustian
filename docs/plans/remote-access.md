@@ -45,14 +45,31 @@ This also prepares for any other second view, such as the preview panel showing 
 
 ## Architecture
 
+The core is the same whatever the connection: a server in the extension that speaks the chat screen's messages, with every message encrypted end to end. How the phone reaches that server is a **connection method** the user picks, and can change while Faustian runs. A method only carries ciphertext, so changing it never weakens security.
+
 ```
-phone browser ──HTTPS/WSS──▶ [phase 1: Faustian directly, same Wi-Fi]
-phone browser ──HTTPS/WSS──▶ relay ◀──WSS── Faustian   [phase 2: anywhere, end-to-end encrypted]
+                                   ┌─ LAN: phone ──Wi-Fi──▶ Faustian (port on the LAN interface)
+phone page ── E2E-encrypted ──▶    ├─ Cloudflare quick tunnel: phone ──HTTPS──▶ trycloudflare.com ──▶ cloudflared ──▶ Faustian
+                                   ├─ Cloudflare named tunnel: phone ──HTTPS──▶ your hostname ──▶ cloudflared ──▶ Faustian
+                                   └─ Relay (later, optional): phone ──WSS──▶ relay ◀──WSS── Faustian
 ```
 
-### In the extension: `remote.js`
+### Connection methods
 
-- **Server.** An HTTP and WebSocket server on Node's own `http` module, plus a small WebSocket implementation (or the `ws` package, bundled). It serves the phone page and these calls:
+| Method | What the user needs | Address | Works away from home | Notes |
+| --- | --- | --- | --- | --- |
+| **Same Wi-Fi** (`lan`) | nothing | `http://<computer>.local:<port>` or the LAN IP | no | fastest; nothing leaves the network |
+| **Cloudflare quick tunnel** (`cloudflareQuick`) | `cloudflared` on the computer (Faustian offers to install it) | a random `https://….trycloudflare.com`, new on each start | yes | no account; Cloudflare sees only ciphertext |
+| **Cloudflare named tunnel** (`cloudflareNamed`) | a Cloudflare account, a domain on it and a tunnel token | a fixed hostname of yours | yes | stable address; the token is kept in the editor's secret storage |
+| **Relay** (`relay`, later) | an address of a relay | fixed | yes | only if we or someone else run one; not needed to start |
+
+- **More than one at once.** Several methods can run at the same time: for example Same Wi-Fi and a quick tunnel together. The pairing QR code carries every active address, and the phone tries them in order (fastest first) and switches when one stops answering. With Faustian's *Automatic* choice (`auto`), the LAN and the quick tunnel both run when `cloudflared` is installed; otherwise the LAN alone.
+- **Changing methods while running.** The settings and the *Phone Access* menu turn methods on and off without a restart. Paired phones are kept: the pairing belongs to the device keys, not to an address. When an address changes (a quick tunnel restarts with a new one), Faustian sends the new address to every paired phone over the method that still works, or as a push notification (phase 2), so the phone follows by itself. Re-scanning the QR code always works too.
+- **Code shape.** `remote/server.js` (the core server and protocol), `remote/crypto.js`, and one file per method in `remote/methods/` (`lan.js`, `cloudflare-quick.js`, `cloudflare-named.js`, later `relay.js`). Each method has `start() → { url }`, `stop()` and status events (`starting`, `ready`, `failed`, `address changed`). The tunnels only forward to the core server's local port; the relay method would dial out instead.
+
+### In the extension: the core server
+
+- **Server.** An HTTP and WebSocket server on Node's own `http` module, plus a small WebSocket implementation (or the `ws` package, bundled), on `127.0.0.1` for the tunnels and, with Same Wi-Fi on, on the LAN interface. It serves the phone page and these calls, all inside the encrypted channel:
 
   | Call | Use |
   | --- | --- |
@@ -63,35 +80,45 @@ phone browser ──HTTPS/WSS──▶ relay ◀──WSS── Faustian   [phas
   | `upload` | a photo or file, size-limited, saved like a dropped file |
 
 - **The page.** Built from `chat.js` and `chat.css`, with a shim for `acquireVsCodeApi` and a chat list in front. A mobile stylesheet adds full-width bubbles, larger touch targets and the composer pinned above the keyboard.
+  - With Same Wi-Fi, Faustian serves the page itself. A page from an HTTPS site cannot open an unencrypted connection to a LAN address.
+  - With a tunnel, the page comes through the tunnel, or from the project's GitHub Pages site (`/faustian/remote/`), whose fixed HTTPS address keeps a home screen app and its notifications working while tunnel addresses change.
 - **Allowed from the phone:** `send`, `cancel`, `decide`, `option`, `unqueue`, `steerQueued`, `upload`, and `autoApprove` *off* only. Turning automatic approval on stays on the computer.
 - **Not offered on the phone:** `openFile`, `openDiff`, `attach` (a desktop file dialog), `dropFile` (replaced by `upload`), `openLink` and `copy`. Diffs are shown read-only from the snapshot, which already carries them.
-- **One server per window.** Each Faustian window has its own extension host and its own chats, so each window runs its own server on its own port and pairs separately in phase 1. In phase 2 each window registers with the relay under the same device pairing, and the phone lists the windows. Open question: whether a single hub should own this later.
+- **One server per window.** Each Faustian window has its own extension host and its own chats, so each window runs its own server and its own methods. One pairing covers every window: each window announces itself, and the phone lists the windows. Open question: whether a single hub should own the tunnels later, so one `cloudflared` serves every window.
 
-### Phase 2: the relay
+### `cloudflared`
 
-- **What it does.** It only passes ciphertext between a paired phone and a computer. It never holds keys, chats or code.
-- **Where it runs.** A Cloudflare Worker with Durable Objects keeps WebSocket pairs cheaply, likely within the free tier. A small Node server elsewhere would work too.
-- **Where the phone page comes from.** The static page can be served from the project's GitHub Pages site (`/faustian/remote/`), so the relay serves no code.
+- **Finding it.** Faustian looks for `cloudflared` on the PATH and in Homebrew's folders.
+- **Installing it.** When it is missing and a Cloudflare method is chosen, Faustian offers to install it, and asks first:
+  - macOS: `brew install cloudflared` when Homebrew is there;
+  - otherwise the official release binary from Cloudflare's GitHub, checked against its published checksum, kept in `~/.faustian/bin`.
+- **Quick tunnel.** Faustian runs `cloudflared tunnel --url http://127.0.0.1:<port>` and reads the `trycloudflare.com` address from its output. If `cloudflared` exits, Faustian restarts it with backoff and reports the new address.
+- **Named tunnel.** Faustian runs `cloudflared tunnel run --token <token>`. The token is asked for once, kept in the editor's secret storage, and never shown or logged. The hostname is entered by the user.
+- **Stopping.** `cloudflared` stops when phone access turns off, the method is switched off, or the window closes.
 
 ## Security
 
-The threat is remote code execution: anyone who controls a chat can make an agent run commands on the computer. The design must hold even if the relay or the network is hostile.
+The threat is remote code execution: anyone who controls a chat can make an agent run commands on the computer. The design must hold even if the network, the tunnel provider or a relay is hostile.
 
-- **Off by default.** It is turned on per window with *Faustian: Pair A Phone*, and turns itself off after a set time (`faustian.remote.expiryHours`, default 12). The status bar shows it while it is on.
+- **Off by default.** It is turned on per window with *Faustian: Pair A Phone* or *Faustian: Phone Access*, and turns itself off after a set time (`faustian.remote.expiryHours`, default 12). The status bar shows it while it is on.
 - **Pairing by QR code.**
-  - Faustian shows a QR code with the address, a one-time pairing code (expires in 2 minutes) and, in phase 2, the computer's public key.
+  - Faustian shows a QR code with the address, the active addresses, a one-time pairing code (expires in 2 minutes) and the computer's public key.
   - The phone generates its own key pair and sends its public key with the pairing code.
   - Faustian asks on the computer, "Allow this phone?", showing the phone's browser and a short code to compare.
   - Each device gets an id and a long random token.
 - **Keys never reach a server.** The QR's secrets are in the URL fragment (`#...`), which browsers never send to any server.
-- **Encryption.**
-  - Phase 1: TLS with a self-signed certificate whose fingerprint is in the QR code. Alternatively, a plain HTTP page on the LAN with application-level encryption as in phase 2, to avoid certificate warnings.
-  - Phase 2: end-to-end with WebCrypto. ECDH P-256 key agreement, AES-GCM messages, per-direction counters against replay. P-256 rather than X25519, because every phone browser supports it.
+- **Encryption, the same for every method.** End to end, with WebCrypto:
+  - ECDH P-256 key agreement from the keys exchanged at pairing;
+  - AES-GCM messages;
+  - per-direction counters against replay.
+
+  P-256 rather than X25519, because every phone browser supports it. On the LAN the page and the socket are plain HTTP, but every message inside is encrypted. A tunnel provider or relay sees only ciphertext and message sizes.
 - **Devices.** *Faustian: Phone Devices* lists the paired phones with when each was last seen, and revokes any of them. Revoking closes its connections at once.
 - **Limits.**
   - Rate limits on `post` and `upload`; an upload size cap (20 MB).
   - Projects for `start` come only from the known list, never an arbitrary path.
-  - The server listens on the LAN interface only, never on every interface.
+  - The server listens on `127.0.0.1` for tunnels, and on the LAN interface only while Same Wi-Fi is on; never on every interface.
+  - A tunnel exposes only the core server's port. Nothing else on the computer is reachable through it.
 - **Audit.** Every remote action goes to `faustian.log`: device, chat and kind, never message text.
 - **Warnings.** A chat in automatic approval or in an automatic mode carries a warning on the phone. Phone access turns off when the editor closes.
 
@@ -106,7 +133,10 @@ The threat is remote code execution: anyone who controls a chat can make an agen
 - **New agent:** pick an account, then a project from the known list.
 - **Install:** a manifest and icon make it a home screen app (PWA).
 - **Connection:** a banner says when the computer is not reachable, then the page reconnects by itself.
-- **Notifications** (phase 2): Web Push through the relay, with VAPID. Each notification carries as little as possible, for example "Deli Recep is waiting for your permission". On iPhone this works only once the page is added to the home screen (iOS 16.4 or later).
+- **Notifications** (phase 2): Web Push, sent by Faustian itself to the phone's push service (Apple's or Google's) with a VAPID key; no server of ours is involved.
+  - Each notification carries as little as possible, for example "Deli Recep is waiting for your permission".
+  - Notifications are also how a phone learns a tunnel's new address.
+  - On iPhone they work only once the page is added to the home screen (iOS 16.4 or later) from a fixed HTTPS address: the GitHub Pages page or a named tunnel, not a changing quick tunnel.
 
 ## The computer stays awake
 
@@ -118,28 +148,37 @@ The threat is remote code execution: anyone who controls a chat can make an agen
 
 ## Settings and commands
 
-- `faustian.remote.expiryHours` (12)
-- `faustian.remote.keepAwake` (true)
-- `faustian.remote.relay` (phase 2; the relay address)
-- Commands:
-  - *Faustian: Pair A Phone*
-  - *Faustian: Phone Devices*
-  - *Faustian: Turn Off Phone Access*
-- A status bar item shows the number of phones connected.
+- **`faustian.remote.methods`:** the connection methods to run.
+  - `auto` (default): Same Wi-Fi, plus a quick tunnel when `cloudflared` is installed;
+  - or any combination of `lan`, `cloudflareQuick`, `cloudflareNamed` and, later, `relay`.
+
+  Changes apply at once, without a restart.
+- **`faustian.remote.namedTunnelHostname`:** the hostname of a named tunnel. Its token is entered with a command and kept in secret storage.
+- **`faustian.remote.lanPort`** (0: any free port).
+- **`faustian.remote.expiryHours`** (12).
+- **`faustian.remote.keepAwake`** (true).
+- **`faustian.remote.relay`** (later): the relay address.
+- **Commands:**
+  - *Faustian: Pair A Phone*: the QR code carries every active address.
+  - *Faustian: Phone Access*: one menu to turn access on and off, pick methods with their status (ready, starting, failed, and why), copy an address, and enter a named tunnel's token.
+  - *Faustian: Phone Devices*.
+  - *Faustian: Turn Off Phone Access*.
+- **Status bar:** an item shows the methods running and the number of phones connected, for example "📱 Wi-Fi + Tunnel · 1". Clicking it opens *Phone Access*.
 
 ## Phases
 
-### Phase 1: same Wi-Fi (about 3–5 days)
+### Phase 1: Same Wi-Fi and the quick tunnel (about 1 week)
 
-1. Split the session snapshot and fan out `flush`, as above; the existing chat tabs must behave exactly as before.
-2. `remote.js`:
-   - the server, pairing, device tokens and the `chats`, `follow`, `post`, `start` and `upload` calls;
+1. Split the session snapshot and fan out `flush`, as above. The existing chat tabs must behave exactly as before.
+2. The core server, pairing, device tokens and end-to-end encryption, with:
+   - the `chats`, `follow`, `post`, `start` and `upload` calls;
    - the allowlist and the limits.
-3. The phone page: the `chat.js` shim, the chat list, the mobile stylesheet and the manifest.
-4. Commands, settings, the status bar item, logging and keep-awake.
-5. README and website sections.
+3. Connection methods with live switching: `lan` and `cloudflareQuick`, including finding, installing and restarting `cloudflared`, and several addresses in the QR code with fallback on the phone.
+4. The phone page: the `chat.js` shim, the chat list, the mobile stylesheet and the manifest.
+5. *Phone Access*, the other commands, settings, the status bar item, logging and keep-awake.
+6. README and website sections.
 
-Done when a phone on the same Wi-Fi can:
+Done when a phone can do all of the following, both on the same Wi-Fi and over mobile data through a quick tunnel:
 - pair by QR;
 - see every chat of the window;
 - follow one live;
@@ -148,20 +187,35 @@ Done when a phone on the same Wi-Fi can:
 - stop a turn;
 - start an agent in a known project.
 
-Revoking a phone must cut it off within a second, and nothing must work before pairing or after expiry.
+Also:
+- switching methods while a phone is connected keeps it paired, and it reconnects by itself;
+- revoking a phone cuts it off within a second;
+- nothing works before pairing or after expiry;
+- a capture of the tunnel's traffic shows only ciphertext.
 
-### Phase 2: anywhere (about 1–2 weeks)
+### Phase 2: a fixed address and notifications (about 1 week)
 
-1. The relay (Worker and Durable Objects), and end-to-end encryption on both ends.
-2. The phone page served from GitHub Pages, with several windows per pairing.
-3. Web Push for "waiting for permission" and "turn finished".
+1. The `cloudflareNamed` method, with its token in secret storage.
+2. The phone page on GitHub Pages, with several windows per pairing.
+3. Web Push sent by Faustian:
+   - "waiting for your permission" and "turn finished";
+   - a quick tunnel's new address.
 
-Done when phase 1's checks pass over mobile data. A dump of the relay's traffic must show only ciphertext, and a notification must arrive with the page closed (iPhone home screen app and Android Chrome).
+Done when:
+- a notification arrives with the page closed, on an iPhone home screen app and on Android Chrome;
+- after Faustian restarts with a new quick tunnel address, a paired phone reconnects without re-scanning.
+
+### Later, if wanted: a relay
+
+A `relay` method, for people who do not want `cloudflared` or Cloudflare. It would be a small service that passes ciphertext between a phone and a computer, for example a Cloudflare Worker with Durable Objects. It needs someone to host it, so it waits until there is a reason.
 
 ## Tests
 
 - **Unit tests:**
   - snapshot and fan-out: two viewers, the editor tab never misses an item;
+  - each connection method's start, stop and restart, with a fake `cloudflared` that prints an address and exits;
+  - switching methods while connected;
+  - the phone's fallback across several addresses;
   - the allowlist;
   - pairing expiry;
   - token checks;
@@ -172,8 +226,8 @@ Done when phase 1's checks pass over mobile data. A dump of the relay's traffic 
 
 ## Open questions
 
-1. Who hosts the relay, under which domain, and who pays if it outgrows the free tier?
-2. One server per window, or a hub shared by all windows?
+1. Should Faustian install `cloudflared` itself after asking, or only explain how?
+2. One server per window, or a hub shared by all windows (one `cloudflared` for all)?
 3. Should *Allow this phone?* also need the computer's login password?
 4. What can a phone start: only known projects, or any folder under the projects root?
 5. Should turning on automatic approval ever be allowed from the phone?
