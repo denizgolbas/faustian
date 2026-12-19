@@ -47,6 +47,8 @@
   "cmd.remoteDevices": "Telefon Cihazları",
   "cmd.remoteTurnOff": "Telefon Erişimini Kapat",
   "cmd.remoteNamedToken": "Adlı Tünelin Anahtarını Gir",
+  "cmd.cliInstall": "'faustian' Komutunu Kur",
+  "cmd.cliUninstall": "'faustian' Komutunu Kaldır",
   "cfg.remote.methods": "Telefonun bu bilgisayara nasıl ulaşacağı. Otomatik: Aynı Wi-Fi, cloudflared kuruluysa bir de Cloudflare hızlı tüneli. Birkaçı aynı anda açık olabilir; telefon sırayla dener.",
   "cfg.remote.m.auto": "Aynı Wi-Fi, cloudflared kuruluysa hızlı tünel de",
   "cfg.remote.m.lan": "Aynı Wi-Fi: telefon doğrudan bu bilgisayara bağlanır",

@@ -244,7 +244,7 @@ function sendChats() {
       title: host.titleOf(s),
       state: s.state,
       autoApprove: !!s.autoApprove,
-      options: (s.options || []).map((o) => ({ id: o.id, category: o.category, choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
+      options: (s.options || []).map((o) => ({ id: o.id, category: o.category, current: o.current || '', choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
       lastActivity: lastActivity.get(s.id) || 0,
     })),
   });

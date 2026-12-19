@@ -168,6 +168,18 @@
         "title": "%cmd.remoteNamedToken%",
         "category": "Faustian",
         "icon": "$(key)"
+      },
+      {
+        "command": "faustian.cli.install",
+        "title": "%cmd.cliInstall%",
+        "category": "Faustian",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "faustian.cli.uninstall",
+        "title": "%cmd.cliUninstall%",
+        "category": "Faustian",
+        "icon": "$(terminal)"
       }
     ],
     "keybindings": [

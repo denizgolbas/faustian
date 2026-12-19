@@ -1,6 +1,6 @@
 # Plan: Faustian from the terminal
 
-Status: proposal. Nothing here is built yet.
+Status: the CLI is built (`extension/cli/`, on Faustian Link from the MCP work's phase 0): phase 1 in full, with a `chat.follow` Link operation for `follow`; phase 2 on the CLI side, where `send`, `stop`, `start`, `allow`/`reject`/`decide`, `mode`/`model`/`effort` and `auto-approve` call the Link operations `chat.send`, `reply.wait`, `chat.stop`, `agent.start`, `permission.answer`, `chat.option` and `chat.autoApprove` and say "not available yet" until the hub has them (the first five come with the MCP server; the last two, the window's confirmation dialog and the `FAUSTIAN_CHAT` guard are still open); phase 3's command script, *Install 'faustian' Command* (into `~/.local/bin`) and completions. Not done: `reveal`, a stale link after moving the app, the README and website sections.
 
 ## Goal
 
