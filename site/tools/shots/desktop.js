@@ -172,7 +172,7 @@ async function main() {
         await save('preview', await box('.editor-group-container', 1));
         await fold(['Chats']);
         await sleep(1200);
-        await save('accounts', await box('.part.sidebar'));
+        await save('accounts', { ...(await box('.part.sidebar')), height: 640 });
       } else if (name === 'editor') {
         const editor = await box('.part.editor');
         const side = await box('.part.sidebar');

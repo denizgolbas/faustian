@@ -182,8 +182,8 @@
   .points li::before { content: ""; position: absolute; inset-inline-start: 2px; top: 0.62em; width: 8px; height: 8px; border-radius: 2px; background: var(--ember); transform: rotate(45deg); }
   .points li b { color: var(--text); font-weight: 600; }
   .stack { display: grid; gap: 14px; }
-  .pair { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; align-items: start; }
   .frame.narrow { max-width: 380px; justify-self: center; }
+  .frame.span { grid-column: 1 / -1; order: 3; }
   .phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; max-width: 900px; margin-inline: auto; }
   @media (max-width: 620px) { .phones { grid-template-columns: repeat(3, 70%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; } .phones .phone { scroll-snap-align: center; } }
   .phone { border-radius: 30px; overflow: hidden; border: 6px solid #202026; background: #000; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
@@ -373,10 +373,8 @@
         <li data-feature="handover" data-t="accounts.handover"><b>Hand a chat to another account</b> when one reaches its limit.</li>
       </ul>
     </div>
-    <div class="pair">
-      <div class="frame" data-feature="history"><img src="{{root}}images/stats-1x.webp" srcset="{{root}}images/stats-1x.webp 1x, {{root}}images/stats.webp 2x" width="1544" height="833" loading="lazy" data-ld="screenshot" data-t-alt="accounts.statsAlt" alt="The statistics tab: tokens this week and this month, and a weekly chart by account"></div>
-      <div class="frame"><img src="{{root}}images/accounts-1x.webp" srcset="{{root}}images/accounts-1x.webp 1x, {{root}}images/accounts.webp 2x" width="300" height="833" loading="lazy" data-t-alt="accounts.cardsAlt" alt="Account cards with plan, usage limits and buttons"></div>
-    </div>
+    <div class="frame narrow"><img src="{{root}}images/accounts-1x.webp" srcset="{{root}}images/accounts-1x.webp 1x, {{root}}images/accounts.webp 2x" width="300" height="640" loading="lazy" data-t-alt="accounts.cardsAlt" alt="Account cards with plan, usage limits and buttons"></div>
+    <div class="frame span" data-feature="history"><img src="{{root}}images/stats-1x.webp" srcset="{{root}}images/stats-1x.webp 1x, {{root}}images/stats.webp 2x" width="1544" height="833" loading="lazy" data-ld="screenshot" data-t-alt="accounts.statsAlt" alt="The statistics tab: tokens this week and this month, and a weekly chart by account"></div>
   </div>
 </section>
 
@@ -450,7 +448,7 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       <h2 data-new="projects"><span data-t="projects.title">Projects, broken into work</span></h2>
       <p data-t="projects.text">Lay out a project as a tree of work items, or let an agent plan it. Start any item with the agent and account you choose, in its own git worktree and branch; <i>Continue</i> picks up its last chat. When an agent says it is done, you review the changes and accept it or send it back. A parent shows its progress, like 3/5, and turns green when everything under it is accepted.</p>
     </div>
-    <div class="frame"><img src="{{root}}images/projects-1x.webp" srcset="{{root}}images/projects-1x.webp 1x, {{root}}images/projects.webp 2x" width="300" height="520" loading="lazy" data-ld="screenshot" data-t-alt="projects.alt" alt="A project as a tree of work items with their status and progress"></div>
+    <div class="frame narrow"><img src="{{root}}images/projects-1x.webp" srcset="{{root}}images/projects-1x.webp 1x, {{root}}images/projects.webp 2x" width="300" height="520" loading="lazy" data-ld="screenshot" data-t-alt="projects.alt" alt="A project as a tree of work items with their status and progress"></div>
   </div>
 </section>
 
@@ -699,7 +697,7 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
     var link = document.querySelector('.file[data-key="' + key + '-setup"]') || document.querySelector('.file[data-key="' + key + '"]');
     if (!link) { return; }
     var button = document.getElementById('hero-download');
-    var label = document.getElementById('download-for').content.textContent;
+    var label = document.getElementById('download-for').content.querySelector('span').textContent;
     button.href = link.href;
     button.querySelector('span').textContent = label.replace('%s', link.getAttribute('data-name'));
     link.closest('.platform').classList.add('mine');

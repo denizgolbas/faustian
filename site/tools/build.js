@@ -454,6 +454,12 @@ function renderPage(template, ctx) {
     if (!(k in values)) { throw new Error(`unknown placeholder {{${k}}}`); }
     return esc(values[k]);
   });
+  // In right-to-left text a version such as 2.0.0-beta.2 is turned around ("beta.2-2.0.0"):
+  // isolate it in the body's text (not in attributes, scripts or the head).
+  if (lang.dir === 'rtl' && values.version) {
+    const at = html.indexOf('<body');
+    html = html.slice(0, at) + html.slice(at).replace(/(<script\b[\s\S]*?<\/script>)|>([^<]+)</g, (all, script, text) => (script ? all : `>${text.split(values.version).join(`<bdi>${values.version}</bdi>`)}<`));
+  }
   const description = attr(/<meta name="description"[^>]*>/.exec(html)[0], 'content');
   html = html.replace('<!--jsonld-->', jsonLd(html, { ...ctx, pageUrl: ctx.site + (lang.code === 'en' ? '' : `${lang.code}/`), description }));
   return html.replace(/\sdata-ld="[^"]*"/g, '');
