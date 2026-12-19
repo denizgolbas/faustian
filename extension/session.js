@@ -57,6 +57,13 @@ class AgentSession {
      * @type {(turn: {usage: object|null, quota: object|null, cost: {amount: number, currency: string}|null, stop: string, ms: number}) => void}
      */
     this.onTurnUsage = () => {};
+    /**
+     * A job's permission rules (set by jobs/runner.js): `(toolCall, options) => {answer: 'allow'|'reject', label} | null`.
+     * @type {null|((call: object, options: object[]) => {answer: string, label?: string}|null)}
+     */
+    this.policy = null;
+    /** Called when a permission card waits for a person. @type {(item: object, call: object) => void} */
+    this.onPermission = () => {};
     /** The chat's running cost, when the agent reports one (OpenCode, for paid models). */
     this.cost = null;
     this.usage = null;
@@ -559,16 +566,26 @@ class AgentSession {
     for (const o of options) { o.label = options.filter((x) => x.kind === o.kind).length === 1 && PERMISSION_LABELS[o.kind] ? t(PERMISSION_LABELS[o.kind]) : o.name; }
     // With automatic approval on, Faustian answers by itself: allow once, never "always", which the
     // agent would keep in its own settings beyond this chat.
-    const auto = this.autoApprove && (options.find((o) => o.kind === 'allow_once') || options.find((o) => o.kind === 'allow_always'));
+    let auto = this.autoApprove && (options.find((o) => o.kind === 'allow_once') || options.find((o) => o.kind === 'allow_always'));
+    let decision = auto ? t('autoApproved') : null;
+    // A job's rules (jobs/runner.js) answer before a card waits: allow once or reject once, never
+    // "always", which the agent would keep beyond the job. `null`: the card waits for a person.
+    const ruled = !auto && this.policy ? this.policy(call, options) : null;
+    let refused = false;
+    if (ruled && ruled.answer === 'allow') { auto = options.find((o) => o.kind === 'allow_once') || null; }
+    if (ruled && ruled.answer === 'reject') { auto = options.find((o) => o.kind === 'reject_once') || null; refused = !auto; }
+    if (ruled && (auto || refused)) { decision = ruled.label || null; }
     const item = this.append({
       kind: 'permission',
       title: call.title || '',
       detail: INPUT_KEYS.map((k) => raw[k]).find((v) => typeof v === 'string') || '',
       options,
-      decision: auto ? t('autoApproved') : null,
+      decision,
     });
+    if (refused) { return Promise.resolve({ outcome: { outcome: 'cancelled' } }); }
     if (auto) { return Promise.resolve({ outcome: { outcome: 'selected', optionId: auto.id } }); }
     this.setState('permission');
+    this.onPermission(item, call);
     return new Promise((resolve) => {
       const answer = (chosen) => resolve(chosen ? { outcome: { outcome: 'selected', optionId: chosen } } : { outcome: { outcome: 'cancelled' } });
       // A decision made while the card was being added is honoured too.

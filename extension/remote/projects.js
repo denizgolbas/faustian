@@ -86,6 +86,6 @@ async function fromClient(client, name, args, who) {
   return result;
 }
 
-function firstWindow() { return hub ? hub.windows().values().next().value : null; }
+function firstWindow() { return hub ? [...hub.windows().values()].find((w) => !w.runner) || null : null; }
 
 module.exports = { init, handles, chatsChanged, fromWindow, fromClient, service };

@@ -7,14 +7,14 @@
 const crypto = require('crypto');
 
 /** What an outside client may do until the user changes it (see the plan's grant table). */
-const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: false, permissions: false };
+const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: false, permissions: false, jobs: false, jobsAdmin: false };
 const GRANTS = Object.keys(DEFAULT_GRANTS);
 /**
  * What an agent inside Faustian may ask for; never `permissions` or `autoChats`. `items` is safe
  * here because a chat token is bound to its chat: the projects service checks each call against
  * the item that chat works on (workitems/model.js), and an agent with no item may only read.
  */
-const AGENT_GRANTS = ['read', 'message', 'start', 'items'];
+const AGENT_GRANTS = ['read', 'message', 'start', 'items', 'jobs'];
 /**
  * The user's own terminal (the faustian command, no token and no chat): trusted as the editor is,
  * so it may do all an outside client may, and set chat options and automatic approval (`control`),
@@ -26,6 +26,9 @@ const AGENT_GRANTS = ['read', 'message', 'start', 'items'];
  * later work).
  */
 const TERMINAL_GRANTS = [...GRANTS, 'control', 'items', 'projects', 'devices', 'docker'];
+// Jobs: agents may list and read them (`jobs`), and run them only while faustian.jobs.agentsMayRun
+// is on; creating, changing and deleting (`jobsAdmin`) is never theirs (the job operations say
+// `agents: false`). Outside clients get either only when the user ticks it.
 /** Replies are kept this long after they come, for `reply.wait`. */
 const KEEP_REPLY = 60 * 60 * 1000;
 /** A message whose reply never comes (the user took it out of the queue) is forgotten after this. */
@@ -325,7 +328,8 @@ function create(hub) {
 
   async function start(w, client, args) {
     // An agent's new agent opens next to it; others open in a window already working in that folder.
-    const win = w.kind === 'chat' ? w.win : [...windows.values()].find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || windows.values().next().value;
+    const editors = [...windows.values()].filter((x) => !x.runner);
+    const win = w.kind === 'chat' ? w.win : editors.find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || editors[0];
     if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
     const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait } : null;
     if (msg) { messages.set(msg.id, msg); }

@@ -42,6 +42,7 @@ const paths = () => ({
 /** Runs a system command (or its stand-in in tests). Never throws. */
 function system(cmd, args = [], { timeout = 20000 } = {}) {
   const stub = process.env.FAUSTIAN_JOBS_SYSTEM_STUB;
+  if (!stub && scratchHome()) { return { ok: false, code: -1, out: '', err: 'not run: the home folder is not the user\'s own (a test)' }; }
   try {
     const out = stub
       ? execFileSync(process.execPath, [stub, cmd, ...args], { encoding: 'utf8', timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
@@ -52,9 +53,18 @@ function system(cmd, args = [], { timeout = 20000 } = {}) {
   }
 }
 
+/**
+ * True when HOME is not the user's own home folder (a test's scratch home): the real launchd,
+ * systemd and Task Scheduler are then never touched, whatever the test forgot to set.
+ */
+function scratchHome() {
+  try { return path.resolve(os.homedir()) !== path.resolve(os.userInfo().homedir); } catch { return false; }
+}
+
 /** Starts a system command and does not wait for it (notifications). Never throws. */
 function systemLater(cmd, args = []) {
   const stub = process.env.FAUSTIAN_JOBS_SYSTEM_STUB;
+  if (!stub && scratchHome()) { return false; }
   try {
     const child = stub
       ? spawn(process.execPath, [stub, cmd, ...args], { stdio: 'ignore', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })
@@ -482,4 +492,4 @@ function notify(title, body, platform = process.platform) {
   return systemLater('notify-send', ['--app-name=Faustian', t, b]);
 }
 
-module.exports = { LABEL, TASK, MAX_ENTRIES, paths, system, systemLater, alarmJobs, scriptText, writeScript, entriesOf, calendar, plist, onCalendar, systemdUnits, taskTriggers, taskXml, sync, status, wakeHint, notify };
+module.exports = { LABEL, TASK, MAX_ENTRIES, paths, system, systemLater, scratchHome, alarmJobs, scriptText, writeScript, entriesOf, calendar, plist, onCalendar, systemdUnits, taskTriggers, taskXml, sync, status, wakeHint, notify };
