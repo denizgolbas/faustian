@@ -16,7 +16,9 @@ const DIR = path.join(HOME, '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
 const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
+/** The hub's services this window uses; a hub without one of them is replaced as well. */
+const NEEDS = ['mcp', 'projects'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -32,6 +34,10 @@ let disposed = false;
 const following = new Set();
 const lastActivity = new Map();
 const waiting = new Map(); // devices request -> resolve
+/** Work items (workitems/window.js): operations waiting for their result, and the handler of what the hub sends. */
+const calls = new Map();
+let nextCall = 1;
+let projects = null;
 
 const t = (...a) => host.t(...a);
 const log = (...a) => host.log(...a);
@@ -98,6 +104,7 @@ async function connect(start) {
   sendChats();
   // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
   if (host.agentLink) { host.agentLink.joined(); }
+  if (projects) { projects.connected(); }
   return true;
 }
 
@@ -120,9 +127,12 @@ async function onHub(m) {
   switch (m.t) {
     case 'welcome':
       windowId = m.window;
-      // A hub from an older build (one that ran only for phone access) is asked to end; the window
-      // then starts the current one.
-      if (!m.protocol || m.protocol < PROTOCOL) { log('replacing an older hub', { protocol: m.protocol || 1 }); send({ t: m.protocol ? 'quit' : 'off' }); }
+      // A hub from an older build (one that ran only for phone access, or one without a service
+      // this window uses) is asked to end; the window then starts the current one.
+      if (!m.protocol || m.protocol < PROTOCOL || NEEDS.some((f) => !(m.features || []).includes(f))) {
+        log('replacing an older hub', { protocol: m.protocol || 1, features: m.features || [] });
+        send({ t: m.protocol ? 'quit' : 'off' });
+      }
       break;
     case 'status':
       status = m;
@@ -142,6 +152,8 @@ async function onHub(m) {
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
       break;
     }
+    case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
+    case 'project': if (projects) { projects.changed(m.project); } break;
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
     default:
@@ -182,6 +194,8 @@ async function answer(m) {
       // Messages between agents and from MCP clients (mcp-server/window.js).
       case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control':
         return await host.agentLink.answer(m);
+      case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
+      case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };
       case 'start': {
         const account = host.accounts().find((a) => a.id === m.account);
         const folder = typeof m.folder === 'string' ? path.resolve(m.folder) : '';
@@ -240,6 +254,7 @@ function sendChats() {
     t: 'chats',
     list: host.sessions().map((s) => ({
       id: s.id,
+      sessionId: s.sessionId || s.reopening || '',
       nickname: s.nickname,
       tool: s.account.tool,
       toolName: host.toolName(s.account.tool),
@@ -376,4 +391,22 @@ function hubRequest(msg, timeout = 5000) {
   });
 }
 
-module.exports = { init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/**
+ * Runs a work-item operation in the hub's projects service. `as`: the session id of the chat whose
+ * reply asked for it (the text protocol), so the hub checks it as that agent.
+ * @returns {Promise<{ok: boolean, data?: any, error?: string, current?: object}>}
+ */
+async function call(op, args, as) {
+  if (!(await connect(true))) { return { ok: false, error: t('remoteHubFailed') }; }
+  return new Promise((resolve) => {
+    const id = nextCall++;
+    const timer = setTimeout(() => { calls.delete(id); resolve({ ok: false, error: 'the hub did not answer' }); }, 120000);
+    calls.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    send({ t: 'op', id, op, args: args || {}, ...(as ? { as } : {}) });
+  });
+}
+
+/** Work items take what the hub sends about projects, and answer its requests to open chats. */
+function useProjects(handler) { projects = handler; if (conn) { handler.connected(); } }
+
+module.exports = { call, useProjects, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };

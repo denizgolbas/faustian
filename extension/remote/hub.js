@@ -20,6 +20,7 @@ const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
 const agents = require('./agents');
 const { compact } = require('../link/transcript');
+const workitems = require('./projects');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
@@ -28,7 +29,12 @@ const CHAT_ASSETS = new Set(['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.
 const PAIR_FOR = 2 * 60 * 1000;
 const IDLE_EXIT = Number(process.env.FAUSTIAN_HUB_IDLE_MS) || 5 * 60 * 1000;
 /** Raised when windows and the hub must change together; a window replaces an older hub. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
+/**
+ * The services this hub runs, told to every window: a window replaces a hub that lacks one it
+ * needs, so a feature can be added without raising the protocol (see remote/client.js).
+ */
+const FEATURES = ['mcp', 'projects'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -90,7 +96,8 @@ function onWindowMessage(win, m) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
-    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp) { win.mcp = m.mcp; } broadcastChats(); dropGoneFollows(); break;
+    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp) { win.mcp = m.mcp; } broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); break;
+    case 'op': workitems.fromWindow(win, m).then((r) => toWindow(win, { ...r, t: 'opResult', id: m.id })); break;
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
       for (const phone of phones) { if (phone.authed && phone.follows.has(chatKey)) { sendPhone(phone, { t: 'update', chat: chatKey, msg: m.msg }); } }
@@ -425,13 +432,13 @@ function join(conn, m) {
     clearTimeout(idleTimer);
     log('client connected', { client: client.id, name: client.name });
     mcpHub.joined(client);
-    toClient(client, { t: 'welcome', protocol: PROTOCOL, client: client.id });
+    toClient(client, { t: 'welcome', protocol: PROTOCOL, features: FEATURES, client: client.id });
     return { kind: 'client', client };
   }
   const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
   windows.set(win.id, win);
   clearTimeout(idleTimer);
-  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL });
+  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL, features: FEATURES });
   return { kind: 'window', win };
 }
 
@@ -516,7 +523,9 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
-    default: return (await mcpHub.run(caller, client, name, args)) || { ok: false, error: `not built yet: ${name}` };
+    default:
+      if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
+      return (await mcpHub.run(caller, client, name, args)) || { ok: false, error: `not built yet: ${name}` };
   }
 }
 
@@ -633,7 +642,7 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); broadcastChats(); dropGoneFollows(); }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
       if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
@@ -657,5 +666,6 @@ function idleCheck() {
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));
 
+workitems.init({ windows: () => windows, toWindow, toWindows, ask, allChats, log });
 startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
 

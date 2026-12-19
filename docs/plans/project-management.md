@@ -1,6 +1,6 @@
 # Plan: hierarchical project management, run by agents and the user
 
-Status: proposal. Nothing here is built yet.
+Status: phases 1 to 3 are partly built. Built: the data model and files, the hub's projects service (one writer, `rev`, the watcher, the permission table, caps), roll-up, the Projects activity bar with the Work and To Review views, the item and review pages with diffs, Start, Continue, the planner with `faustian-items` blocks, `ITEM:` lines, review with accept and reopen, a reviewer agent, *Commit Project Changes*, and the work-item Link operations in `link/ops.js`. Not built yet: the MCP tools (they come with the MCP server), *Start All Ready Children* with its limits and queue, the chat chip and *Attach To Work Item*, *Move Project Files*, *Split*, *Open Pull Request*, *Merge*, *Remove Worktree*, and phases 4 to 6.
 
 ## Goal
 

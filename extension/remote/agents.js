@@ -9,15 +9,20 @@ const crypto = require('crypto');
 /** What an outside client may do until the user changes it (see the plan's grant table). */
 const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: false, permissions: false };
 const GRANTS = Object.keys(DEFAULT_GRANTS);
-/** What an agent inside Faustian may ask for; never `permissions` or `autoChats`. */
-const AGENT_GRANTS = ['read', 'message', 'start'];
+/**
+ * What an agent inside Faustian may ask for; never `permissions` or `autoChats`. `items` is safe
+ * here because a chat token is bound to its chat: the projects service checks each call against
+ * the item that chat works on (workitems/model.js), and an agent with no item may only read.
+ */
+const AGENT_GRANTS = ['read', 'message', 'start', 'items'];
 /**
  * The user's own terminal (the faustian command, no token and no chat): trusted as the editor is,
  * so it may do all an outside client may, and set chat options and automatic approval (`control`),
- * for which the CLI and the window ask for confirmations. Only processes of the same user reach
- * the socket at all.
+ * for which the CLI and the window ask for confirmations; and act as the user on work items
+ * (`items`, `projects`). Only processes of the same user reach the socket at all. Outside clients
+ * cannot be given `projects`: it is not one of their grants.
  */
-const TERMINAL_GRANTS = [...GRANTS, 'control'];
+const TERMINAL_GRANTS = [...GRANTS, 'control', 'items', 'projects'];
 /** Replies are kept this long after they come, for `reply.wait`. */
 const KEEP_REPLY = 60 * 60 * 1000;
 /** A message whose reply never comes (the user took it out of the queue) is forgotten after this. */

@@ -28,7 +28,7 @@ function fakeWindow(label, chats, sessions) {
       let at;
       while ((at = buf.indexOf('\n')) >= 0) {
         const m = JSON.parse(buf.slice(0, at)); buf = buf.slice(at + 1);
-        if (m.t === 'welcome') { w.id = m.window; w.protocol = m.protocol; resolve(w); }
+        if (m.t === 'welcome') { w.id = m.window; w.protocol = m.protocol; w.features = m.features || []; resolve(w); }
         if (m.t === 'status') { w.status = m; }
         if (m.t === 'request') {
           w.requests.push(m.kind);
@@ -79,7 +79,10 @@ async function main() {
   const transcriptA = Array.from({ length: 30 }, (_, i) => ({ at: i, kind: 'agent', text: `line ${i}` }));
   const w1 = await fakeWindow('One', [chat('c1', 'Deli Recep'), chat('c2', 'Varyemez Temel', 'running')], { c1: transcriptA });
   const w2 = await fakeWindow('Two', [chat('c3', 'Uzun Temel')], {});
-  check('windows are told the hub protocol', w1.protocol === 2);
+  check('windows are told the hub protocol', w1.protocol === 3);
+  // A window replaces a hub that lacks a service it uses (remote/client.js NEEDS).
+  const needs = fs.readFileSync(path.join(__dirname, '..', 'remote', 'client.js'), 'utf8').match(/const NEEDS = (\[[^\]]*\])/);
+  check('the hub has every feature a window needs', needs && JSON.parse(needs[1].replace(/'/g, '"')).every((f) => w1.features.includes(f)), w1.features);
   await sleep(300);
 
   const list = await c.call('chats.list');
