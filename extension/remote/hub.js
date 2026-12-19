@@ -1,9 +1,11 @@
-// The phone access hub: one small process for every Faustian window on this computer.
-// It owns the phone page, the connection methods (Same Wi-Fi, Cloudflare tunnels), the paired
-// devices and pairing. Windows connect over a local socket (~/.faustian/remote/hub.sock) and
-// register their chats; phones connect over a WebSocket, and everything after the handshake is
-// encrypted end to end (see remote/crypto.js). Run with the editor's own Node:
-// ELECTRON_RUN_AS_NODE=1 <editor> hub.js
+// The hub: one small process for every Faustian window on this computer, running while any window
+// is open. Its core is a local socket (~/.faustian/remote/hub.sock, owner-only) that every window
+// joins to register its chats and answer requests, and that clients (Faustian Link: the MCP server,
+// the CLI) join to call operations (see link/ops.js). Phone access is a part of it that turns on
+// and off without ending the process: the phone page, the connection methods (Same Wi-Fi,
+// Cloudflare tunnels), the paired devices and pairing. Phones connect over a WebSocket, and
+// everything after the handshake is encrypted end to end (see remote/crypto.js).
+// Run with the editor's own Node: ELECTRON_RUN_AS_NODE=1 <editor> hub.js
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
@@ -15,13 +17,16 @@ const ws = require('./ws');
 const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
+const ops = require('../link/ops');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
 const MEDIA = path.join(__dirname, '..', 'media');
 const CHAT_ASSETS = new Set(['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.css']);
 const PAIR_FOR = 2 * 60 * 1000;
-const IDLE_EXIT = 5 * 60 * 1000;
+const IDLE_EXIT = Number(process.env.FAUSTIAN_HUB_IDLE_MS) || 5 * 60 * 1000;
+/** Raised when windows and the hub must change together; a window replaces an older hub. */
+const PROTOCOL = 2;
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -49,9 +54,12 @@ const saveDevices = () => writeJson('devices.json', devices);
 
 /** @type {Map<string, {conn: net.Socket, id: string, label: string, chats: object[], follows: Map<string, number>, pending: Map<string, Function>}>} */
 const windows = new Map();
+/** Link clients: `{conn, id, name, calls: number[]}`. They only call operations. */
+const clients = new Set();
 /** @type {Set<{conn: any, device: object|null, channel: any, follows: Set<string>, authed: boolean, posts: number[]}>} */
 const phones = new Set();
-let config = { methods: ['auto'], lanPort: 47321, expiresAt: Date.now() + 12 * 3600 * 1000, pageUrl: '', keepAwake: true, namedHostname: '', namedToken: '' };
+/** Phone access is off until a window turns it on (`phone: true` with `expiresAt`). */
+let config = { phone: false, methods: ['auto'], lanPort: 47321, expiresAt: 0, pageUrl: '', keepAwake: true, namedHostname: '', namedToken: '' };
 let pairing = null; // { code, expires }
 const approvals = new Map(); // id -> { phone, resolve }
 const methods = new Map(); // name -> { handle, state, urls, error }
@@ -77,6 +85,7 @@ function onWindowMessage(win, m) {
   switch (m.t) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
+    case 'quit': stop('a window replaced the hub'); break;
     case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; broadcastChats(); break;
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
@@ -85,6 +94,7 @@ function onWindowMessage(win, m) {
     }
     case 'reply': { const done = win.pending.get(m.id); if (done) { win.pending.delete(m.id); done(m); } break; }
     case 'pairStart': {
+      if (!config.phone) { break; }
       pairing = { code: crypto.randomBytes(16).toString('base64url'), expires: Date.now() + PAIR_FOR, window: win.id };
       toWindow(win, { t: 'pairing', link: pairingLink(), expires: pairing.expires });
       log('pairing started', { window: win.id });
@@ -93,7 +103,7 @@ function onWindowMessage(win, m) {
     case 'approveAnswer': { const a = approvals.get(m.id); if (a) { approvals.delete(m.id); a.resolve(!!m.ok); } break; }
     case 'devices': toWindow(win, { t: 'devices', list: devices.map(({ id, name, created, lastSeen }) => ({ id, name, created, lastSeen, online: [...phones].some((p) => p.authed && p.device && p.device.id === id) })) }); break;
     case 'revoke': revoke(m.device); break;
-    case 'off': turnOff('turned off'); break;
+    case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;
     default:
   }
@@ -102,7 +112,7 @@ function onWindowMessage(win, m) {
 function sendStatus(win) {
   const status = {
     t: 'status',
-    on: true,
+    on: config.phone,
     methods: [...methods.entries()].map(([name, x]) => ({ name, state: x.state, urls: x.urls || [], error: x.error || '' })),
     phones: [...phones].filter((p) => p.authed).length,
     expiresAt: config.expiresAt,
@@ -122,8 +132,13 @@ function wantedMethods() {
 function applyConfig(next) {
   if (!next) { return; }
   const before = JSON.stringify([config.methods, config.lanPort, config.namedHostname, config.namedToken]);
+  const wasOn = config.phone;
   config = { ...config, ...next };
-  if (Date.now() > config.expiresAt) { turnOff('expired'); return; }
+  // Turning on comes with the time it ends; settings alone leave it as it was.
+  if (next.expiresAt) { config.phone = true; } else { config.phone = wasOn; }
+  if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); return; }
+  if (!config.phone) { sendStatus(); return; }
+  if (!wasOn) { log('phone access on', { until: new Date(config.expiresAt).toISOString() }); }
   if (before !== JSON.stringify([config.methods, config.lanPort, config.namedHostname, config.namedToken])) { syncMethods(true); } else { syncMethods(false); }
   sendStatus();
 }
@@ -138,7 +153,7 @@ function setMethod(name, change) {
 }
 
 function syncMethods(restart) {
-  const want = wantedMethods();
+  const want = config.phone ? wantedMethods() : new Set();
   for (const [name, entry] of methods) {
     if (restart || !want.has(name)) { entry.handle.stop(); methods.delete(name); }
   }
@@ -201,7 +216,7 @@ function serveHttp(req, res) {
 }
 
 function onUpgrade(req, socket) {
-  if (new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
+  if (!config.phone || new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
   const conn = ws.accept(req, socket);
   if (conn) { onPhone(conn); }
 }
@@ -391,6 +406,99 @@ function revoke(id) {
   sendStatus();
 }
 
+// ---------------------------------------------------------------- Link clients
+
+/** The first message on the socket: a window or a client joins. */
+function join(conn, m) {
+  if (m.t !== 'hello') { conn.destroy(); return null; }
+  if (m.role === 'client') {
+    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [] };
+    clients.add(client);
+    clearTimeout(idleTimer);
+    log('client connected', { client: client.id, name: client.name });
+    toClient(client, { t: 'welcome', protocol: PROTOCOL, client: client.id });
+    return { kind: 'client', client };
+  }
+  const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
+  windows.set(win.id, win);
+  clearTimeout(idleTimer);
+  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL });
+  return { kind: 'window', win };
+}
+
+function toClient(client, msg) { try { client.conn.write(JSON.stringify(msg) + '\n'); } catch { /* gone */ } }
+
+/** Who the caller is, and what it may do. A local client without a token may only read for now. */
+function grantsOf(client) { return new Set(['read']); }
+
+async function onClientMessage(client, m) {
+  if (m.t !== 'call') { return; }
+  const result = (data) => toClient(client, { ...data, t: 'result', id: m.id });
+  const op = ops.byName[m.op];
+  if (!op) { result({ ok: false, error: `unknown operation: ${m.op}` }); return; }
+  if (!grantsOf(client).has(op.grant)) { result({ ok: false, error: `not allowed: ${m.op} needs the ${op.grant} grant` }); return; }
+  // At most 30 calls in 10 seconds from one client, as for phones.
+  const now = Date.now();
+  client.calls = client.calls.filter((x) => now - x < 10000);
+  if (client.calls.length >= 30) { result({ ok: false, error: 'too many requests' }); return; }
+  client.calls.push(now);
+  const args = m.args && typeof m.args === 'object' ? m.args : {};
+  const problem = ops.check(op, args);
+  if (problem) { result({ ok: false, error: problem }); return; }
+  try {
+    result(await runOp(client, op.name, args));
+  } catch (err) {
+    result({ ok: false, error: err.message });
+  }
+}
+
+/** Runs a Link operation for a caller; windows answer what only they know. */
+async function runOp(client, name, args) {
+  switch (name) {
+    case 'whoami': return { ok: true, data: { role: 'client', client: client.id, name: client.name, grants: [...grantsOf(client)] } };
+    case 'chats.list': {
+      let list = allChats().map(chatSummary);
+      if (args.window) { list = list.filter((x) => x.window === args.window); }
+      if (args.state) { list = list.filter((x) => x.state === args.state); }
+      return { ok: true, data: list };
+    }
+    case 'chat.read': {
+      const found = findChat(args.chat);
+      if (found.error) { return { ok: false, error: found.error }; }
+      const answer = await ask(found.win, { kind: 'transcript', chat: found.chat, before: args.before, limit: args.limit, maxChars: args.maxChars });
+      if (answer.ok && answer.data) { answer.data.chat = `${found.win.id}:${found.chat}`; }
+      return answer;
+    }
+    case 'accounts.list': case 'projects.list': {
+      const win = windows.values().next().value;
+      if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+      return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
+    }
+    default: return { ok: false, error: `not built yet: ${name}` };
+  }
+}
+
+/** What Link callers see of a chat in a list. */
+function chatSummary(x) {
+  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, lastActivity: x.lastActivity || 0 };
+}
+
+/**
+ * A chat by its `<window>:<chat>` key or its nickname (whole, or its last word, as `@Name:` lines
+ * have it). A nickname two chats share is an error naming both keys.
+ */
+function findChat(handle) {
+  const text = String(handle || '').trim();
+  const all = allChats();
+  let hits = all.filter((x) => x.key === text);
+  if (!hits.length) { hits = all.filter((x) => x.nickname.toLowerCase() === text.toLowerCase()); }
+  if (!hits.length) { hits = all.filter((x) => x.nickname.split(/\s+/).pop().toLowerCase() === text.toLowerCase()); }
+  if (!hits.length) { return { error: `no chat named ${text}` }; }
+  if (hits.length > 1) { return { error: `${text} names ${hits.length} chats: ${hits.map((x) => `${x.nickname} (${x.key})`).join(', ')}` }; }
+  const w = windowOf(hits[0].key);
+  return { win: w.win, chat: w.chat };
+}
+
 // ---------------------------------------------------------------- staying awake, turning off
 
 let awake = null;
@@ -405,13 +513,25 @@ function keepAwake() {
   try { awake = spawn(cmd[0], cmd[1], { stdio: 'ignore' }); awake.on('error', () => { awake = null; }); awake.on('exit', () => { awake = null; }); } catch { awake = null; }
 }
 
-function turnOff(why) {
-  log('hub off', { why });
-  toWindows({ t: 'status', on: false, why });
+/** Ends phone access: the methods, the phones, pairing and keep-awake. The socket stays up. */
+function phoneOff(why) {
+  const wasOn = config.phone;
+  config.phone = false;
+  config.expiresAt = 0;
+  pairing = null;
   for (const entry of methods.values()) { entry.handle.stop(); }
   methods.clear();
   for (const phone of phones) { phone.conn.close(1001); }
-  if (awake) { awake.kill(); }
+  if (awake) { awake.kill(); awake = null; }
+  clearTimeout(awakeTimer);
+  if (wasOn) { log('phone access off', { why }); }
+  toWindows({ t: 'status', on: false, why, methods: [], phones: 0, addresses: [] });
+}
+
+/** Ends the hub itself: phone access, then the process. */
+function stop(why) {
+  phoneOff(why);
+  log('hub stopped', { why });
   setTimeout(() => process.exit(0), 300);
 }
 
@@ -426,21 +546,32 @@ function startLocal(done) {
 
 function startSocket() {
   const server = net.createServer((conn) => {
-    const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
-    windows.set(win.id, win);
+    // The first message says who connects: a window (`role: 'window'`, or no role, as windows of
+    // older builds) or a Link client (`role: 'client'`), which can only call operations.
+    let peer = null;
     let buffer = '';
     conn.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
+      if (buffer.length > 64 * 1024 * 1024) { conn.destroy(); return; }
       let at;
       while ((at = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 1);
-        try { onWindowMessage(win, JSON.parse(line)); } catch (err) { log('window message failed', { error: err.message }); }
+        let m;
+        try { m = JSON.parse(line); } catch { continue; }
+        try {
+          if (!peer) { peer = join(conn, m); }
+          if (peer && peer.kind === 'window') { onWindowMessage(peer.win, m); }
+          if (peer && peer.kind === 'client') { onClientMessage(peer.client, m); }
+        } catch (err) { log('socket message failed', { error: err.message }); }
       }
     });
-    conn.on('close', () => { windows.delete(win.id); broadcastChats(); idleCheck(); });
+    conn.on('close', () => {
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); broadcastChats(); }
+      if (peer && peer.kind === 'client') { clients.delete(peer.client); }
+      idleCheck();
+    });
     conn.on('error', () => {});
-    toWindow(win, { t: 'welcome', window: win.id });
   });
   server.on('error', (err) => {
     if (err.code !== 'EADDRINUSE') { log('socket failed', { error: err.message }); process.exit(1); }
@@ -455,10 +586,10 @@ function startSocket() {
 let idleTimer = null;
 function idleCheck() {
   clearTimeout(idleTimer);
-  if (!windows.size) { idleTimer = setTimeout(() => { if (!windows.size) { turnOff('no window open'); } }, IDLE_EXIT); }
+  if (!windows.size && !clients.size) { idleTimer = setTimeout(() => { if (!windows.size && !clients.size) { stop('no window open'); } }, IDLE_EXIT); }
 }
-setInterval(() => { if (Date.now() > config.expiresAt) { turnOff('expired'); } }, 30000);
-process.on('SIGTERM', () => turnOff('stopped'));
+setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
+process.on('SIGTERM', () => stop('stopped'));
 
 startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
 
