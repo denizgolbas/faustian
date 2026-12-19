@@ -1,17 +1,26 @@
 # Plan: the website
 
-Status: proposal. Nothing here is built yet.
+Status: decided (the owner's answers of 2026-12-19 are in "Decisions" below and override the rest of this plan where they differ). Nothing here is built yet.
+
+## Decisions (the owner, 2026-12-19)
+
+1. **The site is published last.** Everything built now (MCP, projects, simulators, Docker, and the rest on main) is merged first and goes out in one release; the new site is published after that release, so on the day it goes live every section describes something a visitor can download. There is no "Coming soon" state on the page.
+2. **No Planned list.** Planned work is not mentioned on the site or in `llms.txt`.
+3. **The next release is 2.0.** The site goes live with it. (The exact tag, `v2.0.0` or a `v2.0.0-beta.N` first, is set when the release is cut.)
+4. **No custom domain.** The site stays at https://denizgolbas.github.io/faustian/, and the phone page's origin does not change.
+5. **Every language, not only Turkish.** The page is built in many languages (see "Languages"), English being the source.
+6. **No author name** on the site or in its structured data: only the project.
 
 ## Goal
 
 The website (`site/`, published to https://denizgolbas.github.io/faustian/) says what Faustian does today, and only that:
 
 - every feature a visitor can download has a section, with a current screenshot or a short video;
-- a feature that is built but in no release yet is marked "Coming soon"; a planned one is only in a short "Planned" list;
+- a feature that is in no release yet is not on the page at all;
 - the labels change when a release is published, by themselves, never when a pull request is merged;
 - install steps match the release the download button offers (signed and notarized on macOS once that release exists);
 - search engines and language models get the same facts, from the same source;
-- a Turkish page, and a "What's new" page fed from the GitHub releases.
+- the page in many languages, and a "What's new" page fed from the GitHub releases.
 
 The site stays static: plain HTML and CSS, a little JavaScript, no framework, no cookies, no analytics, no third-party requests.
 
@@ -25,20 +34,20 @@ Not in scope:
 
 The newest release is `v0.1.0-beta.22` (published 2026-12-19 11:41 UTC). Everything merged after it is in **no release yet**: `git tag --contains` is empty for the phone (PR #2), the compaction indicator (#4), the hub and Link (#11), the CLI (#12), the welcome page (#17) and macOS signing (#18).
 
-| Feature | Where it is | Label against beta.22 |
+| Feature | Where it is | On the site |
 | --- | --- | --- |
 | Agents in tabs, accounts and usage, history and statistics, previews, agent marks in the editor, MCP servers panel, agent names, relay messages by name, iOS simulator shown in the preview, update notice | in released builds | none, or New if first released in the last 45 days |
-| Phone (pairing, chats, permission answers, new agents; Wi-Fi and Cloudflare tunnel; end-to-end encrypted) | main | Coming soon |
+| Phone (pairing, chats, permission answers, new agents; Wi-Fi and Cloudflare tunnel; end-to-end encrypted) | main | from the 2.0 release |
 | Hub and Faustian Link | main | not a feature of its own; no section |
-| `faustian` command, reading commands (`status`, `chats`, `show`, `follow`, `permissions`, `accounts`, `projects`) | main | Coming soon |
-| Compaction indicator | main | Coming soon (a bullet, hidden until released) |
-| Welcome page with *Set Up Your Agents* | main | Coming soon (install section) |
+| `faustian` command, reading commands (`status`, `chats`, `show`, `follow`, `permissions`, `accounts`, `projects`) | main | from the 2.0 release |
+| Compaction indicator | main | a bullet, from the 2.0 release |
+| Welcome page with *Set Up Your Agents* | main | install section, from the 2.0 release |
 | macOS signing and notarization | main, pipeline only; needs the owner's secrets | install steps keep `xattr` until a notarized release exists |
-| MCP server: agents talk through `faustian`; outside clients with `faustian-mcp`; CLI `send`, `stop`, `start`, `allow`, `mode` | PR #16, in `integrate/all`, lands on main shortly | Planned, then Coming soon once merged |
-| Projects, phases 1–3 (work item tree, start and continue in a worktree, review, roll-up) | PR #13, being integrated | Planned, then Coming soon |
-| Simulators phase 1 (iOS runs from Xcode, Expo, React Native, Gradle; live view; basic Android) | PR #14, being integrated | Planned, then Coming soon |
-| Docker view and RAM (compose projects, logs, inspect, safety tiers, RAM gauge, Resources view) | PR #15, being integrated | Planned, then Coming soon |
-| Jobs, multi-machine, previews on the phone, MCP tools for work items, devices and Docker | plans only | Planned |
+| MCP server: agents talk through `faustian`; outside clients with `faustian-mcp`; CLI `send`, `stop`, `start`, `allow`, `mode` | PR #16, in `integrate/all`, lands on main shortly | from the 2.0 release, once merged |
+| Projects, phases 1–3 (work item tree, start and continue in a worktree, review, roll-up) | PR #13, being integrated | from the 2.0 release, once merged |
+| Simulators phase 1 (iOS runs from Xcode, Expo, React Native, Gradle; live view; basic Android) | PR #14, being integrated | from the 2.0 release, once merged |
+| Docker view and RAM (compose projects, logs, inspect, safety tiers, RAM gauge, Resources view) | PR #15, being integrated | from the 2.0 release, once merged |
+| Jobs, multi-machine, previews on the phone, MCP tools for work items, devices and Docker | plans only | not on the site |
 
 ## Decisions proposed
 
@@ -47,7 +56,7 @@ The newest release is `v0.1.0-beta.22` (published 2026-12-19 11:41 UTC). Everyth
 3. **A build step at deploy, no framework.** `site/tools/build.js`, plain Node with no dependencies, writes `_site/`. The source files stay readable HTML.
 4. **Release data baked in at deploy.** The download links, sizes and version are written into the HTML; the visitor's browser makes no request to GitHub. The site redeploys on every release.
 5. **Screenshots from scripts, with demo data only.** `site/tools/shots/`, run against an installed build with a scratch `HOME`.
-6. **Turkish at `/tr/`,** built from the English page and a strings file that fails the build when it falls behind.
+6. **One page per language** (`/tr/`, `/de/`, …), built from the English page and a strings file per language that fails the build when it falls behind.
 7. **A changelog at `/changelog/`,** from the release notes, which are already written by hand.
 
 ## Labels
@@ -56,12 +65,11 @@ The newest release is `v0.1.0-beta.22` (published 2026-12-19 11:41 UTC). Everyth
 | --- | --- | --- |
 | **Available** | every PR of the feature is in the offered release, and the first release that carried it was published more than 45 days ago | no label |
 | **New** | in the offered release, first carried by a release published in the last 45 days | an ember "New" pill on the section heading and on its card |
-| **Coming soon** | every PR is merged into main, at least one is in no published release | a grey "Coming soon" pill; the section has no install steps, and a screenshot only with the caption "From the next release" |
-| **Planned** | a PR is still open, or there is none | not a section; one line in the "Planned" list, linking to its plan in `docs/plans/` |
+| **Not shown** | a PR is merged but in no published release, still open, or there is none | left out of the page, `llms.txt`, JSON-LD and the sitemap (decisions 1 and 2) |
 
 - **The offered release** is the one the main download button points at: the newest stable release when one exists, otherwise the newest pre-release. Labels are computed against it, not against the newest tag.
-- **Small items** (a bullet, a sentence, a FAQ answer) carry `data-feature` too, but have no pill: they are left out until Available or New. Only sections may say "Coming soon".
-- **A merge that must not be shown** (reverted, or waiting on something) gets `"hold": true` and stays Planned.
+- **Small items** (a bullet, a sentence, a FAQ answer) carry `data-feature` too, but have no pill: they are left out until Available or New. 
+- **A merge that must not be shown** (reverted, or waiting on something) gets `"hold": true` and stays Not shown.
 
 `site/features.json`:
 
@@ -200,19 +208,6 @@ Until `sims-run` is released this section is not shown, and the previews section
 >
 > Images, Markdown, PDFs, spreadsheets and code that an agent writes or points at appear beside its chat, and switch when you switch chats. Click a subagent to watch it work there.
 
-### Planned
-
-> **Planned**
->
-> Not in any build yet. Each links to its plan.
->
-> - Scheduled jobs: agents that run at a set time, or when something happens.
-> - Several computers: reach another computer's Faustian and run its agents.
-> - Previews on the phone.
-> - MCP tools for work items, simulators and Docker, so agents can use them too.
-
-Built from the Planned entries of `features.json`. No dates.
-
 ### Install (`#download`)
 
 > **Get Faustian**
@@ -331,33 +326,35 @@ site/tools/shots/
 
 - `features.json` lists each feature's images. A release whose notes change a screen shown on the site re-takes those images in the same PR as the notes (a line in the release checklist).
 - `phone.js` and `terminal.js` need only Node and Chrome, so they can run in CI on Linux; `desktop.js` needs macOS and a built app, so it runs by hand.
-- An image of a Coming soon feature is captioned "From the next release" until the label changes.
 
 ## Search and language models
 
 - **Generated from `features.json`:** the meta description, `og:description`, the JSON-LD `featureList` (Available and New only) and `llms.txt`.
-- **`llms.txt`**: a one-paragraph summary, "Faustian fits when someone asks for" cases, facts (platforms, requirements, cost, status), and three lists: *Features* (available), *Coming in the next release*, *Planned*; the macOS fact follows `build-info.json`; links to the README sections for the CLI and MCP. Plus `<link rel="alternate">` for the Atom feed GitHub already serves (`/releases.atom`).
+- **`llms.txt`**: a one-paragraph summary, "Faustian fits when someone asks for" cases, facts (platforms, requirements, cost, status), and the list of *Features* (available only; decision 2): *Coming in the next release*, *Planned*; the macOS fact follows `build-info.json`; links to the README sections for the CLI and MCP. Plus `<link rel="alternate">` for the Atom feed GitHub already serves (`/releases.atom`).
 - **JSON-LD `SoftwareApplication`:** add `softwareVersion`, `datePublished` of the offered release, `releaseNotes` (`/changelog/`), `downloadUrl` per file, `screenshot` as a list, and `inLanguage` per page. A `FAQPage` block from the FAQ: Google rarely shows it now, but it costs nothing and other engines and assistants read it.
-- **Open Graph and Twitter:** `og.png` at 1200×630; `og:locale` and `og:locale:alternate` (`en_US`, `tr_TR`).
-- **Sitemap:** `/`, `/tr/`, `/changelog/`, each with `lastmod` (the build date of that page's content) and `xhtml:link` alternates for the two languages. A project site cannot have a `robots.txt` of its own (only one at `denizgolbas.github.io/` counts), so the sitemap is submitted by hand in Google Search Console and Bing Webmaster Tools (a verification meta tag or file is static and fine).
+- **Open Graph and Twitter:** `og.png` at 1200×630; `og:locale` and an `og:locale:alternate` per language.
+- **Sitemap:** `/`, every `/<code>/`, `/changelog/`, each with `lastmod` (the build date of that page's content) and `xhtml:link` alternates for every language. A project site cannot have a `robots.txt` of its own (only one at `denizgolbas.github.io/` counts), so the sitemap is submitted by hand in Google Search Console and Bing Webmaster Tools (a verification meta tag or file is static and fine).
 - **Speed:** inline CSS, system fonts, no request to any other host, `fetchpriority="high"` on the hero image and `loading="lazy"` on the rest, `width` and `height` on every image. Budget: the first screen under 400 KB on a phone; Lighthouse 95 or more for performance, accessibility, best practices and SEO, checked by hand before a site change is merged. `build.js` fails when an image is over its budget.
 - **Kept static, kept private:** no cookies, analytics, tag managers, web fonts or embeds. The page's own JavaScript only marks the visitor's platform and copies commands.
 
-## Turkish
+## Languages
 
-Yes: the app speaks Turkish, the owner is Turkish, and a Turkish page reaches searches in Turkish that an English page does not.
+Every language the page can be read in well, English being the source (decision 5).
 
-- **Where:** `/tr/`, a full page with the same sections. `/changelog/` and `llms.txt` stay English; the Turkish page links to the English changelog with "(İngilizce)".
-- **How, without a framework:** `site/index.html` stays the English source. Every translatable element carries `data-t="hero.lede"`. `site/i18n/tr.json` holds, per key, the Turkish HTML and a hash of the English text it was translated from:
+- **Which:** English, Turkish, German, French, Spanish, Portuguese (Brazil), Italian, Dutch, Polish, Russian, Ukrainian, Japanese, Korean, Simplified Chinese, Traditional Chinese, Arabic, Hindi, Indonesian, Vietnamese. More are added by adding a strings file; nothing else changes.
+- **Where:** `/<code>/` per language (`/tr/`, `/de/`, `/pt-br/`, `/zh-hans/`…), the same sections. `/changelog/` and `llms.txt` stay English; each page links to the changelog with "(English)" in its own language.
+- **How, without a framework:** `site/index.html` stays the English source. Every translatable element carries `data-t="hero.lede"`. `site/i18n/<code>.json` holds, per key, the translated HTML and a hash of the English text it was translated from:
 
   ```json
-  { "hero.lede": { "en": "3f9a1c", "tr": "Claude Code, Codex, Gemini, OpenCode ve diğerlerini sekmelerde yan yana çalıştırın…" } }
+  { "hero.lede": { "en": "3f9a1c", "text": "Claude Code, Codex, Gemini, OpenCode ve diğerlerini sekmelerde yan yana çalıştırın…" } }
   ```
 
-  `build.js` writes `_site/tr/index.html` with those replaced, `lang="tr"`, Turkish meta tags and the Turkish screenshots. It fails when a key is missing, and when an English text changed since its Turkish one (the hash differs), so the two cannot drift.
-- **Strings in the page's JavaScript** ("Download for", "Copied") come from a small object per language in the page.
-- **Switching:** a link in the navigation (EN · TR), `hreflang` alternates and `x-default` pointing at English. No automatic redirect by the browser's language.
-- **Who:** the owner writes or reviews the Turkish copy. The app's own Turkish strings (`package.nls.tr.json`, `i18n.js`) give the names of commands and views, so *Telefon Eşleştir* on the site matches the menu.
+  `build.js` writes `_site/<code>/index.html` with those replaced, the right `lang` and `dir` (`rtl` for Arabic), translated meta tags and, where they exist, screenshots in that language (English ones otherwise). It fails when a key is missing or stale (the English hash differs), so no language drifts.
+- **Product words stay as they are:** Faustian, Claude Code, Codex, MCP, `faustian` commands, file names. Command and view names follow the app where the app has that language (today English and Turkish: `package.nls.tr.json`, `i18n.js`), so *Telefonu Eşleştir* on the site matches the menu.
+- **Who translates:** agents translate from the English source in one PR per change; the owner reviews Turkish. A short glossary (`site/i18n/glossary.json`: chat, agent, account, pairing, work item…) keeps terms the same across sections.
+- **Right to left:** Arabic gets `dir="rtl"` and the CSS uses logical properties (`margin-inline-start`, not `margin-left`), so no second stylesheet is needed.
+- **Switching:** a language menu in the navigation (each language in its own name), `hreflang` alternates for every language and `x-default` pointing at English. No automatic redirect by the browser's language.
+- **Fonts:** system fonts only, still; the CJK, Arabic and Devanagari pages rely on the system's fonts, which every current OS has.
 
 ## What's new
 
@@ -373,11 +370,12 @@ Worth it: the release notes are written by hand ("What's new", "What's fixed", "
 site/
   index.html        the English page: data-feature, data-t, data-release placeholders
   features.json     features, their PRs or first release, their images, planned entries
-  i18n/tr.json      Turkish strings, with the hash of each English source
+  i18n/<code>.json  strings per language, with the hash of each English source
+  i18n/glossary.json  fixed terms per language
   images/           WebP stills, posters, videos, og.png
   llms.txt          a template with lists filled by the build
   tools/
-    build.js        writes _site/: labels, release data, /tr/, /changelog/, llms.txt, sitemap; checks budgets
+    build.js        writes _site/: labels, release data, a page per language, /changelog/, llms.txt, sitemap; checks budgets
     shots/          the capture scripts above
     test/           build.js against fixture releases and PRs
 ```
@@ -394,7 +392,7 @@ site/
 4. The page's JavaScript limited to marking the visitor's platform and the copy buttons.
 
 Done when:
-- with fixtures, a feature whose PR is merged but not in the offered release builds as Coming soon, the same feature builds as New once a fixture release contains it, and as unlabelled 46 days later;
+- with fixtures, a feature whose PR is merged but not in the offered release is left out, the same feature builds as New once a fixture release contains it, and as unlabelled 46 days later;
 - the macOS steps switch from `xattr` to "opens without a warning" when the offered release's `build-info.json` says notarized, and not before;
 - pushing a tag ends with the new version on the live site, without a commit to `site/`;
 - the page makes no request to any host but its own (checked in Chrome's network panel);
@@ -402,10 +400,10 @@ Done when:
 
 ### Phase 2: the copy and structure (about 2 days)
 
-1. The sections, Planned list, install and FAQ above, in English, with the README's screenshots where they fit and none where they do not.
+1. The sections, install and FAQ above, in English, with the README's screenshots where they fit and none where they do not.
 2. The README's feature list, status note and install section brought in line.
 
-Done when every feature in the shipped-and-coming table above shows with the label it should have against `v0.1.0-beta.22` (phone, CLI, welcome and compaction Coming soon; MCP, projects, simulators and Docker in Planned until merged), and the same build against a fixture next release shows them as New.
+Done when, built against the 2.0 release (or a fixture of it), every section shows and nothing in no release does; against `v0.1.0-beta.22` the sections for features not yet released are left out.
 
 ### Phase 3: screenshots and videos (about 3 days)
 
@@ -424,11 +422,11 @@ Done when:
 
 Done when the changelog lists the 20 newest releases with correct pre-release marks, and a release published after the change appears there without a commit.
 
-### Phase 5: Turkish (about 1.5 days, plus the owner's review)
+### Phase 5: languages (about 3 days, plus the owner's review of Turkish)
 
-1. `data-t` keys, `tr.json`, `/tr/`, hreflang, the sitemap alternates, the Turkish screenshots.
+1. `data-t` keys, the glossary, a strings file and a page per language, hreflang, the sitemap alternates, Turkish screenshots (other languages use the English ones at first).
 
-Done when the Turkish page has no English left outside product names and commands, changing an English sentence fails the build until its Turkish one is updated, and Search Console accepts both pages with their alternates.
+Done when every language's page has no English left outside product names and commands, the Arabic page reads right to left without broken layout, changing an English sentence fails the build until every language is updated, and Search Console accepts the pages with their alternates.
 
 ## Checks
 
@@ -438,13 +436,10 @@ Done when the Turkish page has no English left outside product names and command
 
 ## Open questions
 
-1. **Coming soon on the page.** Show merged but unreleased features as sections with a "Coming soon" pill (proposed), or leave them out until released?
-2. **The Planned list.** Show it at all? It promises work; it is short, has no dates and links to the plans.
-3. **How long is "New"?** 45 days after the release (proposed), or until the next minor version?
-4. **The next version number.** `0.1.0-beta.23` or `0.2.0-beta.1`? `0.2.0-alpha.1` already exists between beta.19 and beta.20, and the "New" pill and the changelog read better with one line of versions.
-5. **A stable release.** When one exists, should the main button offer it, with the newest pre-release one line below (proposed)?
-6. **A custom domain.** Worth it for search and a `robots.txt` of our own, but the phone page's origin changes with it: `faustian.remote.pageUrl` must follow, and phones paired through a tunnel pair again (their keys are kept per origin). Cheapest to decide before anyone else uses Faustian.
-7. **Turkish scope.** The full page (proposed), or the hero, install and FAQ only? Who writes it?
-8. **Videos.** Autoplay muted while in view (proposed), or play on click only?
-9. **A name on the site.** Should the footer and JSON-LD name an author, or only the project?
-10. **Pages per feature.** Later, separate pages for the phone, the terminal and MCP, for people who search for exactly those? Not proposed for now.
+Answered by the owner on 2026-12-19 (see "Decisions"): Coming soon (no: published last), the Planned list (no), the next version (2.0), a custom domain (no), languages (every language), an author name (no).
+
+Still open, none blocking:
+1. **How long is "New"?** 45 days after the release (proposed), or until the next minor version?
+2. **A stable release.** When one exists, should the main button offer it, with the newest pre-release one line below (proposed)?
+3. **Videos.** Autoplay muted while in view (proposed), or play on click only?
+4. **Pages per feature.** Later, separate pages for the phone, the terminal and MCP? Not proposed for now.
