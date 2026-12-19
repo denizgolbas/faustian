@@ -27,12 +27,21 @@ usage.readStatus = async (account) => {
   return { auth: 'ok', email: account.tool === 'opencode' ? null : `${account.id.split('-')[1]}@example.com`, plan: s.plan, identity: account.id, windows: s.windows, note: null, updatedAt: now - 3 * 60e3 };
 };
 
+const demo = require('./shotdemo.js');
+
+// The Docker view shows the demo compose project: the real engine is never asked (desktop.js also
+// turns faustian.docker.enabled off, so no Docker service starts at all).
+const sidebar = require('./sidebar.js');
+const RealPanel = sidebar.SidePanel;
+sidebar.SidePanel = class extends RealPanel {
+  constructor(root, kind, getState, ...rest) { super(root, kind, kind === 'docker' ? () => demo.docker(SHOP, now) : getState, ...rest); }
+};
+
 const faustian = require('./extension.js');
 const agentmarks = require('./agentmarks.js');
 const i18n = require('./i18n.js');
 const { PreviewPanel } = require('./preview.js');
-const { SidePanel } = require('./sidebar.js');
-const demo = require('./shotdemo.js');
+const { SidePanel } = sidebar;
 
 const ACCOUNTS = {
   work: { id: 'claude-work', tool: 'claude', label: 'Work', color: '#d97757' },

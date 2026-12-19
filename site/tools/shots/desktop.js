@@ -49,7 +49,7 @@ function prepare() {
   fs.writeFileSync(path.join(user, 'settings.json'), JSON.stringify({
     'window.dialogStyle': 'custom', 'security.workspace.trust.enabled': false, 'workbench.startupEditor': 'none',
     'window.restoreWindows': 'none', 'workbench.tips.enabled': false, 'faustian.checkForUpdates': false,
-    'extensions.ignoreRecommendations': true, 'git.openRepositoryInParentFolders': 'never', 'editor.minimap.enabled': false,
+    'extensions.ignoreRecommendations': true, 'faustian.docker.enabled': false, 'git.openRepositoryInParentFolders': 'never', 'editor.minimap.enabled': false,
   }, null, 2));
   return { ext, home, shop };
 }
@@ -58,8 +58,12 @@ function prepare() {
 async function launch({ ext, home, shop }) {
   const env = { ...process.env, HOME: home, FAUSTIAN_SHOTS_DIR: ext };
   for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_)/.test(k)) { delete env[k]; } }
-  const bin = path.join(APP, 'Contents', 'MacOS', 'Faustian');
-  if (!fs.existsSync(bin)) { throw new Error(`no Faustian at ${APP}: pass --app, or build one with build/build.sh`); }
+  if (!fs.existsSync(path.join(APP, 'Contents', 'MacOS', 'Faustian'))) { throw new Error(`no Faustian at ${APP}: pass --app, or build one with build/build.sh`); }
+  // A copy (a clone on APFS: instant, no space) inside the scratch folder, so the paths the window
+  // shows (the built-in faustian command, for one) hold no real folder or user name.
+  const app = path.join(S, 'Faustian.app');
+  execFileSync('cp', ['-cR', APP, app]);
+  const bin = path.join(app, 'Contents', 'MacOS', 'Faustian');
   const child = spawn(bin, ['--use-mock-keychain', '--password-store=basic', `--user-data-dir=${path.join(S, 'ud')}`, `--extensions-dir=${path.join(S, 'ext')}`,
     `--extensionDevelopmentPath=${ext}`, `--remote-debugging-port=${PORT}`, '--disable-workspace-trust', shop], { env, stdio: ['ignore', fs.openSync(path.join(S, 'app.log'), 'w'), fs.openSync(path.join(S, 'app.err'), 'w')] });
   for (let i = 0; i < 240 && !fs.existsSync(path.join(ext, 'ready.json')); i++) { await sleep(250); }
@@ -100,6 +104,16 @@ async function makeProject(home, shop) {
   }
   link.close && link.close();
   return project;
+}
+
+/** Stops what the app left running from the scratch folder (its hub): only processes started from S. */
+function stopLeftovers() {
+  const mine = [S, fs.realpathSync(S)];
+  const out = execFileSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' });
+  for (const line of out.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(.*)$/);
+    if (m && mine.some((p) => m[2].includes(p)) && +m[1] !== process.pid) { try { process.kill(+m[1], 'SIGTERM'); } catch { /* gone */ } }
+  }
 }
 
 async function main() {
@@ -150,6 +164,8 @@ async function main() {
     if (browser) { await browser.close().catch(() => {}); }
     await encoder.close();
     app.kill('SIGTERM');
+    await sleep(2000);
+    stopLeftovers();
   }
 }
 

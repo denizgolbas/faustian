@@ -20,6 +20,10 @@ function assertClean(texts, where) {
   for (const text of [].concat(texts)) {
     const low = String(text).toLowerCase();
     const hit = words.find((w) => low.includes(w.toLowerCase()));
+    if (hit && process.env.FAUSTIAN_SHOTS_DEBUG) {
+      const at = low.indexOf(hit.toLowerCase());
+      console.error(`  around it: ${JSON.stringify(String(text).slice(Math.max(0, at - 80), at + hit.length + 80).split(hit).join('<REAL>'))}`);
+    }
     if (hit) { throw new Error(`leak check: ${where} shows "${hit.slice(0, 3)}…" (the real computer, user or a denied name); nothing was saved`); }
   }
 }
