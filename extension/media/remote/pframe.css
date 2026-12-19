@@ -1,0 +1,19 @@
+/* The preview panel on a phone: the strip of cards runs across the top, the file below it. */
+body { font-size: 14px; }
+#head { padding: 8px 12px; }
+/* Opening in the editor, saving a screenshot and the device menu are the computer's. */
+#head [data-act="open"], .simbar [data-sim="save"], .simmenu { display: none !important; }
+#body { flex-direction: column; }
+#strip { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; gap: 8px; scrollbar-width: none; }
+#strip::-webkit-scrollbar { display: none; }
+#strip .card { width: 92px; }
+.thumb { height: 60px; }
+.thumb .type { font-size: 14px; }
+.cap { font-size: 11.5px; }
+#main .md { padding: 14px 16px 40px; font-size: 15px; }
+#main pre.text, #main pre.ln, table.fdiff { font-size: 11.5px; }
+#main img.full { margin: 0 auto; }
+#main.center { padding: 10px; }
+#main .empty.wait { animation: breathe 1.4s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .45; } }
+#main .simwrap { padding: 8px; }
