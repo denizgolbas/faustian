@@ -1,0 +1,636 @@
+{
+  "_meta": {
+    "name": "Türkçe",
+    "hreflang": "tr",
+    "locale": "tr_TR",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian: Claude Code, Codex ve Gemini CLI yan yana, tek editörde"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "İçeriğe geç"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "Özellikler"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "Telefon"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "İndir"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "SSS"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "Yenilikler"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "{{version}} sürümündeki yenilikler"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "<em>Her kodlama ajanı</em> için tek editör"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "Claude Code, Codex, Gemini, OpenCode ve diğerlerini sekmelerde yan yana çalıştırın; her birini seçtiğiniz hesapla. Kendi abonelikleriniz, tek bir sohbet ekranı ve zaten bildiğiniz bir editör."
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "Faustian'ı İndir"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "GitHub'da Görüntüle"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "%s İçin İndir"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "Yeni"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "Ücretsiz ve açık kaynak (MIT)"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOS ve Linux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS, Linux ve Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "Demo verileriyle, kendi koyu temasında Faustian."
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "Neler yapar"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "Her ajan, her hesap, zaten bildiğiniz tek bir editörde"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustian, içine ajan çalışma alanı yerleştirilmiş bir VSCodium'dur; dosyalar, arama, git ve dil desteği her zamanki gibi çalışır."
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "Her sekmede istediğiniz ajan"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "Her ajan için aynı sohbet ekranı: adımlar, farklar, izin soruları ve mesaj kutusu."
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "Kaç hesabınız varsa hepsi"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "Birden çok Claude, Codex ya da Gemini girişi yan yana; her birinde plan ve kullanım bilgisi."
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "Ajanlarınız telefonunuzda"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "QR kodla eşleştirin, sonra sohbetleri her yerden izleyin ve ajanlara yanıt verin. Uygulama gerekmez."
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "Sohbetleriniz terminalde"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "<code>faustian</code> komutu sohbetleri her kabuktan ya da betikten listeler, okur ve izler."
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "Birlikte çalışan ajanlar"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "Yerleşik MCP sunucusu sayesinde ajanlar birbirine soru sorar, iş devreder ve birbirini başlatır."
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "İşlere bölünmüş projeler"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "Bir iş ağacı: her iş kendi çalışma ağacında başlar, incelenir ve ilerlemesi üst işe yansır."
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "Simülatörde uygulamalar"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "iOS ve Android uygulamalarını tek tıkla çalıştırın, ekranına sohbetin yanında dokunun."
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "Konteynerler ve bellek"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "Compose projeleri, günlükler ve belleği neyin kullandığını gösteren bir RAM göstergesi."
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "Sohbetin yanında önizleme"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "Ajanın yazdığı ya da gösterdiği resimler, Markdown, PDF'ler, tablolar ve kod."
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "Her sekmede istediğiniz ajan"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "Bir sekmede Claude Code, yanında Codex, onların yanında Gemini. Her ajan aynı sohbet ekranını kullanır: çalışırken attığı adımlar, her düzenleme için bir fark, tek tıkla yanıtladığınız izin soruları ve model, efor ve kip seçebildiğiniz bir mesaj kutusu. Alt ajanlar kendi kutularında görünür."
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>Farklar</b> editörün kendi fark görünümünde açılır."
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "Claude Code ve Codex'te <b>mesajınız, ajan çalışırken o anki işe katılır.</b>"
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>Editör kimin ne yaptığını bilir:</b> değişen satırlar ajanın rengini ve adını taşır."
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>Sıkıştırma sürerken görünür,</b> böylece uzun bir sohbet hiçbir zaman takılmış gibi durmaz."
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "Abonelikleriniz, kaç hesabınız varsa"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "İş için bir Claude, kişisel bir Claude, birkaç Codex girişi: her sohbetin hesabını siz seçersiniz. Her hesap, sağlayıcının kendi sayfasında ve o hesaba ayrılmış bir tarayıcı penceresinde giriş yapar; Faustian hiçbir parolayı görmez. Hesabın kartında planı ve her limitten ne kadar kaldığı görünür."
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>Her sohbetin geçmişi,</b> tüm hesaplarda; arayın ve kaldığınız yerden sürdürün."
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>Token istatistikleri</b> haftalık ve aylık, hesap başına; raporlar PDF ya da Excel olarak."
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "Bir hesap limitine ulaşınca <b>sohbeti başka bir hesaba devredin.</b>"
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "Ajanlarınız, telefonunuzda"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "Telefonunuzu bir QR kodu okutarak eşleştirin; telefonun tarayıcısı bilgisayarınızdaki her sohbeti canlı olarak gösterir. Kurulacak uygulama yok. Bir izin sorusunu yanıtlayın, mesaj ya da fotoğraf gönderin, bir ajanı durdurun ya da herhangi bir projede yenisini başlatın."
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>Aynı Wi-Fi'da ya da her yerde.</b> Evde telefon bilgisayarla doğrudan konuşur; dışarıdayken Faustian'ın kurduğu bir Cloudflare tüneli üzerinden."
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>Uçtan uca şifreli.</b> Ağ da tünel de yalnızca okunamaz veri görür."
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>Siz açana kadar kapalıdır,</b> 12 saat sonra da yeniden kapanır. Bir telefonu istediğiniz an kaldırabilirsiniz."
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>Önizlemeler de:</b> bir sohbetin bilgisayarda yanında gösterdiği resimler, PDF'ler ve belgeler."
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "Sohbetleriniz terminalde"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "<code>faustian</code> komutu sohbetlerinizi listeler, birini gösterir ve çalışırken izler."
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "Mesaj gönderip yanıtı da bekleyebilir, bir izin sorusunu yanıtlayabilir, çalışan bir ajanı durdurabilir ya da yeni bir ajan başlatabilir."
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "Her komutun betikler için bir <code>--json</code> seçeneği vardır."
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "Linux'ta komut kurulumla birlikte gelir. macOS'ta komut paletinden bir kez <i>'faustian' Komutunu Kur</i> komutunu çalıştırın."
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "Birlikte çalışan ajanlar"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Faustian'ın başlattığı her ajana yerleşik bir <code>faustian</code> MCP sunucusu verilir. Ajan bununla diğer sohbetleri görebilir, birine soru sorup yanıtını bekleyebilir, işin bir kısmını ona devredebilir ya da başka bir hesapla yeni bir ajan başlatabilir. Hangi sohbetin hangisine ulaşabileceğine siz karar verirsiniz. Ajanlar izin sorularını asla yanıtlamaz; ne kendilerininkini ne de başkasınınkini."
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>Dış araçlar da.</b> Claude Desktop, terminaldeki Claude Code, Codex ya da Cursor, Faustian'da oluşturduğunuz bir anahtarla <code>faustian-mcp</code> üzerinden bağlanır. Okuma ve mesajlaşma açıktır; ajan başlatma ve izin sorularını yanıtlama siz izin verene kadar kapalı kalır."
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>MCP sunucularınız, her ajan için.</b> Claude, Codex ve Gemini ayarlarındaki sunucular bulunur ve paylaşılır; istediğinizi kapatın ya da yalnızca seçtiğiniz hesaplara verin."
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "İşlere bölünmüş projeler"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "Bir projeyi bir iş ağacı olarak kurun ya da planı bir ajana bırakın. Her işi seçtiğiniz ajan ve hesapla, kendi git çalışma ağacında ve branch'inde başlatın; <i>Devam Et</i> o işin son sohbetini kaldığı yerden sürdürür. Ajan işin bittiğini söylediğinde değişiklikleri inceler, işi kabul eder ya da geri gönderirsiniz. Üst iş ilerlemesini 3/5 gibi gösterir ve altındaki her şey kabul edilince yeşile döner."
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "Uygulamanızı simülatörde çalıştırın"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustian projenizin nasıl çalıştığını kendisi bulur (Xcode, Expo, React Native ya da Gradle) ve tek tıkla bir iOS simülatöründe çalıştırır. Ekran, sohbetin yanındaki önizlemede canlı görünür; orada dokunabilir ve yazabilirsiniz. Android emülatörleri de çalışır, şimdilik daha az araçla."
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "Konteynerler ve bellek, göz önünde"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "Compose projelerinizi ve konteynerlerini görün; onları başlatın, durdurun, yeniden başlatın ve günlüklerini sohbetin yanında okuyun. Veri silen her işlem önce sorar. Durum çubuğundaki gösterge ne kadar belleğin kullanımda olduğunu, Kaynaklar görünümü de belleğin nereye gittiğini gösterir: ajanlar, konteynerler, simülatörler, editör."
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "Sohbeti izleyen önizlemeler"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "Bir ajanın yazdığı ya da gösterdiği resimler, Markdown, PDF'ler, tablolar ve kod, sohbetinin yanında açılır ve siz sohbet değiştirdikçe onlar da değişir. Bir alt ajanın orada çalışmasını izlemek için ona tıklayın."
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>Simülatörler de:</b> macOS'ta açık bir iOS simülatörünü önizlemede izleyin ve ona dokunun."
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "İndir"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "Faustian'ı indirin"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "Sürüm {{version}}, {{date}} tarihinde yayımlandı."
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "Yenilikler (İngilizce)"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "GitHub'daki sürümlere bakın"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "Sisteminiz"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1 ve sonrası · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Intel Mac'ler · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "Arşivi açın ve <code>Faustian.app</code> uygulamasını Uygulamalar klasörüne taşıyın."
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "Uygulamayı açın. Apple tarafından imzalanmış ve onaylanmış olduğu için uyarı vermeden açılır."
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "Bu sürüm henüz Apple tarafından onaylanmadı; karantina işaretini bir kez kaldırın:"
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "Kopyala"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "Faustian'ı açın."
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "Çoğu PC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "ARM bilgisayarlar · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "Arşivi açın ve klasöründeki kurulum betiğini çalıştırın:"
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "Faustian'ı uygulama menüsünden başlatın ya da <code>faustian</code> komutunu çalıştırın."
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "<code>~/.local/share/faustian</code> altına kurulur ve menüye bir girdi ekler."
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "Kurulum · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "Kurulum gerektirmez · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "Kurulum, henüz test edilmedi · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "Kurulumu çalıştırın. Yalnızca sizin kullanıcınız için, yönetici hakları olmadan kurulur ve Faustian'ı Başlat menüsüne ekler."
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "Bu sürüm henüz imzalı değil, bu yüzden Windows ilk açılışta <i>Windows kişisel bilgisayarınızı korudu</i> diyebilir: önce <b>Ek bilgi</b>'ye, sonra <b>Yine de çalıştır</b>'a tıklayın."
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "İlk açılış"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "Karşılama sayfasında <i>Ajanlarınızı Kurun</i> açılır: bir hesap ekleyin, bir sohbet başlatın, isterseniz telefonunuzu ya da terminali de bağlayın."
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "<code>faustian</code> komutu"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "Linux'ta <code>install.sh</code> komutu <code>~/.local/bin</code> içine koyar. macOS'ta komut paletinden <i>'faustian' Komutunu Kur</i> komutunu çalıştırın. <code>faustian .</code> ise eskisi gibi bir klasörü editörde açar."
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "Güncellemeler"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustian açılışta ve altı saatte bir daha yeni bir sürüm olup olmadığına bakar ve size bir kez haber verir. Güncellediğinizde ayarlar, sohbetler ve hesaplar korunur. Bu denetimi <code>faustian.checkForUpdates</code> ayarıyla kapatabilirsiniz."
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "Gereksinimler"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22 ya da daha yenisi ve kullandığınız ajanların komut satırı araçlarının kurulu olması: <code>claude</code>, <code>codex</code>, <code>gemini</code>, <code>agy</code>, <code>grok</code>, <code>opencode</code>."
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "Durum: beta"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "Bu bir ön sürüm. Her gün kullanılıyor ama pürüzler olabilir; bozulan bir şey görürseniz lütfen GitHub'da bildirin."
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "Açık kaynak"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "MIT lisanslı. Faustian, VSCodium üzerine kuruludur; kendiniz nasıl derleyeceğinizi README anlatıyor."
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "Sorular"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "Bilmekte fayda var"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "Claude Code, Codex ve Gemini CLI'ı birlikte çalıştırabilir miyim?"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "Evet. Her sohbet sekmesi seçtiğiniz ajanı (Claude Code, Codex, Gemini CLI, Antigravity, Grok ya da OpenCode) ortak bir sohbet ekranında çalıştırır; böylece birkaç ajan aynı projede ya da farklı projelerde yan yana çalışabilir. Ajanlar arka planda, terminal olmadan çalışır ve editörle Agent Client Protocol üzerinden konuşur."
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "Birden fazla Claude Code ya da Codex hesabı kullanabilir miyim?"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "Evet. Her hesabın kendi klasörü vardır ve hesabı sohbeti başlatırken seçersiniz; böylece iş ve kişisel Claude hesabınız ya da birkaç Codex girişiniz yan yana durur. Her hesap planını ve kullanımını kendi kartında gösterir."
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "Faustian ücretsiz mi?"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "Evet. MIT lisansıyla açık kaynaktır. Ajanlar Anthropic, OpenAI, Google ve diğerlerindeki kendi hesaplarınızı ve planlarınızı kullanır; Faustian hiçbir modele erişim satmaz."
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "Hangi sistemlerde çalışır?"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS (Apple Silicon ve Intel) ve Linux (x64 ve ARM64). Node.js 22 ya da daha yenisi ve kullanmak istediğiniz ajanların komut satırı araçları gerekir."
+  },
+  "faq.systems.aWin": {
+    "en": "6e9881d3",
+    "text": "macOS (Apple Silicon ve Intel), Linux (x64 ve ARM64) ve Windows (x64). Node.js 22 ya da daha yenisi ve kullanmak istediğiniz ajanların komut satırı araçları gerekir."
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "Tam bir editör mü, yoksa bir eklenti mi?"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "Tam bir editör: Faustian, Faustian eklentisi içine yerleştirilmiş bir VSCodium'dur. Dosyalar, sekmeler, arama, git ve dil desteği VS Code'daki gibi çalışır; ajanların değişiklikleri de editörün fark görünümünde açılır."
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "Faustian parolalarımı görür mü?"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "Hayır. Her hesap, sağlayıcının kendi sayfasında ve o hesaba ayrılmış bir tarayıcı penceresinde giriş yapar. Giriş bilgisini ajanın kendi aracı, bilgisayarınızda o hesabın klasöründe saklar. Faustian hiçbir zaman parola istemez."
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "Telefon bağlantısı güvenli mi?"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "Telefon erişimi siz açana kadar kapalıdır ve 12 saat sonra kendiliğinden kapanır. Telefonu eşleştirmek için bilgisayar ekranındaki QR kodu okutur, eşleşmeyi de bilgisayarda onaylarsınız. Telefonla bilgisayar arasındaki her şey uçtan uca şifrelidir; Wi-Fi ağı ya da Cloudflare tüneli yalnızca okunamaz veri görür. Bir telefonu istediğiniz an kaldırabilirsiniz."
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "Faustian kodumu bir yere gönderir mi?"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "Hayır. Faustian'ın kendine ait bir sunucusu yoktur ve hiçbir veri toplamaz. Kodunuz yalnızca çalıştırdığınız ajanların gönderdiği yere gider; tıpkı onları terminalde kullandığınızdaki gibi. Faustian yeni sürümler için GitHub'a bakar (bunu kapatabilirsiniz) ve her hesabın kullanımını kendi sağlayıcısından okur."
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "Telefonunuz bir tünel üzerinden bağlandığında sayfası bu web sitesinden gelir, ama sohbetleriniz hiçbir zaman buradan geçmez."
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "Bu web sitesi beni izliyor mu?"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "Hayır. Çerez yok, analitik yok, başka sitelere istek yok."
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "Faustvari bir pazarlık, bugünün rahatlığı için yarını gözden çıkarır."
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "Geliştiricilerin, bir gün yerlerini alabilecek ajanlar için araç yapması tam da bu pazarlık. Simge, bir ajanın önünde diz çökmüş bir insanı gösterir."
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · MIT Lisansı · VSCodium üzerine kurulu"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "Sürümler"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "Sorun bildir"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Faustian; Claude Code, Codex, Gemini CLI, OpenCode, Antigravity ve Grok'u yan yana, her birini kendi hesabıyla çalıştıran ücretsiz, açık kaynak bir editördür."
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "Sekmelerde üç ajanla Faustian penceresi ve şu satır: Her kodlama ajanı için tek editör"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "Dil"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "Faustian simgesi: yüzü terminal olan boynuzlu bir ajan ve önünde diz çökmüş bir insan"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "Çalıştırdığı ajanlar"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "Sekmelerde üç ajanla Faustian: solda hesaplar, ortada bir fark ve bir izin kartı içeren sohbet, sağda sohbetin önizlemesi"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "Yeni:"
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "Bir sohbet: bir alt ajan kutusu, farkıyla birlikte bir düzenleme, çıktısıyla bir komut ve bir izin kartı"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "Bir ajanın düzenlemesinden sonra editör: değişen satırlar ajanın renginde ve adıyla, dosyanın üzerinde de ajanın baş harfleri"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "İstatistik sekmesi: bu hafta ve bu ay harcanan tokenlar ve hesaplara göre haftalık bir grafik"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "Plan, kullanım limitleri ve düğmeleriyle hesap kartları"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "Telefondaki sohbet listesi; yanıt bekleyen sohbet en üstte"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "Telefonda çalışan bir sohbet; bir düzenleme ve bir komutun çıktısıyla"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "Telefonda bir izin sorusu, İzin Ver ve Reddet düğmeleriyle"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "faustian komutuyla bir terminal oturumu"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "Bir ajanın diğerine soru sorup yanıtını aldığı bir sohbet"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "Durumları ve ilerlemeleriyle bir iş ağacı olarak gösterilen bir proje"
+  },
+  "simulators.alt": {
+    "en": "588f7292",
+    "text": "Simülatörleri ve projenin çalıştırılabileceği yolları gösteren Cihazlar görünümü"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "Bir compose projesi ve konteynerleriyle Docker görünümü"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "Bir sohbetin yanındaki önizlemede bir Markdown dosyası; sohbetin diğer dosyaları bir şeritte"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "Kopyalandı"
+  }
+}

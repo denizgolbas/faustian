@@ -1,0 +1,636 @@
+{
+  "_meta": {
+    "name": "Español",
+    "hreflang": "es",
+    "locale": "es_ES",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian: Claude Code, Codex y Gemini CLI lado a lado en un editor"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "Saltar al contenido"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "Funciones"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "Teléfono"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "Descargar"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "FAQ"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "Novedades"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "Novedades de la {{version}}"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "Un solo editor para <em>todos los agentes de programación</em>"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "Ejecuta Claude Code, Codex, Gemini, OpenCode y otros en pestañas, lado a lado, cada uno con la cuenta que elijas. Tus propias suscripciones, una sola pantalla de chat y un editor que ya conoces."
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "Descargar Faustian"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "Ver en GitHub"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "Descargar para %s"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "Nuevo"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "Gratis y de código abierto (MIT)"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOS y Linux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS, Linux y Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "Faustian con datos de demostración, en su propio tema oscuro."
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "Qué hace"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "Todos los agentes, todas las cuentas, en un editor que ya conoces"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustian es VSCodium con un espacio de trabajo para agentes integrado, así que los archivos, la búsqueda, git y el soporte de lenguajes funcionan como siempre."
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "Cualquier agente en cualquier pestaña"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "Una sola pantalla de chat para todos los agentes: pasos, diffs, solicitudes de permiso y cuadro de mensaje."
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "Todas las cuentas que tengas"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "Varios inicios de sesión de Claude, Codex o Gemini lado a lado, cada uno con su plan y su uso."
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "Tus agentes en tu teléfono"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "Vincula tu teléfono con un código QR y sigue los chats y responde a los agentes desde cualquier lugar. Sin instalar ninguna app."
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "Tus chats desde la terminal"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "El comando <code>faustian</code> lista, lee y sigue chats desde cualquier shell o script."
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "Agentes que trabajan juntos"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "Un servidor MCP integrado permite que los agentes se pregunten entre sí, se pasen trabajo y se inicien unos a otros."
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "Proyectos divididos en tareas"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "Un árbol de tareas: cada una se inicia en su propio worktree, se revisa y su avance se suma al del conjunto."
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "Apps en un simulador"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "Ejecuta apps de iOS y Android con un clic y toca la pantalla junto al chat."
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "Contenedores y memoria"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "Proyectos compose, logs y un medidor de RAM que muestra qué está usando la memoria."
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "Vistas previas junto al chat"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "Imágenes, Markdown, PDF, hojas de cálculo y código que el agente escribe o señala."
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "Cualquier agente en cualquier pestaña"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "Claude Code en una pestaña, Codex en la siguiente, Gemini al lado. Todos los agentes tienen el mismo chat: sus pasos mientras trabaja, un diff por cada cambio, solicitudes de permiso que respondes con un clic y un cuadro de mensaje para elegir modelo, esfuerzo y modo. Los subagentes tienen su propio recuadro."
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>Los diffs</b> se abren en la vista de diferencias del propio editor."
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "<b>Los mensajes se suman al turno en curso</b> en Claude Code y Codex."
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>El editor sabe quién hizo qué:</b> las líneas modificadas llevan el color y el nombre del agente."
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>La compactación se ve mientras ocurre,</b> así que un chat largo nunca parece atascado."
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "Tus suscripciones, con todas las cuentas que tengas"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "Un Claude del trabajo y otro personal, varios inicios de sesión de Codex: elige la cuenta de cada chat. Cada cuenta inicia sesión en la página del propio proveedor, en una ventana de navegador reservada para ella, así que Faustian nunca ve una contraseña. Su tarjeta muestra el plan y cuánto queda de cada límite."
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>Historial de todos los chats,</b> de todas las cuentas, para buscarlos y continuarlos."
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>Estadísticas de tokens</b> por semana y por mes, para cada cuenta, con informes en PDF o Excel."
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "<b>Pasa un chat a otra cuenta</b> cuando una llega a su límite."
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "Tus agentes, en tu teléfono"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "Vincula tu teléfono escaneando un código QR y su navegador mostrará en vivo todos los chats de tu equipo. Sin instalar ninguna app. Responde a una solicitud de permiso, envía un mensaje o una foto, detén un agente o inicia uno nuevo en cualquier proyecto."
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>En la misma Wi-Fi o desde cualquier lugar.</b> En casa, el teléfono se comunica directamente con el equipo; fuera, a través de un túnel de Cloudflare que Faustian configura."
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>Cifrado de extremo a extremo.</b> La red y el túnel solo ven datos ilegibles."
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>Desactivado hasta que lo actives,</b> y desactivado de nuevo a las 12 horas. Quita un teléfono cuando quieras."
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>También las vistas previas:</b> las imágenes, los PDF y los documentos que un chat muestra a su lado en el equipo."
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "Tus chats desde la terminal"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "El comando <code>faustian</code> lista tus chats, muestra uno y lo sigue mientras avanza."
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "También envía un mensaje y espera la respuesta, responde a una solicitud de permiso, detiene un turno o inicia un agente."
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "Todos los comandos aceptan <code>--json</code> para scripts."
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "En Linux, el comando queda disponible al instalar. En macOS, ejecuta una vez <i>Install 'faustian' Command</i> desde la paleta de comandos."
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "Agentes que trabajan juntos"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Cada agente que inicia Faustian recibe un servidor MCP <code>faustian</code> integrado. Con él, un agente puede ver los demás chats, hacerle una pregunta a uno y esperar la respuesta, pasarle parte del trabajo o iniciar un agente con otra cuenta. Tú decides qué chats pueden comunicarse con cuáles. Los agentes nunca responden solicitudes de permiso, ni las suyas ni las de nadie."
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>También herramientas externas.</b> Claude Desktop, Claude Code en una terminal, Codex o Cursor se conectan a través de <code>faustian-mcp</code>, con una clave que creas en Faustian. Leer y enviar mensajes está activado; iniciar agentes y responder solicitudes de permiso siguen desactivados hasta que lo permitas."
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>Tus servidores MCP, para todos los agentes.</b> Los servidores configurados en Claude, Codex y Gemini se detectan y se comparten; desactiva el que quieras o asígnalo solo a ciertas cuentas."
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "Proyectos divididos en tareas"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "Organiza un proyecto como un árbol de tareas o deja que un agente lo planifique. Inicia cualquier tarea con el agente y la cuenta que elijas, en su propio worktree y rama de git; <i>Continue</i> retoma su último chat. Cuando un agente dice que terminó, revisas los cambios y aceptas la tarea o la devuelves. Una tarea superior muestra su avance, como 3/5, y se pone en verde cuando todo lo que contiene está aceptado."
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "Ejecuta tu app en un simulador"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustian detecta cómo se ejecuta tu proyecto (Xcode, Expo, React Native o Gradle) y lo ejecuta en un simulador de iOS con un clic. La pantalla se ve en vivo en la vista previa junto al chat, donde puedes tocar y escribir. Los emuladores de Android también funcionan, por ahora con menos herramientas."
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "Contenedores y memoria, a la vista"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "Ve tus proyectos compose y sus contenedores; inícialos, detenlos o reinícialos, y lee sus logs junto al chat. Todo lo que borra datos pide confirmación antes. Un medidor en la barra de estado muestra cuánta memoria está en uso, y la vista Resources muestra en qué se va: agentes, contenedores, simuladores, el editor."
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "Vistas previas que siguen al chat"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "Las imágenes, Markdown, PDF, hojas de cálculo y código que un agente escribe o señala aparecen junto a su chat, y cambian cuando cambias de chat. Haz clic en un subagente para verlo trabajar ahí."
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>También simuladores:</b> mira y toca un simulador de iOS en marcha en la vista previa, en macOS."
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "Descarga"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "Consigue Faustian"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "Versión {{version}}, publicada el {{date}}."
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "Novedades (en inglés)"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "Ver las versiones en GitHub"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "Tu sistema"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1 y posteriores · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Mac con Intel · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "Descomprime el archivo y mueve <code>Faustian.app</code> a Aplicaciones."
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "Ábrela. La app está firmada y notarizada por Apple, así que se abre sin advertencias."
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "Esta versión aún no está notarizada por Apple, así que quita una vez el atributo de cuarentena:"
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "Copiar"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "Abre Faustian."
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "La mayoría de los PC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "Equipos ARM · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "Descomprime el archivo y ejecuta el instalador desde su carpeta:"
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "Inicia Faustian desde el menú de aplicaciones o ejecuta <code>faustian</code>."
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "Se instala en <code>~/.local/share/faustian</code> y agrega una entrada al menú."
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "Instalador · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "Sin instalación · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "Instalador, aún sin probar · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "Ejecuta el instalador. Instala Faustian solo para tu usuario, sin permisos de administrador, y lo agrega al menú Inicio."
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "Esta versión aún no está firmada, así que la primera vez Windows puede mostrar <i>Windows protegió su PC</i>: haz clic en <b>Más información</b> y luego en <b>Ejecutar de todas formas</b>."
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "Primer inicio"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "<i>Set Up Your Agents</i> se abre en la página de bienvenida: agrega una cuenta, inicia un chat y, si quieres, conecta tu teléfono o la terminal."
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "El comando <code>faustian</code>"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "En Linux, <code>install.sh</code> lo coloca en <code>~/.local/bin</code>. En macOS, ejecuta <i>Install 'faustian' Command</i> desde la paleta de comandos. <code>faustian .</code> sigue abriendo el editor en una carpeta."
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "Actualizaciones"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustian busca una versión más reciente al iniciarse y cada seis horas, y te avisa una sola vez. La configuración, los chats y las cuentas se conservan al actualizar. Desactiva la comprobación con <code>faustian.checkForUpdates</code>."
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "Requisitos"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22 o posterior, y las herramientas de línea de comandos de los agentes que uses, instaladas: <code>claude</code>, <code>codex</code>, <code>gemini</code>, <code>agy</code>, <code>grok</code>, <code>opencode</code>."
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "Estado: beta"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "Esta es una versión preliminar. Se usa a diario, pero puede tener asperezas: cuéntanos en GitHub qué falla."
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "Código abierto"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "Licencia MIT. Faustian se basa en VSCodium; el README explica cómo compilarlo tú mismo."
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "Preguntas"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "Conviene saber"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "¿Puedo usar Claude Code, Codex y Gemini CLI a la vez?"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "Sí. Cada pestaña de chat ejecuta el agente que elijas (Claude Code, Codex, Gemini CLI, Antigravity, Grok u OpenCode) en una misma pantalla de chat, así que varios pueden trabajar lado a lado, en el mismo proyecto o en proyectos distintos. Se ejecutan en segundo plano, sin terminal, y se comunican con el editor mediante el Agent Client Protocol."
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "¿Puedo usar más de una cuenta de Claude Code o Codex?"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "Sí. Cada cuenta tiene su propia carpeta y eliges la cuenta al iniciar un chat, así que una cuenta de Claude del trabajo y otra personal, o varios inicios de sesión de Codex, conviven lado a lado. Cada una muestra su plan y su uso en su tarjeta."
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "¿Faustian es gratis?"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "Sí. Es de código abierto, con licencia MIT. Los agentes usan tus propias cuentas y planes de Anthropic, OpenAI, Google y los demás; Faustian no vende acceso a ningún modelo."
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "¿En qué sistemas funciona?"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS (Apple Silicon e Intel) y Linux (x64 y ARM64). Necesitas Node.js 22 o posterior y las herramientas de línea de comandos de los agentes que quieras usar."
+  },
+  "faq.systems.aWin": {
+    "en": "6e9881d3",
+    "text": "macOS (Apple Silicon e Intel), Linux (x64 y ARM64) y Windows (x64). Necesitas Node.js 22 o posterior y las herramientas de línea de comandos de los agentes que quieras usar."
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "¿Es un editor completo o una extensión?"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "Un editor completo: Faustian es VSCodium con la extensión Faustian integrada, así que los archivos, las pestañas, la búsqueda, git y el soporte de lenguajes funcionan como en VS Code, y los cambios de los agentes se abren en su vista de diferencias."
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "¿Faustian ve mis contraseñas?"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "No. Cada cuenta inicia sesión en la página del propio proveedor, en una ventana de navegador reservada para esa cuenta. La herramienta del propio agente guarda la sesión en tu equipo, en la carpeta de esa cuenta. Faustian nunca pide una contraseña."
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "¿Es segura la conexión con el teléfono?"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "El acceso desde el teléfono está desactivado hasta que lo actives, y se desactiva solo a las 12 horas. Para vincular un teléfono, escaneas un código QR en la pantalla del equipo y lo apruebas ahí. Todo lo que pasa entre el teléfono y el equipo está cifrado de extremo a extremo, así que la red Wi-Fi o el túnel de Cloudflare solo ven datos ilegibles. Puedes quitar un teléfono cuando quieras."
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "¿Faustian envía mi código a alguna parte?"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "No. Faustian no tiene servidor propio y no recopila nada. Tu código solo va adonde lo envían los agentes que ejecutas, igual que cuando los usas en una terminal. Faustian consulta GitHub para buscar versiones nuevas (puedes desactivarlo) y lee el uso de cada cuenta desde su proveedor."
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "Cuando tu teléfono se conecta a través de un túnel, su página viene de este sitio web, pero tus chats nunca pasan por él."
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "¿Este sitio web me rastrea?"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "No. Sin cookies, sin analíticas y sin solicitudes a otros sitios."
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "Un pacto fáustico cambia el mañana por la comodidad de hoy."
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "Que los desarrolladores creen herramientas para los agentes que quizá los reemplacen: ese es el pacto. El icono es una persona arrodillada ante un agente."
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · Licencia MIT · Basado en VSCodium"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "Versiones"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "Reportar un problema"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Editor de código gratis y de código abierto: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity y Grok lado a lado, cada uno con la cuenta que elijas."
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "La ventana de Faustian con tres agentes en pestañas y la frase: Un solo editor para todos los agentes de programación"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "Idioma"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "El icono de Faustian: un agente con cuernos y una terminal por cara, y una persona arrodillada ante él"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "Agentes compatibles"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "Faustian con tres agentes en pestañas: las cuentas a la izquierda, un chat con un diff y una tarjeta de permiso en el centro, y la vista previa del chat a la derecha"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "Nuevo:"
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "Un chat: el recuadro de un subagente, un cambio con su diff, un comando con su salida y una tarjeta de permiso"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "El editor tras el cambio de un agente: las líneas modificadas con el color y el nombre del agente, y sus iniciales en el archivo"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "La pestaña de estadísticas: tokens de esta semana y de este mes, y un gráfico semanal por cuenta"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "Tarjetas de cuenta con el plan, los límites de uso y botones"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "La lista de chats en el teléfono, con el que espera una respuesta en primer lugar"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "Un chat en curso en el teléfono, con un cambio y la salida de un comando"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "Una solicitud de permiso en el teléfono, con los botones Allow y Reject"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "Una sesión de terminal con el comando faustian"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "Un chat en el que un agente le hace una pregunta a otro y recibe su respuesta"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "Un proyecto como árbol de tareas, con su estado y su avance"
+  },
+  "simulators.alt": {
+    "en": "588f7292",
+    "text": "La vista de dispositivos con simuladores y las formas en que se puede ejecutar un proyecto"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "La vista de Docker con un proyecto compose y sus contenedores"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "La vista previa junto a un chat, mostrando un archivo Markdown, con los demás archivos del chat en una franja"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "Copiado"
+  }
+}

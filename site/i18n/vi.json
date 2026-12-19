@@ -1,0 +1,636 @@
+{
+  "_meta": {
+    "name": "Tiếng Việt",
+    "hreflang": "vi",
+    "locale": "vi_VN",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian: trình soạn thảo chạy Claude Code, Codex, Gemini CLI song song"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "Chuyển đến nội dung"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "Tính năng"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "Điện thoại"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "Tải về"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "Hỏi đáp"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "Có gì mới"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "Có gì mới trong {{version}}"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "Một trình soạn thảo cho <em>mọi agent lập trình</em>"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "Chạy Claude Code, Codex, Gemini, OpenCode và nhiều agent khác song song trong các tab, mỗi agent với tài khoản bạn chọn. Gói đăng ký của chính bạn, một màn hình trò chuyện, trong trình soạn thảo bạn đã quen."
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "Tải Faustian"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "Xem trên GitHub"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "Tải về cho %s"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "Mới"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "Miễn phí và mã nguồn mở (MIT)"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOS và Linux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS, Linux và Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "Faustian với dữ liệu mẫu, trong giao diện tối của riêng nó."
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "Tính năng"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "Mọi agent, mọi tài khoản, trong một trình soạn thảo bạn đã quen"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustian là VSCodium có sẵn không gian làm việc cho agent, nên tệp, tìm kiếm, git và hỗ trợ ngôn ngữ vẫn hoạt động như bạn vẫn quen."
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "Agent nào cũng được, tab nào cũng được"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "Một màn hình trò chuyện cho mọi agent: các bước, diff, yêu cầu cấp quyền và khung soạn tin."
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "Bao nhiêu tài khoản cũng được"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "Đăng nhập nhiều tài khoản Claude, Codex hoặc Gemini song song, mỗi tài khoản hiện gói và mức sử dụng."
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "Agent của bạn trên điện thoại"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "Ghép nối bằng mã QR, rồi theo dõi cuộc trò chuyện và trả lời agent ở bất cứ đâu. Không cần cài app."
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "Cuộc trò chuyện ngay từ terminal"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "Lệnh <code>faustian</code> liệt kê, đọc và theo dõi cuộc trò chuyện, từ bất kỳ shell hay script nào."
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "Các agent làm việc cùng nhau"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "Máy chủ MCP có sẵn cho phép các agent hỏi nhau, bàn giao việc và khởi động lẫn nhau."
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "Dự án, chia thành đầu việc"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "Một cây đầu việc, mỗi đầu việc chạy trong worktree riêng, được duyệt rồi gộp lên trên."
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "Chạy app trên trình giả lập"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "Chạy app iOS và Android chỉ với một cú nhấp, và chạm vào màn hình ngay cạnh cuộc trò chuyện."
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "Container và bộ nhớ"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "Dự án compose, log và đồng hồ RAM cho biết cái gì đang dùng bộ nhớ."
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "Xem trước cạnh cuộc trò chuyện"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "Hình ảnh, Markdown, PDF, bảng tính và mã mà agent viết ra hoặc trỏ tới."
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "Agent nào cũng được, tab nào cũng được"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "Claude Code ở một tab, Codex ở tab kế, Gemini bên cạnh. Agent nào cũng có cùng một màn hình trò chuyện: từng bước khi nó làm việc, diff cho mỗi chỉnh sửa, yêu cầu cấp quyền bạn trả lời bằng một cú nhấp, và khung soạn tin để chọn model, mức nỗ lực và chế độ. Agent con có khung riêng của mình."
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>Diff</b> mở trong chế độ xem diff của chính trình soạn thảo."
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "<b>Tin nhắn mới được đưa vào lượt đang chạy</b> trong Claude Code và Codex."
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>Trình soạn thảo biết ai đã làm gì:</b> các dòng thay đổi mang màu và tên của agent."
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>Quá trình nén hiện rõ khi đang chạy,</b> nên cuộc trò chuyện dài không bao giờ trông như bị treo."
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "Gói đăng ký của bạn, bao nhiêu tài khoản cũng được"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "Một tài khoản Claude cho công việc và một cho cá nhân, nhiều tài khoản Codex: chọn tài khoản cho từng cuộc trò chuyện. Mỗi tài khoản đăng nhập trên trang của chính nhà cung cấp, trong một cửa sổ trình duyệt dành riêng cho nó, nên Faustian không bao giờ thấy mật khẩu. Thẻ tài khoản hiện gói đang dùng và phần còn lại của từng hạn mức."
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>Lịch sử mọi cuộc trò chuyện,</b> trên mọi tài khoản, để tìm kiếm và tiếp tục."
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>Thống kê token</b> theo tuần và tháng, cho từng tài khoản, kèm báo cáo dạng PDF hoặc Excel."
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "<b>Chuyển cuộc trò chuyện sang tài khoản khác</b> khi một tài khoản chạm hạn mức."
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "Agent của bạn, ngay trên điện thoại"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "Ghép nối điện thoại bằng cách quét mã QR, và trình duyệt trên điện thoại sẽ hiện trực tiếp mọi cuộc trò chuyện trên máy tính. Không cần cài app. Trả lời yêu cầu cấp quyền, gửi tin nhắn hay ảnh, dừng một agent, hoặc khởi động agent mới trong bất kỳ dự án nào."
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>Cùng Wi-Fi hay ở bất cứ đâu.</b> Ở nhà, điện thoại kết nối thẳng với máy tính; khi ra ngoài, qua một tunnel Cloudflare do Faustian thiết lập."
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>Mã hóa đầu cuối.</b> Mạng và tunnel chỉ thấy dữ liệu đã bị xáo trộn."
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>Tắt cho đến khi bạn bật,</b> và tự tắt lại sau 12 giờ. Gỡ điện thoại bất cứ lúc nào."
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>Cả phần xem trước:</b> hình ảnh, PDF và tài liệu mà cuộc trò chuyện hiện bên cạnh trên máy tính."
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "Cuộc trò chuyện ngay từ terminal"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "Lệnh <code>faustian</code> liệt kê các cuộc trò chuyện, hiện một cuộc, và theo dõi nó khi đang chạy."
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "Nó cũng gửi tin nhắn và chờ trả lời, trả lời yêu cầu cấp quyền, dừng một lượt hoặc khởi động agent."
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "Mọi lệnh đều có <code>--json</code> để dùng trong script."
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "Trên Linux, lệnh có sẵn sau khi cài đặt. Trên macOS, chạy <i>Install 'faustian' Command</i> một lần từ bảng lệnh."
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "Các agent làm việc cùng nhau"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Mỗi agent do Faustian khởi động đều có sẵn máy chủ MCP <code>faustian</code>. Qua đó, agent có thể xem các cuộc trò chuyện khác, hỏi một cuộc trò chuyện và chờ câu trả lời, giao cho nó một phần việc, hoặc khởi động agent bằng tài khoản khác. Bạn quyết định cuộc trò chuyện nào được liên lạc với cuộc nào. Agent không bao giờ trả lời yêu cầu cấp quyền, dù là của chính nó hay của ai khác."
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>Cả công cụ bên ngoài.</b> Claude Desktop, Claude Code trong terminal, Codex hoặc Cursor kết nối qua <code>faustian-mcp</code>, bằng một khóa bạn tạo trong Faustian. Đọc và nhắn tin được bật sẵn; khởi động agent và trả lời yêu cầu cấp quyền vẫn tắt cho đến khi bạn cho phép."
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>Máy chủ MCP của bạn, cho mọi agent.</b> Máy chủ trong cài đặt của Claude, Codex và Gemini được tự động tìm thấy và dùng chung; tắt bất kỳ máy chủ nào hoặc chỉ cấp cho những tài khoản bạn chọn."
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "Dự án, chia thành đầu việc"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "Sắp xếp dự án thành một cây đầu việc, hoặc để agent lên kế hoạch. Khởi động bất kỳ đầu việc nào với agent và tài khoản bạn chọn, trong git worktree và branch riêng; <i>Continue</i> tiếp tục cuộc trò chuyện gần nhất của nó. Khi agent báo đã xong, bạn xem lại thay đổi rồi chấp nhận hoặc trả lại. Đầu việc cha hiện tiến độ, như 3/5, và chuyển sang màu xanh khi mọi đầu việc bên dưới đã được chấp nhận."
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "Chạy app của bạn trên trình giả lập"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustian tự tìm ra cách dự án của bạn chạy (Xcode, Expo, React Native hoặc Gradle) và chạy nó trên trình giả lập iOS chỉ với một cú nhấp. Màn hình hiện trực tiếp trong khung xem trước cạnh cuộc trò chuyện, nơi bạn có thể chạm và gõ. Trình giả lập Android cũng chạy được, tuy hiện có ít công cụ hơn."
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "Container và bộ nhớ, trong tầm mắt"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "Xem các dự án compose và container của chúng, khởi động, dừng, khởi động lại và đọc log ngay cạnh cuộc trò chuyện. Mọi thao tác xóa dữ liệu đều hỏi trước. Đồng hồ trên thanh trạng thái cho biết bộ nhớ đang dùng bao nhiêu, và khung Resources cho biết nó đi đâu: agent, container, trình giả lập, trình soạn thảo."
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "Xem trước theo sát cuộc trò chuyện"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "Hình ảnh, Markdown, PDF, bảng tính và mã mà agent viết ra hoặc trỏ tới hiện cạnh cuộc trò chuyện của nó, và đổi theo khi bạn chuyển cuộc trò chuyện. Nhấp vào một agent con để xem nó làm việc ở đó."
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>Cả trình giả lập:</b> xem và chạm vào trình giả lập iOS đang chạy ngay trong khung xem trước, trên macOS."
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "Tải về"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "Tải Faustian"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "Phiên bản {{version}}, phát hành {{date}}."
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "Có gì mới (tiếng Anh)"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "Xem các bản phát hành trên GitHub"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "Hệ thống của bạn"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1 trở lên · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Mac Intel · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "Giải nén, rồi chuyển <code>Faustian.app</code> vào thư mục Ứng dụng."
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "Mở ứng dụng. App đã được Apple ký và xác thực (notarize), nên sẽ mở mà không có cảnh báo."
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "Bản build này chưa được Apple xác thực, nên hãy xóa cờ cách ly một lần:"
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "Sao chép"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "Mở Faustian."
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "Hầu hết PC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "Máy ARM · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "Giải nén tệp lưu trữ và chạy trình cài đặt từ thư mục của nó:"
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "Mở Faustian từ menu ứng dụng, hoặc chạy <code>faustian</code>."
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "Ứng dụng được cài vào <code>~/.local/share/faustian</code> và thêm một mục vào menu."
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "Trình cài đặt · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "Không cần cài · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "Trình cài đặt, chưa được kiểm thử · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "Chạy trình cài đặt. Trình cài đặt chỉ cài cho người dùng hiện tại, không cần quyền quản trị, và thêm Faustian vào menu Start."
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "Bản build chưa được ký, nên lần đầu Windows có thể báo <i>Windows protected your PC</i>: hãy nhấp <b>More info</b>, rồi <b>Run anyway</b>."
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "Lần khởi động đầu tiên"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "<i>Set Up Your Agents</i> mở ra trên trang chào mừng: thêm tài khoản, bắt đầu một cuộc trò chuyện, và kết nối điện thoại hoặc terminal nếu muốn."
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "Lệnh <code>faustian</code>"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "Trên Linux, <code>install.sh</code> đặt lệnh vào <code>~/.local/bin</code>. Trên macOS, chạy <i>Install 'faustian' Command</i> từ bảng lệnh. <code>faustian .</code> vẫn mở trình soạn thảo trên một thư mục như trước."
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "Cập nhật"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustian kiểm tra bản phát hành mới khi khởi động và cứ 6 giờ một lần, rồi báo bạn đúng một lần. Cài đặt, cuộc trò chuyện và tài khoản được giữ nguyên khi cập nhật. Tắt việc kiểm tra bằng <code>faustian.checkForUpdates</code>."
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "Yêu cầu"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22 trở lên, và đã cài công cụ dòng lệnh của các agent bạn dùng: <code>claude</code>, <code>codex</code>, <code>gemini</code>, <code>agy</code>, <code>grok</code>, <code>opencode</code>."
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "Trạng thái: beta"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "Đây là bản tiền phát hành. Nó được dùng hằng ngày, nhưng vẫn còn chỗ chưa hoàn thiện; gặp lỗi gì, hãy báo trên GitHub."
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "Mã nguồn mở"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "Giấy phép MIT. Faustian được xây dựng trên VSCodium; README hướng dẫn cách tự build."
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "Câu hỏi"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "Điều nên biết"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "Tôi có thể chạy Claude Code, Codex và Gemini CLI cùng lúc không?"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "Có. Mỗi tab trò chuyện chạy agent bạn chọn (Claude Code, Codex, Gemini CLI, Antigravity, Grok hoặc OpenCode) trên cùng một màn hình trò chuyện, nên nhiều agent có thể làm việc song song, trong cùng một dự án hoặc ở các dự án khác nhau. Chúng chạy ngầm, không cần terminal, và giao tiếp với trình soạn thảo qua Agent Client Protocol."
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "Tôi có thể dùng nhiều tài khoản Claude Code hoặc Codex không?"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "Có. Mỗi tài khoản có thư mục riêng, và bạn chọn tài khoản khi bắt đầu cuộc trò chuyện, nên tài khoản Claude cho công việc và cho cá nhân, hay nhiều tài khoản Codex, có thể dùng song song. Thẻ của mỗi tài khoản hiện gói và mức sử dụng."
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "Faustian có miễn phí không?"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "Có. Faustian là mã nguồn mở theo giấy phép MIT. Các agent dùng tài khoản và gói của chính bạn với Anthropic, OpenAI, Google và các nhà cung cấp khác; Faustian không bán quyền truy cập vào bất kỳ model nào."
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "Faustian chạy trên những hệ điều hành nào?"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS (Apple Silicon và Intel) và Linux (x64 và ARM64). Bạn cần Node.js 22 trở lên và công cụ dòng lệnh của các agent bạn muốn dùng."
+  },
+  "faq.systems.aWin": {
+    "en": "6e9881d3",
+    "text": "macOS (Apple Silicon và Intel), Linux (x64 và ARM64) và Windows (x64). Bạn cần Node.js 22 trở lên và công cụ dòng lệnh của các agent bạn muốn dùng."
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "Đây là một trình soạn thảo hoàn chỉnh hay một tiện ích mở rộng?"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "Một trình soạn thảo hoàn chỉnh: Faustian là VSCodium có sẵn tiện ích mở rộng Faustian, nên tệp, tab, tìm kiếm, git và hỗ trợ ngôn ngữ hoạt động như trong VS Code, và thay đổi của agent mở trong chế độ xem diff của nó."
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "Faustian có thấy mật khẩu của tôi không?"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "Không. Mỗi tài khoản đăng nhập trên trang của chính nhà cung cấp, trong một cửa sổ trình duyệt dành riêng cho tài khoản đó. Công cụ của chính agent lưu thông tin đăng nhập trên máy tính của bạn, trong thư mục của tài khoản đó. Faustian không bao giờ hỏi mật khẩu."
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "Kết nối điện thoại có an toàn không?"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "Truy cập từ điện thoại tắt cho đến khi bạn bật, và tự tắt sau 12 giờ. Điện thoại được ghép nối bằng cách quét mã QR trên màn hình máy tính và phê duyệt ngay trên máy tính. Mọi dữ liệu giữa điện thoại và máy tính đều được mã hóa đầu cuối, nên mạng Wi-Fi hay tunnel Cloudflare chỉ thấy dữ liệu đã bị xáo trộn. Bạn có thể gỡ điện thoại bất cứ lúc nào."
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "Faustian có gửi mã của tôi đi đâu không?"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "Không. Faustian không có máy chủ riêng và không thu thập gì cả. Mã của bạn chỉ đi tới nơi mà các agent bạn chạy gửi nó đến, giống như khi bạn dùng chúng trong terminal. Faustian kiểm tra bản phát hành mới trên GitHub (bạn có thể tắt) và đọc mức sử dụng của từng tài khoản từ nhà cung cấp."
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "Khi điện thoại kết nối qua tunnel, trang của nó được tải từ website này, nhưng cuộc trò chuyện của bạn không bao giờ đi qua đây."
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "Website này có theo dõi tôi không?"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "Không. Không cookie, không công cụ phân tích, và không gửi yêu cầu nào đến trang web khác."
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "Một giao kèo kiểu Faust đổi ngày mai lấy sự tiện lợi hôm nay."
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "Lập trình viên xây công cụ cho chính những agent có thể thay thế họ: đó chính là giao kèo ấy. Biểu tượng là một người quỳ trước một agent."
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · Giấy phép MIT · Xây dựng trên VSCodium"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "Bản phát hành"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "Báo lỗi"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Faustian là trình soạn thảo mã miễn phí, mã nguồn mở, chạy Claude Code, Codex, Gemini CLI, OpenCode, Antigravity và Grok song song trong các tab, với tài khoản bạn chọn."
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "Cửa sổ Faustian với ba agent trong các tab, kèm dòng chữ: Một trình soạn thảo cho mọi agent lập trình"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "Ngôn ngữ"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "Biểu tượng Faustian: một agent có sừng với khuôn mặt là terminal, và một người quỳ trước nó"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "Các agent được hỗ trợ"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "Faustian với ba agent trong các tab: tài khoản bên trái, một cuộc trò chuyện có diff và thẻ cấp quyền ở giữa, phần xem trước của cuộc trò chuyện bên phải"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "Mới:"
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "Một cuộc trò chuyện: khung agent con, một chỉnh sửa kèm diff, một lệnh kèm kết quả và một thẻ cấp quyền"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "Trình soạn thảo sau khi agent chỉnh sửa: các dòng thay đổi mang màu và tên của agent, và chữ viết tắt tên agent trên tệp"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "Tab thống kê: số token tuần này và tháng này, và biểu đồ theo tuần cho từng tài khoản"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "Thẻ tài khoản với gói, hạn mức sử dụng và các nút"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "Danh sách cuộc trò chuyện trên điện thoại, cuộc đang chờ trả lời nằm đầu tiên"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "Một cuộc trò chuyện đang chạy trên điện thoại, với một chỉnh sửa và kết quả của một lệnh"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "Một yêu cầu cấp quyền trên điện thoại, với nút Allow và Reject"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "Một phiên terminal với lệnh faustian"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "Một cuộc trò chuyện trong đó một agent hỏi agent khác và nhận câu trả lời"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "Một dự án dạng cây đầu việc, kèm trạng thái và tiến độ"
+  },
+  "simulators.alt": {
+    "en": "588f7292",
+    "text": "Khung thiết bị với các trình giả lập và những cách chạy một dự án"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "Khung Docker với một dự án compose và các container của nó"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "Khung xem trước cạnh một cuộc trò chuyện, đang hiện một tệp Markdown, với các tệp khác của cuộc trò chuyện xếp thành một dải"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "Đã sao chép"
+  }
+}

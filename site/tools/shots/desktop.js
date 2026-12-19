@@ -1,0 +1,156 @@
+// The window screens for the website, from a built Faustian with demo data only.
+//
+//   node site/tools/shots/desktop.js [--app path/to/Faustian.app] [--port 9381] [scene …]
+//
+// - Faustian runs from a build (a release, or .work/<target> after build/build.sh; this script
+//   never builds), with HOME, --user-data-dir and --extensions-dir in a scratch folder under the
+//   system's temp folder, so no path shows the real user.
+// - Its extension is a copy of extension/ whose entry point is desktop/shotmain.js: the real panels,
+//   with demo accounts, chats and figures (desktop/demo.js). No agent or provider is ever asked.
+// - Each screen is leak-checked (check.js) before it is saved, as WebP at 2× and 1× in site/images.
+//   Scenes: overview (also chat, accounts, preview), editor, stats, mcp, projects, docker.
+// macOS only for now; needs Chrome (for the WebP encoder) and playwright-core, as phone.js does.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn, execFileSync } = require('child_process');
+const { playwright, chrome, saveWebp, IMAGES } = require('./capture');
+const { assertClean, pageTexts } = require('./check');
+const demo = require('./desktop/demo');
+
+const REPO = path.resolve(__dirname, '..', '..', '..');
+const args = process.argv.slice(2);
+const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
+const APP = opt('--app', process.env.FAUSTIAN_APP || path.join(REPO, '.work', 'darwin-arm64', 'Faustian.app'));
+const PORT = +opt('--port', process.env.FAUSTIAN_SHOTS_PORT || 9381);
+const SCENES = args.length ? args : ['overview', 'editor', 'stats', 'mcp', 'projects', 'docker'];
+const S = path.join(os.tmpdir(), 'faustian-demo', 'desktop');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The scratch folder: a copy of the extension that starts with shotmain.js, and the demo HOME. */
+function prepare() {
+  fs.rmSync(S, { recursive: true, force: true });
+  const ext = path.join(S, 'shotext');
+  fs.cpSync(path.join(REPO, 'extension'), ext, { recursive: true, filter: (src) => !src.includes(`${path.sep}test${path.sep}`) });
+  fs.copyFileSync(path.join(__dirname, 'desktop', 'shotmain.js'), path.join(ext, 'shotmain.js'));
+  fs.copyFileSync(path.join(__dirname, 'desktop', 'demo.js'), path.join(ext, 'shotdemo.js'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(ext, 'package.json'), 'utf8'));
+  pkg.main = './shotmain.js';
+  fs.writeFileSync(path.join(ext, 'package.json'), JSON.stringify(pkg, null, 2));
+
+  const home = path.join(S, 'home');
+  const { shop } = demo.seed(home);
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=Demo', '-c', 'user.email=demo@example.com', ...a], { cwd: shop, stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-q', '-m', 'Shop: pricing and checkout');
+  const user = path.join(S, 'ud', 'User');
+  fs.mkdirSync(user, { recursive: true });
+  fs.writeFileSync(path.join(user, 'settings.json'), JSON.stringify({
+    'window.dialogStyle': 'custom', 'security.workspace.trust.enabled': false, 'workbench.startupEditor': 'none',
+    'window.restoreWindows': 'none', 'workbench.tips.enabled': false, 'faustian.checkForUpdates': false,
+    'extensions.ignoreRecommendations': true, 'git.openRepositoryInParentFolders': 'never', 'editor.minimap.enabled': false,
+  }, null, 2));
+  return { ext, home, shop };
+}
+
+/** Starts the app and waits for the shot extension; returns the child process. */
+async function launch({ ext, home, shop }) {
+  const env = { ...process.env, HOME: home, FAUSTIAN_SHOTS_DIR: ext };
+  for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_)/.test(k)) { delete env[k]; } }
+  const bin = path.join(APP, 'Contents', 'MacOS', 'Faustian');
+  if (!fs.existsSync(bin)) { throw new Error(`no Faustian at ${APP}: pass --app, or build one with build/build.sh`); }
+  const child = spawn(bin, ['--use-mock-keychain', '--password-store=basic', `--user-data-dir=${path.join(S, 'ud')}`, `--extensions-dir=${path.join(S, 'ext')}`,
+    `--extensionDevelopmentPath=${ext}`, `--remote-debugging-port=${PORT}`, '--disable-workspace-trust', shop], { env, stdio: ['ignore', fs.openSync(path.join(S, 'app.log'), 'w'), fs.openSync(path.join(S, 'app.err'), 'w')] });
+  for (let i = 0; i < 240 && !fs.existsSync(path.join(ext, 'ready.json')); i++) { await sleep(250); }
+  if (!fs.existsSync(path.join(ext, 'ready.json'))) { child.kill(); throw new Error(`the shot extension never started; see ${S}/app.log`); }
+  return child;
+}
+
+/** Asks the shot extension to set up a scene and waits until it has. */
+async function scene(ext, name) {
+  const id = `${name}-${Date.now()}`;
+  fs.rmSync(path.join(ext, 'done.json'), { force: true });
+  fs.writeFileSync(path.join(ext, 'next.json'), JSON.stringify({ scene: name, id }));
+  for (let i = 0; i < 120; i++) {
+    await sleep(250);
+    const file = path.join(ext, 'done.json');
+    if (!fs.existsSync(file)) { continue; }
+    const done = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (done.id !== id) { continue; }
+    if (!done.ok) { throw new Error(`scene ${name}: ${done.error}`); }
+    return;
+  }
+  throw new Error(`scene ${name} never finished`);
+}
+
+/** The demo project, made through Faustian Link like any client would: items and their statuses. */
+async function makeProject(home, shop) {
+  const { connect } = require(path.join(REPO, 'extension', 'link', 'client.js'));
+  const link = connect({ socket: path.join(home, '.faustian', 'remote', 'hub.sock'), name: 'shots', reconnect: false });
+  await link.open();
+  const p = demo.project;
+  const made = await link.call('project.create', { folder: shop, title: p.title, goal: p.goal });
+  const project = made.project || made.id || (made.data && made.data.id);
+  await link.call('items.create', { project, items: p.items });
+  for (const [title, status] of Object.entries(p.status)) {
+    for (const step of status === 'accepted' ? ['running', 'done', 'toReview', 'accepted'] : status === 'toReview' ? ['running', 'done', 'toReview'] : [status]) {
+      await link.call('item.setStatus', { project, item: title, status: step, ...(step === 'done' ? { summary: 'Done, with tests.' } : {}) }).catch((e) => console.log(`  ${title}: ${step}: ${e.message}`));
+    }
+  }
+  link.close && link.close();
+  return project;
+}
+
+async function main() {
+  const dirs = prepare();
+  const app = await launch(dirs);
+  const pw = playwright();
+  const encoder = await pw.chromium.launch({ executablePath: chrome(), headless: true });
+  const canvas = await encoder.newPage();
+  let browser;
+  try {
+    browser = await pw.chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
+    const page = browser.contexts().flatMap((c) => c.pages()).find((p) => /workbench/.test(p.url()));
+    if (!page) { throw new Error('the workbench page was not found over CDP'); }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 2, mobile: false });
+    await sleep(1500);
+    const box = async (selector, index = 0) => {
+      const r = await page.evaluate(({ s, i }) => { const e = document.querySelectorAll(s)[i]; if (!e) { return null; } const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; }, { s: selector, i: index });
+      if (!r) { throw new Error(`nothing matches ${selector}`); }
+      return r;
+    };
+    const save = async (name, clip) => {
+      assertClean(await pageTexts(page), name);
+      const png = await page.screenshot({ type: 'png', ...(clip ? { clip } : {}) });
+      const size = await saveWebp(canvas, png, IMAGES, name);
+      console.log(`  ${name}: ${size.width}×${size.height}`);
+    };
+    for (const name of SCENES) {
+      if (name === 'projects') { console.log(`project ${await makeProject(dirs.home, dirs.shop)}`); }
+      await scene(dirs.ext, name);
+      await sleep(name === 'overview' ? 3500 : 2500);
+      if (name === 'overview') {
+        await save('overview');
+        await save('accounts', await box('.part.sidebar'));
+        await save('chat', await box('.editor-group-container', 0));
+        await save('preview', await box('.editor-group-container', 1));
+      } else if (name === 'editor') {
+        const editor = await box('.part.editor');
+        const side = await box('.part.sidebar');
+        await save('editor', { x: side.x, y: side.y, width: editor.x + editor.width - side.x, height: 400 });
+      } else if (name === 'projects') {
+        await save('projects', await box('.part.sidebar'));
+      } else {
+        await save(name, await box('.part.editor'));
+      }
+    }
+  } finally {
+    if (browser) { await browser.close().catch(() => {}); }
+    await encoder.close();
+    app.kill('SIGTERM');
+  }
+}
+
+main().then(() => process.exit(0), (e) => { console.error(e.message || e); process.exit(1); });

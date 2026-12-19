@@ -1,0 +1,636 @@
+{
+  "_meta": {
+    "name": "简体中文",
+    "hreflang": "zh-Hans",
+    "locale": "zh_CN",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian：在同一个编辑器里并排运行 Claude Code、Codex 和 Gemini CLI"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "跳到正文"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "功能"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "手机"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "下载"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "常见问题"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "更新内容"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "{{version}} 更新内容"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "一个编辑器，运行<em>所有编程智能体</em>"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "在标签页中并排运行 Claude Code、Codex、Gemini、OpenCode 等智能体，每个都用你选的账号。用你自己的订阅，一个对话界面，一个你早已熟悉的编辑器。"
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "下载 Faustian"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "在 GitHub 上查看"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "下载 %s 版"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "新"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "免费开源（MIT）"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOS 和 Linux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS、Linux 和 Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "Faustian 自带的深色主题，界面中为演示数据。"
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "功能"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "所有智能体、所有账号，都在你熟悉的编辑器里"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustian 就是内置了智能体工作区的 VSCodium，所以文件、搜索、git 和语言支持都和以前一样。"
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "任意智能体，任意标签页"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "所有智能体共用一个对话界面：执行步骤、diff、权限请求和输入框。"
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "有多少账号，就用多少账号"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "多个 Claude、Codex 或 Gemini 账号同时登录、并排使用，每个都显示套餐和用量。"
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "手机上的智能体"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "扫二维码配对，随时随地查看对话、回复智能体。无需安装 App。"
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "在终端里查看对话"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "<code>faustian</code> 命令可以在任何 shell 或脚本中列出、读取和跟踪对话。"
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "智能体协同工作"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "内置的 MCP 服务器让智能体可以互相提问、移交工作，还能启动彼此。"
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "把项目拆成工作项"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "工作项组成一棵树，每项在自己的 worktree 中启动、审查，再逐级汇总。"
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "在模拟器上运行 App"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "一键运行 iOS 和 Android App，在对话旁边直接点按屏幕。"
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "容器与内存"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "compose 项目、日志，以及显示内存被谁占用的 RAM 仪表。"
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "对话旁的预览"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "智能体写出或指向的图片、Markdown、PDF、表格和代码。"
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "任意智能体，任意标签页"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "一个标签页里是 Claude Code，下一个是 Codex，旁边还有 Gemini。每个智能体都有同样的对话界面：工作时的每一步、每处编辑的 diff、点一下就能回答的权限请求，以及可选择模型、推理强度和模式的输入框。子智能体有各自独立的框。"
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>diff</b> 在编辑器自带的 diff 视图中打开。"
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "在 Claude Code 和 Codex 中，<b>新消息会并入正在进行的回合</b>。"
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>编辑器知道谁改了什么：</b>改动的行带有智能体的颜色和名字。"
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>压缩进行时会显示出来，</b>长对话不会看起来像卡住了。"
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "用你自己的订阅，有多少账号用多少"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "工作用和个人用的 Claude，多个 Codex 账号：每个对话都可以选择账号。每个账号都在服务商自己的页面上登录，使用专属的浏览器窗口，所以 Faustian 从不接触密码。账号卡片显示套餐，以及各项限额还剩多少。"
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>所有对话的历史记录，</b>跨账号搜索并继续。"
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>Token 统计</b>，按周、按月、按账号查看，可导出 PDF 或 Excel 报告。"
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "某个账号达到限额时，<b>把对话交给另一个账号</b>。"
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "你的智能体，就在手机上"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "扫描二维码配对手机后，手机浏览器会实时显示电脑上的所有对话。无需安装 App。你可以回答权限请求、发送消息或照片、停止智能体，或在任意项目中启动新的智能体。"
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>同一 Wi-Fi 下或任何地方。</b>在家时手机直接连接电脑；在外时通过 Faustian 搭建的 Cloudflare 隧道连接。"
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>端到端加密。</b>网络和隧道只能看到加密后的数据。"
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>默认关闭，由你手动开启，</b>12 小时后自动关闭。随时可以移除手机。"
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>预览也能看：</b>电脑上对话旁显示的图片、PDF 和文档。"
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "在终端里查看对话"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "<code>faustian</code> 命令可以列出你的对话、显示其中一个，并在运行时实时跟踪。"
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "它还能发送消息并等待回复、回答权限请求、停止当前回合或启动智能体。"
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "每个命令都支持 <code>--json</code>，方便在脚本中使用。"
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "在 Linux 上，安装后即可使用该命令。在 macOS 上，从命令面板运行一次 <i>Install 'faustian' Command</i>。"
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "智能体协同工作"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Faustian 启动的每个智能体都会获得一个内置的 <code>faustian</code> MCP 服务器。通过它，智能体可以查看其他对话、向某个对话提问并等待回答、把部分工作交给它，或用另一个账号启动智能体。哪些对话可以联系哪些对话，由你决定。智能体永远不会回答权限请求，无论是自己的还是别人的。"
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>外部工具也能用。</b>Claude Desktop、终端里的 Claude Code、Codex 或 Cursor 可以通过 <code>faustian-mcp</code> 连接，使用你在 Faustian 中创建的密钥。读取和发消息默认开启；启动智能体和回答权限请求在你允许之前保持关闭。"
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>你的 MCP 服务器，所有智能体共享。</b>Claude、Codex 和 Gemini 设置中的服务器会被自动发现并共享；你可以关闭其中任意一个，或只分配给指定账号。"
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "把项目拆成工作项"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "把项目拆成一棵工作项树，或让智能体来规划。用你选择的智能体和账号启动任意一项，它会在自己的 git worktree 和分支中进行；<i>Continue</i> 会接着它上次的对话继续。智能体说完成后，由你审查改动，接受或退回。父项会显示进度（如 3/5），其下所有项都被接受后变成绿色。"
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "在模拟器上运行你的 App"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustian 会识别你的项目怎么运行（Xcode、Expo、React Native 或 Gradle），一键在 iOS 模拟器上运行。屏幕实时显示在对话旁的预览中，你可以直接在里面点按和输入。Android 模拟器也能用，只是目前工具少一些。"
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "容器与内存，一目了然"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "查看 compose 项目及其容器，启动、停止、重启它们，并在对话旁阅读日志。任何会删除数据的操作都会先询问。状态栏中的仪表显示内存用量，Resources 视图则显示内存都用在了哪里：智能体、容器、模拟器、编辑器。"
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "跟随对话的预览"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "智能体写出或指向的图片、Markdown、PDF、表格和代码会显示在对话旁，切换对话时预览也随之切换。点击子智能体，就能在那里看它工作。"
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>模拟器也可以：</b>在 macOS 上，可以在预览中观看并点按已启动的 iOS 模拟器。"
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "下载"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "获取 Faustian"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "版本 {{version}}，发布于 {{date}}。"
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "更新内容（英文）"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "在 GitHub 上查看发布版本"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "你的系统"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1 及更新机型 · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Intel Mac · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "解压后，把 <code>Faustian.app</code> 移到“应用程序”文件夹。"
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "打开它。该 App 已经过 Apple 签名和公证，打开时不会出现警告。"
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "此版本尚未经过 Apple 公证，所以需要先清除一次隔离标记："
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "复制"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "打开 Faustian。"
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "大多数 PC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "ARM 电脑 · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "解压归档文件，然后在其文件夹中运行安装程序："
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "从应用程序菜单启动 Faustian，或运行 <code>faustian</code>。"
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "它会安装到 <code>~/.local/share/faustian</code> 下，并添加一个菜单项。"
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "安装程序 · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "免安装 · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "安装程序，尚未测试 · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "运行安装程序。它只为当前用户安装，不需要管理员权限，并会把 Faustian 添加到“开始”菜单。"
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "此版本尚未签名，所以首次运行时 Windows 可能会提示 <i>Windows 已保护你的电脑</i>：点击 <b>更多信息</b>，然后点击 <b>仍要运行</b>。"
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "首次启动"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "欢迎页上会打开 <i>Set Up Your Agents</i>：添加账号、开始对话，还可以按需连接手机或终端。"
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "<code>faustian</code> 命令"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "在 Linux 上，<code>install.sh</code> 会把它放到 <code>~/.local/bin</code>。在 macOS 上，从命令面板运行 <i>Install 'faustian' Command</i>。<code>faustian .</code> 仍然会用编辑器打开文件夹。"
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "更新"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustian 会在启动时以及每 6 小时检查一次有没有新的发布版本，并只提醒你一次。更新时会保留设置、对话和账号。可以通过 <code>faustian.checkForUpdates</code> 关闭检查。"
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "系统要求"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22 或更高版本，并已安装你要使用的智能体的命令行工具：<code>claude</code>、<code>codex</code>、<code>gemini</code>、<code>agy</code>、<code>grok</code>、<code>opencode</code>。"
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "状态：测试版"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "这是预发布版本。我们每天都在用它，但难免有些粗糙之处，遇到问题请在 GitHub 上反馈。"
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "开源"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "采用 MIT 许可证。Faustian 基于 VSCodium 构建；README 中说明了如何自行构建。"
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "问题"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "你可能想知道"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "可以同时运行 Claude Code、Codex 和 Gemini CLI 吗？"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "可以。每个对话标签页运行你选择的智能体（Claude Code、Codex、Gemini CLI、Antigravity、Grok 或 OpenCode），共用一个对话界面，所以多个智能体可以并排工作，无论在同一个项目还是不同项目中。它们在后台运行，不需要终端，并通过 Agent Client Protocol 与编辑器通信。"
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "可以使用多个 Claude Code 或 Codex 账号吗？"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "可以。每个账号都有自己的文件夹，开始对话时选择账号即可，所以工作用和个人用的 Claude 账号，或者多个 Codex 账号，都可以同时使用。每个账号的卡片上都会显示它的套餐和用量。"
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "Faustian 免费吗？"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "免费。它基于 MIT 许可证开源。智能体使用的是你自己在 Anthropic、OpenAI、Google 等服务商的账号和套餐；Faustian 不出售任何模型的使用权。"
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "支持哪些系统？"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS（Apple Silicon 和 Intel）和 Linux（x64 和 ARM64）。需要 Node.js 22 或更高版本，以及你要使用的智能体的命令行工具。"
+  },
+  "faq.systems.aWin": {
+    "en": "6e9881d3",
+    "text": "macOS（Apple Silicon 和 Intel）、Linux（x64 和 ARM64）和 Windows（x64）。需要 Node.js 22 或更高版本，以及你要使用的智能体的命令行工具。"
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "它是完整的编辑器，还是一个扩展？"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "完整的编辑器：Faustian 是内置了 Faustian 扩展的 VSCodium，所以文件、标签页、搜索、git 和语言支持都和 VS Code 中一样，智能体的改动也会在它的 diff 视图中打开。"
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "Faustian 能看到我的密码吗？"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "不能。每个账号都在服务商自己的页面上登录，使用为该账号专门保留的浏览器窗口。登录状态由智能体自己的工具保存在你的电脑上、该账号的文件夹中。Faustian 从不索要密码。"
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "手机连接安全吗？"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "手机访问默认关闭，由你手动开启，并会在 12 小时后自动关闭。配对手机时，要扫描电脑屏幕上的二维码，并在电脑上确认。手机和电脑之间的所有内容都经过端到端加密，所以 Wi-Fi 网络或 Cloudflare 隧道只能看到加密后的数据。你可以随时移除手机。"
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "Faustian 会把我的代码发到别处吗？"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "不会。Faustian 没有自己的服务器，也不收集任何数据。你的代码只会发往你运行的智能体发送的地方，和你在终端里使用它们时一样。Faustian 会在 GitHub 上检查新的发布版本（可以关闭），并从各服务商读取每个账号的用量。"
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "手机通过隧道连接时，它的页面来自本网站，但你的对话从不经过这里。"
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "这个网站会追踪我吗？"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "不会。没有 Cookie，没有统计分析，也不会向其他网站发送请求。"
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "浮士德式的交易，是用明天换取今天的便利。"
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "开发者为可能取代自己的智能体打造工具，正是这样一场交易。图标是一个跪在智能体面前的人。"
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · MIT 许可证 · 基于 VSCodium 构建"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "发布版本"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "报告问题"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Faustian 是一款免费开源的代码编辑器，可并排运行 Claude Code、Codex、Gemini CLI、OpenCode、Antigravity 和 Grok：任意标签页运行任意智能体，各用你选的账号，共用一个对话界面。"
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "Faustian 窗口，标签页中有三个智能体，并配有一句话：一个编辑器，运行所有编程智能体"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "语言"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "Faustian 图标：一个长着角、脸是终端的智能体，以及一个跪在它面前的人"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "支持的智能体"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "Faustian 的标签页中有三个智能体：左侧是账号，中间是带有 diff 和权限卡片的对话，右侧是该对话的预览"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "新增："
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "一个对话：子智能体框、带 diff 的编辑、带输出的命令，以及权限卡片"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "智能体编辑后的编辑器：改动的行以该智能体的颜色和名字标出，文件上显示它的名字缩写"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "统计标签页：本周和本月的 token 数，以及按账号划分的每周图表"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "账号卡片，显示套餐、用量限额和按钮"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "手机上的对话列表，等待回答的对话排在最前面"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "手机上一个正在进行的对话，包含一处编辑和一条命令的输出"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "手机上的权限请求，带有 Allow 和 Reject 按钮"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "使用 faustian 命令的终端会话"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "一个对话：一个智能体向另一个智能体提问并收到回复"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "以工作项树呈现的项目，显示各项的状态和进度"
+  },
+  "simulators.alt": {
+    "en": "588f7292",
+    "text": "设备视图，显示模拟器和项目的各种运行方式"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "Docker 视图，显示一个 compose 项目及其容器"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "对话旁的预览正在显示一个 Markdown 文件，该对话的其他文件排成一行"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "已复制"
+  }
+}
