@@ -2,7 +2,7 @@
   "name": "faustian",
   "displayName": "Faustian",
   "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
-  "version": "0.1.77",
+  "version": "0.1.78",
   "publisher": "faustian",
   "license": "MIT",
   "engines": {
@@ -126,6 +126,12 @@
         "title": "%cmd.reloadWindow%",
         "category": "Faustian",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.checkForUpdates",
+        "title": "%cmd.checkForUpdates%",
+        "category": "Faustian",
+        "icon": "$(cloud-download)"
       }
     ],
     "keybindings": [
@@ -330,6 +336,11 @@
             "%cfg.auto.all%"
           ],
           "description": "%cfg.auto%"
+        },
+        "faustian.checkForUpdates": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.updates%"
         }
       }
     },

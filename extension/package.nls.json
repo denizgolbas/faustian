@@ -26,5 +26,7 @@
   "cfg.auto.all": "Every file",
   "views.mcp": "MCP Servers",
   "cmd.openMcp": "Open MCP Servers In A Tab",
-  "cmd.reloadWindow": "Reload Window"
+  "cmd.reloadWindow": "Reload Window",
+  "cmd.checkForUpdates": "Check For Updates",
+  "cfg.updates": "Check GitHub every few hours for a newer Faustian release and tell you about it. Nothing is installed by itself."
 }

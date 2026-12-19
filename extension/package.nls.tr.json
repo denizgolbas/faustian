@@ -26,5 +26,7 @@
   "cfg.auto.all": "Her dosya",
   "views.mcp": "MCP Sunucuları",
   "cmd.openMcp": "MCP Sunucularını Sekmede Aç",
-  "cmd.reloadWindow": "Pencereyi Yenile"
+  "cmd.reloadWindow": "Pencereyi Yenile",
+  "cmd.checkForUpdates": "Güncellemeleri Denetle",
+  "cfg.updates": "Birkaç saatte bir GitHub'da daha yeni bir Faustian sürümü olup olmadığına bakar ve haber verir. Kendi kendine hiçbir şey kurmaz."
 }

@@ -24,6 +24,7 @@ const backup = require('./backup');
 const browser = require('./browser');
 const mcp = require('./mcp');
 const agentmarks = require('./agentmarks');
+const updates = require('./updates');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -2212,6 +2213,7 @@ function activate(context) {
   agentmarks.activate(context);
   showRunning(context);
   reloadButton(context);
+  updates.start(context, log);
 }
 
 /**
