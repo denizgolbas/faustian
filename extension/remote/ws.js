@@ -1,5 +1,8 @@
 // A small WebSocket server (RFC 6455) for the hub: text messages, ping and pong, close.
-// Enough for the phone page; no extensions, no compression.
+// Enough for the phone page; no extensions, no compression. And its client side (`connect`), for a
+// hub that dials another computer's hub (remote/peers.js): the same frames, masked as a client's must be.
+const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 
@@ -24,9 +27,11 @@ function accept(req, socket) {
 }
 
 class Connection extends EventEmitter {
-  constructor(socket) {
+  /** @param {import('net').Socket} socket @param {{client?: boolean}} [opts] `client`: this side dialled. */
+  constructor(socket, opts = {}) {
     super();
     this.socket = socket;
+    this.client = !!opts.client;
     this.buffer = Buffer.alloc(0);
     this.parts = [];
     this.closed = false;
@@ -50,13 +55,13 @@ class Connection extends EventEmitter {
       let len = b1 & 0x7f, at = 2;
       if (len === 126) { if (this.buffer.length < 4) { return; } len = this.buffer.readUInt16BE(2); at = 4; }
       else if (len === 127) { if (this.buffer.length < 10) { return; } len = Number(this.buffer.readBigUInt64BE(2)); at = 10; }
-      // Browsers always mask what they send; anything else is not a browser.
-      if (!masked || len > MAX_MESSAGE) { this.close(1002); return; }
-      if (this.buffer.length < at + 4 + len) { return; }
-      const mask = this.buffer.subarray(at, at + 4);
-      const payload = Buffer.from(this.buffer.subarray(at + 4, at + 4 + len));
-      for (let i = 0; i < payload.length; i++) { payload[i] ^= mask[i & 3]; }
-      this.buffer = this.buffer.subarray(at + 4 + len);
+      // Browsers (and clients) always mask what they send; a server never does.
+      if (masked === this.client || len > MAX_MESSAGE) { this.close(1002); return; }
+      const maskLen = masked ? 4 : 0;
+      if (this.buffer.length < at + maskLen + len) { return; }
+      const payload = Buffer.from(this.buffer.subarray(at + maskLen, at + maskLen + len));
+      if (masked) { const mask = this.buffer.subarray(at, at + 4); for (let i = 0; i < payload.length; i++) { payload[i] ^= mask[i & 3]; } }
+      this.buffer = this.buffer.subarray(at + maskLen + len);
       this.alive = true;
       if (opcode === 0x8) { this.close(1000); return; }
       if (opcode === 0x9) { this.frame(0xa, payload); continue; }
@@ -69,16 +74,28 @@ class Connection extends EventEmitter {
     }
   }
 
-  frame(opcode, payload) {
+  frame(opcode, payload, fin = true) {
     if (this.closed) { return; }
     const len = payload.length;
-    const head = len < 126 ? Buffer.from([0x80 | opcode, len])
-      : len < 65536 ? Buffer.from([0x80 | opcode, 126, len >> 8, len & 0xff])
-        : Buffer.concat([Buffer.from([0x80 | opcode, 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(len)); return b; })()]);
-    this.socket.write(Buffer.concat([head, payload]));
+    const first = (fin ? 0x80 : 0) | opcode;
+    const m = this.client ? 0x80 : 0;
+    const head = len < 126 ? Buffer.from([first, m | len])
+      : len < 65536 ? Buffer.from([first, m | 126, len >> 8, len & 0xff])
+        : Buffer.concat([Buffer.from([first, m | 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(len)); return b; })()]);
+    if (!this.client) { this.socket.write(Buffer.concat([head, payload])); return; }
+    const mask = crypto.randomBytes(4);
+    const body = Buffer.from(payload);
+    for (let i = 0; i < body.length; i++) { body[i] ^= mask[i & 3]; }
+    this.socket.write(Buffer.concat([head, mask, body]));
   }
 
-  send(text) { this.frame(0x1, Buffer.from(text, 'utf8')); }
+  /** A text message; `parts` > 1 sends it in that many fragments (for tests of the other side). */
+  send(text, parts = 1) {
+    const data = Buffer.from(text, 'utf8');
+    if (parts <= 1 || data.length < parts) { this.frame(0x1, data); return; }
+    const size = Math.ceil(data.length / parts);
+    for (let i = 0, at = 0; at < data.length; i++, at += size) { this.frame(i ? 0x0 : 0x1, data.subarray(at, at + size), at + size >= data.length); }
+  }
 
   close(code = 1000) {
     if (this.closed) { return; }
@@ -99,4 +116,41 @@ class Connection extends EventEmitter {
   }
 }
 
-module.exports = { accept };
+/**
+ * Dials a WebSocket at `url` (http:, https:, ws: or wss:; the path is kept, `/ws` when there is
+ * none). Resolves with the connection, rejects when the server does not switch protocols.
+ * @param {string} url
+ * @param {{timeout?: number}} [opts]
+ * @returns {Promise<Connection>}
+ */
+function connect(url, { timeout = 10000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(url); } catch { reject(new Error('bad address')); return; }
+    const secure = u.protocol === 'https:' || u.protocol === 'wss:';
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) { reject(new Error('bad address')); return; }
+    const key = crypto.randomBytes(16).toString('base64');
+    const req = (secure ? https : http).request({
+      host: u.hostname.replace(/^\[|\]$/g, ''),
+      port: u.port || (secure ? 443 : 80),
+      path: (u.pathname && u.pathname !== '/' ? u.pathname : '/ws') + (u.search || ''),
+      headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': key, 'Sec-WebSocket-Version': '13', 'User-Agent': 'Faustian' },
+      servername: secure ? u.hostname : undefined,
+    });
+    const timer = setTimeout(() => { req.destroy(new Error('timed out')); }, timeout);
+    req.on('upgrade', (res, socket, head) => {
+      clearTimeout(timer);
+      const want = crypto.createHash('sha1').update(key + GUID).digest('base64');
+      if (res.headers['sec-websocket-accept'] !== want) { socket.destroy(); reject(new Error('not a WebSocket')); return; }
+      socket.setNoDelay(true);
+      const conn = new Connection(socket, { client: true });
+      if (head && head.length) { conn.onData(head); }
+      resolve(conn);
+    });
+    req.on('response', (res) => { clearTimeout(timer); res.resume(); reject(new Error(`refused (${res.statusCode})`)); });
+    req.on('error', (err) => { clearTimeout(timer); reject(err); });
+    req.end();
+  });
+}
+
+module.exports = { accept, connect, Connection };
