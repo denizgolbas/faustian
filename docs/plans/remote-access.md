@@ -113,14 +113,15 @@ The threat is remote code execution: anyone who controls a chat can make an agen
   - Faustian shows a QR code with the active addresses, a one-time pairing code (expires in 2 minutes) and the computer's public key.
   - The phone generates its own key pair and sends its public key with the pairing code.
   - Faustian asks on the computer, "Allow this phone?", showing the phone's browser and a short code to compare. No password is asked (decided): the QR code, which is shown only on the computer's screen, and this approval are enough.
-  - Each device gets an id and a long random token.
+  - Each device gets an id; its public key is what lets it in afterwards.
 - **Keys never reach a server.** The QR's secrets are in the URL fragment (`#...`), which browsers never send to any server.
-- **Encryption, the same for every method.** End to end, with WebCrypto:
-  - ECDH P-256 key agreement from the keys exchanged at pairing;
-  - AES-GCM messages;
-  - per-direction counters against replay.
+- **Encryption, the same for every method.** End to end:
+  - X25519 key agreement between the computer's key (made once, in `~/.faustian/remote/key.json`, owner-only) and the phone's key made at pairing;
+  - per connection, two keys (one per direction) from HKDF-SHA256 over that secret, salted with a fresh nonce from each side;
+  - ChaCha20-Poly1305 messages with a counter as nonce; a frame out of order or seen before closes the connection.
 
-  P-256 rather than X25519, because every phone browser supports it. On the LAN the page and the socket are plain HTTP, but every message inside is encrypted. A tunnel provider or relay sees only ciphertext and message sizes.
+  Browsers turn WebCrypto off on plain `http://` pages, and the Same Wi-Fi page is plain HTTP; so the phone does all of this in plain JavaScript (`media/remote/crypto.js`, checked against RFC 7748 and RFC 8439 vectors and against Node in `test/remote-crypto.test.js`). The hub uses Node's crypto, and the same JavaScript for ChaCha20-Poly1305 when it runs on the editor's own Node, whose BoringSSL lacks that cipher. A tunnel provider or relay sees only ciphertext and message sizes.
+- **Which page the phone runs.** On Same Wi-Fi the hub serves the page itself. Through a tunnel the phone opens the fixed page on GitHub Pages (`faustian.remote.pageUrl`), so the phone's saved keys stay with one origin even though a quick tunnel's address changes; that page asks the hub only for its public key (`/k`, checked against the fingerprint in the QR code) and opens the socket. The page allows scripts only from itself, and a chat's text is shown by the editor's own chat screen in a frame with the same rule.
 - **Devices.** *Faustian: Phone Devices* lists the paired phones with when each was last seen, and revokes any of them. Revoking closes its connections at once.
 - **Limits.**
   - Rate limits on `post` and `upload`; an upload size cap (20 MB).

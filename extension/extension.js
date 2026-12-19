@@ -13,6 +13,7 @@ const { NotesProvider } = require('./notes');
 const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
+const remote = require('./remote/client');
 const { PreviewPanel } = require('./preview');
 const simulators = require('./simulators');
 const i18n = require('./i18n');
@@ -1943,7 +1944,11 @@ function attachPanel(context, session, panel) {
   let lastState = session.state;
   const flush = (full) => {
     timer = null;
-    if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...session.snapshot(full) }); }
+    // One round of changes goes to the tab and to every phone following this chat.
+    const update = session.snapshot(full);
+    session.dirty.clear();
+    if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...update }); }
+    remote.chatUpdated(session, { type: 'update', full: !!full, ...update });
     const entry = open.get(session.id);
     if (entry && entry.sub && preview) { preview.updateSub(session.id, session.findItem(entry.sub)); }
     const subagents = runningSubagents();
@@ -1965,56 +1970,13 @@ function attachPanel(context, session, panel) {
   session.onChange = () => { saveOpenChats(); if (!timer) { timer = setTimeout(flush, 40); } };
 
   panel.webview.onDidReceiveMessage(async (m) => {
-    switch (m.type) {
-      case 'ready': ready = true; flush(true); break;
-      case 'send':
-        // Signing in or out from a chat would change the account under every chat that shares it.
-        if (/^\/(login|logout)\b/i.test(m.text.trim())) {
-          session.append({ kind: 'notice', text: t('noLoginInChat') });
-          break;
-        }
-        session.autoRelays = 0;
-        session.send(m.text);
-        break;
-      case 'cancel': session.cancel(); break;
-      case 'decide': session.decide(m.item, m.option); break;
-      case 'option': session.setOption(m.id, m.value); break;
-      case 'unqueue': session.queued.splice(m.index, 1); session.onChange(); break;
-      case 'steerQueued': session.steerQueued(m.index); break;
-      case 'link': toggleLink(session.id, m.peer); break;
-      case 'handover': handOver(context, session, m.account); break;
-      case 'openFile': openFile(session, m.path, m.line); break;
-      case 'openDiff': openDiff(session, m.item, m.index); break;
-      case 'showSubagent': showSubagent(session, m.item); break;
-      case 'signin': session.answerSignIn(m.item, !!m.accept); break;
-      case 'openLink': openLink(open.get(session.id), m.url, m.how); break;
-      case 'copy': if (typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage(t('copiedStatus'), 1500); } break;
-      case 'autoApprove': session.setAutoApprove(!session.autoApprove); log('auto approve', { chat: session.nickname, on: session.autoApprove }); break;
-      case 'attach': {
-        const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });
-        if (uris) { panel.webview.postMessage({ type: 'insert', text: uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' ' }); }
-        break;
-      }
-      case 'mcpRefresh': {
-        // Reconnecting every server makes the agent fetch their tools again; a server that gained
-        // tools after the chat started shows them from the next message on.
-        const text = session.account.tool === 'codex' ? '/mcp reconnect' : '/mcp reconnect all';
-        log('mcp refresh', { chat: session.nickname, state: session.state });
-        session.send(text, { label: t('mcpRefreshLabel') });
-        break;
-      }
-      case 'dropFile': {
-        const saved = saveDropped(session.cwd, m.name, m.mime, m.data);
-        if (saved) { panel.webview.postMessage({ type: 'insert', text: '@' + saved + ' ' }); }
-        break;
-      }
-      case 'dropFailed': vscode.window.showWarningMessage(t('dropFailed', m.name || '?', t(m.why === 'size' ? 'dropTooBig' : 'dropUnreadable'))); break;
-      default:
-    }
+    if (m.type === 'ready') { ready = true; flush(true); return; }
+    await chatAction(context, session, m, (text) => panel.webview.postMessage({ type: 'insert', text }));
   });
   panel.onDidDispose(() => {
     session.close();
     open.delete(session.id);
+    remote.chatsChanged();
     saveOpenChats();
     syncTabColor();
     refreshChatViews();
@@ -2028,6 +1990,59 @@ function attachPanel(context, session, panel) {
     updatePeers();
   });
   updatePeers();
+}
+
+/**
+ * What a chat screen asks for, from the editor's tab or from a phone (remote/client.js, which lets
+ * only some of these through). `insert` puts text into the screen's message box.
+ */
+async function chatAction(context, session, m, insert) {
+  switch (m.type) {
+    case 'send':
+      if (typeof m.text !== 'string') { break; }
+      // Signing in or out from a chat would change the account under every chat that shares it.
+      if (/^\/(login|logout)\b/i.test(m.text.trim())) {
+        session.append({ kind: 'notice', text: t('noLoginInChat') });
+        break;
+      }
+      session.autoRelays = 0;
+      session.send(m.text);
+      break;
+    case 'cancel': session.cancel(); break;
+    case 'decide': session.decide(m.item, m.option); break;
+    case 'option': session.setOption(m.id, m.value); break;
+    case 'unqueue': if (Number.isInteger(m.index) && m.index >= 0) { session.queued.splice(m.index, 1); session.onChange(); } break;
+    case 'steerQueued': session.steerQueued(m.index); break;
+    case 'link': toggleLink(session.id, m.peer); break;
+    case 'handover': handOver(context, session, m.account); break;
+    case 'openFile': openFile(session, m.path, m.line); break;
+    case 'openDiff': openDiff(session, m.item, m.index); break;
+    case 'showSubagent': showSubagent(session, m.item); break;
+    case 'signin': session.answerSignIn(m.item, !!m.accept); break;
+    case 'openLink': openLink(open.get(session.id), m.url, m.how); break;
+    case 'copy': if (typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage(t('copiedStatus'), 1500); } break;
+    case 'autoApprove': session.setAutoApprove(!session.autoApprove); log('auto approve', { chat: session.nickname, on: session.autoApprove }); break;
+    case 'attach': {
+      const uris = await vscode.window.showOpenDialog({ canSelectMany: true, defaultUri: vscode.Uri.file(session.cwd), openLabel: t('attach') });
+      if (uris) { insert(uris.map((u) => '@' + path.relative(session.cwd, u.fsPath)).join(' ') + ' '); }
+      break;
+    }
+    case 'mcpRefresh': {
+      // Reconnecting every server makes the agent fetch their tools again; a server that gained
+      // tools after the chat started shows them from the next message on.
+      const text = session.account.tool === 'codex' ? '/mcp reconnect' : '/mcp reconnect all';
+      log('mcp refresh', { chat: session.nickname, state: session.state });
+      session.send(text, { label: t('mcpRefreshLabel') });
+      break;
+    }
+    case 'dropFile': {
+      const saved = saveDropped(session.cwd, m.name, m.mime, m.data);
+      if (saved) { insert('@' + saved + ' '); }
+      break;
+    }
+    case 'dropFailed': vscode.window.showWarningMessage(t('dropFailed', m.name || '?', t(m.why === 'size' ? 'dropTooBig' : 'dropUnreadable'))); break;
+    default:
+  }
 }
 
 /** Opens a file path from the transcript in the editor, at `line` when given. */
@@ -2216,6 +2231,30 @@ function activate(context) {
   reloadButton(context);
   updates.start(context, log);
   context.subscriptions.push(vscode.commands.registerCommand('faustian.chooseAgentNames', () => names.pickStyle(t)));
+  // Phone access: this window joins the hub if one runs, and answers the phones through it.
+  remote.init({
+    context,
+    t,
+    log,
+    strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+    sessionOf: (id) => open.get(id)?.session || null,
+    sessions: () => [...open.values()].map((o) => o.session),
+    chatAction: (session, m) => chatAction(context, session, m, () => {}),
+    saveDropped,
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    titleOf,
+    projects: () => projects.list(),
+    startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
+  });
+  context.subscriptions.push(
+    vscode.commands.registerCommand('faustian.remote.pair', () => remote.pair()),
+    vscode.commands.registerCommand('faustian.remote.menu', () => remote.menu()),
+    vscode.commands.registerCommand('faustian.remote.devices', () => remote.showDevices()),
+    vscode.commands.registerCommand('faustian.remote.turnOff', () => remote.turnOff()),
+    vscode.commands.registerCommand('faustian.remote.namedTunnelToken', () => remote.setNamedToken()),
+    vscode.workspace.onDidChangeConfiguration((e) => remote.settingsChanged(e)),
+  );
 }
 
 /**

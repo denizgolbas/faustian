@@ -41,5 +41,20 @@
   "cfg.names.japanese": "Taro-kun, Hanako-chan, Kenji-sensei…",
   "cfg.names.mythology": "Mephisto, Prometheus, Hermes, Odin…",
   "cfg.names.custom": "Your own list, from Agent Names Custom",
-  "cfg.namesCustom": "Your own agent names, used when Agent Names is Custom."
+  "cfg.namesCustom": "Your own agent names, used when Agent Names is Custom.",
+  "cmd.remotePair": "Pair A Phone",
+  "cmd.remoteMenu": "Phone Access",
+  "cmd.remoteDevices": "Phone Devices",
+  "cmd.remoteTurnOff": "Turn Off Phone Access",
+  "cmd.remoteNamedToken": "Set The Named Tunnel Token",
+  "cfg.remote.methods": "How a phone reaches this computer. Auto: Same Wi-Fi, plus a Cloudflare quick tunnel when cloudflared is installed. Several can run at once; the phone tries them in order.",
+  "cfg.remote.m.auto": "Same Wi-Fi, and a quick tunnel when cloudflared is installed",
+  "cfg.remote.m.lan": "Same Wi-Fi: the phone connects straight to this computer",
+  "cfg.remote.m.quick": "Cloudflare quick tunnel: from anywhere, no account, a new address each start",
+  "cfg.remote.m.named": "Cloudflare named tunnel: from anywhere at a fixed address (needs a hostname and a token)",
+  "cfg.remote.lanPort": "The port phones on the same Wi-Fi connect to.",
+  "cfg.remote.expiryHours": "Phone access turns itself off this many hours after it was turned on.",
+  "cfg.remote.keepAwake": "Keep this computer from sleeping while phone access is on and a phone was connected in the last hour.",
+  "cfg.remote.namedHostname": "The address of your Cloudflare named tunnel, such as faustian.example.com. Its token is set with Faustian: Set The Named Tunnel Token and kept in the editor's secret storage.",
+  "cfg.remote.pageUrl": "The phone page used when the phone connects through a tunnel. Its messages are encrypted on the phone; the page itself never sees them."
 }

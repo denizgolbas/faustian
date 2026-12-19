@@ -1,0 +1,300 @@
+// The phone page: pairs with a computer by its QR code, connects over whichever address answers
+// (Same Wi-Fi first, then a tunnel), and shows that computer's Faustian chats. Every message after
+// the handshake is encrypted end to end (crypto.js). A chat opens in a frame running the editor's
+// own chat screen (chat.js), whose messages this page carries.
+(function () {
+  'use strict';
+  const C = window.FaustianCrypto;
+  const $ = (sel) => document.querySelector(sel);
+  const view = $('#view');
+  const STORE = 'faustian-remote-v1';
+
+  // ---- The phone's own words (the chat screen gets the computer's) ----
+  const tr = /^tr\b/i.test(navigator.language || '');
+  const W = tr ? {
+    pairTitle: 'Bilgisayarla eşleştir', pairHow: 'Bilgisayarda Faustian: Telefonu Eşleştir komutunu çalıştır ve QR kodunu telefonun kamerasıyla okut.',
+    compare: 'Bilgisayarda aynı kodu gördüğünü kontrol et ve orada onayla.', pairing: 'Eşleştiriliyor…', connecting: 'Bağlanıyor…',
+    offline: 'Bilgisayara ulaşılamıyor', offlineHow: 'Faustian açık mı, telefon erişimi açık mı? Evin dışındaysan bilgisayarda bir tünelin açık olması gerekir. Tünelin adresi değiştiyse QR kodunu yeniden okut.',
+    retry: 'Yeniden dene', rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
+    unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
+    chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
+    up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', error: 'hata', closed: 'kapandı' },
+    autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
+  } : {
+    pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
+    compare: 'Check that the computer shows the same code, and approve it there.', pairing: 'Pairing…', connecting: 'Connecting…',
+    offline: 'Cannot reach the computer', offlineHow: 'Is Faustian open, with phone access on? Away from home, the computer needs a tunnel. If the tunnel\'s address changed, scan the QR code again.',
+    retry: 'Try again', rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
+    unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
+    chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
+    up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', error: 'error', closed: 'closed' },
+    autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
+  };
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+  // ---- What the phone keeps: its key for each paired computer ----
+  const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || { computers: {} }; } catch { return { computers: {} }; } };
+  const save = (s) => localStorage.setItem(STORE, JSON.stringify(s));
+  let store = load();
+
+  // ---- Connection ----
+  let sock = null, channel = null, computer = null, strings = null, chats = [], following = null, waiting = new Map(), nextId = 1;
+
+  /** Addresses this page may open: an HTTPS page cannot reach plain HTTP ones. */
+  const usable = (list) => list.filter((u) => location.protocol !== 'https:' || u.startsWith('https://'));
+  const wsUrl = (u) => u.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
+
+  function open(url, timeout = 5000) {
+    return new Promise((resolve) => {
+      let s;
+      try { s = new WebSocket(wsUrl(url)); } catch { resolve(null); return; }
+      const timer = setTimeout(() => { s.close(); resolve(null); }, timeout);
+      s.onopen = () => { clearTimeout(timer); resolve(s); };
+      s.onerror = () => { clearTimeout(timer); resolve(null); };
+    });
+  }
+
+  /** The first address that answers, in order. */
+  async function reach(list) {
+    for (const url of usable(list)) {
+      const s = await open(url);
+      if (s) { return { s, url }; }
+    }
+    return null;
+  }
+
+  function nextFrame(s) {
+    return new Promise((resolve) => {
+      s.onmessage = (e) => { try { resolve(JSON.parse(e.data)); } catch { resolve(null); } };
+      s.onclose = () => resolve(null);
+    });
+  }
+
+  async function connect(fp) {
+    const pc = store.computers[fp];
+    if (!pc) { showPair(); return; }
+    status(W.connecting, 'wait');
+    screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.connecting)}</p></div>`);
+    const got = await reach(pc.addresses || []);
+    if (!got) { showOffline(fp); return; }
+    const n = C.random(16);
+    got.s.send(JSON.stringify({ t: 'hello', v: 1, device: pc.device, n: C.b64(n) }));
+    const hello = await nextFrame(got.s);
+    if (!hello || hello.t !== 'hello') {
+      if (hello && hello.e === 'unknown-device') { delete store.computers[fp]; save(store); message(W.unknown); return; }
+      showOffline(fp); return;
+    }
+    start(got, fp, C.sessionKeys(C.x25519(C.unb64(pc.priv), C.unb64(pc.hubPub)), n, C.unb64(hello.n)));
+  }
+
+  /** From the handshake on, every frame is encrypted. */
+  function start(got, fp, keys) {
+    sock = got.s;
+    channel = C.channel(keys);
+    computer = { fp, url: got.url };
+    sock.onmessage = (e) => {
+      let frame; try { frame = JSON.parse(e.data); } catch { return; }
+      const m = channel.unwrap(frame);
+      if (m) { onMessage(m); } else { sock.close(); }
+    };
+    sock.onclose = () => { sock = null; channel = null; status(W.offline, ''); setTimeout(() => connect(fp), 3000); };
+    send({ t: 'auth' });
+  }
+
+  function send(m) { if (sock && channel) { sock.send(JSON.stringify(channel.wrap(m))); } }
+  function request(m) {
+    return new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ ...m, id }); setTimeout(() => { if (waiting.delete(id)) { resolve({ ok: false, error: 'timeout' }); } }, 60000); });
+  }
+
+  function onMessage(m) {
+    switch (m.t) {
+      case 'ready': {
+        strings = m.strings || {};
+        const pc = store.computers[computer.fp];
+        pc.name = m.computer; pc.addresses = mergeAddresses(m.addresses, pc.addresses); save(store);
+        status(computer.url.startsWith('https://') ? W.tunnel : W.wifi, 'on');
+        $('#heading').textContent = m.computer || 'Faustian';
+        break;
+      }
+      case 'addresses': { const pc = store.computers[computer.fp]; pc.addresses = mergeAddresses(m.list, pc.addresses); save(store); break; }
+      case 'chats': chats = m.list || []; if (!following) { showChats(); } else { updateHeader(); } break;
+      case 'update': if (following && m.chat === following.key && following.frame) { following.frame.contentWindow.postMessage(m.msg, '*'); } break;
+      case 'reply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
+      default:
+    }
+  }
+
+  /** New addresses first; old ones stay as fallbacks, at most eight. */
+  function mergeAddresses(fresh, old) { return [...new Set([...(fresh || []), ...(old || [])])].slice(0, 8); }
+
+  // ---- Pairing ----
+  async function pair(params) {
+    const list = (params.get('a') || '').split(',').filter(Boolean).map(decodeURIComponent);
+    const code = params.get('c'), fp = params.get('h');
+    history.replaceState(null, '', location.pathname); // the code is not left in the address bar
+    if (!fp) { showPair(); return; }
+    // Already paired with this computer: the QR code only brings new addresses.
+    if (store.computers[fp]) { store.computers[fp].addresses = mergeAddresses(list, store.computers[fp].addresses); save(store); connect(fp); return; }
+    if (!code) { showPair(); return; }
+    screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.pairing)}</p></div>`);
+    status(W.pairing, 'wait');
+    // The computer's key, checked against the fingerprint in the QR code.
+    let hubPub = null, got = null;
+    for (const url of usable(list)) {
+      try {
+        const r = await fetch(url.replace(/\/$/, '') + '/k', { cache: 'no-store' });
+        const k = await r.json();
+        const pub = C.unb64(k.pub);
+        if (C.fingerprint(pub) !== fp) { message(W.wrongKey); return; }
+        hubPub = pub;
+        got = { s: await open(url), url };
+        if (got.s) { break; }
+      } catch { /* next address */ }
+    }
+    if (!hubPub || !got || !got.s) { showOffline(null); return; }
+    const me = C.keyPair();
+    const n = C.random(16);
+    const shared = C.x25519(me.priv, hubPub);
+    const box = C.seal(C.hkdf(shared, n, C.INFO_PAIR, 32), new Uint8Array(12), C.encode(JSON.stringify({ code, name: deviceName() })));
+    got.s.send(JSON.stringify({ t: 'pair', v: 1, pub: C.b64(me.pub), n: C.b64(n), box: C.b64(box) }));
+    let f = await nextFrame(got.s);
+    if (f && f.t === 'pairWait') {
+      screen(`<div class="center"><h2>${esc(W.pairTitle)}</h2><div class="code">${esc(C.compareCode(hubPub, me.pub))}</div><p class="note">${esc(W.compare)}</p></div>`);
+      f = await nextFrame(got.s);
+    }
+    if (!f || f.t !== 'hello') { message(f && f.e === 'rejected' ? W.rejected : f && f.e === 'pairing-code' ? W.badCode : W.offline); return; }
+    store.computers[fp] = { device: f.device, priv: C.b64(me.priv), pub: C.b64(me.pub), hubPub: C.b64(hubPub), addresses: list, name: '' };
+    store.current = fp;
+    save(store);
+    start(got, fp, C.sessionKeys(shared, n, C.unb64(f.n)));
+  }
+
+  function deviceName() {
+    const ua = navigator.userAgent;
+    const kind = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : 'Browser';
+    const browser = /CriOS|Chrome/.test(ua) ? 'Chrome' : /FxiOS|Firefox/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : '';
+    return [kind, browser].filter(Boolean).join(' · ');
+  }
+
+  // ---- Screens ----
+  function screen(html, frame) { view.className = frame ? 'frame' : ''; view.innerHTML = html; }
+  function status(text, kind) { const l = $('#link'); l.textContent = text || ''; l.className = `link ${kind || ''}`; }
+  function message(text) { screen(`<div class="center"><p>${esc(text)}</p></div>`); status('', ''); }
+  function showPair() {
+    status('', '');
+    screen(`<div class="center"><h2>${esc(W.pairTitle)}</h2><p class="note">${esc(W.pairHow)}</p></div>`);
+  }
+  function showOffline(fp) {
+    status(W.offline, '');
+    screen(`<div class="center"><h2>${esc(W.offline)}</h2><p class="note">${esc(W.offlineHow)}</p>${fp ? `<button class="secondary" id="retry">${esc(W.retry)}</button>` : ''}</div>`);
+    const b = $('#retry'); if (b) { b.onclick = () => connect(fp); }
+    if (fp) { setTimeout(() => { if (!sock && !following) { connect(fp); } }, 15000); }
+  }
+
+  const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
+  function showChats() {
+    following = null;
+    $('#back').hidden = true;
+    $('#sub').textContent = '';
+    const order = { permission: 0, running: 1, starting: 2 };
+    const list = [...chats].sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || (b.lastActivity || 0) - (a.lastActivity || 0));
+    const rows = list.map((c) => `<button class="chat" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(c.state)}">${esc(W.states[c.state] || c.state)}</span><span class="what">${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
+    screen(`<div class="pad"><div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button></div>`);
+    view.querySelectorAll('.chat').forEach((b) => { b.onclick = () => openChat(b.dataset.key); });
+    $('#new').onclick = () => newAgent();
+  }
+
+  function updateHeader() {
+    if (!following) { return; }
+    const c = chats.find((x) => x.key === following.key);
+    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [W.states[c.state] || c.state, c.toolName && `${c.toolName} · ${c.accountLabel}`].filter(Boolean).join(' · '); }
+  }
+
+  function openChat(key) {
+    if (following) { send({ t: 'unfollow', chat: following.key }); }
+    following = { key, frame: null, meta: null };
+    $('#back').hidden = false;
+    updateHeader();
+    // The editor's chat screen, in a frame of this page (same origin, so the same strict rules apply).
+    const frame = document.createElement('iframe');
+    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="chat/steps.css"><link rel="stylesheet" href="chat/chat.css"><link rel="stylesheet" href="frame.css"></head><body><div id="log"></div><div id="dock"><div id="queue"></div><div id="composer"><textarea id="input" rows="1"></textarea><div id="bar"></div></div></div><div id="menu" hidden></div><script src="frame.js"></script><script src="chat/md.js"></script><script src="chat/steps.js"></script><script src="chat/chat.js"></script></body></html>`;
+    screen('', true);
+    view.appendChild(frame);
+    following.frame = frame;
+    frame.onload = () => request({ t: 'follow', chat: key });
+  }
+
+  /** What the chat screen asks for: some things are done here on the phone, the rest goes to the computer. */
+  window.addEventListener('message', async (e) => {
+    if (!following || !following.frame || e.source !== following.frame.contentWindow || !e.data || !e.data.faustianChat) { return; }
+    const msg = e.data.msg || {};
+    const c = chats.find((x) => x.key === following.key) || {};
+    if (msg.type === 'ready' || msg.type === 'copy' || msg.type === 'openFile' || msg.type === 'openDiff' || msg.type === 'showSubagent') { return; }
+    if (msg.type === 'attach') { $('#file').click(); return; }
+    if (msg.type === 'openLink') { window.open(msg.url, '_blank', 'noopener'); return; }
+    if (msg.type === 'autoApprove' && !c.autoApprove && !confirm(W.autoAsk)) { return; }
+    if (msg.type === 'option' && isAutomatic(msg) && !confirm(W.autoAsk)) { return; }
+    const r = await request({ t: 'post', chat: following.key, msg });
+    if (!r.ok && r.error) { alert(r.error); }
+  });
+
+  /** A mode in which the agent acts without asking, by the names the tools give them. */
+  function isAutomatic(msg) {
+    const c = chats.find((x) => x.key === (following && following.key)) || {};
+    const opt = (c.options || []).find((o) => o.id === msg.id);
+    if (!opt || !(opt.category === 'mode' || /mode|approval|permission/i.test(opt.id))) { return false; }
+    const choice = (opt.choices || []).find((x) => x.value === msg.value) || { value: msg.value, name: '' };
+    return /bypass|yolo|full|auto|accept|dont.?ask|never|danger/i.test(`${choice.value} ${choice.name}`);
+  }
+
+  $('#file').onchange = async () => {
+    const file = $('#file').files[0];
+    $('#file').value = '';
+    if (!file || !following) { return; }
+    if (file.size > 20 * 1024 * 1024) { alert('20 MB'); return; }
+    const data = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, '')); r.readAsDataURL(file); });
+    const r = await request({ t: 'upload', chat: following.key, name: file.name || 'photo.jpg', mime: file.type, data });
+    if (r.ok && r.data && r.data.insert && following.frame) { following.frame.contentWindow.postMessage({ type: 'insert', text: r.data.insert }, '*'); }
+    else if (r.error) { alert(r.error); }
+  };
+
+  async function newAgent() {
+    const accounts = await request({ t: 'accounts' });
+    if (!accounts.ok) { alert(accounts.error || ''); return; }
+    $('#back').hidden = false;
+    following = { key: null, frame: null };
+    $('#heading').textContent = W.pickAccount;
+    $('#sub').textContent = '';
+    screen(`<div class="pad">${(accounts.data || []).map((a, i) => `<button class="row" data-i="${i}">${esc(a.toolName)} · ${esc(a.label)}<small>${esc(a.directory || '')}</small></button>`).join('')}</div>`);
+    view.querySelectorAll('.row').forEach((b) => { b.onclick = () => pickFolder(accounts.data[Number(b.dataset.i)], null); });
+  }
+
+  async function pickFolder(account, at) {
+    const r = await request({ t: 'folders', path: at });
+    if (!r.ok) { alert(r.error || ''); return; }
+    const d = r.data;
+    $('#heading').textContent = W.pickFolder;
+    $('#sub').textContent = d.display || d.path || '';
+    const projects = !at && d.projects && d.projects.length ? `<div class="group">${esc(W.projects)}</div>${d.projects.map((p) => `<button class="row" data-go="${esc(p.path)}" data-start="1">${esc(p.name)}<small>${esc(p.display || p.path)}</small></button>`).join('')}<div class="group">${esc(d.display || d.path)}</div>` : '';
+    screen(`<div class="pad">${projects}${d.parent ? `<button class="row" data-go="${esc(d.parent)}">${esc(W.up)}</button>` : ''}${(d.folders || []).map((f) => `<button class="row" data-go="${esc(f.path)}">📁 ${esc(f.name)}</button>`).join('')}<div style="height:12px"></div><button class="primary" id="here">${esc(W.here)}</button></div>`);
+    view.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => (b.dataset.start ? startIn(account, b.dataset.go) : pickFolder(account, b.dataset.go)); });
+    $('#here').onclick = () => startIn(account, d.path);
+  }
+
+  async function startIn(account, folder) {
+    const r = await request({ t: 'start', account: account.id, folder });
+    if (!r.ok) { alert(r.error || ''); return; }
+    setTimeout(() => openChat(r.data.key), 300);
+  }
+
+  $('#back').onclick = () => { if (following && following.key) { send({ t: 'unfollow', chat: following.key }); } $('#heading').textContent = (store.computers[computer && computer.fp] || {}).name || 'Faustian'; showChats(); };
+
+  // The chat frame asks the page for the computer's strings before chat.js starts.
+  window.FaustianPhone = { strings: () => strings || {} };
+
+  // ---- Start ----
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.get('h')) { pair(params); }
+  else if (store.current && store.computers[store.current]) { connect(store.current); }
+  else { const first = Object.keys(store.computers)[0]; if (first) { store.current = first; connect(first); } else { showPair(); } }
+})();

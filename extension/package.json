@@ -138,6 +138,36 @@
         "title": "%cmd.chooseAgentNames%",
         "category": "Faustian",
         "icon": "$(symbol-text)"
+      },
+      {
+        "command": "faustian.remote.pair",
+        "title": "%cmd.remotePair%",
+        "category": "Faustian",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.remote.menu",
+        "title": "%cmd.remoteMenu%",
+        "category": "Faustian",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.remote.devices",
+        "title": "%cmd.remoteDevices%",
+        "category": "Faustian",
+        "icon": "$(list-unordered)"
+      },
+      {
+        "command": "faustian.remote.turnOff",
+        "title": "%cmd.remoteTurnOff%",
+        "category": "Faustian",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "faustian.remote.namedTunnelToken",
+        "title": "%cmd.remoteNamedToken%",
+        "category": "Faustian",
+        "icon": "$(key)"
       }
     ],
     "keybindings": [
@@ -389,6 +419,58 @@
           },
           "default": [],
           "description": "%cfg.namesCustom%"
+        },
+        "faustian.remote.methods": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "lan",
+              "cloudflareQuick",
+              "cloudflareNamed"
+            ],
+            "enumDescriptions": [
+              "%cfg.remote.m.auto%",
+              "%cfg.remote.m.lan%",
+              "%cfg.remote.m.quick%",
+              "%cfg.remote.m.named%"
+            ]
+          },
+          "default": [
+            "auto"
+          ],
+          "uniqueItems": true,
+          "description": "%cfg.remote.methods%"
+        },
+        "faustian.remote.lanPort": {
+          "type": "number",
+          "default": 47321,
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "%cfg.remote.lanPort%"
+        },
+        "faustian.remote.expiryHours": {
+          "type": "number",
+          "default": 12,
+          "minimum": 1,
+          "maximum": 168,
+          "description": "%cfg.remote.expiryHours%"
+        },
+        "faustian.remote.keepAwake": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.remote.keepAwake%"
+        },
+        "faustian.remote.namedTunnelHostname": {
+          "type": "string",
+          "default": "",
+          "description": "%cfg.remote.namedHostname%"
+        },
+        "faustian.remote.pageUrl": {
+          "type": "string",
+          "default": "https://denizgolbas.github.io/faustian/remote/",
+          "description": "%cfg.remote.pageUrl%"
         }
       }
     },

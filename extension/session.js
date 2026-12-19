@@ -728,9 +728,13 @@ class AgentSession {
   }
 
   /** The update sent to the screen: header data, item order and only the items that changed. */
+  /**
+   * The chat's state for a viewer: every item (`full`) or only those changed since the chat's
+   * update loop last cleared `dirty`. Building one forgets nothing, so several viewers (the chat's
+   * tab, a phone) can be served from one round.
+   */
   snapshot(full) {
     const items = full ? this.items : this.items.filter((i) => this.dirty.has(i.id));
-    this.dirty.clear();
     return {
       meta: {
         nickname: this.nickname,

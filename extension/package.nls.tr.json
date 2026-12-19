@@ -41,5 +41,20 @@
   "cfg.names.japanese": "Taro-kun, Hanako-chan, Kenji-sensei…",
   "cfg.names.mythology": "Mephisto, Prometheus, Hermes, Odin…",
   "cfg.names.custom": "Kendi listen (Agent Names Custom ayarından)",
-  "cfg.namesCustom": "Kendi ajan isimlerin; Agent Names ayarı Custom iken kullanılır."
+  "cfg.namesCustom": "Kendi ajan isimlerin; Agent Names ayarı Custom iken kullanılır.",
+  "cmd.remotePair": "Telefonu Eşleştir",
+  "cmd.remoteMenu": "Telefon Erişimi",
+  "cmd.remoteDevices": "Telefon Cihazları",
+  "cmd.remoteTurnOff": "Telefon Erişimini Kapat",
+  "cmd.remoteNamedToken": "Adlı Tünelin Anahtarını Gir",
+  "cfg.remote.methods": "Telefonun bu bilgisayara nasıl ulaşacağı. Otomatik: Aynı Wi-Fi, cloudflared kuruluysa bir de Cloudflare hızlı tüneli. Birkaçı aynı anda açık olabilir; telefon sırayla dener.",
+  "cfg.remote.m.auto": "Aynı Wi-Fi, cloudflared kuruluysa hızlı tünel de",
+  "cfg.remote.m.lan": "Aynı Wi-Fi: telefon doğrudan bu bilgisayara bağlanır",
+  "cfg.remote.m.quick": "Cloudflare hızlı tüneli: her yerden, hesap gerekmez, her açılışta yeni adres",
+  "cfg.remote.m.named": "Cloudflare adlı tüneli: her yerden, sabit adresle (bir adres ve anahtar gerekir)",
+  "cfg.remote.lanPort": "Aynı Wi-Fi'daki telefonların bağlandığı port.",
+  "cfg.remote.expiryHours": "Telefon erişimi açıldıktan bu kadar saat sonra kendiliğinden kapanır.",
+  "cfg.remote.keepAwake": "Telefon erişimi açıkken ve son bir saatte bir telefon bağlandıysa bilgisayar uykuya geçmesin.",
+  "cfg.remote.namedHostname": "Cloudflare adlı tünelinin adresi, örneğin faustian.example.com. Anahtarı Faustian: Adlı Tünelin Anahtarını Gir ile girilir ve editörün gizli deposunda tutulur.",
+  "cfg.remote.pageUrl": "Telefon tünel üzerinden bağlanırken kullanılan sayfa. Mesajlar telefonda şifrelenir; sayfanın kendisi onları görmez."
 }
