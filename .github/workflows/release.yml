@@ -19,7 +19,12 @@ jobs:
           - { os: macos-latest, target: darwin-x64 }
           - { os: ubuntu-latest, target: linux-x64 }
           - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: windows-latest, target: win32-x64 }
+          - { os: windows-latest, target: win32-arm64 }
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -57,7 +62,18 @@ jobs:
             echo "FAUSTIAN_NOTARY_KEY_ID=$NOTARY_KEY_ID" >> "$GITHUB_ENV"
             echo "FAUSTIAN_NOTARY_ISSUER=$NOTARY_ISSUER" >> "$GITHUB_ENV"
           fi
+      # Windows builds come as a zip and a per-user installer (Inno Setup). With the signing secrets
+      # set they are Authenticode-signed; without them they are unsigned (see README.md, SmartScreen).
+      - name: Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
       - name: Build
+        env:
+          FAUSTIAN_REQUIRE_INSTALLER: '1'
+          FAUSTIAN_WIN_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          FAUSTIAN_WIN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           sed -i.bak "s#__REPO__#${GITHUB_REPOSITORY}#g" build/patch-product.js
           build/build.sh "${{ matrix.target }}" "${GITHUB_REF_NAME}"

@@ -20,7 +20,7 @@ function save(projects) {
 /** Marks a project as used now, so it is offered first next time. */
 function remember(folder) {
   const projects = load();
-  let project = projects.find((p) => p.path === folder);
+  let project = projects.find((p) => require('./platform').samePath(p.path, folder));
   if (!project) { project = { path: folder, lastUsed: 0 }; projects.push(project); }
   project.lastUsed = Date.now();
   save(projects);

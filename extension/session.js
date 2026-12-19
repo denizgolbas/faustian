@@ -796,17 +796,18 @@ const SEEN = /\.(png|jpe?g|gif|webp|svg|pdf)$/i;
  */
 function shownFiles(tool, cwd) {
   const home = os.homedir();
-  const abs = (dir, file) => path.resolve(dir, file.replace(/^~(?=\/|$)/, home));
+  const abs = (dir, file) => path.resolve(dir, require('./platform').expandHome(file, home));
   const out = [];
   if (tool.toolKind === 'read') {
     const file = (tool.locations[0] && tool.locations[0].path) || tool.input;
     if (file && SEEN.test(file)) { out.push(abs(cwd, file)); }
-  } else if (tool.toolKind === 'execute' && /(^|[\s;&|(])open\s/.test(tool.input || '')) {
+  } else if (tool.toolKind === 'execute' && /(^|[\s;&|(])(open|start|ii|invoke-item)\s/i.test(tool.input || '')) {
     let dir = cwd;
     for (const part of tool.input.replace(/\\ /g, '\u0000').split(/&&|\|\||;|\n/)) {
       const words = (part.trim().match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^(["'])(.*)\1$/, '$2').replace(/\u0000/g, ' '));
       if (words[0] === 'cd' && words[1]) { dir = abs(dir, words[1]); }
-      else if (words[0] === 'open') {
+      // macOS `open`, and on Windows `start` (its first quoted word is a window title) and Invoke-Item.
+      else if (words[0] === 'open' || /^(start|ii|invoke-item)$/i.test(words[0])) {
         for (const w of words.slice(1)) { if (!w.startsWith('-') && SHOWABLE.test(w)) { out.push(abs(dir, w)); } }
       }
     }

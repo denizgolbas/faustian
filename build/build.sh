@@ -2,12 +2,13 @@
 # Builds Faustian for one target by rebranding a prebuilt VSCodium release and bundling the
 # Faustian extension as a built-in extension.
 #
-# Usage: build/build.sh <darwin-arm64|darwin-x64|linux-x64|linux-arm64> [version]
-# Output: dist/Faustian-<version>-<target>.zip (macOS) or .tar.gz (Linux)
+# Usage: build/build.sh <darwin-arm64|darwin-x64|linux-x64|linux-arm64|win32-x64|win32-arm64> [version]
+# Output: dist/Faustian-<version>-<target>.zip (macOS, Windows) or .tar.gz (Linux), and on Windows
+# also dist/Faustian-<version>-<target>-setup.exe (see build/windows/).
 set -euo pipefail
 
-TARGET="${1:?target required: darwin-arm64, darwin-x64, linux-x64 or linux-arm64}"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TARGET="${1:?target required: darwin-arm64, darwin-x64, linux-x64, linux-arm64, win32-x64 or win32-arm64}"
+ROOT="$(cd "$(dirname "$0")/.." && (pwd -W 2>/dev/null || pwd))" # pwd -W: C:/… in Git Bash, which Node and PowerShell read
 VSCODIUM="$(cat "$ROOT/build/VSCODIUM_VERSION")"
 VERSION="${2:-$(node -p "require('$ROOT/extension/package.json').version")}"
 VERSION="${VERSION#v}"
@@ -18,6 +19,7 @@ DIST="$ROOT/dist"
 case "$TARGET" in
   darwin-*) ASSET="VSCodium-$TARGET-$VSCODIUM.zip" ;;
   linux-*) ASSET="VSCodium-$TARGET-$VSCODIUM.tar.gz" ;;
+  win32-*) ASSET="VSCodium-$TARGET-$VSCODIUM.zip" ;;
   *) echo "unknown target: $TARGET" >&2; exit 1 ;;
 esac
 
@@ -105,6 +107,27 @@ case "$TARGET" in
     OUT="$DIST/Faustian-$VERSION-$TARGET.tar.gz"
     rm -f "$OUT"
     tar -czf "$OUT" -C "$WORK" "Faustian-$TARGET"
+    ;;
+  win32-*)
+    DIR="$WORK/Faustian-$TARGET"
+    mkdir -p "$DIR"
+    # Git Bash on Windows has unzip or 7-Zip; macOS and Linux have unzip.
+    if command -v unzip >/dev/null; then unzip -q "$CACHE/$ASSET" -d "$DIR"; else 7z x -y -bd -o"$DIR" "$CACHE/$ASSET" >/dev/null; fi
+    bundle_extension "$DIR/resources/app"
+    node "$ROOT/build/windows/rebrand.js" "$DIR"
+    # The icon and name inside the .exe, and signing, need Windows tools (rcedit, signtool).
+    if command -v powershell.exe >/dev/null; then
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT/build/windows/brand-exe.ps1" "$DIR" "$VERSION" "$CACHE"
+    else
+      echo "warning: not on Windows: Faustian.exe keeps VSCodium's icon and is not signed" >&2
+    fi
+    OUT="$DIST/Faustian-$VERSION-$TARGET.zip"
+    rm -f "$OUT"
+    # One folder in the zip: unzip it anywhere and run Faustian.exe in it.
+    if command -v 7z >/dev/null; then (cd "$WORK" && 7z a -tzip -mx=7 -bd "$OUT" "Faustian-$TARGET" >/dev/null); else (cd "$WORK" && zip -qry "$OUT" "Faustian-$TARGET"); fi
+    if command -v powershell.exe >/dev/null; then
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT/build/windows/installer.ps1" "$DIR" "$VERSION" "${TARGET#win32-}" "$DIST" "Faustian-$VERSION-$TARGET-setup"
+    fi
     ;;
 esac
 

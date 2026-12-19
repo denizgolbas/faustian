@@ -19,7 +19,7 @@
   const shortWhen = (ms) => { const n = dayDiff(ms), d = new Date(ms); return n <= 0 ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : n === 1 ? T('yesterday') : d.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
   const longWhen = (ms) => { const d = new Date(ms); return `${d.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' })} ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`; };
   const groupOf = (ms) => { const n = dayDiff(ms); return n <= 0 ? T('chToday') : n === 1 ? T('chYesterday') : n < 7 ? T('chThisWeek') : T('chEarlier'); };
-  const folder = (c) => (c.home ? T('freeArea') : c.cwd.split('/').filter(Boolean).pop() || c.cwd);
+  const folder = (c) => (c.home ? T('freeArea') : c.cwd.split(/[\\/]/).filter(Boolean).pop() || c.cwd);
   const logo = (a, size = 18) => (a && a.logoSvg ? `<span class="logo" style="width:${size}px;height:${size}px">${a.logoSvg}</span>` : `<i class="dot" style="background:${esc(a ? a.color : '#888')}"></i>`);
 
   /* ---------- chats ---------- */

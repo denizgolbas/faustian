@@ -32,7 +32,7 @@
     function diffBox(item, index) {
       const d = item.diffs[index];
       const all = diffLines(d.oldText, d.newText);
-      const name = d.path.split('/').pop();
+      const name = d.path.split(/[\\/]/).pop();
       let body = `<div class="gap">${esc(T('diffTooLong'))}</div>`, added = '', removed = '';
       if (all) {
         added = all.filter((l) => l.mark === '+').length;
@@ -58,7 +58,7 @@
     }
 
     function shortPath(p) {
-      const parts = p.split('/').filter(Boolean);
+      const parts = p.split(/[\\/]/).filter(Boolean);
       return parts.length > 3 ? '…/' + parts.slice(-2).join('/') : p;
     }
 

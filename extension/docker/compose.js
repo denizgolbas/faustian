@@ -89,7 +89,8 @@ function repoOf(dir) {
 /** The open folder a project's folder is, or is inside of, or contains. */
 function folderOf(dir, folders) {
   if (!dir) { return null; }
-  const inside = (a, b) => a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+  // Case and slashes do not matter on Windows.
+  const inside = (a, b) => require('../platform').isInside(a, b);
   return folders.find((f) => inside(dir, f)) || folders.find((f) => inside(f, dir)) || null;
 }
 

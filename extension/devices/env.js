@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
+const platform = require('../platform');
 
 /**
  * The user's real home, from the account database: tools are installed for the user, even when
@@ -43,6 +44,8 @@ function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return 
 
 /** The first folder of `dirs` that has `name` in it. */
 function which(name, dirs) {
+  // On Windows a tool has an extension (adb.exe, avdmanager.bat, npx.cmd).
+  if (process.platform === 'win32') { return platform.which(name, dirs) || ''; }
   for (const dir of dirs) {
     const full = path.join(dir, name);
     if (isFile(full)) { return full; }
@@ -54,7 +57,9 @@ function which(name, dirs) {
 function findSdk(env, setting) {
   const home = realHome();
   const list = [setting, overrides.androidSdk, env.ANDROID_HOME, env.ANDROID_SDK_ROOT,
-    process.platform === 'darwin' ? path.join(home, 'Library', 'Android', 'sdk') : path.join(home, 'Android', 'Sdk')];
+    process.platform === 'darwin' ? path.join(home, 'Library', 'Android', 'sdk')
+      : process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'Android', 'Sdk')
+        : path.join(home, 'Android', 'Sdk')];
   return list.find((dir) => dir && isDir(path.join(dir, 'platform-tools'))) || '';
 }
 
@@ -66,8 +71,8 @@ function tools(opts = {}) {
   if (cached && !opts.refresh && cached.setting === (opts.androidSdk || '')) { return cached; }
   const env = shellEnv();
   const home = realHome();
-  const extra = overrides.path ? [] : [path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin'];
-  const dirs = [...String(env.PATH || '').split(path.delimiter).filter(Boolean), ...extra];
+  const extra = overrides.path ? [] : process.platform === 'win32' ? platform.searchPath(home) : [path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin'];
+  const dirs = [...platform.envValue(env, 'PATH').split(path.delimiter).filter(Boolean), ...extra];
   const sdk = findSdk(env, opts.androidSdk);
   const t = {
     setting: opts.androidSdk || '',
@@ -98,8 +103,7 @@ function tools(opts = {}) {
   ])];
   // Every job (builds, Metro, idb, Gradle) gets this environment.
   t.env = {
-    ...env,
-    PATH: pathDirs.join(path.delimiter),
+    ...platform.withPath(env, pathDirs),
     ...(sdk ? { ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk } : {}),
     ...(t.javaHome ? { JAVA_HOME: t.javaHome } : {}),
     ...(t.idbCompanion ? { IDB_COMPANION_PATH: t.idbCompanion } : {}),
@@ -114,10 +118,14 @@ function tools(opts = {}) {
 function report(opts) {
   const t = tools({ ...opts, refresh: true });
   const row = (name, found, note) => ({ name, found: found || '', note: found ? '' : note });
+  // iOS simulators need a Mac: elsewhere only the Android tools are listed.
+  const mac = process.platform === 'darwin';
   return [
-    row('Xcode', t.xcode && t.xcrun ? t.xcode : '', 'Install Xcode from the App Store, then run `xcode-select --install`.'),
-    row('idb', t.idb, 'Touches, typing and the fast live screen need idb: `brew install facebook/fb/idb-companion` and `pipx install fb-idb`.'),
-    row('idb_companion', t.idbCompanion, 'Comes with idb-companion (Homebrew).'),
+    ...(mac ? [
+      row('Xcode', t.xcode && t.xcrun ? t.xcode : '', 'Install Xcode from the App Store, then run `xcode-select --install`.'),
+      row('idb', t.idb, 'Touches, typing and the fast live screen need idb: `brew install facebook/fb/idb-companion` and `pipx install fb-idb`.'),
+      row('idb_companion', t.idbCompanion, 'Comes with idb-companion (Homebrew).'),
+    ] : []),
     row('npx', t.npx, 'Expo and React Native runs need Node.js with npx.'),
     row('Android SDK', t.sdk, 'Install Android Studio, or set `faustian.devices.androidSdk` to the SDK folder.'),
     row('adb', t.adb, 'Part of the Android SDK (platform-tools).'),

@@ -309,7 +309,7 @@ class ProjectsService {
     const all = [...this.projects.values()];
     if (ref) {
       const text = String(ref).trim();
-      const hit = all.find((p) => p.id === text) || all.find((p) => path.resolve(p.folder) === path.resolve(text))
+      const hit = all.find((p) => p.id === text) || all.find((p) => require('../platform').samePath(p.folder, text))
         || all.filter((p) => String(p.config.title || '').toLowerCase() === text.toLowerCase()).reduce((a, p, _, l) => (l.length === 1 ? p : a), null);
       if (!hit) { fail(`no project ${text}`); }
       return hit;
@@ -401,7 +401,7 @@ class ProjectsService {
     const title = str(args.title, 200).trim();
     if (!title) { fail('a project needs a title'); }
     this.discover([folder]);
-    if ([...this.projects.values()].some((p) => path.resolve(p.folder) === folder)) { fail('this folder already has a project'); }
+    if ([...this.projects.values()].some((p) => require('../platform').samePath(p.folder, folder))) { fail('this folder already has a project'); }
     const id = model.newId(new Set(this.projects.keys()));
     const personal = !!args.personal;
     const dir = personal ? path.join(this.base, id) : path.join(folder, '.faustian', 'project');

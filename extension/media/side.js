@@ -83,7 +83,7 @@
   const shortWhen = (ms) => { const n = dayDiff(ms), d = new Date(ms); return n <= 0 ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : n === 1 ? T('yesterday') : d.toLocaleDateString(locale, { day: 'numeric', month: 'short' }); };
   const longWhen = (ms) => { const d = new Date(ms); return `${d.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' })} ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`; };
   const groupOf = (ms) => { const n = dayDiff(ms); return n <= 0 ? T('chToday') : n === 1 ? T('chYesterday') : n < 7 ? T('chThisWeek') : T('chEarlier'); };
-  const folder = (c) => (c.home ? T('freeArea') : c.cwd.split('/').filter(Boolean).pop() || c.cwd);
+  const folder = (c) => (c.home ? T('freeArea') : c.cwd.split(/[\\/]/).filter(Boolean).pop() || c.cwd);
 
   function chatRow(c, acc) {
     const sel = view.sel === c.sessionId;

@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-mcp-'));
-process.env.HOME = HOME;
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient } = require('./fakes');
 const ops = require('../link/ops');
 
@@ -86,7 +86,7 @@ async function main() {
   const start = await desktop.call('start_agent', { account: 'Work', folder: HOME });
   check('a tool of a grant that is off is refused when called anyway', !start.ok && /needs the start grant/.test(start.text), start.text);
   const clientsFile = fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'clients.json'), 'utf8');
-  check('the hub keeps only a hash of the token, owner-only', !clientsFile.includes(made.data.token) && (fs.statSync(path.join(HOME, '.faustian', 'remote', 'clients.json')).mode & 0o077) === 0);
+  check('the hub keeps only a hash of the token, owner-only', !clientsFile.includes(made.data.token) && (process.platform === 'win32' || (fs.statSync(path.join(HOME, '.faustian', 'remote', 'clients.json')).mode & 0o077) === 0));
   await w.remote.hubRequest({ t: 'mcpClients', op: 'update', client: made.data.id, grants: { start: true, permissions: true } });
   check('a grant turned on shows its tools', (await desktop.tools()).includes('start_agent') && (await desktop.tools()).includes('answer_permission'));
 
@@ -105,20 +105,22 @@ async function main() {
   // The stable command for outside clients.
   const clientsModule = require('../mcp-server/clients');
   clientsModule.writeCommand();
-  const bin = path.join(HOME, '.faustian', 'bin', 'faustian-mcp');
+  const WIN = process.platform === 'win32';
+  const bin = path.join(HOME, '.faustian', 'bin', WIN ? 'faustian-mcp.cmd' : 'faustian-mcp');
   const binText = fs.readFileSync(bin, 'utf8');
-  check('~/.faustian/bin/faustian-mcp runs this Node with the server, owner-only', (fs.statSync(bin).mode & 0o777) === 0o700 && binText.includes('ELECTRON_RUN_AS_NODE=1 exec') && binText.includes(process.execPath) && binText.includes('server.js'));
+  check('~/.faustian/bin/faustian-mcp runs this Node with the server, owner-only', (WIN ? /set ELECTRON_RUN_AS_NODE=1\r\n/.test(binText) : (fs.statSync(bin).mode & 0o777) === 0o700 && binText.includes('ELECTRON_RUN_AS_NODE=1 exec')) && binText.includes(process.execPath) && binText.includes('server.js'));
   const viaBin = client({ FAUSTIAN_MCP_TOKEN: made.data.token });
   viaBin.child.kill();
-  const { spawn } = require('child_process');
+  const platform = require('../platform');
   const ran = await new Promise((resolve) => {
-    const env = { ...process.env, HOME, FAUSTIAN_MCP_TOKEN: made.data.token };
+    const env = { ...process.env, HOME, USERPROFILE: HOME, FAUSTIAN_MCP_TOKEN: made.data.token };
     delete env.FAUSTIAN_CHAT_TOKEN;
-    const c = spawn(bin, [], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    // On Windows the .cmd goes through cmd.exe, so the whole tree is ended.
+    const c = platform.spawnProgram(bin, [], { env, stdio: ['pipe', 'pipe', 'ignore'] });
     let out = '';
-    c.stdout.on('data', (d) => { out += d; if (out.includes('\n')) { c.kill(); resolve(out); } });
+    c.stdout.on('data', (d) => { out += d; if (out.includes('\n')) { platform.killTree(c); resolve(out); } });
     c.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'sh' } } }) + '\n');
-    setTimeout(() => { c.kill(); resolve(out); }, 5000);
+    setTimeout(() => { platform.killTree(c); resolve(out); }, 5000);
   });
   check('the stable command starts the server', /"serverInfo"/.test(ran));
 

@@ -97,7 +97,7 @@ function configsOf(folder) {
 function folder() { return host.frontFolder() || (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath || ''; }
 
 const active = (r) => !['stopped', 'failed'].includes(r.state);
-const runsOf = (dir) => [...runs.values()].filter((r) => active(r) && (!dir || r.folder === dir || r.folder.startsWith(dir + path.sep)));
+const runsOf = (dir) => [...runs.values()].filter((r) => active(r) && (!dir || require('./platform').isInside(r.folder, dir)));
 
 function elapsed(r) {
   const s = Math.max(0, Math.round((Date.now() - r.startedAt) / 1000));
