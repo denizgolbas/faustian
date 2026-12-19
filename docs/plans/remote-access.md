@@ -83,7 +83,7 @@ phone page ── E2E-encrypted ──▶    ├─ Cloudflare quick tunnel: pho
 - **The page.** Built from `chat.js` and `chat.css`, with a shim for `acquireVsCodeApi` and a chat list in front. A mobile stylesheet adds full-width bubbles, larger touch targets and the composer pinned above the keyboard.
   - With Same Wi-Fi, Faustian serves the page itself. A page from an HTTPS site cannot open an unencrypted connection to a LAN address.
   - With a tunnel, the page comes through the tunnel, or from the project's GitHub Pages site (`/faustian/remote/`), whose fixed HTTPS address keeps a home screen app and its notifications working while tunnel addresses change.
-- **Allowed from the phone:** `send`, `cancel`, `decide`, `option`, `unqueue`, `steerQueued`, `upload`, and `autoApprove` *off* only. Turning automatic approval on stays on the computer.
+- **Allowed from the phone:** `send`, `cancel`, `decide`, `option`, `unqueue`, `steerQueued`, `upload` and `autoApprove`. Turning on automatic approval, or choosing an automatic mode through `option`, first asks on the phone (decided).
 - **Not offered on the phone:** `openFile`, `openDiff`, `attach` (a desktop file dialog), `dropFile` (replaced by `upload`), `openLink` and `copy`. Diffs are shown read-only from the snapshot, which already carries them.
 - **One hub for every window (decided).** Each Faustian window has its own extension host and its own chats, so phone access lives in a small hub process (`remote/hub.js`, run with the editor's Node) instead of in any one window:
   - The hub owns the ports, the connection methods, the single `cloudflared`, the device list and the pairing.
@@ -128,7 +128,7 @@ The threat is remote code execution: anyone who controls a chat can make an agen
   - The server listens on `127.0.0.1` for tunnels, and on the LAN interface only while Same Wi-Fi is on; never on every interface.
   - A tunnel exposes only the core server's port. Nothing else on the computer is reachable through it.
 - **Audit.** Every remote action goes to `faustian.log`: device, chat and kind, never message text.
-- **Warnings.** A chat in automatic approval or in an automatic mode carries a warning on the phone. Phone access turns off when the editor closes.
+- **Warnings.** A chat in automatic approval or in an automatic mode carries a warning on the phone. Phone access turns off when the last editor window closes.
 
 ## Phone experience
 
@@ -238,9 +238,5 @@ A `relay` method, for people who do not want `cloudflared` or Cloudflare. It wou
 2. **Windows:** one hub for every window, with a single `cloudflared`.
 3. **Approving a phone:** no password; the QR code on the computer's screen and the approval on the computer.
 4. **Starting agents:** in any folder; known projects first, a folder browser for others.
+5. **Automatic approval and automatic modes:** both can be turned on from the phone, after a confirmation on the phone that says what it means ("this agent will run commands without asking"). Turning them on from the phone is logged.
 
-## Open questions
-
-1. **Automatic approval, and the agent's own automatic modes, from the phone.** The composer's mode menu (an `option` message) can already switch an agent to an automatic mode in which it edits and runs commands without asking. So blocking only Faustian's *Approve Permissions Automatically* while allowing mode changes would not protect anything. Choose one:
-   - both allowed from the phone, with a confirmation on the phone;
-   - both kept to the computer: the phone can only turn them off.
