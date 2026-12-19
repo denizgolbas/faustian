@@ -3,13 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Faustian: one editor for every coding agent</title>
-<meta name="description" content="An agent code editor for macOS and Linux. Run any agent in any tab: Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI side by side in one chat screen, each with the account you pick.">
-<meta property="og:title" content="Faustian">
-<meta property="og:description" content="One editor for every coding agent. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI in one chat screen, each chat with the account you pick.">
+<title>Faustian: Claude Code, Codex and Gemini CLI in one editor</title>
+<meta name="description" content="Faustian is a free, open-source code editor for macOS and Linux that runs Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode side by side: any agent in any tab, each with the account you pick, in one chat screen.">
+<link rel="canonical" href="https://denizgolbas.github.io/faustian/">
+<link rel="alternate" type="text/markdown" title="Faustian for language models" href="https://denizgolbas.github.io/faustian/llms.txt">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Faustian">
+<meta property="og:url" content="https://denizgolbas.github.io/faustian/">
+<meta property="og:title" content="Faustian: Claude Code, Codex and Gemini CLI in one editor">
+<meta property="og:description" content="Run any coding agent in any tab: Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode side by side, each with the account you pick. Free and open source, for macOS and Linux.">
 <meta property="og:image" content="https://denizgolbas.github.io/faustian/images/overview.png">
+<meta property="og:image:width" content="3200">
+<meta property="og:image:height" content="1800">
+<meta property="og:image:alt" content="Faustian with accounts, a chat with a running subagent and a preview">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Faustian: Claude Code, Codex and Gemini CLI in one editor">
+<meta name="twitter:description" content="Run any coding agent in any tab, each with the account you pick. Free and open source, for macOS and Linux.">
+<meta name="twitter:image" content="https://denizgolbas.github.io/faustian/images/overview.png">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="icon" type="image/png" href="icon-512.png">
+<link rel="apple-touch-icon" href="icon-512.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Faustian",
+  "description": "A code editor for macOS and Linux that runs Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode side by side: any agent in any tab, each with the account you pick, in one chat screen. Built on VSCodium.",
+  "applicationCategory": "DeveloperApplication",
+  "applicationSubCategory": "Code editor",
+  "operatingSystem": "macOS, Linux",
+  "url": "https://denizgolbas.github.io/faustian/",
+  "downloadUrl": "https://github.com/denizgolbas/faustian/releases",
+  "installUrl": "https://github.com/denizgolbas/faustian/releases",
+  "screenshot": "https://denizgolbas.github.io/faustian/images/overview.png",
+  "image": "https://denizgolbas.github.io/faustian/icon-512.png",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "sameAs": ["https://github.com/denizgolbas/faustian"],
+  "featureList": [
+    "Run Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode in one editor",
+    "Any agent in any tab, each with the account you pick",
+    "Several accounts of the same tool side by side",
+    "Subagents shown in their own boxes",
+    "Preview of the files an agent writes, beside its chat",
+    "Agent changes marked in the editor",
+    "MCP servers shared across agents and accounts",
+    "Token usage history and reports"
+  ]
+}
+</script>
 <style>
   :root {
     --bg: #0b0b0d;
@@ -190,6 +233,16 @@
   .bargain blockquote { margin: 0; font-size: clamp(20px, 2.6vw, 26px); line-height: 1.4; letter-spacing: -0.015em; }
   .bargain p { margin: 14px 0 0; color: var(--muted); }
 
+  /* Questions */
+  .faq { margin-top: 44px; display: grid; gap: 10px; max-width: 860px; }
+  .faq details { border: 1px solid var(--line); border-radius: 14px; background: var(--raise); padding: 0 22px; transition: border-color 140ms; }
+  .faq details[open] { border-color: rgba(255, 106, 61, 0.35); }
+  .faq summary { cursor: pointer; list-style: none; padding: 18px 0; font-weight: 600; font-size: 16px; display: flex; align-items: center; gap: 12px; }
+  .faq summary::-webkit-details-marker { display: none; }
+  .faq summary::after { content: "+"; margin-left: auto; color: var(--ember-hi); font-size: 20px; font-weight: 400; line-height: 1; }
+  .faq details[open] summary::after { content: "\2212"; }
+  .faq details p { margin: 0 0 18px; color: var(--muted); font-size: 15px; }
+
   footer { margin-top: 120px; padding: 36px 0 48px; border-top: 1px solid var(--line); color: var(--dim); font-size: 14px; }
   footer .wrap { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; }
   footer .links { margin-left: auto; display: flex; gap: 22px; }
@@ -208,6 +261,7 @@
       <a href="#features">Features</a>
       <a href="#screens">Screens</a>
       <a href="#download">Download</a>
+      <a href="#faq">FAQ</a>
       <a class="gh" href="https://github.com/denizgolbas/faustian">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
         GitHub
@@ -426,6 +480,38 @@
         <blockquote>A Faustian bargain trades tomorrow for convenience today.</blockquote>
         <p>Developers building tools for the agents that may replace them is that bargain; the icon is a person kneeling before an agent.</p>
       </div>
+    </div>
+  </div>
+</section>
+<section id="faq">
+  <div class="wrap">
+    <div class="eyebrow">Questions</div>
+    <h2>Good to know.</h2>
+    <div class="faq">
+      <details open>
+        <summary>Is there an app that runs Claude Code, Codex and Gemini CLI together?</summary>
+        <p>Faustian does. Each chat tab runs the agent you choose (Claude Code, Codex, Gemini CLI, Antigravity, Grok or OpenCode) in one shared chat screen, so several of them can work side by side, in the same project or in different ones. The agents run in the background without a terminal and talk to the editor over the Agent Client Protocol.</p>
+      </details>
+      <details>
+        <summary>Can I use more than one Claude Code or Codex account?</summary>
+        <p>Yes. Every account has its own directory, and you pick the account when you start a chat, so a work and a personal Claude account, or several Codex sign-ins, live side by side. Each account signs in in its own browser window, and its usage is shown on its card.</p>
+      </details>
+      <details>
+        <summary>Is Faustian free?</summary>
+        <p>Yes, it is open source under the MIT license. The agents themselves use your own accounts and plans with Claude, OpenAI, Google and the others; Faustian does not sell access to any model.</p>
+      </details>
+      <details>
+        <summary>Which systems does it run on?</summary>
+        <p>macOS (Apple Silicon and Intel) and Linux (x64 and ARM64). There is no Windows build yet. You need Node.js 22 or newer and the command-line tools of the agents you want to use.</p>
+      </details>
+      <details>
+        <summary>Is it a whole editor or an extension?</summary>
+        <p>A whole editor: Faustian is a build of VSCodium with the Faustian extension built in, so files, tabs, search, git and language support work as in VS Code, and the agents' changes open in its diff view.</p>
+      </details>
+      <details>
+        <summary>Does Faustian send my code anywhere?</summary>
+        <p>Faustian has no server of its own. Your code goes only where the agents you run send it, as when you use them in a terminal. Faustian itself checks GitHub for new releases, which you can turn off, and reads each account's usage from its provider.</p>
+      </details>
     </div>
   </div>
 </section>

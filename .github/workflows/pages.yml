@@ -32,7 +32,7 @@ jobs:
       - name: Assemble the site
         run: |
           mkdir -p _site/images
-          cp site/index.html _site/
+          cp site/index.html site/llms.txt site/sitemap.xml _site/
           cp docs/images/*.png _site/images/
           cp assets/icon-512.png _site/
       - uses: actions/configure-pages@v6
