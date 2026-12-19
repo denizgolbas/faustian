@@ -19,7 +19,7 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices'];
+const NEEDS = ['mcp', 'projects', 'devices', 'docker'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -204,6 +204,7 @@ async function answer(m) {
         const pick = await vscode.window.showWarningMessage(t(m.what === 'erase' ? 'devEraseAsk' : 'devDeleteAsk', m.device), { modal: true, detail: t('devAskedBy', m.caller || 'Link', m.runtime || '') }, yes);
         return { ok: true, data: { yes: pick === yes } };
       }
+      case 'docker': return host.docker ? host.docker(m.op, m.args, m.grants) : { ok: false, error: 'Docker is not available in this window' };
       case 'transcript': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }

@@ -127,5 +127,22 @@
   "cfg.devices.idleMinutes": "A device **Faustian booted** is shut down after this many minutes with nothing using it (no viewer, run or recording). Devices booted elsewhere are never shut down. 0: never.",
   "cfg.devices.keepOnExit": "Keep the devices Faustian booted running after Faustian closes.",
   "cfg.devices.fps": "Frames a second of a device's live screen in the preview.",
-  "cfg.devices.androidSdk": "The Android SDK folder. Empty: found by itself (`ANDROID_HOME`, then `~/Library/Android/sdk`)."
+  "cfg.devices.androidSdk": "The Android SDK folder. Empty: found by itself (`ANDROID_HOME`, then `~/Library/Android/sdk`).",
+  "cmd.docker": "Docker",
+  "cmd.dockerOpenTab": "Open Docker In A Tab",
+  "cmd.dockerChooseEngine": "Choose Engine",
+  "cmd.dockerShowLogs": "Show Logs",
+  "cmd.dockerOpenTerminal": "Open Terminal In Container",
+  "cmd.dockerCleanUp": "Clean Up",
+  "cmd.dockerInstallExtensions": "Install Docker Extensions",
+  "cmd.resources": "Resources",
+  "cmd.resourcesOpenTab": "Open Resources In A Tab",
+  "views.docker": "Docker",
+  "views.resources": "Resources",
+  "cfg.docker.enabled": "The Docker view: engines, compose projects, containers, logs and Clean Up.",
+  "cfg.docker.engine": "The container engine Faustian uses: auto, or the name of a docker context or engine (such as desktop-linux or orbstack). It does not change the docker CLI's current context.",
+  "cfg.docker.terminalLocation": "Where a terminal in a container opens.",
+  "cfg.docker.term.editor": "Beside the chat, as an editor tab",
+  "cfg.docker.term.panel": "In the terminal panel",
+  "cfg.resources.gauge": "Show the memory gauge in the status bar, coloured by memory pressure."
 }

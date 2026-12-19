@@ -74,6 +74,11 @@ class PreviewPanel {
     hub.devEvents.on('devEvent', (m) => this.onDeviceEvent(m));
     hub.devEvents.on('devFrame', (m) => this.onFrame(m));
     hub.devEvents.on('connected', () => { if (this.panel && this.panel.visible) { hub.devSend({ t: 'devList', on: true }); } if (this.streaming) { hub.devSend({ t: 'devWatch', device: this.streaming, on: true }); } });
+    /**
+     * Cards another part of Faustian adds after the files, in every chat's strip (Docker logs and
+     * inspect views, keys starting with `dk:`): `{cards(), open(key, post), close(), message(m)}`.
+     */
+    this.extra = null;
   }
 
   /** Sets the device list ahead of the hub's next one, so a device can be shown at once. */
@@ -187,7 +192,7 @@ class PreviewPanel {
     this.current = { chat, files, select: select || files[0] || (sub ? `sub:${sub.id}` : null), sub: sub || null };
     this.subMark = '';
     if (!this.panel) {
-      if (!files.length && !sub && !/^(sim|run):/.test(String(this.current.select || ''))) { return; }
+      if (!files.length && !sub && !/^(sim|run|dk):/.test(String(this.current.select || ''))) { return; }
       this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: (chatColumn || 1) + 1, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
       this.panel.iconPath = new vscode.ThemeIcon('eye');
       this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
@@ -223,6 +228,7 @@ class PreviewPanel {
   receive(m) {
     const chat = this.current.chat && this.current.chat.id;
     if (m.type === 'ready') { this.ready = true; this.post(); }
+    else if (this.extra && /^docker[A-Z]/.test(String(m.type))) { this.extra.message(m); }
     else if (m.type === 'select') {
       if (this.act && chat) { this.act({ type: 'select', chat, file: m.file }); }
       this.sendContent(m.file);
@@ -272,12 +278,20 @@ class PreviewPanel {
     // The runs of the chat's folder, newest first; a run another folder started is not shown here.
     const folder = this.current.chat && this.current.chat.cwd;
     const runs = [...this.runs.values()].filter((r) => !folder || r.folder === folder || r.folder.startsWith(folder + path.sep)).sort((a, b) => b.startedAt - a.startedAt).slice(0, 4).map((r) => ({ ...r, key: `run:${r.id}` }));
-    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs });
+    const docker = this.extra ? this.extra.cards() : [];
+    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs, docker });
   }
 
   /** Sends the full content of the file picked in the page. */
   sendContent(file) {
     if (!this.panel) { return; }
+    if (this.extra && !String(file).startsWith('dk:')) { this.extra.close(); }
+    if (this.extra && String(file).startsWith('dk:')) {
+      this.stopStream();
+      this.current.select = file;
+      this.extra.open(file, (message) => { if (this.panel) { this.panel.webview.postMessage(message); } });
+      return;
+    }
     if (String(file).startsWith('sim:') || String(file).startsWith('run:')) {
       const run = String(file).startsWith('run:') ? this.runs.get(String(file).slice(4)) : null;
       const sim = run ? { udid: run.device.id, name: run.device.name, platform: run.device.platform } : this.sims.find((s) => `sim:${s.udid}` === file);
@@ -342,6 +356,7 @@ class PreviewPanel {
   <script nonce="${nonce}" src="${asset('md.js')}"></script>
   <script nonce="${nonce}" src="${asset('hljs', 'highlight.min.js')}"></script>
   <script nonce="${nonce}" src="${asset('steps.js')}"></script>
+  <script nonce="${nonce}" src="${asset('dockerview.js')}"></script>
   <script nonce="${nonce}" type="module" src="${asset('previewview.js')}"></script>
 </body>
 </html>`;

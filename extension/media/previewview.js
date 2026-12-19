@@ -7,7 +7,9 @@ const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(Stri
 const head = document.getElementById('head');
 const strip = document.getElementById('strip');
 const main = document.getElementById('main');
-let state = { chat: null, files: [], sub: null, sims: [], runs: [] };
+let state = { chat: null, files: [], sub: null, sims: [], runs: [], docker: [] };
+/** Docker's cards (logs, inspect): drawn by dockerview.js. */
+const DK = window.FaustianDocker;
 let selected = null;
 /** The newest picture of a device, drawn again when its view is rebuilt. */
 let lastFrame = null;
@@ -300,6 +302,7 @@ async function showContent(c) {
   if (c.kind === 'subagent') { showSub(c.sub, true); return; }
   shownSub = null;
   if (c.kind === 'sim') { showSim(c); vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: 'sim', touch: c.touch }); return; }
+  if (DK && DK.owns(c.kind)) { DK.show(c, main, vscodeApi); vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: c.kind }); return; }
   if (c.kind === 'web') {
     main.className = 'web';
     main.innerHTML = `<div class="webnote">${esc(T('previewWebNote'))}</div><iframe src="${esc(c.url)}" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads" referrerpolicy="no-referrer"></iframe>`;
@@ -327,9 +330,10 @@ function select(file) {
   const sub = state.sub && subKey(state.sub) === file ? state.sub : null;
   const sim = (state.sims || []).find((s) => s.key === file);
   const run = (state.runs || []).find((r) => r.key === file);
+  const dk = (state.docker || []).find((d) => d.key === file);
   const openButton = head.querySelector('[data-act="open"]');
-  if (openButton) { openButton.style.display = sub || (sim && sim.platform === 'android') ? 'none' : ''; openButton.textContent = T(run ? 'runLog' : sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
-  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : run ? `${run.device.name} · ${runWords(run)}` : '';
+  if (openButton) { openButton.style.display = sub || dk || (sim && sim.platform === 'android') ? 'none' : ''; openButton.textContent = T(run ? 'runLog' : sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
+  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : run ? `${run.device.name} · ${runWords(run)}` : dk ? `${dk.title} · ${dk.sub || ''}` : '';
   vscodeApi.postMessage({ type: 'select', file });
 }
 
@@ -338,16 +342,17 @@ function draw() {
   document.documentElement.style.setProperty('--accent', chat.color || '');
   const sims = state.sims || [];
   const runs = state.runs || [];
+  const docker = DK ? state.docker || [] : [];
   head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length || sims.length || runs.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
-  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length + runs.length > 1 ? '' : 'single';
-  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + runs.map(runCard).join('') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('');
-  if (!state.files.length && !state.sub && !sims.length && !runs.length) {
+  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length + runs.length + docker.length > 1 ? '' : 'single';
+  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + runs.map(runCard).join('') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('') + docker.map((d) => DK.card(d)).join('');
+  if (!state.files.length && !state.sub && !sims.length && !runs.length && !docker.length) {
     drawing += 1;
     main.className = 'center';
     main.innerHTML = `<div class="empty">${esc(T('previewEmpty'))}</div>`;
     return;
   }
-  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...runs.map((r) => r.key), ...state.files.map((f) => f.path), ...sims.map((s) => s.key)];
+  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...runs.map((r) => r.key), ...state.files.map((f) => f.path), ...sims.map((s) => s.key), ...docker.map((d) => d.key)];
   // A simulator is shown only when picked: its card is in every chat's list, and a chat with
   // nothing of its own to show must not fall back to it.
   const pick = keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : state.sub ? subKey(state.sub) : null;
@@ -362,6 +367,8 @@ function draw() {
 }
 
 strip.addEventListener('click', (e) => {
+  const close = e.target.closest('[data-dkclose]');
+  if (close) { vscodeApi.postMessage({ type: 'dockerCloseCard', file: close.dataset.dkclose }); return; }
   const card = e.target.closest('[data-file]');
   if (card) { select(card.dataset.file); }
 });
@@ -378,6 +385,7 @@ window.addEventListener('message', (e) => {
     if (img) { img.src = e.data.src; } else { vscodeApi.postMessage({ type: 'frameShown' }); }
   }
   else if (e.data.type === 'run') { updateRun(e.data.run); }
+  else if (DK && /^docker[A-Z]/.test(e.data.type)) { if (e.data.file === selected) { DK.message(e.data); } }
   else if (e.data.type === 'sub') {
     // A subagent changed: its card is redrawn, and the view when it is the one shown.
     state.sub = e.data.sub;

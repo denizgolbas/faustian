@@ -58,6 +58,54 @@
         "icon": "$(link-external)"
       },
       {
+        "command": "faustian.docker",
+        "title": "%cmd.docker%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.docker.openTab",
+        "title": "%cmd.dockerOpenTab%",
+        "category": "Docker",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "faustian.docker.chooseEngine",
+        "title": "%cmd.dockerChooseEngine%",
+        "category": "Docker",
+        "icon": "$(server-environment)"
+      },
+      {
+        "command": "faustian.docker.showLogs",
+        "title": "%cmd.dockerShowLogs%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.docker.openTerminal",
+        "title": "%cmd.dockerOpenTerminal%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.docker.cleanUp",
+        "title": "%cmd.dockerCleanUp%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.docker.installExtensions",
+        "title": "%cmd.dockerInstallExtensions%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.resources",
+        "title": "%cmd.resources%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.resources.openTab",
+        "title": "%cmd.resourcesOpenTab%",
+        "category": "Faustian",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "faustian.backup",
         "title": "%cmd.backup%",
         "category": "Faustian"
@@ -447,6 +495,31 @@
           "group": "navigation@0"
         },
         {
+          "command": "faustian.docker.chooseEngine",
+          "when": "view == faustian.docker",
+          "group": "navigation@0"
+        },
+        {
+          "command": "faustian.docker.openTab",
+          "when": "view == faustian.docker",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.docker.cleanUp",
+          "when": "view == faustian.docker",
+          "group": "docker@1"
+        },
+        {
+          "command": "faustian.docker.installExtensions",
+          "when": "view == faustian.docker",
+          "group": "docker@2"
+        },
+        {
+          "command": "faustian.resources.openTab",
+          "when": "view == faustian.resources",
+          "group": "navigation@0"
+        },
+        {
           "command": "faustian.backup",
           "when": "view == faustian.accounts || view == faustian.chats",
           "group": "backup@1"
@@ -819,6 +892,16 @@
           "id": "faustian.mcp",
           "name": "%views.mcp%",
           "type": "webview"
+        },
+        {
+          "id": "faustian.docker",
+          "name": "%views.docker%",
+          "type": "webview"
+        },
+        {
+          "id": "faustian.resources",
+          "name": "%views.resources%",
+          "type": "webview"
         }
       ],
       "faustian-projects": [
@@ -1012,6 +1095,34 @@
           "minimum": 2000,
           "maximum": 60000,
           "description": "%cfg.projects.contextChars%"
+        },
+        "faustian.docker.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.docker.enabled%"
+        },
+        "faustian.docker.engine": {
+          "type": "string",
+          "default": "auto",
+          "description": "%cfg.docker.engine%"
+        },
+        "faustian.docker.terminalLocation": {
+          "type": "string",
+          "enum": [
+            "editor",
+            "panel"
+          ],
+          "default": "editor",
+          "enumDescriptions": [
+            "%cfg.docker.term.editor%",
+            "%cfg.docker.term.panel%"
+          ],
+          "description": "%cfg.docker.terminalLocation%"
+        },
+        "faustian.resources.gauge": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.resources.gauge%"
         }
       }
     },

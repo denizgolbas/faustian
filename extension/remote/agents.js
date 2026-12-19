@@ -19,11 +19,13 @@ const AGENT_GRANTS = ['read', 'message', 'start', 'items'];
  * The user's own terminal (the faustian command, no token and no chat): trusted as the editor is,
  * so it may do all an outside client may, and set chat options and automatic approval (`control`),
  * for which the CLI and the window ask for confirmations; act as the user on work items (`items`,
- * `projects`); and use simulators and emulators (`devices`). Only processes of the same user reach
- * the socket at all. Outside clients and agents cannot be given `projects` or `devices`: they are
- * not among their grants (the MCP tools for them are later work).
+ * `projects`); use simulators and emulators (`devices`); and start, stop and restart containers
+ * (`docker`; Docker's read rows need only `read`, its destroy tier is not offered over Link). Only
+ * processes of the same user reach the socket at all. Outside clients and agents cannot be given
+ * `projects`, `devices` or `docker`: they are not among their grants (the MCP tools for them are
+ * later work).
  */
-const TERMINAL_GRANTS = [...GRANTS, 'control', 'items', 'projects', 'devices'];
+const TERMINAL_GRANTS = [...GRANTS, 'control', 'items', 'projects', 'devices', 'docker'];
 /** Replies are kept this long after they come, for `reply.wait`. */
 const KEEP_REPLY = 60 * 60 * 1000;
 /** A message whose reply never comes (the user took it out of the queue) is forgotten after this. */

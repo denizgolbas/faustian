@@ -8,7 +8,9 @@
 // (chat options and automatic approval: the user's own terminal only), items (an agent's
 // work-item tools: the hub checks each call against who may set what, see workitems/model.js),
 // projects (the user's own project operations: the user's terminal only), devices (simulators,
-// emulators and runs, see docs/plans/simulators.md: the user's terminal only for now).
+// emulators and runs, see docs/plans/simulators.md: the user's terminal only for now), docker
+// (start, stop and restart containers, see docker/ops.js for the tiers: the user's terminal only
+// for now; Docker's read rows need only read, and its destroy tier is not offered over Link).
 // `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
 // keeps it from the agents inside Faustian whatever their grants (see the hub). An argument with
 // `cli: true` is for the user's terminal only and is left out of the MCP tool.
@@ -466,6 +468,7 @@ const OPS = [
   // carries the device's state. `device` is a UDID, an AVD name, or a name with an optional
   // runtime ("iPhone 17 / iOS 26.5"); two matches is an error naming both.
   ...deviceOps(),
+  ...require('../docker/ops').linkRows(),
 ];
 
 /** The device and run operations, in one place so their shared arguments read alike. */

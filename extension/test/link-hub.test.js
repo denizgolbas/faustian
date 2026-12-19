@@ -41,6 +41,7 @@ function fakeWindow(label, chats, sessions) {
           }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'a1', toolName: 'Claude Code', label: 'Work' }] }; }
           if (m.kind === 'projects') { reply = { ok: true, data: [{ name: 'proj', path: '/p/proj' }] }; }
+          if (m.kind === 'docker') { reply = { ok: true, data: { op: m.op, args: m.args, grants: m.grants } }; }
           s.write(JSON.stringify({ t: 'reply', id: m.id, ...reply }) + '\n');
         }
       }
@@ -112,6 +113,22 @@ async function main() {
   check('accounts through a window', accounts.length === 1 && accounts[0].label === 'Work');
   const projects = await c.call('projects.list');
   check('projects through a window', projects.length === 1 && projects[0].name === 'proj');
+  // Docker lives in the windows for now: its rows go to a window with the caller's grants.
+  const docker = await c.call('docker.logs', { target: 'api', tail: 50 });
+  check('docker reads go to a window with the grants', docker.op === 'docker.logs' && docker.args.tail === 50 && docker.grants.includes('read'), docker);
+  const restartByUser = await c.call('docker.restart', { target: 'api' });
+  check('the user\'s terminal may restart a container (the window decides)', restartByUser.op === 'docker.restart' && restartByUser.grants.includes('docker'), restartByUser);
+  // An agent (here a command run where its chat is gone: it reads only) has no docker grant.
+  const reader = link.connect({ name: 'test', chat: 'gone', reconnect: false });
+  const readerLogs = await reader.call('docker.logs', { target: 'api' });
+  check('an agent reads Docker with the read grant only', readerLogs.grants.join() === 'read', readerLogs);
+  const restart = await reader.call('docker.restart', { target: 'api' }).catch((e) => e);
+  check('docker restart needs the docker grant', restart instanceof Error && /docker grant/.test(restart.message));
+  reader.close();
+  // What the user's terminal may do: every grant, the new services' too.
+  check('the terminal has the items, projects, devices and docker grants', ['items', 'projects', 'devices', 'docker'].every((g) => me.grants.includes(g)), JSON.stringify(me.grants));
+  const prune = await c.call('docker.prune', {}).catch((e) => e);
+  check('docker prune is not a Link operation', prune instanceof Error && /unknown operation/.test(prune.message));
 
   // A client that behaves like a window registers nothing and gets no requests.
   const rogue = await new Promise((resolve) => {

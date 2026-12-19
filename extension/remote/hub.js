@@ -35,7 +35,7 @@ const PROTOCOL = 3;
  * The services this hub runs, told to every window: a window replaces a hub that lacks one it
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
-const FEATURES = ['mcp', 'projects', 'devices'];
+const FEATURES = ['mcp', 'projects', 'devices', 'docker'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -546,6 +546,13 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     default:
       if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
       if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
+      // Docker lives in the windows for now (phase 1 of the Docker plan); the caller's grants go
+      // with the request, and the window's Docker service applies the tier rules.
+      if (name.startsWith('docker.')) {
+        const win = windows.values().next().value;
+        if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+        return ask(win, { kind: 'docker', op: name, args, grants: [...caller.grants] }, 60000);
+      }
       return (await mcpHub.run(caller, client, name, args)) || { ok: false, error: `not built yet: ${name}` };
   }
 }

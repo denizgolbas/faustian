@@ -19,6 +19,8 @@ class SidePanel {
     this.view = null;
     /** The same page opened as an editor tab, when it is (see openTab). @type {vscode.WebviewPanel|null} */
     this.tab = null;
+    /** The page's own script when it does not draw with side.js (docker.js, resources.js). @type {string|null} */
+    this.script = null;
     /** Called when the panel becomes visible (used to refresh data). @type {() => void} */
     this.onVisible = () => {};
   }
@@ -91,7 +93,7 @@ class SidePanel {
 <body${wide ? ' class="wide"' : ''}>
   <div id="root"></div>
   <script nonce="${nonce}">window.STR = ${strings}; window.KIND = ${JSON.stringify(this.kind)};</script>
-  <script nonce="${nonce}" src="${asset('side.js')}"></script>
+  <script nonce="${nonce}" src="${asset(this.script || 'side.js')}"></script>
 </body>
 </html>`;
   }

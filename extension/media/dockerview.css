@@ -1,0 +1,38 @@
+/* Docker's cards in the preview panel: logs and inspect (see dockerview.js). */
+.dkcard { position: relative; }
+.dkcard .dkx { position: absolute; top: 3px; right: 4px; z-index: 2; border: 0; background: transparent; color: var(--muted); font-size: 13px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 5px; }
+.dkcard .dkx:hover { background: var(--line); color: var(--vscode-foreground); }
+#main.dkmain { display: flex; flex-direction: column; overflow: hidden; }
+.dk { display: flex; flex-direction: column; min-height: 0; flex: 1; position: relative; }
+.dkbar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 11.5px; }
+.dkbar .grow, .dkinfo .grow { flex: 1; }
+.dkbar button, .dkchips .chip { font: inherit; font-size: 11.5px; border: 1px solid var(--line); background: var(--soft); color: var(--vscode-foreground); border-radius: 7px; padding: 2px 9px; cursor: pointer; }
+.dkbar button:hover { background: color-mix(in srgb, var(--vscode-foreground) 9%, transparent); }
+.dkbar button.tog { color: var(--muted); }
+.dkbar button.tog.on { color: var(--vscode-foreground); border-color: var(--accent); }
+.dkbar button.pri { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; }
+.dkbar button:disabled { opacity: .5; }
+.dkq { flex: 1 1 160px; min-width: 120px; font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 7px; border: 1px solid var(--vscode-input-border, var(--line)); background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
+.dkq:focus { outline: 1px solid var(--accent); }
+.dkchips { flex: none; display: flex; flex-wrap: wrap; gap: 5px; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+.dkchips .chip { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); opacity: .55; }
+.dkchips .chip.on { opacity: 1; color: var(--vscode-foreground); border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.dkchips .chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.dkinfo { flex: none; display: flex; gap: 8px; padding: 3px 12px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.dklines { flex: 1; min-height: 0; overflow: auto; padding: 6px 0 20px; font: 12px/1.5 var(--vscode-editor-font-family, monospace); }
+.dklines .ln { display: block; padding: 0 12px; white-space: pre; }
+.dklines.wrap .ln { white-space: pre-wrap; overflow-wrap: anywhere; }
+.dklines .ln:hover { background: var(--soft); }
+.dklines .ln .tm { color: var(--muted); opacity: .7; user-select: none; margin-right: 9px; font-size: 11px; }
+.dklines .ln .sv { font-weight: 600; margin-right: 9px; }
+.dklines .ln.err { background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 7%, transparent); }
+.dklines .ln.err .tm { color: var(--vscode-errorForeground, #f14c4c); opacity: .9; }
+.dklines mark { background: color-mix(in srgb, var(--vscode-editor-findMatchHighlightBackground, #ea5c0055) 100%, transparent); color: inherit; border-radius: 2px; }
+.dkempty { color: var(--muted); padding: 24px; text-align: center; font-family: var(--vscode-font-family); }
+.dknew { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font: inherit; font-size: 11.5px; border: 0; border-radius: 999px; padding: 4px 14px; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); box-shadow: 0 2px 10px #0006; }
+.dkins { overflow: auto; }
+.dksum { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.dksum span:nth-child(odd) { color: var(--muted); }
+.dksum span:nth-child(even) { overflow-wrap: anywhere; font-family: var(--vscode-editor-font-family, monospace); font-size: 11.5px; }
+.dkjson { margin: 0; padding: 12px 16px; font: 12px/1.55 var(--vscode-editor-font-family, monospace); white-space: pre; }
+.warnc { color: var(--vscode-editorWarning-foreground, #cca700); font-weight: 600; }

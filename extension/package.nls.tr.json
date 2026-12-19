@@ -127,5 +127,22 @@
   "cfg.devices.idleMinutes": "**Faustian'ın açtığı** bir cihaz, bu kadar dakika hiçbir şey kullanmazsa (izleyen, çalıştırma ya da kayıt yoksa) kapatılır. Başka yerden açılan cihazlar asla kapatılmaz. 0: hiç.",
   "cfg.devices.keepOnExit": "Faustian kapandıktan sonra onun açtığı cihazlar çalışmaya devam etsin.",
   "cfg.devices.fps": "Önizlemedeki canlı cihaz ekranının saniyedeki kare sayısı.",
-  "cfg.devices.androidSdk": "Android SDK klasörü. Boş: kendisi bulunur (`ANDROID_HOME`, sonra `~/Library/Android/sdk`)."
+  "cfg.devices.androidSdk": "Android SDK klasörü. Boş: kendisi bulunur (`ANDROID_HOME`, sonra `~/Library/Android/sdk`).",
+  "cmd.docker": "Docker",
+  "cmd.dockerOpenTab": "Docker'ı Sekmede Aç",
+  "cmd.dockerChooseEngine": "Motor Seç",
+  "cmd.dockerShowLogs": "Günlükleri Göster",
+  "cmd.dockerOpenTerminal": "Konteynerde Terminal Aç",
+  "cmd.dockerCleanUp": "Temizle",
+  "cmd.dockerInstallExtensions": "Docker Eklentilerini Kur",
+  "cmd.resources": "Kaynaklar",
+  "cmd.resourcesOpenTab": "Kaynakları Sekmede Aç",
+  "views.docker": "Docker",
+  "views.resources": "Kaynaklar",
+  "cfg.docker.enabled": "Docker görünümü: motorlar, compose projeleri, konteynerler, günlükler ve Temizle.",
+  "cfg.docker.engine": "Faustian'ın kullandığı konteyner motoru: auto ya da bir docker bağlamının veya motorun adı (desktop-linux, orbstack gibi). docker CLI'nin geçerli bağlamını değiştirmez.",
+  "cfg.docker.terminalLocation": "Konteynerdeki terminalin açılacağı yer.",
+  "cfg.docker.term.editor": "Sohbetin yanında, düzenleyici sekmesi olarak",
+  "cfg.docker.term.panel": "Terminal panelinde",
+  "cfg.resources.gauge": "Durum çubuğunda, bellek baskısına göre renklenen bellek göstergesini göster."
 }
