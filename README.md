@@ -4,7 +4,7 @@
 
 <p align="center"><a href="https://denizgolbas.github.io/faustian/">Website</a> · <a href="https://github.com/denizgolbas/faustian/releases">Download</a></p>
 
-An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every tab runs the agent you choose: Claude in one tab, Codex in the next, Gemini beside them, each with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
+An agent code editor for macOS, Linux and Windows. Claude Code, Codex, Antigravity, Grok, OpenCode and Gemini CLI share one chat screen, and every tab runs the agent you choose: Claude in one tab, Codex in the next, Gemini beside them, each with the account you pick. No terminal UI: agents run in the background and talk to the editor over the [Agent Client Protocol](https://agentclientprotocol.com).
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
@@ -101,25 +101,33 @@ cd Faustian-linux-x64
 ./install.sh    # installs under ~/.local/share/faustian and adds a menu entry
 ```
 
+**Windows** (x64; an ARM build is published too, untested)
+
+- **Installer:** run `Faustian-<version>-win32-x64-setup.exe`. It installs for your user only, with no administrator rights, into `%LOCALAPPDATA%\Programs\Faustian`, adds a Start menu entry, and puts the `faustian` command on your PATH (open a new terminal to use it). Uninstall it from *Settings → Apps*.
+- **Zip:** unzip `Faustian-<version>-win32-x64.zip` anywhere and run `Faustian.exe` in the `Faustian-win32-x64` folder. *Faustian: Install 'faustian' Command* puts its `bin` folder on your PATH.
+- The builds are not signed with a code-signing certificate yet, so SmartScreen shows "Windows protected your PC" the first time: click **More info**, then **Run anyway**. Windows remembers the choice for that file. If the downloaded zip is blocked, right-click it, choose *Properties* and tick **Unblock** before unzipping.
+- Agents installed with npm (`codex`, `gemini`, `opencode`…) are found in `%APPDATA%\npm`, Claude's own installer in `%USERPROFILE%\.local\bin`. Faustian's data (`%USERPROFILE%\.faustian`) is made readable by you only.
+- Everything works as on macOS and Linux except iOS simulators, which need a Mac; Android emulators work with the Android SDK, and Docker Desktop is found on its named pipe.
+
 **Updates**
 
-Faustian checks this repository's releases when it starts and every six hours. When a newer release is out, it says so once, and a download item stays in the status bar until you update. *Download* fetches the build for your machine and tells you how to put it in place: on macOS, quit Faustian, replace `Faustian.app` and clear the quarantine flag again (the dialog copies the command); on Linux, run `./install.sh` from the new archive. Settings, chats and accounts live outside the app and are kept.
+Faustian checks this repository's releases when it starts and every six hours. When a newer release is out, it says so once, and a download item stays in the status bar until you update. *Download* fetches the build for your machine and tells you how to put it in place: on macOS, quit Faustian, replace `Faustian.app` and clear the quarantine flag again (the dialog copies the command); on Linux, run `./install.sh` from the new archive. On Windows, *Install and Restart* downloads the new build, and once you quit puts it in place (the setup program for an installed Faustian, the new files for an unzipped one) and starts Faustian again. Settings, chats and accounts live outside the app and are kept.
 
-The check reads GitHub's public release list and sends nothing about you. A beta or alpha hears of every newer release; a stable release hears only of stable ones. Turn it off with the `faustian.checkForUpdates` setting, or check by hand with *Faustian: Check For Updates*. Nothing is installed by itself.
+The check reads GitHub's public release list and sends nothing about you. A beta or alpha hears of every newer release; a stable release hears only of stable ones. Turn it off with the `faustian.checkForUpdates` setting, or check by hand with *Faustian: Check For Updates*. Nothing is installed without your click.
 
 ## Use
 
-Press `Cmd+Shift+J` (macOS) or `Ctrl+Shift+J` (Linux), or click **New Agent** in the status bar. Pick an account, type, send. `Enter` sends, `Shift+Enter` adds a line, `Esc` stops the agent.
+Press `Cmd+Shift+J` (macOS) or `Ctrl+Shift+J` (Linux, Windows), or click **New Agent** in the status bar. Pick an account, type, send. `Enter` sends, `Shift+Enter` adds a line, `Esc` stops the agent.
 
 Agents start in the mode the tool reports as its default. In an automatic mode the agent edits files and runs commands without asking; switch the mode in the composer to get permission cards.
 
 ## Build from source
 
 ```sh
-build/build.sh darwin-arm64      # or darwin-x64, linux-x64, linux-arm64
+build/build.sh darwin-arm64      # or darwin-x64, linux-x64, linux-arm64, win32-x64, win32-arm64
 ```
 
-The script downloads the pinned VSCodium release (`build/VSCODIUM_VERSION`), rebrands it, bundles `extension/` and writes the package to `dist/`. macOS targets must be built on macOS (code signing).
+The script downloads the pinned VSCodium release (`build/VSCODIUM_VERSION`), rebrands it, bundles `extension/` and writes the package to `dist/`. macOS targets must be built on macOS (code signing). Windows targets build anywhere, but the icon inside `Faustian.exe` (rcedit), the installer (Inno Setup 6) and signing need Windows: run the script in Git Bash there. With `FAUSTIAN_WIN_CERT_PFX` (a base64 `.pfx`) and `FAUSTIAN_WIN_CERT_PASSWORD` set, the exe and the installer are Authenticode-signed; in the release workflow these come from the `WINDOWS_CERT_PFX_BASE64` and `WINDOWS_CERT_PASSWORD` secrets.
 
 ## Releases
 
@@ -128,7 +136,7 @@ Pushing a tag builds every target on GitHub Actions and publishes a release.
 - `v0.1.0-beta.1`, `v1.0.0-rc.1`: tags with a suffix are published as pre-releases.
 - `v1.0.0`: plain tags are published as stable releases.
 
-Faustian does not update itself; install a newer release over the old one.
+Faustian does not update itself on macOS and Linux; install a newer release over the old one. On Windows it can put a newer release in place after you quit (see [Updates](#install)).
 
 ## Credits and license
 
