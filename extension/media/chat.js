@@ -90,6 +90,21 @@
           : `<div class="dec">${esc(states[item.state] || '')}</div>`}</div>`;
         break;
       }
+      case 'compaction': {
+        // While it runs it looks like the working row, as the agent is at work even when no turn of
+        // ours is; once done the summary it kept opens on a click.
+        if (item.status === 'in_progress') {
+          node.className = 'working compaction';
+          node.innerHTML = `<i>✱</i><span>${esc(T('compacting'))}</span>`;
+          break;
+        }
+        node.className = 'notice compaction';
+        const label = item.status === 'completed' ? T('compacted') : item.status === 'failed' ? T('compactFailed', item.error || '') : T('compactCancelled');
+        node.innerHTML = item.summary
+          ? `<div class="thought ${opened.has(item.id) ? 'open' : ''}" data-act="toggle-thought" data-key="${item.id}">${esc(label)}<div class="body">${esc(item.summary)}</div></div>`
+          : esc(label);
+        break;
+      }
       case 'plan':
         node.innerHTML = `<div class="plan"><b>${esc(T('plan'))}</b>${item.entries.map((e) => `<div class="${e.done ? 'done' : ''}">${e.done ? '✓' : '○'} ${esc(e.text)}</div>`).join('')}</div>`;
         break;

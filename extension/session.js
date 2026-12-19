@@ -91,7 +91,10 @@ class AgentSession {
       // `subagents` asks the agent to report subagents as their own updates instead of one opaque tool call.
       // `elicitation.url`: the agent may hand over a sign-in page (MCP servers that need OAuth);
       // `session.notices`: warnings come as notices instead of lines in the reply.
-      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {}, elicitation: { url: {} }, session: { notices: {} } },
+      // `session.compaction`: a compaction reports its start and its end (done, failed or cancelled)
+      // as its own updates. Without it the agent shows one as a tool call that, when the compaction
+      // is cut short, never ends, and the chat looks stuck.
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, subagents: {}, elicitation: { url: {} }, session: { notices: {}, compaction: {} } },
       clientInfo: { name: 'faustian', title: 'Faustian', version: '0.1.0' },
     });
     this.capabilities = init.agentCapabilities || {};
@@ -345,6 +348,21 @@ class AgentSession {
   }
 
   /**
+   * The agent compacts the chat's context: on `/compact`, when the context is full, or by itself
+   * when a chat sits idle (before the prompt cache expires). It may start while no turn of ours
+   * runs, so the item shows it is at work, and a message sent meanwhile waits behind it.
+   */
+  compaction(u) {
+    if (!u.compactionId) { return; }
+    let item = this.items.find((i) => i.kind === 'compaction' && i.compactionId === u.compactionId);
+    if (!item) { item = this.append({ kind: 'compaction', compactionId: u.compactionId, status: 'in_progress', summary: '', error: '' }); }
+    if (typeof u.status === 'string') { item.status = u.status; }
+    if (Array.isArray(u.summary)) { item.summary = u.summary.map(textOf).join('\n').trim(); }
+    if (typeof u.error === 'string') { item.error = u.error; }
+    this.touch(item);
+  }
+
+  /**
    * The agent hands over a page for the user to visit, such as an MCP server's sign-in. It is shown
    * as a card; the page opens when the user chooses Sign In, and the agent hears of the choice.
    */
@@ -477,6 +495,7 @@ class AgentSession {
       case 'tool_call':
       case 'tool_call_update': this.mergeTool(u); break;
       case 'notice': this.notice(u); break;
+      case 'compaction_update': this.compaction(u); break;
       case 'plan': {
         const entries = (u.entries || []).map((e) => ({ text: e.content || '', done: e.status === 'completed' }));
         const last = [...this.items].reverse().find((i) => i.kind === 'plan');
