@@ -29,11 +29,7 @@ Details for each are in [docs/features.md](docs/features.md).
 
 Download the build for your machine from [Releases](../../releases).
 
-**macOS:** unzip and move `Faustian.app` to Applications. Until a release is notarized, clear the quarantine flag once:
-
-```sh
-xattr -dr com.apple.quarantine /Applications/Faustian.app
-```
+**macOS:** unzip and move `Faustian.app` to Applications. The app is signed and notarized by Apple, so it opens with a double-click.
 
 **Linux:** unpack the archive and run `./install.sh`. A snap for the Ubuntu App Center is coming (`sudo snap install faustian --classic`).
 
