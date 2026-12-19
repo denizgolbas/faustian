@@ -11,6 +11,7 @@ const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
+const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
 const DIR = path.join(HOME, '.faustian', 'remote');
@@ -19,10 +20,12 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices', 'docker'];
+const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
+/** The phone's previews of this window's chats (remote/phonefiles.js). */
+let previews = null;
 let conn = null;
 let windowId = '';
 let status = { on: false, methods: [], phones: 0, addresses: [] };
@@ -49,6 +52,7 @@ const log = (...a) => host.log(...a);
 
 function init(h) {
   host = h;
+  previews = phoneFiles.create(h);
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
   item.command = 'faustian.remote.menu';
   host.context.subscriptions.push(item, { dispose: () => { disposed = true; if (conn) { conn.destroy(); } } });
@@ -215,6 +219,8 @@ async function answer(m) {
       case 'accounts':
         return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
       case 'folders': return { ok: true, data: folders(m.path) };
+      // A phone's previews: read only, by the path rules of remote/files.js.
+      case 'previews': case 'file': return previews.answer(m);
       case 'projects': return { ok: true, data: projectList() };
       case 'confirmDevice': {
         // A Link caller wants to erase or delete a device: only the user can allow it.
