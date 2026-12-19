@@ -397,7 +397,8 @@ async function realHub() {
 
   // follow ends when the window goes.
   const fw = startCli(home, ['follow', 'Uzun Temel']);
-  await until(() => w2.follows.has('c3'));
+  // Followed first, read second: the window goes only once the command has read the chat.
+  await until(() => w2.follows.has('c3') && fw.out.includes('idle'));
   w2.s.destroy();
   const fwr = await fw.done;
   check('follow ends when the chat\'s window closes', fwr.code === 0 && /was closed/.test(fwr.err), JSON.stringify(fwr));
