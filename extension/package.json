@@ -119,8 +119,55 @@
         "command": "faustian.showSimulator",
         "title": "%cmd.showSimulator%",
         "category": "Faustian",
-        "icon": "$(device-mobile)",
-        "enablement": "isMac"
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.run",
+        "title": "%cmd.run%",
+        "category": "Faustian",
+        "icon": "$(play)"
+      },
+      {
+        "command": "faustian.runDefault",
+        "title": "%cmd.runDefault%",
+        "category": "Faustian",
+        "icon": "$(play)"
+      },
+      {
+        "command": "faustian.stopRun",
+        "title": "%cmd.stopRun%",
+        "category": "Faustian",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "faustian.reloadApp",
+        "title": "%cmd.reloadApp%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.devices",
+        "title": "%cmd.devices%",
+        "category": "Faustian",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.editRunConfigs",
+        "title": "%cmd.editRunConfigs%",
+        "category": "Faustian",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "faustian.deviceTools",
+        "title": "%cmd.deviceTools%",
+        "category": "Faustian",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "faustian.recordDevice",
+        "title": "%cmd.recordDevice%",
+        "category": "Faustian",
+        "icon": "$(record)"
       },
       {
         "command": "faustian.reloadWindow",
@@ -369,7 +416,7 @@
         },
         {
           "command": "faustian.showSimulator",
-          "when": "isMac && activeWebviewPanelId == 'faustianPreview'",
+          "when": "activeWebviewPanelId == 'faustianPreview'",
           "group": "navigation@1"
         }
       ],
@@ -441,7 +488,7 @@
         },
         {
           "command": "faustian.showSimulator",
-          "when": "isMac && view == faustian.previews",
+          "when": "view == faustian.previews",
           "group": "navigation@1"
         },
         {
@@ -844,6 +891,41 @@
           },
           "default": [],
           "description": "%cfg.namesCustom%"
+        },
+        "faustian.devices.memoryBudgetGB": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "%cfg.devices.memoryBudgetGB%"
+        },
+        "faustian.devices.maxBooted": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 0,
+          "markdownDescription": "%cfg.devices.maxBooted%"
+        },
+        "faustian.devices.idleMinutes": {
+          "type": "integer",
+          "default": 20,
+          "minimum": 0,
+          "markdownDescription": "%cfg.devices.idleMinutes%"
+        },
+        "faustian.devices.keepOnExit": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%cfg.devices.keepOnExit%"
+        },
+        "faustian.devices.fps": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 30,
+          "markdownDescription": "%cfg.devices.fps%"
+        },
+        "faustian.devices.androidSdk": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%cfg.devices.androidSdk%"
         },
         "faustian.remote.methods": {
           "type": "array",

@@ -17,7 +17,7 @@ async function main() {
   const clients = [];
   const client = (env, home) => { const c = mcpClient(env, home); clients.push(c); return c; };
   let hub = null;
-  process.on('exit', () => { for (const c of clients) { try { c.child.kill(); } catch { /* gone */ } } try { if (hub) { hub.kill(); } } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); });
+  process.on('exit', () => { for (const c of clients) { try { c.child.kill(); } catch { /* gone */ } } try { if (hub) { hub.kill(); } } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
 
   // ---- Faustian not running: the server starts and every tool says so.
   const away = client({ FAUSTIAN_CHAT_TOKEN: 'x'.repeat(32) });

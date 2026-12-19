@@ -7,6 +7,7 @@ const os = require('os');
 const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
+const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
@@ -18,7 +19,7 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects'];
+const NEEDS = ['mcp', 'projects', 'devices'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -38,6 +39,10 @@ const waiting = new Map(); // devices request -> resolve
 const calls = new Map();
 let nextCall = 1;
 let projects = null;
+/** Device events from the hub (lists, runs, frames) for devicesui.js; `connected` after each join. */
+const devEvents = new EventEmitter();
+const devCalls = new Map(); // id -> { resolve, reject, timer }
+let devNext = 1;
 
 const t = (...a) => host.t(...a);
 const log = (...a) => host.log(...a);
@@ -97,7 +102,7 @@ async function connect(start) {
       onHub(m).catch((err) => log('remote message failed', { error: err.message }));
     }
   });
-  s.on('close', () => { conn = null; following.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
+  s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
   send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
   await sendConfig(false);
@@ -105,6 +110,7 @@ async function connect(start) {
   // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
   if (host.agentLink) { host.agentLink.joined(); }
   if (projects) { projects.connected(); }
+  devEvents.emit('connected');
   return true;
 }
 
@@ -154,6 +160,12 @@ async function onHub(m) {
     }
     case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
     case 'project': if (projects) { projects.changed(m.project); } break;
+    case 'devReply': {
+      const c = devCalls.get(m.id);
+      if (c) { devCalls.delete(m.id); clearTimeout(c.timer); if (m.ok) { c.resolve(m.data); } else { c.reject(Object.assign(new Error(m.error || 'failed'), { data: m.data })); } }
+      break;
+    }
+    case 'devEvent': case 'devFrame': devEvents.emit(m.t, m); break;
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
     default:
@@ -186,6 +198,12 @@ async function answer(m) {
         return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
       case 'folders': return { ok: true, data: folders(m.path) };
       case 'projects': return { ok: true, data: projectList() };
+      case 'confirmDevice': {
+        // A Link caller wants to erase or delete a device: only the user can allow it.
+        const yes = t(m.what === 'erase' ? 'devEraseYes' : 'devDeleteYes');
+        const pick = await vscode.window.showWarningMessage(t(m.what === 'erase' ? 'devEraseAsk' : 'devDeleteAsk', m.device), { modal: true, detail: t('devAskedBy', m.caller || 'Link', m.runtime || '') }, yes);
+        return { ok: true, data: { yes: pick === yes } };
+      }
       case 'transcript': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
@@ -409,4 +427,22 @@ async function call(op, args, as) {
 /** Work items take what the hub sends about projects, and answer its requests to open chats. */
 function useProjects(handler) { projects = handler; if (conn) { handler.connected(); } }
 
-module.exports = { call, useProjects, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/**
+ * Calls the hub's device service (devices/service.js). `confirmed` says the user has already
+ * agreed to an erase or delete in this window.
+ */
+async function devCall(op, args = {}, { confirmed = false, timeout = 15 * 60 * 1000 } = {}) {
+  if (!conn && !(await connect(true))) { throw new Error(t('remoteHubFailed')); }
+  return new Promise((resolve, reject) => {
+    const id = devNext++;
+    const timer = setTimeout(() => { devCalls.delete(id); reject(new Error(`${op}: no answer in time`)); }, timeout);
+    devCalls.set(id, { resolve, reject, timer });
+    send({ t: 'dev', id, op, args, confirmed });
+  });
+}
+
+/** Sends a device message (watch, ack, list, config) when the hub is there. */
+function devSend(msg) { send(msg); }
+const devConnected = () => !!(conn && !conn.destroyed);
+
+module.exports = { call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };

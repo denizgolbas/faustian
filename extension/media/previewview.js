@@ -7,8 +7,10 @@ const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(Stri
 const head = document.getElementById('head');
 const strip = document.getElementById('strip');
 const main = document.getElementById('main');
-let state = { chat: null, files: [], sub: null, sims: [] };
+let state = { chat: null, files: [], sub: null, sims: [], runs: [] };
 let selected = null;
+/** The newest picture of a device, drawn again when its view is rebuilt. */
+let lastFrame = null;
 let pdfjsReady = null;
 /** Bumped whenever another file is shown, so a slow drawing of the previous one stops. */
 let drawing = 0;
@@ -190,9 +192,31 @@ function subCard(sub) {
   return `<div class="card subcard" data-file="${esc(subKey(sub))}"><div class="thumb sub-thumb"><span class="sdot ${subState(sub)}"></span><b>${esc(T('vSubagent'))}</b><small>${esc([sub.agentType, toolCount(sub)].filter(Boolean).join(' · '))}</small></div><div class="cap">${esc(sub.title || sub.agentType || T('vSubagent'))}</div></div>`;
 }
 
-/** The strip card of a booted simulator. */
+/** The strip card of a booted simulator or emulator. */
 function simCard(s) {
-  return `<div class="card simcard" data-file="${esc(s.key)}"><div class="thumb sub-thumb"><b>${esc(T('simCard'))}</b><small>${esc(s.runtime || '')}</small></div><div class="cap">${esc(s.name)}</div></div>`;
+  return `<div class="card simcard" data-file="${esc(s.key)}"><div class="thumb sub-thumb"><b>${esc(T(s.platform === 'android' ? 'devEmulator' : 'simCard'))}</b><small>${esc(s.runtime || '')}</small></div><div class="cap">${esc(s.name)}</div></div>`;
+}
+
+const runDot = (r) => (r.state === 'running' ? 'ok' : r.state === 'failed' ? 'bad' : r.state === 'stopped' ? '' : 'run');
+/** A run's state in words: its step while it works ("Building · 0:42"). */
+function runWords(r) {
+  const secs = Math.max(0, Math.round(((r.endedAt || Date.now()) - r.startedAt) / 1000));
+  const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  return `${T(`runState.${r.state}`)}${['building', 'installing', 'launching', 'starting'].includes(r.state) ? ` · ${time}` : ''}`;
+}
+
+/** The strip card of a run: its state and device. */
+function runCard(r) {
+  return `<div class="card runcard" data-file="${esc(r.key)}"><div class="thumb sub-thumb"><span class="sdot ${runDot(r)}"></span><b>${esc(runWords(r))}</b><small>${esc(r.device.name)}</small></div><div class="cap">${esc(r.name)}</div></div>`;
+}
+
+/** The bar above a run's screen: its state, its errors (links to their lines), and its buttons. */
+function runBar(r) {
+  const active = !['stopped', 'failed'].includes(r.state);
+  const errors = (r.errors || []).slice(0, 8).map((e) => `<li>${e.file ? `<a data-file="${esc(e.file)}" data-line="${e.line}">${esc(e.file.split('/').pop())}:${e.line}</a> ` : ''}${esc(e.message)}</li>`).join('');
+  return `<div class="runbar" data-run="${esc(r.id)}"><span class="sdot ${runDot(r)}"></span><b>${esc(r.name)}</b><span class="rstate">${esc(runWords(r))}${r.native === false && r.state === 'running' && r.kind === 'expo' ? ` · ${esc(T('runNoBuild'))}` : ''}</span>`
+    + `<span class="grow"></span><button data-run-act="log">${esc(T('runLog'))}</button>${active ? `<button data-run-act="reload">${esc(T('runReload'))}</button><button data-run-act="stop">${esc(T('runStop'))}</button>` : `<button data-run-act="again">${esc(T('runAgain'))}</button>`}`
+    + `${r.error && !errors ? `<div class="rerr">${esc(r.error)}</div>` : ''}${errors ? `<ul class="rerr">${errors}</ul>` : ''}</div>`;
 }
 
 /**
@@ -201,14 +225,25 @@ function simCard(s) {
  */
 function showSim(c) {
   main.className = 'sim';
-  main.innerHTML = `<div class="simbar">${c.touch ? `<button data-sim="home">${esc(T('simHome'))}</button>` : ''}<button data-sim="save">${esc(T('simSave'))}</button><span>${esc(T(c.touch ? 'simTouchHint' : 'simWatchOnly'))}</span></div><div class="simwrap"><div class="simwait">${esc(T('simNoFrame'))}</div><img class="simimg${c.touch ? ' touch' : ''}" tabindex="0" draggable="false" alt="" hidden></div>`;
+  main.dataset.device = c.run ? c.run.device.id : c.file.slice(4);
+  // The device menu: the frequent actions, next to Home and Save; iOS only for those simctl has.
+  const actions = [['appearance', 'devAppearance'], ['link', 'devOpenLink'], ['location', 'devLocation'], ['statusbar', 'devStatusBar'], ['push', 'devPush'], ['record', 'devRecord']].filter(([a]) => c.platform !== 'android' || ['appearance', 'link', 'location', 'record'].includes(a));
+  const menu = `<select class="simmenu" title="${esc(T('devMenu'))}"><option value="">${esc(T('devMenu'))}</option>${actions.map(([a, k]) => `<option value="${a}">${esc(T(k))}</option>`).join('')}</select>`;
+  main.innerHTML = `${c.run ? runBar(c.run) : ''}<div class="simbar">${c.touch ? `<button data-sim="home">${esc(T('simHome'))}</button>` : ''}<button data-sim="save">${esc(T('simSave'))}</button>${menu}<span>${esc(T(c.touch ? 'simTouchHint' : 'simWatchOnly'))}</span></div><div class="simwrap"><div class="simwait">${esc(T('simNoFrame'))}</div><img class="simimg${c.touch ? ' touch' : ''}" tabindex="0" draggable="false" alt="" hidden></div>`;
   const img = main.querySelector('.simimg');
   img.onload = () => { img.hidden = false; const w = main.querySelector('.simwait'); if (w) { w.remove(); } vscodeApi.postMessage({ type: 'frameShown' }); };
   img.onerror = () => vscodeApi.postMessage({ type: 'frameShown' });
+  // Redrawing drops a picture that was still loading, and with it the "shown" answer the hub
+  // waits for before it sends the next one: a still screen would stay blank. The newest picture
+  // of the device is drawn again, so its load sends that answer.
+  if (lastFrame && lastFrame.device === main.dataset.device) { img.src = lastFrame.src; }
   main.querySelector('.simbar').onclick = (e) => {
     const b = e.target.closest('[data-sim]');
     if (b) { vscodeApi.postMessage({ type: b.dataset.sim === 'home' ? 'simHome' : 'simSave', file: c.file }); }
   };
+  const sel = main.querySelector('.simmenu');
+  sel.onchange = () => { if (sel.value) { vscodeApi.postMessage({ type: 'simAction', action: sel.value }); } sel.value = ''; };
+  bindRunBar();
   if (!c.touch) { return; }
   let down = null;
   const frac = (x, y) => { const r = img.getBoundingClientRect(); return [(x - r.left) / r.width, (y - r.top) / r.height]; };
@@ -231,6 +266,31 @@ function showSim(c) {
     else if (keys[e.key]) { flush(); vscodeApi.postMessage({ type: 'simKey', file: c.file, key: keys[e.key] }); e.preventDefault(); }
   });
 }
+
+/** The run bar's buttons and error links. */
+function bindRunBar() {
+  const bar = main.querySelector('.runbar');
+  if (!bar) { return; }
+  bar.onclick = (e) => {
+    const b = e.target.closest('[data-run-act]');
+    if (b) { vscodeApi.postMessage({ type: 'runAction', run: bar.dataset.run, action: b.dataset.runAct }); return; }
+    const a = e.target.closest('a[data-file]');
+    if (a) { vscodeApi.postMessage({ type: 'runAction', run: bar.dataset.run, action: 'openError', file: a.dataset.file, line: Number(a.dataset.line) || 1 }); }
+  };
+}
+
+/** A run changed: its card, and its bar when it is the one shown. */
+function updateRun(r) {
+  const i = (state.runs || []).findIndex((x) => x.id === r.id);
+  if (i >= 0) { state.runs[i] = r; }
+  const card = strip.querySelector(`.runcard[data-file="${CSS.escape(r.key)}"]`);
+  if (card) { card.outerHTML = runCard(r); strip.querySelector(`.runcard[data-file="${CSS.escape(r.key)}"]`).classList.toggle('on', selected === r.key); }
+  const bar = main.querySelector(`.runbar[data-run="${CSS.escape(r.id)}"]`);
+  if (bar && selected === r.key) { bar.outerHTML = runBar(r); bindRunBar(); }
+  if (selected === r.key) { head.querySelector('small').textContent = `${r.device.name} · ${runWords(r)}`; }
+}
+// Building runs show their time going up.
+setInterval(() => { for (const r of state.runs || []) { if (['building', 'installing', 'launching', 'starting'].includes(r.state)) { updateRun(r); } } }, 1000);
 
 /** Shows a file's content in the main area. */
 async function showContent(c) {
@@ -266,9 +326,10 @@ function select(file) {
   const f = state.files.find((x) => x.path === file);
   const sub = state.sub && subKey(state.sub) === file ? state.sub : null;
   const sim = (state.sims || []).find((s) => s.key === file);
+  const run = (state.runs || []).find((r) => r.key === file);
   const openButton = head.querySelector('[data-act="open"]');
-  if (openButton) { openButton.style.display = sub ? 'none' : ''; openButton.textContent = T(sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
-  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : '';
+  if (openButton) { openButton.style.display = sub || (sim && sim.platform === 'android') ? 'none' : ''; openButton.textContent = T(run ? 'runLog' : sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
+  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : run ? `${run.device.name} · ${runWords(run)}` : '';
   vscodeApi.postMessage({ type: 'select', file });
 }
 
@@ -276,16 +337,17 @@ function draw() {
   const chat = state.chat || {};
   document.documentElement.style.setProperty('--accent', chat.color || '');
   const sims = state.sims || [];
-  head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length || sims.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
-  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length > 1 ? '' : 'single';
-  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('');
-  if (!state.files.length && !state.sub && !sims.length) {
+  const runs = state.runs || [];
+  head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length || sims.length || runs.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
+  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length + runs.length > 1 ? '' : 'single';
+  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + runs.map(runCard).join('') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('');
+  if (!state.files.length && !state.sub && !sims.length && !runs.length) {
     drawing += 1;
     main.className = 'center';
     main.innerHTML = `<div class="empty">${esc(T('previewEmpty'))}</div>`;
     return;
   }
-  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...state.files.map((f) => f.path), ...sims.map((s) => s.key)];
+  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...runs.map((r) => r.key), ...state.files.map((f) => f.path), ...sims.map((s) => s.key)];
   // A simulator is shown only when picked: its card is in every chat's list, and a chat with
   // nothing of its own to show must not fall back to it.
   const pick = keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : state.sub ? subKey(state.sub) : null;
@@ -309,8 +371,13 @@ head.addEventListener('click', (e) => {
 window.addEventListener('message', (e) => {
   if (e.data.type === 'state') { state = e.data; draw(); }
   else if (e.data.type === 'content' && e.data.file === selected) { showContent(e.data); }
-  else if (e.data.type === 'frame' && e.data.file === selected) { const img = main.querySelector('.simimg'); if (img) { img.src = e.data.src; } else { vscodeApi.postMessage({ type: 'frameShown' }); } }
-  else if (e.data.type === 'frameError' && e.data.file === selected) { const w = main.querySelector('.simwait'); if (w) { w.textContent = T('simNoFrame'); } }
+  else if (e.data.type === 'frame') {
+    // Frames are of a device; the view shown may be its card or a run on it.
+    lastFrame = { device: e.data.device, src: e.data.src };
+    const img = main.className === 'sim' && main.dataset.device === e.data.device ? main.querySelector('.simimg') : null;
+    if (img) { img.src = e.data.src; } else { vscodeApi.postMessage({ type: 'frameShown' }); }
+  }
+  else if (e.data.type === 'run') { updateRun(e.data.run); }
   else if (e.data.type === 'sub') {
     // A subagent changed: its card is redrawn, and the view when it is the one shown.
     state.sub = e.data.sub;

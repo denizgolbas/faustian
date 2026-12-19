@@ -23,7 +23,7 @@ async function main() {
   fs.mkdirSync(path.join(HOME, 'other'), { recursive: true });
   const hub = await startHub();
   const extra = [];
-  process.on('exit', () => { for (const c of extra) { try { c.child.kill(); } catch { /* gone */ } } try { hub.kill(); } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); });
+  process.on('exit', () => { for (const c of extra) { try { c.child.kill(); } catch { /* gone */ } } try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
 
   const w1 = await fakeWindow('One');
   const w2 = await fakeWindow('Two');

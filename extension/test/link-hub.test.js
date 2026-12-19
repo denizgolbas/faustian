@@ -66,7 +66,7 @@ const portOpen = (port) => new Promise((r) => {
 async function main() {
   const hubPath = path.join(__dirname, '..', 'remote', 'hub.js');
   const hub = spawn(process.env.HUB_NODE || process.execPath, [hubPath], { env: { ...process.env, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
-  process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); });
+  process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
   for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
   check('hub socket is up', fs.existsSync(SOCK));
 

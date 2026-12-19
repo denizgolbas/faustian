@@ -21,6 +21,7 @@ const ops = require('../link/ops');
 const agents = require('./agents');
 const { compact } = require('../link/transcript');
 const workitems = require('./projects');
+const deviceService = require('../devices/service');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
@@ -34,7 +35,7 @@ const PROTOCOL = 3;
  * The services this hub runs, told to every window: a window replaces a hub that lacks one it
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
-const FEATURES = ['mcp', 'projects'];
+const FEATURES = ['mcp', 'projects', 'devices'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -75,6 +76,19 @@ let localServer = null;
 let localPort = 0;
 /** Agents and outside MCP clients: who calls, messages and their replies, client tokens (agents.js). */
 const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson });
+/** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
+const deviceSvc = deviceService.create({
+  log,
+  emit: (msg) => toWindows(msg),
+  toViewer: (winId, msg) => { const win = windows.get(winId); if (win) { toWindow(win, msg); } },
+  // Erase and delete asked by a Link caller: the user answers in a window; no window, no.
+  confirm: async (what) => {
+    const win = windows.values().next().value;
+    if (!win) { return false; }
+    const answer = await ask(win, { kind: 'confirmDevice', ...what }, 120000);
+    return !!(answer.ok && answer.data && answer.data.yes);
+  },
+});
 
 // ---------------------------------------------------------------- windows
 
@@ -118,6 +132,12 @@ function onWindowMessage(win, m) {
     case 'revoke': revoke(m.device); break;
     case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;
+    // Devices (devices/service.js): calls, screens and settings from the window's preview and commands.
+    case 'dev': deviceSvc.call(m.op, m.args || {}, { from: 'window', confirmed: !!m.confirmed }).then((data) => toWindow(win, { t: 'devReply', id: m.id, ok: true, data }), (err) => toWindow(win, { t: 'devReply', id: m.id, ok: false, error: err.message, data: err.data })); break;
+    case 'devWatch': deviceSvc.watch(win.id, String(m.device || ''), !!m.on); break;
+    case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
+    case 'devList': deviceSvc.listen(win.id, !!m.on); break;
+    case 'devConfig': deviceSvc.configure(m.config); break;
     default: mcpHub.onWindowMessage(win, m);
   }
 }
@@ -525,6 +545,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     }
     default:
       if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
+      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
       return (await mcpHub.run(caller, client, name, args)) || { ok: false, error: `not built yet: ${name}` };
   }
 }
@@ -606,6 +627,8 @@ function phoneOff(why) {
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
   phoneOff(why);
+  // Devices Faustian booted are shut down when Faustian closes, not when a newer hub takes over.
+  deviceSvc.close(why !== 'a window replaced the hub');
   log('hub stopped', { why });
   setTimeout(() => process.exit(0), 300);
 }
@@ -642,7 +665,7 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
       if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
