@@ -171,9 +171,9 @@ function podmanMachineSocket(searchPath) {
 /**
  * Every candidate engine, before any is asked: from the environment, the contexts and the known
  * sockets, without two for the same socket.
- * @param {{home: string, env: object, shellEnv?: object, podmanSocket?: string|null}} o
+ * @param {{home: string, env: object, shellEnv?: object, podmanSocket?: string|null, platformName?: string}} o
  */
-function candidates({ home, env, shellEnv = {}, podmanSocket = null }) {
+function candidates({ home, env, shellEnv = {}, podmanSocket = null, platformName = process.platform }) {
   const out = [];
   const seen = new Set();
   const key = (ep) => (ep.kind === 'unix' ? `unix:${real(ep.path)}` : ep.kind === 'tcp' ? `tcp:${ep.host}:${ep.port}` : `ssh:${ep.target}:${ep.port || ''}`);
@@ -204,7 +204,7 @@ function candidates({ home, env, shellEnv = {}, podmanSocket = null }) {
     if (c.endpoint.kind === 'unix' && !exists(c.endpoint.path)) { continue; }
     add({ id: `context:${c.name}`, name: c.name, source: 'context', context: c.name, description: c.description, host: c.host, endpoint: c.endpoint, current: !dockerHost && c.name === currentName });
   }
-  for (const p of [...(podmanSocket ? [podmanSocket] : []), ...knownSockets(home, env)]) {
+  for (const p of [...(podmanSocket ? [podmanSocket] : []), ...knownSockets(home, env, platformName)]) {
     if (!exists(p)) { continue; }
     const host = platform.isPipe(p) ? `npipe://${p.replace(/\\/g, '/')}` : `unix://${p}`;
     add({ id: `host:${host}`, name: kindFromPath(p) === 'engine' ? path.basename(path.dirname(p)) || p : NAMES[kindFromPath(p)], source: 'socket', context: null, host, endpoint: { kind: 'unix', path: p }, current: false });

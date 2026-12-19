@@ -206,7 +206,7 @@ async function service() {
   const pdir = path.join(repo, '.faustian', 'project');
   check('project: project.json, the goal item and .gitattributes in the repository', fs.existsSync(path.join(pdir, 'project.json')) && fs.readFileSync(path.join(pdir, '.gitattributes'), 'utf8').includes('*.jsonl merge=union') && fs.existsSync(path.join(pdir, 'items', `${created.rootId}.md`)));
   const runtimeFile = path.join(HOME, '.faustian', 'projects', created.id, 'runtime.json');
-  check('project: runtime.json per computer, owner-only', fs.existsSync(runtimeFile) && (fs.statSync(runtimeFile).mode & 0o777) === 0o600 && JSON.parse(fs.readFileSync(runtimeFile, 'utf8')).folder === repo);
+  check('project: runtime.json per computer, owner-only', fs.existsSync(runtimeFile) && (process.platform === 'win32' || (fs.statSync(runtimeFile).mode & 0o777) === 0o600) && JSON.parse(fs.readFileSync(runtimeFile, 'utf8')).folder === repo);
   const again = await run(user, 'project.create', { folder: repo, title: 'Again' });
   check('project: one project per folder', !again.ok && /already has a project/.test(again.error));
 

@@ -323,16 +323,22 @@ if (args[0] === 'expo' && args[1] === 'start') {
 } else { process.exit(2); }
 `);
   fs.chmodSync(script, 0o755);
+  if (process.platform === 'win32') {
+    // Windows finds programs by extension: an npm-style shim that runs the script with node.
+    fs.copyFileSync(script, script + '.js');
+    fs.writeFileSync(script + '.cmd', '@"%~dp0\\node.exe" "%~dp0\\npx.js" %*\r\n');
+    return script + '.cmd';
+  }
   return script;
 }
 
 async function testRuns() {
   const bin = path.join(HOME, 'bin');
-  fakeNpx(bin);
+  const npx = fakeNpx(bin);
   const npmLog = path.join(HOME, 'npx.log');
   process.env.FAKE_LOG = npmLog;
   env.configure({ path: [bin, path.dirname(process.execPath), '/usr/bin', '/bin'] });
-  check('tools: found on the given path', env.tools().npx === path.join(bin, 'npx'));
+  check('tools: found on the given path', env.tools().npx === npx, env.tools().npx);
   const fake = fakeIos();
   const state = {};
   const runs = new Runs({ state, save: () => {}, log: () => {}, ios: fake, metroLinger: 200 });

@@ -51,7 +51,8 @@ function checkWindowsSignature(file) {
   const out = spawnSync('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', env: { ...process.env, FAUSTIAN_FILE: file }, windowsHide: true, timeout: 60000 });
   const [status, subject] = String(out.stdout || '').trim().split('|');
   if (status !== 'Valid') { throw new Error(`cloudflared's signature is not valid (${status || out.error || 'unknown'})`); }
-  if (!/\bO=Cloudflare, Inc\.?(,|$)/i.test(subject || '')) { throw new Error('cloudflared is not signed by Cloudflare'); }
+  // .NET quotes a value with a comma in it: O="Cloudflare, Inc.".
+  if (!/\bO="?Cloudflare,? Inc\.?"?(,|$)/i.test(subject || '')) { throw new Error(`cloudflared is not signed by Cloudflare (${subject || 'no signer'})`); }
 }
 
 /** Downloads Cloudflare's latest release into ~/.faustian/bin and returns its path. */

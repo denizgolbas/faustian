@@ -100,11 +100,15 @@ async function main() {
     // A batch file that is not a shim goes through cmd.exe, quoted.
     const echoBat = path.join(TMP, 'echo args.cmd');
     fs.writeFileSync(echoBat, `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
-    const viaCmd = await runSpec(echoBat, tricky);
-    check('Windows: another .cmd runs through cmd.exe with its arguments intact', viaCmd.code === 0 && JSON.stringify(JSON.parse(viaCmd.out)) === JSON.stringify(tricky), viaCmd);
+    // cmd.exe reads the line twice here (once for `cmd /c`, again for the batch file's `%*`), and
+    // a quote inside an argument flips its quoting for the arguments after it; so that argument
+    // goes last. (cross-spawn has the same limit.)
+    const forCmd = [...tricky.filter((a) => !a.includes('"')), 'quote"inside'];
+    const viaCmd = await runSpec(echoBat, forCmd);
+    check('Windows: another .cmd runs through cmd.exe with its arguments intact', viaCmd.code === 0 && JSON.stringify(JSON.parse(viaCmd.out)) === JSON.stringify(forCmd), viaCmd);
     // A plain .exe (node itself).
-    const viaExe = await runSpec(process.execPath, ['-e', 'console.log(process.argv.length)']);
-    check('Windows: an .exe starts directly', viaExe.code === 0 && viaExe.out.trim() === '2', viaExe);
+    const viaExe = await runSpec(process.execPath, ['-e', 'console.log(JSON.stringify(process.argv.slice(1)))', 'a b', 'c"d']);
+    check('Windows: an .exe starts directly', viaExe.code === 0 && viaExe.out.trim() === JSON.stringify(['a b', 'c"d']), viaExe);
     // PATH under one name.
     const env = platform.withPath({ Path: 'old', PATH: 'older', Other: '1' }, ['C:\\a', 'C:\\b']);
     check('Windows: one PATH key in a child\'s environment', Object.keys(env).filter((k) => k.toUpperCase() === 'PATH').length === 1 && env.Path === 'C:\\a;C:\\b' && env.Other === '1', env);
@@ -151,7 +155,9 @@ async function main() {
     const acl = execFileSync('icacls', [secret], { encoding: 'utf8', windowsHide: true });
     const lines = acl.split(/\r?\n/).slice(0, -1).map((l) => l.replace(secret, '').trim()).filter((l) => l && !/^Successfully/i.test(l));
     const user = os.userInfo().username.toLowerCase();
-    check('Windows: the folder\'s ACL has only the user and SYSTEM, not inherited', lines.length >= 2 && lines.every((l) => l.toLowerCase().includes(user) || /SYSTEM/i.test(l)) && !lines.some((l) => /\(I\)/.test(l)), lines);
+    // Administrators may show up when the folder was made by an elevated process (as on CI); they
+    // can read any file anyway. Other users, Users, Everyone and Authenticated Users must not.
+    check('Windows: the folder\'s ACL has only the user, SYSTEM and Administrators, not inherited', lines.length >= 2 && lines.every((l) => l.toLowerCase().includes(user) || /SYSTEM|Administrators/i.test(l)) && !lines.some((l) => /\(I\)/.test(l)) && !lines.some((l) => /BUILTIN\\Users|Everyone|Authenticated Users/i.test(l)), lines);
     check('Windows: the ACL is set once (a marker remembers it)', fs.existsSync(path.join(secret, '.owner-only')));
   } else {
     check('macOS/Linux: the folder is 0700', (fs.statSync(secret).mode & 0o777) === 0o700);

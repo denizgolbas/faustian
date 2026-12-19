@@ -54,8 +54,9 @@ async function ensureWorktree(home, id, branch, base) {
   const worktree = path.join(root, id);
   const list = await ok(home, ['worktree', 'list', '--porcelain']);
   // git lists real paths, and the home folder may be reached through a link (/var is /private/var on
-  // macOS); on Windows it writes C:/Users/… where Node writes C:\Users\…, in either case.
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+  // macOS); on Windows it writes C:/Users/… where Node writes C:\Users\…, in either case, and long
+  // names where a path may hold short ones (C:\Users\RUNNER~1): the native realpath expands those.
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
   const there = list.split('\n\n').map((block) => ({
     path: (/^worktree (.*)$/m.exec(block) || [])[1],
     branch: ((/^branch refs\/heads\/(.*)$/m.exec(block) || [])[1]) || '',

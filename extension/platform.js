@@ -93,8 +93,9 @@ function protectDir(dir) {
 function searchPath(home = os.homedir(), env = process.env, platform = process.platform) {
   const pathVar = envValue(env, 'PATH');
   if (platform !== 'win32') {
+    const p = path.posix;
     return [...new Set([
-      path.join(home, '.local/bin'), path.join(home, '.local/share/mise/shims'), path.join(home, '.npm-global/bin'), path.join(home, '.bun/bin'), path.join(home, '.opencode/bin'),
+      p.join(home, '.local/bin'), p.join(home, '.local/share/mise/shims'), p.join(home, '.npm-global/bin'), p.join(home, '.bun/bin'), p.join(home, '.opencode/bin'),
       '/opt/homebrew/bin', '/usr/local/bin', '/snap/bin', ...pathVar.split(':').filter(Boolean), '/usr/bin', '/bin',
     ])];
   }

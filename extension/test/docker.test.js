@@ -116,15 +116,18 @@ function discovery() {
   fs.writeFileSync(path.join(tlsDir, 'ca.pem'), 'CA');
   fs.writeFileSync(path.join(home, '.docker', 'config.json'), JSON.stringify({ currentContext: 'desktop-linux', auths: { 'x': { auth: 'c2VjcmV0' } } }));
   check('context folder is the sha256 of its name', engines.contextHash('desktop-linux') === crypto.createHash('sha256').update('desktop-linux').digest('hex'));
-  const list = engines.candidates({ home, env: {} });
+  // The macOS and Linux sockets (Windows has named pipes instead, checked below).
+  const posix = { platformName: 'linux' };
+  const list = engines.candidates({ home, env: {}, ...posix });
   const ids = list.map((c) => c.id);
   check('contexts found; current one first', ids[0] === 'context:desktop-linux' && list[0].current, ids);
   check('one socket listed once (a link to it is the same)', list.filter((c) => c.endpoint.path && fs.realpathSync(c.endpoint.path) === fs.realpathSync(desktopSock)).length === 1, ids);
   check('ssh and tls contexts parsed', list.some((c) => c.endpoint.kind === 'ssh' && c.endpoint.target === 'deploy@build.example' && c.endpoint.port === 2222) && list.some((c) => c.endpoint.kind === 'tcp' && c.endpoint.tls && String(c.endpoint.tls.ca) === 'CA'), list.map((c) => c.endpoint));
-  check('known sockets: OrbStack and a colima profile', list.some((c) => c.endpoint.path && c.endpoint.path.includes('.orbstack')) && list.some((c) => c.endpoint.path && c.endpoint.path.includes('.colima/work')));
-  const withHost = engines.candidates({ home, env: { DOCKER_HOST: 'tcp://127.0.0.1:2375' } });
+  check('known sockets: OrbStack and a colima profile', list.some((c) => c.endpoint.path && c.endpoint.path.includes('.orbstack')) && list.some((c) => c.endpoint.path && c.endpoint.path.includes(path.join('.colima', 'work'))));
+  const withHost = engines.candidates({ home, env: { DOCKER_HOST: 'tcp://127.0.0.1:2375' }, ...posix });
   check('DOCKER_HOST comes first and is the current one', withHost[0].source === 'env' && withHost[0].current && !withHost.find((c) => c.id === 'context:desktop-linux').current);
-  const viaShell = engines.candidates({ home, env: {}, shellEnv: { DOCKER_CONTEXT: 'server' } });
+  const viaShell = engines.candidates({ home, env: {}, shellEnv: { DOCKER_CONTEXT: 'server' }, ...posix });
+  check('Windows: the Docker Desktop and Podman named pipes are known', engines.knownSockets(home, {}, 'win32').includes('\\\\.\\pipe\\docker_engine') && engines.knownSockets(home, {}, 'win32').every((p) => p.startsWith('\\\\.\\pipe\\')));
   check('DOCKER_CONTEXT from the login shell picks the context', viaShell[0].id === 'context:server');
   check('parseHost', engines.parseHost('unix:///var/run/docker.sock').path === '/var/run/docker.sock' && engines.parseHost('tcp://h:1').port === 1 && engines.parseHost('ssh://u@h').target === 'u@h' && engines.parseHost('npipe:////./pipe/x').path === '\\\\.\\pipe\\x');
   check('kind from a socket path', engines.kindFromPath('/u/.orbstack/run/docker.sock') === 'orbstack' && engines.kindFromPath('/u/.colima/default/docker.sock') === 'colima' && engines.kindFromPath('/run/user/1/podman/podman.sock') === 'podman' && engines.kindFromPath('/u/.docker/run/docker.sock') === 'desktop');
