@@ -6,7 +6,8 @@ const os = require('os');
 const path = require('path');
 const { readTable } = require('./tables');
 const i18n = require('./i18n');
-const simulators = require('./simulators');
+const hub = require('./remote/client');
+const ios = require('./devices/ios');
 
 const HOME = os.homedir();
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
@@ -57,81 +58,104 @@ class PreviewPanel {
     this.ready = false;
     /** What is shown: the chat, its files (newest first) and the subagent picked in it. */
     this.current = { chat: null, files: [], select: null, sub: null };
-    /** The booted simulators, shown as cards after the files; their screens stream while picked. */
+    /**
+     * The running devices (from the hub's device service), shown as cards after the files, and the
+     * runs of the chat's folder. A picked device's screen streams from the hub while the panel is
+     * in sight; the hub sends a new frame each time the page says it has shown the last one.
+     */
     this.sims = [];
-    this.simMark = '';
-    this.simTimer = null;
-    /** Bumped to stop the screen streaming now. */
-    this.streamToken = 0;
-    this.ack = null;
+    this.runs = new Map();
+    /** The device whose frames this panel receives, and its newest frame (for Save). */
+    this.streaming = null;
     this.lastFrame = null;
+    this.lastFrameDevice = null;
+    /** Set by devicesui.js: the device toolbar's actions (appearance, link, location…). */
+    this.deviceAction = null;
+    hub.devEvents.on('devEvent', (m) => this.onDeviceEvent(m));
+    hub.devEvents.on('devFrame', (m) => this.onFrame(m));
+    hub.devEvents.on('connected', () => { if (this.panel && this.panel.visible) { hub.devSend({ t: 'devList', on: true }); } if (this.streaming) { hub.devSend({ t: 'devWatch', device: this.streaming, on: true }); } });
+    /**
+     * Cards another part of Faustian adds after the files, in every chat's strip (Docker logs and
+     * inspect views, keys starting with `dk:`): `{cards(), open(key, post), close(), message(m)}`.
+     */
+    this.extra = null;
   }
 
-  /** Sets the simulator list ahead of the panel's own check, so a simulator can be shown at once. */
+  /** Sets the device list ahead of the hub's next one, so a device can be shown at once. */
   setSims(list) {
-    this.sims = list;
-    this.simMark = JSON.stringify(list);
+    this.sims = list.filter((d) => d.state === 'booted').map((d) => ({ udid: d.id, name: d.name, runtime: d.runtime, platform: d.platform }));
   }
 
-  /** Checks every few seconds, while the panel is in sight, which simulators are booted. */
-  watchSims() {
-    clearInterval(this.simTimer);
-    const tick = async () => {
-      if (!this.panel || !this.panel.visible) { return; }
-      const list = await simulators.booted();
-      const mark = JSON.stringify(list);
-      if (mark === this.simMark || !this.panel) { return; }
-      this.setSims(list);
+  onDeviceEvent(m) {
+    if (m.kind === 'list' && Array.isArray(m.list)) {
+      const next = m.list.filter((d) => d.state === 'booted').map((d) => ({ udid: d.id, name: d.name, runtime: d.runtime, platform: d.platform }));
+      if (JSON.stringify(next) === JSON.stringify(this.sims)) { return; }
+      this.sims = next;
       this.post();
-    };
-    tick();
-    this.simTimer = setInterval(tick, 5000);
+    } else if (m.kind === 'run' && m.run) {
+      const before = this.runs.get(m.run.id);
+      this.runs.set(m.run.id, m.run);
+      if (!this.panel || !this.ready) { return; }
+      if (!before) { this.post(); return; }
+      this.panel.webview.postMessage({ type: 'run', run: { ...m.run, key: `run:${m.run.id}` } });
+    }
   }
 
-  /** Streams a simulator's screen: a new picture as soon as the page has shown the last one. */
-  startStream(udid, key) {
-    const token = ++this.streamToken;
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    (async () => {
-      while (this.panel && token === this.streamToken) {
-        if (!this.panel.visible) { await sleep(500); continue; }
-        const started = Date.now();
-        let file;
-        try { file = await simulators.shot(udid); }
-        catch (err) {
-          if (token !== this.streamToken || !this.panel) { break; }
-          this.panel.webview.postMessage({ type: 'frameError', file: key });
-          await sleep(2000);
-          continue;
-        }
-        if (token !== this.streamToken || !this.panel) { break; }
-        this.lastFrame = file;
-        this.panel.webview.postMessage({ type: 'frame', file: key, src: `${this.panel.webview.asWebviewUri(vscode.Uri.file(file))}?t=${Date.now()}` });
-        await new Promise((r) => { this.ack = r; setTimeout(r, 1500); });
-        this.ack = null;
-        const wait = 120 - (Date.now() - started);
-        if (wait > 0) { await sleep(wait); }
-      }
-    })();
+  /** Keeps the list of running devices fresh while the panel is in sight, and only then. */
+  watchSims() {
+    const sync = () => {
+      const on = !!(this.panel && this.panel.visible);
+      hub.devSend({ t: 'devList', on });
+      // A hidden panel takes no frames; it asks again when it is back.
+      if (this.streaming) { hub.devSend({ t: 'devWatch', device: this.streaming, on }); }
+    };
+    sync();
+    this.panel.onDidChangeViewState(sync);
+    hub.devCall('runs.list', {}, { timeout: 10000 }).then((data) => { for (const r of data.runs || []) { this.runs.set(r.id, r); } this.post(); }).catch(() => {});
+  }
+
+  /** Streams a device's screen from the hub. */
+  startStream(udid) {
+    if (this.streaming === udid) { return; }
+    this.stopStream();
+    this.streaming = udid;
+    if (this.panel && this.panel.visible) { hub.devSend({ t: 'devWatch', device: udid, on: true }); }
   }
 
   stopStream() {
-    this.streamToken += 1;
-    if (this.ack) { this.ack(); }
+    if (this.streaming) { hub.devSend({ t: 'devWatch', device: this.streaming, on: false }); }
+    this.streaming = null;
   }
 
-  /** What the page asks of the simulator shown: a touch, a swipe, typing, the home button. */
+  onFrame(m) {
+    if (!this.panel || m.device !== this.streaming) { return; }
+    this.lastFrame = m.jpeg;
+    this.lastFrameDevice = m.device;
+    this.panel.webview.postMessage({ type: 'frame', device: m.device, src: `data:image/${m.jpeg.startsWith('iVBOR') ? 'png' : 'jpeg'};base64,${m.jpeg}` });
+  }
+
+  /** The device of the card shown: a device card, or the device of a run card. */
+  shownDevice() {
+    const key = this.current.select || '';
+    if (key.startsWith('sim:')) { return key.slice(4); }
+    if (key.startsWith('run:')) { const r = this.runs.get(key.slice(4)); return r ? r.device.id : null; }
+    return null;
+  }
+
+  /** What the page asks of the device shown: a touch, a swipe, typing, the home button. */
   async simInput(m) {
     const key = this.current.select || '';
-    if (!key.startsWith('sim:') || m.file !== key) { return; }
-    const udid = key.slice(4);
+    if (m.file !== key) { return; }
+    const udid = this.shownDevice();
+    if (!udid) { return; }
     const a = Array.isArray(m.a) ? m.a.map(Number) : [];
+    const input = (args) => hub.devCall('device.input', { device: udid, ...args }, { timeout: 30000 });
     try {
-      if (m.type === 'simTap' && a.length === 2) { await simulators.tap(udid, a[0], a[1]); }
-      else if (m.type === 'simSwipe' && a.length === 4) { await simulators.swipe(udid, a[0], a[1], a[2], a[3]); }
-      else if (m.type === 'simText' && typeof m.text === 'string' && m.text) { await simulators.type(udid, m.text); }
-      else if (m.type === 'simKey') { await simulators.key(udid, String(m.key)); }
-      else if (m.type === 'simHome') { await simulators.home(udid); }
+      if (m.type === 'simTap' && a.length === 2) { await input({ action: 'tap', x: a[0], y: a[1] }); }
+      else if (m.type === 'simSwipe' && a.length === 4) { await input({ action: 'swipe', x: a[0], y: a[1], x2: a[2], y2: a[3] }); }
+      else if (m.type === 'simText' && typeof m.text === 'string' && m.text) { await input({ action: 'text', text: m.text }); }
+      else if (m.type === 'simKey') { await input({ action: 'key', key: String(m.key) }); }
+      else if (m.type === 'simHome') { await input({ action: 'home' }); }
     } catch (err) {
       this.log('simulator input failed', { type: m.type, error: String(err && err.message || err).slice(0, 300) });
       vscode.window.setStatusBarMessage(i18n.t('simFailed', String(err && err.message || err).split('\n')[0].slice(0, 120)), 5000);
@@ -140,15 +164,15 @@ class PreviewPanel {
 
   /** Keeps the picture shown last on the Desktop. */
   saveFrame() {
-    if (!this.lastFrame || !fs.existsSync(this.lastFrame)) { return; }
-    const sim = this.sims.find((s) => `sim:${s.udid}` === this.current.select);
+    if (!this.lastFrame || this.lastFrameDevice !== this.shownDevice()) { return; }
+    const sim = this.sims.find((s) => s.udid === this.lastFrameDevice);
     const d = new Date();
     const two = (n) => String(n).padStart(2, '0');
     const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
     const name = `${(sim ? sim.name : 'Simulator').replace(/[/\\:]/g, '-')} ${stamp}.jpg`;
     const target = path.join(HOME, 'Desktop', name);
     try {
-      fs.copyFileSync(this.lastFrame, target);
+      fs.writeFileSync(target, Buffer.from(this.lastFrame, 'base64'));
       vscode.window.setStatusBarMessage(i18n.t('simSaved', name), 5000);
     } catch (err) {
       vscode.window.showWarningMessage(String(err.message || err));
@@ -168,11 +192,11 @@ class PreviewPanel {
     this.current = { chat, files, select: select || files[0] || (sub ? `sub:${sub.id}` : null), sub: sub || null };
     this.subMark = '';
     if (!this.panel) {
-      if (!files.length && !sub && !String(this.current.select || '').startsWith('sim:')) { return; }
+      if (!files.length && !sub && !/^(sim|run|dk):/.test(String(this.current.select || ''))) { return; }
       this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: (chatColumn || 1) + 1, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
       this.panel.iconPath = new vscode.ThemeIcon('eye');
       this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
-      this.panel.onDidDispose(() => { this.stopStream(); clearInterval(this.simTimer); this.panel = null; this.ready = false; });
+      this.panel.onDidDispose(() => { this.stopStream(); hub.devSend({ t: 'devList', on: false }); this.panel = null; this.ready = false; });
       this.watchSims();
       this.allow();
       this.panel.webview.html = this.html(this.panel.webview);
@@ -204,14 +228,18 @@ class PreviewPanel {
   receive(m) {
     const chat = this.current.chat && this.current.chat.id;
     if (m.type === 'ready') { this.ready = true; this.post(); }
+    else if (this.extra && /^docker[A-Z]/.test(String(m.type))) { this.extra.message(m); }
     else if (m.type === 'select') {
       if (this.act && chat) { this.act({ type: 'select', chat, file: m.file }); }
       this.sendContent(m.file);
     }
-    else if (m.type === 'frameShown') { if (this.ack) { this.ack(); } }
+    else if (m.type === 'frameShown') { if (this.streaming) { hub.devSend({ t: 'devAck', device: this.streaming }); } }
     else if (['simTap', 'simSwipe', 'simText', 'simKey', 'simHome'].includes(m.type)) { this.simInput(m); }
     else if (m.type === 'simSave') { this.saveFrame(); }
-    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { simulators.front(); }
+    else if (m.type === 'simAction' && this.deviceAction) { const d = this.shownDevice(); if (d) { this.deviceAction(d, String(m.action), this.runs.get(String(this.current.select || '').slice(4))); } }
+    else if (m.type === 'runAction' && this.deviceAction) { const r = this.runs.get(String(m.run)); if (r) { this.deviceAction(r.device.id, `run.${m.action}`, r, m); } }
+    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { ios.front(String(m.file).slice(4)); }
+    else if (m.type === 'open' && String(m.file).startsWith('run:')) { const r = this.runs.get(String(m.file).slice(4)); if (r && this.deviceAction) { this.deviceAction(r.device.id, 'run.log', r); } }
     else if ((m.type === 'openFile' || m.type === 'openDiff') && this.act && chat) { this.act({ ...m, chat }); }
     else if (m.type === 'open' && isWeb(m.file)) { require('./browser').openUsual(m.file); }
     else if (m.type === 'open') { this.openFile(m.file, this.panel.viewColumn); }
@@ -221,7 +249,7 @@ class PreviewPanel {
   /** Lets the page load the files it shows (by their folders) and its own scripts. */
   allow() {
     const folders = [...new Set(this.current.files.filter((f) => !isWeb(f)).map((f) => path.dirname(f)))].map((d) => vscode.Uri.file(d));
-    this.panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), vscode.Uri.file(simulators.DIR), ...folders] };
+    this.panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), ...folders] };
   }
 
   /** Address of a file for the page; the modified time makes a rewritten file show its new content. */
@@ -247,21 +275,34 @@ class PreviewPanel {
       return card;
     });
     const sims = this.sims.map((s) => ({ ...s, key: `sim:${s.udid}` }));
-    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims });
+    // The runs of the chat's folder, newest first; a run another folder started is not shown here.
+    const folder = this.current.chat && this.current.chat.cwd;
+    const runs = [...this.runs.values()].filter((r) => !folder || r.folder === folder || r.folder.startsWith(folder + path.sep)).sort((a, b) => b.startedAt - a.startedAt).slice(0, 4).map((r) => ({ ...r, key: `run:${r.id}` }));
+    const docker = this.extra ? this.extra.cards() : [];
+    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs, docker });
   }
 
   /** Sends the full content of the file picked in the page. */
   sendContent(file) {
     if (!this.panel) { return; }
-    if (String(file).startsWith('sim:')) {
-      const sim = this.sims.find((s) => `sim:${s.udid}` === file);
+    if (this.extra && !String(file).startsWith('dk:')) { this.extra.close(); }
+    if (this.extra && String(file).startsWith('dk:')) {
+      this.stopStream();
+      this.current.select = file;
+      this.extra.open(file, (message) => { if (this.panel) { this.panel.webview.postMessage(message); } });
+      return;
+    }
+    if (String(file).startsWith('sim:') || String(file).startsWith('run:')) {
+      const run = String(file).startsWith('run:') ? this.runs.get(String(file).slice(4)) : null;
+      const sim = run ? { udid: run.device.id, name: run.device.name, platform: run.device.platform } : this.sims.find((s) => `sim:${s.udid}` === file);
       if (!sim) { return; }
       this.current.select = file;
-      this.stopStream();
-      simulators.canTouch().then((touch) => {
+      // Touch needs idb on iOS; Android takes input through adb.
+      const touch = sim.platform === 'android' ? Promise.resolve(true) : ios.canTouch();
+      touch.then((ok) => {
         if (!this.panel || this.current.select !== file) { return; }
-        this.panel.webview.postMessage({ type: 'content', file, kind: 'sim', name: sim.name, runtime: sim.runtime, touch });
-        this.startStream(sim.udid, file);
+        this.panel.webview.postMessage({ type: 'content', file, kind: 'sim', name: sim.name, runtime: sim.runtime, platform: sim.platform || 'ios', touch: ok, run: run ? { ...run, key: file } : null });
+        this.startStream(sim.udid);
       });
       return;
     }
@@ -315,6 +356,7 @@ class PreviewPanel {
   <script nonce="${nonce}" src="${asset('md.js')}"></script>
   <script nonce="${nonce}" src="${asset('hljs', 'highlight.min.js')}"></script>
   <script nonce="${nonce}" src="${asset('steps.js')}"></script>
+  <script nonce="${nonce}" src="${asset('dockerview.js')}"></script>
   <script nonce="${nonce}" type="module" src="${asset('previewview.js')}"></script>
 </body>
 </html>`;

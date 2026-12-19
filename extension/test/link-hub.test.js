@@ -28,7 +28,7 @@ function fakeWindow(label, chats, sessions) {
       let at;
       while ((at = buf.indexOf('\n')) >= 0) {
         const m = JSON.parse(buf.slice(0, at)); buf = buf.slice(at + 1);
-        if (m.t === 'welcome') { w.id = m.window; w.protocol = m.protocol; resolve(w); }
+        if (m.t === 'welcome') { w.id = m.window; w.protocol = m.protocol; w.features = m.features || []; resolve(w); }
         if (m.t === 'status') { w.status = m; }
         if (m.t === 'request') {
           w.requests.push(m.kind);
@@ -41,6 +41,7 @@ function fakeWindow(label, chats, sessions) {
           }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'a1', toolName: 'Claude Code', label: 'Work' }] }; }
           if (m.kind === 'projects') { reply = { ok: true, data: [{ name: 'proj', path: '/p/proj' }] }; }
+          if (m.kind === 'docker') { reply = { ok: true, data: { op: m.op, args: m.args, grants: m.grants } }; }
           s.write(JSON.stringify({ t: 'reply', id: m.id, ...reply }) + '\n');
         }
       }
@@ -66,20 +67,23 @@ const portOpen = (port) => new Promise((r) => {
 async function main() {
   const hubPath = path.join(__dirname, '..', 'remote', 'hub.js');
   const hub = spawn(process.env.HUB_NODE || process.execPath, [hubPath], { env: { ...process.env, HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
-  process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); });
+  process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
   for (let i = 0; i < 50 && !fs.existsSync(SOCK); i++) { await sleep(100); }
   check('hub socket is up', fs.existsSync(SOCK));
 
   // Link with no window yet: it connects; asking for accounts says no window is open.
   const c = link.connect({ name: 'test', reconnect: false });
   const me = await c.call('whoami');
-  check('whoami: a client with the read grant', me.role === 'client' && me.grants.includes('read'), JSON.stringify(me));
+  check('whoami: a local client without a token or a chat is the user\'s terminal', me.role === 'terminal' && me.grants.includes('read') && me.grants.includes('control'), JSON.stringify(me));
   try { await c.call('accounts.list'); check('accounts with no window refused', false); } catch (err) { check('accounts with no window refused', /no Faustian window/.test(err.message), err.message); }
 
   const transcriptA = Array.from({ length: 30 }, (_, i) => ({ at: i, kind: 'agent', text: `line ${i}` }));
   const w1 = await fakeWindow('One', [chat('c1', 'Deli Recep'), chat('c2', 'Varyemez Temel', 'running')], { c1: transcriptA });
   const w2 = await fakeWindow('Two', [chat('c3', 'Uzun Temel')], {});
-  check('windows are told the hub protocol', w1.protocol === 2);
+  check('windows are told the hub protocol', w1.protocol === 3);
+  // A window replaces a hub that lacks a service it uses (remote/client.js NEEDS).
+  const needs = fs.readFileSync(path.join(__dirname, '..', 'remote', 'client.js'), 'utf8').match(/const NEEDS = (\[[^\]]*\])/);
+  check('the hub has every feature a window needs', needs && JSON.parse(needs[1].replace(/'/g, '"')).every((f) => w1.features.includes(f)), w1.features);
   await sleep(300);
 
   const list = await c.call('chats.list');
@@ -109,6 +113,22 @@ async function main() {
   check('accounts through a window', accounts.length === 1 && accounts[0].label === 'Work');
   const projects = await c.call('projects.list');
   check('projects through a window', projects.length === 1 && projects[0].name === 'proj');
+  // Docker lives in the windows for now: its rows go to a window with the caller's grants.
+  const docker = await c.call('docker.logs', { target: 'api', tail: 50 });
+  check('docker reads go to a window with the grants', docker.op === 'docker.logs' && docker.args.tail === 50 && docker.grants.includes('read'), docker);
+  const restartByUser = await c.call('docker.restart', { target: 'api' });
+  check('the user\'s terminal may restart a container (the window decides)', restartByUser.op === 'docker.restart' && restartByUser.grants.includes('docker'), restartByUser);
+  // An agent (here a command run where its chat is gone: it reads only) has no docker grant.
+  const reader = link.connect({ name: 'test', chat: 'gone', reconnect: false });
+  const readerLogs = await reader.call('docker.logs', { target: 'api' });
+  check('an agent reads Docker with the read grant only', readerLogs.grants.join() === 'read', readerLogs);
+  const restart = await reader.call('docker.restart', { target: 'api' }).catch((e) => e);
+  check('docker restart needs the docker grant', restart instanceof Error && /docker grant/.test(restart.message));
+  reader.close();
+  // What the user's terminal may do: every grant, the new services' too.
+  check('the terminal has the items, projects, devices and docker grants', ['items', 'projects', 'devices', 'docker'].every((g) => me.grants.includes(g)), JSON.stringify(me.grants));
+  const prune = await c.call('docker.prune', {}).catch((e) => e);
+  check('docker prune is not a Link operation', prune instanceof Error && /unknown operation/.test(prune.message));
 
   // A client that behaves like a window registers nothing and gets no requests.
   const rogue = await new Promise((resolve) => {

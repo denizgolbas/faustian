@@ -15,7 +15,7 @@ const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const remote = require('./remote/client');
 const { PreviewPanel } = require('./preview');
-const simulators = require('./simulators');
+const devicesui = require('./devicesui');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
@@ -24,9 +24,14 @@ const report = require('./report');
 const backup = require('./backup');
 const browser = require('./browser');
 const mcp = require('./mcp');
+const agentLink = require('./mcp-server/window');
+const mcpClients = require('./mcp-server/clients');
+const dockerui = require('./dockerui');
+const resourcesui = require('./resourcesui');
 const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
+const workitems = require('./workitems/window');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -652,8 +657,8 @@ function syncPreview(select) {
   if (select) { entry.select = select; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
-  const valid = entry.select && (entry.files.includes(entry.select) || entry.select.startsWith('sim:') || (sub && entry.select === subKey(sub.id)));
-  preview.show({ id: entry.session.id, title: titleOf(entry.session), color }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
+  const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|run|dk):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
+  preview.show({ id: entry.session.id, title: titleOf(entry.session), color, cwd: entry.session.cwd }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
 }
 
 /** The preview panel's name for a chat's subagent, next to the paths of its files. */
@@ -706,26 +711,76 @@ function addProduced(entry, file) {
   log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
   // A file a running subagent writes joins the list without taking the panel away from it.
   // Nor does it take the panel away from a simulator being watched.
-  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || String(entry.select || '').startsWith('sim:') ? undefined : file); }
+  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || /^(sim|run|dk):/.test(String(entry.select || '')) ? undefined : file); }
 }
 
-/** Shows a booted simulator's screen in the preview beside the chat in front, asking which when several run. */
-async function showSimulator() {
-  const list = await simulators.booted();
-  if (!list.length) { vscode.window.showInformationMessage(t('simNone')); return; }
+/** Shows a Docker card (logs, compose output, inspect) in the preview beside the chat in front, or on its own. */
+function showDockerCard(key) {
+  if (!preview) { return; }
   const entry = frontChat();
-  if (!entry || !preview) { vscode.window.showInformationMessage(t('simNoChat')); return; }
-  let sim = list[0];
-  if (list.length > 1) {
-    const picked = await vscode.window.showQuickPick(list.map((s) => ({ label: `$(device-mobile) ${s.name}`, description: s.runtime, sim: s })), { placeHolder: t('simPick') });
-    if (!picked) { return; }
-    sim = picked.sim;
-  }
-  preview.setSims(list);
-  entry.select = `sim:${sim.udid}`;
-  log('simulator shown', { name: sim.name, runtime: sim.runtime });
-  syncPreview();
+  if (entry) { entry.select = key; syncPreview(); }
+  else { preview.show({ id: 'docker', title: 'Docker', color: '' }, [], vscode.ViewColumn.One, key); }
   preview.reveal();
+}
+
+/** Puts text into the message box of the chat in front, for the user to add to and send; false when no chat is open. */
+function toFrontComposer(text) {
+  const entry = frontChat();
+  if (!entry) { return false; }
+  entry.panel.webview.postMessage({ type: 'insert', text });
+  entry.panel.reveal(entry.panel.viewColumn, false);
+  return true;
+}
+
+/** Each open chat's agent process, for the Resources view. */
+function agentProcesses() {
+  return [...open.values()].map((o) => ({ id: o.session.id, name: o.session.nickname, color: o.session.account.color || TOOL_COLORS[o.session.account.tool], pid: o.session.connection && o.session.connection.child ? o.session.connection.child.pid : 0, state: o.session.state }));
+}
+
+/**
+ * Shows a device's screen in the preview beside the chat in front, asking which when several are
+ * there. Shut-down devices are listed too: picking one boots it (see devicesui.js).
+ */
+async function showSimulator() {
+  if (!preview) { return; }
+  let list;
+  try { list = await devicesui.listForShow(); } catch (err) { vscode.window.showErrorMessage(t('devFailed', err.message)); return; }
+  if (!list.length) { vscode.window.showInformationMessage(t('simNone')); return; }
+  list.sort((a, b) => (b.state === 'booted') - (a.state === 'booted') || a.name.localeCompare(b.name));
+  let device = list.length === 1 || (list[0].state === 'booted' && list[1].state !== 'booted') ? list[0] : null;
+  if (!device) {
+    const picked = await vscode.window.showQuickPick(list.map((d) => ({ label: `${d.state === 'booted' ? '$(circle-filled)' : '$(circle-outline)'} ${d.name}`, description: [d.runtime, t(`devState.${d.state}`)].filter(Boolean).join(' · '), d })), { placeHolder: t('simPick') });
+    if (!picked) { return; }
+    device = picked.d;
+  }
+  try { await devicesui.showDevice(device); } catch (err) { vscode.window.showErrorMessage(t('devFailed', err.message)); }
+}
+
+/**
+ * Picks a card (`sim:<id>` or `run:<id>`) in the preview beside the chat in front. With no chat
+ * open, the preview shows it on its own, for the workspace's folder.
+ */
+function showDeviceKey(key) {
+  const entry = frontChat();
+  if (!preview) { return; }
+  if (entry) { entry.select = key; syncPreview(); }
+  else { preview.show({ id: 'devices', title: t('devPreviewTitle'), color: '', cwd: (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath || '' }, [], vscode.ViewColumn.Active, key); }
+  preview.reveal();
+}
+
+/** Shows a device's screen in the preview. */
+function showDeviceCard(device) {
+  if (!preview) { return; }
+  preview.setSims([...preview.sims.filter((s) => s.udid !== device.id).map((s) => ({ ...s, id: s.udid, state: 'booted' })), device]);
+  log('device shown', { name: device.name, runtime: device.runtime });
+  showDeviceKey(`sim:${device.id}`);
+}
+
+/** Shows a run's card in the preview, so its progress and then its screen show there. */
+function showRunCard(run) {
+  if (!preview) { return; }
+  preview.runs.set(run.id, run);
+  showDeviceKey(`run:${run.id}`);
 }
 
 /**
@@ -893,7 +948,9 @@ const linkedTo = (session) => [...(links.get(session.id) || [])].map((id) => ope
 /** Tells an agent, in front of its next prompt, which agents it is connected to and how to message them. */
 function introduce(session) {
   const peers = linkedTo(session);
-  session.preface = peers.length ? t('lIntro', peers.map((p) => `${p.nickname} (${TOOLS[p.account.tool].name}, ${p.cwd.replace(HOME, '~')})`).join('; ')) : '';
+  // Before its agent has started, a chat is taken to get the `faustian` server when it would be offered.
+  const mcpTools = session.mcpGiven !== undefined ? session.mcpGiven : !!agentLink.server(session);
+  session.preface = peers.length ? t(mcpTools ? 'lIntroMcp' : 'lIntro', peers.map((p) => `${p.nickname} (${TOOLS[p.account.tool].name}, ${p.cwd.replace(HOME, '~')})`).join('; ')) : '';
 }
 
 /** Sets whether agent `aId` may message agent `bId`; toggles the current setting. */
@@ -1659,13 +1716,13 @@ async function pickPlace(listing) {
   return chosen && chosen[0] ? { cwd: chosen[0].fsPath, project: true } : undefined;
 }
 
-/** Starts a chat without asking anything: this account, this folder, this first message. */
-function startChat(context, account, cwd, prompt) {
+/** Starts a chat without asking anything: this account, this folder, this first message; or an earlier chat again (`resumeId`). */
+function startChat(context, account, cwd, prompt, resumeId) {
   let command;
   try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return null; }
   const session = new AgentSession({ account, nickname: nextNickname(), cwd, command });
   openPanel(context, session);
-  session.start(prompt);
+  session.start(prompt, resumeId);
   return session;
 }
 
@@ -1891,7 +1948,8 @@ function attachPanel(context, session, panel) {
   // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); };
+  agentLink.attach(session);
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); workitems.turnEnded(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
@@ -1975,6 +2033,7 @@ function attachPanel(context, session, panel) {
   });
   panel.onDidDispose(() => {
     session.close();
+    agentLink.detach(session);
     open.delete(session.id);
     remote.chatsChanged();
     saveOpenChats();
@@ -2006,6 +2065,7 @@ async function chatAction(context, session, m, insert) {
         break;
       }
       session.autoRelays = 0;
+      agentLink.userWrote(session);
       session.send(m.text);
       break;
     case 'cancel': session.cancel(); break;
@@ -2109,16 +2169,21 @@ function activate(context) {
   AgentSession.log = log;
   // Agents learn that the user has a preview beside the chat, so that they point at files there
   // instead of opening them in another app.
-  AgentSession.systemNote = () => (autoPreviewMode() === 'off' ? '' : [
+  // Agents with the `faustian` server also learn that they can reach the other agents with it.
+  AgentSession.systemNote = (session) => [autoPreviewMode() === 'off' ? '' : [
     'You are running inside Faustian, an editor that shows this chat in a tab. Beside the chat the user has a preview panel.',
     'To show the user an image, PDF, spreadsheet, CSV, Markdown or HTML file, write its full absolute path in your reply, one path per file and no wildcards; Faustian then shows it in that panel.',
     'Images and PDFs you read with your file reading tool are shown there as well.',
     'Do not open files with `open`, a browser or another app to show them to the user, unless the user asks for that app.',
-  ].join(' '));
+  ].join(' '), agentLink.note(session)].filter(Boolean).join('\n\n');
   // Every chat gets the MCP servers that apply to its account and folder (see mcp.js and the MCP panel).
-  AgentSession.mcpFor = (account, cwd, caps) => {
+  // Faustian's own `faustian` server comes first, with the chat's token (see mcp-server/).
+  mcp.setBuiltin({ name: 'faustian', command: process.execPath, args: [path.join(__dirname, 'mcp-server', 'server.js')] });
+  AgentSession.mcpFor = (account, cwd, caps, session) => {
     const skipped = [];
-    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account), { path: SEARCH_PATH, skipped });
+    const builtin = agentLink.server(session);
+    const servers = mcp.forSession(account, cwd, caps, nativeMcp(account), { path: SEARCH_PATH, skipped, builtin });
+    if (session) { session.mcpGiven = !!builtin && servers.includes(builtin); }
     log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name), missingCommand: skipped });
     return servers;
   };
@@ -2179,6 +2244,10 @@ function activate(context) {
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
   preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log, previewAction);
   selfTest(context);
+  // Docker and memory (docs/plans/docker.md) live in their own modules; their logs, compose output
+  // and inspect views are cards of the preview panel.
+  dockerui.activate(context, { log, searchPath: SEARCH_PATH, preview: () => preview, showCard: showDockerCard, toChat: toFrontComposer, openLink: (url, how) => openLink(frontChat(), url, how) });
+  resourcesui.activate(context, { log, searchPath: SEARCH_PATH, sessions: agentProcesses, docker: dockerui.getService, wantStats: dockerui.wantStats });
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },
     { dispose: () => preview.dispose() },
@@ -2231,10 +2300,28 @@ function activate(context) {
   reloadButton(context);
   updates.start(context, log);
   context.subscriptions.push(vscode.commands.registerCommand('faustian.chooseAgentNames', () => names.pickStyle(t)));
+  // Agents and MCP clients reach this window's chats through the hub (mcp-server/).
+  agentLink.init({
+    t,
+    log,
+    sessionOf: (id) => open.get(id)?.session || null,
+    sessions: () => [...open.values()].map((o) => o.session),
+    links,
+    link: (a, b) => { if (!(links.get(a) || new Set()).has(b)) { toggleLink(a, b); } },
+    limit: AUTO_RELAY_LIMIT,
+    toHub: (msg) => remote.toHub(msg),
+    chatAction: (session, m) => chatAction(context, session, m, () => {}),
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    projects: () => projects.list(),
+    startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
+  });
+  mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
   require('./cli/install').activate(context, t);
   // Phone access: this window joins the hub if one runs, and answers the phones through it.
   remote.init({
+    agentLink,
     context,
     t,
     log,
@@ -2247,8 +2334,11 @@ function activate(context) {
     toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
     titleOf,
     projects: () => projects.list(),
+    docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
   });
+  // Devices and runs (devicesui.js; the work is done by the hub's device service).
+  devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
   context.subscriptions.push(
     vscode.commands.registerCommand('faustian.remote.pair', () => remote.pair()),
     vscode.commands.registerCommand('faustian.remote.menu', () => remote.menu()),
@@ -2257,6 +2347,18 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.remote.namedTunnelToken', () => remote.setNamedToken()),
     vscode.workspace.onDidChangeConfiguration((e) => remote.settingsChanged(e)),
   );
+  // Projects: work items kept by the hub, started and continued in chats here.
+  workitems.init({
+    context,
+    log,
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    startChat: (account, cwd) => startChat(context, account, cwd),
+    canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
+    sessions: () => [...open.values()].map((o) => o.session),
+    knownFolders: () => projects.list().map((p) => p.path),
+  });
 }
 
 /**

@@ -58,6 +58,54 @@
         "icon": "$(link-external)"
       },
       {
+        "command": "faustian.docker",
+        "title": "%cmd.docker%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.docker.openTab",
+        "title": "%cmd.dockerOpenTab%",
+        "category": "Docker",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "faustian.docker.chooseEngine",
+        "title": "%cmd.dockerChooseEngine%",
+        "category": "Docker",
+        "icon": "$(server-environment)"
+      },
+      {
+        "command": "faustian.docker.showLogs",
+        "title": "%cmd.dockerShowLogs%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.docker.openTerminal",
+        "title": "%cmd.dockerOpenTerminal%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.docker.cleanUp",
+        "title": "%cmd.dockerCleanUp%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.docker.installExtensions",
+        "title": "%cmd.dockerInstallExtensions%",
+        "category": "Docker"
+      },
+      {
+        "command": "faustian.resources",
+        "title": "%cmd.resources%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.resources.openTab",
+        "title": "%cmd.resourcesOpenTab%",
+        "category": "Faustian",
+        "icon": "$(link-external)"
+      },
+      {
         "command": "faustian.backup",
         "title": "%cmd.backup%",
         "category": "Faustian"
@@ -119,8 +167,55 @@
         "command": "faustian.showSimulator",
         "title": "%cmd.showSimulator%",
         "category": "Faustian",
-        "icon": "$(device-mobile)",
-        "enablement": "isMac"
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.run",
+        "title": "%cmd.run%",
+        "category": "Faustian",
+        "icon": "$(play)"
+      },
+      {
+        "command": "faustian.runDefault",
+        "title": "%cmd.runDefault%",
+        "category": "Faustian",
+        "icon": "$(play)"
+      },
+      {
+        "command": "faustian.stopRun",
+        "title": "%cmd.stopRun%",
+        "category": "Faustian",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "faustian.reloadApp",
+        "title": "%cmd.reloadApp%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.devices",
+        "title": "%cmd.devices%",
+        "category": "Faustian",
+        "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.editRunConfigs",
+        "title": "%cmd.editRunConfigs%",
+        "category": "Faustian",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "faustian.deviceTools",
+        "title": "%cmd.deviceTools%",
+        "category": "Faustian",
+        "icon": "$(tools)"
+      },
+      {
+        "command": "faustian.recordDevice",
+        "title": "%cmd.recordDevice%",
+        "category": "Faustian",
+        "icon": "$(record)"
       },
       {
         "command": "faustian.reloadWindow",
@@ -171,6 +266,18 @@
         "icon": "$(key)"
       },
       {
+        "command": "faustian.mcp.connectClient",
+        "title": "%cmd.mcpConnect%",
+        "category": "Faustian",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "faustian.mcp.clients",
+        "title": "%cmd.mcpClients%",
+        "category": "Faustian",
+        "icon": "$(list-unordered)"
+      },
+      {
         "command": "faustian.cli.install",
         "title": "%cmd.cliInstall%",
         "category": "Faustian",
@@ -181,6 +288,160 @@
         "title": "%cmd.cliUninstall%",
         "category": "Faustian",
         "icon": "$(terminal)"
+      },
+      {
+        "command": "faustian.projects.newProject",
+        "title": "%cmd.wi.newProject%",
+        "category": "Faustian",
+        "icon": "$(add)"
+      },
+      {
+        "command": "faustian.projects.plan",
+        "title": "%cmd.wi.plan%",
+        "category": "Faustian",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "faustian.projects.commit",
+        "title": "%cmd.wi.commit%",
+        "category": "Faustian",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "faustian.projects.filter",
+        "title": "%cmd.wi.filter%",
+        "category": "Faustian",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "faustian.projects.refresh",
+        "title": "%cmd.wi.refresh%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.projects.workItems",
+        "title": "%cmd.wi.workItems%",
+        "category": "Faustian",
+        "icon": "$(search)"
+      },
+      {
+        "command": "faustian.projects.reviewQueue",
+        "title": "%cmd.wi.reviewQueue%",
+        "category": "Faustian",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "faustian.projects.start",
+        "title": "%cmd.wi.start%",
+        "category": "Faustian",
+        "icon": "$(play)"
+      },
+      {
+        "command": "faustian.projects.continue",
+        "title": "%cmd.wi.continue%",
+        "category": "Faustian",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "faustian.projects.review",
+        "title": "%cmd.wi.review%",
+        "category": "Faustian",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "faustian.projects.askReviewer",
+        "title": "%cmd.wi.askReviewer%",
+        "category": "Faustian",
+        "icon": "$(person)"
+      },
+      {
+        "command": "faustian.projects.accept",
+        "title": "%cmd.wi.accept%",
+        "category": "Faustian",
+        "icon": "$(check)"
+      },
+      {
+        "command": "faustian.projects.reopen",
+        "title": "%cmd.wi.reopen%",
+        "category": "Faustian",
+        "icon": "$(issue-reopened)"
+      },
+      {
+        "command": "faustian.projects.addChild",
+        "title": "%cmd.wi.addChild%",
+        "category": "Faustian",
+        "icon": "$(add)"
+      },
+      {
+        "command": "faustian.projects.breakDown",
+        "title": "%cmd.wi.breakDown%",
+        "category": "Faustian",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "faustian.projects.open",
+        "title": "%cmd.wi.open%",
+        "category": "Faustian",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "faustian.projects.setStatus",
+        "title": "%cmd.wi.setStatus%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.projects.flags",
+        "title": "%cmd.wi.flags%",
+        "category": "Faustian",
+        "icon": "$(tag)"
+      },
+      {
+        "command": "faustian.projects.blockedBy",
+        "title": "%cmd.wi.blockedBy%",
+        "category": "Faustian",
+        "icon": "$(lock)"
+      },
+      {
+        "command": "faustian.projects.moveInto",
+        "title": "%cmd.wi.moveInto%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.projects.drop",
+        "title": "%cmd.wi.drop%",
+        "category": "Faustian",
+        "icon": "$(circle-slash)"
+      },
+      {
+        "command": "faustian.projects.delete",
+        "title": "%cmd.wi.delete%",
+        "category": "Faustian",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "faustian.projects.acceptPlan",
+        "title": "%cmd.wi.acceptPlan%",
+        "category": "Faustian",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "faustian.projects.discardPlan",
+        "title": "%cmd.wi.discardPlan%",
+        "category": "Faustian",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "faustian.projects.openWorktree",
+        "title": "%cmd.wi.openWorktree%",
+        "category": "Faustian",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "faustian.projects.copyId",
+        "title": "%cmd.wi.copyId%",
+        "category": "Faustian",
+        "icon": "$(copy)"
       }
     ],
     "keybindings": [
@@ -203,7 +464,7 @@
         },
         {
           "command": "faustian.showSimulator",
-          "when": "isMac && activeWebviewPanelId == 'faustianPreview'",
+          "when": "activeWebviewPanelId == 'faustianPreview'",
           "group": "navigation@1"
         }
       ],
@@ -231,6 +492,31 @@
         {
           "command": "faustian.openMcp",
           "when": "view == faustian.mcp",
+          "group": "navigation@0"
+        },
+        {
+          "command": "faustian.docker.chooseEngine",
+          "when": "view == faustian.docker",
+          "group": "navigation@0"
+        },
+        {
+          "command": "faustian.docker.openTab",
+          "when": "view == faustian.docker",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.docker.cleanUp",
+          "when": "view == faustian.docker",
+          "group": "docker@1"
+        },
+        {
+          "command": "faustian.docker.installExtensions",
+          "when": "view == faustian.docker",
+          "group": "docker@2"
+        },
+        {
+          "command": "faustian.resources.openTab",
+          "when": "view == faustian.resources",
           "group": "navigation@0"
         },
         {
@@ -275,7 +561,7 @@
         },
         {
           "command": "faustian.showSimulator",
-          "when": "isMac && view == faustian.previews",
+          "when": "view == faustian.previews",
           "group": "navigation@1"
         },
         {
@@ -287,6 +573,36 @@
           "command": "faustian.chooseAgentNames",
           "when": "view == faustian.accounts",
           "group": "names@1"
+        },
+        {
+          "command": "faustian.projects.newProject",
+          "when": "view == faustian.work",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.projects.plan",
+          "when": "view == faustian.work",
+          "group": "navigation@2"
+        },
+        {
+          "command": "faustian.projects.commit",
+          "when": "view == faustian.work",
+          "group": "navigation@3"
+        },
+        {
+          "command": "faustian.projects.filter",
+          "when": "view == faustian.work",
+          "group": "navigation@4"
+        },
+        {
+          "command": "faustian.projects.workItems",
+          "when": "view == faustian.work",
+          "group": "more@1"
+        },
+        {
+          "command": "faustian.projects.refresh",
+          "when": "view == faustian.work || view == faustian.review",
+          "group": "more@2"
         }
       ],
       "view/item/context": [
@@ -299,6 +615,126 @@
           "command": "faustian.linkClaude",
           "when": "view == faustian.notes && viewItem == noteMissingClaude",
           "group": "inline@1"
+        },
+        {
+          "command": "faustian.projects.start",
+          "when": "view == faustian.work && viewItem =~ /\\bstart\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "faustian.projects.continue",
+          "when": "view == faustian.work && viewItem =~ /\\bcontinue\\b/",
+          "group": "inline@2"
+        },
+        {
+          "command": "faustian.projects.review",
+          "when": "(view == faustian.work || view == faustian.review) && viewItem =~ /\\breview\\b/",
+          "group": "inline@3"
+        },
+        {
+          "command": "faustian.projects.start",
+          "when": "view == faustian.work && viewItem =~ /\\bstart\\b/",
+          "group": "1run@1"
+        },
+        {
+          "command": "faustian.projects.continue",
+          "when": "view == faustian.work && viewItem =~ /\\bcontinue\\b/",
+          "group": "1run@2"
+        },
+        {
+          "command": "faustian.projects.review",
+          "when": "view == faustian.work && viewItem =~ /\\breview\\b/",
+          "group": "1run@3"
+        },
+        {
+          "command": "faustian.projects.askReviewer",
+          "when": "(view == faustian.work || view == faustian.review) && viewItem =~ /\\breview\\b/",
+          "group": "2review@1"
+        },
+        {
+          "command": "faustian.projects.accept",
+          "when": "(view == faustian.work || view == faustian.review) && viewItem =~ /\\breview\\b/",
+          "group": "2review@2"
+        },
+        {
+          "command": "faustian.projects.reopen",
+          "when": "(view == faustian.work || view == faustian.review) && viewItem =~ /\\breview\\b/",
+          "group": "2review@3"
+        },
+        {
+          "command": "faustian.projects.addChild",
+          "when": "view == faustian.work && viewItem =~ /^wi / || view == faustian.work && viewItem == wiProject",
+          "group": "3edit@1"
+        },
+        {
+          "command": "faustian.projects.breakDown",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "3edit@2"
+        },
+        {
+          "command": "faustian.projects.plan",
+          "when": "view == faustian.work && viewItem == wiProject",
+          "group": "3edit@2"
+        },
+        {
+          "command": "faustian.projects.acceptPlan",
+          "when": "view == faustian.work && viewItem =~ /\\bdrafts\\b/",
+          "group": "3edit@3"
+        },
+        {
+          "command": "faustian.projects.discardPlan",
+          "when": "view == faustian.work && viewItem =~ /\\bdrafts\\b/",
+          "group": "3edit@4"
+        },
+        {
+          "command": "faustian.projects.open",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "4item@1"
+        },
+        {
+          "command": "faustian.projects.setStatus",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "4item@2"
+        },
+        {
+          "command": "faustian.projects.flags",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "4item@3"
+        },
+        {
+          "command": "faustian.projects.blockedBy",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "4item@4"
+        },
+        {
+          "command": "faustian.projects.moveInto",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "4item@5"
+        },
+        {
+          "command": "faustian.projects.openWorktree",
+          "when": "view == faustian.work && viewItem =~ /\\bworktree\\b/",
+          "group": "5more@1"
+        },
+        {
+          "command": "faustian.projects.copyId",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "5more@2"
+        },
+        {
+          "command": "faustian.projects.drop",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "6danger@1"
+        },
+        {
+          "command": "faustian.projects.delete",
+          "when": "view == faustian.work && viewItem =~ /^wi /",
+          "group": "6danger@2"
+        },
+        {
+          "command": "faustian.projects.commit",
+          "when": "view == faustian.work && viewItem == wiProject",
+          "group": "5more@3"
         }
       ],
       "commandPalette": [
@@ -308,6 +744,86 @@
         },
         {
           "command": "faustian.linkClaude",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.start",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.continue",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.review",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.askReviewer",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.accept",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.reopen",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.addChild",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.breakDown",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.open",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.setStatus",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.flags",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.blockedBy",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.moveInto",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.drop",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.delete",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.acceptPlan",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.discardPlan",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.openWorktree",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.copyId",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.refresh",
           "when": "false"
         }
       ]
@@ -343,6 +859,11 @@
           "id": "faustian",
           "title": "Faustian",
           "icon": "media/activity.svg"
+        },
+        {
+          "id": "faustian-projects",
+          "title": "%views.projects%",
+          "icon": "media/projects.svg"
         }
       ]
     },
@@ -371,6 +892,26 @@
           "id": "faustian.mcp",
           "name": "%views.mcp%",
           "type": "webview"
+        },
+        {
+          "id": "faustian.docker",
+          "name": "%views.docker%",
+          "type": "webview"
+        },
+        {
+          "id": "faustian.resources",
+          "name": "%views.resources%",
+          "type": "webview"
+        }
+      ],
+      "faustian-projects": [
+        {
+          "id": "faustian.work",
+          "name": "%views.work%"
+        },
+        {
+          "id": "faustian.review",
+          "name": "%views.review%"
         }
       ]
     },
@@ -434,6 +975,41 @@
           "default": [],
           "description": "%cfg.namesCustom%"
         },
+        "faustian.devices.memoryBudgetGB": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "markdownDescription": "%cfg.devices.memoryBudgetGB%"
+        },
+        "faustian.devices.maxBooted": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 0,
+          "markdownDescription": "%cfg.devices.maxBooted%"
+        },
+        "faustian.devices.idleMinutes": {
+          "type": "integer",
+          "default": 20,
+          "minimum": 0,
+          "markdownDescription": "%cfg.devices.idleMinutes%"
+        },
+        "faustian.devices.keepOnExit": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%cfg.devices.keepOnExit%"
+        },
+        "faustian.devices.fps": {
+          "type": "integer",
+          "default": 15,
+          "minimum": 1,
+          "maximum": 30,
+          "markdownDescription": "%cfg.devices.fps%"
+        },
+        "faustian.devices.androidSdk": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "%cfg.devices.androidSdk%"
+        },
         "faustian.remote.methods": {
           "type": "array",
           "items": {
@@ -485,6 +1061,68 @@
           "type": "string",
           "default": "https://denizgolbas.github.io/faustian/remote/",
           "description": "%cfg.remote.pageUrl%"
+        },
+        "faustian.mcp.agents": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.mcp.agents%"
+        },
+        "faustian.mcp.agentReach": {
+          "type": "string",
+          "enum": ["ask", "linked", "all"],
+          "enumDescriptions": ["%cfg.mcp.reach.ask%", "%cfg.mcp.reach.linked%", "%cfg.mcp.reach.all%"],
+          "default": "ask",
+          "description": "%cfg.mcp.agentReach%"
+        },
+        "faustian.mcp.agentsMayStart": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.mcp.agentsMayStart%"
+        },
+        "faustian.cli.unattendedAutoApprove": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.cli.unattendedAutoApprove%"
+        },
+        "faustian.projects.agentsMayClaim": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.projects.claim%"
+        },
+        "faustian.projects.contextChars": {
+          "type": "number",
+          "default": 12000,
+          "minimum": 2000,
+          "maximum": 60000,
+          "description": "%cfg.projects.contextChars%"
+        },
+        "faustian.docker.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.docker.enabled%"
+        },
+        "faustian.docker.engine": {
+          "type": "string",
+          "default": "auto",
+          "description": "%cfg.docker.engine%"
+        },
+        "faustian.docker.terminalLocation": {
+          "type": "string",
+          "enum": [
+            "editor",
+            "panel"
+          ],
+          "default": "editor",
+          "enumDescriptions": [
+            "%cfg.docker.term.editor%",
+            "%cfg.docker.term.panel%"
+          ],
+          "description": "%cfg.docker.terminalLocation%"
+        },
+        "faustian.resources.gauge": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.resources.gauge%"
         }
       }
     },
@@ -605,6 +1243,16 @@
             ]
           }
         ]
+      }
+    ],
+    "viewsWelcome": [
+      {
+        "view": "faustian.work",
+        "contents": "%views.workWelcome%"
+      },
+      {
+        "view": "faustian.review",
+        "contents": "%views.reviewWelcome%"
       }
     ]
   },

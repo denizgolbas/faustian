@@ -18,7 +18,10 @@ const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
+const agents = require('./agents');
 const { compact } = require('../link/transcript');
+const workitems = require('./projects');
+const deviceService = require('../devices/service');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
@@ -27,7 +30,12 @@ const CHAT_ASSETS = new Set(['chat.js', 'chat.css', 'md.js', 'steps.js', 'steps.
 const PAIR_FOR = 2 * 60 * 1000;
 const IDLE_EXIT = Number(process.env.FAUSTIAN_HUB_IDLE_MS) || 5 * 60 * 1000;
 /** Raised when windows and the hub must change together; a window replaces an older hub. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
+/**
+ * The services this hub runs, told to every window: a window replaces a hub that lacks one it
+ * needs, so a feature can be added without raising the protocol (see remote/client.js).
+ */
+const FEATURES = ['mcp', 'projects', 'devices', 'docker'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -66,6 +74,21 @@ const approvals = new Map(); // id -> { phone, resolve }
 const methods = new Map(); // name -> { handle, state, urls, error }
 let localServer = null;
 let localPort = 0;
+/** Agents and outside MCP clients: who calls, messages and their replies, client tokens (agents.js). */
+const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson });
+/** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
+const deviceSvc = deviceService.create({
+  log,
+  emit: (msg) => toWindows(msg),
+  toViewer: (winId, msg) => { const win = windows.get(winId); if (win) { toWindow(win, msg); } },
+  // Erase and delete asked by a Link caller: the user answers in a window; no window, no.
+  confirm: async (what) => {
+    const win = windows.values().next().value;
+    if (!win) { return false; }
+    const answer = await ask(win, { kind: 'confirmDevice', ...what }, 120000);
+    return !!(answer.ok && answer.data && answer.data.yes);
+  },
+});
 
 // ---------------------------------------------------------------- windows
 
@@ -87,7 +110,8 @@ function onWindowMessage(win, m) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
-    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; broadcastChats(); dropGoneFollows(); break;
+    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp) { win.mcp = m.mcp; } broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); break;
+    case 'op': workitems.fromWindow(win, m).then((r) => toWindow(win, { ...r, t: 'opResult', id: m.id })); break;
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
       for (const phone of phones) { if (phone.authed && phone.follows.has(chatKey)) { sendPhone(phone, { t: 'update', chat: chatKey, msg: m.msg }); } }
@@ -108,7 +132,13 @@ function onWindowMessage(win, m) {
     case 'revoke': revoke(m.device); break;
     case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;
-    default:
+    // Devices (devices/service.js): calls, screens and settings from the window's preview and commands.
+    case 'dev': deviceSvc.call(m.op, m.args || {}, { from: 'window', confirmed: !!m.confirmed }).then((data) => toWindow(win, { t: 'devReply', id: m.id, ok: true, data }), (err) => toWindow(win, { t: 'devReply', id: m.id, ok: false, error: err.message, data: err.data })); break;
+    case 'devWatch': deviceSvc.watch(win.id, String(m.device || ''), !!m.on); break;
+    case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
+    case 'devList': deviceSvc.listen(win.id, !!m.on); break;
+    case 'devConfig': deviceSvc.configure(m.config); break;
+    default: mcpHub.onWindowMessage(win, m);
   }
 }
 
@@ -415,31 +445,37 @@ function revoke(id) {
 function join(conn, m) {
   if (m.t !== 'hello') { conn.destroy(); return null; }
   if (m.role === 'client') {
-    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [], follows: new Set() };
+    // The token (a chat's, or an outside client's) is kept in memory only and never logged. `chat`
+    // is the chat a process runs in (FAUSTIAN_CHAT, set for agents): it gets no more than that chat.
+    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [], follows: new Set(), token: typeof m.token === 'string' ? m.token.slice(0, 200) : '', chatMark: typeof m.chat === 'string' ? m.chat.slice(0, 200) : '' };
     clients.add(client);
     clearTimeout(idleTimer);
     log('client connected', { client: client.id, name: client.name });
-    toClient(client, { t: 'welcome', protocol: PROTOCOL, client: client.id });
+    mcpHub.joined(client);
+    toClient(client, { t: 'welcome', protocol: PROTOCOL, features: FEATURES, client: client.id });
     return { kind: 'client', client };
   }
   const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
   windows.set(win.id, win);
   clearTimeout(idleTimer);
-  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL });
+  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL, features: FEATURES });
   return { kind: 'window', win };
 }
 
 function toClient(client, msg) { try { client.conn.write(JSON.stringify(msg) + '\n'); } catch { /* gone */ } }
 
-/** Who the caller is, and what it may do. A local client without a token may only read for now. */
-function grantsOf(client) { return new Set(['read']); }
+/** What the caller may do: an agent's, an outside client's or the user's terminal's grants (see remote/agents.js). */
+function grantsOf(client) { return mcpHub.who(client).grants; }
 
 async function onClientMessage(client, m) {
   if (m.t !== 'call') { return; }
   const result = (data) => toClient(client, { ...data, t: 'result', id: m.id });
   const op = ops.byName[m.op];
   if (!op) { result({ ok: false, error: `unknown operation: ${m.op}` }); return; }
-  if (!grantsOf(client).has(op.grant)) { result({ ok: false, error: `not allowed: ${m.op} needs the ${op.grant} grant` }); return; }
+  const caller = mcpHub.who(client);
+  const no = mcpHub.refusal(caller, op);
+  if (no) { log('refused', { caller: caller.kind === 'client' ? caller.record.name : caller.label, op: op.name, why: no.slice(0, 80) }); result({ ok: false, error: no, code: caller.kind === 'unknown' ? 'NOT_CONNECTED' : 'REFUSED' }); return; }
+  mcpHub.seen(caller);
   // At most 30 calls in 10 seconds from one client, as for phones.
   const now = Date.now();
   client.calls = client.calls.filter((x) => now - x < 10000);
@@ -448,19 +484,29 @@ async function onClientMessage(client, m) {
   const args = m.args && typeof m.args === 'object' ? m.args : {};
   const problem = ops.check(op, args);
   if (problem) { result({ ok: false, error: problem }); return; }
+  let answer;
   try {
-    result(await runOp(client, op.name, args));
+    answer = await runOp(client, op.name, args, caller);
   } catch (err) {
-    result({ ok: false, error: err.message });
+    answer = { ok: false, error: err.message };
   }
+  // Every call of an agent or an outside client: who, what, which chat, how it went; never the text.
+  if (caller.kind !== 'local' && op.name !== 'whoami') { log('call', { caller: caller.kind === 'client' ? caller.record.name : caller.label, op: op.name, ...(args.chat ? { chat: String(args.chat).slice(0, 60) } : {}), ok: !!answer.ok }); }
+  result(answer);
 }
 
 /** Runs a Link operation for a caller; windows answer what only they know. */
-async function runOp(client, name, args) {
+async function runOp(client, name, args, caller = mcpHub.who(client)) {
   switch (name) {
-    case 'whoami': return { ok: true, data: { role: 'client', client: client.id, name: client.name, grants: [...grantsOf(client)] } };
+    case 'whoami': {
+      if (caller.kind === 'chat') {
+        const me = allChats().find((x) => x.key === caller.key);
+        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants] } };
+      }
+      return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
+    }
     case 'chats.list': {
-      let list = allChats().map(chatSummary);
+      let list = mcpHub.decorate(caller, allChats().map(chatSummary));
       if (args.window) { list = list.filter((x) => x.window === args.window); }
       if (args.state) { list = list.filter((x) => x.state === args.state); }
       return { ok: true, data: list };
@@ -468,6 +514,8 @@ async function runOp(client, name, args) {
     case 'chat.read': {
       const found = findChat(args.chat);
       if (found.error) { return { ok: false, error: found.error }; }
+      const no = await mcpHub.reach(caller, found, 'read');
+      if (no) { log('refused', { caller: caller.label, op: name, why: no.slice(0, 80) }); return { ok: false, error: no }; }
       const answer = await ask(found.win, { kind: 'transcript', chat: found.chat, before: args.before, limit: args.limit, maxChars: args.maxChars });
       if (answer.ok && answer.data) { answer.data.chat = `${found.win.id}:${found.chat}`; }
       return answer;
@@ -495,7 +543,17 @@ async function runOp(client, name, args) {
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
-    default: return { ok: false, error: `not built yet: ${name}` };
+    default:
+      if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
+      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
+      // Docker lives in the windows for now (phase 1 of the Docker plan); the caller's grants go
+      // with the request, and the window's Docker service applies the tier rules.
+      if (name.startsWith('docker.')) {
+        const win = windows.values().next().value;
+        if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+        return ask(win, { kind: 'docker', op: name, args, grants: [...caller.grants] }, 60000);
+      }
+      return (await mcpHub.run(caller, client, name, args)) || { ok: false, error: `not built yet: ${name}` };
   }
 }
 
@@ -525,7 +583,7 @@ function dropGoneFollows() {
 
 /** What Link callers see of a chat in a list. */
 function chatSummary(x) {
-  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, options: x.options || [], lastActivity: x.lastActivity || 0 };
+  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0 };
 }
 
 /**
@@ -576,6 +634,8 @@ function phoneOff(why) {
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
   phoneOff(why);
+  // Devices Faustian booted are shut down when Faustian closes, not when a newer hub takes over.
+  deviceSvc.close(why !== 'a window replaced the hub');
   log('hub stopped', { why });
   setTimeout(() => process.exit(0), 300);
 }
@@ -612,8 +672,8 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); broadcastChats(); dropGoneFollows(); }
-      if (peer && peer.kind === 'client') { clients.delete(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
+      if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
     conn.on('error', () => {});
@@ -636,5 +696,6 @@ function idleCheck() {
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));
 
+workitems.init({ windows: () => windows, toWindow, toWindows, ask, allChats, log });
 startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
 

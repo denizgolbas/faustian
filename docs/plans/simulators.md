@@ -1,6 +1,6 @@
 # Plan: running simulators and emulators from Faustian
 
-Status: proposal. Nothing here is built yet.
+Status: phase 1 (iOS in the editor) is built, and Link operations for it exist behind a `devices` grant that no client has yet. Phase 3 (Android) is built in a basic form: AVDs, boot, install and launch, input and screenshots through adb; the live view uses screenshots, as the emulator's gRPC stream is not built yet, and it has not been tried on a running emulator. Phase 2 (the agents' MCP tools, leases) waits for the MCP server.
 
 ## Goal
 
