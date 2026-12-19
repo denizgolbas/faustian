@@ -43,9 +43,9 @@ This plan depends on the hub from phone access (PR #2, branch `feature/remote-ac
 3. **No client role.** Following, posting and starting exist only for phones, inside the encrypted WebSocket handler (`onPhoneMessage`).
 4. **Answers that scripts need are missing.** `post` replies only `ok`; `autoApprove` is a toggle; `start` takes no first message and returns only the chat id; the chat list has no agent session id and no open permission cards.
 
-## The shared layer: `hub-client`
+## The shared layer: Faustian Link
 
-The CLI and the Faustian MCP server (planned separately) both talk to the hub. They share one library, **`hub-client`** (`extension/remote/hub-client/`), so both see the same chats, resolve names the same way and obey the same rules. The MCP server is not planned here; only the layer it would share.
+The CLI and the Faustian MCP server (planned separately) both talk to the hub. They share one library, **Faustian Link** (`extension/link/`, named and laid out in the MCP plan, `docs/plans/faustian-mcp.md`), so both see the same chats, resolve names the same way and obey the same rules. The MCP server is not planned here; only the layer it would share.
 
 - **`connection.js`:** finds the socket, connects, says `hello` with the `cli` role, matches requests to replies, reconnects, and reports "Faustian is not running" as a typed error.
 - **`operations.js`:** the operations, each with its name, its arguments, whether the hub's allowlist covers it, and whether it needs a confirmation. The CLI's commands, the MCP server's tools and, later, voice intents are thin mappings onto this table:
@@ -180,7 +180,7 @@ Exit codes:
 
 ### Shipped inside the app
 
-- The CLI is `extension/cli/faustian.js` plus `hub-client`. `build.sh` already copies `extension/` whole into the app, so nothing new is bundled.
+- The CLI is `extension/cli/faustian.js` plus Faustian Link. `build.sh` already copies `extension/` whole into the app, so nothing new is bundled.
 - It runs with the editor's own Node, as the hub does and as VS Code's `code` runs its `cli.js`: `ELECTRON_RUN_AS_NODE=1 <Faustian executable> <app>/extensions/faustian/cli/faustian.js "$@"`. No Node.js install is needed for the command, and it updates with the app.
 - One `faustian` script does both jobs. If the first argument is one of the commands above, it runs the CLI; otherwise it starts the editor as today, with any paths. A folder named like a command (`chats`) is opened with `./chats`. `faustian --help` lists the commands; `faustian --version` prints the app version.
 
@@ -217,7 +217,7 @@ The threat is the same as for the phone: whoever controls a chat can make an age
 - **Automatic approval and automatic modes need a confirmation:**
   - on a terminal, the CLI says what it means ("Deli Recep will run commands without asking") and asks for the chat's nickname to be typed;
   - without a terminal (a script, an agent), `--yes` is required, and the window also asks in a modal dialog, which someone must answer at the computer. `faustian.cli.unattendedAutoApprove` (default off) skips the dialog for people who script this on purpose;
-  - which modes count as automatic is a list per tool in `hub-client` (Claude's `bypassPermissions`, Codex's full access, and the like), shared with the phone's warning.
+  - which modes count as automatic is a list per tool in Faustian Link (Claude's `bypassPermissions`, Codex's full access, and the like), shared with the phone's warning.
 - **Folders.** `start` may use any folder, as for the phone. It is logged with its folder.
 - **Audit.** Every CLI action goes to the hub's log as for phones: client (`cli` or `mcp`), process id, the chat it runs in if any, the chat it acts on and the kind. Never message text.
 - **No secrets.** Nothing the CLI asks for or prints contains a token: accounts are listed without their directories' contents, MCP headers are never sent.
@@ -248,7 +248,7 @@ Done when:
 - with phone access off, no port is open (`lsof -i` shows nothing from the hub) and the socket is there;
 - a test client on the socket with the `cli` role lists chats of two windows, follows one, and is refused `openFile`.
 
-### Phase 1: `hub-client` and the reading commands (about 2 days)
+### Phase 1: Faustian Link and the reading commands (about 2 days)
 
 1. `connection.js`, `resolve.js`, `render.js`, `operations.js`.
 2. `faustian status`, `chats`, `show`, `follow`, `permissions`, `accounts`, `projects`, with `--json`.
@@ -301,4 +301,4 @@ Done when, on a fresh macOS user and a fresh Linux user, after installing a rele
 4. **Name clashes.** Command words win over folders of the same name (`faustian chats`). Is that acceptable, or should the CLI live under one word (`faustian agent chats`) to keep the launcher's old meaning untouched?
 5. **Closed chats.** Should the CLI list and continue earlier chats (the Chats panel's list, `~/.faustian/chats.json`) in phase 2, or only open ones at first?
 6. **Hand over and link.** `handover` is editor-only today and `link` is allowed for phones. Should the CLI offer both (`faustian handover <chat> --to <account>`, `faustian link <a> <b>`)?
-7. **Order with the MCP server.** If the MCP server is built first, `hub-client` and Phase 0 move there, and this plan starts at Phase 1's commands.
+7. **Order with the MCP server.** If the MCP server is built first, Faustian Link and Phase 0 move there, and this plan starts at Phase 1's commands.
