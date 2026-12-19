@@ -1,0 +1,914 @@
+// The `faustian` command: the chats running in Faustian, from a terminal or a script. It is a thin
+// front end over Faustian Link (link/client.js and link/ops.js): every command is one or a few Link
+// operations, so the CLI, the MCP server and later voice see the same chats under the same rules.
+// It runs with the editor's own Node (ELECTRON_RUN_AS_NODE=1, see cli/faustian) or any Node.
+//
+//   faustian chats            faustian send Recep "run the tests" --wait
+//   faustian follow Recep     faustian allow Recep
+//
+// Text goes to standard output; messages about the command itself to standard error, so
+// `faustian send x --wait > reply.txt` keeps only the reply. `--json` prints one JSON document
+// (one object per line for follow and --wait), always with "v": 1.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const readline = require('readline');
+const { spawn } = require('child_process');
+const link = require('../link/client');
+const ops = require('../link/ops');
+const render = require('../link/render');
+const modes = require('../link/modes');
+
+/** Exit codes, as the plan fixes them for scripts. */
+const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3, notFound: 4, notAllowed: 5, permission: 6, timeout: 124 };
+const NOT_RUNNING = 'Faustian is not running. Start it, or pass --launch.';
+
+class CliError extends Error {
+  /** @param {number} exit @param {string} code a fixed word scripts can test @param {string} message */
+  constructor(exit, code, message, data) { super(message); this.exit = exit; this.word = code; this.data = data; }
+}
+const usageError = (message) => new CliError(EXIT.usage, 'usage', message);
+
+// ---------------------------------------------------------------- the commands
+
+/**
+ * Every command: the Link operation it maps onto (its description comes from Link's table when the
+ * table has it), its arguments and flags. Flag types: bool, string, int, list (repeatable).
+ */
+const COMMANDS = {
+  status: { op: 'hub.status', args: '', run: cmdStatus, local: true },
+  chats: { op: 'chats.list', args: '[--waiting] [--tool T] [--folder F] [--window W]', flags: { waiting: 'bool', tool: 'string', folder: 'string', window: 'string' }, run: cmdChats },
+  show: { op: 'chat.read', args: '<chat> [--last N]', about: 'A chat\'s latest items as text: messages, tool calls, edits, open cards.', flags: { last: 'int' }, run: cmdShow },
+  follow: { op: 'chat.follow', args: '<chat> [--last N] [--until idle]', about: 'Print a chat, then what it does as it happens, until Ctrl+C (or until it is idle).', flags: { last: 'int', until: 'string' }, run: cmdFollow },
+  permissions: { op: 'chat.read', args: '[<chat>]', about: 'The open permission cards, with their options.', run: cmdPermissions },
+  accounts: { op: 'accounts.list', args: '', run: cmdAccounts },
+  projects: { op: 'projects.list', args: '', run: cmdProjects },
+  send: { op: 'chat.send', args: '<chat> <text>|- [--stdin] [--attach FILE] [--queue] [--wait] [--timeout S] [--on-permission fail|ask|wait]', about: 'Send a message to a chat; with --wait, print the reply.', flags: { stdin: 'bool', attach: 'list', queue: 'bool', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdSend },
+  stop: { op: 'chat.stop', args: '<chat>', about: 'Stop the running turn of a chat.', run: cmdStop },
+  start: { op: 'agent.start', args: '--account A [--folder F] [--prompt T] [--continue SESSION] [--wait] [--timeout S]', about: 'Start an agent with an account in a folder (the current one by default).', flags: { account: 'string', folder: 'string', prompt: 'string', continue: 'string', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdStart },
+  allow: { op: 'permission.answer', args: '<chat> [--card ID] [--always]', about: 'Allow the open permission card (once, or always).', flags: { card: 'string', always: 'bool' }, run: (ctx) => cmdAnswer(ctx, 'allow') },
+  reject: { op: 'permission.answer', args: '<chat> [--card ID]', about: 'Reject the open permission card.', flags: { card: 'string' }, run: (ctx) => cmdAnswer(ctx, 'reject') },
+  decide: { op: 'permission.answer', args: '<chat> --card ID --option ID', about: 'Answer a permission card with any of its options.', flags: { card: 'string', option: 'string' }, run: (ctx) => cmdAnswer(ctx, 'decide') },
+  mode: { op: 'chat.option', args: '<chat> [value] [--yes]', about: 'Show or change the chat\'s mode.', run: (ctx) => cmdOption(ctx, 'mode') },
+  model: { op: 'chat.option', args: '<chat> [value]', about: 'Show or change the chat\'s model.', run: (ctx) => cmdOption(ctx, 'model') },
+  effort: { op: 'chat.option', args: '<chat> [value]', about: 'Show or change the chat\'s reasoning effort.', run: (ctx) => cmdOption(ctx, 'effort') },
+  'auto-approve': { op: 'chat.autoApprove', args: '<chat> on|off [--yes]', about: 'Turn automatic approval on or off.', run: cmdAutoApprove },
+  open: { args: '[path]', about: 'Start Faustian or bring it forward, on a folder.', run: cmdOpen, local: true },
+  completion: { args: 'zsh|bash|fish', about: 'Print a shell completion script.', run: cmdCompletion, local: true },
+  help: { args: '[command]', about: 'This help.', run: cmdHelp, local: true },
+};
+/** Flags every command takes. */
+const GLOBAL = { json: 'bool', launch: 'bool', 'launch-timeout': 'int', help: 'bool', yes: 'bool', color: 'bool', 'no-color': 'bool' };
+
+function about(name) {
+  const cmd = COMMANDS[name];
+  const op = cmd.op && ops.byName[cmd.op];
+  return cmd.about || (op ? op.description : '');
+}
+
+// ---------------------------------------------------------------- arguments
+
+/** `argv` as positional arguments and flags, checked against the command's flags. */
+function parse(argv, spec) {
+  const flags = {};
+  const rest = [];
+  const all = { ...GLOBAL, ...(spec || {}) };
+  for (let n = 0; n < argv.length; n++) {
+    const a = argv[n];
+    if (a === '--') { rest.push(...argv.slice(n + 1)); break; }
+    if (a === '-h') { flags.help = true; continue; }
+    if (!a.startsWith('--')) { rest.push(a); continue; }
+    const eq = a.indexOf('=');
+    const name = a.slice(2, eq > 0 ? eq : undefined);
+    const type = all[name];
+    if (!type) { throw usageError(`unknown option --${name}`); }
+    if (type === 'bool') {
+      if (eq > 0) { throw usageError(`--${name} takes no value`); }
+      flags[name] = true;
+      continue;
+    }
+    let value = eq > 0 ? a.slice(eq + 1) : argv[++n];
+    if (value === undefined) { throw usageError(`--${name} needs a value`); }
+    if (type === 'int') {
+      if (!/^\d+$/.test(value)) { throw usageError(`--${name} must be a whole number`); }
+      value = Number(value);
+    }
+    if (type === 'list') { (flags[name] = flags[name] || []).push(value); } else { flags[name] = value; }
+  }
+  return { flags, rest };
+}
+
+// ---------------------------------------------------------------- output
+
+function makeContext(name, flags, rest) {
+  const json = !!flags.json;
+  const color = !json && !flags['no-color'] && (flags.color || (process.stdout.isTTY && !process.env.NO_COLOR));
+  const c = render.painter(color);
+  return {
+    name,
+    flags,
+    rest,
+    json,
+    color,
+    c,
+    interactive: !!(process.stdin.isTTY && process.stderr.isTTY),
+    out: (text) => process.stdout.write(text),
+    line: (text = '') => process.stdout.write(text + '\n'),
+    note: (text) => process.stderr.write(text + '\n'),
+    emit: (doc) => process.stdout.write(JSON.stringify({ v: 1, ...doc }) + '\n'),
+    client: null,
+  };
+}
+
+/** Columns padded to the widest cell; the last column is left as it is. */
+function table(rows) {
+  if (!rows.length) { return ''; }
+  const width = (s) => String(s).replace(/\x1b\[[0-9;]*m/g, '').length;
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => width(r[i] || ''))));
+  return rows.map((r) => r.map((cell, i) => (i === r.length - 1 ? String(cell || '') : String(cell || '') + ' '.repeat(widths[i] - width(cell || '') + 2))).join('').trimEnd()).join('\n') + '\n';
+}
+
+const display = (p) => { const home = os.homedir(); return p === home ? '~' : p && p.startsWith(home + path.sep) ? '~' + p.slice(home.length) : (p || ''); };
+
+// ---------------------------------------------------------------- the hub
+
+/** A hub's refusal as the CLI's exit code and word. */
+function fromHub(err, op) {
+  if (err instanceof CliError) { return err; }
+  if (err && err.code === 'NOT_RUNNING') { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
+  if (err && err.code === 'TIMEOUT') { return new CliError(EXIT.timeout, 'timeout', err.message); }
+  const msg = String((err && err.message) || err);
+  if (/^unknown operation|^not built yet/.test(msg)) { return new CliError(EXIT.failed, 'not-available', `not available yet: this Faustian has no ${op} operation`); }
+  if (/no Faustian window is open/.test(msg)) { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
+  if (/^not allowed|needs the \S+ grant|refused/i.test(msg)) { return new CliError(EXIT.notAllowed, 'not-allowed', msg); }
+  if (/names \d+ chats/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
+  if (/no chat named|no such|is closed|is gone|does not exist/i.test(msg)) { return new CliError(EXIT.notFound, 'no-chat', msg); }
+  return new CliError(EXIT.failed, 'failed', msg);
+}
+
+/** Calls a Link operation; a refusal becomes a CliError. */
+async function call(ctx, op, args = {}, options) {
+  try { return await ctx.client.call(op, args, options); } catch (err) { throw fromHub(err, op); }
+}
+
+/** What the hub says about itself, or null when nobody answers on the socket. */
+async function hubStatus(ctx) {
+  try { return await ctx.client.call('hub.status', {}, { timeout: 5000 }); } catch (err) {
+    if (err.code === 'NOT_RUNNING') { return null; }
+    // A hub from before hub.status: it runs, and the windows are found out by asking.
+    if (/^unknown operation/.test(err.message)) { return { windows: [{ id: '', label: '', chats: 0 }], phone: false, old: true }; }
+    throw fromHub(err, 'hub.status');
+  }
+}
+
+/**
+ * Connects, making sure a window is there to answer. When Faustian is not running: starts it with
+ * --launch (or FAUSTIAN_LAUNCH=1), asks on a terminal, and otherwise ends with code 3.
+ */
+async function ready(ctx, folder) {
+  ctx.client = link.connect({ name: 'faustian-cli', reconnect: false, timeout: 60000 });
+  const status = await hubStatus(ctx);
+  if (status && status.windows.length) { return status; }
+  let launch = !!ctx.flags.launch || process.env.FAUSTIAN_LAUNCH === '1';
+  if (!launch && ctx.interactive) { launch = await askYesNo('Faustian is not running. Start it? [Y/n] ', true); }
+  if (!launch) { throw new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
+  return launchAndWait(ctx, folder);
+}
+
+/** How Faustian is started: the app by its bundle id on macOS, the launcher elsewhere. */
+function launchCommand(folder) {
+  const extra = folder ? [folder] : [];
+  if (process.env.FAUSTIAN_LAUNCH_COMMAND) { return ['/bin/sh', ['-c', `${process.env.FAUSTIAN_LAUNCH_COMMAND} "$@"`, 'sh', ...extra]]; }
+  if (process.platform === 'darwin') { return ['open', ['-b', 'dev.faustian.editor', ...extra]]; }
+  if (process.env.FAUSTIAN_EDITOR) { return [process.env.FAUSTIAN_EDITOR, extra]; }
+  return null;
+}
+
+async function launchAndWait(ctx, folder) {
+  const cmd = launchCommand(folder);
+  if (!cmd) { throw new CliError(EXIT.notRunning, 'not-running', 'Faustian is not running, and this command cannot start it here. Start it, then try again.'); }
+  ctx.note('Starting Faustian…');
+  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
+  const until = Date.now() + (ctx.flags['launch-timeout'] || 30) * 1000;
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 400));
+    const status = await hubStatus(ctx);
+    if (status && status.windows.length) { return status; }
+  }
+  throw new CliError(EXIT.notRunning, 'not-running', 'Faustian did not start in time.');
+}
+
+// ---------------------------------------------------------------- names
+
+/**
+ * A chat by what a person types: its key (window:chat), its nickname (case-insensitive), the last
+ * word of its nickname (as agents address each other), or a unique start of its key or chat id.
+ */
+function resolveChat(list, handle) {
+  const text = String(handle || '').trim();
+  const lower = text.toLowerCase();
+  if (!text) { throw usageError('which chat? Give its nickname or key'); }
+  const tries = [
+    (x) => x.key === text,
+    (x) => x.nickname.toLowerCase() === lower,
+    (x) => x.nickname.split(/\s+/).pop().toLowerCase() === lower,
+    (x) => x.key.startsWith(text) || x.key.split(':')[1].startsWith(text),
+  ];
+  for (const test of tries) {
+    const hits = list.filter(test);
+    if (hits.length === 1) { return hits[0]; }
+    if (hits.length > 1) { throw new CliError(EXIT.notFound, 'ambiguous', `${text} names ${hits.length} chats: ${hits.map((x) => `${x.nickname} (${x.key})`).join(', ')}`); }
+  }
+  throw new CliError(EXIT.notFound, 'no-chat', `no chat named ${text}`);
+}
+
+async function chatArg(ctx) {
+  const list = await call(ctx, 'chats.list');
+  return resolveChat(list, ctx.rest[0]);
+}
+
+/** An account by id, label, or tool/label (`claude/work`). */
+function resolveAccount(list, handle) {
+  const lower = String(handle || '').toLowerCase();
+  const tool = (a) => String(a.toolName || a.tool || '').toLowerCase();
+  const tries = [
+    (a) => a.id === handle,
+    (a) => String(a.label).toLowerCase() === lower,
+    (a) => { const [t, l] = lower.split('/'); return l !== undefined && String(a.label).toLowerCase() === l && (tool(a) === t || tool(a).split(/\s+/)[0] === t || String(a.id).toLowerCase().startsWith(t)); },
+  ];
+  for (const test of tries) {
+    const hits = list.filter(test);
+    if (hits.length === 1) { return hits[0]; }
+    if (hits.length > 1) { throw new CliError(EXIT.notFound, 'ambiguous', `${handle} names ${hits.length} accounts: ${hits.map((a) => `${a.toolName}/${a.label} (${a.id})`).join(', ')}`); }
+  }
+  throw new CliError(EXIT.notFound, 'no-account', `no account named ${handle}; see faustian accounts`);
+}
+
+/** A folder by path (relative to here), `.`, or a known project's name. */
+async function resolveFolder(ctx, given) {
+  if (!given) { return process.cwd(); }
+  const full = path.resolve(given.replace(/^~(?=\/|$)/, os.homedir()));
+  try { if (fs.statSync(full).isDirectory()) { return full; } } catch { /* not a path: maybe a project's name */ }
+  const projects = await call(ctx, 'projects.list');
+  const hits = projects.filter((p) => p.name.toLowerCase() === given.toLowerCase());
+  if (hits.length === 1) { return hits[0].path; }
+  if (hits.length > 1) { throw new CliError(EXIT.notFound, 'ambiguous', `${given} names ${hits.length} projects: ${hits.map((p) => p.display || p.path).join(', ')}`); }
+  throw new CliError(EXIT.notFound, 'no-folder', `no folder or project named ${given}`);
+}
+
+// ---------------------------------------------------------------- questions on a terminal
+
+function ask(question) {
+  return new Promise((resolve) => {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stderr });
+    rl.question(question, (answer) => { rl.close(); resolve(answer); });
+    rl.on('close', () => resolve(''));
+  });
+}
+
+async function askYesNo(question, yes) {
+  const a = (await ask(question)).trim().toLowerCase();
+  return a ? a.startsWith('y') || a.startsWith('e') : yes;
+}
+
+/**
+ * The confirmation before an agent may act without asking. On a terminal the chat's nickname must
+ * be typed; a script must pass --yes (the editor also asks then, when it supports it).
+ */
+async function confirmAutomatic(ctx, chat, what) {
+  if (ctx.interactive && !ctx.flags.yes) {
+    ctx.note(`${chat.nickname} ${what}.`);
+    const typed = (await ask(`Type the chat's nickname (${chat.nickname}) to confirm: `)).trim();
+    if (typed.toLowerCase() !== chat.nickname.toLowerCase()) { throw new CliError(EXIT.notAllowed, 'needs-confirmation', 'Not confirmed; nothing changed.'); }
+    return 'typed';
+  }
+  if (!ctx.flags.yes) { throw new CliError(EXIT.notAllowed, 'needs-confirmation', `${chat.nickname} ${what}. Pass --yes to confirm.`); }
+  return 'yes';
+}
+
+// ---------------------------------------------------------------- reading
+
+async function cmdStatus(ctx) {
+  ctx.client = link.connect({ name: 'faustian-cli', reconnect: false, timeout: 10000 });
+  const status = await hubStatus(ctx);
+  if (!status || !status.windows.length) {
+    if (ctx.json) { ctx.emit({ running: false }); } else { ctx.line('Faustian is not running.'); }
+    return EXIT.notRunning;
+  }
+  const chats = await call(ctx, 'chats.list');
+  const count = (s) => chats.filter((x) => x.state === s).length;
+  if (ctx.json) {
+    ctx.emit({ running: true, protocol: status.protocol || 0, phone: !!status.phone, windows: status.windows, chats: { total: chats.length, working: count('running'), waiting: count('permission'), idle: count('idle') } });
+    return EXIT.ok;
+  }
+  const { c } = ctx;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  ctx.line(`Faustian is running: ${plural(status.windows.length, 'window', 'windows')}, ${plural(chats.length, 'chat', 'chats')} (${count('running')} working, ${count('permission')} waiting for permission).`);
+  ctx.line(`Phone access is ${status.phone ? c.green('on') : 'off'}.`);
+  if (!status.old) { ctx.out(table(status.windows.map((w) => ['  ' + (w.label || w.id), c.dim(plural(w.chats, 'chat', 'chats'))]))); }
+  return EXIT.ok;
+}
+
+async function cmdChats(ctx) {
+  await ready(ctx);
+  const { flags, c } = ctx;
+  let list = await call(ctx, 'chats.list');
+  if (flags.waiting) { list = list.filter((x) => x.state === 'permission'); }
+  if (flags.tool) { const t = flags.tool.toLowerCase(); list = list.filter((x) => String(x.tool).toLowerCase() === t || String(x.toolName).toLowerCase().includes(t)); }
+  if (flags.folder) { const f = path.resolve(flags.folder); list = list.filter((x) => x.folder === f || String(x.folder).startsWith(f + path.sep)); }
+  if (flags.window) { const w = flags.window.toLowerCase(); list = list.filter((x) => x.window === flags.window || String(x.windowLabel).toLowerCase() === w); }
+  if (ctx.json) { ctx.emit({ chats: list }); return EXIT.ok; }
+  if (!list.length) { ctx.note('No open chats.'); return EXIT.ok; }
+  ctx.out(table([
+    ['CHAT', 'AGENT', 'STATE', 'PROJECT', 'TITLE'].map((h) => c.dim(h)),
+    ...list.map((x) => [c.bold(x.nickname), `${x.toolName}/${x.account}`, render.state(x.state, c) + (x.autoApprove ? c.yellow(' auto') : ''), x.project || display(x.folder), x.title || '']),
+  ]));
+  return EXIT.ok;
+}
+
+/** A page of items as text, with the agent's nickname on its answers. */
+function printItems(ctx, items, nickname) {
+  for (const i of items) { ctx.line(render.item(i, { color: ctx.color, nickname })); }
+}
+
+async function cmdShow(ctx) {
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const page = await call(ctx, 'chat.read', { chat: chat.key, limit: Math.min(ctx.flags.last || 20, 100), maxChars: 4000 });
+  if (ctx.json) { ctx.emit({ chat: chat.key, nickname: chat.nickname, state: page.state, total: page.total, nextBefore: page.nextBefore, items: page.items, permission: page.permission || null }); return EXIT.ok; }
+  if (page.nextBefore) { ctx.line(ctx.c.dim(`(${page.nextBefore} earlier items; --last N shows more)`)); }
+  printItems(ctx, page.items, chat.nickname);
+  ctx.line(ctx.c.dim(`[${render.state(page.state)}]`));
+  return EXIT.ok;
+}
+
+async function cmdAccounts(ctx) {
+  await ready(ctx);
+  const list = await call(ctx, 'accounts.list');
+  if (ctx.json) { ctx.emit({ accounts: list }); return EXIT.ok; }
+  ctx.out(table([['ID', 'AGENT', 'LABEL'].map((h) => ctx.c.dim(h)), ...list.map((a) => [a.id, a.toolName, ctx.c.bold(a.label)])]));
+  return EXIT.ok;
+}
+
+async function cmdProjects(ctx) {
+  await ready(ctx);
+  const list = await call(ctx, 'projects.list');
+  if (ctx.json) { ctx.emit({ projects: list }); return EXIT.ok; }
+  ctx.out(table(list.map((p) => [ctx.c.bold(p.name), p.display || display(p.path), p.open ? ctx.c.green('open') : ''])));
+  return EXIT.ok;
+}
+
+async function cmdPermissions(ctx) {
+  await ready(ctx);
+  const list = await call(ctx, 'chats.list');
+  const chats = ctx.rest[0] ? [resolveChat(list, ctx.rest[0])] : list.filter((x) => x.state === 'permission').sort((a, b) => (a.lastActivity || 0) - (b.lastActivity || 0));
+  const cards = [];
+  for (const chat of chats) {
+    const page = await call(ctx, 'chat.read', { chat: chat.key, limit: 1 });
+    if (page.permission) { cards.push({ chat: chat.key, nickname: chat.nickname, ...page.permission }); }
+  }
+  if (ctx.json) { ctx.emit({ permissions: cards }); return EXIT.ok; }
+  if (!cards.length) { ctx.note('No permission card is waiting.'); return EXIT.ok; }
+  for (const card of cards) { ctx.line(`${ctx.c.bold(card.nickname + ':')} ${render.item({ kind: 'permission', ...card }, { color: ctx.color })}`); }
+  return EXIT.ok;
+}
+
+// ---------------------------------------------------------------- following
+
+/** Where an item's text really ends: a cut text says how much was left out. */
+function textOf(text) {
+  const s = String(text || '');
+  const m = /… \[(\d+) more characters\]$/.exec(s);
+  return m ? { shown: s.slice(0, m.index), length: m.index + Number(m[1]) } : { shown: s, length: s.length };
+}
+
+/**
+ * Prints a followed chat: each item once, then only what changed (an answer's new text, a tool's
+ * new status, a card's decision). Items are known by their position, so an item a page and an
+ * event both carry is printed once.
+ */
+class Printer {
+  /** `from`: the first position shown; what came before it is history nobody asked for. */
+  constructor(ctx, chat, from = 0) {
+    this.ctx = ctx;
+    this.chat = chat;
+    this.from = from;
+    this.seen = new Map();
+    this.open = null; // the item whose text the output ends with, still streaming
+    this.state = null;
+  }
+
+  /** Ends a streaming answer's line, so what follows starts on its own. */
+  close() { if (this.open !== null) { this.ctx.out('\n'); this.open = null; } }
+
+  line(text) { this.close(); this.ctx.line(text); }
+
+  apply(items) {
+    const { ctx } = this;
+    for (const i of items) {
+      if (i.at < this.from) { continue; }
+      const prev = this.seen.get(i.at);
+      const sig = JSON.stringify(i);
+      if (prev && prev.sig === sig) { continue; }
+      if (ctx.json) {
+        this.seen.set(i.at, { sig });
+        ctx.emit({ event: 'item', chat: this.chat.key, item: i });
+        if (i.kind === 'permission' && !i.decision && !(prev && prev.card)) { this.seen.get(i.at).card = true; ctx.emit({ event: 'permission', chat: this.chat.key, permission: i }); }
+        continue;
+      }
+      if (i.kind === 'agent' || i.kind === 'thought') {
+        // An answer streams: its head and text first, then only the text added since.
+        const t = textOf(i.text);
+        const paint = (x) => (i.kind === 'thought' ? ctx.c.dim(x) : x);
+        if (!prev) {
+          this.close();
+          ctx.out((i.kind === 'agent' ? `${ctx.c.bold(this.chat.nickname + ':')} ` : ctx.c.dim('(thinking) ')) + paint(t.shown));
+          this.open = i.at;
+        } else if (t.shown.length > prev.shown) {
+          if (this.open !== i.at) { this.close(); ctx.out(ctx.c.dim('… ')); }
+          ctx.out(paint(t.shown.slice(prev.shown)));
+          this.open = i.at;
+        }
+        const cut = t.shown.length < t.length;
+        if (cut && !(prev && prev.cut)) { this.line(ctx.c.dim(`[${t.length - t.shown.length} more characters]`)); }
+        this.seen.set(i.at, { sig, shown: Math.max(t.shown.length, prev ? prev.shown : 0), cut: cut || !!(prev && prev.cut) });
+        continue;
+      }
+      if (!prev || i.kind !== 'user') { this.line(render.item(i, { color: ctx.color, nickname: this.chat.nickname })); }
+      this.seen.set(i.at, { sig });
+    }
+  }
+
+  setState(state) {
+    if (!state || state === this.state) { return; }
+    this.state = state;
+    if (this.ctx.json) { this.ctx.emit({ event: 'state', chat: this.chat.key, state }); } else { this.line(this.ctx.c.dim(`[${render.state(state)}]`)); }
+  }
+
+  /** A round of changes: a turn starting is told before its items, one ending after them. */
+  round(items, state) {
+    const busy = state === 'running' || state === 'permission';
+    if (busy) { this.setState(state); }
+    this.apply(items);
+    if (!busy) { this.setState(state); }
+  }
+
+  end() { this.close(); }
+}
+
+/** Follows a chat: events for it go to `fn`, those that came before `fn` was set first. */
+async function subscribe(ctx, chat) {
+  const queue = [];
+  let handler = null;
+  const listener = (m) => { if (m.chat !== chat.key) { return; } if (handler) { handler(m); } else { queue.push(m); } };
+  ctx.client.on('event', listener);
+  await call(ctx, 'chat.follow', { chat: chat.key });
+  return {
+    start(fn) { handler = fn; for (const m of queue.splice(0)) { fn(m); } },
+    stop() { ctx.client.off('event', listener); },
+  };
+}
+
+async function cmdFollow(ctx) {
+  if (ctx.flags.until && ctx.flags.until !== 'idle') { throw usageError('--until takes idle'); }
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const sub = await subscribe(ctx, chat);
+  // Followed first, read second: nothing that happens in between is lost, and what both carry is printed once.
+  const page = await call(ctx, 'chat.read', { chat: chat.key, limit: Math.min(ctx.flags.last || 10, 100), maxChars: 20000 });
+  const printer = new Printer(ctx, chat, page.items.length ? page.items[0].at : page.total);
+  printer.apply(page.items);
+  printer.setState(page.state);
+  return new Promise((resolve) => {
+    let done = false;
+    const onDisconnect = () => { if (!ctx.json) { printer.end(); ctx.note('Faustian closed.'); } finish(EXIT.notRunning, 'disconnected'); };
+    const finish = (code, reason) => {
+      if (done) { return; }
+      done = true;
+      printer.end();
+      if (ctx.json) { ctx.emit({ event: 'end', chat: chat.key, reason }); }
+      sub.stop();
+      ctx.client.off('disconnect', onDisconnect);
+      resolve(code);
+    };
+    if (ctx.flags.until === 'idle' && page.state === 'idle') { finish(EXIT.ok, 'idle'); return; }
+    process.once('SIGINT', () => finish(EXIT.ok, 'interrupted'));
+    ctx.client.on('disconnect', onDisconnect);
+    sub.start((m) => {
+      if (m.event === 'chat.gone') { if (!ctx.json) { printer.end(); ctx.note(`${chat.nickname} was closed.`); } finish(EXIT.ok, 'gone'); return; }
+      if (m.event !== 'chat.update') { return; }
+      printer.round(m.items || [], m.state);
+      if (ctx.flags.until === 'idle' && m.state === 'idle') { finish(EXIT.ok, 'idle'); }
+    });
+  });
+}
+
+// ---------------------------------------------------------------- steering
+
+/** The open permission card of a chat: the one given by --card, or the oldest still open. */
+async function openCard(ctx, chat) {
+  const page = await call(ctx, 'chat.read', { chat: chat.key, limit: 100, maxChars: 500 });
+  const open = page.items.filter((i) => i.kind === 'permission' && !i.decision);
+  if (ctx.flags.card) {
+    const card = open.find((i) => i.id === ctx.flags.card) || (page.permission && page.permission.id === ctx.flags.card ? page.permission : null);
+    if (!card) { throw new CliError(EXIT.notFound, 'no-card', `${chat.nickname} has no open card ${ctx.flags.card}`); }
+    return card;
+  }
+  const card = open[0] || page.permission;
+  if (!card) { throw new CliError(EXIT.notFound, 'no-card', `${chat.nickname} has no open permission card`); }
+  return card;
+}
+
+/** The option of a card for allow (once or always) and reject, by the kinds agents give them. */
+function pickOption(card, how, always) {
+  const opts = card.options || [];
+  const want = how === 'reject' ? ['reject_once', 'reject_always'] : always ? ['allow_always'] : ['allow_once', 'allow_always'];
+  for (const kind of want) { const o = opts.find((x) => x.kind === kind); if (o) { return o; } }
+  return opts.find((x) => String(x.kind || '').startsWith(how === 'reject' ? 'reject' : 'allow')) || null;
+}
+
+async function cmdAnswer(ctx, how) {
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  if (how === 'decide' && (!ctx.flags.card || !ctx.flags.option)) { throw usageError('decide needs --card and --option'); }
+  const card = await openCard(ctx, chat);
+  const option = how === 'decide' ? (card.options || []).find((o) => o.id === ctx.flags.option) : pickOption(card, how, ctx.flags.always);
+  if (!option) { throw new CliError(EXIT.notFound, 'no-option', how === 'decide' ? `card ${card.id} has no option ${ctx.flags.option}` : `card ${card.id} has no ${how} option; use faustian decide`); }
+  const result = await call(ctx, 'permission.answer', { chat: chat.key, item: card.id, option: option.id });
+  if (ctx.json) { ctx.emit({ chat: chat.key, card: card.id, option: option.id, result: result === undefined ? null : result }); return EXIT.ok; }
+  ctx.line(`${chat.nickname}: ${card.title} · ${option.label}`);
+  return EXIT.ok;
+}
+
+async function cmdStop(ctx) {
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const result = await call(ctx, 'chat.stop', { chat: chat.key });
+  if (ctx.json) { ctx.emit({ chat: chat.key, result: result === undefined ? null : result }); return EXIT.ok; }
+  ctx.line(`Stopped ${chat.nickname}.`);
+  return EXIT.ok;
+}
+
+/** The message text: the arguments after the chat, or standard input with `-` or --stdin. */
+async function messageText(ctx) {
+  const words = ctx.rest.slice(1);
+  let text = '';
+  if (ctx.flags.stdin || (words.length === 1 && words[0] === '-')) {
+    text = await new Promise((resolve) => { let s = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (d) => { s += d; }); process.stdin.on('end', () => resolve(s)); });
+  } else {
+    text = words.join(' ');
+  }
+  // Files go in as @path mentions, as a file dropped on the chat does.
+  for (const file of ctx.flags.attach || []) {
+    const full = path.resolve(file);
+    if (!fs.existsSync(full)) { throw new CliError(EXIT.notFound, 'no-file', `no such file: ${file}`); }
+    text += `${text && !/\s$/.test(text) ? ' ' : ''}@${full}`;
+  }
+  if (!text.trim()) { throw usageError('what should be sent? Give the text, or - to read it from standard input'); }
+  return text;
+}
+
+function onPermissionMode(ctx) {
+  const mode = ctx.flags['on-permission'] || (ctx.interactive ? 'ask' : 'fail');
+  if (!['fail', 'ask', 'wait'].includes(mode)) { throw usageError('--on-permission takes fail, ask or wait'); }
+  return mode;
+}
+
+async function cmdSend(ctx) {
+  const onPermission = ctx.flags.wait ? onPermissionMode(ctx) : null;
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const text = await messageText(ctx);
+  // Following starts before the message goes, so the turn it starts cannot be missed.
+  const watch = ctx.flags.wait ? await startWatch(ctx, chat) : null;
+  const sent = await call(ctx, 'chat.send', { chat: chat.key, text, ...(ctx.flags.queue ? { queue: true } : {}) });
+  const how = (sent && (sent.state || sent.status)) || 'sent';
+  if (!ctx.flags.wait) {
+    if (ctx.json) { ctx.emit({ chat: chat.key, ...(sent && typeof sent === 'object' ? sent : {}) }); } else { ctx.note(`Sent to ${chat.nickname} (${how}).`); }
+    return EXIT.ok;
+  }
+  if (ctx.json) { ctx.emit({ event: 'sent', chat: chat.key, ...(sent && typeof sent === 'object' ? sent : {}) }); } else { ctx.note(`Sent to ${chat.nickname} (${how}); waiting for the reply…`); }
+  return finishWait(ctx, chat, watch, { messageId: sent && sent.messageId, onPermission });
+}
+
+async function cmdStart(ctx) {
+  const onPermission = ctx.flags.wait ? onPermissionMode(ctx) : null;
+  if (!ctx.flags.account) { throw usageError('start needs --account (see faustian accounts)'); }
+  if (ctx.flags.wait && !ctx.flags.prompt) { throw usageError('--wait needs --prompt: a new agent has nothing to answer yet'); }
+  const folderGiven = ctx.flags.folder && fs.existsSync(path.resolve(ctx.flags.folder)) ? path.resolve(ctx.flags.folder) : undefined;
+  await ready(ctx, folderGiven);
+  const account = resolveAccount(await call(ctx, 'accounts.list'), ctx.flags.account);
+  const folder = await resolveFolder(ctx, ctx.flags.folder);
+  const args = { account: account.id, folder };
+  if (ctx.flags.prompt) { args.prompt = ctx.flags.prompt; }
+  if (ctx.flags.continue) { args.sessionId = ctx.flags.continue; }
+  const started = await call(ctx, 'agent.start', args, { timeout: 120000 });
+  const key = started.key || (String(started.chat || '').includes(':') ? started.chat : '');
+  const chat = { key, nickname: started.nickname || key };
+  if (!ctx.flags.wait || !key) {
+    if (ctx.json) { ctx.emit({ ...started, key, account: account.id, folder }); } else { ctx.line(`Started ${chat.nickname}${key ? ` (${key})` : ''} with ${account.toolName}/${account.label} in ${display(folder)}.`); }
+    return EXIT.ok;
+  }
+  if (ctx.json) { ctx.emit({ event: 'started', ...started, key, account: account.id, folder }); } else { ctx.note(`Started ${chat.nickname} (${key}); waiting for the reply…`); }
+  const watch = await startWatch(ctx, chat, { fromStart: true });
+  return finishWait(ctx, chat, watch, { messageId: started.messageId, onPermission });
+}
+
+// ---------------------------------------------------------------- waiting for a reply
+
+/** Starts following a chat for --wait, and notes where the chat stood. */
+async function startWatch(ctx, chat, { fromStart } = {}) {
+  const sub = await subscribe(ctx, chat);
+  const page = await call(ctx, 'chat.read', { chat: chat.key, limit: 20, maxChars: 20000 });
+  return { sub, page, startAt: fromStart ? 0 : page.total };
+}
+
+/**
+ * Waits for the turn a message started to end, and prints the reply. With a message id the hub
+ * says when the reply is there (reply.wait); otherwise the chat's state does: busy, then idle.
+ * A permission card on the way is handled as --on-permission says.
+ */
+function finishWait(ctx, chat, watch, { messageId, onPermission }) {
+  const timeoutMs = (ctx.flags.timeout || 0) * 1000;
+  const items = new Map(watch.page.items.filter((i) => i.at >= watch.startAt).map((i) => [i.at, i]));
+  let state = watch.page.state;
+  let busy = ['running', 'permission'].includes(state);
+  const asked = new Set();
+  const printer = ctx.json ? new Printer(ctx, chat, watch.startAt) : null;
+
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const onDisconnect = () => finish(new CliError(EXIT.notRunning, 'not-running', 'Faustian closed while waiting.'));
+    const finish = (err, result) => {
+      if (done) { return; }
+      done = true;
+      clearTimeout(timer);
+      watch.sub.stop();
+      ctx.client.off('disconnect', onDisconnect);
+      if (err) { reject(err); } else { resolve(result); }
+    };
+    const timer = timeoutMs ? setTimeout(() => finish(new CliError(EXIT.timeout, 'timeout', `no reply from ${chat.nickname} in ${ctx.flags.timeout} s`, messageId ? { messageId } : undefined)), timeoutMs) : null;
+
+    const replyText = () => [...items.values()].filter((i) => i.kind === 'agent').sort((a, b) => a.at - b.at).map((i) => i.text).join('\n\n');
+    const end = (reply, extra) => {
+      if (printer) { printer.end(); ctx.emit({ event: 'end', chat: chat.key, state, reply, ...(extra || {}) }); } else { ctx.line(reply); }
+      finish(null, EXIT.ok);
+    };
+
+    const onCard = async (card) => {
+      if (asked.has(card.id)) { return; }
+      asked.add(card.id);
+      if (onPermission === 'fail') {
+        if (printer) { ctx.emit({ event: 'permission', chat: chat.key, permission: card }); }
+        else { ctx.note(`${chat.nickname} is waiting for permission:`); ctx.note(render.item(card, { color: false })); ctx.note(`Answer with: faustian allow ${JSON.stringify(chat.nickname)} or faustian reject ${JSON.stringify(chat.nickname)}`); }
+        finish(new CliError(EXIT.permission, 'permission', `${chat.nickname} is waiting for permission: ${card.title}`, { card }));
+        return;
+      }
+      if (onPermission === 'wait') { ctx.note(`${chat.nickname} is waiting for permission (${card.title}); answer it in Faustian, on the phone, or with faustian allow.`); return; }
+      // ask: on a terminal
+      process.stderr.write(render.item(card, { color: false }) + '\n');
+      const a = (await ask('Allow once [y], always [a], reject [n], or leave it to someone else [Enter]? ')).trim().toLowerCase();
+      const how = a.startsWith('y') ? ['allow', false] : a.startsWith('a') ? ['allow', true] : a.startsWith('n') ? ['reject', false] : null;
+      if (!how) { ctx.note('Left open; still waiting.'); return; }
+      const option = pickOption(card, how[0], how[1]);
+      if (!option) { ctx.note('This card has no such option; answer it in Faustian.'); return; }
+      try { await call(ctx, 'permission.answer', { chat: chat.key, item: card.id, option: option.id }); } catch (err) { ctx.note(`Could not answer: ${err.message}`); }
+    };
+
+    // Cards are watched wherever they are: one opened before the message counts as much.
+    const cards = new Map((watch.page.items || []).filter((i) => i.kind === 'permission').map((i) => [i.id, i]));
+    if (watch.page.permission) { cards.set(watch.page.permission.id, watch.page.permission); }
+    let looked = false;
+    const checkCards = () => {
+      if (state !== 'permission') { looked = false; return; }
+      const card = [...cards.values()].find((i) => !i.decision);
+      if (card) { onCard(card).catch((err) => finish(fromHub(err, 'permission.answer'))); return; }
+      // Waiting for permission on a card this page did not show: the chat says which.
+      if (looked) { return; }
+      looked = true;
+      call(ctx, 'chat.read', { chat: chat.key, limit: 1 }).then((p) => { if (p.permission && !done) { cards.set(p.permission.id, p.permission); checkCards(); } }, () => {});
+    };
+
+    const onEvent = (m) => {
+      if (m.event === 'chat.gone') { finish(new CliError(EXIT.failed, 'gone', `${chat.nickname} was closed before it answered`)); return; }
+      if (m.event !== 'chat.update') { return; }
+      for (const i of m.items || []) {
+        if (i.at >= watch.startAt) { items.set(i.at, i); }
+        if (i.kind === 'permission') { cards.set(i.id, i); }
+      }
+      if (printer) { printer.round(m.items || [], m.state); }
+      if (m.state) { state = m.state; }
+      if (['running', 'permission'].includes(state)) { busy = true; }
+      checkCards();
+      if (!useReplyWait && busy && state === 'idle') { end(replyText()); }
+      if (!useReplyWait && state === 'failed') { finish(new CliError(EXIT.failed, 'failed', `${chat.nickname} failed`)); }
+    };
+
+    let useReplyWait = !!messageId;
+    ctx.client.on('disconnect', onDisconnect);
+    watch.sub.start(onEvent);
+    checkCards();
+    // A new agent can be done before following began: its answer is already in the page.
+    if (!useReplyWait && state === 'idle' && watch.startAt === 0 && [...items.values()].some((i) => i.kind === 'agent')) { end(replyText()); return; }
+
+    if (useReplyWait) {
+      (async () => {
+        while (!done) {
+          let r;
+          try {
+            r = await ctx.client.call('reply.wait', { messageId, timeoutSeconds: 30 }, { timeout: 45000 });
+          } catch (err) {
+            if (/^unknown operation|^not built yet/.test(err.message)) { useReplyWait = false; if (busy && state === 'idle') { end(replyText()); } return; }
+            if (err.code === 'TIMEOUT') { continue; }
+            finish(fromHub(err, 'reply.wait'));
+            return;
+          }
+          if (r && (r.status === 'pending' || r.pending)) { continue; }
+          const reply = r && typeof r.reply === 'string' ? r.reply : r && r.reply && typeof r.reply.text === 'string' ? r.reply.text : replyText();
+          end(reply, r && r.state ? { replyState: r.state } : undefined);
+          return;
+        }
+      })();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- options
+
+const OPTION_WORDS = { mode: /mode|approval|permission/i, model: /model/i, effort: /effort|reason|thought/i };
+
+async function cmdOption(ctx, which) {
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const option = (chat.options || []).find((o) => o.category === which) || (chat.options || []).find((o) => OPTION_WORDS[which].test(o.id));
+  if (!option) { throw new CliError(EXIT.notFound, 'no-option', `${chat.nickname} has no ${which} to choose`); }
+  const wanted = ctx.rest.slice(1).join(' ');
+  if (!wanted) {
+    const current = option.choices.find((x) => x.value === option.current);
+    if (ctx.json) { ctx.emit({ chat: chat.key, option: option.id, current: option.current || null, choices: option.choices }); return EXIT.ok; }
+    ctx.out(table(option.choices.map((x) => [x.value === option.current ? ctx.c.green('●') : ' ', x.value, ctx.c.dim(x.name !== x.value ? x.name : '')])));
+    if (!current && option.current) { ctx.line(`current: ${option.current}`); }
+    return EXIT.ok;
+  }
+  const lower = wanted.toLowerCase();
+  const choice = option.choices.find((x) => x.value === wanted) || option.choices.find((x) => x.value.toLowerCase() === lower || String(x.name).toLowerCase() === lower);
+  if (!choice) { throw new CliError(EXIT.notFound, 'no-choice', `${wanted} is not a ${which} of ${chat.nickname}: ${option.choices.map((x) => x.value).join(', ')}`); }
+  const args = { chat: chat.key, option: option.id, value: choice.value };
+  if (modes.isAutomatic(option, choice.value)) { args.confirmed = await confirmAutomatic(ctx, chat, `will act without asking in ${choice.name || choice.value} mode`); }
+  const result = await call(ctx, 'chat.option', args);
+  if (ctx.json) { ctx.emit({ chat: chat.key, option: option.id, value: choice.value, result: result === undefined ? null : result }); return EXIT.ok; }
+  ctx.line(`${chat.nickname}: ${which} is now ${choice.name || choice.value}.`);
+  return EXIT.ok;
+}
+
+async function cmdAutoApprove(ctx) {
+  const word = String(ctx.rest[1] || '').toLowerCase();
+  if (!['on', 'off'].includes(word)) { throw usageError('auto-approve takes on or off'); }
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const args = { chat: chat.key, on: word === 'on' };
+  if (args.on) { args.confirmed = await confirmAutomatic(ctx, chat, 'will run commands without asking'); }
+  const result = await call(ctx, 'chat.autoApprove', args);
+  if (ctx.json) { ctx.emit({ chat: chat.key, autoApprove: args.on, result: result === undefined ? null : result }); return EXIT.ok; }
+  ctx.line(`${chat.nickname}: automatic approval is ${word}.`);
+  return EXIT.ok;
+}
+
+// ---------------------------------------------------------------- the rest
+
+async function cmdOpen(ctx) {
+  const folder = ctx.rest[0] ? path.resolve(ctx.rest[0]) : undefined;
+  const cmd = launchCommand(folder);
+  if (!cmd) { throw new CliError(EXIT.failed, 'failed', 'cannot start Faustian from here'); }
+  const child = spawn(cmd[0], cmd[1], { detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
+  return EXIT.ok;
+}
+
+/** Names for completion: chats or accounts, from the hub, briefly; nothing when it is not running. */
+async function complete(what) {
+  const client = link.connect({ name: 'faustian-complete', reconnect: false, timeout: 1500 });
+  const timer = setTimeout(() => process.exit(0), 2000);
+  try {
+    if (what === 'chats') { for (const x of await client.call('chats.list')) { process.stdout.write(x.nickname + '\n'); } }
+    if (what === 'accounts') { for (const a of await client.call('accounts.list')) { process.stdout.write(`${a.label}\n`); } }
+  } catch { /* not running: nothing to offer */ }
+  clearTimeout(timer);
+  client.close();
+  return EXIT.ok;
+}
+
+const CHAT_COMMANDS = Object.keys(COMMANDS).filter((n) => /^<chat>|^\[<chat>\]/.test(COMMANDS[n].args));
+
+function cmdCompletion(ctx) {
+  const shell = ctx.rest[0];
+  const names = Object.keys(COMMANDS).join(' ');
+  const chatCmds = CHAT_COMMANDS.join(' ');
+  const scripts = {
+    zsh: `#compdef faustian
+# Faustian: eval "$(faustian completion zsh)" in ~/.zshrc, after compinit.
+_faustian() {
+  local -a names
+  if (( CURRENT == 2 )); then compadd -- ${names}; _files; return; fi
+  case "\${words[CURRENT-1]}" in
+    --account) names=("\${(@f)$(faustian __complete accounts 2>/dev/null)}"); compadd -- \${names}; return ;;
+    --folder|--attach) _files; return ;;
+  esac
+  case "\${words[2]}" in
+    ${CHAT_COMMANDS.join('|')}) if (( CURRENT == 3 )); then names=("\${(@f)$(faustian __complete chats 2>/dev/null)}"); compadd -- \${names}; fi ;;
+    completion) compadd zsh bash fish ;;
+    open) _files -/ ;;
+  esac
+}
+compdef _faustian faustian
+`,
+    bash: `# Faustian: eval "$(faustian completion bash)" in ~/.bashrc.
+_faustian() {
+  local cur="\${COMP_WORDS[COMP_CWORD]}" prev="\${COMP_WORDS[COMP_CWORD-1]}"
+  if [ "$COMP_CWORD" -eq 1 ]; then COMPREPLY=($(compgen -W "${names}" -- "$cur")); return; fi
+  case "$prev" in
+    --account) COMPREPLY=($(compgen -W "$(faustian __complete accounts 2>/dev/null | tr ' ' '_')" -- "$cur")); return ;;
+    --folder|--attach) COMPREPLY=($(compgen -f -- "$cur")); return ;;
+  esac
+  case "\${COMP_WORDS[1]}" in
+    ${CHAT_COMMANDS.join('|')})
+      # A chat answers to the last word of its nickname, which needs no quoting.
+      if [ "$COMP_CWORD" -eq 2 ]; then COMPREPLY=($(compgen -W "$(faustian __complete chats 2>/dev/null | awk '{print $NF}')" -- "$cur")); fi ;;
+    completion) COMPREPLY=($(compgen -W "zsh bash fish" -- "$cur")) ;;
+  esac
+}
+complete -o default -F _faustian faustian
+`,
+    fish: `# Faustian: faustian completion fish > ~/.config/fish/completions/faustian.fish
+complete -c faustian -f
+complete -c faustian -n "__fish_use_subcommand" -a "${names}"
+complete -c faustian -n "__fish_seen_subcommand_from ${chatCmds}" -a "(faustian __complete chats 2>/dev/null)"
+complete -c faustian -n "__fish_seen_subcommand_from completion" -a "zsh bash fish"
+complete -c faustian -l account -x -a "(faustian __complete accounts 2>/dev/null)"
+complete -c faustian -l folder -r -a "(__fish_complete_directories)"
+complete -c faustian -l json -d "JSON output"
+`,
+  };
+  if (!scripts[shell]) { throw usageError('completion takes zsh, bash or fish'); }
+  ctx.out(scripts[shell]);
+  return EXIT.ok;
+}
+
+function version() {
+  // In the app, product.json sits three folders up (app/extensions/faustian/cli); the extension's own version otherwise.
+  try { const p = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'product.json'), 'utf8')); if (p.faustianVersion) { return p.faustianVersion; } } catch { /* not in the app */ }
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version; } catch { return ''; }
+}
+
+function cmdHelp(ctx) {
+  const which = ctx.rest[0];
+  if (which && COMMANDS[which]) {
+    ctx.line(`faustian ${which} ${COMMANDS[which].args}`.trimEnd());
+    ctx.line(`  ${about(which)}`);
+    return EXIT.ok;
+  }
+  ctx.line('faustian: the chats running in Faustian, from a terminal.\n');
+  ctx.line('Usage: faustian <command> [arguments] [--json] [--launch]');
+  ctx.line('       faustian [path]   opens Faustian, as before\n');
+  for (const n of Object.keys(COMMANDS).filter((x) => x !== 'help')) { ctx.line(`  ${ctx.c.bold(n)} ${COMMANDS[n].args}`.trimEnd()); ctx.line(ctx.c.dim(`      ${about(n)}`)); }
+  ctx.line('\nA chat is named by its nickname, the last word of it, or its key. Exit codes: 0 done, 1 failed,');
+  ctx.line('2 wrong usage, 3 Faustian is not running, 4 no such chat (or more than one), 5 not allowed,');
+  ctx.line('6 a permission card is waiting (--wait), 124 timed out. `faustian help <command>` says more.');
+  return EXIT.ok;
+}
+
+// ---------------------------------------------------------------- main
+
+async function main(argv) {
+  const [name, ...args] = argv;
+  if (!name || name === '--help' || name === '-h') { return cmdHelp(makeContext('help', {}, [])); }
+  if (name === '--version' || name === '-v') { process.stdout.write(version() + '\n'); return EXIT.ok; }
+  if (name === '__complete') { return complete(args[0]); }
+  const cmd = COMMANDS[name];
+  let ctx = makeContext(name, { json: args.includes('--json') }, []);
+  try {
+    if (!cmd) { throw usageError(`unknown command ${name}; see faustian --help`); }
+    const { flags, rest } = parse(args, cmd.flags);
+    ctx = makeContext(name, flags, rest);
+    if (flags.help) { return cmdHelp(makeContext('help', {}, [name])); }
+    return await cmd.run(ctx);
+  } catch (err) {
+    const e = err instanceof CliError ? err : fromHub(err, cmd && cmd.op);
+    if (ctx.json) { ctx.emit({ ok: false, error: { code: e.word, message: e.message, ...(e.data || {}) } }); } else { process.stderr.write(`faustian${cmd ? ' ' + name : ''}: ${e.message}\n`); }
+    return e.exit;
+  } finally {
+    if (ctx.client) { ctx.client.close(); }
+  }
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => {
+    // Let what is written reach a pipe before leaving.
+    process.stdout.write('', () => process.exit(code));
+  }, (err) => { process.stderr.write(`faustian: ${err.stack || err}\n`); process.exit(1); });
+}
+
+module.exports = { main, COMMANDS, EXIT, parse, resolveChat, resolveAccount, pickOption, textOf };

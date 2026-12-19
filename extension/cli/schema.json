@@ -1,0 +1,15 @@
+{
+  "$comment": "The JSON the faustian command prints with --json, version 1. Each entry lists the fields a document always has and their types; `items` the fields of each element of its list. New fields may be added; these stay. follow and --wait print one object per line, each with an `event`. test/cli.test.js checks the output against this file.",
+  "status": { "fields": { "v": "number", "running": "boolean" } },
+  "status.running": { "fields": { "v": "number", "running": "boolean", "phone": "boolean", "windows": "array", "chats": "object" }, "items": { "id": "string", "label": "string", "chats": "number" } },
+  "chats": { "fields": { "v": "number", "chats": "array" }, "list": "chats", "items": { "key": "string", "window": "string", "nickname": "string", "tool": "string", "toolName": "string", "account": "string", "folder": "string", "state": "string", "waitingPermission": "boolean", "autoApprove": "boolean" } },
+  "show": { "fields": { "v": "number", "chat": "string", "nickname": "string", "state": "string", "total": "number", "items": "array" }, "list": "items", "items": { "at": "number", "kind": "string" } },
+  "permissions": { "fields": { "v": "number", "permissions": "array" }, "list": "permissions", "items": { "chat": "string", "nickname": "string", "id": "string", "title": "string", "options": "array" } },
+  "accounts": { "fields": { "v": "number", "accounts": "array" }, "list": "accounts", "items": { "id": "string", "toolName": "string", "label": "string" } },
+  "projects": { "fields": { "v": "number", "projects": "array" }, "list": "projects", "items": { "name": "string", "path": "string" } },
+  "event.item": { "fields": { "v": "number", "event": "string", "chat": "string", "item": "object" } },
+  "event.state": { "fields": { "v": "number", "event": "string", "chat": "string", "state": "string" } },
+  "event.permission": { "fields": { "v": "number", "event": "string", "chat": "string", "permission": "object" } },
+  "event.end": { "fields": { "v": "number", "event": "string", "chat": "string" } },
+  "error": { "fields": { "v": "number", "ok": "boolean", "error": "object" } }
+}

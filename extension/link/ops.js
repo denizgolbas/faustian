@@ -45,6 +45,30 @@ const OPS = [
     description: 'The known projects, and the folders of open chats.',
     args: {},
   },
+  {
+    name: 'hub.status',
+    grant: 'read',
+    description: 'Whether Faustian runs: its windows, and whether phone access is on.',
+    args: {},
+  },
+  {
+    // Events, one per round of changes: {t: 'event', event: 'chat.update', chat, state, items}
+    // with the changed items as chat.read gives them, and {event: 'chat.gone', chat} at the end.
+    name: 'chat.follow',
+    grant: 'read',
+    description: 'Follow a chat: an event for each round of its changes, until chat.unfollow or the chat closes.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its key (window:chat) or its nickname.' },
+    },
+  },
+  {
+    name: 'chat.unfollow',
+    grant: 'read',
+    description: 'Stop following a chat.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat, as given to chat.follow.' },
+    },
+  },
 ];
 
 const byName = Object.fromEntries(OPS.map((op) => [op.name, op]));

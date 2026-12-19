@@ -2231,6 +2231,8 @@ function activate(context) {
   reloadButton(context);
   updates.start(context, log);
   context.subscriptions.push(vscode.commands.registerCommand('faustian.chooseAgentNames', () => names.pickStyle(t)));
+  // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
+  require('./cli/install').activate(context, t);
   // Phone access: this window joins the hub if one runs, and answers the phones through it.
   remote.init({
     context,
