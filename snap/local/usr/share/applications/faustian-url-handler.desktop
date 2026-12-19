@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Faustian - URL Handler
+Comment=Opens faustian:// links in Faustian
+GenericName=Text Editor
+Exec=faustian.url-handler %U
+Icon=${SNAP}/usr/share/faustian/faustian.png
+Type=Application
+NoDisplay=true
+StartupNotify=true
+Categories=Utility;TextEditor;Development;IDE;
+MimeType=x-scheme-handler/faustian;
+Keywords=faustian;

@@ -1,0 +1,102 @@
+name: Snap
+
+# Builds Faustian's snap (snap/snapcraft.yaml) from the Linux archive, installs it and runs a smoke
+# test, for amd64 and arm64. See build/linux/SNAP.md.
+#
+# A release tag (the same tags as release.yml) also publishes the snap to the Snap Store: tags with
+# a suffix (v0.2.0-beta.1, v1.0.0-rc.1) to the beta channel, plain tags (v1.0.0) to stable. That
+# needs the SNAPCRAFT_STORE_CREDENTIALS secret; without it the snap is built and tested, not
+# published. Run by hand (Actions > Snap > Run workflow) or for a pull request that changes the
+# snap, it never publishes.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - snap/**
+      - build/linux/**
+      - extension/snap.js
+      - extension/cli/faustian
+      - .github/workflows/snap.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  snap:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: linux-x64, arch: amd64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    env:
+      # Whether the store login is there; steps cannot test secrets directly.
+      HAS_STORE_LOGIN: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the Linux archive
+        run: |
+          sed -i "s#__REPO__#${GITHUB_REPOSITORY}#g" build/patch-product.js
+          if [ "$GITHUB_REF_TYPE" = tag ]; then build/build.sh "${{ matrix.target }}" "$GITHUB_REF_NAME"; else build/build.sh "${{ matrix.target }}"; fi
+          # The snap needs only the archive: the unpacked copy and the download cache go.
+          rm -rf .work .cache
+          ls -l dist
+
+      - name: Build the snap
+        id: build
+        uses: snapcore/action-build@v1
+
+      - name: Install the snap
+        run: |
+          sudo snap install --dangerous --classic "${{ steps.build.outputs.snap }}"
+          snap list faustian
+
+      - name: Smoke test
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb
+          build/linux/snap-smoke.sh "$RUNNER_TEMP/snap-smoke"
+
+      - name: Keep the smoke test's logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snap-smoke-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/snap-smoke/shots
+            ${{ runner.temp }}/snap-smoke/*.log
+            ${{ runner.temp }}/snap-smoke/home/.faustian/faustian.log
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snap-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+
+      - name: Choose the channel
+        id: channel
+        if: github.ref_type == 'tag'
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) echo "release=beta" >> "$GITHUB_OUTPUT" ;;
+            *) echo "release=stable" >> "$GITHUB_OUTPUT" ;;
+          esac
+          if [ "$HAS_STORE_LOGIN" != true ]; then echo "No SNAPCRAFT_STORE_CREDENTIALS secret: the snap is not published"; fi
+
+      - name: Publish to the Snap Store
+        if: github.ref_type == 'tag' && env.HAS_STORE_LOGIN == 'true'
+        uses: snapcore/action-publish@v1
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.build.outputs.snap }}
+          release: ${{ steps.channel.outputs.release }}
