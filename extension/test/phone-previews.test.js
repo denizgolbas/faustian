@@ -58,6 +58,10 @@ for (const [file, want] of deny) { check(`denylist: ${path.relative(HOME, file) 
 check('denylist: an account folder given by the window', files.denied(path.join(HOME, 'accounts', 'work', 'settings.json'), [path.join(HOME, 'accounts', 'work')]));
 
 // ---- Roots
+// Case: macOS and Windows ignore it, so ~/.SSH is ~/.ssh; the denylist must ignore it too.
+check('denylist ignores case: a secret folder', files.denied(path.join(HOME, '.SSH', 'config')) && files.denied(path.join(proj, '.Git', 'config')));
+check('denylist ignores case: Faustian\'s own folder', files.denied(path.join(HOME, '.Faustian', 'remote', 'x')) && files.denied(path.join(HOME, '.CLAUDE', 'settings.json')));
+check('denylist ignores case: an account folder', files.denied(path.join(HOME, 'Accounts', 'WORK', 'a.json'), [path.join(HOME, 'accounts', 'work')]));
 check('roots: the home folder itself is not a root', files.rootsOf([HOME]).length === 0);
 check('roots: the root folder is not a root', files.rootsOf(['/']).length === 0);
 check('roots: a linked folder counts by its real path', files.rootsOf([path.join(HOME, 'shop-link')])[0] === proj);

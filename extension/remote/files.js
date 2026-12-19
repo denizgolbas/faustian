@@ -19,7 +19,9 @@ const DENY_NAMES = [
   /^(auth|oauth_creds|secrets?)\.json$/i,
 ];
 /** Folders whose contents are never served, wherever they are. */
-const DENY_DIRS = new Set(['.ssh', '.aws', '.gnupg', '.git', '.kube', '.docker', '.azure', '.password-store', 'Keychains', 'Cookies', 'gcloud']);
+// Lower case: names are compared without case, as macOS and Windows file systems ignore it
+// (~/.SSH is ~/.ssh there).
+const DENY_DIRS = new Set(['.ssh', '.aws', '.gnupg', '.git', '.kube', '.docker', '.azure', '.password-store', 'keychains', 'cookies', 'gcloud']);
 /**
  * Folders never served from the home folder: Faustian's own (devices, keys, accounts) and the
  * agents' homes, where sign-ins are kept. The window adds each account's own folder.
@@ -48,7 +50,9 @@ function kindOf(file) {
 }
 
 const inside = (file, dir) => file === dir || file.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
-function real(p) { try { return fs.realpathSync(p); } catch { return null; } }
+function real(p) { try { return fs.realpathSync.native(p); } catch { return null; } }
+/** A path in lower case, for the denylist's comparisons, which must not depend on case. */
+const fold = (p) => p.toLowerCase();
 
 /**
  * True when a path is one the phone never gets, whether or not it exists.
@@ -56,14 +60,14 @@ function real(p) { try { return fs.realpathSync(p); } catch { return null; } }
  * @param {string[]} [extra] More folders never served (the accounts' own).
  */
 function denied(file, extra = []) {
-  const abs = path.resolve(file);
+  const abs = fold(path.resolve(file));
   const parts = abs.split(path.sep).filter(Boolean);
   const name = parts[parts.length - 1] || '';
   if (DENY_NAMES.some((re) => re.test(name))) { return true; }
   if (parts.slice(0, -1).some((p) => DENY_DIRS.has(p)) || DENY_DIRS.has(name)) { return true; }
   const roots = [...DENY_HOME.map((d) => path.join(HOME, d)), ...extra.filter(Boolean).map((d) => path.resolve(d))];
   // Folders compared both as given and by their real path (the home folder may be a link).
-  return roots.some((d) => { const r = real(d); return inside(abs, d) || (!!r && inside(abs, r)); });
+  return roots.some((d) => { const r = real(d); return inside(abs, fold(d)) || (!!r && inside(abs, fold(r))); });
 }
 
 /**
