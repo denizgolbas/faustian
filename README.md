@@ -6,9 +6,9 @@ An agent code editor for macOS and Linux. Claude Code, Codex, Antigravity, Grok,
 
 Faustian is a rebranded build of [VSCodium](https://vscodium.com) with the Faustian extension built in, so the editor itself (files, tabs, search, git, language support) is the one you already know.
 
-![Faustian: accounts with usage on the left, a chat with a subagent, a diff and a permission card in the middle, the chat's preview panel on the right](docs/images/overview.png)
+![Faustian: accounts with usage on the left, a chat with a running subagent, a diff and a permission card in the middle, the chat's preview panel on the right](docs/images/overview.png)
 
-<sub>Faustian's own panels with sample data, in the Faustian Dark theme.</sub>
+<sub>Faustian with sample data, in the Faustian Dark theme.</sub>
 
 > **Status: beta.** Verified so far, on macOS (Apple Silicon): Claude Code with the default account and with a second account in its own directory; Codex (listing and reopening chats); Antigravity (a signed-in chat that writes a file). OpenCode on its free models, as a separate account (a chat that writes a file, listing and reopening it). Grok connects but has not been run signed in. Not yet verified: Gemini CLI chats and every Linux build.
 
@@ -59,7 +59,9 @@ The usage shown for Claude comes from the endpoint behind Claude Code's own usag
 
 | Chat | Accounts | Previews |
 | --- | --- | --- |
-| ![A chat: a subagent box, an edit with its diff, a command with its output and a permission card](docs/images/chat.png) | ![Account cards with plan, usage windows and actions](docs/images/accounts.png) | ![The preview panel showing a spreadsheet, with the chat's other files in a strip](docs/images/preview.png) |
+| ![A chat: a subagent box, an edit with its diff, a command with its output, a permission card and a queued message](docs/images/chat.png) | ![Account cards with plan, usage windows and actions](docs/images/accounts.png) | ![The preview panel showing a Markdown file, with the chat's other files and a simulator in a strip](docs/images/preview.png) |
+
+![The editor after an agent's edit: the changed lines in the agent's colour with its name, and its initials on the file in the tree and on the tab](docs/images/editor.png)
 
 ## Requirements
 
