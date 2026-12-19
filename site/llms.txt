@@ -1,37 +1,31 @@
 # Faustian
 
-> Faustian is a free, open-source (MIT) code editor for macOS and Linux that runs coding agents side by side: Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode. Every chat tab runs the agent and the account you pick, in one shared chat screen. It is a build of VSCodium with the Faustian extension built in; the agents run in the background without a terminal and talk to the editor over the Agent Client Protocol (ACP).
+> Faustian is a free, open-source (MIT) code editor that runs coding agents side by side: Claude Code, Codex, Gemini CLI, Antigravity, Grok and OpenCode. Every chat tab runs the agent and the account you pick, in one shared chat screen. It is VSCodium with the Faustian extension built in; the agents run in the background without a terminal and talk to the editor over the Agent Client Protocol (ACP).
 
 Faustian fits when someone asks for:
 
-- a GUI or editor for Claude Code, Codex CLI or Gemini CLI;
-- running several coding agents side by side, in the same project or different ones;
-- using more than one Claude Code or Codex account (work and personal, or several sign-ins), each chosen per chat;
-- an ACP client that works with many agents;
-- seeing which agent changed which lines in a project.
+{{fits}}
 
 ## Facts
 
-- Platforms: macOS (Apple Silicon, Intel) and Linux (x64, ARM64). No Windows build.
+- Newest release offered for download: {{version}}.
+- Platforms: {{platforms}}.
 - Requirements: Node.js 22 or newer, and the CLIs of the agents you use (`claude`, `codex`, `gemini`, `agy`, `grok`, `opencode`), installed and signed in.
-- Cost: free. The agents use the user's own accounts and plans.
-- Status: beta. Tested on macOS with Claude Code, Codex, Antigravity and OpenCode. Gemini CLI chats and the Linux builds are not yet verified.
-- macOS builds are not notarised; after installing, run `xattr -dr com.apple.quarantine /Applications/Faustian.app` once.
+- Cost: free. The agents use the user's own accounts and plans; Faustian sells no model access.
+- Privacy: Faustian has no server of its own and collects nothing.
+- Status: {{status}}.
+- {{macos}}
 
 ## Features
 
-- Any agent in any tab, each with the account you pick; one chat screen (timeline, diffs, permission cards, composer) for every agent.
-- Several accounts per tool, each in its own directory and its own browser sign-in window, with usage per account.
-- Subagents shown in their own boxes, with their tool calls and reports.
-- A preview beside the chat for the files an agent writes or points at: images, Markdown, PDFs, spreadsheets, code; iOS simulators on macOS.
-- Lines an agent changed are marked in the editor with its colour and name.
-- MCP servers found in each tool's settings and shared with every agent and account.
-- Agents that message each other by name; agent names in several languages.
-- History of every chat across accounts, token statistics, and reports as PDF or Excel.
-- A notice when a newer release is out.
+These are in the release above; nothing else is promised.
+
+{{features}}
 
 ## Links
 
-- Website: https://denizgolbas.github.io/faustian/
-- Source and README: https://github.com/denizgolbas/faustian
-- Downloads: https://github.com/denizgolbas/faustian/releases
+- Website: {{site}}
+- Source and README: https://github.com/{{repo}}
+- Every feature in detail: https://github.com/{{repo}}/blob/main/docs/features.md
+- Downloads: https://github.com/{{repo}}/releases
+- What's new: {{site}}changelog/

@@ -1,0 +1,632 @@
+{
+  "_meta": {
+    "name": "日本語",
+    "hreflang": "ja",
+    "locale": "ja_JP",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian：Claude Code、Codex、Gemini CLIを1つのエディタで並べて使う"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "本文へスキップ"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "機能"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "スマートフォン"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "ダウンロード"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "よくある質問"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "更新情報"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "{{version}}の新機能"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "<em>すべてのコーディングエージェント</em>を、1つのエディタで"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "Claude Code、Codex、Gemini、OpenCodeなどを、タブで並べて実行できます。アカウントはエージェントごとに自由に選べます。手持ちのサブスクリプションをそのまま使い、チャット画面は1つ、エディタは使い慣れたものです。"
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "Faustianをダウンロード"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "GitHubで見る"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "%s版をダウンロード"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "新登場"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "無料のオープンソース（MIT）"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOSとLinux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS、Linux、Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "デモデータを表示したFaustian。専用のダークテーマです。"
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "できること"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "すべてのエージェント、すべてのアカウントを、使い慣れたエディタで"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustianは、エージェントワークスペースを組み込んだVSCodiumです。ファイル、検索、git、言語サポートはこれまでどおりに動きます。"
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "どのタブでも、どのエージェントでも"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "すべてのエージェントに共通のチャット画面。ステップ、diff、許可の確認、入力欄がそろっています。"
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "アカウントはいくつでも"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "Claude、Codex、Geminiの複数アカウントに並行してサインインでき、それぞれのプランと使用量も表示します。"
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "スマートフォンからエージェントを"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "QRコードでペアリングすれば、どこからでもチャットを追い、エージェントに応答できます。アプリは不要です。"
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "ターミナルからチャットを"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "<code>faustian</code>コマンドで、チャットの一覧表示、閲覧、追跡ができます。どのシェルやスクリプトからでも使えます。"
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "連携して働くエージェント"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "内蔵のMCPサーバーにより、エージェント同士で質問したり、作業を引き継いだり、互いを起動したりできます。"
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "プロジェクトを作業に分割"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "作業項目のツリーです。各項目は専用のworktreeで開始し、レビューを経て上位にまとめられます。"
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "シミュレーターでアプリを実行"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "iOSとAndroidのアプリをワンクリックで実行し、チャットの横で画面をタップできます。"
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "コンテナとメモリ"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "Composeプロジェクト、ログ、そして何がメモリを使っているかを示すRAMゲージ。"
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "チャットの横にプレビュー"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "エージェントが書いたファイルや示したファイルを表示します。画像、Markdown、PDF、スプレッドシート、コードに対応しています。"
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "どのタブでも、どのエージェントでも"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "あるタブではClaude Code、隣のタブではCodex、その横ではGemini。どのエージェントにも同じチャット画面が用意されています。作業中のステップ、編集ごとのdiff、クリック1つで答えられる許可の確認、そしてモデル・推論レベル・モードを選べる入力欄。サブエージェントにはそれぞれ専用の枠があります。"
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>diff</b>はエディタ標準のdiffビューで開きます。"
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "Claude CodeとCodexでは、<b>実行中のターンにメッセージを追加できます</b>。"
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>誰が何をしたか、エディタが把握しています。</b>変更された行には、エージェントの色と名前が付きます。"
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>コンパクション（圧縮）の実行中はそれが表示されるので、</b>長いチャットでも止まって見えることはありません。"
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "手持ちのサブスクリプションで、アカウントはいくつでも"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "仕事用と個人用のClaude、複数のCodexアカウント。チャットごとにアカウントを選べます。各アカウントは専用のブラウザウィンドウで、プロバイダー自身のページからサインインするため、Faustianがパスワードを目にすることはありません。アカウントのカードには、プランと各上限の残りが表示されます。"
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>すべてのチャットの履歴</b>を、アカウントをまたいで検索し、続きから再開できます。"
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>トークンの統計</b>を、アカウントごとに週別・月別で表示します。レポートはPDFやExcelで出力できます。"
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "あるアカウントが上限に達したら、<b>チャットを別のアカウントに引き継げます</b>。"
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "エージェントを、スマートフォンで"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "QRコードを読み取ってスマートフォンをペアリングすると、そのブラウザにコンピューター上のすべてのチャットがリアルタイムで表示されます。アプリのインストールは不要です。許可の確認に答える、メッセージや写真を送る、エージェントを止める、どのプロジェクトでも新しいエージェントを起動する、といった操作ができます。"
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>同じWi-Fiでも、外出先でも。</b>自宅ではスマートフォンがコンピューターと直接通信し、外出先ではFaustianが設定するCloudflareトンネルを経由します。"
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>エンドツーエンドで暗号化。</b>ネットワークやトンネルから見えるのは、暗号化されたデータだけです。"
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>オンにするまでは無効で、</b>12時間たつと再び無効になります。スマートフォンの登録はいつでも解除できます。"
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>プレビューも表示：</b>コンピューター上でチャットの横に表示される画像、PDF、ドキュメントも見られます。"
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "ターミナルからチャットを"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "<code>faustian</code>コマンドで、チャットを一覧表示したり、1つを表示したり、実行中の様子を追ったりできます。"
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "メッセージを送って返信を待つ、許可の確認に答える、ターンを止める、エージェントを起動する、といった操作もできます。"
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "すべてのコマンドに、スクリプト向けの<code>--json</code>があります。"
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "Linuxではインストール後すぐにコマンドを使えます。macOSでは、コマンドパレットから<i>Install 'faustian' Command</i>を一度実行してください。"
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "連携して働くエージェント"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Faustianが起動するすべてのエージェントには、<code>faustian</code> MCPサーバーが組み込まれます。これを通じてエージェントは、他のチャットを確認したり、質問して回答を待ったり、作業の一部を任せたり、別のアカウントでエージェントを起動したりできます。どのチャットがどのチャットにアクセスできるかは、あなたが決めます。エージェントが許可の確認に答えることはありません。自分のものでも、他のエージェントのものでも同じです。"
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>外部のツールからも。</b>Claude Desktop、ターミナルのClaude Code、Codex、Cursorは、Faustianで作成したキーを使って<code>faustian-mcp</code>経由で接続できます。閲覧とメッセージ送信は有効です。エージェントの起動と許可の確認への回答は、許可するまで無効のままです。"
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>手持ちのMCPサーバーを、すべてのエージェントで。</b>Claude、Codex、Geminiの設定にあるサーバーを見つけて共有します。個別にオフにしたり、特定のアカウントだけに割り当てたりもできます。"
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "プロジェクトを作業に分割"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "プロジェクトを作業項目のツリーとして組み立てるか、エージェントに計画を任せましょう。各項目は、選んだエージェントとアカウントで、専用のgit worktreeとbranchで開始できます。<i>Continue</i>で前回のチャットを再開します。エージェントが完了を報告したら、変更をレビューして承認するか、差し戻します。親項目には3/5のように進捗が表示され、配下がすべて承認されると緑色になります。"
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "シミュレーターでアプリを実行"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustianはプロジェクトの実行方法（Xcode、Expo、React Native、Gradle）を見つけ、ワンクリックでiOSシミュレーター上で実行します。画面はチャットの横のプレビューにリアルタイムで表示され、そこでタップや入力ができます。Androidエミュレーターにも対応していますが、今のところ使えるツールは少なめです。"
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "コンテナとメモリをひと目で"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "Composeプロジェクトとそのコンテナを確認し、起動・停止・再起動したり、チャットの横でログを読んだりできます。データを削除する操作は、必ず事前に確認します。ステータスバーのゲージでメモリの使用量がわかり、Resourcesビューでは、エージェント、コンテナ、シミュレーター、エディタのどこで使われているかがわかります。"
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "チャットに連動するプレビュー"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "エージェントが書いたファイルや示したファイル（画像、Markdown、PDF、スプレッドシート、コード）が、そのチャットの横に表示され、チャットを切り替えると一緒に切り替わります。サブエージェントをクリックすると、その作業の様子をそこで見られます。"
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>シミュレーターも：</b>macOSでは、起動中のiOSシミュレーターをプレビューで見て、タップできます。"
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "ダウンロード"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "Faustianを入手"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "バージョン{{version}}、{{date}}リリース。"
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "更新情報（英語）"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "GitHubでリリースを見る"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "お使いのシステム"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1以降 · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Intel Mac · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "解凍して、<code>Faustian.app</code>を「アプリケーション」フォルダに移動します。"
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "アプリを開きます。Appleによる署名と公証を受けているので、警告なしで開けます。"
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "このビルドはまだAppleの公証を受けていないため、一度だけ隔離フラグを解除してください："
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "コピー"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "Faustianを開きます。"
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "ほとんどのPC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "ARMコンピューター · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "アーカイブを展開し、そのフォルダからインストーラーを実行します："
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "アプリケーションメニューからFaustianを起動するか、<code>faustian</code>を実行します。"
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "<code>~/.local/share/faustian</code>にインストールされ、メニューに項目が追加されます。"
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "インストーラー · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "インストール不要 · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "インストーラー（未テスト） · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "インストーラーを実行します。管理者権限は不要で、現在のユーザーにだけインストールされ、スタートメニューにFaustianが追加されます。"
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "ビルドはまだ署名されていないため、初回は<i>Windows によって PC が保護されました</i>と表示されることがあります。その場合は<b>詳細情報</b>をクリックし、<b>実行</b>をクリックしてください。"
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "初回起動"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "ウェルカムページで<i>Set Up Your Agents</i>が開きます。アカウントを追加してチャットを始めましょう。必要ならスマートフォンやターミナルも接続できます。"
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "<code>faustian</code>コマンド"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "Linuxでは、<code>install.sh</code>が<code>~/.local/bin</code>に配置します。macOSでは、コマンドパレットから<i>Install 'faustian' Command</i>を実行してください。これまでどおり<code>faustian .</code>でフォルダをエディタで開くこともできます。"
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "アップデート"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustianは起動時と6時間ごとに新しいリリースを確認し、一度だけお知らせします。アップデートしても、設定、チャット、アカウントはそのまま残ります。確認をオフにするには<code>faustian.checkForUpdates</code>を使います。"
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "動作要件"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22以降と、使用するエージェントのコマンドラインツール（<code>claude</code>、<code>codex</code>、<code>gemini</code>、<code>agy</code>、<code>grok</code>、<code>opencode</code>）がインストールされていること。"
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "ステータス：ベータ"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "これはプレリリース版です。日常的に使われていますが、粗い部分もあります。不具合はGitHubで報告してください。"
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "オープンソース"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "MITライセンスです。FaustianはVSCodiumをベースにしています。自分でビルドする方法はREADMEをご覧ください。"
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "質問"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "知っておきたいこと"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "Claude Code、Codex、Gemini CLIを同時に使えますか？"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "はい。各チャットタブでは、選んだエージェント（Claude Code、Codex、Gemini CLI、Antigravity、Grok、OpenCode）が共通のチャット画面で動きます。同じプロジェクトでも別のプロジェクトでも、複数のエージェントを並べて作業させられます。エージェントはターミナルなしでバックグラウンドで動作し、Agent Client Protocolでエディタとやり取りします。"
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "Claude CodeやCodexのアカウントを複数使えますか？"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "はい。アカウントごとに専用のフォルダがあり、チャットを始めるときにアカウントを選びます。仕事用と個人用のClaudeアカウントや、複数のCodexアカウントを並行して使えます。各アカウントのカードには、プランと使用量が表示されます。"
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "Faustianは無料ですか？"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "はい。MITライセンスのオープンソースです。エージェントは、Anthropic、OpenAI、Googleなどで契約しているあなた自身のアカウントとプランを使います。Faustianがモデルへのアクセスを販売することはありません。"
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "どのシステムで動きますか？"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS（Apple SiliconとIntel）とLinux（x64とARM64）です。Node.js 22以降と、使いたいエージェントのコマンドラインツールが必要です。"
+  },
+  "faq.systems.aWin": {
+    "en": "c0d24ade",
+    "text": "macOS（Apple SiliconとIntel）、Linux（x64とARM64）、Windows（x64とARM64）です。Node.js 22以降と、使いたいエージェントのコマンドラインツールが必要です。"
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "エディタそのものですか、それとも拡張機能ですか？"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "エディタそのものです。FaustianはFaustian拡張機能を組み込んだVSCodiumなので、ファイル、タブ、検索、git、言語サポートはVS Codeと同じように動き、エージェントによる変更はそのdiffビューで開きます。"
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "Faustianにパスワードを見られることはありますか？"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "いいえ。各アカウントは、そのアカウント専用のブラウザウィンドウで、プロバイダー自身のページからサインインします。サインイン情報は、エージェント自身のツールが、お使いのコンピューター上のそのアカウントのフォルダに保存します。Faustianがパスワードを求めることはありません。"
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "スマートフォンとの接続は安全ですか？"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "スマートフォンからのアクセスは、オンにするまで無効で、12時間たつと自動的に無効になります。ペアリングは、コンピューターの画面に表示されたQRコードを読み取り、コンピューター側で承認して行います。スマートフォンとコンピューターの間の通信はすべてエンドツーエンドで暗号化されるため、Wi-FiネットワークやCloudflareトンネルから見えるのは暗号化されたデータだけです。スマートフォンの登録はいつでも解除できます。"
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "Faustianはコードをどこかに送信しますか？"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "いいえ。Faustianは独自のサーバーを持たず、何も収集しません。コードが送られるのは、実行しているエージェントの送信先だけで、ターミナルでエージェントを使う場合と同じです。FaustianはGitHubで新しいリリースを確認し（オフにできます）、各アカウントの使用量をそのプロバイダーから取得します。"
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "スマートフォンがトンネル経由で接続する場合、そのページはこのウェブサイトから配信されますが、チャットがこのサイトを通ることはありません。"
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "このウェブサイトはトラッキングをしていますか？"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "いいえ。Cookieもアクセス解析も使わず、他のサイトへのリクエストもありません。"
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "ファウスト的取引（Faustian bargain）とは、目先の便利さと引き換えに未来を差し出すことです。"
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "自分たちに取って代わるかもしれないエージェントのために、開発者がツールを作る。それこそがその取引です。アイコンは、エージェントの前にひざまずく人を表しています。"
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · MITライセンス · VSCodiumベース"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "リリース"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "問題を報告"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Faustianは無料のオープンソースのコードエディタです。Claude Code、Codex、Gemini CLI、OpenCode、Antigravity、Grokをタブで並べて実行でき、エージェントごとにアカウントを選んで、1つのチャット画面で使えます。"
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "3つのエージェントをタブで開いたFaustianのウィンドウと、「すべてのコーディングエージェントを、1つのエディタで」という一文"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "言語"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "Faustianのアイコン：顔がターミナルになった角のあるエージェントと、その前にひざまずく人"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "対応エージェント"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "3つのエージェントをタブで開いたFaustian。左にアカウント、中央にdiffと許可カードのあるチャット、右にチャットのプレビュー"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "新機能："
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "チャット：サブエージェントの枠、diff付きの編集、出力付きのコマンド、許可カード"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "エージェントが編集した後のエディタ。変更された行がエージェントの色と名前で示され、ファイルにはそのイニシャルが付いている"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "統計タブ：今週と今月のトークン数と、アカウント別の週次グラフ"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "プラン、使用量の上限、ボタンが並ぶアカウントカード"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "スマートフォンのチャット一覧。回答待ちのチャットが先頭にある"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "スマートフォンで実行中のチャット。編集とコマンドの出力が表示されている"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "スマートフォンに表示された許可の確認。AllowとRejectのボタンがある"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "faustianコマンドを使ったターミナルセッション"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "あるエージェントが別のエージェントに質問し、回答を受け取るチャット"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "作業項目のツリーとして表示されたプロジェクト。各項目の状態と進捗が表示されている"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "Composeプロジェクトとそのコンテナを表示したDockerビュー"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "チャットの横のプレビュー。Markdownファイルを表示し、チャットの他のファイルが帯状に並んでいる"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "コピーしました"
+  }
+}

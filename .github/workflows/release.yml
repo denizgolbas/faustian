@@ -77,6 +77,20 @@ jobs:
         run: |
           sed -i.bak "s#__REPO__#${GITHUB_REPOSITORY}#g" build/patch-product.js
           build/build.sh "${{ matrix.target }}" "${GITHUB_REF_NAME}"
+      # How this build was signed, for the website's install steps (site/tools/build.js). The
+      # release job merges these notes into one build-info.json asset.
+      - name: Note how the build was signed
+        if: runner.os != 'Linux'
+        env:
+          WIN_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            if [ -n "${FAUSTIAN_NOTARY_KEY:-}" ]; then how=notarized; elif [ -n "${FAUSTIAN_SIGN_IDENTITY:-}" ]; then how=signed; else how=adhoc; fi
+            printf '{"macos": "%s"}\n' "$how" > "dist/build-info-${{ matrix.target }}.json"
+          else
+            if [ -n "$WIN_CERT" ]; then how=signed; else how=unsigned; fi
+            printf '{"windows": "%s"}\n' "$how" > "dist/build-info-${{ matrix.target }}.json"
+          fi
       - name: Remove the signing keychain
         if: always() && runner.os == 'macOS'
         run: |
@@ -96,6 +110,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Merge the build notes
+        run: |
+          if ls dist/build-info-*.json > /dev/null 2>&1; then
+            jq -s 'add' dist/build-info-*.json > dist/build-info.json
+            rm dist/build-info-*.json
+            cat dist/build-info.json
+          fi
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -103,3 +124,17 @@ jobs:
           flags=""
           case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Faustian ${GITHUB_REF_NAME#v}" --generate-notes $flags
+
+  # The website shows the new release (download links, labels, changelog). Pages deploys only
+  # from main (the github-pages environment allows no other branch), so this asks for a run on
+  # main instead of building the site from the tag.
+  site:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Rebuild the website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main

@@ -1,0 +1,632 @@
+{
+  "_meta": {
+    "name": "Bahasa Indonesia",
+    "hreflang": "id",
+    "locale": "id_ID",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian: Claude Code, Codex, Gemini CLI berdampingan di satu editor"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "Langsung ke konten"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "Fitur"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "Ponsel"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "Unduh"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "FAQ"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "Yang baru"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "Yang baru di {{version}}"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "Satu editor untuk <em>semua agen coding</em>"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "Jalankan Claude Code, Codex, Gemini, OpenCode, dan lainnya di tab, berdampingan, masing-masing dengan akun pilihan Anda. Langganan Anda sendiri, satu layar chat, editor yang sudah Anda kenal."
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "Unduh Faustian"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "Lihat di GitHub"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "Unduh untuk %s"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "Baru"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "Gratis dan open source (MIT)"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOS dan Linux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS, Linux, dan Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "Faustian dengan data demo, dalam tema gelapnya sendiri."
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "Apa yang bisa dilakukan"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "Semua agen, semua akun, dalam satu editor yang Anda kenal"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustian adalah VSCodium dengan ruang kerja agen bawaan, jadi file, pencarian, git, dan dukungan bahasa bekerja seperti biasa."
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "Agen apa pun di tab mana pun"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "Satu layar chat untuk semua agen: langkah, diff, permintaan izin, dan kolom pesan."
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "Akun sebanyak yang Anda punya"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "Beberapa login Claude, Codex, atau Gemini berdampingan, masing-masing dengan paket dan pemakaiannya."
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "Agen Anda di ponsel"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "Tautkan dengan kode QR, lalu ikuti chat dan jawab agen dari mana saja. Tanpa aplikasi."
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "Chat Anda dari terminal"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "Perintah <code>faustian</code> menampilkan daftar, membaca, dan mengikuti chat, dari shell atau skrip apa pun."
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "Agen yang bekerja sama"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "Server MCP bawaan memungkinkan agen saling bertanya, menyerahkan pekerjaan, dan memulai satu sama lain."
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "Proyek, dipecah menjadi pekerjaan"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "Pohon item pekerjaan, masing-masing dimulai di worktree-nya sendiri, ditinjau, lalu dirangkum ke atas."
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "Aplikasi di simulator"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "Jalankan aplikasi iOS dan Android dengan sekali klik, lalu ketuk layarnya di samping chat."
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "Kontainer dan memori"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "Proyek compose, log, dan pengukur RAM yang menunjukkan apa saja yang memakai memori."
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "Pratinjau di samping chat"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "Gambar, Markdown, PDF, spreadsheet, dan kode yang ditulis atau ditunjuk oleh agen."
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "Agen apa pun di tab mana pun"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "Claude Code di satu tab, Codex di tab berikutnya, Gemini di sebelahnya. Setiap agen mendapat chat yang sama: langkah-langkahnya saat bekerja, diff untuk setiap edit, permintaan izin yang Anda jawab dengan sekali klik, dan kolom pesan untuk memilih model, tingkat penalaran, dan mode. Subagen mendapat kotaknya sendiri."
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>Diff</b> terbuka di tampilan diff milik editor sendiri."
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "<b>Pesan bisa masuk ke giliran yang sedang berjalan</b> di Claude Code dan Codex."
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>Editor tahu siapa melakukan apa:</b> baris yang diubah diberi warna dan nama agennya."
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>Proses compaction terlihat saat berjalan,</b> jadi chat yang panjang tidak pernah tampak macet."
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "Langganan Anda, akun sebanyak yang Anda punya"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "Claude untuk kerja dan untuk pribadi, beberapa login Codex: pilih akun untuk setiap chat. Setiap akun login di halaman milik penyedianya sendiri, dalam jendela browser khusus untuk akun itu, jadi Faustian tidak pernah melihat kata sandi. Kartu akun menampilkan paketnya dan sisa setiap batas pemakaian."
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>Riwayat setiap chat,</b> lintas akun, untuk dicari dan dilanjutkan."
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>Statistik token</b> per minggu dan per bulan, untuk setiap akun, dengan laporan dalam PDF atau Excel."
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "<b>Serahkan chat ke akun lain</b> saat satu akun mencapai batasnya."
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "Agen Anda, di ponsel Anda"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "Tautkan ponsel dengan memindai kode QR, dan browser ponsel akan menampilkan setiap chat di komputer Anda secara langsung. Tidak ada aplikasi yang perlu dipasang. Jawab permintaan izin, kirim pesan atau foto, hentikan agen, atau mulai agen baru di proyek mana pun."
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>Wi-Fi yang sama atau di mana saja.</b> Di rumah, ponsel terhubung langsung ke komputer; saat di luar, lewat tunnel Cloudflare yang disiapkan Faustian."
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>Terenkripsi end-to-end.</b> Jaringan dan tunnel hanya melihat data acak."
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>Mati sampai Anda menyalakannya,</b> dan mati lagi setelah 12 jam. Hapus ponsel kapan saja."
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>Pratinjau juga:</b> gambar, PDF, dan dokumen yang ditampilkan di samping chat di komputer."
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "Chat Anda dari terminal"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "Perintah <code>faustian</code> menampilkan daftar chat Anda, membuka salah satunya, dan mengikutinya selagi berjalan."
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "Perintah ini juga bisa mengirim pesan dan menunggu balasan, menjawab permintaan izin, menghentikan giliran, atau memulai agen."
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "Setiap perintah punya <code>--json</code> untuk skrip."
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "Di Linux, perintahnya langsung tersedia setelah instalasi. Di macOS, jalankan <i>Install 'faustian' Command</i> sekali dari command palette."
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "Agen yang bekerja sama"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Setiap agen yang dimulai Faustian mendapat server MCP <code>faustian</code> bawaan. Lewat server itu, agen bisa melihat chat lain, bertanya ke salah satunya dan menunggu jawaban, menyerahkan sebagian pekerjaan, atau memulai agen dengan akun lain. Anda yang menentukan chat mana boleh menjangkau chat mana. Agen tidak pernah menjawab permintaan izin, baik miliknya sendiri maupun milik siapa pun."
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>Alat dari luar juga.</b> Claude Desktop, Claude Code di terminal, Codex, atau Cursor terhubung lewat <code>faustian-mcp</code>, dengan kunci yang Anda buat di Faustian. Membaca dan mengirim pesan aktif; memulai agen dan menjawab permintaan izin tetap nonaktif sampai Anda mengizinkannya."
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>Server MCP Anda, untuk semua agen.</b> Server dari pengaturan Claude, Codex, dan Gemini ditemukan dan dibagikan; matikan yang mana saja atau berikan hanya ke akun tertentu."
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "Proyek, dipecah menjadi pekerjaan"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "Susun proyek sebagai pohon item pekerjaan, atau biarkan agen yang merencanakannya. Mulai item mana pun dengan agen dan akun pilihan Anda, di git worktree dan branch-nya sendiri; <i>Continue</i> melanjutkan chat terakhirnya. Saat agen bilang sudah selesai, Anda meninjau perubahannya lalu menerimanya atau mengembalikannya. Item induk menunjukkan progresnya, misalnya 3/5, dan berubah hijau saat semua yang ada di bawahnya sudah diterima."
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "Jalankan aplikasi Anda di simulator"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustian mengenali cara proyek Anda dijalankan (Xcode, Expo, React Native, atau Gradle) dan menjalankannya di simulator iOS dengan sekali klik. Layarnya tampil langsung di pratinjau di samping chat, tempat Anda bisa mengetuk dan mengetik. Emulator Android juga didukung, untuk saat ini dengan alat yang lebih sedikit."
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "Kontainer dan memori, selalu terlihat"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "Lihat proyek compose dan kontainernya, jalankan, hentikan, dan mulai ulang, serta baca log-nya di samping chat. Apa pun yang menghapus data akan bertanya dulu. Pengukur di status bar menunjukkan berapa banyak memori yang terpakai, dan tampilan Resources menunjukkan ke mana perginya: agen, kontainer, simulator, editor."
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "Pratinjau yang mengikuti chat"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "Gambar, Markdown, PDF, spreadsheet, dan kode yang ditulis atau ditunjuk agen muncul di samping chat-nya, dan ikut berganti saat Anda berpindah chat. Klik subagen untuk melihatnya bekerja di sana."
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>Simulator juga:</b> lihat dan ketuk simulator iOS yang sedang berjalan di pratinjau, di macOS."
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "Unduh"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "Dapatkan Faustian"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "Versi {{version}}, dirilis {{date}}."
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "Yang baru (dalam bahasa Inggris)"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "Lihat rilis di GitHub"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "Sistem Anda"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1 dan yang lebih baru · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Mac Intel · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "Ekstrak, lalu pindahkan <code>Faustian.app</code> ke Applications."
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "Buka aplikasinya. Aplikasi ini ditandatangani dan dinotarisasi oleh Apple, jadi terbuka tanpa peringatan."
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "Build ini belum dinotarisasi oleh Apple, jadi hapus tanda karantinanya sekali saja:"
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "Salin"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "Buka Faustian."
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "Sebagian besar PC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "Komputer ARM · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "Ekstrak arsipnya dan jalankan installer dari foldernya:"
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "Buka Faustian dari menu aplikasi, atau jalankan <code>faustian</code>."
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "Faustian terpasang di <code>~/.local/share/faustian</code> dan menambahkan entri menu."
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "Installer · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "Tanpa instalasi · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "Installer, belum diuji · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "Jalankan installer. Faustian dipasang hanya untuk pengguna Anda, tanpa hak administrator, dan ditambahkan ke menu Start."
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "Build ini belum ditandatangani, jadi saat pertama kali Windows mungkin menampilkan <i>Windows melindungi PC Anda</i>: klik <b>Info selengkapnya</b>, lalu <b>Tetap jalankan</b>."
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "Pertama kali dijalankan"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "<i>Set Up Your Agents</i> terbuka di halaman sambutan: tambahkan akun, mulai chat, dan hubungkan ponsel atau terminal jika mau."
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "Perintah <code>faustian</code>"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "Di Linux, <code>install.sh</code> menaruhnya di <code>~/.local/bin</code>. Di macOS, jalankan <i>Install 'faustian' Command</i> dari command palette. <code>faustian .</code> tetap membuka editor di sebuah folder."
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "Pembaruan"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustian memeriksa rilis yang lebih baru saat dijalankan dan setiap enam jam, lalu memberi tahu Anda sekali. Pengaturan, chat, dan akun tetap tersimpan saat Anda memperbarui. Matikan pemeriksaan ini dengan <code>faustian.checkForUpdates</code>."
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "Persyaratan"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22 atau lebih baru, dan alat command-line dari agen yang Anda pakai sudah terpasang: <code>claude</code>, <code>codex</code>, <code>gemini</code>, <code>agy</code>, <code>grok</code>, <code>opencode</code>."
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "Status: beta"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "Ini adalah pra-rilis. Sudah dipakai setiap hari, tetapi masih ada yang belum mulus; mohon laporkan apa pun yang rusak di GitHub."
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "Open source"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "Berlisensi MIT. Faustian dibangun di atas VSCodium; README menjelaskan cara mem-build-nya sendiri."
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "Pertanyaan"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "Perlu diketahui"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "Bisakah saya menjalankan Claude Code, Codex, dan Gemini CLI bersamaan?"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "Bisa. Setiap tab chat menjalankan agen pilihan Anda (Claude Code, Codex, Gemini CLI, Antigravity, Grok, atau OpenCode) dalam satu layar chat yang sama, jadi beberapa agen bisa bekerja berdampingan, di proyek yang sama atau berbeda. Agen berjalan di latar belakang, tanpa terminal, dan berkomunikasi dengan editor lewat Agent Client Protocol."
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "Bisakah saya memakai lebih dari satu akun Claude Code atau Codex?"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "Bisa. Setiap akun punya foldernya sendiri, dan Anda memilih akun saat memulai chat, jadi akun Claude untuk kerja dan pribadi, atau beberapa login Codex, bisa dipakai berdampingan. Kartu setiap akun menampilkan paket dan pemakaiannya."
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "Apakah Faustian gratis?"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "Ya. Faustian open source dengan lisensi MIT. Agen memakai akun dan paket Anda sendiri di Anthropic, OpenAI, Google, dan lainnya; Faustian tidak menjual akses ke model apa pun."
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "Faustian berjalan di sistem apa saja?"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS (Apple Silicon dan Intel) dan Linux (x64 dan ARM64). Anda butuh Node.js 22 atau lebih baru dan alat command-line dari agen yang ingin Anda pakai."
+  },
+  "faq.systems.aWin": {
+    "en": "c0d24ade",
+    "text": "macOS (Apple Silicon dan Intel), Linux (x64 dan ARM64), dan Windows (x64 dan ARM64). Anda butuh Node.js 22 atau lebih baru dan alat command-line dari agen yang ingin Anda pakai."
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "Apakah ini editor utuh atau ekstensi?"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "Editor utuh: Faustian adalah VSCodium dengan ekstensi Faustian bawaan, jadi file, tab, pencarian, git, dan dukungan bahasa bekerja seperti di VS Code, dan perubahan dari agen terbuka di tampilan diff-nya."
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "Apakah Faustian melihat kata sandi saya?"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "Tidak. Setiap akun login di halaman milik penyedianya sendiri, dalam jendela browser khusus untuk akun itu. Alat milik agen itu sendiri yang menyimpan data login di komputer Anda, di folder akun tersebut. Faustian tidak pernah meminta kata sandi."
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "Apakah koneksi ponsel aman?"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "Akses ponsel mati sampai Anda menyalakannya, dan mati sendiri setelah 12 jam. Ponsel ditautkan dengan memindai kode QR di layar komputer lalu menyetujuinya di sana. Semua yang lewat antara ponsel dan komputer terenkripsi end-to-end, jadi jaringan Wi-Fi atau tunnel Cloudflare hanya melihat data acak. Anda bisa menghapus ponsel kapan saja."
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "Apakah Faustian mengirim kode saya ke suatu tempat?"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "Tidak. Faustian tidak punya server sendiri dan tidak mengumpulkan apa pun. Kode Anda hanya dikirim ke tempat yang dituju agen yang Anda jalankan, sama seperti saat Anda memakainya di terminal. Faustian memeriksa GitHub untuk rilis baru (bisa dimatikan) dan membaca pemakaian setiap akun dari penyedianya."
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "Saat ponsel Anda terhubung lewat tunnel, halamannya berasal dari situs web ini, tetapi chat Anda tidak pernah melewatinya."
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "Apakah situs web ini melacak saya?"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "Tidak. Tanpa cookie, tanpa analitik, dan tanpa permintaan ke situs lain."
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "Faustian bargain, atau tawar-menawar ala Faust, menukar hari esok dengan kemudahan hari ini."
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "Developer yang membuat alat untuk agen yang mungkin menggantikan mereka: itulah tawar-menawar tersebut. Ikonnya adalah seseorang yang berlutut di hadapan agen."
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · Lisensi MIT · Dibangun di atas VSCodium"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "Rilis"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "Laporkan masalah"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Editor kode gratis dan open source yang menjalankan Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, dan Grok berdampingan, dengan akun pilihan Anda."
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "Jendela Faustian dengan tiga agen di tab, dan kalimat: Satu editor untuk semua agen coding"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "Bahasa"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "Ikon Faustian: agen bertanduk dengan terminal sebagai wajahnya, dan seseorang yang berlutut di hadapannya"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "Agen yang didukung"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "Faustian dengan tiga agen di tab: akun di kiri, chat dengan diff dan kartu izin di tengah, pratinjau chat di kanan"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "Baru:"
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "Sebuah chat: kotak subagen, edit dengan diff-nya, perintah dengan output-nya, dan kartu izin"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "Editor setelah agen mengedit: baris yang diubah diberi warna dan nama agen, dan inisialnya tampil di file"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "Tab statistik: token minggu ini dan bulan ini, serta grafik mingguan per akun"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "Kartu akun dengan paket, batas pemakaian, dan tombol"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "Daftar chat di ponsel, dengan chat yang menunggu jawaban di paling atas"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "Chat yang sedang berjalan di ponsel, dengan edit dan output perintah"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "Permintaan izin di ponsel, dengan tombol Allow dan Reject"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "Sesi terminal dengan perintah faustian"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "Chat tempat satu agen bertanya kepada agen lain dan mendapat balasannya"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "Proyek sebagai pohon item pekerjaan dengan status dan progresnya"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "Tampilan Docker dengan proyek compose dan kontainernya"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "Pratinjau di samping chat yang menampilkan file Markdown, dengan file lain dari chat itu berjajar di sebuah strip"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "Tersalin"
+  }
+}

@@ -1,0 +1,632 @@
+{
+  "_meta": {
+    "name": "繁體中文",
+    "hreflang": "zh-Hant",
+    "locale": "zh_TW",
+    "dir": "ltr"
+  },
+  "meta.title": {
+    "en": "5fe5d89b",
+    "text": "Faustian：在同一個編輯器裡並排執行 Claude Code、Codex 和 Gemini CLI"
+  },
+  "nav.skip": {
+    "en": "786999cc",
+    "text": "跳至主要內容"
+  },
+  "nav.features": {
+    "en": "5697d03d",
+    "text": "功能"
+  },
+  "nav.phone": {
+    "en": "63dceb88",
+    "text": "手機"
+  },
+  "nav.download": {
+    "en": "d6eafe82",
+    "text": "下載"
+  },
+  "nav.faq": {
+    "en": "dbc468a1",
+    "text": "常見問題"
+  },
+  "nav.changelog": {
+    "en": "135e912e",
+    "text": "新功能"
+  },
+  "hero.badge": {
+    "en": "5c9d8d68",
+    "text": "{{version}} 新功能"
+  },
+  "hero.title": {
+    "en": "d6818c71",
+    "text": "一個編輯器，執行<em>所有 AI 程式設計代理</em>"
+  },
+  "hero.lede": {
+    "en": "9f4ae013",
+    "text": "在分頁中並排執行 Claude Code、Codex、Gemini、OpenCode 等代理，每個都用你選的帳號。用你自己的訂閱，一個對話畫面，一個你早已熟悉的編輯器。"
+  },
+  "hero.download": {
+    "en": "5a31c2fb",
+    "text": "下載 Faustian"
+  },
+  "hero.github": {
+    "en": "20672423",
+    "text": "在 GitHub 上查看"
+  },
+  "hero.downloadFor": {
+    "en": "d3aea0a2",
+    "text": "下載 %s 版"
+  },
+  "ui.new": {
+    "en": "18fdd549",
+    "text": "新"
+  },
+  "hero.free": {
+    "en": "748b671c",
+    "text": "免費且開放原始碼（MIT）"
+  },
+  "hero.osTwo": {
+    "en": "663386de",
+    "text": "macOS 和 Linux"
+  },
+  "hero.osThree": {
+    "en": "15ab2984",
+    "text": "macOS、Linux 和 Windows"
+  },
+  "hero.caption": {
+    "en": "9dc1deb6",
+    "text": "Faustian 使用自己的深色主題，畫面中為示範資料。"
+  },
+  "features.eyebrow": {
+    "en": "c74ea9dc",
+    "text": "功能"
+  },
+  "features.title": {
+    "en": "e720f129",
+    "text": "所有代理、所有帳號，都在你熟悉的編輯器裡"
+  },
+  "features.sub": {
+    "en": "89b32559",
+    "text": "Faustian 就是內建代理工作區的 VSCodium，所以檔案、搜尋、git 和語言支援都跟以前一樣。"
+  },
+  "card.tabs.title": {
+    "en": "7accf2ab",
+    "text": "任何代理，任何分頁"
+  },
+  "card.tabs.text": {
+    "en": "4bbd71bb",
+    "text": "所有代理共用一個對話畫面：執行步驟、diff、權限請求和輸入框。"
+  },
+  "card.accounts.title": {
+    "en": "d696325e",
+    "text": "有多少帳號，就用多少帳號"
+  },
+  "card.accounts.text": {
+    "en": "3201970d",
+    "text": "多個 Claude、Codex 或 Gemini 帳號同時登入、並排使用，每個都會顯示方案和使用量。"
+  },
+  "card.phone.title": {
+    "en": "9e3b7a92",
+    "text": "手機上的代理"
+  },
+  "card.phone.text": {
+    "en": "2eff8d0b",
+    "text": "用 QR Code 配對後，隨時隨地追蹤對話、回覆代理。不需要安裝 App。"
+  },
+  "card.terminal.title": {
+    "en": "7058bbf6",
+    "text": "在終端機裡查看對話"
+  },
+  "card.terminal.text": {
+    "en": "2bdcc861",
+    "text": "<code>faustian</code> 指令可在任何 shell 或指令碼中列出、讀取和追蹤對話。"
+  },
+  "card.mcp.title": {
+    "en": "c79927ee",
+    "text": "互相合作的代理"
+  },
+  "card.mcp.text": {
+    "en": "0e5ff989",
+    "text": "內建的 MCP 伺服器讓代理可以互相提問、交接工作，還能啟動彼此。"
+  },
+  "card.projects.title": {
+    "en": "2243abdd",
+    "text": "把專案拆成工作項目"
+  },
+  "card.projects.text": {
+    "en": "1862618f",
+    "text": "由工作項目組成的樹狀結構，每一項都在自己的 worktree 中啟動、審查，再逐層彙整。"
+  },
+  "card.simulators.title": {
+    "en": "0ebda7ad",
+    "text": "在模擬器上執行 App"
+  },
+  "card.simulators.text": {
+    "en": "1c5775a2",
+    "text": "一鍵執行 iOS 和 Android App，直接在對話旁點按螢幕。"
+  },
+  "card.docker.title": {
+    "en": "9783a21c",
+    "text": "容器與記憶體"
+  },
+  "card.docker.text": {
+    "en": "3c6531d0",
+    "text": "compose 專案、記錄，以及顯示記憶體被誰佔用的 RAM 量表。"
+  },
+  "card.previews.title": {
+    "en": "ee86def4",
+    "text": "對話旁的預覽"
+  },
+  "card.previews.text": {
+    "en": "dba731f3",
+    "text": "代理寫出或指向的圖片、Markdown、PDF、試算表和程式碼。"
+  },
+  "tabs.title": {
+    "en": "7accf2ab",
+    "text": "任何代理，任何分頁"
+  },
+  "tabs.text": {
+    "en": "0914e957",
+    "text": "一個分頁是 Claude Code，下一個是 Codex，旁邊還有 Gemini。每個代理都有相同的對話畫面：工作時的每個步驟、每次編輯的 diff、點一下就能回答的權限請求，以及可選擇模型、推理強度和模式的輸入框。子代理也有各自的方塊。"
+  },
+  "tabs.diffs": {
+    "en": "c7e0a0f6",
+    "text": "<b>diff</b> 會在編輯器內建的 diff 檢視中開啟。"
+  },
+  "tabs.steer": {
+    "en": "670d49ad",
+    "text": "在 Claude Code 和 Codex 中，<b>新訊息會加入正在進行的回合</b>。"
+  },
+  "tabs.marks": {
+    "en": "e4457f82",
+    "text": "<b>編輯器知道誰改了什麼：</b>變更的行會標上代理的顏色和名稱。"
+  },
+  "tabs.compaction": {
+    "en": "52133788",
+    "text": "<b>壓縮進行時會顯示出來，</b>長對話不會看起來像當掉了。"
+  },
+  "accounts.title": {
+    "en": "f7ab1353",
+    "text": "用你自己的訂閱，有多少帳號用多少"
+  },
+  "accounts.text": {
+    "en": "9d8b9852",
+    "text": "工作用和個人用的 Claude，多個 Codex 帳號：每個對話都能選擇要用的帳號。每個帳號都在服務供應商自己的頁面登入，使用專屬的瀏覽器視窗，所以 Faustian 絕不會看到密碼。帳號卡片會顯示方案，以及各項限額還剩多少。"
+  },
+  "accounts.history": {
+    "en": "8fb1c999",
+    "text": "<b>所有對話的歷史記錄，</b>跨帳號搜尋並繼續。"
+  },
+  "accounts.stats": {
+    "en": "9b7268d4",
+    "text": "<b>Token 統計</b>，按週、按月、按帳號查看，並可匯出 PDF 或 Excel 報表。"
+  },
+  "accounts.handover": {
+    "en": "f81d185f",
+    "text": "某個帳號達到限額時，<b>把對話交給另一個帳號</b>。"
+  },
+  "phone.title": {
+    "en": "0e1b5e2c",
+    "text": "你的代理，就在手機上"
+  },
+  "phone.text": {
+    "en": "717c4802",
+    "text": "掃描 QR Code 配對手機後，手機瀏覽器就會即時顯示電腦上的所有對話。不需要安裝 App。你可以回答權限請求、傳送訊息或照片、停止代理，或在任何專案中啟動新的代理。"
+  },
+  "phone.anywhere": {
+    "en": "f55ddc97",
+    "text": "<b>同一個 Wi-Fi 或任何地方。</b>在家時手機直接連線到電腦；外出時則透過 Faustian 建立的 Cloudflare 通道連線。"
+  },
+  "phone.encrypted": {
+    "en": "04b4b40f",
+    "text": "<b>端對端加密。</b>網路和通道只看得到加密過的資料。"
+  },
+  "phone.off": {
+    "en": "20e4ddce",
+    "text": "<b>預設關閉，由你開啟，</b>12 小時後會再自動關閉。隨時都能移除手機。"
+  },
+  "phone.previews": {
+    "en": "f3cd3f1b",
+    "text": "<b>預覽也看得到：</b>電腦上對話旁顯示的圖片、PDF 和文件。"
+  },
+  "terminal.title": {
+    "en": "7058bbf6",
+    "text": "在終端機裡查看對話"
+  },
+  "terminal.text": {
+    "en": "9c3225df",
+    "text": "<code>faustian</code> 指令可以列出你的對話、顯示其中一個，並在執行時即時追蹤。"
+  },
+  "terminal.steer": {
+    "en": "642ee2a9",
+    "text": "它也能傳送訊息並等待回覆、回答權限請求、停止回合，或啟動代理。"
+  },
+  "terminal.json": {
+    "en": "b7c30441",
+    "text": "每個指令都支援 <code>--json</code>，方便在指令碼中使用。"
+  },
+  "terminal.install": {
+    "en": "4d36dbff",
+    "text": "在 Linux 上，安裝後就能使用這個指令。在 macOS 上，請從命令選擇區執行一次 <i>Install 'faustian' Command</i>。"
+  },
+  "mcp.title": {
+    "en": "c79927ee",
+    "text": "互相合作的代理"
+  },
+  "mcp.text": {
+    "en": "cc0ff98f",
+    "text": "Faustian 啟動的每個代理都會取得內建的 <code>faustian</code> MCP 伺服器。透過它，代理可以查看其他對話、向某個對話提問並等待回答、把部分工作交給它，或用另一個帳號啟動代理。哪些對話可以聯絡哪些對話，由你決定。代理絕不會回答權限請求，不論是自己的還是別人的。"
+  },
+  "mcp.outside": {
+    "en": "a907922e",
+    "text": "<b>外部工具也可以。</b>Claude Desktop、終端機裡的 Claude Code、Codex 或 Cursor 可透過 <code>faustian-mcp</code> 連線，使用你在 Faustian 中建立的金鑰。讀取和傳送訊息預設開啟；啟動代理和回答權限請求則在你允許之前保持關閉。"
+  },
+  "mcp.servers": {
+    "en": "e5998a74",
+    "text": "<b>你的 MCP 伺服器，所有代理都能用。</b>Claude、Codex 和 Gemini 設定中的伺服器會被自動找到並共用；你可以關閉其中任何一個，或只開放給指定的帳號。"
+  },
+  "projects.title": {
+    "en": "2243abdd",
+    "text": "把專案拆成工作項目"
+  },
+  "projects.text": {
+    "en": "67adb5b6",
+    "text": "把專案規劃成工作項目的樹狀結構，或交給代理來規劃。用你選擇的代理和帳號啟動任何一項，它會在自己的 git worktree 和分支中進行；<i>Continue</i> 會接續它上一次的對話。代理表示完成後，由你審查變更，接受或退回。上層項目會顯示進度（例如 3/5），底下所有項目都被接受後就會變成綠色。"
+  },
+  "simulators.title": {
+    "en": "60345901",
+    "text": "在模擬器上執行你的 App"
+  },
+  "simulators.text": {
+    "en": "00bde73c",
+    "text": "Faustian 會找出你的專案的執行方式（Xcode、Expo、React Native 或 Gradle），一鍵在 iOS 模擬器上執行。畫面會即時顯示在對話旁的預覽中，你可以直接在裡面點按和輸入。Android 模擬器也能用，只是目前工具比較少。"
+  },
+  "docker.title": {
+    "en": "c2c05e2f",
+    "text": "容器與記憶體，一目了然"
+  },
+  "docker.text": {
+    "en": "e06a15ce",
+    "text": "查看 compose 專案及其容器，啟動、停止、重新啟動它們，並在對話旁閱讀記錄。任何會刪除資料的操作都會先詢問。狀態列中的量表顯示記憶體用量，Resources 檢視則顯示記憶體用在哪裡：代理、容器、模擬器、編輯器。"
+  },
+  "previews.title": {
+    "en": "5b0cdf9e",
+    "text": "跟著對話走的預覽"
+  },
+  "previews.text": {
+    "en": "a41c3b8f",
+    "text": "代理寫出或指向的圖片、Markdown、PDF、試算表和程式碼會顯示在對話旁，切換對話時預覽也跟著切換。點一下子代理，就能在那裡看它工作。"
+  },
+  "previews.simulator": {
+    "en": "b3750368",
+    "text": "<b>模擬器也可以：</b>在 macOS 上，可以在預覽中觀看並點按已開機的 iOS 模擬器。"
+  },
+  "download.eyebrow": {
+    "en": "d6eafe82",
+    "text": "下載"
+  },
+  "download.title": {
+    "en": "a5c4d971",
+    "text": "取得 Faustian"
+  },
+  "download.version": {
+    "en": "2b342d17",
+    "text": "版本 {{version}}，{{date}} 發行。"
+  },
+  "download.changelog": {
+    "en": "135e912e",
+    "text": "新功能（英文）"
+  },
+  "download.none": {
+    "en": "7b1eb4ff",
+    "text": "查看 GitHub 上的發行版本"
+  },
+  "download.yours": {
+    "en": "79352c86",
+    "text": "你的系統"
+  },
+  "download.macArm": {
+    "en": "83a52624",
+    "text": "M1 及更新機型 · .zip"
+  },
+  "download.macIntel": {
+    "en": "0ef218a5",
+    "text": "Intel Mac · .zip"
+  },
+  "download.macMove": {
+    "en": "08a6ba54",
+    "text": "解壓縮後，把 <code>Faustian.app</code> 移到「應用程式」資料夾。"
+  },
+  "download.macNotarized": {
+    "en": "ede21643",
+    "text": "打開它。這個 App 已經過 Apple 簽署和公證，開啟時不會出現警告。"
+  },
+  "download.macQuarantine": {
+    "en": "1f6be44b",
+    "text": "這個版本尚未經過 Apple 公證，所以請先清除一次隔離標記："
+  },
+  "ui.copy": {
+    "en": "e21f935f",
+    "text": "複製"
+  },
+  "download.macOpen": {
+    "en": "61b35b95",
+    "text": "開啟 Faustian。"
+  },
+  "download.linuxX64": {
+    "en": "f983df57",
+    "text": "大多數 PC · .tar.gz"
+  },
+  "download.linuxArm": {
+    "en": "7efceae3",
+    "text": "ARM 電腦 · .tar.gz"
+  },
+  "download.linuxRun": {
+    "en": "20fbfb53",
+    "text": "解壓縮封存檔，然後在其資料夾中執行安裝程式："
+  },
+  "download.linuxStart": {
+    "en": "1ae71e54",
+    "text": "從應用程式選單啟動 Faustian，或執行 <code>faustian</code>。"
+  },
+  "download.linuxWhere": {
+    "en": "8f38ec4c",
+    "text": "它會安裝在 <code>~/.local/share/faustian</code> 下，並新增一個選單項目。"
+  },
+  "download.winSetup": {
+    "en": "285e0168",
+    "text": "安裝程式 · .exe"
+  },
+  "download.winZip": {
+    "en": "8106ec82",
+    "text": "免安裝 · .zip"
+  },
+  "download.winArm": {
+    "en": "51575f09",
+    "text": "安裝程式，尚未測試 · .exe"
+  },
+  "download.winRun": {
+    "en": "b30d218c",
+    "text": "執行安裝程式。它只會為目前的使用者安裝，不需要系統管理員權限，並會把 Faustian 加到「開始」功能表。"
+  },
+  "download.winSmartScreen": {
+    "en": "f96508c8",
+    "text": "這個版本尚未簽署，所以第一次執行時，Windows 可能會顯示 <i>Windows 已保護您的電腦</i>：請按一下 <b>其他資訊</b>，再按 <b>仍要執行</b>。"
+  },
+  "download.firstTitle": {
+    "en": "4b94e744",
+    "text": "第一次啟動"
+  },
+  "download.first": {
+    "en": "476e5b76",
+    "text": "歡迎頁面上會開啟 <i>Set Up Your Agents</i>：新增帳號、開始對話，也可以視需要連接手機或終端機。"
+  },
+  "download.cliTitle": {
+    "en": "6989ced4",
+    "text": "<code>faustian</code> 指令"
+  },
+  "download.cli": {
+    "en": "fa67ad32",
+    "text": "在 Linux 上，<code>install.sh</code> 會把它放在 <code>~/.local/bin</code>。在 macOS 上，請從命令選擇區執行 <i>Install 'faustian' Command</i>。<code>faustian .</code> 仍然會用編輯器開啟資料夾。"
+  },
+  "download.updatesTitle": {
+    "en": "22e2bada",
+    "text": "更新"
+  },
+  "download.updates": {
+    "en": "113fc690",
+    "text": "Faustian 會在啟動時及每 6 小時檢查一次有沒有新的發行版本，並只通知你一次。更新時會保留設定、對話和帳號。可以用 <code>faustian.checkForUpdates</code> 關閉檢查。"
+  },
+  "download.reqTitle": {
+    "en": "e0cdd07f",
+    "text": "系統需求"
+  },
+  "download.req": {
+    "en": "1248b2ac",
+    "text": "Node.js 22 或更新版本，以及已安裝你要使用之代理的命令列工具：<code>claude</code>、<code>codex</code>、<code>gemini</code>、<code>agy</code>、<code>grok</code>、<code>opencode</code>。"
+  },
+  "download.betaTitle": {
+    "en": "98178132",
+    "text": "狀態：Beta 版"
+  },
+  "download.beta": {
+    "en": "e34d34eb",
+    "text": "這是發行前版本。我們每天都在使用，但仍可能有些不完善之處，遇到問題請到 GitHub 回報。"
+  },
+  "download.sourceTitle": {
+    "en": "67a0d2e0",
+    "text": "開放原始碼"
+  },
+  "download.source": {
+    "en": "bd9799a9",
+    "text": "採用 MIT 授權。Faustian 以 VSCodium 為基礎；README 說明了如何自行建置。"
+  },
+  "faq.eyebrow": {
+    "en": "9a72221a",
+    "text": "問題"
+  },
+  "faq.title": {
+    "en": "aab76851",
+    "text": "你可能想知道"
+  },
+  "faq.together.q": {
+    "en": "af7b189a",
+    "text": "可以同時執行 Claude Code、Codex 和 Gemini CLI 嗎？"
+  },
+  "faq.together.a": {
+    "en": "e77e7db2",
+    "text": "可以。每個對話分頁都會執行你選擇的代理（Claude Code、Codex、Gemini CLI、Antigravity、Grok 或 OpenCode），共用一個對話畫面，所以多個代理可以並排工作，不論是在同一個專案還是不同專案。它們在背景執行，不需要終端機，並透過 Agent Client Protocol 與編輯器溝通。"
+  },
+  "faq.accounts.q": {
+    "en": "f773d4ea",
+    "text": "可以使用多個 Claude Code 或 Codex 帳號嗎？"
+  },
+  "faq.accounts.a": {
+    "en": "ce87580a",
+    "text": "可以。每個帳號都有自己的資料夾，開始對話時選擇帳號即可，所以工作用和個人用的 Claude 帳號，或多個 Codex 帳號，都能同時使用。每個帳號的卡片上都會顯示它的方案和使用量。"
+  },
+  "faq.free.q": {
+    "en": "fe413e99",
+    "text": "Faustian 是免費的嗎？"
+  },
+  "faq.free.a": {
+    "en": "a48dc9fa",
+    "text": "是的。它以 MIT 授權開放原始碼。代理使用的是你自己在 Anthropic、OpenAI、Google 等業者的帳號和方案；Faustian 不販售任何模型的使用權。"
+  },
+  "faq.systems.q": {
+    "en": "592fb1ac",
+    "text": "可以在哪些系統上執行？"
+  },
+  "faq.systems.a": {
+    "en": "84dae427",
+    "text": "macOS（Apple Silicon 和 Intel）和 Linux（x64 和 ARM64）。需要 Node.js 22 或更新版本，以及你要使用之代理的命令列工具。"
+  },
+  "faq.systems.aWin": {
+    "en": "c0d24ade",
+    "text": "macOS（Apple Silicon 和 Intel）、Linux（x64 和 ARM64）和 Windows（x64 和 ARM64）。需要 Node.js 22 或更新版本，以及你要使用之代理的命令列工具。"
+  },
+  "faq.editor.q": {
+    "en": "17d7cce7",
+    "text": "它是完整的編輯器，還是擴充功能？"
+  },
+  "faq.editor.a": {
+    "en": "ed572a0b",
+    "text": "完整的編輯器：Faustian 是內建 Faustian 擴充功能的 VSCodium，所以檔案、分頁、搜尋、git 和語言支援都跟 VS Code 一樣，代理的變更也會在它的 diff 檢視中開啟。"
+  },
+  "faq.passwords.q": {
+    "en": "acb59de9",
+    "text": "Faustian 看得到我的密碼嗎？"
+  },
+  "faq.passwords.a": {
+    "en": "ccee6651",
+    "text": "看不到。每個帳號都在服務供應商自己的頁面登入，使用為該帳號保留的瀏覽器視窗。登入資訊由代理本身的工具保存在你的電腦上、該帳號的資料夾中。Faustian 從不要求輸入密碼。"
+  },
+  "faq.phone.q": {
+    "en": "4249d7da",
+    "text": "手機連線安全嗎？"
+  },
+  "faq.phone.a": {
+    "en": "588723a1",
+    "text": "手機存取預設關閉，由你開啟，並會在 12 小時後自動關閉。配對手機時，要掃描電腦螢幕上的 QR Code，並在電腦上核准。手機與電腦之間的所有內容都經過端對端加密，所以 Wi-Fi 網路或 Cloudflare 通道只看得到加密過的資料。你隨時都能移除手機。"
+  },
+  "faq.code.q": {
+    "en": "a81c8592",
+    "text": "Faustian 會把我的程式碼傳到別的地方嗎？"
+  },
+  "faq.code.a": {
+    "en": "ed2633c0",
+    "text": "不會。Faustian 沒有自己的伺服器，也不收集任何資料。你的程式碼只會傳到你執行的代理所傳送的地方，跟你在終端機中使用它們時一樣。Faustian 會到 GitHub 檢查新的發行版本（可以關閉），並向各服務供應商讀取每個帳號的使用量。"
+  },
+  "faq.code.phone": {
+    "en": "debc94b4",
+    "text": "手機透過通道連線時，它的頁面來自本網站，但你的對話從不經過這裡。"
+  },
+  "faq.tracking.q": {
+    "en": "a14ab43b",
+    "text": "這個網站會追蹤我嗎？"
+  },
+  "faq.tracking.a": {
+    "en": "22d11253",
+    "text": "不會。沒有 Cookie、沒有流量分析，也不會向其他網站發出請求。"
+  },
+  "name.quote": {
+    "en": "bec164d1",
+    "text": "浮士德式交易，是用明天換取今天的便利。"
+  },
+  "name.text": {
+    "en": "a40a59a9",
+    "text": "開發者為可能取代自己的代理打造工具，正是這樣的交易。圖示是一個跪在代理面前的人。"
+  },
+  "footer.license": {
+    "en": "80479eb4",
+    "text": "Faustian · MIT 授權 · 以 VSCodium 為基礎"
+  },
+  "footer.releases": {
+    "en": "1a6f7cae",
+    "text": "發行版本"
+  },
+  "footer.issues": {
+    "en": "53de38de",
+    "text": "回報問題"
+  },
+  "meta.description": {
+    "en": "7f76ffd9",
+    "text": "Faustian 是免費、開放原始碼的程式碼編輯器，可並排執行 Claude Code、Codex、Gemini CLI、OpenCode、Antigravity 和 Grok：任何分頁執行任何代理，各用你選的帳號，共用一個對話畫面。"
+  },
+  "meta.ogAlt": {
+    "en": "9c72a7bc",
+    "text": "Faustian 視窗，分頁中有三個代理，並附上一句話：一個編輯器，執行所有 AI 程式設計代理"
+  },
+  "nav.language": {
+    "en": "a4fe6526",
+    "text": "語言"
+  },
+  "hero.logoAlt": {
+    "en": "540f383b",
+    "text": "Faustian 圖示：一個長著角、臉是終端機的代理，以及跪在它面前的人"
+  },
+  "hero.agents": {
+    "en": "bd11597f",
+    "text": "支援的代理"
+  },
+  "hero.shotAlt": {
+    "en": "69241fbd",
+    "text": "Faustian 的分頁中有三個代理：左邊是帳號，中間是含 diff 和權限卡片的對話，右邊是該對話的預覽"
+  },
+  "hero.news": {
+    "en": "46dafc1f",
+    "text": "新功能："
+  },
+  "tabs.chatAlt": {
+    "en": "4c75aea1",
+    "text": "一個對話：子代理方塊、附 diff 的編輯、附輸出的指令，以及權限卡片"
+  },
+  "tabs.editorAlt": {
+    "en": "3291e173",
+    "text": "代理編輯後的編輯器：變更的行以該代理的顏色和名稱標示，檔案上顯示它的名稱縮寫"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "統計分頁：本週和本月的 token 數，以及按帳號區分的每週圖表"
+  },
+  "accounts.cardsAlt": {
+    "en": "a0fdd68a",
+    "text": "帳號卡片，顯示方案、使用量限額和按鈕"
+  },
+  "phone.listAlt": {
+    "en": "85e082af",
+    "text": "手機上的對話清單，等待回答的對話排在最前面"
+  },
+  "phone.chatAlt": {
+    "en": "5603a659",
+    "text": "手機上一個進行中的對話，包含一次編輯和一個指令的輸出"
+  },
+  "phone.permissionAlt": {
+    "en": "49653342",
+    "text": "手機上的權限請求，附有 Allow 和 Reject 按鈕"
+  },
+  "terminal.alt": {
+    "en": "3ac48e52",
+    "text": "使用 faustian 指令的終端機工作階段"
+  },
+  "mcp.alt": {
+    "en": "98154052",
+    "text": "一個對話：其中一個代理向另一個代理提問並收到回覆"
+  },
+  "projects.alt": {
+    "en": "8f89ca6d",
+    "text": "以工作項目樹狀結構呈現的專案，顯示各項目的狀態和進度"
+  },
+  "docker.alt": {
+    "en": "299f0abf",
+    "text": "Docker 檢視，顯示一個 compose 專案及其容器"
+  },
+  "previews.alt": {
+    "en": "502f69bf",
+    "text": "對話旁的預覽正在顯示一個 Markdown 檔案，該對話的其他檔案排成一列"
+  },
+  "ui.copied": {
+    "en": "8d525e5f",
+    "text": "已複製"
+  }
+}
