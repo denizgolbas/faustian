@@ -16,6 +16,8 @@ on:
       - extension/media/md.js
       - extension/media/steps.js
       - extension/media/steps.css
+      - extension/media/previewview.js
+      - extension/media/preview.css
       - .github/workflows/pages.yml
   workflow_dispatch:
 
@@ -45,7 +47,8 @@ jobs:
           # The phone page for connections through a tunnel: the same files the hub serves on Wi-Fi.
           mkdir -p _site/remote/chat
           cp extension/media/remote/* _site/remote/
-          cp extension/media/{chat.js,chat.css,md.js,steps.js,steps.css} _site/remote/chat/
+          cp extension/media/{chat.js,chat.css,md.js,steps.js,steps.css,previewview.js,preview.css} _site/remote/chat/
+          cp extension/media/hljs/highlight.min.js extension/media/pdfjs/{pdf.min.mjs,pdf.worker.min.mjs} _site/remote/chat/
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

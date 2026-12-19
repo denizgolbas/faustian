@@ -2338,6 +2338,10 @@ function activate(context) {
     projects: () => projects.list(),
     docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
+    // The phone's previews (remote/phonefiles.js): what the preview panel lists for a chat.
+    chatFiles: (id) => open.get(id)?.files || [],
+    workspaceRoots: workspacePaths,
+    mentionedFiles,
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });

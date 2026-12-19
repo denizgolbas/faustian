@@ -48,6 +48,8 @@ table.grid td.num { text-align: right; font-variant-numeric: tabular-nums; }
 table.grid th { color: var(--muted); font-weight: 500; background: var(--vscode-editor-background); }
 table.grid td.rn { color: var(--muted); text-align: right; }
 table.grid tr.head td { font-weight: 600; background: var(--soft); }
+/* steps.css lays out a step's .head as a row of flex items; a table's first row is no step. */
+table.grid tr.head { display: table-row; }
 .note { color: var(--muted); padding: 10px 14px; }
 
 /* Code colours: Faustian Dark's own, and a light set for light themes. */
@@ -106,3 +108,14 @@ body.vscode-light { --hl-comment: #8a7d74; --hl-string: #9a5b00; --hl-number: #a
 #main .runbar .rerr { flex-basis: 100%; margin: 2px 0 0; padding: 0 0 0 16px; color: var(--bad); font-size: 11.5px; max-height: 120px; overflow: auto; }
 #main .runbar div.rerr { padding: 0; }
 #main .runbar .rerr a { color: var(--vscode-textLink-foreground); cursor: pointer; text-decoration: underline; }
+
+/* A change in full (the phone's Show diff). */
+.fdiff-head { display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; left: 0; background: var(--vscode-editor-background); z-index: 2; }
+.fdiff-head .add { color: var(--hl-added); } .fdiff-head .del { color: var(--hl-removed); }
+table.fdiff { border-collapse: collapse; font: 12px/1.55 var(--vscode-editor-font-family, monospace); min-width: 100%; }
+table.fdiff td { padding: 0 8px; white-space: pre; vertical-align: top; }
+table.fdiff td.n { color: var(--muted); opacity: .6; text-align: right; user-select: none; width: 1%; }
+table.fdiff td.m { width: 1%; padding: 0 4px; user-select: none; }
+table.fdiff tr.a { background: color-mix(in srgb, var(--hl-added) 14%, transparent); }
+table.fdiff tr.d { background: color-mix(in srgb, var(--hl-removed) 14%, transparent); }
+table.fdiff tr.a td.m { color: var(--hl-added); } table.fdiff tr.d td.m { color: var(--hl-removed); }
