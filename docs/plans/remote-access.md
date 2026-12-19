@@ -65,7 +65,7 @@ phone page ── E2E-encrypted ──▶    ├─ Cloudflare quick tunnel: pho
 
 - **More than one at once.** Several methods can run at the same time: for example Same Wi-Fi and a quick tunnel together. The pairing QR code carries every active address, and the phone tries them in order (fastest first) and switches when one stops answering. With Faustian's *Automatic* choice (`auto`), the LAN and the quick tunnel both run when `cloudflared` is installed; otherwise the LAN alone.
 - **Changing methods while running.** The settings and the *Phone Access* menu turn methods on and off without a restart. Paired phones are kept: the pairing belongs to the device keys, not to an address. When an address changes (a quick tunnel restarts with a new one), Faustian sends the new address to every paired phone over the method that still works, or as a push notification (phase 2), so the phone follows by itself. Re-scanning the QR code always works too.
-- **Code shape.** `remote/server.js` (the core server and protocol), `remote/crypto.js`, and one file per method in `remote/methods/` (`lan.js`, `cloudflare-quick.js`, `cloudflare-named.js`, later `relay.js`). Each method has `start() → { url }`, `stop()` and status events (`starting`, `ready`, `failed`, `address changed`). The tunnels only forward to the core server's local port; the relay method would dial out instead.
+- **Code shape.** `remote/hub.js` (the hub process: core server, protocol, devices), `remote/client.js` (each window's link to the hub), `remote/crypto.js`, and one file per method in `remote/methods/` (`lan.js`, `cloudflare-quick.js`, `cloudflare-named.js`, later `relay.js`). Each method has `start() → { url }`, `stop()` and status events (`starting`, `ready`, `failed`, `address changed`). The tunnels only forward to the core server's local port; the relay method would dial out instead.
 
 ### In the extension: the core server
 
@@ -76,7 +76,8 @@ phone page ── E2E-encrypted ──▶    ├─ Cloudflare quick tunnel: pho
   | `chats` | open chats: nickname, account, tool, folder, title, state, waiting-for-permission flag, last activity |
   | `follow` / `unfollow` | stream a chat's `update` messages |
   | `post` | one of the allowed chat messages, below |
-  | `start` | a new chat with an account and a project from the known list |
+  | `start` | a new chat with an account in any folder |
+  | `folders` | the known projects, and the subfolders of a folder, for the folder browser |
   | `upload` | a photo or file, size-limited, saved like a dropped file |
 
 - **The page.** Built from `chat.js` and `chat.css`, with a shim for `acquireVsCodeApi` and a chat list in front. A mobile stylesheet adds full-width bubbles, larger touch targets and the composer pinned above the keyboard.
@@ -84,14 +85,21 @@ phone page ── E2E-encrypted ──▶    ├─ Cloudflare quick tunnel: pho
   - With a tunnel, the page comes through the tunnel, or from the project's GitHub Pages site (`/faustian/remote/`), whose fixed HTTPS address keeps a home screen app and its notifications working while tunnel addresses change.
 - **Allowed from the phone:** `send`, `cancel`, `decide`, `option`, `unqueue`, `steerQueued`, `upload`, and `autoApprove` *off* only. Turning automatic approval on stays on the computer.
 - **Not offered on the phone:** `openFile`, `openDiff`, `attach` (a desktop file dialog), `dropFile` (replaced by `upload`), `openLink` and `copy`. Diffs are shown read-only from the snapshot, which already carries them.
-- **One server per window.** Each Faustian window has its own extension host and its own chats, so each window runs its own server and its own methods. One pairing covers every window: each window announces itself, and the phone lists the windows. Open question: whether a single hub should own the tunnels later, so one `cloudflared` serves every window.
+- **One hub for every window (decided).** Each Faustian window has its own extension host and its own chats, so phone access lives in a small hub process (`remote/hub.js`, run with the editor's Node) instead of in any one window:
+  - The hub owns the ports, the connection methods, the single `cloudflared`, the device list and the pairing.
+  - Each window connects to it over a local socket (`~/.faustian/remote.sock`, owner-only), registers its chats and relays their updates and the phone's messages.
+  - The first window that turns phone access on starts the hub. It keeps running across window reloads, and stops a few minutes after the last window disconnects.
+  - The phone sees one list of chats from every window, each marked with its window's folder.
 
 ### `cloudflared`
 
 - **Finding it.** Faustian looks for `cloudflared` on the PATH and in Homebrew's folders.
-- **Installing it.** When it is missing and a Cloudflare method is chosen, Faustian offers to install it, and asks first:
-  - macOS: `brew install cloudflared` when Homebrew is there;
-  - otherwise the official release binary from Cloudflare's GitHub, checked against its published checksum, kept in `~/.faustian/bin`.
+- **Installing it (decided: Faustian installs it itself).** When it is missing and a Cloudflare method is on, Faustian installs it without a prompt and says so in a notice:
+  - the official release binary from Cloudflare's GitHub for this system and processor;
+  - checked against its published checksum before it is run;
+  - kept in `~/.faustian/bin`, so neither Homebrew nor administrator rights are needed.
+
+  A `cloudflared` already on the PATH or in Homebrew's folders is used instead. A failed download or checksum leaves the method in `failed`, with the reason shown in *Phone Access*.
 - **Quick tunnel.** Faustian runs `cloudflared tunnel --url http://127.0.0.1:<port>` and reads the `trycloudflare.com` address from its output. If `cloudflared` exits, Faustian restarts it with backoff and reports the new address.
 - **Named tunnel.** Faustian runs `cloudflared tunnel run --token <token>`. The token is asked for once, kept in the editor's secret storage, and never shown or logged. The hostname is entered by the user.
 - **Stopping.** `cloudflared` stops when phone access turns off, the method is switched off, or the window closes.
@@ -104,7 +112,7 @@ The threat is remote code execution: anyone who controls a chat can make an agen
 - **Pairing by QR code.**
   - Faustian shows a QR code with the active addresses, a one-time pairing code (expires in 2 minutes) and the computer's public key.
   - The phone generates its own key pair and sends its public key with the pairing code.
-  - Faustian asks on the computer, "Allow this phone?", showing the phone's browser and a short code to compare.
+  - Faustian asks on the computer, "Allow this phone?", showing the phone's browser and a short code to compare. No password is asked (decided): the QR code, which is shown only on the computer's screen, and this approval are enough.
   - Each device gets an id and a long random token.
 - **Keys never reach a server.** The QR's secrets are in the URL fragment (`#...`), which browsers never send to any server.
 - **Encryption, the same for every method.** End to end, with WebCrypto:
@@ -116,7 +124,7 @@ The threat is remote code execution: anyone who controls a chat can make an agen
 - **Devices.** *Faustian: Phone Devices* lists the paired phones with when each was last seen, and revokes any of them. Revoking closes its connections at once.
 - **Limits.**
   - Rate limits on `post` and `upload`; an upload size cap (20 MB).
-  - Projects for `start` come only from the known list, never an arbitrary path.
+  - `start` may use any folder on the computer (decided). The phone offers the known projects first and a folder browser beside them. Every start is logged with its folder.
   - The server listens on `127.0.0.1` for tunnels, and on the LAN interface only while Same Wi-Fi is on; never on every interface.
   - A tunnel exposes only the core server's port. Nothing else on the computer is reachable through it.
 - **Audit.** Every remote action goes to `faustian.log`: device, chat and kind, never message text.
@@ -130,7 +138,7 @@ The threat is remote code execution: anyone who controls a chat can make an agen
   - permission cards with large Allow and Reject buttons;
   - a Stop button;
   - a composer with a camera or photo button.
-- **New agent:** pick an account, then a project from the known list.
+- **New agent:** pick an account, then a project: the known ones first, or any folder through a folder browser.
 - **Install:** a manifest and icon make it a home screen app (PWA).
 - **Connection:** a banner says when the computer is not reachable, then the page reconnects by itself.
 - **Notifications** (phase 2): Web Push, sent by Faustian itself to the phone's push service (Apple's or Google's) with a VAPID key; no server of ours is involved.
@@ -185,7 +193,7 @@ Done when a phone can do all of the following, both on the same Wi-Fi and over m
 - send a message with a photo;
 - answer a permission card;
 - stop a turn;
-- start an agent in a known project.
+- start an agent in a known project and in another folder.
 
 Also:
 - switching methods while a phone is connected keeps it paired, and it reconnects by itself;
@@ -224,10 +232,15 @@ A `relay` method, for people who do not want `cloudflared` or Cloudflare. It wou
 - **In a test window over CDP**, as for other features: a headless phone browser pairs, follows a chat with a stub agent, answers a permission card and uploads a picture.
 - **By hand:** an iPhone (Safari, home screen app) and an Android phone (Chrome), on Wi-Fi and, for phase 2, on mobile data.
 
+## Decisions
+
+1. **`cloudflared`:** Faustian installs it itself (checksum-verified, in `~/.faustian/bin`) and says so.
+2. **Windows:** one hub for every window, with a single `cloudflared`.
+3. **Approving a phone:** no password; the QR code on the computer's screen and the approval on the computer.
+4. **Starting agents:** in any folder; known projects first, a folder browser for others.
+
 ## Open questions
 
-1. Should Faustian install `cloudflared` itself after asking, or only explain how?
-2. One server per window, or a hub shared by all windows (one `cloudflared` for all)?
-3. Should *Allow this phone?* also need the computer's login password?
-4. What can a phone start: only known projects, or any folder under the projects root?
-5. Should turning on automatic approval ever be allowed from the phone?
+1. **Automatic approval, and the agent's own automatic modes, from the phone.** The composer's mode menu (an `option` message) can already switch an agent to an automatic mode in which it edits and runs commands without asking. So blocking only Faustian's *Approve Permissions Automatically* while allowing mode changes would not protect anything. Choose one:
+   - both allowed from the phone, with a confirmation on the phone;
+   - both kept to the computer: the phone can only turn them off.
