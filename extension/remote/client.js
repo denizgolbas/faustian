@@ -78,9 +78,27 @@ function tryConnect() {
   });
 }
 
-/** Connects to the hub; with `start`, starts it first when none is running. */
-async function connect(start) {
-  if (conn && !conn.destroyed) { return true; }
+/** A join in progress: callers at the same moment wait for it instead of joining twice. */
+let joining = null;
+
+/**
+ * Connects to the hub; with `start`, starts it first when none is running. Two joins at once
+ * (activation, a work item or a device call) would start two hubs and leave this window joined
+ * twice, one of them a window that never answers; they share one instead.
+ */
+function connect(start) {
+  if (conn && !conn.destroyed) { return Promise.resolve(true); }
+  if (joining) {
+    // A join that may not start the hub does not answer one that may: try again after it.
+    return joining.start || !start ? joining : joining.then((ok) => ok || connect(true));
+  }
+  const p = join(start).finally(() => { if (joining === p) { joining = null; } });
+  p.start = !!start;
+  joining = p;
+  return p;
+}
+
+async function join(start) {
   let s = await tryConnect();
   if (!s && start) {
     const hub = path.join(__dirname, 'hub.js');
