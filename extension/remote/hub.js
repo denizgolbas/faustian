@@ -19,6 +19,7 @@ const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
 const agents = require('./agents');
+const { compact } = require('../link/transcript');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = path.join(DIR, 'hub.sock');
@@ -55,7 +56,7 @@ const saveDevices = () => writeJson('devices.json', devices);
 
 /** @type {Map<string, {conn: net.Socket, id: string, label: string, chats: object[], follows: Map<string, number>, pending: Map<string, Function>}>} */
 const windows = new Map();
-/** Link clients: `{conn, id, name, calls: number[]}`. They only call operations. */
+/** Link clients: `{conn, id, name, calls: number[], follows: Set<chatKey>}`. They only call operations. */
 const clients = new Set();
 /** @type {Set<{conn: any, device: object|null, channel: any, follows: Set<string>, authed: boolean, posts: number[]}>} */
 const phones = new Set();
@@ -89,10 +90,12 @@ function onWindowMessage(win, m) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
-    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp) { win.mcp = m.mcp; } broadcastChats(); break;
+    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp) { win.mcp = m.mcp; } broadcastChats(); dropGoneFollows(); break;
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
       for (const phone of phones) { if (phone.authed && phone.follows.has(chatKey)) { sendPhone(phone, { t: 'update', chat: chatKey, msg: m.msg }); } }
+      const followers = [...clients].filter((x) => x.follows.has(chatKey));
+      if (followers.length) { const event = updateEvent(chatKey, m.msg || {}); for (const x of followers) { toClient(x, event); } }
       break;
     }
     case 'reply': { const done = win.pending.get(m.id); if (done) { win.pending.delete(m.id); done(m); } break; }
@@ -415,8 +418,9 @@ function revoke(id) {
 function join(conn, m) {
   if (m.t !== 'hello') { conn.destroy(); return null; }
   if (m.role === 'client') {
-    // The token (a chat's, or an outside client's) is kept in memory only and never logged.
-    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [], token: typeof m.token === 'string' ? m.token.slice(0, 200) : '' };
+    // The token (a chat's, or an outside client's) is kept in memory only and never logged. `chat`
+    // is the chat a process runs in (FAUSTIAN_CHAT, set for agents): it gets no more than that chat.
+    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [], follows: new Set(), token: typeof m.token === 'string' ? m.token.slice(0, 200) : '', chatMark: typeof m.chat === 'string' ? m.chat.slice(0, 200) : '' };
     clients.add(client);
     clearTimeout(idleTimer);
     log('client connected', { client: client.id, name: client.name });
@@ -433,7 +437,7 @@ function join(conn, m) {
 
 function toClient(client, msg) { try { client.conn.write(JSON.stringify(msg) + '\n'); } catch { /* gone */ } }
 
-/** What the caller may do: an agent's or an outside client's grants; a local client without a token may only read. */
+/** What the caller may do: an agent's, an outside client's or the user's terminal's grants (see remote/agents.js). */
 function grantsOf(client) { return mcpHub.who(client).grants; }
 
 async function onClientMessage(client, m) {
@@ -472,7 +476,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
         const me = allChats().find((x) => x.key === caller.key);
         return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants] } };
       }
-      return { ok: true, data: { role: 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
+      return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
     }
     case 'chats.list': {
       let list = mcpHub.decorate(caller, allChats().map(chatSummary));
@@ -489,6 +493,24 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       if (answer.ok && answer.data) { answer.data.chat = `${found.win.id}:${found.chat}`; }
       return answer;
     }
+    case 'hub.status': return {
+      ok: true,
+      data: { protocol: PROTOCOL, phone: !!config.phone, phones: [...phones].filter((p) => p.authed).length, windows: [...windows.values()].map((w) => ({ id: w.id, label: w.label, chats: w.chats.length })) },
+    };
+    case 'chat.follow': {
+      const found = findChat(args.chat);
+      if (found.error) { return { ok: false, error: found.error }; }
+      const key = `${found.win.id}:${found.chat}`;
+      if (!client.follows.has(key)) { client.follows.add(key); follow(key); }
+      const chat = allChats().find((x) => x.key === key);
+      return { ok: true, data: { chat: key, nickname: chat.nickname, state: chat.state } };
+    }
+    case 'chat.unfollow': {
+      const found = client.follows.has(args.chat) ? { key: args.chat } : findChat(args.chat);
+      const key = found.key || (found.win ? `${found.win.id}:${found.chat}` : '');
+      if (client.follows.delete(key)) { unfollow(key); }
+      return { ok: true, data: { chat: key } };
+    }
     case 'accounts.list': case 'projects.list': {
       const win = windows.values().next().value;
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
@@ -498,9 +520,33 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
   }
 }
 
+/** Longest text of an item in a follow event; a streaming answer is sent whole each round. */
+const FOLLOW_CHARS = 50000;
+
+/** A window's round of changes as a Link event: the changed items as chat.read gives them. */
+function updateEvent(chatKey, msg) {
+  const order = Array.isArray(msg.order) ? msg.order : [];
+  const items = (Array.isArray(msg.items) ? msg.items : []).map((i) => compact(i, order.indexOf(i.id), FOLLOW_CHARS)).filter((i) => i.at >= 0).sort((a, b) => a.at - b.at);
+  const meta = msg.meta || {};
+  return { t: 'event', event: 'chat.update', chat: chatKey, nickname: meta.nickname, state: meta.state, total: order.length, full: !!msg.full, items };
+}
+
+/** Followed chats that closed, or whose window did: their followers are told, and stop following. */
+function dropGoneFollows() {
+  const live = new Set(allChats().map((x) => x.key));
+  for (const client of clients) {
+    for (const key of client.follows) {
+      if (live.has(key)) { continue; }
+      client.follows.delete(key);
+      unfollow(key);
+      toClient(client, { t: 'event', event: 'chat.gone', chat: key });
+    }
+  }
+}
+
 /** What Link callers see of a chat in a list. */
 function chatSummary(x) {
-  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, lastActivity: x.lastActivity || 0 };
+  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0 };
 }
 
 /**
@@ -587,8 +633,8 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); broadcastChats(); }
-      if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); broadcastChats(); dropGoneFollows(); }
+      if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
     conn.on('error', () => {});

@@ -47,6 +47,8 @@
   "cmd.remoteDevices": "Phone Devices",
   "cmd.remoteTurnOff": "Turn Off Phone Access",
   "cmd.remoteNamedToken": "Set The Named Tunnel Token",
+  "cmd.cliInstall": "Install 'faustian' Command",
+  "cmd.cliUninstall": "Uninstall 'faustian' Command",
   "cfg.remote.methods": "How a phone reaches this computer. Auto: Same Wi-Fi, plus a Cloudflare quick tunnel when cloudflared is installed. Several can run at once; the phone tries them in order.",
   "cfg.remote.m.auto": "Same Wi-Fi, and a quick tunnel when cloudflared is installed",
   "cfg.remote.m.lan": "Same Wi-Fi: the phone connects straight to this computer",
@@ -64,5 +66,6 @@
   "cfg.mcp.reach.ask": "Ask in the other chat's window first; Allow links the two chats",
   "cfg.mcp.reach.linked": "Only linked chats; others are refused without asking",
   "cfg.mcp.reach.all": "Every open chat, without asking",
-  "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (at most 3 per agent until you write to it; an agent started by an agent starts none)."
+  "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (at most 3 per agent until you write to it; an agent started by an agent starts none).",
+  "cfg.cli.unattendedAutoApprove": "Let a script turn on automatic approval or an automatic mode with faustian ... --yes without the window asking you first. Off: a dialog asks, which someone must answer at the computer."
 }

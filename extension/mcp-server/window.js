@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const vscode = require('vscode');
+const modes = require('../link/modes');
 
 const HOME = os.homedir();
 const SERVER = path.join(__dirname, 'server.js');
@@ -19,6 +20,8 @@ const WAITING = 4;
 const STARTS = 3;
 /** How long the user has to answer "X wants to message Y. Allow?" (the hub waits a little longer). */
 const REACH_ASK = 120 * 1000;
+/** How long the window's "act without asking?" dialog waits for a script's --yes. */
+const CONFIRM_FOR = 50 * 1000;
 /** Modes in which an agent runs without permission questions (Claude Code, Codex, Gemini). */
 const AUTOMATIC_MODE = /bypass|full.?access|yolo|dont.?ask/i;
 
@@ -53,8 +56,9 @@ function chatInfo(s) {
 function attach(session) {
   session.chatToken = crypto.randomBytes(24).toString('base64url');
   // A `faustian` server the agent's tool reads from its own settings finds the chat's token here,
-  // and acts as this chat, never as the outside client whose token it was set up with.
-  if (session.connection && session.connection.spec) { session.connection.spec.env = { ...session.connection.spec.env, FAUSTIAN_CHAT_TOKEN: session.chatToken }; }
+  // and acts as this chat, never as the outside client whose token it was set up with. The
+  // faustian command run by the agent sends both, so it gets no more than the agent.
+  if (session.connection && session.connection.spec) { session.connection.spec.env = { ...session.connection.spec.env, FAUSTIAN_CHAT_TOKEN: session.chatToken, FAUSTIAN_CHAT: session.id }; }
   session.mcpIncoming = new Map();
   host.toHub({ t: 'chatToken', chat: session.id, token: session.chatToken });
 }
@@ -101,7 +105,7 @@ function note(session) {
 
 const sessionNamed = (id) => host.sessionOf(id);
 const closed = () => ({ ok: false, error: t('remoteNoChat') });
-const fromLabel = (from) => (from.kind === 'client' ? t('mcpClientLabel', from.name) : from.nickname);
+const fromLabel = (from) => (from.kind === 'client' ? t('mcpClientLabel', from.name) : from.kind === 'terminal' ? 'terminal' : from.nickname);
 
 /**
  * Counts one message of an agent: the hop counter it shares with `@Name:` lines (the user writing
@@ -117,7 +121,7 @@ function charge(session, pending, to) {
   }
   session.mcpSent = (session.mcpSent || []).filter((x) => now - x < 3600 * 1000);
   if (session.mcpSent.length >= HOURLY) { log('mcp refused', { from: session.nickname, to, why: 'hourly cap' }); return `You have sent ${HOURLY} messages to agents in the last hour; wait for the user to write to your chat.`; }
-  if ((pending || []).filter((x) => x > (session.mcpUserAt || 0)).length >= WAITING) { log('mcp refused', { from: session.nickname, to, why: 'waiting cap' }); return `${WAITING} of your messages are still waiting for a reply; wait for those first (wait_reply).`; }
+  if ((pending || []).filter((x) => x >= (session.mcpUserAt || 0)).length >= WAITING) { log('mcp refused', { from: session.nickname, to, why: 'waiting cap' }); return `${WAITING} of your messages are still waiting for a reply; wait for those first (wait_reply).`; }
   session.autoRelays += 1;
   session.mcpSent.push(now);
   return '';
@@ -157,6 +161,7 @@ async function answer(m) {
         log('mcp refused', { from: fromLabel(m.from), to: target.nickname, why: 'automatic chat' });
         return { ok: false, error: `${target.nickname} runs without permission questions (automatic approval or an automatic mode); messaging it needs the autoChats grant.` };
       }
+      if (m.from.kind === 'terminal') { return fromTerminal(target, m); }
       let text = m.text;
       let label = fromLabel(m.from);
       if (m.from.kind === 'chat') {
@@ -190,20 +195,22 @@ async function answer(m) {
     case 'decide': {
       const session = sessionNamed(m.chat);
       if (!session) { return closed(); }
-      // The hub lets only outside clients with the permissions grant this far; agents never.
-      if (m.from.kind !== 'client') { return { ok: false, error: 'agents cannot answer permission questions' }; }
+      // The hub lets only the user's terminal and outside clients with the permissions grant this
+      // far; agents never.
+      if (m.from.kind !== 'client' && m.from.kind !== 'terminal') { return { ok: false, error: 'agents cannot answer permission questions' }; }
       const item = session.items.find((i) => i.id === m.item && i.kind === 'permission');
       if (!item) { return { ok: false, error: 'no such permission question' }; }
       if (item.decision) { return { ok: false, error: `already answered: ${item.decision}` }; }
       const option = (item.options || []).find((o) => o.id === m.option);
       if (!option) { return { ok: false, error: 'no such option' }; }
       // "Allow always" would be kept in the agent's own settings, as automatic approval: the user's choice only.
-      if (!['allow_once', 'reject_once'].includes(option.kind)) { return { ok: false, error: 'only "allow once" and "reject" can be chosen through MCP' }; }
+      if (m.from.kind === 'client' && !['allow_once', 'reject_once'].includes(option.kind)) { return { ok: false, error: 'only "allow once" and "reject" can be chosen through MCP' }; }
       await host.chatAction(session, { type: 'decide', item: item.id, option: option.id });
       log('mcp permission answered', { from: fromLabel(m.from), chat: session.nickname, kind: option.kind });
       return { ok: true, data: { chat: session.nickname, decision: item.decision, kind: option.kind } };
     }
     case 'startAgent': return startAgent(m);
+    case 'control': return control(m);
     default: return { ok: false, error: 'unknown request' };
   }
 }
@@ -262,11 +269,12 @@ async function startAgent(m) {
     if (!allowed.has(folder)) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
     if (m.prompt) { const no = charge(caller, m.pending, 'a new agent'); if (no) { return { ok: false, error: no }; } }
   }
-  const session = host.startChat(account, folder);
+  const terminal = m.from.kind === 'terminal';
+  const session = host.startChat(account, folder, terminal && m.sessionId ? m.sessionId : undefined);
   if (!session) { return { ok: false, error: t('remoteStartFailed') }; }
   const accountName = `${host.toolName(account.tool)} · ${account.label}`;
-  const by = byAgent ? caller.nickname : t('mcpClientLabel', m.from.name);
-  session.append({ kind: 'notice', text: t('mcpStartedBy', by, accountName) });
+  const by = byAgent ? caller.nickname : terminal ? 'terminal' : t('mcpClientLabel', m.from.name);
+  session.append({ kind: 'notice', text: terminal ? t('mcpStartedFromTerminal', accountName) : t('mcpStartedBy', by, accountName) });
   log('mcp agent started', { by, account: account.id, folder, prompt: !!m.prompt });
   if (byAgent) {
     caller.mcpStarted = (caller.mcpStarted || 0) + 1;
@@ -279,11 +287,75 @@ async function startAgent(m) {
     if (byAgent) {
       session.autoRelays = caller.autoRelays;
       deliver(session, t('relayAsk', caller.nickname, host.toolName(caller.account.tool), m.prompt), `${caller.nickname} → ${session.nickname}`, m.messageId);
+    } else if (terminal) {
+      deliver(session, m.prompt, null, m.messageId);
     } else {
       deliver(session, m.prompt, t('mcpClientLabel', m.from.name), m.messageId);
     }
   }
   return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder } };
+}
+
+/**
+ * A message the user sent from the terminal: the user's own, as typed in the tab. It sets the hop
+ * counter and the caps back, joins a running turn unless it is queued (or the agent cannot take
+ * it), and otherwise gets a turn whose reply reply.wait gives.
+ */
+function fromTerminal(target, m) {
+  target.autoRelays = 0;
+  userWrote(target);
+  if (!m.queue && target.canSteer && ['running', 'permission'].includes(target.state)) {
+    target.send(m.text);
+    log('cli message in', { to: target.nickname, status: 'steered' });
+    return { ok: true, data: { status: 'steered', state: target.state } };
+  }
+  const status = deliver(target, m.text, null, m.messageId);
+  log('cli message in', { to: target.nickname, status, state: target.state });
+  return { ok: true, data: { status, state: target.state } };
+}
+
+/**
+ * Whether the user confirmed letting an agent act without asking: typed on a terminal, or else
+ * (a script's --yes) in a dialog here, which someone must answer at the computer, unless
+ * faustian.cli.unattendedAutoApprove says not to ask.
+ */
+async function confirmedHere(confirmed, text) {
+  if (confirmed === 'typed') { return true; }
+  if (confirmed !== 'yes') { return false; }
+  if (vscode.workspace.getConfiguration('faustian.cli').get('unattendedAutoApprove', false)) { return true; }
+  const yes = t('cliConfirmAllow');
+  const pick = await Promise.race([
+    vscode.window.showWarningMessage(text, { modal: true, detail: t('cliConfirmDetail') }, yes),
+    // The terminal's call ends after a minute; a dialog left open that long counts as No.
+    new Promise((r) => setTimeout(() => r(undefined), CONFIRM_FOR)),
+  ]);
+  return pick === yes;
+}
+
+/** A chat option or automatic approval set from the user's terminal (chat.option, chat.autoApprove). */
+async function control(m) {
+  const session = sessionNamed(m.chat);
+  if (!session) { return closed(); }
+  if (m.from.kind !== 'terminal') { return { ok: false, error: 'only the user can change this' }; }
+  if (m.what === 'autoApprove') {
+    const on = !!m.on;
+    if (on && !session.autoApprove && !(await confirmedHere(m.confirmed, t('cliConfirmAutoApprove', session.nickname)))) { return { ok: false, error: 'not confirmed; nothing changed' }; }
+    if (on !== !!session.autoApprove) { session.setAutoApprove(on); }
+    log('auto approve', { chat: session.nickname, on, from: 'terminal' });
+    return { ok: true, data: { autoApprove: !!session.autoApprove } };
+  }
+  const option = (session.options || []).find((o) => o.id === m.option);
+  if (!option) { return { ok: false, error: `no such option: ${m.option}` }; }
+  const choices = option.choices || option.options || [];
+  const choice = choices.find((c) => c.value === m.value);
+  if (!choice) { return { ok: false, error: `no such choice: ${m.value}` }; }
+  if (modes.isAutomatic({ ...option, choices }, m.value) && !(await confirmedHere(m.confirmed, t('cliConfirmMode', session.nickname, choice.name || choice.value)))) {
+    return { ok: false, error: 'not confirmed; nothing changed' };
+  }
+  await session.setOption(option.id, m.value);
+  const now = (session.options || []).find((o) => o.id === option.id);
+  log('option set', { chat: session.nickname, option: option.id, value: m.value, from: 'terminal' });
+  return { ok: true, data: { option: option.id, current: now ? now.current : m.value } };
 }
 
 module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic };

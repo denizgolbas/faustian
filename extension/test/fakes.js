@@ -34,7 +34,8 @@ function vscodeFor(win) {
       createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
       // "X wants to message Y. Allow?": answered by what the test says this window answers.
       showInformationMessage: (text, ...buttons) => { win.questions.push(text); return Promise.resolve(buttons.length ? win.answer(text, buttons) : undefined); },
-      showWarningMessage: (text) => { win.warnings.push(text); return Promise.resolve(undefined); },
+      // A modal question ("act without asking?") is answered as the test says, like the others.
+      showWarningMessage: (text, ...rest) => { win.warnings.push(text); const buttons = rest.filter((x) => typeof x === 'string'); return Promise.resolve(buttons.length ? win.answer(text, buttons) : undefined); },
       showErrorMessage: (text) => { win.errors.push(text); return Promise.resolve(undefined); },
     },
     workspace: {
@@ -81,7 +82,14 @@ class FakeSession {
     this.brain = brain || (async (text) => `got: ${text.slice(-40)}`);
     this.waiters = new Map();
     this.client = null;
+    // Whether the agent takes the user's messages into a running turn (Claude Code does).
+    this.canSteer = false;
+    this.steered = [];
   }
+
+  steer(text) { this.steered.push(text); this.append({ kind: 'user', text, label: null }); }
+  async setOption(id, value) { const o = this.options.find((x) => x.id === id); if (o) { o.current = value; this.changed(); } }
+  setAutoApprove(on) { this.autoApprove = !!on; this.changed(); }
 
   append(item) { item.id = item.id || `i${crypto.randomBytes(4).toString('hex')}`; this.items.push(item); this.changed(); return item; }
   changed() { this.win.remote.chatsChanged(); }
@@ -89,6 +97,8 @@ class FakeSession {
 
   send(text, opts = {}) {
     if (this.state !== 'idle') {
+      // As AgentSession: the user's own message joins a running turn when the agent takes it.
+      if (['running', 'permission'].includes(this.state) && this.canSteer && !opts.label && !opts.onDone) { this.steer(text); return; }
       if (['running', 'permission', 'starting'].includes(this.state)) { this.queued.push({ text, ...opts }); this.changed(); }
       return;
     }
@@ -193,7 +203,7 @@ async function fakeWindow(label, settings = {}) {
     accounts: () => win.accounts,
     toolName,
     projects: () => win.projects,
-    startChat: (account, cwd) => win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }),
+    startChat: (account, cwd, resumeId) => { const s = win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }); s.resumedFrom = resumeId || null; return s; },
   });
   win.remote.init({
     agentLink: win.agentLink,
@@ -268,9 +278,9 @@ function mcpClient(env = {}, home = HOME) {
 }
 
 /** A raw Link connection to the hub, for what an agent's shell could send by hand. */
-function rawLink(token) {
+function rawLink(token, opts = {}) {
   const link = fresh('../link/client');
-  return link.connect({ name: 'by hand', token, reconnect: false });
+  return link.connect({ name: 'by hand', token, reconnect: false, ...opts });
 }
 
 module.exports = { check, counts, sleep, settle, startHub, fakeWindow, mcpClient, rawLink, FakeSession, SOCK, HOME, SERVER, net };

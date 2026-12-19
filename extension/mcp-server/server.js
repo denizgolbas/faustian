@@ -62,13 +62,14 @@ function schemaOf(spec) {
 }
 
 function toolOf(op) {
+  const args = Object.entries(op.args).filter(([, spec]) => !spec.cli);
   const tool = {
     name: op.tool,
     description: op.description,
     inputSchema: {
       type: 'object',
-      properties: Object.fromEntries(Object.entries(op.args).map(([name, spec]) => [name, schemaOf(spec)])),
-      required: Object.entries(op.args).filter(([, spec]) => spec.required).map(([name]) => name),
+      properties: Object.fromEntries(args.map(([name, spec]) => [name, schemaOf(spec)])),
+      required: args.filter(([, spec]) => spec.required).map(([name]) => name),
       additionalProperties: false,
     },
     annotations: { readOnlyHint: op.grant === 'read', openWorldHint: false },
@@ -96,7 +97,7 @@ async function callTool(name, args) {
   if (!op) { return null; }
   if (!TOKEN) { return toolError(NOT_CONNECTED); }
   if (AGENT && op.agents === false) { return toolError('Agents cannot answer permission questions; only the user can.'); }
-  const given = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).filter(([, v]) => v !== undefined && v !== null));
+  const given = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).filter(([k, v]) => v !== undefined && v !== null && !(op.args[k] && op.args[k].cli)));
   // A call that waits for a reply, or for the user's "Allow?", holds the request open that long.
   const waits = given.wait || op.name === 'reply.wait' ? (Number(given.timeoutSeconds) || 45) * 1000 : 0;
   try {

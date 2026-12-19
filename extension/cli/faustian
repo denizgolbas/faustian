@@ -1,0 +1,65 @@
+#!/bin/sh
+# The `faustian` command. Its commands (faustian chats, send, follow…) run the CLI, cli/faustian.js,
+# with the editor's own Node, so nothing needs installing; anything else opens the editor as the
+# launcher always did (`faustian .`, `faustian file.txt`). A folder named like a command opens
+# with ./ in front (`faustian ./chats`).
+#
+# The same script is used from three places: the extension's cli/ folder, the macOS app's
+# Contents/Resources/app/bin/faustian, and the top folder of a Linux install. It is usually
+# reached through a link (~/.local/bin/faustian), so it follows links to find where it lives.
+
+self="$0"
+while [ -L "$self" ]; do
+  target="$(readlink "$self")"
+  case "$target" in
+    /*) self="$target" ;;
+    *) self="$(dirname "$self")/$target" ;;
+  esac
+done
+here="$(cd "$(dirname "$self")" && pwd -P)"
+
+# The editor's resources (the folder holding product.json and extensions/).
+if [ -f "$here/faustian.js" ]; then app="$(cd "$here/../../.." && pwd -P)"     # app/extensions/faustian/cli
+elif [ -d "$here/../extensions/faustian" ]; then app="$(cd "$here/.." && pwd -P)" # app/bin (macOS)
+elif [ -d "$here/resources/app" ]; then app="$here/resources/app"                # the Linux install's top folder
+else app=""; fi
+
+cli="$app/extensions/faustian/cli/faustian.js"
+[ -f "$here/faustian.js" ] && cli="$here/faustian.js"
+
+# The editor's executable, which is also its Node; and how the editor is opened.
+if [ -n "$app" ] && [ -x "$app/../../MacOS/Faustian" ]; then
+  electron="$(cd "$app/../../MacOS" && pwd -P)/Faustian"
+  editor="$app/bin/codium"
+elif [ -n "$app" ] && [ -x "$app/../../codium" ]; then
+  electron="$(cd "$app/../.." && pwd -P)/codium"
+  editor="$electron"
+else
+  # Not inside an installed Faustian (the extension run from its sources): plain Node.
+  electron=""
+  editor=""
+fi
+
+run_cli() {
+  if [ -n "$electron" ]; then
+    FAUSTIAN_EDITOR="$editor" ELECTRON_RUN_AS_NODE=1 exec "$electron" "$cli" "$@"
+  fi
+  exec node "$cli" "$@"
+}
+
+open_editor() {
+  if [ -z "$editor" ]; then echo "faustian: Faustian's app was not found next to this command" >&2; exit 1; fi
+  exec "$editor" "$@"
+}
+
+case "$1" in
+  status|chats|show|follow|permissions|accounts|projects|send|stop|start|allow|reject|decide|mode|model|effort|auto-approve|completion|help) # the CLI's commands
+    run_cli "$@" ;;
+  __complete|--help|-h|--version|-v)
+    run_cli "$@" ;;
+  open)
+    shift
+    open_editor "$@" ;;
+  *)
+    open_editor "$@" ;;
+esac

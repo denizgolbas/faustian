@@ -1,6 +1,6 @@
 // The hub's side of the Faustian MCP server (see docs/plans/faustian-mcp.md): who a Link client is
-// (an agent inside Faustian, by its chat's token; an outside MCP client, by its client token; or a
-// local client without a token, which may only read), whom an agent may reach, messages between
+// (an agent inside Faustian, by its chat's token or by FAUSTIAN_CHAT; an outside MCP client, by
+// its client token; or, without either, the user's own terminal), whom an agent may reach, messages between
 // chats with the store of their replies and the graph of who waits for whom, and the outside
 // clients' tokens and grants. The windows keep the rules only they can apply (the hop counter, the
 // caps per chat, the question to the user); this module keeps the ones that span windows.
@@ -11,6 +11,13 @@ const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: fal
 const GRANTS = Object.keys(DEFAULT_GRANTS);
 /** What an agent inside Faustian may ask for; never `permissions` or `autoChats`. */
 const AGENT_GRANTS = ['read', 'message', 'start'];
+/**
+ * The user's own terminal (the faustian command, no token and no chat): trusted as the editor is,
+ * so it may do all an outside client may, and set chat options and automatic approval (`control`),
+ * for which the CLI and the window ask for confirmations. Only processes of the same user reach
+ * the socket at all.
+ */
+const TERMINAL_GRANTS = [...GRANTS, 'control'];
 /** Replies are kept this long after they come, for `reply.wait`. */
 const KEEP_REPLY = 60 * 60 * 1000;
 /** A message whose reply never comes (the user took it out of the queue) is forgotten after this. */
@@ -46,15 +53,36 @@ function create(hub) {
    */
   function who(client) {
     const token = client.token;
-    if (!token) { return { kind: 'local', id: `conn:${client.id}`, label: client.name, grants: new Set(['read']) }; }
+    if (!token) {
+      // A command an agent runs (FAUSTIAN_CHAT in its environment) gets no more than the agent; a
+      // chat that is gone leaves it reading only. This guards against mistakes, not against an
+      // agent clearing the variable: its own permission to run commands stays the boundary.
+      if (client.chatMark) {
+        for (const win of windows.values()) {
+          const hit = (win.chats || []).find((c) => c.id === client.chatMark || `${win.id}:${c.id}` === client.chatMark);
+          if (hit) { return asChat(win, hit.id); }
+        }
+        return { kind: 'local', id: `conn:${client.id}`, label: client.name, grants: new Set(['read']) };
+      }
+      // The MCP server without a token is an outside client not connected yet, never the user.
+      if (/^faustian-mcp\b/.test(client.name)) { return { kind: 'unknown', id: `conn:${client.id}`, label: client.name, grants: new Set() }; }
+      return { kind: 'terminal', id: 'terminal', label: 'terminal', grants: new Set(TERMINAL_GRANTS) };
+    }
     for (const win of windows.values()) {
       const chat = win.tokens && win.tokens.get(token);
-      if (chat) { const key = `${win.id}:${chat}`; return { kind: 'chat', id: `chat:${key}`, key, win, chat, label: key, grants: new Set(AGENT_GRANTS) }; }
+      if (chat) { return asChat(win, chat); }
     }
     const hash = hashOf(token);
     const record = records.find((r) => r.hash === hash);
     if (record) { return { kind: 'client', id: `client:${record.id}`, record, label: `${record.name} (MCP)`, grants: new Set(GRANTS.filter((g) => record.grants[g])) }; }
     return { kind: 'unknown', id: `conn:${client.id}`, label: client.name, grants: new Set() };
+  }
+
+  /** A chat as a caller: an agent's grants, or reading only when its window turned agents off. */
+  function asChat(win, chat) {
+    const key = `${win.id}:${chat}`;
+    const off = win.mcp && win.mcp.agents === false;
+    return { kind: 'chat', id: `chat:${key}`, key, win, chat, label: key, grants: new Set(off ? ['read'] : AGENT_GRANTS) };
   }
 
   /** A client said hello: noted for the log and the client list. */
@@ -169,6 +197,8 @@ function create(hub) {
         clearTimeout(timer);
         if (!msg.waiters.delete(waiter)) { return; }
         if (waiter.key) { addWait(waiter.key, msg.to, -1); }
+        // Nobody waits any more: a reply coming later goes to the sender's chat.
+        if (!msg.done) { msg.awaited = false; }
         resolve(msg.done ? outcome(msg) : {
           status: 'pending',
           note: w.kind === 'chat'
@@ -180,7 +210,10 @@ function create(hub) {
     });
   }
 
-  /** A reply came (or the chat closed): to whoever waits, else, for an agent, into its chat. */
+  /**
+   * A reply came (or the chat closed): to whoever waits, else, for an agent, into its chat. A fast
+   * reply can come before the sender's wait begins (`awaited`): the wait then finds it done.
+   */
   function replied(msg, reply, state) {
     if (msg.done) { return; }
     msg.done = true;
@@ -189,7 +222,7 @@ function create(hub) {
     msg.doneAt = Date.now();
     if (msg.waiters.size) {
       for (const waiter of [...msg.waiters]) { waiter.finish(); }
-    } else if (msg.fromKey && state !== 'closed') {
+    } else if (msg.fromKey && state !== 'closed' && !msg.awaited) {
       // Nobody waits: an agent gets it as today's relays do, as a new message in its own chat.
       const from = findChat(msg.fromKey);
       if (!from.error) {
@@ -210,7 +243,8 @@ function create(hub) {
   /** The sender as the window that delivers the message sees it. */
   const fromOf = (w) => (w.kind === 'chat'
     ? { kind: 'chat', key: w.key, chat: w.chat, window: w.win.id, nickname: (entry(w.key) || {}).nickname || w.key }
-    : { kind: 'client', id: w.record ? w.record.id : '', name: w.record ? w.record.name : w.label });
+    : w.kind === 'terminal' ? { kind: 'terminal' }
+      : { kind: 'client', id: w.record ? w.record.id : '', name: w.record ? w.record.name : w.label });
 
   /**
    * Counts a message of an agent in its own window: the hop counter it shares with `@Name:` lines,
@@ -239,11 +273,17 @@ function create(hub) {
       from = { ...from, nickname: out.data.nickname, toolName: out.data.toolName };
       hops = out.data.hops;
     }
-    const msg = { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: targetKey, toWin: target.win.id, toName, text: args.text, created: Date.now(), done: false, waiters: new Set() };
+    const msg = { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: targetKey, toWin: target.win.id, toName, text: args.text, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait };
     messages.set(msg.id, msg);
-    const answer = await ask(target.win, { kind: 'message', chat: target.chat, text: args.text, from, hops, messageId: msg.id, autoChats: w.kind !== 'client' || w.grants.has('autoChats') });
+    const answer = await ask(target.win, { kind: 'message', chat: target.chat, text: args.text, from, hops, messageId: msg.id, autoChats: w.kind !== 'client' || w.grants.has('autoChats'), ...(w.kind === 'terminal' && args.queue ? { queue: true } : {}) });
     if (!answer.ok) { messages.delete(msg.id); return refuse(w, 'chat.send', answer.error); }
+    if (answer.data.status === 'steered') {
+      // The user's message joined the running turn: its reply is that turn's, with no id of its own.
+      messages.delete(msg.id);
+      return { ok: true, data: { chat: targetKey, nickname: toName, status: 'steered', state: answer.data.state } };
+    }
     const result = { messageId: msg.id, chat: targetKey, nickname: toName, status: answer.data.status, state: answer.data.state };
+    if (w.kind === 'terminal' && !args.wait) { return { ok: true, data: result }; }
     if (!args.wait) {
       return { ok: true, data: { ...result, note: w.kind === 'chat' ? 'The reply will come to your chat as a new message when it is ready.' : 'Call wait_reply with this messageId for the reply.' } };
     }
@@ -276,23 +316,39 @@ function create(hub) {
   }
 
   async function start(w, client, args) {
-    const win = w.kind === 'chat' ? w.win : windows.values().next().value;
+    // An agent's new agent opens next to it; others open in a window already working in that folder.
+    const win = w.kind === 'chat' ? w.win : [...windows.values()].find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || windows.values().next().value;
     if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
-    const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set() } : null;
+    const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait } : null;
     if (msg) { messages.set(msg.id, msg); }
     const answer = await ask(win, {
       kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
       from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w) } : {}),
+      ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
     }, 30000);
     if (!answer.ok) { if (msg) { messages.delete(msg.id); } return refuse(w, 'agent.start', answer.error); }
     const key = `${win.id}:${answer.data.chat}`;
-    log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key });
+    log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key, folder: answer.data.folder });
     const result = { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder };
     if (!msg) { return { ok: true, data: result }; }
     msg.to = key;
     msg.toName = answer.data.nickname;
     if (!args.wait) { return { ok: true, data: { ...result, messageId: msg.id, status: 'queued' } }; }
     return { ok: true, data: { ...result, messageId: msg.id, ...(await waitFor(msg, w, client, args.timeoutSeconds || 45)) } };
+  }
+
+  /**
+   * A chat option or automatic approval, from the user's terminal only (the `control` grant). The
+   * window applies it, and asks in a dialog for what lets the agent act without asking when the
+   * terminal could not ask (`confirmed: 'yes'`); that dialog may take a while.
+   */
+  async function control(w, what, args) {
+    const target = findChat(args.chat);
+    if (target.error) { return { ok: false, error: target.error }; }
+    const answer = await ask(target.win, { kind: 'control', what, chat: target.chat, option: args.option, value: args.value, on: args.on, confirmed: args.confirmed || '', from: fromOf(w) }, 60000);
+    if (!answer.ok) { return refuse(w, `chat.${what}`, answer.error); }
+    log('chat changed', { by: w.label, chat: `${target.win.id}:${target.chat}`, what, ...(what === 'option' ? { option: args.option, value: String(args.value).slice(0, 60) } : { on: !!args.on }) });
+    return { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...answer.data } };
   }
 
   /** Runs the operations of this module; null for one it does not have. */
@@ -303,6 +359,8 @@ function create(hub) {
       case 'chat.stop': return stop(w, args);
       case 'permission.answer': return decide(w, args);
       case 'agent.start': return start(w, client, args);
+      case 'chat.option': return control(w, 'option', args);
+      case 'chat.autoApprove': return control(w, 'autoApprove', args);
       default: return null;
     }
   }

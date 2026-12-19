@@ -73,7 +73,7 @@ async function main() {
   // Link with no window yet: it connects; asking for accounts says no window is open.
   const c = link.connect({ name: 'test', reconnect: false });
   const me = await c.call('whoami');
-  check('whoami: a client with the read grant', me.role === 'client' && me.grants.includes('read'), JSON.stringify(me));
+  check('whoami: a local client without a token or a chat is the user\'s terminal', me.role === 'terminal' && me.grants.includes('read') && me.grants.includes('control'), JSON.stringify(me));
   try { await c.call('accounts.list'); check('accounts with no window refused', false); } catch (err) { check('accounts with no window refused', /no Faustian window/.test(err.message), err.message); }
 
   const transcriptA = Array.from({ length: 30 }, (_, i) => ({ at: i, kind: 'agent', text: `line ${i}` }));

@@ -4,9 +4,11 @@
 // arguments and grants against it; the rules themselves are kept by the hub and the windows.
 //
 // Argument types: 'string', 'integer', 'boolean'; `required` lists what must be given.
-// Grants: read (see), message (steer), start (start agents), permissions (answer cards).
+// Grants: read (see), message (steer), start (start agents), permissions (answer cards), control
+// (chat options and automatic approval: the user's own terminal only).
 // `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
-// keeps it from the agents inside Faustian whatever their grants (see the hub).
+// keeps it from the agents inside Faustian whatever their grants (see the hub). An argument with
+// `cli: true` is for the user's terminal only and is left out of the MCP tool.
 
 const OPS = [
   {
@@ -61,6 +63,9 @@ const OPS = [
       text: { type: 'string', required: true, maxLength: 100000, description: 'The message.' },
       wait: { type: 'boolean', description: 'Wait for the reply (false by default).' },
       timeoutSeconds: { type: 'integer', min: 1, max: 600, description: 'How long to wait for the reply (45 by default).' },
+      // The user's own message joins a busy chat's turn unless it is queued; messages of agents and
+      // MCP clients always wait for a turn of their own.
+      queue: { type: 'boolean', cli: true, description: 'Wait for the running turn to end instead of joining it.' },
     },
   },
   {
@@ -105,6 +110,56 @@ const OPS = [
       prompt: { type: 'string', maxLength: 100000, description: 'The first message.' },
       wait: { type: 'boolean', description: 'Wait for the reply to the first message (false by default).' },
       timeoutSeconds: { type: 'integer', min: 1, max: 600, description: 'How long to wait (45 by default).' },
+      sessionId: { type: 'string', cli: true, maxLength: 200, description: 'Continue this earlier chat of the account instead of starting a new one.' },
+    },
+  },
+  {
+    // No MCP tool. Automatic modes need a confirmation: `typed` (the nickname was typed on a
+    // terminal) or `yes` (a script's --yes; the window then asks in a dialog).
+    name: 'chat.option',
+    grant: 'control',
+    agents: false,
+    description: 'Sets a chat option (mode, model, effort) to one of its choices.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its key or its nickname.' },
+      option: { type: 'string', required: true, description: 'The option\'s id (chats.list gives them).' },
+      value: { type: 'string', required: true, description: 'The choice\'s value.' },
+      confirmed: { type: 'string', description: 'For an automatic mode: typed or yes.' },
+    },
+  },
+  {
+    name: 'chat.autoApprove',
+    grant: 'control',
+    agents: false,
+    description: 'Turns a chat\'s automatic approval of permission questions on or off.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its key or its nickname.' },
+      on: { type: 'boolean', required: true, description: 'On or off.' },
+      confirmed: { type: 'string', description: 'For on: typed or yes, as for chat.option.' },
+    },
+  },
+  {
+    name: 'hub.status',
+    grant: 'read',
+    description: 'Whether Faustian runs: its windows, and whether phone access is on.',
+    args: {},
+  },
+  {
+    // Events, one per round of changes: {t: 'event', event: 'chat.update', chat, state, items}
+    // with the changed items as chat.read gives them, and {event: 'chat.gone', chat} at the end.
+    name: 'chat.follow',
+    grant: 'read',
+    description: 'Follow a chat: an event for each round of its changes, until chat.unfollow or the chat closes.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its key (window:chat) or its nickname.' },
+    },
+  },
+  {
+    name: 'chat.unfollow',
+    grant: 'read',
+    description: 'Stop following a chat.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat, as given to chat.follow.' },
     },
   },
 ];

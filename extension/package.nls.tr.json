@@ -47,6 +47,8 @@
   "cmd.remoteDevices": "Telefon Cihazları",
   "cmd.remoteTurnOff": "Telefon Erişimini Kapat",
   "cmd.remoteNamedToken": "Adlı Tünelin Anahtarını Gir",
+  "cmd.cliInstall": "'faustian' Komutunu Kur",
+  "cmd.cliUninstall": "'faustian' Komutunu Kaldır",
   "cfg.remote.methods": "Telefonun bu bilgisayara nasıl ulaşacağı. Otomatik: Aynı Wi-Fi, cloudflared kuruluysa bir de Cloudflare hızlı tüneli. Birkaçı aynı anda açık olabilir; telefon sırayla dener.",
   "cfg.remote.m.auto": "Aynı Wi-Fi, cloudflared kuruluysa hızlı tünel de",
   "cfg.remote.m.lan": "Aynı Wi-Fi: telefon doğrudan bu bilgisayara bağlanır",
@@ -64,5 +66,6 @@
   "cfg.mcp.reach.ask": "Önce diğer sohbetin penceresinde sor; İzin Ver iki sohbeti bağlar",
   "cfg.mcp.reach.linked": "Yalnızca bağlı sohbetler; diğerleri sormadan reddedilir",
   "cfg.mcp.reach.all": "Açık her sohbet, sormadan",
-  "cfg.mcp.agentsMayStart": "Ajanların faustian MCP sunucusuyla kendi klasörlerinde ya da bilinen bir projede başka ajanlar başlatmasına izin ver (sen yazana kadar ajan başına en çok 3; bir ajanın başlattığı ajan başlatamaz)."
+  "cfg.mcp.agentsMayStart": "Ajanların faustian MCP sunucusuyla kendi klasörlerinde ya da bilinen bir projede başka ajanlar başlatmasına izin ver (sen yazana kadar ajan başına en çok 3; bir ajanın başlattığı ajan başlatamaz).",
+  "cfg.cli.unattendedAutoApprove": "Bir betiğin faustian ... --yes ile otomatik onayı ya da otomatik bir modu, pencere önce sana sormadan açmasına izin ver. Kapalıyken bir pencere sorar; bilgisayar başındaki biri yanıtlamalı."
 }

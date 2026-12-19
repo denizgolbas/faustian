@@ -67,6 +67,10 @@ case "$TARGET" in
     /usr/libexec/PlistBuddy -c 'Set :CFBundleExecutable Faustian' "$PLIST"
     # The command-line launcher points at the main executable by name.
     sed -i.bak 's#/MacOS/VSCodium#/MacOS/Faustian#g' "$APP/Contents/Resources/app/bin/codium" && rm -f "$APP/Contents/Resources/app/bin/codium.bak"
+    # The `faustian` command: the CLI for its commands, the editor (through codium) for anything else.
+    # VSCodium's "Install 'faustian' command in PATH" links bin/<applicationName>, so it finds this too.
+    cp "$ROOT/extension/cli/faustian" "$APP/Contents/Resources/app/bin/faustian"
+    chmod +x "$APP/Contents/Resources/app/bin/faustian"
     /usr/libexec/PlistBuddy -c 'Set :CFBundleName Faustian' "$PLIST"
     /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName Faustian' "$PLIST"
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.faustian.editor' "$PLIST"
@@ -86,7 +90,8 @@ case "$TARGET" in
     bundle_extension "$DIR/resources/app"
     cp "$ROOT/assets/icon-512.png" "$DIR/resources/app/resources/linux/code.png"
     cp "$ROOT/assets/icon-512.png" "$DIR/faustian.png"
-    cp "$ROOT/build/linux/faustian" "$ROOT/build/linux/install.sh" "$DIR/"
+    # The launcher is the `faustian` command itself: the CLI for its commands, the editor otherwise.
+    cp "$ROOT/extension/cli/faustian" "$ROOT/build/linux/install.sh" "$DIR/"
     chmod +x "$DIR/faustian" "$DIR/install.sh"
     OUT="$DIST/Faustian-$VERSION-$TARGET.tar.gz"
     rm -f "$OUT"

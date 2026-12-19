@@ -1663,13 +1663,13 @@ async function pickPlace(listing) {
   return chosen && chosen[0] ? { cwd: chosen[0].fsPath, project: true } : undefined;
 }
 
-/** Starts a chat without asking anything: this account, this folder, this first message. */
-function startChat(context, account, cwd, prompt) {
+/** Starts a chat without asking anything: this account, this folder, this first message; or an earlier chat again (`resumeId`). */
+function startChat(context, account, cwd, prompt, resumeId) {
   let command;
   try { command = commandFor(account); } catch (err) { vscode.window.showErrorMessage(err.message); return null; }
   const session = new AgentSession({ account, nickname: nextNickname(), cwd, command });
   openPanel(context, session);
-  session.start(prompt);
+  session.start(prompt, resumeId);
   return session;
 }
 
@@ -2257,9 +2257,11 @@ function activate(context) {
     accounts: () => loadAccounts(),
     toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
     projects: () => projects.list(),
-    startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
+    startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
   });
   mcpClients.activate(context, { t, log, remote });
+  // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
+  require('./cli/install').activate(context, t);
   // Phone access: this window joins the hub if one runs, and answers the phones through it.
   remote.init({
     agentLink,

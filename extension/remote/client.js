@@ -180,7 +180,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control':
         return await host.agentLink.answer(m);
       case 'start': {
         const account = host.accounts().find((a) => a.id === m.account);
@@ -250,7 +250,7 @@ function sendChats() {
       title: host.titleOf(s),
       state: s.state,
       autoApprove: !!s.autoApprove,
-      options: (s.options || []).map((o) => ({ id: o.id, category: o.category, choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
+      options: (s.options || []).map((o) => ({ id: o.id, category: o.category, current: o.current || '', choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
       lastActivity: lastActivity.get(s.id) || 0,
       ...(host.agentLink ? host.agentLink.chatInfo(s) : {}),
     })),

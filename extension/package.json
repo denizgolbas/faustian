@@ -180,6 +180,18 @@
         "title": "%cmd.mcpClients%",
         "category": "Faustian",
         "icon": "$(list-unordered)"
+      },
+      {
+        "command": "faustian.cli.install",
+        "title": "%cmd.cliInstall%",
+        "category": "Faustian",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "faustian.cli.uninstall",
+        "title": "%cmd.cliUninstall%",
+        "category": "Faustian",
+        "icon": "$(terminal)"
       }
     ],
     "keybindings": [
@@ -500,6 +512,11 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.mcp.agentsMayStart%"
+        },
+        "faustian.cli.unattendedAutoApprove": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.cli.unattendedAutoApprove%"
         }
       }
     },
