@@ -210,8 +210,29 @@ function forChats() {
     here: chipHere().name,
     list: list().map((m) => ({
       id: m.id, name: m.name, online: m.online, lastSeen: m.lastSeen, since: m.since, canThere: (m.theirGrants || {}).level || 'none',
-      chats: (m.chats || []).map((x) => ({ key: x.key, nickname: x.nickname, title: x.title || '', state: x.state, toolName: x.toolName, account: x.account, project: x.project || '', color: x.color || '' })),
+      chats: (m.chats || []).map(chatRow),
     })),
+  };
+}
+
+/** The badge each state wears; an idle chat wears none. */
+const BADGES = { starting: 'run', running: 'run', permission: 'wait', failed: 'bad', ended: '' };
+
+/**
+ * Another computer's chat as the Chats panel draws it, laid out like a chat of this computer:
+ * the title, then who (the agent's name when the title is not it, the tool, the account) and the
+ * project; the state as a small badge. The name is said once.
+ */
+function chatRow(x) {
+  const nickname = String(x.nickname || '');
+  const title = String(x.title || '') || nickname;
+  return {
+    key: x.key, title, nickname,
+    who: [nickname !== title ? nickname : '', x.toolName, x.account].filter(Boolean).join(' · '),
+    project: String(x.project || ''),
+    state: String(x.state || ''),
+    badge: Object.prototype.hasOwnProperty.call(BADGES, x.state) ? BADGES[x.state] : null,
+    color: x.color || '',
   };
 }
 
@@ -406,4 +427,4 @@ async function startThere(id) {
   return key ? openRemote(key, { nickname: d.nickname || '' }) : null;
 }
 
-module.exports = { init, chipHere, forChats, openRemote, pickWhere, startThere, show, settings };
+module.exports = { init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, settings };

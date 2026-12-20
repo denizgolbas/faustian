@@ -144,4 +144,9 @@ body.wide .auth .acts { grid-column: auto; }
 .mgroup { display: flex; align-items: center; gap: 6px; margin: 10px 0 4px; font-weight: 600; }
 .mchip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 9px; font-size: 11px; border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, .35)); }
 .mchip .dot { width: 6px; height: 6px; }
+.mchip { white-space: nowrap; flex: none; }
+.chips .chip { white-space: nowrap; }
+.crow .m .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.crow .m .who + .proj::before { content: '· '; }
+.mgroup small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mchip.off { opacity: .7; }

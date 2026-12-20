@@ -41,7 +41,7 @@
     const a = state.access;
     const pairing = state.pairing ? `<div class="card"><div class="lab">${esc(T('mcPairTitle'))}</div><small class="wrap">${esc(T('mcPairHow'))}</small><code class="wrap">${esc(state.pairing.link)}</code><small>${esc(T('mcPairLeft', Math.max(0, Math.round((state.pairing.expires - Date.now()) / 1000))))}</small><div class="btns">${button('copyLink', T('mcPairCopy'))}</div></div>` : '';
     root.innerHTML = `<div class="mpage">
-      <h3>${esc(T('mcComputersTitle'))} <small>· ${esc(T('mcThisComputer'))}: ${esc(state.name)}</small></h3>
+      <h3>${esc(T('mcComputersTitle'))} <small>${esc(T('mcThisComputer'))}: ${esc(state.name)}</small></h3>
       <small class="wrap">${esc(T('mcComputersHint'))}</small>
       <div class="btns">${button('letIn', T('mcLetIn'))}${button('add', T('mcAdd'))}${button('access', a.on ? T('mcAccessOff') : T('mcAccessOn'))}</div>
       <small>${esc(a.on ? T('mcAccessOnTip', when(a.expiresAt)) : T('mcAccessOffTip'))}</small>

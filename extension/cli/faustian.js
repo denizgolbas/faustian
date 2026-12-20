@@ -966,9 +966,7 @@ complete -c faustian -l json -d "JSON output"
 }
 
 function version() {
-  // In the app, product.json sits three folders up (app/extensions/faustian/cli); the extension's own version otherwise.
-  try { const p = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'product.json'), 'utf8')); if (p.faustianVersion) { return p.faustianVersion; } } catch { /* not in the app */ }
-  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version; } catch { return ''; }
+  return require('../appversion').appVersion();
 }
 
 function cmdHelp(ctx) {

@@ -53,6 +53,7 @@ async function main() {
   await until(() => (wa.ui.forChats().list[0].chats || []).some((x) => x.nickname === 'Varyemez Temel'));
   const remoteRow = wa.ui.forChats().list[0].chats.find((x) => x.nickname === 'Varyemez Temel');
   check('the Chats panel shows the desktop\'s chat under it', !!remoteRow && remoteRow.key.startsWith(`${desktop.id}:`));
+  check('its row says the name once: the title, then the tool and account, and the project', remoteRow && remoteRow.title === 'Varyemez Temel' && !remoteRow.who.includes('Varyemez Temel') && remoteRow.project === 'shop', remoteRow);
   const tab = wa.ui.openRemote(remoteRow.key);
   check('it opens in a tab titled with the computer', tab && tab.panel.title === 'Varyemez Temel · Desktop', tab && tab.panel.title);
   await tab.panel.fromPage({ type: 'ready' });
@@ -127,6 +128,24 @@ async function main() {
   await until(() => temel.items.some((i) => i.kind === 'user' && i.text === 'while you were away'), 40000);
   check('...and is delivered when the desktop is back', temel.items.filter((i) => i.text === 'while you were away').length === 1);
   await until(() => wa.machines.list()[0].online);
+
+  // ---- the row model of another computer's chat, and the version the page shows
+  const row = wa.ui.chatRow({ key: 'mx:1', nickname: 'Long task', title: '', state: 'running', toolName: 'Claude Code', account: 'Work', project: 'shop-b' });
+  check('a chat with no title of its own: the name as the title, said once', row.title === 'Long task' && row.who === 'Claude Code · Work' && row.project === 'shop-b' && row.badge === 'run', row);
+  const titled = wa.ui.chatRow({ key: 'mx:2', nickname: 'Temel', title: 'Fix the cart', state: 'permission', toolName: 'Codex', account: 'Home', project: '' });
+  check('a titled chat: the title, then the name, tool and account; waiting for you is a warning badge', titled.title === 'Fix the cart' && titled.who === 'Temel · Codex · Home' && titled.badge === 'wait', titled);
+  check('an idle chat wears no badge, an unknown state none either', wa.ui.chatRow({ key: 'k', nickname: 'a', state: 'idle' }).badge === null && wa.ui.chatRow({ key: 'k', nickname: 'a', state: 'odd' }).badge === null);
+  const words = require('../i18n-machines');
+  check('every state badge has its words in English and Turkish', ['starting', 'running', 'permission', 'failed', 'ended'].every((st) => words.en[`mcSt${st}`] && words.tr[`mcSt${st}`]) && words.en.mcNoChatsHere && words.tr.mcNoChatsHere);
+  const { appVersion } = require('../appversion');
+  const app = path.join(A.home, 'app');
+  const ext = path.join(app, 'extensions', 'faustian');
+  fs.mkdirSync(ext, { recursive: true });
+  fs.writeFileSync(path.join(ext, 'package.json'), JSON.stringify({ version: '0.1.79' }));
+  check('outside the app, the version is the extension\'s', appVersion(ext) === '0.1.79');
+  fs.writeFileSync(path.join(app, 'product.json'), JSON.stringify({ faustianVersion: '2.0.0-beta.2' }));
+  check('in the app, the version is the app\'s (product.json), as faustian --version says', appVersion(ext) === '2.0.0-beta.2');
+  check('the Computers page shows the version the other computer runs: the app\'s', lastState().list[0].version === appVersion(), lastState().list[0]);
 
   // ---- rename and unpair from the page
   wa.input = () => 'Big Desktop';

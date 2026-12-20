@@ -116,9 +116,10 @@
 
   /** One other computer's open chats, under its name with its online dot. */
   function machineGroup(x, q) {
-    const rows = x.chats.filter((c) => !q || `${c.nickname} ${c.title} ${c.project}`.toLocaleLowerCase(locale).includes(q)).map((c) => `<div class="row" data-remote="${esc(c.key)}">
-      <i class="cbar" style="${c.color ? `background:${esc(c.color)}` : ''}"></i><span class="t">${esc(c.title || c.nickname)}</span><span class="tm">${esc(T(c.state === 'running' ? 'mcRunningAgents' : 'chOpen', 1))}</span>
-      <span class="m">${mchip(x.name, x.online)}<span class="proj">${esc([c.nickname, c.project].filter(Boolean).join(' · '))}</span></span></div>`).join('');
+    // Laid out like a chat of this computer (machinesui.chatRow): the title, then the computer, who and the project.
+    const rows = x.chats.filter((c) => !q || `${c.title} ${c.who} ${c.project}`.toLocaleLowerCase(locale).includes(q)).map((c) => `<div class="crow" data-remote="${esc(c.key)}" style="--c:${esc(c.color || 'var(--muted)')}">
+      <i class="cbar"></i><span class="t">${esc(c.title || T('untitledChat'))}</span><span class="tm">${c.badge !== null && c.badge !== undefined ? `<span class="badge${c.badge ? ` ${esc(c.badge)}` : ''}">${esc(T(`mcSt${c.state}`))}</span>` : ''}</span>
+      <span class="m">${mchip(x.name, x.online)}${c.who ? `<span class="who">${esc(c.who)}</span>` : ''}${c.project ? `<span class="proj">${esc(c.project)}</span>` : ''}</span></div>`).join('');
     const status = x.online ? '' : ` · ${T('mcOfflineSince', x.since || x.lastSeen ? new Date(x.since || x.lastSeen).toLocaleString(locale, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '')}`;
     return `<div class="mgroup">${mchip(x.name, x.online)}<small>${esc(T('mcChatsOf', x.name) + status)}</small></div>${rows || `<div class="empty">${esc(T('mcNoChatsThere'))}</div>`}`;
   }
@@ -127,14 +128,26 @@
   function chats(s) {
     state = s;
     here = s.machines ? s.machines.here : '';
+    if (!s.machines) { return search() + localChats(s); }
     // Grouped by computer, this one first; the filter shows one computer, or every one.
-    if (s.machines && view.machine && view.machine !== 'here') {
+    const q = view.q.toLocaleLowerCase(locale);
+    const top = search() + machineChips(s.machines);
+    if (view.machine && view.machine !== 'here') {
       const x = s.machines.list.find((m) => m.id === view.machine);
-      return machineChips(s.machines) + (x ? machineGroup(x, view.q.toLocaleLowerCase(locale)) : '');
+      return top + (x ? machineGroup(x, q) : '');
     }
-    const others = s.machines && !view.machine ? s.machines.list.map((x) => machineGroup(x, view.q.toLocaleLowerCase(locale))).join('') : '';
-    return (s.machines ? `${machineChips(s.machines)}<div class="mgroup">${mchip(here, true)}<small>${esc(T('mcThisComputer'))}</small></div>` : '') + localChats(s) + others;
+    const head = (note) => `<div class="mgroup">${mchip(here, true)}<small>${esc(note)}</small></div>`;
+    // No chat here: one short line, or nothing while another computer has chats to show.
+    const noneHere = !s.chats.length && !s.loading;
+    const othersHave = s.machines.list.some((x) => x.chats.length);
+    const mine = !noneHere ? head(T('mcThisComputer')) + localChats(s)
+      : othersHave && !view.machine ? ''
+      : head(`${T('mcThisComputer')} · ${T('mcNoChatsHere')}`);
+    const others = !view.machine ? s.machines.list.map((x) => machineGroup(x, q)).join('') : '';
+    return top + mine + others;
   }
+
+  const search = () => `<div class="csearch"><input id="cq" placeholder="${esc(T('chSearch'))}" value="${esc(view.q)}"></div>`;
 
   function localChats(s) {
     const accs = new Map(s.accounts.map((a) => [a.id, a]));
@@ -151,7 +164,7 @@
       return head + chatRow(c, accs.get(c.account));
     }).join('');
     const empty = !s.chats.length ? (s.loading ? '' : `<div class="empty">${esc(T('chEmpty'))}</div>`) : !list.length ? `<div class="empty">${esc(T('chNone'))}</div>` : '';
-    return `<div class="csearch"><input id="cq" placeholder="${esc(T('chSearch'))}" value="${esc(view.q)}"></div>${chips}
+    return `${chips}
       ${s.loading ? `<small class="loading">${esc(T('chLoading'))}</small>` : ''}${rows}${empty}
       ${list.length > view.limit ? `<button class="link more" data-more="1">${esc(T('chMore'))}</button>` : ''}`;
   }

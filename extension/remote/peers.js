@@ -59,8 +59,8 @@ function create(hub) {
   const { log } = hub;
   const myFp = hub.fingerprint;
   const myName = () => settings.name || os.hostname().replace(/\.local$/, '');
-  let VERSION = '0.0.0';
-  try { VERSION = require('../package.json').version; } catch { /* a copy without it */ }
+  // The app's version (2.0.0-beta.2), not the extension's: what `faustian --version` says.
+  const VERSION = require('../appversion').appVersion() || '0.0.0';
 
   // ------------------------------------------------------------ the links, kept
 
