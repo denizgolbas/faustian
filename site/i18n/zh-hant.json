@@ -129,6 +129,22 @@
     "en": "0e5ff989",
     "text": "內建的 MCP 伺服器讓代理可以互相提問、交接工作，還能啟動彼此。"
   },
+  "card.jobs.title": {
+    "en": "a8ea5b20",
+    "text": "無人值守的任務"
+  },
+  "card.jobs.text": {
+    "en": "b35b853f",
+    "text": "把任務交給代理一次，之後隨時執行或依排程執行，即使 Faustian 已關閉。"
+  },
+  "card.computers.title": {
+    "en": "4e07c72d",
+    "text": "跨電腦使用"
+  },
+  "card.computers.text": {
+    "en": "8cb0d8a5",
+    "text": "配對兩台電腦後，就能在一台上追蹤、操控並啟動另一台的代理。"
+  },
   "card.projects.title": {
     "en": "2243abdd",
     "text": "把專案拆成工作項目"
@@ -264,6 +280,90 @@
   "mcp.servers": {
     "en": "e5998a74",
     "text": "<b>你的 MCP 伺服器，所有代理都能用。</b>Claude、Codex 和 Gemini 設定中的伺服器會被自動找到並共用；你可以關閉其中任何一個，或只開放給指定的帳號。"
+  },
+  "jobs.title": {
+    "en": "a8ea5b20",
+    "text": "無人值守的任務"
+  },
+  "jobs.text": {
+    "en": "aaadd137",
+    "text": "任務就是你一次交給代理的工作：一個帳號、一個資料夾和一段提示詞。可以隨時執行，也可以排程執行。"
+  },
+  "ui.howTo": {
+    "en": "ee0ad3b5",
+    "text": "使用方式"
+  },
+  "jobs.step1": {
+    "en": "9881f30f",
+    "text": "開啟 <i>Jobs</i> 面板並按一下 <i>New Job</i>，或用 <i>Save Chat As Job</i> 把開啟中的對話變成任務。"
+  },
+  "jobs.step2": {
+    "en": "d31c4cd2",
+    "text": "選擇帳號、資料夾和提示詞。"
+  },
+  "jobs.step3": {
+    "en": "30e7c30b",
+    "text": "如有需要，設定排程，例如平日 09:00。"
+  },
+  "jobs.step4": {
+    "en": "cba32058",
+    "text": "用 <i>Run Job Now</i> 立即執行，或讓它準時執行。每次執行都會留下一個對話，你可以開啟並即時追蹤。"
+  },
+  "jobs.closed": {
+    "en": "d79dc0a3",
+    "text": "<b>Faustian 關閉時也會執行。</b>到了任務的時間，由系統啟動它：macOS 上是 launchd，Linux 上是 systemd 計時器，Windows 上是 Task Scheduler。"
+  },
+  "jobs.safe": {
+    "en": "073f8f81",
+    "text": "<b>無人值守，但不是毫無管控。</b>任務只做允許清單允許的事；其他任何操作都會讓執行停下，並通知你它 <i>needs you</i>。每次執行都有時間、回合數、token 數和費用的上限，而且代理永遠無法建立或變更任務。"
+  },
+  "computers.title": {
+    "en": "3686e296",
+    "text": "在多台電腦間使用 Faustian"
+  },
+  "computers.text": {
+    "en": "1e9f5c37",
+    "text": "配對兩台電腦後，你可以在一台上追蹤並操控另一台的對話，或用那台電腦自己的帳號在上面啟動代理。"
+  },
+  "computers.step1": {
+    "en": "80635ff1",
+    "text": "在兩台電腦上都安裝 Faustian。"
+  },
+  "computers.step2": {
+    "en": "77fa2777",
+    "text": "在你想連線過去的電腦上，開啟 <i>Computers</i> 側邊欄並按一下 <i>Let Another Computer In</i>。複製它顯示的配對連結。"
+  },
+  "computers.step3": {
+    "en": "c5b4a152",
+    "text": "在另一台電腦上，按一下 <i>Add A Computer</i> 並貼上連結。"
+  },
+  "computers.step4": {
+    "en": "e2968ea9",
+    "text": "核對兩個螢幕顯示的是同一組六位數字，然後在兩邊都確認。"
+  },
+  "computers.step5": {
+    "en": "0cae5208",
+    "text": "在被連線的電腦上，透過 <i>What It May Do Here</i> 選擇 <i>See</i>、<i>Steer</i> 或 <i>Start Agents</i>。"
+  },
+  "computers.step6": {
+    "en": "e97a77a8",
+    "text": "如果是一台你隨時都想連線的桌機，請在那台電腦上對另一台電腦按右鍵，選擇 <i>Keep Accepting It While Faustian Runs</i>。否則 12 小時後它就會停止接受連線。"
+  },
+  "computers.grouped": {
+    "en": "9bc5105f",
+    "text": "<b>對話依電腦分組。</b>側邊欄會列出每台電腦（無論是否在線上）及其對話；按一下任一對話，就能在分頁中即時開啟。"
+  },
+  "computers.where": {
+    "en": "4d2ae5ce",
+    "text": "<b>New Agent 會詢問要在哪裡執行。</b>允許 <i>Start Agents</i> 後，新的代理就能在另一台電腦上執行，使用那台電腦的帳號和資料夾。"
+  },
+  "computers.network": {
+    "en": "1d65dc0b",
+    "text": "<b>同一個網路，或透過通道。</b>第一次配對要在同一個網路中進行。若要從其他地方連線到某台電腦，就像手機一樣，為它設定 Cloudflare 通道。"
+  },
+  "computers.safe": {
+    "en": "c1a8ed39",
+    "text": "<b>預設就安全。</b>兩台電腦之間的所有內容都經過端對端加密。啟動代理，以及代理連線到另一台電腦，在你開啟之前都會保持關閉。"
   },
   "projects.title": {
     "en": "2243abdd",
@@ -509,6 +609,22 @@
     "en": "588723a1",
     "text": "手機存取預設關閉，由你開啟，並會在 12 小時後自動關閉。配對手機時，要掃描電腦螢幕上的 QR Code，並在電腦上核准。手機與電腦之間的所有內容都經過端對端加密，所以 Wi-Fi 網路或 Cloudflare 通道只看得到加密過的資料。你隨時都能移除手機。"
   },
+  "faq.jobs.q": {
+    "en": "07a8b738",
+    "text": "Faustian 關閉時，排程任務還會執行嗎？"
+  },
+  "faq.jobs.a": {
+    "en": "7049aaf0",
+    "text": "會。到了任務的時間，由系統啟動它：macOS 上是 launchd，Linux 上是 systemd 使用者計時器，Windows 上是 Task Scheduler。電腦必須開著，而且你必須已登入。電腦睡眠時錯過的執行，會在喚醒後執行一次，或直接略過，依任務的設定而定。"
+  },
+  "faq.computers.q": {
+    "en": "f6d9f4ba",
+    "text": "連結兩台電腦安全嗎？"
+  },
+  "faq.computers.a": {
+    "en": "004593e4",
+    "text": "配對需要一個只能使用一次、五分鐘內有效的連結，以及在兩個螢幕上確認的同一組六位數字。兩台電腦之間的所有內容都經過端對端加密。被連線的電腦決定另一台能在上面做什麼：啟動代理，以及代理連線到它，在你開啟之前都會保持關閉。任何一方都能隨時解除配對。"
+  },
   "faq.code.q": {
     "en": "a81c8592",
     "text": "Faustian 會把我的程式碼傳到別的地方嗎？"
@@ -612,6 +728,22 @@
   "mcp.alt": {
     "en": "98154052",
     "text": "一個對話：其中一個代理向另一個代理提問並收到回覆"
+  },
+  "jobs.alt": {
+    "en": "b6c72239",
+    "text": "Jobs 面板：一個在平日 09:00 執行的任務、一個手動啟動的任務，以及一次需要你處理的執行"
+  },
+  "jobs.termAlt": {
+    "en": "cee24f68",
+    "text": "使用 faustian 指令建立、執行並列出任務的終端機工作階段"
+  },
+  "computers.alt": {
+    "en": "f7f506fa",
+    "text": "Computers 側邊欄：這台電腦，以及在線上的 Studio 和它正在執行的對話，該對話已在分頁中即時開啟"
+  },
+  "computers.termAlt": {
+    "en": "623226c3",
+    "text": "使用 faustian 指令配對兩台電腦的終端機工作階段"
   },
   "projects.alt": {
     "en": "8f89ca6d",

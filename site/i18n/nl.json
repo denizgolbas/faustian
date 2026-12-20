@@ -129,6 +129,22 @@
     "en": "0e5ff989",
     "text": "Via een ingebouwde MCP-server kunnen agents elkaar iets vragen, werk overdragen en elkaar starten."
   },
+  "card.jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Jobs die zonder jou draaien"
+  },
+  "card.jobs.text": {
+    "en": "b35b853f",
+    "text": "Geef een agent één keer zijn taak en laat die draaien wanneer je wilt of volgens een schema, ook als Faustian dicht is."
+  },
+  "card.computers.title": {
+    "en": "4e07c72d",
+    "text": "Op al je computers"
+  },
+  "card.computers.text": {
+    "en": "8cb0d8a5",
+    "text": "Koppel twee computers en volg, stuur en start agents op de ene vanaf de andere."
+  },
   "card.projects.title": {
     "en": "2243abdd",
     "text": "Projecten, opgedeeld in taken"
@@ -264,6 +280,90 @@
   "mcp.servers": {
     "en": "e5998a74",
     "text": "<b>Je MCP-servers, voor elke agent.</b> Servers uit de instellingen van Claude, Codex en Gemini worden gevonden en gedeeld; zet er een uit of geef hem alleen aan gekozen accounts."
+  },
+  "jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Jobs die zonder jou draaien"
+  },
+  "jobs.text": {
+    "en": "aaadd137",
+    "text": "Een job is een taak die je één keer aan een agent geeft: een account, een map en een prompt. Draai hem wanneer je wilt, of zet hem op een schema."
+  },
+  "ui.howTo": {
+    "en": "ee0ad3b5",
+    "text": "Zo werkt het"
+  },
+  "jobs.step1": {
+    "en": "9881f30f",
+    "text": "Open het paneel <i>Jobs</i> en klik op <i>New Job</i>, of maak van een open chat een job met <i>Save Chat As Job</i>."
+  },
+  "jobs.step2": {
+    "en": "d31c4cd2",
+    "text": "Kies het account, de map en de prompt."
+  },
+  "jobs.step3": {
+    "en": "30e7c30b",
+    "text": "Kies een schema als je dat wilt, bijvoorbeeld op werkdagen om 09:00."
+  },
+  "jobs.step4": {
+    "en": "cba32058",
+    "text": "Draai hem meteen met <i>Run Job Now</i>, of laat hem op het geplande tijdstip draaien. Elke run laat een chat achter die je kunt openen en live kunt volgen."
+  },
+  "jobs.closed": {
+    "en": "d79dc0a3",
+    "text": "<b>Draait ook als Faustian dicht is.</b> Op het tijdstip van een job start het systeem hem: launchd op macOS, een systemd-timer op Linux, Task Scheduler op Windows."
+  },
+  "jobs.safe": {
+    "en": "073f8f81",
+    "text": "<b>Zonder toezicht, niet zonder controle.</b> Een job doet alleen wat zijn allowlist toestaat; al het andere stopt de run, en je krijgt een melding: <i>needs you</i>. Runs hebben limieten voor tijd, beurten, tokens en kosten, en agents kunnen nooit een job maken of wijzigen."
+  },
+  "computers.title": {
+    "en": "3686e296",
+    "text": "Faustian op al je computers"
+  },
+  "computers.text": {
+    "en": "1e9f5c37",
+    "text": "Koppel twee computers, en vanaf de ene volg en stuur je de chats van de andere, of start je daar agents met zijn eigen accounts."
+  },
+  "computers.step1": {
+    "en": "80635ff1",
+    "text": "Installeer Faustian op beide computers."
+  },
+  "computers.step2": {
+    "en": "77fa2777",
+    "text": "Open op de computer die je wilt bereiken de zijbalk <i>Computers</i> en klik op <i>Let Another Computer In</i>. Kopieer de koppelingslink die dan verschijnt."
+  },
+  "computers.step3": {
+    "en": "c5b4a152",
+    "text": "Klik op de andere computer op <i>Add A Computer</i> en plak de link."
+  },
+  "computers.step4": {
+    "en": "e2968ea9",
+    "text": "Controleer of beide schermen dezelfde zes cijfers tonen, en bevestig op allebei."
+  },
+  "computers.step5": {
+    "en": "0cae5208",
+    "text": "Kies op de bereikte computer bij <i>What It May Do Here</i>: <i>See</i>, <i>Steer</i> of <i>Start Agents</i>."
+  },
+  "computers.step6": {
+    "en": "e97a77a8",
+    "text": "Voor een desktop die je altijd wilt kunnen bereiken: klik daar met rechts op de andere computer en kies <i>Keep Accepting It While Faustian Runs</i>. Anders laat hij hem na 12 uur niet meer toe."
+  },
+  "computers.grouped": {
+    "en": "9bc5105f",
+    "text": "<b>Chats per computer gegroepeerd.</b> De zijbalk toont elke computer, online of niet, met zijn chats; klik op een chat om hem live in een tabblad te openen."
+  },
+  "computers.where": {
+    "en": "4d2ae5ce",
+    "text": "<b>New Agent vraagt waar.</b> Als <i>Start Agents</i> is toegestaan, kan een nieuwe agent op de andere computer draaien, met de accounts en in de mappen van die computer."
+  },
+  "computers.network": {
+    "en": "1d65dc0b",
+    "text": "<b>Hetzelfde netwerk, of een tunnel.</b> Koppel de eerste keer op hetzelfde netwerk. Wil je een computer van elders bereiken, geef hem dan een Cloudflare-tunnel, net als bij de telefoon."
+  },
+  "computers.safe": {
+    "en": "c1a8ed39",
+    "text": "<b>Standaard veilig.</b> Alles tussen de twee is end-to-end versleuteld. Agents starten, en agents die de andere computer bereiken, blijven uit tot je ze aanzet."
   },
   "projects.title": {
     "en": "2243abdd",
@@ -509,6 +609,22 @@
     "en": "588723a1",
     "text": "Telefoontoegang staat uit tot je hem aanzet, en gaat na 12 uur vanzelf weer uit. Een telefoon koppel je door een QR-code op het scherm van de computer te scannen en de koppeling daar goed te keuren. Alles tussen telefoon en computer is end-to-end versleuteld, dus het Wi-Fi-netwerk of de Cloudflare-tunnel ziet alleen onleesbare gegevens. Je kunt een telefoon op elk moment verwijderen."
   },
+  "faq.jobs.q": {
+    "en": "07a8b738",
+    "text": "Draaien geplande jobs als Faustian dicht is?"
+  },
+  "faq.jobs.a": {
+    "en": "7049aaf0",
+    "text": "Ja. Op het tijdstip van een job start het systeem hem: launchd op macOS, een systemd-gebruikerstimer op Linux, Task Scheduler op Windows. De computer moet aan staan en je moet aangemeld zijn. Een run die gemist is terwijl de computer sliep, draait één keer zodra hij wakker wordt, of wordt overgeslagen, zoals in de job is ingesteld."
+  },
+  "faq.computers.q": {
+    "en": "f6d9f4ba",
+    "text": "Is het veilig om twee computers te koppelen?"
+  },
+  "faq.computers.a": {
+    "en": "004593e4",
+    "text": "Koppelen vraagt om een link die één keer werkt, vijf minuten lang, en dezelfde zes cijfers, bevestigd op beide schermen. Alles tussen de twee computers is end-to-end versleuteld. De bereikte computer bepaalt wat de andere er mag doen: agents starten, en agents die hem bereiken, blijven uit tot je ze aanzet. Beide kanten kunnen de koppeling op elk moment verbreken."
+  },
   "faq.code.q": {
     "en": "a81c8592",
     "text": "Stuurt Faustian mijn code ergens heen?"
@@ -612,6 +728,22 @@
   "mcp.alt": {
     "en": "98154052",
     "text": "Een chat waarin de ene agent een andere een vraag stelt en antwoord krijgt"
+  },
+  "jobs.alt": {
+    "en": "b6c72239",
+    "text": "Het paneel Jobs: een job die op werkdagen om 09:00 draait, een met de hand gestarte job en een run die jou nodig heeft"
+  },
+  "jobs.termAlt": {
+    "en": "cee24f68",
+    "text": "Een terminalsessie die met het commando faustian jobs maakt, draait en toont"
+  },
+  "computers.alt": {
+    "en": "f7f506fa",
+    "text": "De zijbalk Computers: deze computer, en de Studio online met zijn lopende chat, die live in een tabblad open staat"
+  },
+  "computers.termAlt": {
+    "en": "623226c3",
+    "text": "Een terminalsessie die met het commando faustian twee computers koppelt"
   },
   "projects.alt": {
     "en": "8f89ca6d",

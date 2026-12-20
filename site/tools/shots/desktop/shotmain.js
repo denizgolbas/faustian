@@ -114,6 +114,23 @@ const SCENES = {
     await sleep(800);
     await vscode.commands.executeCommand('list.expandAll').then(() => {}, () => {});
   },
+  // The Jobs panel, with the jobs desktop.js made through the window's hub and their last runs.
+  async jobs() {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.view.extension.faustian');
+    await vscode.commands.executeCommand('faustian.jobs.refresh').then(() => {}, () => {});
+    await sleep(800);
+    await vscode.commands.executeCommand('faustian.jobs.focus').then(() => {}, () => {});
+  },
+  // The Computers sidebar, with the paired "Studio" and its chat.
+  async computers() {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.view.extension.faustian-computers');
+    await vscode.commands.executeCommand('faustian.machines.refresh').then(() => {}, () => {});
+    await sleep(1500);
+    await vscode.commands.executeCommand('faustian.computers.focus').then(() => {}, () => {});
+    await vscode.commands.executeCommand('list.expandAll').then(() => {}, () => {});
+  },
   async docker(context) {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     if (!panels.docker) {

@@ -113,6 +113,7 @@
   "views.workWelcome": "Henüz proje yok. Proje, ajanların planladığı, üzerinde çalıştığı ve raporladığı, senin de incelediğin bir iş ağacıdır.\n[Yeni Proje](command:faustian.projects.newProject)",
   "views.reviewWelcome": "İncelenmeyi bekleyen bir şey yok.",
   "cfg.projects.claim": "Ajanlar, üzerinde başlatılmadıkları işleri üstlenebilsin. Varsayılan olarak kapalı; bir ajan hiçbir durumda bir işi kabul edemez.",
+  "cfg.projects.create": "Ajanlar faustian MCP sunucusuyla iş projesi oluşturabilsin: yalnızca kendi sohbetlerinin klasöründe (ya da onun içindeki bir klasörde) veya Faustian'da açık bir klasörde, var olan bir klasörde, sohbet başına günde en çok 3 tane. Her seferinde haber verilir, projeyi silebilirsiniz. Ajanlar yine hiçbir işi kabul edemez.",
   "cfg.projects.contextChars": "Bir ajanın bir işi başlatırken aldığı ilk mesajın en uzun hali; daha uzun bağlam ortasından kesilir.",
   "cmd.run": "Çalıştır…",
   "cmd.runDefault": "Çalıştır",
