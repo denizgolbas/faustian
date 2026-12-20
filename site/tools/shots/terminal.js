@@ -88,7 +88,7 @@ async function jobs() {
     await H.startHub(s, mac);
     const win = await H.bareWindow(mac, 'MacBook Pro');
     await H.cli(s, mac, ['job', 'new', '--name', 'Release notes', '--account', 'Work', '--folder', shop, '--prompt', 'Write the release notes for the changes since the last tag.']);
-    const prompt = "Review yesterday's commits on main and write a summary to notes/daily.md";
+    const prompt = "Sum up yesterday's commits in notes/daily.md";
     runs.push({
       cmd: `faustian job new --name "Daily commit review" --account Work --folder ~/Projects/shop --cron "0 9 * * 1-5" --prompt "${prompt}"`,
       out: await H.cli(s, mac, ['job', 'new', '--name', 'Daily commit review', '--account', 'Work', '--folder', shop, '--cron', '0 9 * * 1-5', '--prompt', prompt]),
