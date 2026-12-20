@@ -99,6 +99,8 @@ async function rules() {
   check('rule: a shell the agent left running (and what runs in it) is found', shell.stranger && shell.stranger.pid === 21);
   check('rule: an unknown MCP-looking child is a stranger too (when in doubt, stay awake)', !!sleep.treeCheck(10, tree, { agent: known.agent, servers: [faustian] }).stranger);
   check('a missing root is reported as not found', !sleep.treeCheck(555, tree, known).found);
+  const consoles = sleep.treeCheck(10, [...tree, { pid: 30, ppid: 10, rss: 8e6, cpuTime: 0, comm: 'conhost.exe', command: '\\??\\C:\\Windows\\system32\\conhost.exe 0x4' }, { pid: 31, ppid: 14, rss: 8e6, cpuTime: 0, comm: 'conhost.exe', command: 'conhost.exe 0x4' }], known);
+  check('Windows console hosts under the agent or a server are part of them, not background work', !consoles.stranger && consoles.pids.length === 7);
 }
 
 async function sleeperRules() {

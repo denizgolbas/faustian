@@ -132,7 +132,9 @@ function treeCheck(rootPid, procs, known = {}) {
     for (const c of children.get(p.pid) || []) {
       let next = role;
       if (role === 'agent') {
-        if (p === root && agentName && (base(c.comm) === agentName || String(c.command || '').replace(/\\/g, '/').includes(String(known.agent).replace(/\\/g, '/')))) { next = 'agent'; }
+        // On Windows every console program gets a console host as its child: part of it, not work.
+        if (base(c.comm) === 'conhost') { next = role; }
+        else if (p === root && agentName && (base(c.comm) === agentName || String(c.command || '').replace(/\\/g, '/').includes(String(known.agent).replace(/\\/g, '/')))) { next = 'agent'; }
         else if (servers.some((s) => isServer(c.command, s))) { next = 'mcp'; }
         else { next = 'stranger'; if (!stranger) { stranger = c; } }
       }
