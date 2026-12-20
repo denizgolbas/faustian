@@ -389,20 +389,25 @@ class AgentSession {
         await this.connect();
         const caps = this.capabilities.sessionCapabilities || {};
         const params = { sessionId: this.sessionId, cwd: this.cwd, mcpServers: this.mcpServers() };
-        let session;
+        let session = null;
+        let how = 'resume';
         if (caps.resume) {
-          session = await this.requestWithNote('session/resume', params);
-        } else if (this.capabilities.loadSession) {
+          try { session = await this.requestWithNote('session/resume', params); } catch (err) {
+            if (!this.capabilities.loadSession) { throw err; }
+            AgentSession.log('chat resume refused, loading', { chat: this.nickname, error: String(err && err.message || err).slice(0, 200) });
+          }
+        }
+        if (!session && this.capabilities.loadSession) {
+          how = 'load';
           this.muted = true;
           try { session = await this.requestWithNote('session/load', params); } finally { this.muted = false; }
-        } else {
-          throw new Error('the agent cannot continue a chat');
         }
+        if (!session) { throw new Error('the agent cannot continue a chat'); }
         if (session && Array.isArray(session.configOptions)) { this.options = parseOptions(session.configOptions); }
         await this.restoreOptions(wanted);
         this.sleeping = false;
         this.wokeAt = Date.now();
-        AgentSession.log('chat awake', { chat: this.nickname, ms: Date.now() - started, how: caps.resume ? 'resume' : 'load' });
+        AgentSession.log('chat awake', { chat: this.nickname, ms: Date.now() - started, how });
         this.setState('idle');
         this.sendNextQueued();
         return true;

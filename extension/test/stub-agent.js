@@ -130,6 +130,8 @@ process.stdin.on('data', (chunk) => {
       case 'session/resume':
       case 'session/load': {
         if (!RESUME || (m.method === 'session/resume' && process.env.STUB_AGENT_RESUME !== '1')) { write({ id: m.id, error: { code: -32601, message: 'not here' } }); break; }
+        // STUB_AGENT_RESUME_FAIL=1: resume refused, as Claude Code refuses a chat it cannot find.
+        if (m.method === 'session/resume' && process.env.STUB_AGENT_RESUME_FAIL === '1') { write({ id: m.id, error: { code: -32002, message: 'Resource not found' } }); break; }
         const sessionId = m.params.sessionId;
         log(m.method === 'session/resume' ? 'resume' : 'load', { sessionId, cwd: m.params.cwd, mcp: (m.params.mcpServers || []).map((x) => x.name), note: !!m.params.systemPrompt });
         startServers(m.params.mcpServers);

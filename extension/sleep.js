@@ -5,7 +5,7 @@
 //
 // A chat sleeps only when nothing of its agent's could still be at work. Every rule must hold;
 // when one cannot be checked, the chat stays awake:
-//   - the chat: idle, no permission card or sign-in waiting, nothing queued, no tool call pending
+//   - the chat: idle, something said in it already, no permission card or sign-in waiting, nothing queued, no tool call pending
 //     or running, no subagent running, no compaction running, no agent waiting for its reply, not
 //     followed live (a phone, another computer, a remote tab), not running a job, not bound to a
 //     work item that is running;
@@ -53,6 +53,9 @@ const why = (key, arg) => ({ key, ...(arg !== undefined ? { arg } : {}) });
  */
 function chatReason(s, ctx = {}) {
   if (s.state !== 'idle') { return why('state', s.state); }
+  // An agent keeps a chat to resume only once something was said in it (Claude Code: "Resource
+  // not found" for a chat never prompted). A reopened chat's playback counts.
+  if (!(s.items || []).some((i) => i.kind === 'user')) { return why('empty'); }
   if ((s.waiters && s.waiters.size) || (s.items || []).some((i) => (i.kind === 'permission' && !i.decision) || (i.kind === 'signin' && i.state === 'ask'))) { return why('permission'); }
   if ((s.queued || []).length) { return why('queued'); }
   const live = (tool) => tool.status === 'pending' || tool.status === 'in_progress';

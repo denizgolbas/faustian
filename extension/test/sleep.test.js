@@ -49,7 +49,8 @@ const lastAgent = (s) => [...s.items].reverse().find((i) => i.kind === 'agent');
 const turnDone = (s, text) => until(() => s.state === 'idle' && !s.sleeping && lastAgent(s) && lastAgent(s).text.includes(text));
 
 /** A session as the rules see it, made up. */
-const fake = (over = {}) => ({ id: 'x', nickname: 'x', state: 'idle', items: [], queued: [], waiters: new Map(), mcpIncoming: new Map(), account: { tool: 'claude' }, sessionId: 's1', capabilities: { sessionCapabilities: { resume: {} } }, activeAt: 0, ...over });
+const SAID = { kind: 'user', text: 'hello' };
+const fake = (over = {}) => ({ id: 'x', nickname: 'x', state: 'idle', items: [SAID], queued: [], waiters: new Map(), mcpIncoming: new Map(), account: { tool: 'claude' }, sessionId: 's1', capabilities: { sessionCapabilities: { resume: {} } }, activeAt: 0, ...over });
 
 async function rules() {
   // ---- which tools sleep
@@ -58,8 +59,9 @@ async function rules() {
   check('a chat without an id yet, or of a tool that does not sleep, cannot sleep', !sleep.canSleep(fake({ sessionId: '' })) && !sleep.canSleep(fake({ account: { tool: 'codex' } })));
 
   // ---- the chat's own rules, one by one
-  const r = (over, ctx) => (sleep.chatReason(fake(over), ctx) || { key: '' }).key;
+  const r = (over, ctx) => (sleep.chatReason(fake({ ...over, items: [SAID, ...(over.items || [])] }), ctx) || { key: '' }).key;
   check('an idle chat with nothing going on has no reason to stay awake', r({}) === '');
+  check('rule: a chat where nothing was said yet has nothing to resume', (sleep.chatReason(fake({ items: [] })) || {}).key === 'empty');
   check('rule: not idle (running, permission, starting)', r({ state: 'running' }) === 'state' && r({ state: 'permission' }) === 'state' && r({ state: 'starting' }) === 'state');
   check('rule: a permission card waiting', r({ items: [{ kind: 'permission', decision: null }] }) === 'permission' && r({ items: [{ kind: 'permission', decision: 'Allow' }] }) === '');
   check('rule: a sign-in card or anything else waiting for the user', r({ items: [{ kind: 'signin', state: 'ask' }] }) === 'permission' && r({ waiters: new Map([['a', () => {}]]) }) === 'permission');
@@ -262,6 +264,19 @@ async function sleepAndWake() {
   check('an agent with session/load only wakes through it', stubLog().some((e) => e.event === 'load'));
   check('its playback is not added to the transcript again', l.items.length === n + 2 && !l.items.some((i) => /earlier (question|answer)/.test(i.text || '')), l.items.map((i) => i.text));
   l.close();
+
+  // An agent that refuses the resume: the chat is loaded instead (its playback not shown again).
+  const r = stubSession({ STUB_AGENT_RESUME_FAIL: '1' });
+  await r.start();
+  r.send('REPLY: refused');
+  await turnDone(r, 'refused');
+  const k = r.items.length;
+  const loadsBefore = stubLog().filter((e) => e.event === 'load').length;
+  r.sleep();
+  r.send('REPLY: loaded instead');
+  await turnDone(r, 'loaded instead');
+  check('a refused resume falls back to loading the chat, shown once', stubLog().filter((e) => e.event === 'load').length === loadsBefore + 1 && r.items.length === k + 2 && r.state === 'idle');
+  r.close();
 
   // An agent that cannot continue a chat never sleeps.
   const plain = stubSession({ STUB_AGENT_RESUME: '0' });
