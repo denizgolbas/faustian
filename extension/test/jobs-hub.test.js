@@ -154,7 +154,6 @@ async function main() {
   const r5 = await c.call('runs.wait', { run: started.run, timeoutSeconds: 30 });
   const perms5 = agentLog().filter((e) => e.event === 'permission').slice(-2);
   check('the answered card let it go on; the unanswered one was rejected after askMinutes', r5.outcome === 'done' && perms5.map((p) => `${p.title}:${p.outcome}`).join() === 'clean:allow,touch:reject', { r5, perms5 });
-  if (r5.outcome !== 'done') { console.log('DEBUG5', fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8').split('\n').filter((l) => /runner|jobs:/.test(l)).slice(-25).join('\n')); }
   const rec5 = await c.call('runs.get', { run: started.run });
   check('the record says who answered: the chat screen, then the timeout', rec5.decisions.map((d) => d.by).join() === 'editor,timeout', rec5.decisions);
 
@@ -249,9 +248,7 @@ async function main() {
   // An agent inside a job's run may not run jobs at all.
   await c.call('jobs.create', { job: job('Inner', 'SLEEP: 2500\nREPLY: inner') });
   const inner = await c.call('jobs.run', { job: 'inner' });
-  const seen = [];
-  const innerChat = await until(async () => { const l = await c.call('chats.list'); seen.push([Date.now() % 100000, l.map((x) => x.nickname + ':' + x.state)]); return l.find((x) => x.nickname === 'Inner'); });
-  if (!innerChat) { console.log('DEBUG', JSON.stringify(seen)); console.log(fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8').split('\n').slice(-60).join('\n')); }
+  const innerChat = await until(async () => (await c.call('chats.list')).find((x) => x.nickname === 'Inner'));
   const inside = link.connect({ name: 'faustian', chat: innerChat.key.split(':')[1], reconnect: false });
   const insideMe = await inside.call('whoami');
   const ir = await inside.call('jobs.run', { job: 'echo' }).catch((e) => e);
@@ -307,7 +304,6 @@ async function main() {
   const viewer2 = await fakeWindow('Viewer');
   send(viewer2, { t: 'runWatch', chat: longChat.key, on: true });
   const lend = await c.call('runs.wait', { run: lr.run, timeoutSeconds: 30 });
-  if (lend.outcome !== 'done') { console.log('DEBUGL', JSON.stringify(agentLog().slice(-8)), fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8').split('\n').slice(-40).join('\n')); }
   check('with the window reloaded mid-run, the run goes on and ends done', lend.outcome === 'done' && /three/.test(lend.reply), lend);
   check('the reloaded window follows it again (whole first, with the earlier text)', viewer2.watched.length >= 1 && viewer2.watched[0].msg.full && JSON.stringify(viewer2.watched[0].msg.items).includes('one'));
   check('the viewer is told when the run\'s chat is gone', await until(() => viewer2.gone.includes(longChat.key), 5000));
