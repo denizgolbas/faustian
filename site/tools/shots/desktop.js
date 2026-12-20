@@ -8,7 +8,12 @@
 // - Its extension is a copy of extension/ whose entry point is desktop/shotmain.js: the real panels,
 //   with demo accounts, chats and figures (desktop/demo.js). No agent or provider is ever asked.
 // - Each screen is leak-checked (check.js) before it is saved, as WebP at 2× and 1× in site/images.
-//   Scenes: overview (also chat, accounts, preview), editor, stats, mcp, projects, docker.
+//   Scenes: overview (also chat, accounts, preview), editor, stats, mcp, projects, docker, jobs,
+//   computers.
+// - jobs and computers use real hubs: the window's own, and a second scratch computer, "Studio",
+//   with only a hub, paired with this one through the `faustian` command (demo/hubs.js). Both reach
+//   each other on 127.0.0.1 only; jobs run the scripted agent desktop/agent.js; the jobs' alarm
+//   clock runs a stand-in, never launchd.
 // macOS only for now; needs Chrome (for the WebP encoder) and playwright-core, as phone.js does.
 const fs = require('fs');
 const os = require('os');
@@ -23,7 +28,8 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : fallback; };
 const APP = opt('--app', process.env.FAUSTIAN_APP || path.join(REPO, '.work', 'darwin-arm64', 'Faustian.app'));
 const PORT = +opt('--port', process.env.FAUSTIAN_SHOTS_PORT || 9381);
-const SCENES = args.length ? args : ['overview', 'stats', 'editor', 'mcp', 'projects', 'docker'];
+const SCENES = args.length ? args : ['overview', 'stats', 'editor', 'mcp', 'projects', 'docker', 'jobs', 'computers'];
+const hubs = require('./demo/hubs');
 // The real path (macOS's temp folder is behind a link), so the window shortens it to ~ under HOME;
 // short, because the hub's socket (HOME/.faustian/remote/hub.sock) must fit in 103 characters.
 const S = path.join(fs.realpathSync(os.tmpdir()), 'fdesk');
@@ -52,14 +58,20 @@ function prepare() {
     'window.dialogStyle': 'custom', 'security.workspace.trust.enabled': false, 'workbench.startupEditor': 'none',
     'window.restoreWindows': 'none', 'workbench.tips.enabled': false, 'faustian.checkForUpdates': false,
     'extensions.ignoreRecommendations': true, 'faustian.docker.enabled': false, 'git.openRepositoryInParentFolders': 'never', 'editor.minimap.enabled': false,
+    // The demo computer's name, and connections of its own: never the real computer's name or ports.
+    'faustian.machines.name': 'MacBook Pro', 'faustian.remote.methods': ['lan'], 'faustian.remote.lanPort': 47411, 'faustian.machines.discovery': false,
   }, null, 2));
   return { ext, home, shop };
 }
 
 /** Starts the app and waits for the shot extension; returns the child process. */
 async function launch({ ext, home, shop }) {
-  const env = { ...process.env, HOME: home, FAUSTIAN_SHOTS_DIR: ext };
-  for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_)/.test(k)) { delete env[k]; } }
+  const env = { ...process.env };
+  // Nothing of the Faustian this runs in (its chat token above all) reaches the demo's.
+  for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_|FAUSTIAN_)/.test(k)) { delete env[k]; } }
+  const s = hubs.scratch(S, ext);
+  Object.assign(env, hubs.envFor(s, home), { FAUSTIAN_SHOTS_DIR: ext });
+  delete env.NODE_OPTIONS; // the window's own name is set in its settings; preload.js is for plain Node
   if (!fs.existsSync(path.join(APP, 'Contents', 'MacOS', 'Faustian'))) { throw new Error(`no Faustian at ${APP}: pass --app, or build one with build/build.sh`); }
   // A copy (a clone on APFS: instant, no space) inside the scratch folder, so the paths the window
   // shows (the built-in faustian command, for one) hold no real folder or user name.
@@ -107,6 +119,40 @@ async function makeProject(home, shop) {
   }
   link.close && link.close();
   return project;
+}
+
+/** Waits for the window's hub, which the window starts. */
+async function hubUp(home) {
+  const sock = path.join(home, '.faustian', 'remote', 'hub.sock');
+  for (let i = 0; i < 120 && !fs.existsSync(sock); i++) { await sleep(250); }
+  if (!fs.existsSync(sock)) { throw new Error('the window\'s hub never started'); }
+}
+
+/** Three jobs in the window's hub, made with the `faustian` command: two run, one waits for you. */
+async function makeJobs({ ext, home, shop }) {
+  await hubUp(home);
+  const s = hubs.scratch(S, ext);
+  const run = async (...a) => { const out = await hubs.cli(s, home, a); console.log(`  faustian ${a.slice(0, 3).join(' ')}: ${out.split('\n').pop()}`); return out; };
+  await run('job', 'new', '--name', 'Daily commit review', '--account', 'Work', '--folder', shop, '--cron', '0 9 * * 1-5', '--prompt', "Review yesterday's commits on main and write a summary to notes/daily.md.");
+  await run('job', 'new', '--name', 'Release notes', '--account', 'Work', '--folder', shop, '--prompt', 'Write the release notes for the changes since the last tag.');
+  await run('job', 'new', '--name', 'Update dependencies', '--account', 'codex-personal', '--folder', shop, '--cron', '0 7 * * 1', '--prompt', 'Update the outdated dependencies and run the tests.');
+  await run('job', 'run', 'daily-commit-review', '--wait');
+  await run('job', 'run', 'release-notes', '--wait');
+  await run('job', 'run', 'update-dependencies');
+}
+
+/** A second scratch computer, "Studio" (a hub only), paired with this one; a job keeps a chat live there. */
+async function makeStudio({ ext, home }) {
+  await hubUp(home);
+  const s = hubs.scratch(S, ext);
+  const studio = hubs.home(s, 'studio', ['api']);
+  await hubs.startHub(s, studio);
+  const win = await hubs.bareWindow(studio, 'Studio');
+  const paired = await hubs.pair(s, studio, home, 'Studio');
+  console.log(`  ${paired.addOut.split('\n').pop()}`);
+  await hubs.cli(s, studio, ['job', 'new', '--name', 'Integration tests', '--account', 'Work', '--folder', path.join(studio, 'Projects', 'api'), '--prompt', 'Build the API and run the integration tests; report what fails.']);
+  console.log(`  ${await hubs.cli(s, studio, ['job', 'run', 'integration-tests'])}`);
+  return win;
 }
 
 /** Stops what the app left running from the scratch folder (its hub): only processes started from S. */
@@ -161,6 +207,8 @@ async function main() {
     };
     for (const name of SCENES) {
       if (name === 'projects') { console.log(`project ${await makeProject(dirs.home, dirs.shop)}`); }
+      if (name === 'jobs') { await makeJobs(dirs); }
+      if (name === 'computers') { await makeStudio(dirs); await sleep(3000); }
       await scene(dirs.ext, name);
       await sleep(name === 'overview' ? 3500 : 2500);
       if (name === 'overview') {
@@ -180,6 +228,37 @@ async function main() {
       } else if (name === 'projects') {
         const side = await box('.part.sidebar');
         await save('projects', { ...side, height: 520 });
+      } else if (name === 'jobs') {
+        await fold(['Accounts', 'Chats', 'Notes', 'Previews', 'MCP Servers', 'Docker', 'Resources']);
+        await sleep(1200);
+        // Each job open, with its runs: a click on the twistie opens it without running its command.
+        for (let i = 0; i < 6; i++) {
+          const twistie = page.locator('.part.sidebar .monaco-list-row[aria-expanded="false"] .monaco-tl-twistie').first();
+          if (!(await twistie.count())) { break; }
+          await twistie.click({ timeout: 3000 }).catch(() => {});
+          await sleep(500);
+        }
+        await sleep(800);
+        // Room for each job's schedule and its runs' outcomes: the sidebar's edge dragged out.
+        const before = await box('.part.sidebar');
+        const edge = { x: before.x + before.width + 2, y: before.y + before.height / 2 };
+        await page.mouse.move(edge.x, edge.y);
+        await page.mouse.down();
+        await page.mouse.move(edge.x + 140, edge.y, { steps: 8 });
+        await page.mouse.up();
+        await sleep(800);
+        const side = await box('.part.sidebar');
+        await save('jobs', { ...side, height: 420 });
+      } else if (name === 'computers') {
+        // The Studio's chat, opened live in a tab beside the sidebar.
+        await page.evaluate(() => {
+          const row = [...document.querySelectorAll('.part.sidebar .monaco-list-row')].find((r) => /Integration tests/.test(r.textContent));
+          if (row) { row.click(); }
+        });
+        await sleep(3500);
+        const side = await box('.part.sidebar');
+        const editor = await box('.part.editor');
+        await save('computers', { x: side.x, y: side.y, width: editor.x + editor.width - side.x, height: side.height });
       } else {
         await save(name, await box('.part.editor'));
       }

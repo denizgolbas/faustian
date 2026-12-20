@@ -24,10 +24,9 @@ const ACCOUNTS = [
   { id: 'codex-personal', tool: 'codex', label: 'Personal', color: '#7ea7ff' },
 ];
 
-/** The scratch folder: the extension's copy and the stand-ins, once per folder. */
-function scratch(root) {
+/** The scratch folder: the extension's copy (or `ext`, one already there) and the stand-ins. */
+function scratch(root, ext = path.join(root, 'ext')) {
   fs.mkdirSync(root, { recursive: true });
-  const ext = path.join(root, 'ext');
   if (!fs.existsSync(ext)) { fs.cpSync(path.join(REPO, 'extension'), ext, { recursive: true, filter: (src) => !src.includes(`${path.sep}test${path.sep}`) }); }
   const stub = path.join(root, 'system-stub.js');
   fs.writeFileSync(stub, `require('fs').appendFileSync(${JSON.stringify(path.join(root, 'system.log'))}, JSON.stringify(process.argv.slice(2)) + '\\n');\n`);
