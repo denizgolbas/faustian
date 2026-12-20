@@ -7,6 +7,7 @@
 const os = require('os');
 const vscode = require('vscode');
 const { SidePanel } = require('./sidebar');
+const { ComputersTree } = require('./computerstree');
 const machinesWindow = require('./remote/machines-window');
 
 let host = null;
@@ -15,6 +16,10 @@ let t = (k) => k;
 let machines = null;
 /** @type {SidePanel|null} */
 let page = null;
+/** The Computers sidebar (computerstree.js), and the paired phones it lists. */
+let tree = null;
+let phones = [];
+let phonesTimer = null;
 /** The pairing link made last, while it lasts, for the Computers page. */
 let pairing = null;
 /** Open tabs of other computers' chats, by key (`<computer id>:<their window>:<their chat>`). */
@@ -53,8 +58,10 @@ function init(context, h) {
   });
   page = new SidePanel(context.extensionUri, 'machines', state, onAction);
   page.script = 'machines.js';
+  tree = new ComputersTree(treeState, { t, when, chatRow });
   machines.onChange(() => {
     page.refresh();
+    tree.refresh();
     h.chatsChanged();
     for (const tab of tabs.values()) { redraw(tab); }
   });
@@ -62,14 +69,36 @@ function init(context, h) {
     vscode.commands.registerCommand('faustian.machines.letIn', () => letIn()),
     vscode.commands.registerCommand('faustian.machines.add', () => add()),
     vscode.commands.registerCommand('faustian.machines.show', () => show()),
+    vscode.commands.registerCommand('faustian.machines.openPage', () => openPage()),
     vscode.commands.registerCommand('faustian.machines.access', () => accessMenu()),
+    vscode.window.createTreeView('faustian.computers', { treeDataProvider: tree, showCollapseAll: true }),
+    // The sidebar's actions: the row they were picked on says which computer, chat or phone.
+    vscode.commands.registerCommand('faustian.machines.refresh', () => { machines.reload(); phonesLater(0); }),
+    vscode.commands.registerCommand('faustian.machines.accessOn', () => setAccess(true)),
+    vscode.commands.registerCommand('faustian.machines.accessOff', () => setAccess(false)),
+    vscode.commands.registerCommand('faustian.machines.grants', (n) => onAction({ type: 'grants', id: idOf(n) })),
+    vscode.commands.registerCommand('faustian.machines.rename', (n) => onAction({ type: 'rename', id: idOf(n) })),
+    vscode.commands.registerCommand('faustian.machines.keepOn', (n) => keep(idOf(n), true)),
+    vscode.commands.registerCommand('faustian.machines.keepOff', (n) => keep(idOf(n), false)),
+    vscode.commands.registerCommand('faustian.machines.reconnectLink', (n) => onAction({ type: 'reconnectLink', id: idOf(n) })),
+    vscode.commands.registerCommand('faustian.machines.reconnect', (n) => onAction({ type: 'reconnect', id: idOf(n) })),
+    vscode.commands.registerCommand('faustian.machines.unpair', (n) => onAction({ type: 'unpair', id: idOf(n) })),
+    vscode.commands.registerCommand('faustian.machines.startThere', (n) => startThere(idOf(n))),
+    vscode.commands.registerCommand('faustian.machines.openChat', (key) => openRemote(typeof key === 'string' ? key : key && key.key)),
+    vscode.commands.registerCommand('faustian.remote.removePhone', async (n) => { if (n && n.phone && await h.remote().removePhone(n.phone, n.label)) { phonesLater(500); } }),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, { provideTextDocumentContent: (uri) => texts.get(uri.path) ?? '' }),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.machines')) { machines.request('settings', { settings: settings() }, 5000); } }),
   );
+  // Phones are read again when the hub's status changes (one connects, pairs or is removed).
+  const remote = h.remote();
+  if (remote && remote.onStatus) { context.subscriptions.push(remote.onStatus(() => phonesLater(300))); }
   return machines;
 }
 
 const list = () => (machines ? machines.list() : []);
+const hereName = () => machines.name() || os.hostname().replace(/\.local$/, '');
+/** A computer's id from a row of the sidebar (or the id itself). */
+const idOf = (n) => (typeof n === 'string' ? n : n && n.machine) || '';
 const byId = (id) => list().find((m) => m.id === id) || null;
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : '');
 const fail = (r) => vscode.window.showWarningMessage(r.error || t('mcNoHub'));
@@ -87,7 +116,7 @@ async function letIn() {
   const minutes = Math.max(1, Math.round((r.data.expires - Date.now()) / 60000));
   const pick = await vscode.window.showInformationMessage(t('mcPairCopied', minutes), { detail: t('mcPairHow') }, t('mcPairCopy'), t('mcComputers'));
   if (pick === t('mcPairCopy')) { await vscode.env.clipboard.writeText(r.data.link); }
-  if (pick === t('mcComputers')) { show(); }
+  if (pick === t('mcComputers')) { openPage(); }
 }
 
 /** Add A Computer: a pairing link (or a reconnect link) from the other computer. */
@@ -119,14 +148,45 @@ async function accessMenu() {
   if (pick.show) { show(); }
 }
 
+async function setAccess(on) {
+  const r = await machines.request('access', { on, hours: settings().expiryHours });
+  if (!r.ok) { fail(r); }
+}
+
+async function keep(id, on) {
+  if (!byId(id)) { return; }
+  const r = await machines.request('keepAccepting', { machine: id, on });
+  if (!r.ok) { fail(r); }
+}
+
+// ------------------------------------------------------------ the Computers sidebar
+
+/** What the sidebar draws (computerstree.model): this computer, the linked ones, the phones. */
+function treeState() {
+  return { name: hereName(), access: machines.access(), list: list(), phones };
+}
+
+/** Reads the paired phones again a moment later; a burst of status changes asks once. */
+function phonesLater(ms) {
+  clearTimeout(phonesTimer);
+  phonesTimer = setTimeout(async () => {
+    const remote = host.remote();
+    const next = remote && remote.phones ? await remote.phones() : [];
+    if (JSON.stringify(next) !== JSON.stringify(phones)) { phones = next; tree.refresh(); }
+  }, ms);
+}
+
+/** Computers: the sidebar comes forward (the Chats panel's monitor icon, the status bar item). */
+function show() { return vscode.commands.executeCommand('faustian.computers.focus'); }
+
 // ------------------------------------------------------------ the Computers page
 
-function show() { page.openTab(t('mcComputersTitle')); }
+function openPage() { page.openTab(t('mcComputersTitle')); }
 
 function state() {
   const a = machines.access();
   return {
-    name: machines.name() || os.hostname().replace(/\.local$/, ''),
+    name: hereName(),
     access: a,
     pairing: pairing && pairing.expires > Date.now() && a.pairing ? { link: pairing.link, expires: pairing.expires } : null,
     list: list().map((m) => ({
@@ -213,7 +273,7 @@ async function grants(target) {
 /** The chip of this computer on its own chats' tabs: only once another computer is linked. */
 function chipHere() {
   if (!list().length) { return null; }
-  return { name: machines.name() || os.hostname().replace(/\.local$/, ''), online: true, here: true };
+  return { name: hereName(), online: true, here: true };
 }
 
 /** For the Chats panel: this computer's name and the other computers with their open chats. */
@@ -440,4 +500,4 @@ async function startThere(id) {
   return key ? openRemote(key, { nickname: d.nickname || '' }) : null;
 }
 
-module.exports = { init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, settings };
+module.exports = { init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, openPage, settings, treeState, tree: () => tree };
