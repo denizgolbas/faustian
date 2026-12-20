@@ -1608,6 +1608,11 @@
           "default": false,
           "description": "%cfg.projects.claim%"
         },
+        "faustian.projects.agentsMayCreate": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.projects.create%"
+        },
         "faustian.projects.contextChars": {
           "type": "number",
           "default": 12000,

@@ -17,7 +17,7 @@ Run Claude Code, Codex, Gemini, OpenCode, Antigravity and Grok side by side, one
 - **Previews beside the chat.** Images, PDFs, Markdown, spreadsheets and code the agent writes or points at.
 - **Your phone.** Pair once with a QR code, then follow chats, answer permissions, see previews and start agents from anywhere. End-to-end encrypted, no app needed.
 - **A `faustian` command.** List, read, follow and steer your chats from any terminal or script.
-- **Agents that work together.** A built-in MCP server lets agents message and start each other. Outside MCP clients connect with `faustian-mcp`.
+- **Agents that work together.** A built-in MCP server lets agents message and start each other, and create projects of their own (you are told, and can delete them). Outside MCP clients connect with `faustian-mcp`.
 - **Projects.** Break work into a tree of items. Start each in its own worktree with an agent, review it, and watch the progress roll up.
 - **Simulators.** Run iOS and Android apps from Xcode, Expo, React Native or Gradle, and watch and tap the screen in the preview.
 - **Docker and memory.** Compose projects, logs and containers in one view, and a RAM gauge that shows which agent, container or simulator is using memory.

@@ -13,6 +13,8 @@ const ops = require('../link/ops');
 const AGENT_TOOLS = ['get_run', 'job_history', 'list_accounts', 'list_chats', 'list_jobs', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'start_agent', 'stop', 'wait_reply'];
 // Jobs (jobs/ops.js): agents list and read them; running them needs faustian.jobs.agentsMayRun; changing them is the user's.
 const JOB_ONLY_TOOLS = ['create_job', 'update_job', 'run_job', 'cancel_run'];
+// Creating work-item projects: an agent's only while faustian.projects.agentsMayCreate is on; never an outside client's.
+const PROJECT_TOOLS = ['create_project'];
 const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'stop', 'wait_reply'];
 
 async function main() {
@@ -52,7 +54,7 @@ async function main() {
   check('an unknown method is an error', (await newer.request('nope/nothing', {})).error.code === -32601);
   check('an unknown tool is an error', (await newer.request('tools/call', { name: 'delete_everything', arguments: {} })).error.code === -32602);
   check('a broken line is a parse error', (await newer.raw('{not json')).error.code === -32700);
-  check('the tool names match the ops table', ops.OPS.filter((o) => o.tool).map((o) => o.tool).sort().join() === [...AGENT_TOOLS, ...JOB_ONLY_TOOLS, 'answer_permission'].sort().join());
+  check('the tool names match the ops table', ops.OPS.filter((o) => o.tool).map((o) => o.tool).sort().join() === [...AGENT_TOOLS, ...JOB_ONLY_TOOLS, ...PROJECT_TOOLS, 'answer_permission'].sort().join());
 
   // ---- with the hub and a window
   hub = await startHub();
@@ -63,6 +65,14 @@ async function main() {
 
   const agent = client({ FAUSTIAN_CHAT_TOKEN: recep.chatToken });
   check('an agent sees its tools, never answer_permission', JSON.stringify(await agent.tools()) === JSON.stringify(AGENT_TOOLS));
+  // The window sends faustian.projects.agentsMayCreate (on by default) with the other project settings.
+  await w.remote.call('settings', { agentsMayCreate: true });
+  check('with agentsMayCreate on, an agent also sees create_project', JSON.stringify(await agent.tools()) === JSON.stringify([...AGENT_TOOLS, ...PROJECT_TOOLS].sort()));
+  const createTool = (await agent.request('tools/list', {})).result.tools.find((x) => x.name === 'create_project');
+  check('create_project requires folder and title, and says where an agent may create one', createTool && createTool.inputSchema.required.join() === 'folder,title' && /own folder/.test(createTool.description) && /3 a day/.test(createTool.description));
+  await w.remote.call('settings', { agentsMayCreate: false });
+  check('with it off, not', JSON.stringify(await agent.tools()) === JSON.stringify(AGENT_TOOLS));
+  await w.remote.call('settings', { agentsMayCreate: true });
   const listed = await agent.call('list_chats');
   check('list_chats gives structured content with you and canMessage', listed.ok && listed.data.chats.length === 2 && listed.data.chats.some((x) => x.you && x.nickname === 'Deli Recep') && listed.data.chats.every((x) => 'canMessage' in x), listed);
   check('and the same as text for clients that read text only', JSON.parse(listed.text).chats.length === 2);
@@ -91,6 +101,7 @@ async function main() {
   check('the hub keeps only a hash of the token, owner-only', !clientsFile.includes(made.data.token) && (process.platform === 'win32' || (fs.statSync(path.join(HOME, '.faustian', 'remote', 'clients.json')).mode & 0o077) === 0));
   await w.remote.hubRequest({ t: 'mcpClients', op: 'update', client: made.data.id, grants: { start: true, permissions: true } });
   check('a grant turned on shows its tools', (await desktop.tools()).includes('start_agent') && (await desktop.tools()).includes('answer_permission'));
+  check('an outside client never sees create_project, whatever its grants', !(await desktop.tools()).includes('create_project'));
 
   // Both tokens: the chat's wins.
   const both = client({ FAUSTIAN_CHAT_TOKEN: recep.chatToken, FAUSTIAN_MCP_TOKEN: made.data.token });
