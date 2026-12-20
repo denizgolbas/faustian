@@ -77,7 +77,11 @@ Certification Kit when the runner has it.
 
 ## One-time setup
 
-### 1. A Partner Center account (free for individuals)
+Steps 1 to 3 are done: the account exists, "Faustian" is reserved, and the identity values are
+set as repository variables. They are described here for reference, and for when a value has to
+change.
+
+### 1. A Partner Center account (free for individuals) (done)
 
 1. Go to <https://storedeveloper.microsoft.com> and choose **Get started** for an individual
    developer. Sign in with the Microsoft account you want to own the app. Use a personal account,
@@ -88,35 +92,34 @@ Certification Kit when the runner has it.
    partner). There is no fee for individual accounts.
 4. When the account is approved, you land in Partner Center: <https://partner.microsoft.com/dashboard>.
 
-### 2. Reserve the name "Faustian"
+### 2. Reserve the name "Faustian" (done)
 
 1. Partner Center → **Apps and games** → **New product** → **MSIX or PWA app**.
 2. Type `Faustian`, check that it is available and choose **Reserve product name**.
 
-### 3. Copy the three identity values into the repository
+### 3. The three identity values in the repository (done)
 
-1. In the new product: **Product management** → **Product identity**.
-2. Copy these three values:
+They come from the product's **Product management** → **Product identity** page, and are set as
+repository **variables** (GitHub → **Settings** → **Secrets and variables** → **Actions** →
+**Variables**). They are not secret: every package carries them.
 
-   | Partner Center shows | Repository variable | Looks like |
-   |---|---|---|
-   | Package/Identity/Name | `MSIX_IDENTITY_NAME` | `12345YourName.Faustian` |
-   | Package/Identity/Publisher | `MSIX_PUBLISHER` | `CN=1A2B3C4D-…` |
-   | Package/Properties/PublisherDisplayName | `MSIX_PUBLISHER_DISPLAY_NAME` | your name as the Store shows it |
+| Partner Center shows | Repository variable | Value |
+|---|---|---|
+| Package/Identity/Name | `MSIX_IDENTITY_NAME` | `denizgolbas.Faustian` |
+| Package/Identity/Publisher | `MSIX_PUBLISHER` | `CN=F0B441D1-D69E-4B96-8A78-2966F2347BA7` |
+| Package/Properties/PublisherDisplayName | `MSIX_PUBLISHER_DISPLAY_NAME` | `denizgolbas` |
 
-3. GitHub → the repository → **Settings** → **Secrets and variables** → **Actions** →
-   **Variables** → **New repository variable**, once for each. The values are not secret: every
-   package carries them. Secrets with the same names work too, but they hide the values in logs.
-   From a terminal:
+The workflows read them as `vars.MSIX_IDENTITY_NAME` and so on. A secret of the same name is used
+when there is no variable. To change one:
 
-   ```sh
-   gh variable set MSIX_IDENTITY_NAME --body '12345YourName.Faustian'
-   gh variable set MSIX_PUBLISHER --body 'CN=1A2B3C4D-...'
-   gh variable set MSIX_PUBLISHER_DISPLAY_NAME --body 'Your Name'
-   ```
+```sh
+gh variable set MSIX_PUBLISHER_DISPLAY_NAME --body 'denizgolbas'
+```
 
-Without them, packages are built with placeholders (`Faustian.Local`, `CN=Faustian Local Build`).
-That is fine for CI, but the Store refuses those packages.
+CI's test certificate is made with `MSIX_PUBLISHER` as its subject, since a package installs only
+when the two match. Without the variables (in a fork, or locally), packages are built with
+placeholders (`Faustian.Local`, `CN=Faustian Local Build`). Those install in CI, but the Store
+refuses them.
 
 ### 4. Build the package
 
