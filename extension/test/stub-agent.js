@@ -10,6 +10,7 @@
 //   TOOL: status                   reports a tool call left in that status (pending, in_progress)
 //   SCHEDULE: {json}               reports a completed Claude Code tool call: {name, input, output}
 //                                  (ScheduleWakeup, CronCreate, CronDelete, Monitor…), as the adapter does
+//   CRASH                          exits in the middle of the turn (an agent that dies)
 //   LATER: ms                      after the turn, works on its own (as a scheduled wakeup firing does):
 //                                  sends a few updates with no prompt of the client's open
 // With STUB_AGENT_RESUME=1 it can also continue a chat (session/resume, and session/load, which
@@ -81,6 +82,7 @@ async function prompt(id, params) {
         write({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: `own${nextId++}`, title: 'check CI', kind: 'execute', status: 'completed' } } });
       }, ms);
     }
+    if (cmd === 'CRASH') { log('crash'); process.exit(3); }
     if (cmd === 'HANG') { me.hang = true; log('hanging'); return; }
     if (cmd === 'PERMIT') {
       const toolCall = JSON.parse(arg);

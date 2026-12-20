@@ -37,7 +37,7 @@ const names = require('./names');
 const platform = require('./platform');
 const workitems = require('./workitems/window');
 const procs = require('./resources/procs');
-const { Sleeper, reasonText, claudeOwnServers } = require('./sleep');
+const { Sleeper, reasonText, claudeOwnServers, claudeJsonPath } = require('./sleep');
 const { cleanView, withDraft, mergeDrafts } = require('./chatview');
 
 const { t } = i18n;
@@ -680,9 +680,10 @@ let sleeper = null;
  */
 function knownServers(session) {
   const list = (session.mcpList || []).filter((x) => x && x.command).map((x) => ({ name: x.name, command: x.command, args: x.args || [] }));
-  if (session.account.tool === 'claude' && session.account.directory) {
+  if (session.account.tool === 'claude') {
     const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
-    list.push(...claudeOwnServers(read(path.join(session.account.directory, '.claude.json')), read(path.join(session.cwd, '.mcp.json')), session.cwd));
+    const settings = claudeJsonPath(session.account, session.connection && session.connection.spec && session.connection.spec.env, process.env, HOME);
+    list.push(...claudeOwnServers(read(settings), read(path.join(session.cwd, '.mcp.json')), session.cwd));
   }
   return list;
 }
@@ -2114,7 +2115,8 @@ async function chatAction(context, session, m, insert) {
       session.autoRelays = 0;
       agentLink.userWrote(session);
       // Not taken (its agent is not running): the text went back to the composer, and the sender is told.
-      if (session.send(m.text) === false) { return { notSent: true }; }
+      // From a phone or another computer (`viaRemote`): the sender is told; the text stays out of this composer.
+      if (session.send(m.text, m.viaRemote ? { remote: true } : {}) === false) { return { notSent: true }; }
       break;
     case 'cancel': session.cancel(); break;
     case 'restart': session.restart(); break;

@@ -126,7 +126,8 @@ function scheduledWork(s, now) {
     if (!SCHEDULERS.has(tool.name) || tool.status === 'failed') { continue; }
     const input = tool.rawInput && typeof tool.rawInput === 'object' ? tool.rawInput : {};
     const out = outputOf(tool) || {};
-    const at = tool.time || 0;
+    // From when the call was done: one that waited for permission set its timer only then.
+    const at = tool.doneAt || tool.time || 0;
     if (tool.name === 'ScheduleWakeup') {
       if (input.stop === true || out.stopped === true) { wakeups = []; continue; }
       const delay = Number(out.clampedDelaySeconds ?? input.delaySeconds);
@@ -144,7 +145,7 @@ function scheduledWork(s, now) {
       if (out.endedLoopWakeup === true) { wakeups = []; }
     } else if (tool.name === 'Monitor') {
       const ms = Math.min(Number(input.timeout_ms) || 300000, 1800000);
-      watches.push({ id: typeof out.taskId === 'string' ? out.taskId : '', until: out.persistent === true ? Infinity : at + ms + DUE_MARGIN_MS });
+      watches.push({ id: typeof out.taskId === 'string' ? out.taskId : '', until: input.persistent === true || out.persistent === true ? Infinity : at + ms + DUE_MARGIN_MS });
     } else if (tool.name === 'TaskStop') {
       const id = String(input.task_id || input.taskId || input.id || '');
       const n = id ? watches.findIndex((w) => w.id === id) : -1;
@@ -258,6 +259,7 @@ function treeCheck(rootPid, procs, known = {}) {
   for (const p of procs) { if (p.pid !== p.ppid) { if (!children.has(p.ppid)) { children.set(p.ppid, []); } children.get(p.ppid).push(p); } }
   const agentName = base(known.agent);
   const servers = known.servers || [];
+  const reusedIds = known.reusedIds === undefined ? process.platform === 'win32' : !!known.reusedIds;
   const pids = [];
   let rss = 0;
   let cpuTime = 0;
@@ -277,9 +279,10 @@ function treeCheck(rootPid, procs, known = {}) {
     rss += p.rss || 0;
     cpuTime += Number.isFinite(p.cpuTime) ? p.cpuTime : 0;
     for (const c of children.get(p.pid) || []) {
-      // Older than its parent: not its child but a process whose dead parent had the same id
-      // (Windows reuses ids). Neither counted nor ever killed.
-      if (c.started && p.started && c.started < p.started) { continue; }
+      // On Windows, older than its parent: not its child but a process whose dead parent had the
+      // same id (Windows reuses ids and keeps a dead parent's). Neither counted nor ever killed.
+      // Elsewhere a child is a child (a clock turned back must not hide one).
+      if (reusedIds && c.started && p.started && c.started < p.started) { continue; }
       let next = role;
       let of = server;
       // On Windows every console program gets a console host as its child: part of it, not work.
@@ -418,10 +421,11 @@ class Sleeper {
 }
 
 /**
- * True when two listings show the same process: same id, program and start time. A process whose
- * start time is not known is never taken for the same (its id may have been given to another).
+ * True when two listings show the same process: same id, program and start time (within 2 seconds:
+ * procps rounds `lstart` and it can move by a second between listings). A process whose start time
+ * is not known is never taken for the same (its id may have been given to another).
  */
-const sameProcess = (a, b) => !!(a && b && a.pid === b.pid && a.comm === b.comm && a.started && b.started && Math.abs(a.started - b.started) < 1000);
+const sameProcess = (a, b) => !!(a && b && a.pid === b.pid && a.comm === b.comm && a.started && b.started && Math.abs(a.started - b.started) <= 2000);
 
 /** A reason as words, with `t` (i18n.t). */
 function reasonText(r, t) {
@@ -463,4 +467,14 @@ function claudeOwnServers(claudeJson, mcpJson, cwd) {
   return list;
 }
 
-module.exports = { SLEEPS, CPU_WINDOW_MS, CPU_LIMIT, SELF_TURN_QUIET_MS, DUE_MARGIN_MS, SCHEDULERS, toolSleeps, canSleep, chatReason, scheduledWork, isServer, shownName, treeCheck, sameProcess, claudeOwnServers, Sleeper, reasonText };
+/**
+ * Where Claude Code keeps an account's settings with its MCP servers: `.claude.json` in the
+ * account's own folder, else in CLAUDE_CONFIG_DIR as the agent gets it (or as Faustian has it),
+ * else in the home folder (the default account).
+ */
+function claudeJsonPath(account, agentEnv, env, home) {
+  const dir = (account && account.directory) || (agentEnv && agentEnv.CLAUDE_CONFIG_DIR) || (env && env.CLAUDE_CONFIG_DIR) || '';
+  return path.join(dir || home, '.claude.json');
+}
+
+module.exports = { claudeJsonPath, SLEEPS, CPU_WINDOW_MS, CPU_LIMIT, SELF_TURN_QUIET_MS, DUE_MARGIN_MS, SCHEDULERS, toolSleeps, canSleep, chatReason, scheduledWork, isServer, shownName, treeCheck, sameProcess, claudeOwnServers, Sleeper, reasonText };

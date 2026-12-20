@@ -110,9 +110,9 @@ async function rules() {
     { ProcessId: 41, ParentProcessId: 10, WorkingSetSize: 50e6, KernelModeTime: 0, UserModeTime: 1e7, Name: 'node.exe', ExecutablePath: 'C:\\node\\node.exe', CommandLine: 'node.exe vite', Started: 3000 },
   ]));
   check('the Windows list gives pid, parent, memory, CPU seconds, program and start time', win.length === 3 && win[0].cpuTime === 5 && win[0].comm === 'C:\\node\\node.exe' && win[1].started === 1000);
-  const reused = sleep.treeCheck(10, win.slice(0, 2), { agent: 'claude', servers: [] });
+  const reused = sleep.treeCheck(10, win.slice(0, 2), { agent: 'claude', servers: [], reusedIds: true });
   check('a process older than its parent (a reused Windows id) is not the agent\'s', !reused.stranger && reused.pids.join() === '10');
-  check('a newer child is still found', sleep.treeCheck(10, win, { agent: 'claude', servers: [] }).stranger.pid === 41);
+  check('a newer child is still found', sleep.treeCheck(10, win, { agent: 'claude', servers: [], reusedIds: true }).stranger.pid === 41);
 }
 
 async function sleeperRules() {
@@ -521,6 +521,80 @@ async function reviewReal() {
   check('#6 a closed chat cannot be started again', !c.canRestart());
 }
 
+// ---- Follow-ups of the re-review.
+async function followUps() {
+  // 1. An agent that dies in the middle of a turn: the chat stays `failed`, offers Start again, and
+  //    sends nothing to the dead connection.
+  const d = stubSession();
+  const unsentD = [];
+  d.onUnsent = (texts) => unsentD.push(...texts);
+  await d.start();
+  d.send('REPLY: before\nSLEEP: 100\nCRASH');
+  await until(() => d.state === 'failed', 8000);
+  await wait(100);
+  check('F1 an agent that dies mid-turn leaves the chat failed, not idle', d.state === 'failed', d.state);
+  check('F1 ...so Start again shows', d.canRestart() && d.snapshot(true).meta.restartable === true);
+  const prompts = stubLog().filter((e) => e.event === 'prompt').length;
+  check('F1 a message to it is handed back at once, not sent to the dead connection', d.send('after the crash') === false && unsentD.includes('after the crash') && d.state === 'failed');
+  let rejected = '';
+  try { await d.connection.request('session/prompt', {}); } catch (err) { rejected = err.message; }
+  check('F1 a request on an exited connection fails at once', /exited/.test(rejected), rejected);
+  check('F1 Start again brings it back', (await d.restart()) === true && d.state === 'idle');
+  d.send('REPLY: alive');
+  check('F1 ...and it answers again', await turnDone(d, 'alive') && stubLog().filter((e) => e.event === 'prompt').length === prompts + 1);
+  d.close();
+
+  // 2 and 7. Messages that cannot go: no text is lost, and only the desktop's own go to its composer.
+  const f = stubSession();
+  const back = [];
+  f.onUnsent = (texts) => back.push(...texts);
+  await f.start();
+  f.state = 'failed';
+  f.send('Hasan → Recep: here is the answer', { label: 'Hasan → Recep' });
+  const relayed = f.items.find((i) => i.kind === 'notice' && i.text.includes('here is the answer'));
+  check('F2 a labelled message (a relayed reply) keeps its text, with its label, as an unsent item', relayed && relayed.text.includes('Hasan → Recep') && !back.length, relayed);
+  f.unsent([{ text: 'restored from before', label: 'Job → x' }], 'test');
+  check('F2 a labelled message restored with the chat keeps its text too', f.items.some((i) => i.kind === 'notice' && i.text.includes('restored from before') && i.text.includes('Job → x')));
+  f.send('typed on the phone', { remote: true });
+  check('F7 a message from a phone or another computer is not put in the desktop composer, but kept in the chat', !back.includes('typed on the phone') && f.items.some((i) => i.kind === 'notice' && i.text.includes('typed on the phone')));
+  f.send('typed here');
+  check('F7 the desktop\'s own message still goes back to its composer', back.join('|') === 'typed here');
+  f.state = 'idle';
+  f.close();
+
+  // 3. On macOS and Linux a child is a child, whatever the clocks say; the age rule is Windows' only.
+  const tree = [
+    { pid: 10, ppid: 1, rss: 1, cpuTime: 0, comm: 'node', command: 'node adapter', started: 5000 },
+    { pid: 11, ppid: 10, rss: 1, cpuTime: 0, comm: '/bin/zsh', command: '/bin/zsh -c npm run dev', started: 4000 },
+  ];
+  check('F3 on macOS and Linux a child that looks older (a clock turned back) still keeps the chat awake', sleep.treeCheck(10, tree, { servers: [], reusedIds: false }).stranger.pid === 11);
+  check('F3 on Windows it is a reused id and left out', !sleep.treeCheck(10, tree, { servers: [], reusedIds: true }).stranger);
+  check('F3 the rule follows the platform by default', !!sleep.treeCheck(10, tree, { servers: [] }).stranger === (process.platform !== 'win32'));
+
+  // 4. Timers: a persistent watch as Claude's input says; a wakeup counted from when its call was done.
+  const T0 = 20_000_000;
+  const key = (items, now) => { const r = sleep.chatReason(fake({ items: [SAID, ...items] }), { now: () => now }); return r ? `${r.key}:${r.arg || ''}` : ''; };
+  check('F4a a Monitor with persistent in its input keeps the chat awake for good', key([tool('Monitor', { description: 'x', timeout_ms: 300000, persistent: true }, undefined, T0)], T0 + 86400000) === 'scheduled:watch');
+  const waited = { ...tool('ScheduleWakeup', { delaySeconds: 1200 }, undefined, T0), doneAt: T0 + 30 * 60000 };
+  check('F4b a wakeup that waited 30 minutes for permission counts from when it was done', key([waited], T0 + 45 * 60000) === 'scheduled:wakeup' && key([waited], T0 + 50 * 60000 + sleep.DUE_MARGIN_MS + 1000) === '');
+  const s4 = stubSession();
+  await s4.start();
+  s4.send(`SCHEDULE: ${JSON.stringify({ name: 'ScheduleWakeup', input: { delaySeconds: 600 } })}\nREPLY: set`);
+  await turnDone(s4, 'set');
+  const sw = s4.items.find((i) => i.kind === 'tool' && i.name === 'ScheduleWakeup');
+  check('F4b the session notes when a scheduler call was done', sw && sw.doneAt >= sw.time);
+  s4.close();
+
+  // 5. procps rounds start times: up to two seconds apart is still the same process.
+  check('F5 start times 1.5 s apart (procps lstart) are the same process; 2.5 s apart are not', sleep.sameProcess({ pid: 3, comm: 'x', started: 1500 }, { pid: 3, comm: 'x', started: 3000 }) && !sleep.sameProcess({ pid: 3, comm: 'x', started: 500 }, { pid: 3, comm: 'x', started: 3000 }));
+
+  // 6. The default account's servers are read from ~/.claude.json, or from CLAUDE_CONFIG_DIR.
+  const P = (...a) => path.join(...a);
+  check('F6 an account with its own folder: its .claude.json', sleep.claudeJsonPath({ directory: P('/acc') }, {}, {}, P('/home/u')) === P('/acc', '.claude.json'));
+  check('F6 the default account: ~/.claude.json', sleep.claudeJsonPath({}, {}, {}, P('/home/u')) === P('/home/u', '.claude.json'));
+  check('F6 ...or CLAUDE_CONFIG_DIR, as the agent gets it or as Faustian has it', sleep.claudeJsonPath({}, { CLAUDE_CONFIG_DIR: P('/cfg') }, {}, P('/home/u')) === P('/cfg', '.claude.json') && sleep.claudeJsonPath({}, {}, { CLAUDE_CONFIG_DIR: P('/env') }, P('/home/u')) === P('/env', '.claude.json'));
+}
+
 (async () => {
   const timer = setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 240000);
   try {
@@ -532,6 +606,7 @@ async function reviewReal() {
     reviewRules();
     await reviewSleeper();
     await reviewReal();
+    await followUps();
   } catch (err) {
     check('no exception', false, String(err && err.stack || err));
   } finally {

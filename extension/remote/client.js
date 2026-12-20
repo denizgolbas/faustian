@@ -223,7 +223,7 @@ async function answer(m) {
           if (m.msg.type === 'send') { session.remoteBy = { machine: String(m.machine.id || ''), name: String(m.machine.name || '') }; }
         }
         log(m.machine ? 'computer action' : 'phone action', { chat: session.nickname, kind: m.msg.type, device: m.device });
-        const done = await host.chatAction(session, m.msg, null);
+        const done = await host.chatAction(session, { ...m.msg, viaRemote: true }, null);
         if (done && done.notSent) { return { ok: false, error: t('notSent', 1, t('notSentChat')) }; }
         return { ok: true };
       }

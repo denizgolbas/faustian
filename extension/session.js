@@ -299,6 +299,9 @@ class AgentSession {
       },
       (err) => {
         if (this.state === 'ended' || turn !== this.turn) { return; }
+        // The agent died under the turn: the chat already says so and is `failed` (exited), which
+        // must stay, so "Start again" shows and nothing goes to the dead connection.
+        if (this.state === 'failed') { used(null, 'error'); finish(); return; }
         this.append({ kind: 'notice', text: t('error', err.message) });
         used(null, 'error');
         this.setState('idle');
@@ -309,22 +312,25 @@ class AgentSession {
   }
 
   /**
-   * Messages that will not be sent: each sender learns it. One waiting for a reply (another agent,
-   * an MCP client) gets `onFail`; the user's own go back to the composer (`onUnsent`); either way
-   * the chat says so.
-   * @param {{text: string, label?: string, onDone?: Function, onFail?: (why: string) => void}[]} list
+   * Messages that will not be sent: each sender learns it, and no text is lost. One waiting for a
+   * reply (another agent, an MCP client) gets `onFail`; the user's own typed here go back to the
+   * composer (`onUnsent`); any other (a relayed reply, a message restored with its label, one sent
+   * from a phone or another computer) stays in the chat as a notice with its label and text.
+   * @param {{text: string, label?: string, remote?: boolean, onDone?: Function, onFail?: (why: string) => void}[]} list
    * @param {string} why
    */
   unsent(list, why) {
     if (!list.length) { return; }
     const own = [];
+    const kept = [];
     for (const q of list) {
-      if (q.onFail) { try { q.onFail(why); } catch { /* the sender is gone */ } }
-      if (!q.label && !q.onDone) { own.push(q.text); }
+      if (q.onFail) { try { q.onFail(why); } catch { /* the sender is gone */ } continue; }
+      if (!q.label && !q.onDone && !q.remote) { own.push(q.text); } else { kept.push(q); }
     }
     this.append({ kind: 'notice', text: t('notSent', list.length, why) });
+    for (const q of kept) { this.append({ kind: 'notice', text: t('notSentItem', q.label || t('notSentRemote'), q.text) }); }
     if (own.length) { try { this.onUnsent(own); } catch { /* the tab is gone */ } }
-    AgentSession.log('messages not sent', { chat: this.nickname, count: list.length, own: own.length });
+    AgentSession.log('messages not sent', { chat: this.nickname, count: list.length, own: own.length, kept: kept.length });
   }
 
   /**
@@ -875,6 +881,8 @@ class AgentSession {
     if (typeof toolName === 'string' && toolName) { tool.name = toolName; }
     // What a scheduler tool asked for and answered tells how long the agent still has work in it.
     if (SCHEDULERS.has(tool.name)) {
+      // When it was done (not when first reported: a call may wait for permission): timers count from there.
+      if (u.status === 'completed' && !tool.doneAt) { tool.doneAt = Date.now(); }
       if (u.rawInput && typeof u.rawInput === 'object') { tool.rawInput = u.rawInput; }
       if (u.rawOutput !== undefined && u.rawOutput !== null) { tool.rawOutput = typeof u.rawOutput === 'string' ? u.rawOutput.slice(0, 4000) : u.rawOutput; }
     }
