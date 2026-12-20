@@ -254,7 +254,9 @@ function parseDetailed(base, cmds) {
   return out;
 }
 
-const WIN_DETAILED = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress';
+// Started: when the process began (a file time), to tell a real child from a process whose dead
+// parent's id was taken by a newer process (Windows reuses ids and keeps the dead parent's id).
+const WIN_DETAILED = "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,Name,ExecutablePath,CommandLine,@{n='Started';e={if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }}} | ConvertTo-Json -Compress";
 /** Windows' processes for listWithCommands. */
 function windowsDetailed() {
   return new Promise((resolve, reject) => {
@@ -272,6 +274,7 @@ function parseWindowsDetailed(text) {
     pid: Number(p.ProcessId), ppid: Number(p.ParentProcessId), rss: Number(p.WorkingSetSize) || 0,
     cpuTime: ((Number(p.KernelModeTime) || 0) + (Number(p.UserModeTime) || 0)) / 1e7,
     comm: p.ExecutablePath || p.Name || '', command: p.CommandLine || p.ExecutablePath || p.Name || '',
+    started: Number(p.Started) || 0,
   }));
 }
 

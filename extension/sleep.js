@@ -130,6 +130,9 @@ function treeCheck(rootPid, procs, known = {}) {
     rss += p.rss || 0;
     cpuTime += Number.isFinite(p.cpuTime) ? p.cpuTime : 0;
     for (const c of children.get(p.pid) || []) {
+      // Older than its parent: not its child but a process whose dead parent had the same id
+      // (Windows reuses ids). Neither counted nor ever killed.
+      if (c.started && p.started && c.started < p.started) { continue; }
       let next = role;
       if (role === 'agent') {
         // On Windows every console program gets a console host as its child: part of it, not work.

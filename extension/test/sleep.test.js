@@ -101,6 +101,17 @@ async function rules() {
   check('a missing root is reported as not found', !sleep.treeCheck(555, tree, known).found);
   const consoles = sleep.treeCheck(10, [...tree, { pid: 30, ppid: 10, rss: 8e6, cpuTime: 0, comm: 'conhost.exe', command: '\\??\\C:\\Windows\\system32\\conhost.exe 0x4' }, { pid: 31, ppid: 14, rss: 8e6, cpuTime: 0, comm: 'conhost.exe', command: 'conhost.exe 0x4' }], known);
   check('Windows console hosts under the agent or a server are part of them, not background work', !consoles.stranger && consoles.pids.length === 7);
+  // Windows keeps a dead parent's id, and reuses ids: an adb server left by an earlier program can
+  // look like a child of the agent. It is older than the agent, so it is neither counted nor killed.
+  const win = require('../resources/procs').parseWindowsDetailed(JSON.stringify([
+    { ProcessId: 10, ParentProcessId: 1, WorkingSetSize: 130e6, KernelModeTime: 1e7, UserModeTime: 4e7, Name: 'node.exe', ExecutablePath: 'C:\\node\\node.exe', CommandLine: 'node.exe C:\\x\\claude-agent-acp\\dist\\index.js', Started: 2000 },
+    { ProcessId: 40, ParentProcessId: 10, WorkingSetSize: 9e6, KernelModeTime: 0, UserModeTime: 0, Name: 'adb.exe', ExecutablePath: 'C:\\sdk\\adb.exe', CommandLine: 'adb.exe -L tcp:5037 fork-server server', Started: 1000 },
+    { ProcessId: 41, ParentProcessId: 10, WorkingSetSize: 50e6, KernelModeTime: 0, UserModeTime: 1e7, Name: 'node.exe', ExecutablePath: 'C:\\node\\node.exe', CommandLine: 'node.exe vite', Started: 3000 },
+  ]));
+  check('the Windows list gives pid, parent, memory, CPU seconds, program and start time', win.length === 3 && win[0].cpuTime === 5 && win[0].comm === 'C:\\node\\node.exe' && win[1].started === 1000);
+  const reused = sleep.treeCheck(10, win.slice(0, 2), { agent: 'claude', servers: [] });
+  check('a process older than its parent (a reused Windows id) is not the agent\'s', !reused.stranger && reused.pids.join() === '10');
+  check('a newer child is still found', sleep.treeCheck(10, win, { agent: 'claude', servers: [] }).stranger.pid === 41);
 }
 
 async function sleeperRules() {
