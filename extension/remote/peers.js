@@ -677,6 +677,8 @@ function create(hub) {
     const s = stateOf(l.id);
     const msg = s.sent.get(String(ev.aid || ''));
     if (!msg) { return; }
+    // A new agent's first reply can come before the answer that started it: it waits for its name.
+    if (msg.starting) { msg.early = ev; return; }
     s.sent.delete(msg.id);
     hub.mcpHub.replied(msg, ev.reply, ev.state);
     log('computer reply', { machine: l.id, to: msg.to, state: ev.state });
@@ -922,7 +924,9 @@ function create(hub) {
     const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, from: { kind: 'client', name: who.label, label: who.label } }, 30000);
     if (!answer.ok) { if (mid) { s.theirMsgs.delete(mid); } return answer; }
     const key = `${win.id}:${answer.data.chat}`;
-    if (mid) { s.theirMsgs.get(mid).targetKey = key; }
+    // A quick first reply may have gone back already.
+    const rec = mid && s.theirMsgs.get(mid);
+    if (rec) { rec.targetKey = key; }
     s.startedHere.add(key);
     if (who.via === 'chat') { startedByRemoteAgent.add(key); }
     hub.ask(win, { kind: 'machineMark', chat: answer.data.chat, by: { machine: l.id, name: l.name } }).catch(() => {});
@@ -1216,7 +1220,7 @@ function create(hub) {
   /** An agent started on another computer, with one of its accounts, in one of its folders. */
   async function startThere(client, caller, l, s, args) {
     if (!online(l)) { return { ok: false, error: `${l.name} is offline`, code: 'OFFLINE' }; }
-    const msg = args.prompt ? { id: newId(), from: caller.id, fromKey: caller.kind === 'chat' ? caller.key : (args.reportTo || null), to: '', toWin: null, toName: '', text: String(args.prompt), created: now(), done: false, waiters: new Set(), awaited: !!args.wait, remote: l.id } : null;
+    const msg = args.prompt ? { id: newId(), from: caller.id, fromKey: caller.kind === 'chat' ? caller.key : (args.reportTo || null), to: '', toWin: null, toName: '', text: String(args.prompt), created: now(), done: false, waiters: new Set(), awaited: !!args.wait, remote: l.id, starting: true } : null;
     let extra = {};
     if (caller.kind === 'chat') {
       const settingsHere = caller.win && caller.win.mcp;
@@ -1235,11 +1239,14 @@ function create(hub) {
     const a = await call(l, 'agent.start', { account: args.account, folder: args.folder, prompt: args.prompt || '', ...(msg ? { aid: msg.id } : {}) }, fromOf(caller, extra));
     if (!a.ok) { if (msg) { hub.mcpHub.messages.delete(msg.id); s.sent.delete(msg.id); } return a; }
     const key = `${l.id}:${a.data.chat}`;
+    if (msg && !s.sent.has(msg.id) && !msg.done) { s.sent.set(msg.id, msg); }
     const result = { chat: key, key, nickname: a.data.nickname, account: a.data.account, folder: a.data.folder, machine: { id: l.id, name: l.name } };
     if (caller.kind === 'chat') { s.crossLinks.add(`${a.data.chat}>${caller.key}`); }
     if (!msg) { return { ok: true, data: result }; }
     msg.to = key;
     msg.toName = `${a.data.nickname} (${l.name})`;
+    msg.starting = false;
+    if (msg.early) { const ev = msg.early; msg.early = null; onEvent(l, ev); }
     if (!args.wait) { return { ok: true, data: { ...result, messageId: msg.id, status: 'queued' } }; }
     return { ok: true, data: { ...result, messageId: msg.id, ...(await hub.mcpHub.waitFor(msg, caller, client, args.timeoutSeconds || 45)) } };
   }
@@ -1278,7 +1285,7 @@ function create(hub) {
 
   function expireOutbox(l) {
     const s = stateOf(l.id);
-    const limit = Math.max(0.05, Number(settings.outboxHours) || 1) * 3600 * 1000;
+    const limit = (Number(settings.outboxHours) > 0 ? Number(settings.outboxHours) : 1) * 3600 * 1000;
     const keep = [];
     for (const o of s.outbox) {
       if (now() - o.created <= limit) { keep.push(o); continue; }

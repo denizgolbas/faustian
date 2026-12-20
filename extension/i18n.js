@@ -345,6 +345,8 @@ const STRINGS = {
     usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor. Birkaç dakika sonra yeniden sorulur.', usageNone: 'Henüz kullanım kaydı yok; ilk istekten sonra görünür.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Sağlayıcı girişi yok: yalnızca ücretsiz modeller kullanılabilir.',
   },
 };
+// Faustian across computers keeps its words in its own file.
+for (const [code, words] of Object.entries(require('./i18n-machines'))) Object.assign(STRINGS[code], words);
 
 let lang = 'en';
 

@@ -91,6 +91,9 @@ class FakeSession {
   async setOption(id, value) { const o = this.options.find((x) => x.id === id); if (o) { o.current = value; this.changed(); } }
   setAutoApprove(on) { this.autoApprove = !!on; this.changed(); }
 
+  /** The chat's state for a viewer, as AgentSession gives it (a tab, a phone, another computer). */
+  snapshot() { return { meta: { nickname: this.nickname, state: this.state, account: { id: this.account.id, tool: this.account.tool, label: this.account.label }, cwd: this.cwd, options: this.options, queued: [], peers: [], commands: [] }, order: this.items.map((i) => i.id), items: this.items }; }
+
   append(item) { item.id = item.id || `i${crypto.randomBytes(4).toString('hex')}`; this.items.push(item); this.changed(); return item; }
   changed() { this.win.remote.chatsChanged(); }
   setState(state) { this.state = state; this.changed(); }
@@ -155,7 +158,7 @@ class FakeSession {
 
   /** This chat's own MCP client, as its agent would run the `faustian` server. */
   mcp() {
-    if (!this.client) { this.client = mcpClient({ FAUSTIAN_CHAT_TOKEN: this.chatToken }); }
+    if (!this.client) { this.client = mcpClient({ FAUSTIAN_CHAT_TOKEN: this.chatToken }, this.win.home || HOME); }
     return this.client;
   }
 }
@@ -166,16 +169,22 @@ class FakeSession {
  * A window: the real remote/client.js and mcp-server/window.js, joined to the hub, with stub chats.
  * `answer(text, buttons)` decides what the user answers to a question shown in it.
  */
-async function fakeWindow(label, settings = {}) {
-  const win = { label, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: () => undefined };
+async function fakeWindow(label, settings = {}, opts = {}) {
+  // `opts.home`: the window of another computer's hub, in its own scratch home (test/machines-*.test.js);
+  // `opts.machines`: with the window's part of Faustian across computers (remote/machines-window.js).
+  const savedHome = [process.env.HOME, process.env.USERPROFILE];
+  if (opts.home) { process.env.HOME = opts.home; process.env.USERPROFILE = opts.home; }
+  const win = { label, home: opts.home || null, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: () => undefined };
   require.cache[VSCODE] = { id: VSCODE, filename: VSCODE, loaded: true, exports: vscodeFor(win) };
   const i18n = require('../i18n');
   i18n.setLanguage('en');
   win.remote = fresh('../remote/client');
   win.agentLink = fresh('../mcp-server/window');
+  if (opts.home) { process.env.HOME = savedHome[0]; process.env.USERPROFILE = savedHome[1]; }
   const log = (...parts) => win.logs.push(parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' '));
   const sessions = () => [...win.open.values()];
   const chatAction = async (session, m) => {
+    if (m.type === 'send' && typeof m.text === 'string') { session.autoRelays = 0; win.agentLink.userWrote(session); session.send(m.text); }
     if (m.type === 'cancel') { session.cancel(); }
     if (m.type === 'decide') { session.decide(m.item, m.option); }
   };
@@ -205,7 +214,16 @@ async function fakeWindow(label, settings = {}) {
     projects: () => win.projects,
     startChat: (account, cwd, resumeId) => { const s = win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }); s.resumedFrom = resumeId || null; return s; },
   });
+  if (opts.machines) {
+    win.machines = fresh('../remote/machines-window').create({
+      t: i18n.t, log, toHub: (msg) => win.remote.toHub(msg), accounts: () => win.accounts, toolName,
+      statusOf: () => ({ auth: 'ok', plan: 'Max', windows: [{ name: 'win5h', percent: 30, resetsAt: 0 }] }),
+      sessionOf: (id) => win.open.get(id) || null,
+      settings: () => ({ name: label, agentReach: win.settings['faustian.machines.agentReach'] || 'ask', outboxHours: win.settings['faustian.machines.outboxHours'] || 1, denyFiles: win.settings['faustian.machines.denyFiles'] || [] }),
+    });
+  }
   win.remote.init({
+    machines: win.machines,
     agentLink: win.agentLink,
     context: { subscriptions: [], secrets: { get: async () => '' } },
     t: i18n.t,
