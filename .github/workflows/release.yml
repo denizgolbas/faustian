@@ -133,6 +133,9 @@ jobs:
           merge-multiple: true
       - name: Merge the build notes
         run: |
+          # The store-* artifacts are for the Microsoft Store job only: unsigned until the Store signs
+          # them, they install nowhere, so they stay out of the release's downloads.
+          rm -f dist/*.msix
           if ls dist/build-info-*.json > /dev/null 2>&1; then
             jq -s 'add' dist/build-info-*.json > dist/build-info.json
             rm dist/build-info-*.json
