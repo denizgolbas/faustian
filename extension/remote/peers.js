@@ -23,6 +23,7 @@ const hs = require('./handshake');
 const grantsOf = require('../link/machines');
 const files = require('./files');
 const platform = require('../platform');
+const mdns = require('./mdns');
 
 /** What the wire speaks; a call the other side does not know is answered `unknown-op`. */
 const WIRE = 1;
@@ -327,6 +328,38 @@ function create(hub) {
     }
   }
 
+  // ------------------------------------------------------------ the local network (mDNS)
+
+  // Advertised while this computer accepts computers and serves on the local network; browsed
+  // while a linked computer is offline. Test hubs (loopback only) never touch the network.
+  let advertised = null;
+  let browser = null;
+  function syncDiscovery() {
+    if (process.env.FAUSTIAN_MACHINES_LOOPBACK) { return; }
+    const on = settings.discovery !== false;
+    const lan = myAddresses().map((a) => /^http:\/\/(?!127\.)[^/]+:(\d+)$/.exec(a)).find(Boolean);
+    const want = on && lan && listening() ? `${mdns.tag(hub.hubPub)}:${lan[1]}` : '';
+    if ((advertised && advertised.key) !== want) {
+      if (advertised) { advertised.stop(); }
+      advertised = want ? { key: want, ...mdns.advertise(want.split(':')[0], Number(lan[1])) } : null;
+    }
+    const look = on && links.some((l) => !online(l) && !stateOf(l.id).removed);
+    if (look && !browser) { browser = mdns.browse(foundNearby); }
+    if (!look && browser) { browser.stop(); browser = null; }
+  }
+
+  /** A computer seen on the local network: a linked one, if today's name is its. */
+  function foundNearby(name, host, port) {
+    for (const l of links) {
+      if (online(l) || mdns.tag(l.pub) !== name) { continue; }
+      log('computer found nearby', { machine: l.id });
+      learnAddresses(l, [`http://${host}:${port}`]);
+      save();
+      const s = stateOf(l.id);
+      if (!s.peer && !s.dialing) { clearTimeout(s.retry); s.retry = null; s.wait = 1000; scheduleDial(l, 0); }
+    }
+  }
+
   /** Every link that is not connected is dialled again now (the network changed, the system woke). */
   function dialAll(reset) {
     for (const l of links) {
@@ -344,6 +377,7 @@ function create(hub) {
     const woke = now() - lastTick > 30000;
     lastTick = now();
     if (net !== lastNet || woke) { lastNet = net; dialAll(true); }
+    syncDiscovery();
   }, 10000).unref();
 
   // ------------------------------------------------------------ being dialled
@@ -1553,7 +1587,11 @@ function create(hub) {
   }
 
   /** The hub is stopping: tell no one (they will find the link offline), close the connections. */
-  function close() { for (const s of states.values()) { clearTimeout(s.retry); s.removed = true; if (s.peer) { s.peer.conn.close(1001); } } }
+  function close() {
+    for (const s of states.values()) { clearTimeout(s.retry); s.removed = true; if (s.peer) { s.peer.conn.close(1001); } }
+    if (advertised) { advertised.stop(); advertised = null; }
+    if (browser) { browser.stop(); browser = null; }
+  }
 
   // Dial every link at start.
   setTimeout(() => dialAll(true), 300).unref();
