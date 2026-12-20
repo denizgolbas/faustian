@@ -40,7 +40,7 @@ async function main() {
   const desktop = wa.machines.list()[0];
 
   // ---- the Computers page
-  await wa.commands.get('faustian.machines.show')();
+  await wa.commands.get('faustian.machines.openPage')();
   const page = wa.panels.find((p) => p.viewType === 'faustian.machinesTab');
   await page.fromPage({ type: 'ready' });
   const lastState = () => [...page.posted].reverse().find((m) => m.type === 'state');
@@ -48,11 +48,25 @@ async function main() {
   check('the Chats panel gets this computer and the desktop, and was redrawn', wa.ui.forChats() && wa.ui.forChats().here === 'Laptop' && wa.ui.forChats().list[0].name === 'Desktop' && wa.chatsRefreshed > 0);
   check('this computer\'s tabs get the chip with its name', wa.ui.chipHere() && wa.ui.chipHere().name === 'Laptop' && wa.ui.chipHere().online);
 
+  // ---- the Computers sidebar
+  await wa.commands.get('faustian.machines.show')();
+  check('Computers (the Chats panel\'s monitor icon, the status bar item) brings the sidebar forward', wa.executed.some((x) => x[0] === 'faustian.computers.focus'));
+  const tree = wa.trees.get('faustian.computers');
+  const top = () => tree.getChildren();
+  const node = (label) => top().find((n) => n.label === label);
+  check('the sidebar: this computer first, then the desktop, online, with no chat there yet', top()[0].kind === 'here' && top()[0].label === 'Laptop' && top()[1].label === 'Desktop' && /^online · Steer there · 0 running$/.test(top()[1].description) && tree.getChildren(top()[1]).map((n) => n.label).join() === 'No chats', top().map((n) => [n.label, n.description]));
+  const deskItem = tree.getTreeItem(node('Desktop'));
+  check('...its row: a green circle, open, and the menus of an online computer it may not start agents on', deskItem.iconPath.id === 'circle-filled' && deskItem.iconPath.color.id === 'charts.green' && deskItem.collapsibleState === 2 && /^computer online\b/.test(deskItem.contextValue) && !/\bstart\b/.test(deskItem.contextValue), deskItem);
+  check('...this computer says whether Computer Access is on', top()[0].contextValue === `here ${wa.machines.access().on ? 'accessOn' : 'accessOff'}` && top()[0].description.startsWith('This Computer · access '), top()[0]);
+  const redrawnBefore = wa.redrawn.get('faustian.computers');
+
   // ---- another computer's chat in a tab
   const temel = wb.openChat('Varyemez Temel', { cwd: shop, brain: async (text) => `Temel heard: ${text}` });
   await until(() => (wa.ui.forChats().list[0].chats || []).some((x) => x.nickname === 'Varyemez Temel'));
   const remoteRow = wa.ui.forChats().list[0].chats.find((x) => x.nickname === 'Varyemez Temel');
   check('the Chats panel shows the desktop\'s chat under it', !!remoteRow && remoteRow.key.startsWith(`${desktop.id}:`));
+  const chatNode = tree.getChildren(node('Desktop'))[0];
+  check('...and the sidebar, redrawn when the hub said so, under the desktop: the Chats panel\'s row', wa.redrawn.get('faustian.computers') > redrawnBefore && chatNode.kind === 'chat' && chatNode.label === 'Varyemez Temel' && chatNode.description === `${remoteRow.who} · shop` && chatNode.key === remoteRow.key, chatNode);
   check('its row says the name once: the title, then the tool and account, and the project', remoteRow && remoteRow.title === 'Varyemez Temel' && !remoteRow.who.includes('Varyemez Temel') && remoteRow.project === 'shop', remoteRow);
   const tab = wa.ui.openRemote(remoteRow.key);
   check('it opens in a tab titled with the computer', tab && tab.panel.title === 'Varyemez Temel · Desktop', tab && tab.panel.title);
@@ -62,6 +76,8 @@ async function main() {
   const first = updates().find((u) => u.full);
   check('the tab gets the chat with the computer\'s chip, and nothing to hand over to or link here', first && first.meta.machine.name === 'Desktop' && first.meta.machine.online && !first.meta.remote.readOnly && first.meta.accounts.length === 0 && first.meta.peers.length === 0, first && first.meta);
   check('opening it again brings the same tab forward', wa.ui.openRemote(remoteRow.key) === tab && tab.panel.revealed === 1);
+  const click = tree.getTreeItem(chatNode).command;
+  check('a click on the chat in the sidebar opens its tab', click.command === 'faustian.machines.openChat' && await wa.commands.get(click.command)(...click.arguments) === tab && tab.panel.revealed === 2, click);
   await tab.panel.fromPage({ type: 'send', text: 'hello from the tab' });
   await until(() => updates().some((u) => (u.items || []).some((i) => i.kind === 'agent' && /Temel heard: hello from the tab/.test(i.text))), 8000);
   check('a message from the tab reaches the desktop, and the reply streams into the tab', temel.items.some((i) => i.kind === 'user' && i.text === 'hello from the tab') && updates().some((u) => (u.items || []).some((i) => /Temel heard/.test(i.text || ''))));
@@ -82,7 +98,7 @@ async function main() {
   check('an edit\'s diff opens from what the tab has, both sides read-only', diff && provider.provideTextDocumentContent(diff[1]) === 'old line' && provider.provideTextDocumentContent(diff[2]) === 'new line' && /a\.txt on Desktop/.test(diff[3]), diff);
 
   // ---- See only: the composer goes, the banner says why
-  await wb.commands.get('faustian.machines.show')();
+  await wb.commands.get('faustian.machines.openPage')();
   const pageB = wb.panels.find((p) => p.viewType === 'faustian.machinesTab');
   const laptopId = wb.machines.list()[0].id;
   wb.pick = (items) => items.find((i) => i.level === 'see');
@@ -95,6 +111,8 @@ async function main() {
   await pageB.fromPage({ type: 'grants', id: laptopId });
   await until(() => (wa.machines.list()[0].theirGrants || {}).level === 'start' && wb.machines.list()[0].grants.level === 'start');
   check('Start Agents, in known projects, saved', wb.machines.list()[0].grants.level === 'start' && wb.machines.list()[0].grants.folders === 'projects', wb.machines.list()[0].grants);
+  await until(() => /\bstart\b/.test(node('Desktop').contextValue));
+  check('the laptop\'s sidebar now offers Start An Agent There on the desktop, and says what it may do there', /\bstart\b/.test(node('Desktop').contextValue) && /Start Agents there/.test(node('Desktop').description), node('Desktop'));
 
   // ---- New Agent: where?
   const picks = [];
@@ -115,8 +133,10 @@ async function main() {
 
   // ---- offline: the banner, and a message waits in the outbox
   wa.answer = (text, buttons) => (/Will be sent when/.test(text) ? undefined : yes(text, buttons));
-  await wb.machines.request('access', { on: false });
+  await wb.commands.get('faustian.machines.accessOff')();
   await until(() => !wa.machines.list()[0].online, 8000);
+  await until(() => node('Desktop').contextValue.startsWith('computer offline'));
+  check('Turn Off Computer Access on the desktop: the laptop\'s sidebar shows it offline, grey, since when, with Reconnect', /^offline since /.test(node('Desktop').description) && node('Desktop').icon === 'circle-outline' && !/\bstart\b/.test(node('Desktop').contextValue), node('Desktop'));
   await until(() => updates().some((u) => !u.meta.machine.online));
   const off = [...updates()].reverse().find((u) => !u.meta.machine.online);
   check('offline: the chip turns grey and the banner says since when', off && /is offline since/.test(off.meta.remote.banner), off && off.meta.remote);
@@ -124,7 +144,7 @@ async function main() {
   check('a message typed then waits in the outbox, and the user is told', wa.questions.some((q) => /Will be sent when Desktop is back: while you were away/.test(q)), wa.questions.slice(-2));
   await tab.panel.fromPage({ type: 'decide', item: 'x', option: 'y' });
   check('a card answered then is refused: Desktop is offline', /Desktop is offline/.test(wa.warnings[wa.warnings.length - 1]), wa.warnings.slice(-1));
-  await wb.machines.request('access', { on: true });
+  await wb.commands.get('faustian.machines.accessOn')();
   await until(() => temel.items.some((i) => i.kind === 'user' && i.text === 'while you were away'), 40000);
   check('...and is delivered when the desktop is back', temel.items.filter((i) => i.text === 'while you were away').length === 1);
   await until(() => wa.machines.list()[0].online);
@@ -149,12 +169,13 @@ async function main() {
 
   // ---- rename and unpair from the page
   wa.input = () => 'Big Desktop';
-  await page.fromPage({ type: 'rename', id: desktop.id });
+  await wa.commands.get('faustian.machines.rename')(node('Desktop'));
   await until(() => wa.machines.list()[0].name === 'Big Desktop');
-  check('Rename from the Computers page', wa.machines.list()[0].name === 'Big Desktop');
+  check('Rename from the sidebar', wa.machines.list()[0].name === 'Big Desktop' && !!node('Big Desktop'));
   await page.fromPage({ type: 'unpair', id: desktop.id });
   await until(() => !wa.machines.list().length && !wb.machines.list().length);
   check('Unpair from the Computers page unpairs both', !wa.machines.list().length && !wb.machines.list().length && wa.ui.forChats() === null);
+  check('...and the sidebar is empty again, so its welcome shows', tree.getChildren().length === 0);
 
   check('no secret crossed into the laptop\'s window', !JSON.stringify([wa.panels.map((p) => p.posted), wa.logs]).includes('SECRET-ENV'));
   await sleep(200);

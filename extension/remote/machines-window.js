@@ -39,8 +39,14 @@ function create(host) {
   /** The window joined a hub (again): it gets the settings, and the list is read. */
   async function joined() {
     if (host.settings) { await request('settings', { settings: host.settings() }, 5000); }
+    await reload();
+  }
+
+  /** Reads the list again (Refresh in the Computers sidebar). */
+  async function reload() {
     const r = await request('list', {}, 5000);
     if (r.ok) { list = r.data.list; access = r.data.access; name = r.data.name; emit(); }
+    return r;
   }
 
   /** What the hub sends about computers. True when it was one of ours. */
@@ -132,7 +138,7 @@ function create(host) {
   }
 
   return {
-    request, joined, onHub, answer,
+    request, joined, reload, onHub, answer,
     list: () => list, access: () => access, name: () => name,
     onChange: (fn) => { listeners.add(fn); return { dispose: () => listeners.delete(fn) }; },
     /** A remote chat tab's handler of the hub's events for it. */

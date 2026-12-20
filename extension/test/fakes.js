@@ -59,7 +59,11 @@ function vscodeFor(win) {
     ViewColumn: { Active: -1, Beside: -2 },
     ProgressLocation: { Notification: 15, Window: 10 },
     QuickPickItemKind: { Separator: -1 },
-    ThemeIcon: class { constructor(id) { this.id = id; } },
+    ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
+    ThemeColor: class { constructor(id) { this.id = id; } },
+    TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    EventEmitter: class { constructor() { this.fns = []; this.event = (fn) => { this.fns.push(fn); return { dispose() {} }; }; } fire(x) { for (const fn of this.fns) { fn(x); } } },
     Uri: { from: fakeUri, file: (p) => fakeUri({ path: p }), parse: (s) => fakeUri({ scheme: s.split(':')[0], path: s.slice(s.indexOf(':') + 1) }), joinPath: (u, ...more) => fakeUri({ scheme: u.scheme, path: [u.path, ...more].join('/') }) },
     commands: {
       registerCommand: (id, fn) => { win.commands.set(id, fn); return { dispose() {} }; },
@@ -72,6 +76,8 @@ function vscodeFor(win) {
     window: {
       createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
       createWebviewPanel: (viewType, title) => fakePanel(win, viewType, title),
+      // A tree view: its provider is kept in `trees`, and how often it was told to redraw.
+      createTreeView: (id, options) => { const p = options.treeDataProvider; win.trees.set(id, p); win.redrawn.set(id, 0); if (p.onDidChangeTreeData) { p.onDidChangeTreeData(() => win.redrawn.set(id, win.redrawn.get(id) + 1)); } return { dispose() {} }; },
       // A pick from a list: what the test says (`win.pick(items, options)`), else nothing.
       showQuickPick: async (items, options) => { const list = await items; win.picks.push({ items: list, options }); return win.pick(list, options); },
       showInputBox: async (options) => { win.inputs.push(options); return win.input(options); },
@@ -225,7 +231,7 @@ async function fakeWindow(label, settings = {}, opts = {}) {
   if (opts.home) { process.env.HOME = opts.home; process.env.USERPROFILE = opts.home; }
   const win = { label, home: opts.home || null, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: () => undefined,
     // The screens (`opts.ui`): panels opened, commands, picks and inputs, files shown.
-    panels: [], commands: new Map(), executed: [], picks: [], inputs: [], shown: [], providers: new Map(), pick: () => undefined, input: () => undefined, clipboard: '' };
+    panels: [], trees: new Map(), redrawn: new Map(), commands: new Map(), executed: [], picks: [], inputs: [], shown: [], providers: new Map(), pick: () => undefined, input: () => undefined, clipboard: '' };
   require.cache[VSCODE] = { id: VSCODE, filename: VSCODE, loaded: true, exports: vscodeFor(win) };
   const i18n = require('../i18n');
   i18n.setLanguage('en');

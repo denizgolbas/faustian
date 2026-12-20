@@ -38,6 +38,9 @@ let disposed = false;
 const following = new Set();
 const lastActivity = new Map();
 const waiting = new Map(); // devices request -> resolve
+/** Called when the hub's status changes (phones connect, pair or are removed): the Computers sidebar. */
+const statusListeners = new Set();
+const statusChanged = () => { for (const fn of statusListeners) { try { fn(status); } catch { /* the listener's own problem */ } } };
 /** Work items (workitems/window.js): operations waiting for their result, and the handler of what the hub sends. */
 const calls = new Map();
 let nextCall = 1;
@@ -54,7 +57,8 @@ function init(h) {
   host = h;
   previews = phoneFiles.create(h);
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
-  item.command = 'faustian.remote.menu';
+  // The Computers sidebar lists phones and computers; Phone Access is in its title's menu.
+  item.command = 'faustian.machines.show';
   host.context.subscriptions.push(item, { dispose: () => { disposed = true; if (conn) { conn.destroy(); } } });
   // Every window joins the hub, starting it when none runs: agents and Link clients need it whether
   // or not phone access is on.
@@ -124,7 +128,7 @@ async function join(start) {
       onHub(m).catch((err) => log('remote message failed', { error: err.message }));
     }
   });
-  s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
+  s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); statusChanged(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
   send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
   await sendConfig(false);
@@ -167,6 +171,7 @@ async function onHub(m) {
     case 'status':
       status = m;
       showStatus();
+      statusChanged();
       if (pairPanel) { pairPanel.webview.postMessage({ type: 'status', status: m }); }
       if (!m.on) { closePairing(); }
       break;
@@ -175,7 +180,7 @@ async function onHub(m) {
       break;
     case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
     case 'pairing': showPairing(m.link, m.expires); break;
-    case 'paired': closePairing(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
+    case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
       const yes = t('remoteApproveYes');
       const pick = await vscode.window.showWarningMessage(t('remoteApprove', m.name), { modal: true, detail: t('remoteApproveDetail', m.compare) }, yes);
@@ -395,13 +400,26 @@ p{max-width:520px;line-height:1.5;margin:0;color:var(--vscode-descriptionForegro
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
 
+/** The paired phones; two askers at once (the sidebar and Phone Devices) share one question. */
+let devicesAsked = null;
 function devices() {
   if (!conn) { return Promise.resolve([]); }
-  return new Promise((resolve) => {
+  if (devicesAsked) { return devicesAsked; }
+  devicesAsked = new Promise((resolve) => {
     waiting.set('devices', resolve);
     send({ t: 'devices' });
     setTimeout(() => { if (waiting.delete('devices')) { resolve([]); } }, 3000);
-  });
+  }).finally(() => { devicesAsked = null; });
+  return devicesAsked;
+}
+
+/** Removes a paired phone after asking: it can no longer connect until it is paired again. */
+async function removePhone(id, name) {
+  const yes = t('remoteRevokeYes');
+  if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', name), { modal: true }, yes)) !== yes) { return false; }
+  send({ t: 'revoke', device: id });
+  setTimeout(statusChanged, 300);
+  return true;
 }
 
 async function showDevices() {
@@ -422,8 +440,7 @@ async function showDevices() {
   }))], { placeHolder: t('remoteDevicesTitle') });
   if (!pick) { return; }
   if (pick.computer) { vscode.commands.executeCommand('faustian.machines.show'); return; }
-  const yes = t('remoteRevokeYes');
-  if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', pick.label.replace(/^\$\([^)]*\) /, '')), { modal: true }, yes)) === yes) { send({ t: 'revoke', device: pick.id }); }
+  await removePhone(pick.id, pick.label.replace(/^\$\([^)]*\) /, ''));
 }
 
 async function turnOn() {
@@ -516,4 +533,8 @@ const hubReady = () => connect(true);
 function devSend(msg) { send(msg); }
 const devConnected = () => !!(conn && !conn.destroyed);
 
-module.exports = { useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/** The paired phones, from the hub (name, last seen, online); called again when the status changes. */
+const phones = () => devices();
+const onStatus = (fn) => { statusListeners.add(fn); return { dispose: () => statusListeners.delete(fn) }; };
+
+module.exports = { phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
