@@ -106,7 +106,11 @@ function scriptText(platform = process.platform, exe = process.execPath, tick = 
         '@echo off',
         'rem Faustian\'s alarm clock for scheduled jobs: starts the hub, which runs what is due.',
         'rem Faustian rewrites this file each time it starts.',
-        ...(store ? msstore.cmdLines('__jobs-tick', exe, tick, [gone, 'exit /b 0']) : [
+        ...(store ? msstore.cmdLines('__jobs-tick', exe, tick, [gone, 'exit /b 0'], [
+          'if not errorlevel 1 exit /b 0',
+          `echo %DATE% %TIME% Faustian at ${exe} did not run the tick (exit %ERRORLEVEL%)>> "${p.log}"`,
+          'exit /b 0',
+        ]) : [
           `if not exist "${exe}" (${gone} & exit /b 0)`,
           'set ELECTRON_RUN_AS_NODE=1',
           `"${exe}" "${tick}" %*`,

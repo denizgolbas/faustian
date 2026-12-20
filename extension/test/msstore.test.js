@@ -41,6 +41,7 @@ check('the zip and setup builds: the alarm runs the build by its path', plain.in
 const store = alarm.scriptText('win32', 'C:\\F\\Faustian.exe', 'C:\\F\\tick.js', true).cmd;
 check('the Store build: the alarm goes through the alias', store.includes(`"${msstore.ALIAS}" __jobs-tick %*`), store);
 check('the Store build: this build is the fallback, and a missing app is logged', store.includes('"C:\\F\\Faustian.exe" "C:\\F\\tick.js" %*') && /Faustian is not at C:\\F\\Faustian\.exe any more>> ".*tick\.log"\r\nexit \/b 0/.test(store), store);
+check('the Store build: a fallback that cannot run is logged, and the alarm still ends quietly', /tick\.js" %\*\r\nif not errorlevel 1 exit \/b 0\r\necho .*did not run the tick \(exit %ERRORLEVEL%\)>> ".*tick\.log"\r\nexit \/b 0\r\n$/.test(store), store);
 check('the alarm script uses CRLF', !/[^\r]\n/.test(store));
 check('macOS and Linux are untouched by the flag', alarm.scriptText('linux', '/opt/f', '/opt/tick.js', true).bin === alarm.scriptText('linux', '/opt/f', '/opt/tick.js', false).bin);
 

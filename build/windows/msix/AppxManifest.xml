@@ -42,7 +42,13 @@
   </Resources>
 
   <Applications>
-    <!-- The editor. -->
+    <!--
+      The editor, and the `faustian` command as its app execution alias. One application only: the
+      Store takes one per package. An alias must start an exe of the package, and Faustian.exe is
+      a windowed program, which a terminal neither waits for nor shows the output of, so the alias
+      starts bin\faustian.exe, a small console launcher (launcher.cs). It runs cli\launch.js with
+      Faustian.exe as Node: the CLI for its commands, the editor for anything else.
+    -->
     <Application Id="Faustian" Executable="Faustian.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Faustian"
@@ -52,23 +58,6 @@
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" ShortName="Faustian" />
       </uap:VisualElements>
-    </Application>
-
-    <!--
-      The `faustian` command: an app execution alias, which must start an exe of the package.
-      bin\faustian.exe is a small console launcher (launcher.cs) that runs cli\launch.js with
-      Faustian.exe as Node: the CLI for its commands, the editor for anything else. No Start menu
-      entry of its own.
-    -->
-    <Application Id="FaustianCommand" Executable="bin\faustian.exe" EntryPoint="Windows.FullTrustApplication"
-      desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
-      <uap:VisualElements
-        DisplayName="Faustian command"
-        Description="The faustian command."
-        BackgroundColor="transparent"
-        Square150x150Logo="Assets\Square150x150Logo.png"
-        Square44x44Logo="Assets\Square44x44Logo.png"
-        AppListEntry="none" />
       <Extensions>
         <uap5:Extension Category="windows.appExecutionAlias" Executable="bin\faustian.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">

@@ -25,13 +25,15 @@ function inStore(here = __dirname) {
  * Batch-file lines that run one of launch.js's entries (`__jobs-tick`, `__mcp-server`) with the
  * file's own arguments: through the alias when it is there, else this build directly (until the
  * next update, or when the user turned the alias off in Settings). `missing` are the lines for
- * when neither is there (the app was uninstalled).
+ * when neither is there (the app was uninstalled), `failed` the lines after the direct way (an
+ * uninstalled package's folder can stay a while after its alias went, and refuse to run).
  * @param {string} entry The launch.js entry.
  * @param {string} exe This build's Faustian.exe.
  * @param {string} script The script the entry runs, for the direct way.
  * @param {string[]} missing
+ * @param {string[]} [failed]
  */
-function cmdLines(entry, exe, script, missing) {
+function cmdLines(entry, exe, script, missing, failed = []) {
   return [
     `if not exist "${ALIAS}" goto direct`,
     `"${ALIAS}" ${entry} %*`,
@@ -42,6 +44,7 @@ function cmdLines(entry, exe, script, missing) {
     ':run',
     'set ELECTRON_RUN_AS_NODE=1',
     `"${exe}" "${script}" %*`,
+    ...failed,
   ];
 }
 
