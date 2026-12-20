@@ -81,43 +81,103 @@
     return null;
   }
 
-  function nextFrame(s) {
+  /** The next frame of a handshake. With a time limit, it gives up on a computer that stays silent. */
+  function nextFrame(s, timeout = 0) {
     return new Promise((resolve) => {
       s.onmessage = (e) => { try { resolve(JSON.parse(e.data)); } catch { resolve(null); } };
       s.onclose = () => resolve(null);
+      if (timeout) { setTimeout(() => resolve(null), timeout); }
     });
+  }
+
+  /** Which try to connect is the latest: an older one that is still under way gives up. */
+  let attempt = 0, retry = null, pairing = false, trying = 0;
+  /** One more try later, unless something connects first. */
+  function again(fp, ms) { clearTimeout(retry); retry = setTimeout(() => { if (!sock && !pairing) { connect(fp); } }, ms); }
+
+  /** The connection is given up: nothing more is heard from it, and whoever waited for an answer is told. */
+  function drop() {
+    const s = sock;
+    sock = null; channel = null;
+    if (s) { s.onclose = null; s.onmessage = null; try { s.close(); } catch { /* already closed */ } }
+    const asked = [...waiting.values()];
+    waiting.clear(); chunks.clear();
+    for (const done of asked) { done({ ok: false, error: W.offline }); }
   }
 
   async function connect(fp) {
     const pc = store.computers[fp];
     if (!pc) { showPair(); return; }
+    const turn = ++attempt;
+    trying = Date.now();
+    clearTimeout(retry);
+    drop();
     status(W.connecting, 'wait');
-    screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.connecting)}</p></div>`);
+    // A chat that is open stays on the screen while its connection comes back; anything else gives way to the wait.
+    const chatOpen = () => !!(following && following.key && following.frame);
+    if (!chatOpen()) {
+      if (following) { following = null; $('#back').hidden = true; }
+      screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.connecting)}</p></div>`);
+    }
+    const failed = () => { trying = 0; if (chatOpen()) { status(W.offline, ''); again(fp, 5000); } else { showOffline(fp); } };
     const got = await reach(pc.addresses || []);
-    if (!got) { showOffline(fp); return; }
+    if (turn !== attempt) { if (got) { got.s.close(); } return; }
+    if (!got) { failed(); return; }
     const n = C.random(16);
     got.s.send(JSON.stringify({ t: 'hello', v: 1, device: pc.device, n: C.b64(n) }));
-    const hello = await nextFrame(got.s);
+    const hello = await nextFrame(got.s, 8000);
+    if (turn !== attempt) { got.s.close(); return; }
     if (!hello || hello.t !== 'hello') {
-      if (hello && hello.e === 'unknown-device') { delete store.computers[fp]; save(store); message(W.unknown); return; }
-      showOffline(fp); return;
+      got.s.onclose = null; got.s.close();
+      if (hello && hello.e === 'unknown-device') { trying = 0; delete store.computers[fp]; save(store); following = null; $('#tabs').hidden = true; $('#back').hidden = true; previews.close(); message(W.unknown); return; }
+      failed(); return;
     }
     start(got, fp, C.sessionKeys(C.x25519(C.unb64(pc.priv), C.unb64(pc.hubPub)), n, C.unb64(hello.n)));
   }
 
   /** From the handshake on, every frame is encrypted. */
   function start(got, fp, keys) {
-    sock = got.s;
+    clearTimeout(retry);
+    trying = 0;
+    const s = got.s;
+    sock = s;
     channel = C.channel(keys);
     computer = { fp, url: got.url };
     sock.onmessage = (e) => {
       let frame; try { frame = JSON.parse(e.data); } catch { return; }
       const m = channel.unwrap(frame);
-      if (m) { onMessage(m); } else { sock.close(); }
+      if (m) { onMessage(m); } else { s.close(); }
     };
-    sock.onclose = () => { sock = null; channel = null; status(W.offline, ''); setTimeout(() => connect(fp), 3000); };
+    s.onclose = () => { if (sock !== s) { return; } drop(); status(W.offline, ''); again(fp, 3000); };
     send({ t: 'auth' });
   }
+
+  /** The chat that was open is followed again on a new connection: the computer sends all of it, into the same frame. */
+  async function followAgain() {
+    const f = following;
+    if (!f || !f.key || !f.frame) { return; }
+    const r = await request({ t: 'follow', chat: f.key });
+    if (following !== f) { return; }
+    if (!r.ok) { if (sock) { leaveChat(); } return; }
+    if (f.tab === 'previews') { previews.hideTab(); previews.showTab(); }
+  }
+
+  /**
+   * The page is looked at again, or the network is back. A phone that was away often still holds a
+   * connection that died without a word, so it is tried, and a new one is made when it does not answer.
+   */
+  function wake() {
+    if (document.visibilityState !== 'visible' || pairing) { return; }
+    const fp = (computer && computer.fp) || store.current;
+    if (!fp || !store.computers[fp]) { return; }
+    // A try that began before the phone went away was frozen with the page; a fresh one is left to finish.
+    if (!sock) { if (!trying || Date.now() - trying > 6000) { connect(fp); } return; }
+    const s = sock;
+    request({ t: 'list' }, 4000).then((r) => { if (!r.ok && sock === s) { connect(fp); } });
+  }
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('pageshow', wake);
+  window.addEventListener('online', wake);
 
   function send(m) { if (sock && channel) { sock.send(JSON.stringify(channel.wrap(m))); } }
   function request(m, timeout = 60000) {
@@ -131,7 +191,7 @@
         const pc = store.computers[computer.fp];
         pc.name = m.computer; pc.addresses = mergeAddresses(m.addresses, pc.addresses); save(store);
         status(computer.url.startsWith('https://') ? W.tunnel : W.wifi, 'on');
-        $('#heading').textContent = m.computer || 'Faustian';
+        if (following && following.key && following.frame) { followAgain(); } else { $('#heading').textContent = m.computer || 'Faustian'; }
         break;
       }
       case 'addresses': { const pc = store.computers[computer.fp]; pc.addresses = mergeAddresses(m.list, pc.addresses); save(store); break; }
@@ -157,6 +217,11 @@
 
   // ---- Pairing ----
   async function pair(params) {
+    pairing = true;
+    try { await pairWith(params); } finally { pairing = false; }
+  }
+
+  async function pairWith(params) {
     const list = (params.get('a') || '').split(',').filter(Boolean).map(decodeURIComponent);
     const code = params.get('c'), fp = params.get('h');
     history.replaceState(null, '', location.pathname); // the code is not left in the address bar
@@ -216,7 +281,7 @@
     status(W.offline, '');
     screen(`<div class="center"><h2>${esc(W.offline)}</h2><p class="note">${esc(W.offlineHow)}</p>${fp ? `<button class="secondary" id="retry">${esc(W.retry)}</button>` : ''}</div>`);
     const b = $('#retry'); if (b) { b.onclick = () => connect(fp); }
-    if (fp) { setTimeout(() => { if (!sock && !following) { connect(fp); } }, 15000); }
+    if (fp) { again(fp, 15000); }
   }
 
   const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
@@ -235,8 +300,9 @@
   /** Leaves this computer and connects to another paired one. */
   function switchTo(fp) {
     if (computer && computer.fp === fp) { return; }
-    if (sock) { sock.onclose = null; sock.close(); }
-    sock = null; channel = null; chats = []; following = null;
+    attempt++;
+    drop();
+    chats = []; following = null;
     store.current = fp; save(store);
     $('#heading').textContent = nameOf(fp);
     connect(fp);
@@ -313,7 +379,8 @@
     if (msg.type === 'openFile') { if (typeof msg.path === 'string' && msg.path) { previews.openFile(msg.path, msg.line); } return; }
     if (msg.type === 'openDiff') { previews.openDiff(msg.item, msg.index); return; }
     if (msg.type === 'showSubagent') { previews.showSub(msg.item); return; }
-    if (msg.type === 'ready' || msg.type === 'copy') { return; }
+    // What only the editor's own tab keeps (where it was scrolled, its draft, how long drawing took) stays on the phone.
+    if (msg.type === 'ready' || msg.type === 'copy' || msg.type === 'view' || msg.type === 'rendered') { return; }
     if (msg.type === 'attach') { $('#file').click(); return; }
     if (msg.type === 'openLink') { window.open(msg.url, '_blank', 'noopener'); return; }
     if (msg.type === 'autoApprove' && !c.autoApprove && !confirm(W.autoAsk)) { return; }
@@ -371,7 +438,8 @@
     setTimeout(() => openChat(r.data.key), 300);
   }
 
-  $('#back').onclick = () => { if (following && following.key) { send({ t: 'unfollow', chat: following.key }); } $('#heading').textContent = (store.computers[computer && computer.fp] || {}).name || 'Faustian'; showChats(); };
+  function leaveChat() { if (following && following.key) { send({ t: 'unfollow', chat: following.key }); } $('#heading').textContent = (store.computers[computer && computer.fp] || {}).name || 'Faustian'; showChats(); }
+  $('#back').onclick = leaveChat;
 
   // The chat frame asks the page for the computer's strings before chat.js starts. A diff opens
   // on the phone, not in an editor, so its link says so.
