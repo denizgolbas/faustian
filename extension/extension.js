@@ -36,6 +36,9 @@ const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
 const workitems = require('./workitems/window');
+const procs = require('./resources/procs');
+const { Sleeper, reasonText } = require('./sleep');
+const { cleanView } = require('./chatview');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -655,7 +658,55 @@ function toFrontComposer(text) {
 
 /** Each open chat's agent process, for the Resources view. */
 function agentProcesses() {
-  return [...open.values()].map((o) => ({ id: o.session.id, name: o.session.nickname, color: o.session.account.color || TOOL_COLORS[o.session.account.tool], pid: o.session.connection && o.session.connection.child ? o.session.connection.child.pid : 0, state: o.session.state }));
+  return [...open.values()].map((o) => {
+    const s = o.session;
+    const reason = s.sleepReason && !['state', 'recent', 'measuring'].includes(s.sleepReason.key) ? reasonText(s.sleepReason, t) : '';
+    return {
+      id: s.id, name: s.nickname, color: s.account.color || TOOL_COLORS[s.account.tool],
+      pid: !s.sleeping && s.connection && s.connection.child ? s.connection.child.pid : 0, state: s.state,
+      sleeping: !!s.sleeping && !s.waking, freed: s.sleeping ? s.freedBytes || 0 : 0, note: reason ? t('rsAwake', reason) : '',
+    };
+  });
+}
+
+/** Putting idle chats to sleep (sleep.js); set in `activate`. @type {Sleeper|null} */
+let sleeper = null;
+
+/**
+ * The MCP servers a chat's agent may have started: those it was given, those Faustian knows of for
+ * its folder, and those in the account's own Claude settings. Anything else under the agent keeps
+ * the chat awake.
+ */
+function knownServers(session) {
+  const list = [...(session.mcpList || [])];
+  try { list.push(...mcp.all([session.cwd]).filter((x) => x.type === 'stdio')); } catch { /* unreadable: fewer known */ }
+  if (session.account.tool === 'claude' && session.account.directory) {
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(session.account.directory, '.claude.json'), 'utf8'));
+      const add = (map) => { for (const x of Object.values(map || {})) { if (x && x.command) { list.push({ command: x.command, args: x.args || [] }); } } };
+      add(data.mcpServers);
+      add(((data.projects || {})[session.cwd] || {}).mcpServers);
+    } catch { /* no settings of its own */ }
+  }
+  return list;
+}
+
+/** Starts the check that puts idle chats to sleep, every half minute. */
+function startSleeper(context) {
+  sleeper = new Sleeper({
+    sessions: () => [...open.values()].map((o) => o.session),
+    afterMs: () => Math.max(0, Number(vscode.workspace.getConfiguration('faustian.chats').get('sleepAfterMinutes', 15)) || 0) * 60000,
+    list: () => procs.listWithCommands(),
+    known: (s) => ({ agent: TOOLS[s.account.tool] && TOOLS[s.account.tool].binaryEnv ? (s.connection.spec.env || {})[TOOLS[s.account.tool].binaryEnv] : '', servers: knownServers(s) }),
+    ctx: {
+      followed: (s) => remote.followed(s.id),
+      workItemRunning: (s) => workitems.running(s.sessionId),
+    },
+    kill: (pid) => platform.killPid(pid),
+    log,
+  });
+  const timer = setInterval(() => { sleeper.check().catch((err) => log('sleep check failed', { error: String(err && err.message || err).slice(0, 200) })); }, Number(process.env.FAUSTIAN_SLEEP_TICK_MS) || 30000);
+  context.subscriptions.push({ dispose: () => clearInterval(timer) });
 }
 
 /**
@@ -1102,13 +1153,14 @@ function chatsState() {
   const accounts = loadAccounts();
   const used = tokenlog.byChat();
   const openIds = new Set([...open.values()].map((o) => o.session.sessionId).filter(Boolean));
+  const sleepingIds = new Set([...open.values()].filter((o) => o.session.sleeping && !o.session.waking).map((o) => o.session.sessionId));
   return {
     loading: listingChats,
     machines: machinesui.forChats(),
     accounts: accounts.map((a) => ({ id: a.id, who: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
     chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
       const mine = used.get(c.sessionId) || null;
-      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), mine };
+      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), sleeping: sleepingIds.has(c.sessionId), mine };
     }),
   };
 }
@@ -1707,13 +1759,15 @@ let iconDir = null;
 
 /**
  * The chat tab's icon: a dot in the account's colour, with the number of running subagents inside
- * when there are any.
+ * when there are any; a ring in that colour while the chat sleeps.
  */
-function tabIcon(color, count) {
-  const file = path.join(iconDir, `tab-${color.replace('#', '')}-${Math.min(count, 10)}.svg`);
+function tabIcon(color, count, sleeping = false) {
+  const file = path.join(iconDir, `tab-${color.replace('#', '')}-${sleeping ? 'z' : Math.min(count, 10)}.svg`);
   if (!fs.existsSync(file)) {
     const label = count > 9 ? '9+' : String(count);
-    const svg = count
+    const svg = sleeping
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.25" fill="none" stroke="${color}" stroke-width="1.5"/></svg>`
+      : count
       ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="0.5" y="1.5" width="15" height="13" rx="6.5" fill="${color}"/><text x="8" y="11.6" text-anchor="middle" font-family="-apple-system,Segoe UI,Ubuntu,sans-serif" font-size="${label.length > 1 ? 8 : 10}" font-weight="700" fill="#1b1b1b">${label}</text></svg>`
       : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="${color}"/></svg>`;
     fs.mkdirSync(iconDir, { recursive: true });
@@ -1759,7 +1813,9 @@ function chatColumn() {
 
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
-  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), chatColumn(), { retainContextWhenHidden: true });
+  // A hidden chat tab keeps no page (about 130 MB each): the page is made again when the tab shows,
+  // and draws the chat as the extension keeps it (see attachPanel and chatview.js).
+  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), chatColumn(), {});
   attachPanel(context, session, panel);
 }
 
@@ -1788,6 +1844,7 @@ function saveOpenChats() {
       queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
       links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
       autoApprove: !!x.autoApprove,
+      ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
     }));
     try {
       const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
@@ -1819,6 +1876,7 @@ function restoreOpenChats(context) {
     session.reopening = e.sessionId;
     session.autoApprove = !!e.autoApprove;
     session.queued.push(...(Array.isArray(e.queued) ? e.queued.filter((q) => q && q.text) : []));
+    if (typeof e.draft === 'string' && e.draft) { open.get(session.id).view = cleanView({ draft: e.draft, atBottom: true }); }
     log('chat brought back', { account: account.id, nickname: session.nickname, queued: session.queued.length });
     session.start(undefined, e.sessionId);
     back.push([e, session]);
@@ -1862,6 +1920,8 @@ function restoreChats(context) {
 
 /** Wires a chat tab (new, or brought back by the editor) to its session. */
 function attachPanel(context, session, panel) {
+  /** True while the tab's page is there and has said it is ready. */
+  let ready = false;
   // The tab shows the model until the topic is known, then the topic.
   const tabTitle = () => titleOf(session);
   session.account = { ...session.account, logoSvg: toolLogo(session.account.tool) };
@@ -1873,8 +1933,10 @@ function attachPanel(context, session, panel) {
   const runningSubagents = () => session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length;
   let shownSubagents = 0;
   panel.iconPath = tabIcon(shownColor, 0);
-  // Coming to the front brings this chat's own previews with it.
-  panel.onDidChangeViewState(() => { syncTabColor(); if (panel.active) { syncPreview(); } });
+  let shownSleeping = false;
+  // Coming to the front brings this chat's own previews with it. A hidden tab's page is gone: what
+  // happens meanwhile waits in the session, and the new page gets all of it when it is ready.
+  panel.onDidChangeViewState(() => { syncTabColor(); if (!panel.visible) { ready = false; } if (panel.active) { syncPreview(); } });
   syncTabColor();
   panel.webview.html = html(panel.webview, context.extensionUri);
   // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
@@ -1932,7 +1994,6 @@ function attachPanel(context, session, panel) {
   };
 
   let timer = null;
-  let ready = false;
   let lastState = session.state;
   const flush = (full) => {
     timer = null;
@@ -1940,15 +2001,23 @@ function attachPanel(context, session, panel) {
     const update = session.snapshot(full);
     update.meta.machine = machinesui.chipHere();
     session.dirty.clear();
-    if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...update }); }
+    if (ready) {
+      // A new page (first shown, or shown again) gets the view it had: scroll, draft, open boxes.
+      const entry = open.get(session.id);
+      const view = full && entry && entry.view ? { ...entry.view, ...(entry.sub ? { sub: entry.sub } : {}) } : null;
+      panel.webview.postMessage({ type: 'update', full: !!full, ...update, ...(view ? { view } : {}) });
+    }
     remote.chatUpdated(session, { type: 'update', full: !!full, ...update });
     const entry = open.get(session.id);
     if (entry && entry.sub && preview) { preview.updateSub(session.id, session.findItem(entry.sub)); }
     const subagents = runningSubagents();
-    if (subagents !== shownSubagents || colorOf() !== shownColor) {
+    const sleeping = !!session.sleeping && !session.waking;
+    if (subagents !== shownSubagents || colorOf() !== shownColor || sleeping !== shownSleeping) {
+      if (sleeping !== shownSleeping) { refreshChatViews(); }
       shownSubagents = subagents;
       shownColor = colorOf();
-      panel.iconPath = tabIcon(shownColor, subagents);
+      shownSleeping = sleeping;
+      panel.iconPath = tabIcon(shownColor, subagents, sleeping);
     }
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
@@ -1964,6 +2033,8 @@ function attachPanel(context, session, panel) {
 
   panel.webview.onDidReceiveMessage(async (m) => {
     if (m.type === 'ready') { ready = true; flush(true); return; }
+    if (m.type === 'view') { const entry = open.get(session.id); if (entry) { const had = entry.view && entry.view.draft; entry.view = cleanView(m); if ((had || '') !== entry.view.draft) { saveOpenChats(); } } return; }
+    if (m.type === 'rendered') { log('chat drawn', { chat: session.nickname, items: Number(m.items) || 0, drawn: Number(m.drawn) || 0, ms: Number(m.ms) || 0 }); return; }
     await chatAction(context, session, m, (text) => panel.webview.postMessage({ type: 'insert', text }));
   });
   panel.onDidDispose(() => {
@@ -2188,6 +2259,7 @@ function activate(context) {
   // and inspect views are cards of the preview panel.
   dockerui.activate(context, { log, searchPath: SEARCH_PATH, preview: () => preview, showCard: showDockerCard, toChat: toFrontComposer, openLink: (url, how) => openLink(frontChat(), url, how) });
   resourcesui.activate(context, { log, searchPath: SEARCH_PATH, sessions: agentProcesses, docker: dockerui.getService, wantStats: dockerui.wantStats });
+  startSleeper(context);
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },
     { dispose: () => preview.dispose() },

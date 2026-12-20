@@ -3,6 +3,7 @@
 // the accounts' usage readings, and confirms automatic approval, which only the user may do, here.
 'use strict';
 const vscode = require('vscode');
+const { ChatMirror, cleanView } = require('../chatview');
 
 let deps = null;
 let t = (k) => k;
@@ -186,18 +187,24 @@ async function liveChat(rec) {
 function viewRun(chatKey, rec) {
   const there = viewers.get(chatKey);
   if (there) { there.panel.reveal(); return; }
-  const panel = vscode.window.createWebviewPanel('faustianRun', `⏱ ${rec.name}`, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
-  const v = { panel, ready: false, pending: [], rec };
+  // A hidden tab keeps no page: what the run sent is kept here (a ChatMirror) and drawn again,
+  // where it was, when the tab shows (chatview.js).
+  const panel = vscode.window.createWebviewPanel('faustianRun', `⏱ ${rec.name}`, vscode.ViewColumn.Active, { enableScripts: true });
+  const v = { panel, ready: false, pending: [], rec, mirror: new ChatMirror(), view: null, watching: false };
+  panel.onDidChangeViewState(() => { if (!panel.visible) { v.ready = false; } });
   viewers.set(chatKey, v);
   panel.webview.html = deps.chatHtml(panel.webview);
   panel.onDidDispose(() => { viewers.delete(chatKey); deps.remote.toHub({ t: 'runWatch', chat: chatKey, on: false }); });
   panel.webview.onDidReceiveMessage(async (m) => {
     if (m.type === 'ready') {
       v.ready = true;
-      for (const msg of v.pending.splice(0)) { panel.webview.postMessage(msg); }
-      deps.remote.toHub({ t: 'runWatch', chat: chatKey, on: true });
+      v.pending = [];
+      if (v.mirror.meta) { panel.webview.postMessage(v.mirror.full(v.view)); }
+      if (!v.watching) { v.watching = true; deps.remote.toHub({ t: 'runWatch', chat: chatKey, on: true }); }
       return;
     }
+    if (m.type === 'view') { v.view = cleanView(m); return; }
+    if (m.type === 'rendered') { return; }
     if (m.type === 'copy' && typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); return; }
     if (m.type === 'openLink' && /^https?:\/\//.test(String(m.url || ''))) { vscode.env.openExternal(vscode.Uri.parse(m.url)); return; }
     if (m.type === 'openFile' && typeof m.path === 'string') { vscode.commands.executeCommand('vscode.open', vscode.Uri.file(m.path)); return; }
@@ -221,7 +228,9 @@ function viewerMessage(m) {
   const v = viewers.get(m.chat);
   if (!v) { return; }
   if (m.t === 'watched') {
-    if (v.ready) { v.panel.webview.postMessage(m.msg); } else { v.pending.push(m.msg); }
+    // Kept whole here, so a page made again (the tab shown again) draws the run as it is now.
+    v.mirror.apply(m.msg);
+    if (v.ready) { v.panel.webview.postMessage(m.msg); }
     return;
   }
   // The run ended (or its runner went away): the tab keeps what it shows and says so.
