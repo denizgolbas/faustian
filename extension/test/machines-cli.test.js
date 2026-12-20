@@ -126,6 +126,14 @@ async function main() {
   check('...back to steer, as text', back.code === 0 && /Laptop may here: steer/.test(back.out), back.out);
   const two = await run(D.home, ['machine', 'grants', 'Laptop', '--see', '--steer']);
   check('two levels at once: exit 2', two.code === 2);
+  check('...its agents are off by default, and the text says so', /Laptop may here: steer.*agents: off/.test(back.out), back.out);
+  const agentsOn = await run(D.home, ['machine', 'grants', 'Laptop', '--agents', 'on', '--json']);
+  const onG = (jsonLines(agentsOn.out)[0] || {}).here || {};
+  check('machine grants Laptop --agents on turns its agents on, the level kept', agentsOn.code === 0 && onG.agents === true && onG.level === 'steer', agentsOn.out);
+  const agentsOff = await run(D.home, ['machine', 'grants', 'Laptop', '--agents', 'off']);
+  check('...--agents off turns them off again', agentsOff.code === 0 && /agents: off/.test(agentsOff.out), agentsOff.out);
+  const agentsBad = await run(D.home, ['machine', 'grants', 'Laptop', '--agents', 'maybe']);
+  check('...--agents takes on or off: exit 2', agentsBad.code === 2, [agentsBad.code, agentsBad.err]);
 
   // ---- the desktop offline: exit 8, and --queue waits in the outbox
   const off = await run(D.home, ['machine', 'access', 'off']);

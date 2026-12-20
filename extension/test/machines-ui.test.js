@@ -90,7 +90,7 @@ async function main() {
   await until(() => updates().some((u) => u.meta.remote && u.meta.remote.readOnly));
   const seeOnly = [...updates()].reverse().find((u) => u.meta.remote.readOnly);
   check('with See only the laptop\'s tab is read-only, and says so', seeOnly && /lets this computer see its chats/.test(seeOnly.meta.remote.banner), seeOnly && seeOnly.meta.remote);
-  check('...and What It May Do Here was offered with its four levels', wb.picks.some((p) => p.items.length === 4 && p.items.every((i) => i.detail)));
+  check('...and What It May Do Here was offered with its four levels, and its agents switch (off)', wb.picks.some((p) => p.items.filter((i) => i.level).length === 4 && p.items.filter((i) => i.level).every((i) => i.detail) && p.items.some((i) => i.agents === true && !i.label.includes('$(check)'))));
   wb.pick = (items) => items.find((i) => i.level === 'start') || items.find((i) => i.value === 'projects');
   await pageB.fromPage({ type: 'grants', id: laptopId });
   await until(() => (wa.machines.list()[0].theirGrants || {}).level === 'start' && wb.machines.list()[0].grants.level === 'start');

@@ -895,6 +895,7 @@ function create(hub) {
     const chain = Array.isArray(args.chain) ? args.chain.filter((x) => typeof x === 'string').slice(0, 10) : [];
     let linked = false;
     if (who.via === 'chat') {
+      if (!grantsOf.agentsAllowed(l.grants)) { return { ok: false, error: agentsOff(l), code: 'REFUSED' }; }
       if (chain.includes(`${myFp}:${t.key}`)) { return { ok: false, error: `${toName} is waiting for your reply; answer in your reply instead`, code: 'REFUSED' }; }
       if (chain.length > CHAIN_MAX) { return { ok: false, error: `too many agents are waiting on each other across computers (${chain.length})`, code: 'REFUSED' }; }
       const tm = now();
@@ -940,6 +941,7 @@ function create(hub) {
 
   /** An agent started here by another computer. */
   async function incomingStart(l, s, args, from, who) {
+    if (who.via === 'chat' && !grantsOf.agentsAllowed(l.grants)) { return { ok: false, error: agentsOff(l), code: 'REFUSED' }; }
     const win0 = hub.windows.values().next().value;
     if (!win0) { return { ok: false, error: 'no Faustian window is open' }; }
     const accounts = await hub.ask(win0, { kind: 'accounts' });
@@ -981,6 +983,9 @@ function create(hub) {
     if (early) { earlyDone.delete(mid); windowDone(mid, early.reply, early.state); }
     return { ok: true, data: { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder } };
   }
+  /** Why an agent of another computer is refused here: its agents are off for this link. */
+  const agentsOff = (l) => `${myName()} does not let agents of ${l.name} start agents or message chats there; the owner of ${myName()} can turn it on in Computer Access, What It May Do Here (or with faustian machine grants ${JSON.stringify(l.name)} --agents on)`;
+
   /** Chats here started by another computer's agent: they may not start agents themselves. */
   const startedByRemoteAgent = new Set();
 
@@ -1061,9 +1066,11 @@ function create(hub) {
         }
         case 'machine.add': { const l = await addByLink(args.link, asker); return { ok: true, data: machineSummary(l) }; }
         case 'machine.setGrants': {
-          const level = String(args.level || '');
-          if (!grantsOf.LEVELS.includes(level)) { return { ok: false, error: `level is one of ${grantsOf.LEVELS.join(', ')}` }; }
-          return fromWindow(null, { op: 'grants', machine: args.computer, grants: { level, ...(level === 'start' ? { folders: args.anyFolder ? 'any' : 'projects' } : {}) } });
+          const level = args.level === undefined || args.level === '' ? '' : String(args.level);
+          const agents = typeof args.agents === 'boolean' ? { agents: args.agents } : {};
+          if (level && !grantsOf.LEVELS.includes(level)) { return { ok: false, error: `level is one of ${grantsOf.LEVELS.join(', ')}` }; }
+          if (!level && agents.agents === undefined) { return { ok: false, error: `give a level (${grantsOf.LEVELS.join(', ')}) or agents` }; }
+          return fromWindow(null, { op: 'grants', machine: args.computer, grants: { ...(level ? { level } : {}), ...(level === 'start' ? { folders: args.anyFolder ? 'any' : 'projects' } : {}), ...agents } });
         }
         case 'machine.revoke': return fromWindow(null, { op: 'revoke', machine: args.computer });
         case 'machine.rename': return fromWindow(null, { op: 'rename', machine: args.computer, name: args.name });
@@ -1245,6 +1252,9 @@ function create(hub) {
     }
   }
 
+  /** Why this computer's agent may not reach another computer: its agents are off there. */
+  const agentsOffThere = (l) => `${l.name} does not let agents of this computer start agents or message chats there; the owner of ${l.name} can turn it on there, in Computer Access, What It May Do Here`;
+
   /** This side's own rule for its agent reaching another computer's chat (faustian.mcp.agentReach). */
   function reachThere(caller, l, s, theirChat) {
     const reach = (caller.win && caller.win.mcp && caller.win.mcp.reach) || 'ask';
@@ -1275,6 +1285,8 @@ function create(hub) {
     if (!online(l)) {
       // While it is offline, only messages typed or sent by agents wait; the CLI must ask for it.
       if (caller.kind === 'terminal' && !args.outbox) { return { ok: false, error: `${l.name} is offline`, code: 'OFFLINE' }; }
+      // Online, the other computer decides (incomingSend); offline, what it last said: no waiting for a refusal.
+      if (caller.kind === 'chat' && !grantsOf.agentsAllowed(l.theirGrants)) { return { ok: false, error: agentsOffThere(l), code: 'REFUSED' }; }
       const o = queueOut(l, s, { ...wire, from: fromOf(caller, extra) });
       hub.mcpHub.messages.set(msg.id, msg);
       s.sent.set(msg.id, msg);

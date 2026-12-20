@@ -83,18 +83,18 @@ Tests (each runs with `node`, two or three real hubs in scratch homes linked ove
 
 ### Decisions taken while building
 
-Where the plan left a choice open, its own proposal was taken:
+Where the plan left a choice open, its own proposal was taken; the owner then decided the four questions left after building (in 5, 6 and 10):
 
 1. **Pairing** is by a pasted link (`faustian-pair:<addresses>#c=<code>&h=<fingerprint>`), valid once for five minutes, and both screens confirm the same six digits; there is no QR code for computers and no word code. A *reconnect link* (`#h=…&l=<link id>`) re-teaches a paired computer this one's addresses.
 2. **Only my computers** pair (`owner: 'self'`); `--other` and someone else's computer are phase 5. The `owner` choice made on the target is enough (open question 3).
 3. **Pairing is per pair** (open question 2): no shared "my computers" key.
 4. **Who answers B's questions** (open question 1): B's own screen, as proposed; A's `faustian.mcp.agentReach` is checked on A only when it is `linked`, and B's `faustian.machines.agentReach` (`ask`, `linked`, `none`) decides on B.
-5. **Grants on a new link**: Steer (with all accounts and known projects for a later Start) on the target, nothing the other way until that computer's user says so. The accounts list (with usage, never folders) is visible with See; `canStart` says which may be used.
-6. **Agents starting agents on another computer** (open question 8): on, with the caps (6 starts and 60 messages an hour per link), and an agent started that way starts none anywhere.
+5. **Grants on a new link** (the owner's decision): Steer (with all accounts and known projects for a later Start) on the target, nothing the other way until that computer's user says so; Start is turned on by hand. **The accounts list with usage** (never folders) needs **Start**, not See (the owner's decision): with See or Steer, `accounts.list` is refused, and the *Where?* step and the Computers page show no accounts and no usage. `canStart` says which may be used.
+6. **Agents starting agents on another computer** (open question 8, the owner's decision): **off by default for every link**, existing links included, and turned on per link by the owner of the computer reached: *What It May Do Here* (from the Computers page or Computer Access) has a switch *Its Agents May Start Agents And Message Chats Here* apart from the level, and `faustian machine grants <computer> --agents on|off`. It is the grant's `agents` field. Off: an agent's start there and an agent's message to a chat there are both refused, with the reason and where to turn it on (the user's own messages and starts follow the level as before). Checked by the computer reached; while it is offline, the caller refuses with what it last said rather than keep the message in the outbox. On: the caps still apply (6 starts and 60 messages an hour per link), `faustian.machines.agentReach` still decides per chat (`ask` by default), and an agent started that way starts none anywhere.
 7. **Remote history** (open question 4): open chats only.
 8. **Caching B's content on A** (open question 7): nothing on disk; an offline tab keeps what was in memory, read only, with a banner.
 9. **Waking B** (open question 5): no Wake-on-LAN; the target keeps itself awake while another computer works with it (the hub's existing keep-awake).
-10. **mDNS without dns-sd or Avahi** (open question 6): no discovery; known addresses only. A test hub (loopback only) never advertises.
+10. **mDNS** (the owner's decision): discovery on by default (`faustian.machines.discovery`), advertising only while this computer accepts computers; browsing finds paired computers on the local network by the daily tag. Without dns-sd or Avahi (open question 6): no discovery; known addresses only. A test hub (loopback only) never advertises.
 11. **One chat steered from two computers** (open question 9): no holding; both labels show.
 12. **Version skew** (open question 10): handshake version 2 is required; an operation the other side does not know is refused as `unknown operation`, which the screens show.
 13. **Phones** keep handshake version 1 (open question 11).
@@ -354,9 +354,10 @@ No syncing. What the user looks at is fetched when looked at.
 
 | Grant | Operations |
 | --- | --- |
-| `see` | `chats.list`, `chat.read`, `chat.follow`, `accounts.list`, `projects.list`, `file.read`, `file.list`, `reply.wait` |
+| `see` | `chats.list`, `chat.read`, `chat.follow`, `projects.list`, `file.read`, `file.list`, `reply.wait` |
 | `steer` | `chat.send`, `chat.stop`, `permission.answer` (with the limits of *Security*), `post` kinds `option` (non-automatic values), `unqueue`, `steerQueued`, `link` |
-| `start` | `agent.start`, `folders` |
+| `start` | `accounts.list` (with usage; the owner's decision), `agent.start`, `folders` |
+| `agents` (a switch, off by default) | an agent's `agent.start` and `chat.send` from the other computer; the user's own follow the level |
 | `jobs` | `jobs.list`, `jobs.get`, `jobs.history`, `jobs.run`, `runs.get`, `runs.wait`, `runs.cancel` |
 | `devices` | Docker's read and operate rows; simulator operations except `device.erase`, `device.delete` and privacy `reset` |
 

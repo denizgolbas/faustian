@@ -25,6 +25,7 @@
       <div class="head"><i class="dot" style="background:${m.online ? 'var(--ok)' : 'var(--muted)'}"></i><b>${esc(m.name)}</b><span class="badge">${esc(status)}</span>${m.chats.length ? `<span class="badge run">${esc(T('mcRunningAgents', running))}</span>` : ''}</div>
       <div class="kv">
         <span>${esc(T('mcCanHere', ''))}</span><span>${esc(T(LEVEL[m.canHere]))}${m.canHere === 'start' && m.foldersHere === 'any' ? ` · ${esc(T('mcFoldersAny'))}` : ''}</span>
+        <span></span><span>${esc(T(m.agentsHere ? 'mcAgentsHereOn' : 'mcAgentsHereOff'))}</span>
         <span>${esc(T('mcCanThere', ''))}</span><span>${esc(T(LEVEL[m.canThere]))}</span>
         ${m.startedHere ? `<span></span><span>${esc(T('mcStartedHere', m.startedHere))}</span>` : ''}
         ${m.address ? `<span></span><span>${esc(T('mcAddress', m.address))}</span>` : ''}

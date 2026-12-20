@@ -132,7 +132,7 @@ function state() {
     list: list().map((m) => ({
       id: m.id, name: m.name, mine: m.owner === 'self', online: m.online, lastSeen: m.lastSeen, since: m.since, created: m.created,
       keepAccepting: m.keepAccepting, version: m.version, address: m.address, error: m.error,
-      canHere: m.grants.level, canThere: (m.theirGrants || {}).level || 'none', foldersHere: m.grants.folders,
+      canHere: m.grants.level, canThere: (m.theirGrants || {}).level || 'none', foldersHere: m.grants.folders, agentsHere: !!m.grants.agents,
       chats: (m.chats || []).map((x) => ({ key: x.key, nickname: x.nickname, title: x.title || '', state: x.state, tool: x.tool, toolName: x.toolName, account: x.account, project: x.project || '' })),
       outbox: m.outbox || [], startedHere: m.startedHere || 0,
     })),
@@ -176,14 +176,27 @@ async function onAction(m) {
   }
 }
 
-/** What It May Do Here: one level, and for Start whether any folder or known projects only. */
+/**
+ * What It May Do Here: one level, and for Start whether any folder or known projects only; and,
+ * apart from the level, whether its agents may start agents and message chats here (off by default).
+ */
 async function grants(target) {
   const levels = ['none', 'see', 'steer', 'start'];
   const name = { none: 'mcLevelNone', see: 'mcLevelSee', steer: 'mcLevelSteer', start: 'mcLevelStart' };
-  const pick = await vscode.window.showQuickPick(levels.map((l) => ({
-    label: `${target.grants.level === l ? '$(check) ' : ''}${t(name[l])}`, detail: t(`${name[l]}Hint`, target.name), level: l,
-  })), { placeHolder: t('mcGrantsTitle', target.name) });
+  const agentsOn = !!target.grants.agents;
+  const pick = await vscode.window.showQuickPick([
+    ...levels.map((l) => ({ label: `${target.grants.level === l ? '$(check) ' : ''}${t(name[l])}`, detail: t(`${name[l]}Hint`, target.name), level: l })),
+    { label: '', kind: vscode.QuickPickItemKind ? vscode.QuickPickItemKind.Separator : -1 },
+    { label: `${agentsOn ? '$(check) ' : ''}${t('mcAgentsHere')}`, detail: t('mcAgentsHereHint', target.name), agents: !agentsOn },
+  ], { placeHolder: t('mcGrantsTitle', target.name) });
   if (!pick) { return; }
+  if (pick.agents !== undefined) {
+    const r = await machines.request('grants', { machine: target.id, grants: { agents: pick.agents } });
+    if (!r.ok) { fail(r); return; }
+    vscode.window.showInformationMessage(t(pick.agents ? 'mcAgentsSavedOn' : 'mcAgentsSavedOff', target.name));
+    return;
+  }
+  if (!pick.level) { return; }
   const g = { level: pick.level, accounts: ['*'] };
   if (pick.level === 'start') {
     const folders = await vscode.window.showQuickPick([{ label: t('mcFoldersProjects'), value: 'projects' }, { label: t('mcFoldersAny'), value: 'any' }], { placeHolder: t('mcPickFolder', t('mcThisComputer')) });

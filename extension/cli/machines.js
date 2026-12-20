@@ -10,7 +10,7 @@ const link = require('../link/client');
 const SUBCOMMANDS = {
   accept: '[--name N] [--yes]   prints a pairing link for another computer of yours, then asks to allow it',
   add: '<link> [--yes]          pairs with the computer of a pairing link',
-  grants: '<computer> [--none|--see|--steer|--start [--any-folder]]   shows or sets what it may do here',
+  grants: '<computer> [--none|--see|--steer|--start [--any-folder]] [--agents on|off]   shows or sets what it may do here',
   revoke: '<computer> [--yes]   unpairs a computer, on both sides',
   rename: '<computer> <name>    renames a computer, here only',
   access: 'on|off [--hours H]   lets other computers in, or not',
@@ -126,11 +126,13 @@ async function grants(ctx, h) {
   if (!computer) { throw h.usageError('which computer? See faustian machines'); }
   const given = LEVEL_FLAGS.filter((x) => ctx.flags[x]);
   if (given.length > 1) { throw h.usageError(`give one of ${LEVEL_FLAGS.map((x) => `--${x}`).join(', ')}`); }
+  const agents = ctx.flags.agents === undefined ? undefined : { on: true, yes: true, off: false, no: false }[String(ctx.flags.agents).toLowerCase()];
+  if (ctx.flags.agents !== undefined && agents === undefined) { throw h.usageError('--agents takes on or off'); }
   await hubOnly(ctx, h);
-  if (given.length) { await h.call(ctx, 'machine.setGrants', { computer, level: given[0], ...(ctx.flags['any-folder'] ? { anyFolder: true } : {}) }); }
+  if (given.length || agents !== undefined) { await h.call(ctx, 'machine.setGrants', { computer, ...(given.length ? { level: given[0] } : {}), ...(ctx.flags['any-folder'] ? { anyFolder: true } : {}), ...(agents !== undefined ? { agents } : {}) }); }
   const g = await h.call(ctx, 'machine.grants', { computer });
   if (ctx.json) { ctx.emit(g); return h.EXIT.ok; }
-  const what = (x) => `${x.level}${x.level === 'start' ? ` (accounts: ${(x.accounts || []).join(', ') || 'none'}; folders: ${Array.isArray(x.folders) ? x.folders.join(', ') || 'none' : x.folders})` : ''}`;
+  const what = (x) => `${x.level}${x.level === 'start' ? ` (accounts: ${(x.accounts || []).join(', ') || 'none'}; folders: ${Array.isArray(x.folders) ? x.folders.join(', ') || 'none' : x.folders})` : ''}; agents: ${x.agents ? 'on' : 'off'}`;
   ctx.line(`${g.machine} may here: ${what(g.here)}`);
   ctx.line(`This computer may on ${g.machine}: ${what(g.there)}`);
   return h.EXIT.ok;

@@ -65,7 +65,7 @@ async function wsTests() {
 function grantTests() {
   const g = require('../link/machines');
   const ops = require('../link/ops');
-  const want = { see: ['chats.list', 'chat.read', 'chat.follow', 'chat.unfollow', 'accounts.list', 'projects.list', 'file.read', 'file.list', 'hub.status'], steer: ['chat.send', 'chat.stop', 'permission.answer', 'post', 'upload'], start: ['agent.start', 'folders'] };
+  const want = { see: ['chats.list', 'chat.read', 'chat.follow', 'chat.unfollow', 'projects.list', 'file.read', 'file.list', 'hub.status'], steer: ['chat.send', 'chat.stop', 'permission.answer', 'post', 'upload'], start: ['accounts.list', 'agent.start', 'folders'] };
   let all = true;
   for (const [need, names] of Object.entries(want)) {
     for (const op of names) {
@@ -79,6 +79,9 @@ function grantTests() {
   check('grants: an operation not in the table is never allowed, even with start', !g.allows({ level: 'start' }, 'chat.autoApprove') && !g.allows({ level: 'start' }, 'chat.option') && !g.allows({ level: 'start' }, 'machine.setGrants'));
   check('grants: none allows nothing', Object.keys(g.OP_GRANT).every((op) => !g.allows({ level: 'none' }, op)));
   const cleaned = g.clean({ level: 'start', auto: true, accounts: ['acc-1', 7], folders: 'any', phones: true, extra: 1 });
+  check('grants: a new link lets no agent across, mine or another\'s; nothing lets none', g.defaults('self').agents === false && g.defaults('other').agents === false && g.NOTHING.agents === false && !g.agentsAllowed(g.defaults('self')) && !g.agentsAllowed(undefined));
+  check('grants: agents is turned on by itself, and kept when the level changes', g.agentsAllowed(g.clean({ agents: true }, g.defaults('self'))) && g.clean({ agents: true }, g.defaults('self')).level === 'steer' && g.clean({ level: 'start' }, g.clean({ agents: true })).agents === true && g.clean({ agents: 'yes' }).agents === false);
+  check('grants: the accounts and their usage need start, not see or steer', !g.allows({ level: 'see' }, 'accounts.list') && !g.allows({ level: 'steer' }, 'accounts.list') && g.allows({ level: 'start' }, 'accounts.list'));
   check('grants: clean keeps known fields only, and never auto (set in the editor, phase 4)', cleaned.level === 'start' && !('auto' in cleaned) && !('extra' in cleaned) && cleaned.accounts.join() === 'acc-1' && cleaned.folders === 'any');
   check('grants: clean keeps the current level for an unknown one', g.clean({ level: 'root' }, { level: 'see' }).level === 'see');
   check('grants: a new link is Steer on my computer and gives nothing the other way', g.defaults('self').level === 'steer' && g.NOTHING.level === 'none');

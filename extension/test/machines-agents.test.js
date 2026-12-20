@@ -50,6 +50,22 @@ async function main() {
   check('list_chats gives the other computer\'s chats, with the computer and canMessage', remoteTemel && remoteTemel.machine.name === 'Desktop' && remoteTemel.canMessage === 'ask', listed.data);
   const machinesTool = await a.call('list_machines');
   check('list_machines', machinesTool.ok && machinesTool.data.items[0].name === 'Desktop' && machinesTool.data.items[0].canThere === 'start', machinesTool);
+
+  // ---- agents across computers: off for every link until the computer reached turns it on (decision 2)
+  check('a new link lets no agent across, on either side', wb.machines.list()[0].grants.agents === false && wa.machines.list()[0].grants.agents === false && wa.machines.list()[0].theirGrants.agents === false, wb.machines.list()[0].grants);
+  const offMsg = await a.call('send_message', { chat: 'Desktop:Temel', text: 'What is six times seven?', wait: true });
+  check('while off, the desktop refuses an agent\'s message, saying where to turn it on, and asks nobody', !offMsg.ok && /Desktop does not let agents of Laptop/.test(offMsg.text) && /What It May Do Here/.test(offMsg.text) && !temel.items.some((i) => i.kind === 'user') && !wb.questions.some((q) => /wants to message/.test(q)), offMsg);
+  const offStart = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: shop, prompt: 'Say hi' });
+  check('while off, the desktop refuses an agent\'s start too, with the same reason', !offStart.ok && /Desktop does not let agents of Laptop/.test(offStart.text) && [...wb.open.values()].length === 1, offStart);
+  const byUser = await wa.machines.request('call', { machine: 'Desktop', callOp: 'chat.send', args: { chat: 'Temel', text: 'typed by the user' } });
+  check('...while the user\'s own messages still go (the level is Start)', byUser.ok && temel.items.some((i) => i.kind === 'user' && i.text === 'typed by the user'), byUser);
+  const on = await wb.machines.request('grants', { machine: 'Laptop', grants: { agents: true } });
+  await until(() => wa.machines.list()[0].theirGrants.agents === true);
+  check('turned on for this link on the desktop, apart from the level', on.ok && on.data.agents === true && on.data.level === 'start' && wa.machines.list()[0].theirGrants.agents === true, on);
+  // And the laptop lets the desktop's agents in too, for agents asking each other both ways.
+  await wa.machines.request('grants', { machine: 'Desktop', grants: { agents: true } });
+  await until(() => wb.machines.list()[0].theirGrants.agents === true);
+  recep.autoRelays = 0; wa.agentLink.userWrote(recep);
   const asked = await a.call('send_message', { chat: 'Desktop:Temel', text: 'What is six times seven?', wait: true });
   check('an agent asks an agent on the other computer and gets the answer in the same call', asked.ok && asked.data.status === 'replied' && /42/.test(asked.data.reply), asked);
   check('the desktop asked its user first (reach "ask")', wb.questions.some((q) => /Deli Recep \(Laptop\) wants to message Varyemez Temel/.test(q)), wb.questions);
@@ -154,7 +170,9 @@ async function main() {
   await until(() => recep.items.slice(before2).some((i) => /hi from the desktop/.test(i.text || '')), 8000);
   check('New Agent on the desktop with "Report back here": the reply comes to the laptop\'s chat', fromWindow.ok && recep.items.slice(before2).some((i) => /hi from the desktop/.test(i.text || '')), fromWindow);
 
-  // ---- what crosses about accounts
+  // ---- what crosses about accounts: the accounts and their usage need Start (decision 3)
+  const steerOnly = await wb.machines.request('call', { machine: 'Laptop', callOp: 'accounts.list', args: {} });
+  check('with Steer, the other computer gives no accounts and no usage', !steerOnly.ok && /accounts.list needs start/.test(steerOnly.error || ''), steerOnly);
   const accounts = await cli.call('accounts.list', { machine: 'Desktop' });
   check('accounts of the desktop: label, tool, usage left; never a folder', accounts.length === 2 && accounts[0].usage.length === 1 && accounts[0].canStart && !JSON.stringify(accounts).includes('SECRET-DIR') && !('directory' in accounts[0]), accounts);
 
