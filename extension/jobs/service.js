@@ -37,6 +37,12 @@ function create(hub) {
   let watchTimer = null;
   let awake = null;
   let alarmStatus = { installed: false, active: false, note: '' };
+  // Asking the system about the alarm runs a command and waits for it: asked at most once a minute.
+  let alarmStatusAt = 0;
+  const alarmNow = () => {
+    if (Date.now() - alarmStatusAt > 60000) { alarmStatus = alarm.status(); alarmStatusAt = Date.now(); }
+    return alarmStatus;
+  };
   let stopped = false;
 
   const log = (what, data) => hub.log(`jobs: ${what}`, data);
@@ -215,7 +221,7 @@ function create(hub) {
     if (!r) { return; }
     const record = store.readRecord(r.jobId, runId);
     if (record && record.outcome !== 'running') { ended(runId, store.lineOf(record)); return; }
-    const failed = { ...(record || { run: runId, job: r.jobId, name: r.name, start: r.start, trigger: 'launch' }), outcome: 'failed', reason: 'the runner ended unexpectedly', end: Date.now() };
+    const failed = { ...(record || { run: runId, job: r.jobId, name: r.name, start: r.start, trigger: 'launch' }), outcome: r.cancelledBy ? 'cancelled' : 'failed', reason: r.cancelledBy ? `by ${r.cancelledBy}` : 'the runner ended unexpectedly', end: Date.now() };
     try { store.writeRecord(failed); store.appendRun(store.lineOf(failed)); } catch { /* ignore */ }
     ended(runId, store.lineOf(failed));
   }
@@ -328,8 +334,7 @@ function create(hub) {
   function syncAlarm() {
     try {
       const did = alarm.sync(valid(), state, { enabled: settings.enabled !== false });
-      if (did.action !== 'none' && did.action !== 'unchanged') { log('alarm', did); }
-      alarmStatus = alarm.status();
+      if (did.action !== 'none' && did.action !== 'unchanged') { log('alarm', did); alarmStatusAt = 0; }
     } catch (err) { log('alarm failed', { error: err.message }); }
   }
 
@@ -337,7 +342,10 @@ function create(hub) {
   function watch() {
     try {
       store.ensureDir();
-      const w = fs.watch(store.dir(), () => {
+      // Only the job files and the settings: the state, the history and the readings are this
+      // service's own writing, and reading them again would only cost.
+      const w = fs.watch(store.dir(), (event, name) => {
+        if (name && !(/\.json$/.test(String(name)) && !/^(state|quota|alarm)\.json$/.test(String(name)))) { return; }
         clearTimeout(watchTimer);
         watchTimer = setTimeout(() => { load(); syncAlarm(); changed(); }, 300);
       });
@@ -527,7 +535,8 @@ function create(hub) {
         const r = active.get(runId);
         if (!r) { return { ok: false, error: `no such active run: ${runId}` }; }
         log('run cancel asked', { run: runId, by: caller.label });
-        if (r.win) { hub.ask(r.win, { kind: 'cancelRun', chat: r.chatId, by: caller.label }, 10000).catch(() => {}); } else if (r.pid) { platform.killPid(r.pid); }
+        // A runner not joined yet is ended by its process id; lost() then records the cancel.
+        if (r.win) { hub.ask(r.win, { kind: 'cancelRun', chat: r.chatId, by: caller.label }, 10000).catch(() => {}); } else if (r.pid) { r.cancelledBy = caller.label; platform.killPid(r.pid); }
         return { ok: true, data: await waitFor(runId, 45) };
       }
       case 'runs.wait': return { ok: true, data: await waitFor(String(args.run || ''), args.timeoutSeconds || 45) };
@@ -588,8 +597,7 @@ function create(hub) {
         try {
           if (m.op === 'jobs.overview') {
             load();
-            alarmStatus = alarm.status();
-            result = { ok: true, data: { jobs: entries.map(summary), alarm: alarmStatus, settings: store.readSettings(), dir: store.dir(), pausedAll: state.pausedAll } };
+            result = { ok: true, data: { jobs: entries.map(summary), alarm: alarmNow(), settings: store.readSettings(), dir: store.dir(), pausedAll: state.pausedAll } };
           } else if (m.op === 'jobs.confirmAuto') {
             const f = find(m.args && m.args.job);
             if (f.error || !f.entry.job) { result = { ok: false, error: f.error || 'no such job' }; } else {

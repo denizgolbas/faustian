@@ -390,6 +390,7 @@ function onPermission(item, call) {
   const minutes = job.permissions.askMinutes;
   timers.push(setTimeout(() => {
     if (item.decision || finished) { return; }
+    log('nobody answered', { run: record.run, after: job.permissions.afterAsk });
     const entry = decisions.find((d) => d.item === item.id);
     if (job.permissions.afterAsk === 'fail') {
       if (entry) { entry.answer = 'fail'; entry.by = 'timeout'; }
