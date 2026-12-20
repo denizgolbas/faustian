@@ -12,6 +12,7 @@ const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
 const platform = require('../platform');
+const { shownStatus } = require('../usage');
 const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
@@ -236,8 +237,9 @@ async function answer(m) {
         const saved = host.saveDropped(session.cwd, m.name, m.mime, m.data);
         return saved ? { ok: true, data: { insert: '@' + saved + ' ' } } : { ok: false, error: t('dropUnreadable') };
       }
+      // The accounts with their limits (usage.js reads them for the accounts panel); no email or folder.
       case 'accounts':
-        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
+        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', ...shownStatus(host.statusOf ? host.statusOf(a.id) : null) })) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
       case 'previews': case 'file': return previews.answer(m);
@@ -434,7 +436,7 @@ async function showDevices() {
   if (!list.length && !computers.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
   const pick = await vscode.window.showQuickPick([...list.map((d) => ({
     label: `${d.online ? '$(circle-filled) ' : ''}${d.name}`,
-    description: t('remoteLastSeen', new Date(d.lastSeen).toLocaleString()),
+    description: [({ ios: t('remoteAppIos'), android: t('remoteAppAndroid') })[d.client && d.client.os] || '', t('remoteLastSeen', new Date(d.lastSeen).toLocaleString())].filter(Boolean).join(' · '),
     detail: t('remoteRevokeHint'),
     id: d.id,
   })), ...computers.map((m) => ({

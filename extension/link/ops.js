@@ -54,7 +54,7 @@ const OPS = [
     name: 'accounts.list',
     tool: 'list_accounts',
     grant: 'read',
-    description: 'The agent accounts set up in Faustian.',
+    description: 'The agent accounts set up in Faustian, with each one\'s plan and usage limits (percent used, when the limit resets) where its tool reports them.',
     args: {},
   },
   {

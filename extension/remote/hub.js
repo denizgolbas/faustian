@@ -47,6 +47,12 @@ const PROTOCOL = 3;
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
 const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
+/**
+ * What a phone client may count on, told in `ready`: the page sends nothing and reads nothing of it;
+ * the app (mobile/) hides what a hub lacks. `api` is raised when the phone protocol gains calls.
+ */
+const PHONE_API = 2;
+const PHONE_FEATURES = ['client', 'usage'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -182,7 +188,7 @@ function onWindowMessage(win, m) {
       break;
     }
     case 'approveAnswer': { const a = approvals.get(m.id); if (a) { approvals.delete(m.id); a.resolve(!!m.ok); } break; }
-    case 'devices': toWindow(win, { t: 'devices', list: devices.map(({ id, name, created, lastSeen }) => ({ id, name, created, lastSeen, online: [...phones].some((p) => p.authed && p.device && p.device.id === id) })) }); break;
+    case 'devices': toWindow(win, { t: 'devices', list: devices.map(({ id, name, created, lastSeen, client }) => ({ id, name, created, lastSeen, client: client || null, online: [...phones].some((p) => p.authed && p.device && p.device.id === id) })) }); break;
     case 'revoke': revoke(m.device); break;
     case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;
@@ -337,10 +343,11 @@ function onPhone(conn) {
       if (m.t !== 'auth') { conn.close(1008); return; }
       phone.authed = true;
       phone.device.lastSeen = Date.now();
+      if (phone.client) { phone.device.client = phone.client; }
       saveDevices();
       log('phone connected', { device: phone.device.id });
       keepAwake();
-      sendPhone(phone, { t: 'ready', device: phone.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: firstStrings() });
+      sendPhone(phone, { t: 'ready', device: phone.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: firstStrings(), api: PHONE_API, features: PHONE_FEATURES });
       sendPhone(phone, { t: 'chats', list: allChats() });
       sendStatus();
       return;
@@ -385,7 +392,7 @@ async function handshake(phone, f) {
       conn.send(JSON.stringify({ t: 'pairWait' }));
       const approved = await askApproval(name, compare, asker);
       if (!approved) { log('pairing rejected', { name }); conn.send(JSON.stringify({ t: 'error', e: 'rejected' })); conn.close(1008); return; }
-      device = { id: crypto.randomBytes(9).toString('base64url'), name, pub: c.b64(devicePub), created: Date.now(), lastSeen: Date.now() };
+      device = { id: crypto.randomBytes(9).toString('base64url'), name, pub: c.b64(devicePub), created: Date.now(), lastSeen: Date.now(), ...(clientOf(f.client) ? { client: clientOf(f.client) } : {}) };
       devices.push(device);
       saveDevices();
       log('phone paired', { device: device.id, name });
@@ -393,12 +400,21 @@ async function handshake(phone, f) {
     } else { throw new Error('first message'); }
     const hubNonce = crypto.randomBytes(16);
     phone.device = device;
+    // Kept only once the phone proves its key (its first encrypted frame); `hello` itself is not signed.
+    phone.client = clientOf(f.client);
     phone.channel = c.channel(c.sessionKeys(c.sharedSecret(key.priv, c.unb64(device.pub)), phoneNonce, hubNonce));
     conn.send(JSON.stringify({ t: 'hello', n: c.b64(hubNonce), device: device.id }));
   } catch (err) {
     log('handshake failed', { error: err.message });
     conn.close(1008);
   }
+}
+
+/** What a phone says it is (`{ kind: 'app', os, version }` from the app; the page says nothing), checked and cut to size. */
+function clientOf(given) {
+  if (!given || typeof given !== 'object' || given.kind !== 'app') { return null; }
+  const system = given.os === 'ios' || given.os === 'android' ? given.os : 'other';
+  return { kind: 'app', os: system, version: String(given.version || '').slice(0, 20) };
 }
 
 /** Asked in the window that showed the QR code (any window if it has closed); the first answer counts. */

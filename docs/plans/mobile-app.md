@@ -1,8 +1,31 @@
 # Plan: a Faustian app for iPhone and Android
 
-Status: proposal. Nothing here is built yet.
+Status: milestone M1 is built (branch `feature/mobile-app`, see *Built*); M2 to M6 are not. The store accounts and keys (*Left for the owner*) are not made yet.
 
 **About the toolkit.** The owner asked for this by voice, in Turkish. "Expo" (React Native with Expo's tools) is how the request was read. The plan is written for Expo. Where plain React Native or fully native Swift and Kotlin apps would change something, it says so (see *If not Expo*).
+
+## Built
+
+**M1** (December 2026):
+
+- `mobile/`: an Expo SDK 58 app with Expo Router. Pairing by QR code (`expo-camera`) or a pasted link, also `faustian:///pair?link=<pairing link>` from another app or a simulator. The six-digit compare code while the computer asks. Keys and computers in the Keychain / Keystore (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`). The computers list, a computer's chats (by window, waiting first, pull to refresh, *Forget*), and a plain read-only view of a followed chat (M2 replaces it with the native timeline). Reconnecting on return to the foreground. English and Turkish, including the permission texts.
+- `mobile/src/link/`: the connection, the handshake and the channel in TypeScript, without any screen, so the same code runs in Node for the tests. `mobile/modules/faustian-crypto/`: CryptoKit on iOS; `@noble` elsewhere. At start the app checks CryptoKit against the vectors and falls back to `@noble` if it ever disagreed (it does not).
+- The hub (*Changes to the hub*, items 1 and 2): `client` in `pair` and `hello`, kept only after the phone proves its key; `api: 2` and `features` in `ready`; *Phone Devices* says "iPhone app" or "Android app".
+- `extension/test/remote-vectors.json` (made by `remote-vectors.make.js`), checked by `remote-crypto.test.js` against the hub and the page, and by the app's tests.
+- Tests: `npm test` in `mobile/` runs the crypto vectors, the pairing-link parser, and the link against a real hub process with a fake window (pairing with the compare code, a wrong key, a refusal, chats, follow and updates, post and the allowlist, a fresh handshake, revoking).
+- `mobile/scripts/fake-computer.js`: a real hub with a fake window and three chats, approving pairing by itself, for trying the app without the editor.
+- CI: `.github/workflows/mobile.yml` (types, lint, tests; an iOS simulator build that checks the privacy manifest and the export answer; an Android debug build).
+- Tried by hand in the iPhone 17 Pro simulator (iOS 26.5): pairing, the chats, a chat, a restart that reconnects from the Keychain, CryptoKit in use.
+
+**Limits** (after M1, asked for by the owner): the accounts' usage limits on the phone, as the editor's accounts panel shows them.
+- The window's answer to `accounts` (`remote/client.js`) carries each account's plan, limits (5-hour, weekly, a model's own) with their reset times, and why a reading is missing, through `usage.js` `shownStatus`, which `remote/machines-window.js` uses too. Never the email, the sign-in or a folder. The hub tells phones `usage` in `features`; MCP clients get the same through `list_accounts`.
+- The phone page and the app show a *Limits* section under a computer's chats, read when connected and once a minute after (the editor reads the services every few minutes). The page's *New agent* list shows each account's limits on one line.
+- Tests: `mcp-server.test.js` (what the window sends, and what it never sends), the app's `usage.test.ts` and its hub test.
+
+Decided while building:
+- **Expo Router decodes a deep link before reading it**, so the pairing link's fragment arrives as a parameter named `#`; the pair screen puts it back.
+- **The Android build allows clear-text traffic** (`usesCleartextTraffic`), since Same Wi-Fi connections are `ws://` to a LAN address. Their content is end-to-end encrypted; Android's network security config cannot name IP ranges.
+- **The link's tests run in plain Node** (a Jest project without the React Native preset), because the preset replaces `fetch` with a stub.
 
 ## Goal
 
