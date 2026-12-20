@@ -1,7 +1,8 @@
 name: Windows
 
 # Faustian on Windows: the unit tests, the Windows build (zip and installer), a smoke launch of the
-# built app, the installer installing and uninstalling, and the cloudflared download check.
+# built app, the installer installing and uninstalling, and the cloudflared download check. A second
+# job does the same for the Microsoft Store package (MSIX), with an update and the certification kit.
 # Runs by hand and on pull requests that touch the build or the extension.
 on:
   workflow_dispatch:
@@ -105,4 +106,246 @@ jobs:
             ${{ runner.temp }}/smoke/smoke.png
             ${{ runner.temp }}/smoke/app.log
             ${{ runner.temp }}/smoke/home/.faustian/remote/hub.log
+          if-no-files-found: ignore
+
+  # The Microsoft Store package (build/windows/STORE.md): built, signed with a throwaway certificate
+  # made here and trusted on this runner only, installed, smoke-tested through the `faustian` alias,
+  # updated to a second version (the jobs' alarm must survive that), uninstalled, and run through the
+  # Windows App Certification Kit when the runner has it.
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME }}
+      MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER }}
+      MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: VSCodium download cache
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: vscodium-win32-x64-${{ hashFiles('build/VSCODIUM_VERSION') }}-rcedit-2.0.0
+
+      - name: Build
+        shell: bash
+        run: build/build.sh win32-x64 "0.0.0-ci.${{ github.run_number }}"
+
+      # Two versions of one package: the second is the update the jobs' alarm must survive.
+      - name: MSIX packages
+        id: pack
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = '.work/win32-x64/Faustian-win32-x64'
+          $v = "0.0.0-ci.${{ github.run_number }}"
+          & build/windows/msix.ps1 $app $v x64 dist-store 0.0.1.0 "Faustian-$v-win32-x64"
+          & build/windows/msix.ps1 $app $v x64 dist-store/update 0.0.2.0 "Faustian-$v-win32-x64-update"
+          & build/windows/msix-bundle.ps1 dist-store 0.0.1.0 "dist-store/Faustian-$v.msixbundle"
+          Get-ChildItem -Recurse dist-store | Format-Table Length, FullName -AutoSize
+
+      - name: Sign with a throwaway certificate and trust it here
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { 'CN=Faustian Local Build' }
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Faustian CI test' `
+            -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $password = [Guid]::NewGuid().ToString()
+          $pfx = Join-Path $env:RUNNER_TEMP 'msix-test.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 'msix-test.cer'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe | Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          New-Item -ItemType Directory -Force signed | Out-Null
+          foreach ($f in Get-ChildItem dist-store -Recurse -Filter *.msix) {
+            Copy-Item $f.FullName signed
+            & $signtool.FullName sign /fd SHA256 /f $pfx /p $password (Join-Path signed $f.Name)
+            if ($LASTEXITCODE -ne 0) { throw "signing $($f.Name) failed" }
+          }
+          Remove-Item $pfx
+
+      - name: Install
+        id: install
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msix = Get-ChildItem signed -Filter *.msix | Where-Object { $_.Name -notmatch '-update' } | Select-Object -First 1
+          Add-AppxPackage -Path $msix.FullName
+          $name = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { 'Faustian.Local' }
+          $p = Get-AppxPackage -Name $name
+          if (-not $p) { throw 'the package is not installed' }
+          Write-Host "installed $($p.PackageFullName) at $($p.InstallLocation)"
+          "PFN=$($p.PackageFamilyName)" >> $env:GITHUB_ENV
+          "PKG=$name" >> $env:GITHUB_ENV
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\faustian.exe'
+          "FAUSTIAN_ALIAS=$alias" >> $env:GITHUB_ENV
+          foreach ($i in 1..30) { if (Test-Path $alias) { break }; Start-Sleep -Seconds 1 }
+          if (-not (Test-Path $alias)) { throw "the alias is not there: $alias" }
+          Write-Host "PASS the package installs, and its alias is at $alias"
+
+      - name: faustian --version through the alias
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $out = & $env:FAUSTIAN_ALIAS --version
+          if ($LASTEXITCODE -ne 0 -or $out -notmatch '\d+\.\d+') { throw "faustian --version: exit $LASTEXITCODE, $out" }
+          Write-Host "PASS faustian --version through the alias: $out"
+          # A terminal finds it by name with WindowsApps on its PATH (as a signed-in user's is).
+          $env:Path = "$(Split-Path $env:FAUSTIAN_ALIAS);$env:Path"
+          $byName = & faustian --version
+          if ($byName -ne $out) { throw "faustian by name: $byName" }
+          Write-Host "PASS faustian --version by name: $byName"
+
+      - name: Smoke launch through the alias
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          # The scratch folder is under %APPDATA% on purpose: the package turns write virtualization
+          # off, so what the editor writes there must land in the real folder, not the package's copy.
+          $scratch = Join-Path $env:APPDATA 'faustian-msix-smoke'
+          "SMOKE=$scratch" >> $env:GITHUB_ENV
+          node build/windows/smoke.js --command $env:FAUSTIAN_ALIAS $scratch
+          if ($LASTEXITCODE -ne 0) { throw 'the smoke launch failed' }
+
+      - name: Writes under AppData are not virtualized
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $real = Join-Path $env:SMOKE 'ud\Local State'
+          $copy = Join-Path $env:LOCALAPPDATA "Packages\$env:PFN\LocalCache\Roaming\faustian-msix-smoke"
+          if (-not (Test-Path $real)) { throw "the editor's user data is not in the real AppData: $real" }
+          if (Test-Path $copy) { throw "the package kept a private copy: $copy" }
+          Write-Host "PASS the editor wrote $real, and the package has no private copy of it"
+
+      - name: A job's alarm goes through the alias
+        id: alarm
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The runner's own profile: the alarm leaves a scratch home alone (jobs/alarm.js).
+          $jobs = Join-Path $env:USERPROFILE '.faustian\jobs'
+          $folder = Join-Path $env:RUNNER_TEMP 'job-folder'
+          New-Item -ItemType Directory -Force $jobs, $folder | Out-Null
+          @{ v = 1; id = 'msix-smoke'; name = 'msix-smoke'; account = 'smoke'; folder = $folder; prompt = 'nothing'
+             schedule = @{ cron = '0 3 1 1 *'; tz = 'local' }; whenClosed = $true; permissions = @{ allow = @('read'); otherwise = 'reject' } } |
+            ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $jobs 'msix-smoke.json')
+          # `faustian jobs` starts the hub inside the package; the hub writes the alarm for the job.
+          $env:FAUSTIAN_HUB_IDLE_MS = '5000'
+          & $env:FAUSTIAN_ALIAS jobs
+          foreach ($i in 1..60) { schtasks /Query /TN 'Faustian Jobs' 2>$null | Out-Null; if ($LASTEXITCODE -eq 0) { break }; Start-Sleep -Seconds 1 }
+          $xml = schtasks /Query /TN 'Faustian Jobs' /XML | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'the Faustian Jobs task was not made' }
+          if ($xml -notmatch 'faustian-jobs\.vbs') { throw "the task does not run faustian-jobs.vbs: $xml" }
+          $cmd = Get-Content -Raw (Join-Path $env:USERPROFILE '.faustian\bin\faustian-jobs.cmd')
+          Write-Host $cmd
+          if ($cmd -notmatch [regex]::Escape('"%LOCALAPPDATA%\Microsoft\WindowsApps\faustian.exe" __jobs-tick')) { throw 'faustian-jobs.cmd does not go through the alias' }
+          Write-Host 'PASS the Faustian Jobs task is made, and its script starts Faustian through the alias, which follows updates'
+
+      - name: The alarm still works after an update
+        if: ${{ !cancelled() && steps.alarm.outcome == 'success' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $before = Get-AppxPackage -Name $env:PKG
+          Add-AppxPackage -Path (Get-ChildItem signed -Filter '*-update.msix').FullName -ForceApplicationShutdown
+          $after = Get-AppxPackage -Name $env:PKG
+          if ($after.Version -ne '0.0.2.0' -or $after.InstallLocation -eq $before.InstallLocation) { throw "not updated: $($after.PackageFullName)" }
+          Write-Host "PASS updated from $($before.Version) at $($before.InstallLocation) to $($after.Version) at $($after.InstallLocation)"
+          # Nothing of Faustian runs now, and faustian-jobs.cmd still names the old version's folder
+          # as its fallback: the alarm must start the new version through the alias.
+          Get-CimInstance Win32_Process -Filter "Name='Faustian.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          $log = Join-Path $env:USERPROFILE '.faustian\jobs\tick.log'
+          $lines = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
+          $fresh = { if (Test-Path $log) { @(Get-Content $log | Select-Object -Skip $lines) } else { @() } }
+          schtasks /Run /TN 'Faustian Jobs' | Out-Null
+          $how = 'Task Scheduler'
+          foreach ($i in 1..45) { if ((& $fresh) -match 'tick: ') { break }; Start-Sleep -Seconds 1 }
+          if (-not ((& $fresh) -match 'tick: ')) {
+            # A runner may have no interactive logon for the task to run in: run its action instead.
+            $how = 'the task''s own action (wscript faustian-jobs.vbs)'
+            Start-Process wscript.exe -ArgumentList '//B', '//Nologo', (Join-Path $env:USERPROFILE '.faustian\bin\faustian-jobs.vbs') -Wait
+            foreach ($i in 1..30) { if ((& $fresh) -match 'tick: ') { break }; Start-Sleep -Seconds 1 }
+          }
+          $new = & $fresh
+          Write-Host "tick.log: $($new -join ' | ')"
+          if (-not ($new -match 'tick: (hub started|the hub is running)')) { throw "the alarm did not start the hub after the update (through $how)" }
+          $hub = Get-CimInstance Win32_Process -Filter "Name='Faustian.exe'" | Where-Object { $_.CommandLine -match 'hub\.js' } | Select-Object -First 1
+          if (-not $hub) { throw 'no hub runs' }
+          if (-not $hub.ExecutablePath.StartsWith($after.InstallLocation, [StringComparison]::OrdinalIgnoreCase)) { throw "the hub runs from $($hub.ExecutablePath), not the new version" }
+          Write-Host "PASS after the update the alarm ($how) started the hub from the new version: $($hub.ExecutablePath)"
+          $out = & $env:FAUSTIAN_ALIAS --version
+          if ($LASTEXITCODE -ne 0) { throw 'the alias does not answer after the update' }
+          Write-Host "PASS the alias answers after the update: $out"
+
+      - name: Uninstall
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Get-AppxPackage -Name $env:PKG
+          Get-CimInstance Win32_Process -Filter "Name='Faustian.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Remove-AppxPackage -Package $p.PackageFullName
+          if (Get-AppxPackage -Name $env:PKG) { throw 'the package is still installed' }
+          foreach ($i in 1..30) { if (-not (Test-Path $env:FAUSTIAN_ALIAS)) { break }; Start-Sleep -Seconds 1 }
+          if (Test-Path $env:FAUSTIAN_ALIAS) { throw 'the alias is still there' }
+          foreach ($i in 1..30) { if (-not (Test-Path $p.InstallLocation)) { break }; Start-Sleep -Seconds 1 }
+          if (Test-Path $p.InstallLocation) { Write-Warning "the package folder is still there: $($p.InstallLocation)" }
+          $data = Join-Path $env:LOCALAPPDATA "Packages\$env:PFN"
+          if (Test-Path $data) { Write-Warning "the package's data folder is still there: $data" }
+          Write-Host 'PASS Remove-AppxPackage removed the package and its alias'
+          # The alarm task outlives the package (an MSIX runs nothing when it is removed): it must end quietly.
+          $jobsCmd = Join-Path $env:USERPROFILE '.faustian\bin\faustian-jobs.cmd'
+          if (Test-Path $jobsCmd) {
+            cmd /d /c $jobsCmd
+            if ($LASTEXITCODE -ne 0) { throw "faustian-jobs.cmd without the app exits $LASTEXITCODE" }
+            $last = Get-Content (Join-Path $env:USERPROFILE '.faustian\jobs\tick.log') -Tail 1
+            if ($last -notmatch 'Faustian is not at') { throw "faustian-jobs.cmd without the app: $last" }
+            Write-Host "PASS the alarm without the app ends quietly: $last"
+            schtasks /Delete /TN 'Faustian Jobs' /F | Out-Null
+          }
+
+      - name: Windows App Certification Kit
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $appcert)) { Write-Host 'WACK: appcert.exe is not on this runner'; exit 0 }
+          $msix = Get-ChildItem signed -Filter *.msix | Where-Object { $_.Name -notmatch '-update' } | Select-Object -First 1
+          $report = Join-Path (Resolve-Path dist-store).Path 'wack-report.xml'
+          & $appcert reset
+          & $appcert test -appxpackagepath $msix.FullName -reportoutputpath $report
+          if (-not (Test-Path $report)) { throw "WACK wrote no report (exit $LASTEXITCODE)" }
+          [xml]$r = Get-Content $report
+          Write-Host "WACK overall: $($r.REPORT.OVERALL_RESULT)"
+          foreach ($t in $r.SelectNodes('//TEST')) {
+            $res = $t.RESULT.InnerText; if (-not $res) { $res = $t.RESULT }
+            Write-Host ("  {0,-8} {1}" -f $res, $t.NAME)
+            if ($res -eq 'FAIL') { $t.SelectNodes('.//MESSAGE') | ForEach-Object { Write-Host "           $($_.Text)" } }
+          }
+          if ($r.REPORT.OVERALL_RESULT -ne 'PASS') { throw "WACK: $($r.REPORT.OVERALL_RESULT)" }
+
+      - name: Upload the packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: faustian-msix-x64
+          path: |
+            dist-store/*.msix
+            dist-store/*.msixbundle
+            dist-store/wack-report.xml
+            .work/win32-x64/msix-x64.log
+          if-no-files-found: warn
+
+      - name: Upload the smoke launch
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msix-smoke-launch
+          path: |
+            ${{ env.SMOKE }}/smoke.png
+            ${{ env.SMOKE }}/app.log
           if-no-files-found: ignore
