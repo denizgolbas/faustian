@@ -669,7 +669,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     case 'whoami': {
       if (caller.kind === 'chat') {
         const me = allChats().find((x) => x.key === caller.key);
-        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants], mayRunJobs: jobs.mayRun() && !caller.win.runner, inJob: !!caller.win.runner } };
+        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants], mayRunJobs: jobs.mayRun() && !caller.win.runner, mayCreateProjects: workitems.mayCreate() && !caller.win.runner, inJob: !!caller.win.runner } };
       }
       return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
     }

@@ -13,7 +13,10 @@
 // for now; Docker's read rows need only read, and its destroy tier is not offered over Link), jobs
 // (list, run, cancel, pause and resume jobs) and jobsAdmin (create, change and delete them; see
 // jobs/ops.js). `agentsIf: 'mayRunJobs'` gives an operation to agents only while the user lets
-// agents run jobs (faustian.jobs.agentsMayRun); the hub checks it again.
+// agents run jobs (faustian.jobs.agentsMayRun); the hub checks it again. `agentGrant` lets the
+// agents inside Faustian (chat tokens, never outside clients) call an operation with that grant
+// instead of `grant`; project.create uses it, with `agentsIf: 'mayCreateProjects'`
+// (faustian.projects.agentsMayCreate), and the projects service applies an agent's limits.
 // `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
 // keeps it from the agents inside Faustian whatever their grants (see the hub). An argument with
 // `cli: true` is for the user's terminal only and is left out of the MCP tool.
@@ -337,14 +340,19 @@ const OPS = [
   },
   {
     name: 'project.create',
+    tool: 'create_project',
     grant: 'projects',
-    description: 'Create a project in a folder, with its goal as the root item.',
+    // The agents inside Faustian, while the user lets them: only in their own folder (or one inside
+    // it) or a folder open in Faustian, at most 3 a day per chat; the user is told (workitems/service.js).
+    agentGrant: 'items',
+    agentsIf: 'mayCreateProjects',
+    description: 'Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian\'s Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects), at most 3 a day; the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.',
     args: {
-      folder: { type: 'string', required: true, description: 'The project\'s folder (normally a git repository).' },
+      folder: { type: 'string', required: true, description: 'The project\'s folder (normally a git repository); it must exist.' },
       title: { type: 'string', required: true, description: 'The title.' },
       goal: { type: 'string', description: 'The goal, in a few lines.' },
       baseBranch: { type: 'string', description: 'The branch items start from (main by default).' },
-      personal: { type: 'boolean', description: 'Keep the files in ~/.faustian/projects instead of the repository.' },
+      personal: { type: 'boolean', description: 'Keep the files in ~/.faustian/projects instead of the repository (false by default).' },
     },
   },
   {
