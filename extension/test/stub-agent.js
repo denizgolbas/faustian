@@ -8,10 +8,16 @@
 //   FAIL: reason                   ends its reply with OUTCOME: failed: reason
 //   SPAWN                          starts a long-running child process (a stand-in dev server)
 //   TOOL: status                   reports a tool call left in that status (pending, in_progress)
+//   SCHEDULE: {json}               reports a completed Claude Code tool call: {name, input, output}
+//                                  (ScheduleWakeup, CronCreate, CronDelete, Monitor…), as the adapter does
+//   LATER: ms                      after the turn, works on its own (as a scheduled wakeup firing does):
+//                                  sends a few updates with no prompt of the client's open
 // With STUB_AGENT_RESUME=1 it can also continue a chat (session/resume, and session/load, which
 // plays back a few messages; a chat id `stub-long-N` plays back N items of a long chat), as
 // Claude Code does when a sleeping chat wakes. With STUB_AGENT_MCP=1 it starts the stdio MCP servers
 // it is given, as a child process each, as Claude Code does.
+// With STUB_AGENT_FAIL_FILE set, session/resume and session/load fail while that file exists (a
+// chat that cannot be woken); STUB_AGENT_RESUME_DELAY delays their answer by that many ms.
 // It logs what it saw (its pid, the system note, prompts, permission answers) as JSON lines to
 // $STUB_AGENT_LOG, so a test can check it.
 const fs = require('fs');
@@ -61,6 +67,20 @@ async function prompt(id, params) {
       say(sessionId, `spawned ${child.pid}\n`);
     }
     if (cmd === 'TOOL') { write({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: `tool${nextId++}`, title: 'stub tool', kind: 'execute', status: arg || 'in_progress' } } }); }
+    if (cmd === 'SCHEDULE') {
+      const t = JSON.parse(arg);
+      const toolCallId = `sched${nextId++}`;
+      write({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId, title: t.name, kind: 'other', status: 'pending', rawInput: t.input || {}, _meta: { claudeCode: { toolName: t.name } } } } });
+      write({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', ...(t.output !== undefined ? { rawOutput: t.output } : {}), _meta: { claudeCode: { toolName: t.name } } } } });
+    }
+    if (cmd === 'LATER') {
+      const ms = Number(arg) || 0;
+      setTimeout(() => {
+        log('own turn');
+        say(sessionId, 'a scheduled wakeup fired; checking\n');
+        write({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: `own${nextId++}`, title: 'check CI', kind: 'execute', status: 'completed' } } });
+      }, ms);
+    }
     if (cmd === 'HANG') { me.hang = true; log('hanging'); return; }
     if (cmd === 'PERMIT') {
       const toolCall = JSON.parse(arg);
@@ -132,11 +152,13 @@ process.stdin.on('data', (chunk) => {
         if (!RESUME || (m.method === 'session/resume' && process.env.STUB_AGENT_RESUME !== '1')) { write({ id: m.id, error: { code: -32601, message: 'not here' } }); break; }
         // STUB_AGENT_RESUME_FAIL=1: resume refused, as Claude Code refuses a chat it cannot find.
         if (m.method === 'session/resume' && process.env.STUB_AGENT_RESUME_FAIL === '1') { write({ id: m.id, error: { code: -32002, message: 'Resource not found' } }); break; }
+        if (process.env.STUB_AGENT_FAIL_FILE && fs.existsSync(process.env.STUB_AGENT_FAIL_FILE)) { log('continue refused', { method: m.method }); write({ id: m.id, error: { code: -32603, message: 'stub cannot continue' } }); break; }
         const sessionId = m.params.sessionId;
         log(m.method === 'session/resume' ? 'resume' : 'load', { sessionId, cwd: m.params.cwd, mcp: (m.params.mcpServers || []).map((x) => x.name), note: !!m.params.systemPrompt });
         startServers(m.params.mcpServers);
         if (m.method === 'session/load') { replay(sessionId); }
-        write({ id: m.id, result: { configOptions: configOptions() } });
+        const answer = () => write({ id: m.id, result: { configOptions: configOptions() } });
+        if (Number(process.env.STUB_AGENT_RESUME_DELAY) > 0) { setTimeout(answer, Number(process.env.STUB_AGENT_RESUME_DELAY)); } else { answer(); }
         break;
       }
       case 'session/new': {

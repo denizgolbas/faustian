@@ -180,3 +180,4 @@ button.copy:hover { color: var(--fg); }
 /* A long chat: how many earlier items wait above (drawn when scrolled to); a sleeping chat's quiet mark. */
 #log .more { text-align: center; cursor: pointer; opacity: .8; }
 .pill.sleep { opacity: .7; }
+.pill.restart { border-color: var(--accent); }

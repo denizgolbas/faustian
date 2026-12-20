@@ -12,6 +12,10 @@ const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath'
 const PERMISSION_LABELS = { allow_once: 'allowOnce', allow_always: 'allowAlways', reject_once: 'rejectOnce', reject_always: 'rejectAlways' };
 /** What a playback consists of: dropped while a chat wakes (see wake). Settings and commands still count. */
 const MUTED = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'notice', 'compaction_update', 'plan', 'subagent_update', 'session_message', 'usage_update']);
+/** Updates that are the agent at work (not settings, commands or a title). */
+const WORK = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan', 'subagent_update', 'session_message', 'compaction_update']);
+/** Claude Code's tools that leave timers or watches in the agent: their input and result are kept (sleep.js). */
+const SCHEDULERS = new Set(['ScheduleWakeup', 'CronCreate', 'CronDelete', 'Monitor', 'TaskStop']);
 const STOP_TEXTS = { cancelled: 'stopCancelled', max_tokens: 'stopMaxTokens', max_turn_requests: 'stopMaxTurns', refusal: 'stopRefusal' };
 
 class AgentSession {
@@ -34,6 +38,20 @@ class AgentSession {
     this.waking = null;
     /** When the chat last did anything: an item came or changed, or its state changed. */
     this.activeAt = Date.now();
+    /**
+     * A turn the agent started on its own (a scheduled wakeup or cron firing, see sleep.js): when
+     * its first and its last update came. It goes by no session/prompt, so the state stays `idle`.
+     */
+    this.selfTurnStartedAt = 0;
+    this.selfTurnAt = 0;
+    /** True once the chat was closed: a wake under way stops there. */
+    this.closed = false;
+    /**
+     * Messages that could not be sent (the agent could not be started again): handed back so none is
+     * lost; the extension puts the user's own back in the composer. Set by the extension.
+     * @type {(texts: string[]) => void}
+     */
+    this.onUnsent = () => {};
     this.items = [];
     this.options = [];
     this.commands = [];
@@ -226,21 +244,25 @@ class AgentSession {
     // A sleeping chat keeps the message until its agent is back, then sends it (see wake).
     if (this.sleeping) {
       this.queued.push({ text, ...opts });
+      this.onChange();
       this.wake();
-      return;
+      return true;
     }
     if (this.state !== 'idle') {
       // The user's own message joins the running turn; a message with a sender or waiting for its
       // reply needs a turn of its own, so it waits.
       if (['running', 'permission'].includes(this.state) && this.canSteer && !opts.label && !opts.onDone) {
         this.steer(text);
-        return;
+        return true;
       }
       if (['running', 'permission', 'starting'].includes(this.state)) {
         this.queued.push({ text, ...opts });
         this.onChange();
+        return true;
       }
-      return;
+      // A failed or closed chat takes nothing: the message goes back, never dropped in silence.
+      this.unsent([{ text, ...opts }], t('notSentChat'));
+      return false;
     }
     const start = this.items.length;
     this.mcpItem = null;
@@ -283,6 +305,26 @@ class AgentSession {
         finish();
       },
     );
+    return true;
+  }
+
+  /**
+   * Messages that will not be sent: each sender learns it. One waiting for a reply (another agent,
+   * an MCP client) gets `onFail`; the user's own go back to the composer (`onUnsent`); either way
+   * the chat says so.
+   * @param {{text: string, label?: string, onDone?: Function, onFail?: (why: string) => void}[]} list
+   * @param {string} why
+   */
+  unsent(list, why) {
+    if (!list.length) { return; }
+    const own = [];
+    for (const q of list) {
+      if (q.onFail) { try { q.onFail(why); } catch { /* the sender is gone */ } }
+      if (!q.label && !q.onDone) { own.push(q.text); }
+    }
+    this.append({ kind: 'notice', text: t('notSent', list.length, why) });
+    if (own.length) { try { this.onUnsent(own); } catch { /* the tab is gone */ } }
+    AgentSession.log('messages not sent', { chat: this.nickname, count: list.length, own: own.length });
   }
 
   /**
@@ -380,32 +422,43 @@ class AgentSession {
     if (this.waking) { return this.waking; }
     const wanted = this.options.map((o) => ({ id: o.id, category: o.category, current: o.current }));
     const started = Date.now();
+    const CLOSED = Symbol('closed');
     this.waking = (async () => {
       this.setState('starting');
       const spec = this.connection.spec;
-      this.connection = new ACPConnection(spec.executable, spec.args, spec.env, spec.cwd);
-      this.wire(this.connection);
+      const connection = new ACPConnection(spec.executable, spec.args, spec.env, spec.cwd);
+      this.connection = connection;
+      this.wire(connection);
+      // The chat may be closed at any step: the wake then ends there, and leaves nothing running.
+      const still = () => { if (this.closed) { throw CLOSED; } };
       try {
+        still();
         await this.connect();
+        still();
         const caps = this.capabilities.sessionCapabilities || {};
         const params = { sessionId: this.sessionId, cwd: this.cwd, mcpServers: this.mcpServers() };
         let session = null;
         let how = 'resume';
         if (caps.resume) {
           try { session = await this.requestWithNote('session/resume', params); } catch (err) {
+            still();
             if (!this.capabilities.loadSession) { throw err; }
             AgentSession.log('chat resume refused, loading', { chat: this.nickname, error: String(err && err.message || err).slice(0, 200) });
           }
+          still();
         }
         if (!session && this.capabilities.loadSession) {
           how = 'load';
           this.muted = true;
           try { session = await this.requestWithNote('session/load', params); } finally { this.muted = false; }
+          still();
         }
         if (!session) { throw new Error('the agent cannot continue a chat'); }
         if (session && Array.isArray(session.configOptions)) { this.options = parseOptions(session.configOptions); }
         await this.restoreOptions(wanted);
+        still();
         this.sleeping = false;
+        this.wakeFailed = false;
         this.wokeAt = Date.now();
         AgentSession.log('chat awake', { chat: this.nickname, ms: Date.now() - started, how });
         this.setState('idle');
@@ -413,15 +466,46 @@ class AgentSession {
         return true;
       } catch (err) {
         this.sleeping = false;
-        AgentSession.log('chat wake failed', { chat: this.nickname, error: String(err && err.message || err).slice(0, 200) });
-        this.append({ kind: 'notice', text: t('wakeFailed', String(err && err.message || err)) });
+        // Nothing of the failed start stays running.
+        connection.onExit = () => {};
+        try { connection.stop(); } catch { /* already gone */ }
+        if (err === CLOSED || this.closed) { AgentSession.log('chat closed while waking', { chat: this.nickname }); return false; }
+        const why = String(err && err.message || err);
+        AgentSession.log('chat wake failed', { chat: this.nickname, error: why.slice(0, 200) });
+        // It can be started again ("Start again", see restart); what waited for it is handed back.
+        this.wakeFailed = true;
+        this.append({ kind: 'notice', text: t('wakeFailed', why) });
         this.setState('failed');
+        this.unsent(this.queued.splice(0), t('notSentWake'));
+        this.onChange();
         return false;
       } finally {
         this.waking = null;
       }
     })();
     return this.waking;
+  }
+
+  /** True when a failed chat can be started again with the agent's own resume or load. */
+  canRestart() {
+    const caps = this.capabilities || {};
+    return this.state === 'failed' && !this.closed && !!this.sessionId && !!((caps.sessionCapabilities || {}).resume || caps.loadSession);
+  }
+
+  /**
+   * Starts a failed chat's agent again and continues the same chat (resume, else load), as a wake
+   * does: the tab stays as it is. Resolves true once it is back.
+   * @returns {Promise<boolean>}
+   */
+  restart() {
+    if (!this.canRestart()) { return Promise.resolve(false); }
+    // What is left of the old agent goes first.
+    const old = this.connection;
+    old.onExit = () => {};
+    try { old.stop(); } catch { /* already gone */ }
+    this.sleeping = true;
+    AgentSession.log('chat started again', { chat: this.nickname });
+    return this.wake();
   }
 
   /**
@@ -442,6 +526,7 @@ class AgentSession {
   }
 
   close() {
+    this.closed = true;
     this.cancel();
     this.state = 'ended';
     this.connection.stop();
@@ -603,6 +688,13 @@ class AgentSession {
     const u = params.update;
     // While a sleeping chat wakes through session/load, the playback is of what is already shown.
     if (this.muted && MUTED.has(u.sessionUpdate)) { return; }
+    // Work while no prompt of ours runs: a turn the agent started on its own (sleep.js).
+    if (WORK.has(u.sessionUpdate) && this.state === 'idle' && !this.replaying && !this.sleeping) {
+      const now = Date.now();
+      if (!this.selfTurnAt || now - this.selfTurnAt > 60000) { this.selfTurnStartedAt = now; }
+      this.selfTurnAt = now;
+      this.activeAt = now;
+    }
     // The agent also sends updates of a subagent's own session. Its tool calls belong inside the
     // subagent's item; its settings, commands, plan, usage and text are its own, not the chat's (a
     // subagent may run on another model and without plan mode). Who started or ended, and the
@@ -781,6 +873,11 @@ class AgentSession {
     }
     const toolName = u.name || (u._meta && u._meta.claudeCode && u._meta.claudeCode.toolName);
     if (typeof toolName === 'string' && toolName) { tool.name = toolName; }
+    // What a scheduler tool asked for and answered tells how long the agent still has work in it.
+    if (SCHEDULERS.has(tool.name)) {
+      if (u.rawInput && typeof u.rawInput === 'object') { tool.rawInput = u.rawInput; }
+      if (u.rawOutput !== undefined && u.rawOutput !== null) { tool.rawOutput = typeof u.rawOutput === 'string' ? u.rawOutput.slice(0, 4000) : u.rawOutput; }
+    }
     if (typeof u.title === 'string') { tool.title = u.title; }
     if (typeof u.kind === 'string') { tool.toolKind = u.kind; }
     if (typeof u.status === 'string') { tool.status = u.status; }
@@ -862,6 +959,8 @@ class AgentSession {
     const reason = stderr.trim().split('\n').pop() || '';
     this.append({ kind: 'notice', text: t('exited', code) + (reason ? `: ${reason}` : '') });
     this.setState('failed');
+    // What waited for this agent will not go: handed back, never kept in silence.
+    this.unsent(this.queued.splice(0), t('notSentChat'));
   }
 
   /** Name of the model in use, once the agent has reported its settings. */
@@ -911,6 +1010,7 @@ class AgentSession {
         autoApprove: !!this.autoApprove,
         sleeping: !!this.sleeping && !this.waking,
         waking: !!this.waking,
+        restartable: this.canRestart(),
       },
       order: this.items.map((i) => i.id),
       items,

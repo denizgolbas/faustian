@@ -62,4 +62,36 @@ class ChatMirror {
   }
 }
 
-module.exports = { cleanView, ChatMirror, DRAFT_MAX };
+/**
+ * A tab's view with text put in its composer: before what is typed (`prepend`, messages that could
+ * not be sent), or only when the box is empty (a draft kept from before a restart). Null when
+ * nothing changes.
+ */
+function withDraft(view, text, prepend = false) {
+  if (!text) { return null; }
+  const had = (view && view.draft) || '';
+  if (had && !prepend) { return null; }
+  return cleanView({ ...(view || { atBottom: true }), draft: prepend && had ? `${text}\n\n${had}` : text });
+}
+
+/**
+ * The kept list of open chats with each chat's current draft written in (`draftOf(sessionId)`:
+ * the draft, '' for none, null when the chat is not open here). Chats are neither added nor
+ * removed. Returns null when nothing changed.
+ * @param {{sessionId: string, draft?: string}[]} list
+ * @param {(sessionId: string) => string|null} draftOf
+ */
+function mergeDrafts(list, draftOf) {
+  if (!Array.isArray(list)) { return null; }
+  let changed = false;
+  const out = list.map((e) => {
+    const draft = e && e.sessionId ? draftOf(e.sessionId) : null;
+    if (draft === null || draft === undefined || (e.draft || '') === draft) { return e; }
+    changed = true;
+    const { draft: _old, ...rest } = e;
+    return draft ? { ...rest, draft } : rest;
+  });
+  return changed ? out : null;
+}
+
+module.exports = { cleanView, ChatMirror, DRAFT_MAX, withDraft, mergeDrafts };

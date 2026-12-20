@@ -37,8 +37,8 @@ const names = require('./names');
 const platform = require('./platform');
 const workitems = require('./workitems/window');
 const procs = require('./resources/procs');
-const { Sleeper, reasonText } = require('./sleep');
-const { cleanView } = require('./chatview');
+const { Sleeper, reasonText, claudeOwnServers } = require('./sleep');
+const { cleanView, withDraft, mergeDrafts } = require('./chatview');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -673,20 +673,16 @@ function agentProcesses() {
 let sleeper = null;
 
 /**
- * The MCP servers a chat's agent may have started: those it was given, those Faustian knows of for
- * its folder, and those in the account's own Claude settings. Anything else under the agent keeps
- * the chat awake.
+ * The MCP servers a chat's agent was given: those Faustian handed it (`mcpList`), and for Claude
+ * those it starts by itself from the account's own settings and the folder's approved `.mcp.json`
+ * servers (sleep.js `claudeOwnServers`). Nothing else counts as a server: anything else under the
+ * agent keeps the chat awake.
  */
 function knownServers(session) {
-  const list = [...(session.mcpList || [])];
-  try { list.push(...mcp.all([session.cwd]).filter((x) => x.type === 'stdio')); } catch { /* unreadable: fewer known */ }
+  const list = (session.mcpList || []).filter((x) => x && x.command).map((x) => ({ name: x.name, command: x.command, args: x.args || [] }));
   if (session.account.tool === 'claude' && session.account.directory) {
-    try {
-      const data = JSON.parse(fs.readFileSync(path.join(session.account.directory, '.claude.json'), 'utf8'));
-      const add = (map) => { for (const x of Object.values(map || {})) { if (x && x.command) { list.push({ command: x.command, args: x.args || [] }); } } };
-      add(data.mcpServers);
-      add(((data.projects || {})[session.cwd] || {}).mcpServers);
-    } catch { /* no settings of its own */ }
+    const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+    list.push(...claudeOwnServers(read(path.join(session.account.directory, '.claude.json')), read(path.join(session.cwd, '.mcp.json')), session.cwd));
   }
   return list;
 }
@@ -702,7 +698,7 @@ function startSleeper(context) {
       followed: (s) => remote.followed(s.id),
       workItemRunning: (s) => workitems.running(s.sessionId),
     },
-    kill: (pid) => platform.killPid(pid),
+    kill: (pid) => platform.killOne(pid),
     log,
   });
   const timer = setInterval(() => { sleeper.check().catch((err) => log('sleep check failed', { error: String(err && err.message || err).slice(0, 200) })); }, Number(process.env.FAUSTIAN_SLEEP_TICK_MS) || 30000);
@@ -986,6 +982,11 @@ function relay(from, toId, text) {
     onDone: (reply) => {
       log('relay answered', { from: target.nickname, to: from.nickname, chars: (reply || '').length, toState: from.state });
       if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); }
+    },
+    // The other chat could not take it after all (its agent did not come back): the sender learns.
+    onFail: (why) => {
+      log('relay not delivered', { from: from.nickname, to: target.nickname, why });
+      from.append({ kind: 'notice', text: `${t('lUnreachable', target.nickname)} (${why})` });
     },
   });
 }
@@ -1855,6 +1856,24 @@ function saveOpenChats() {
 }
 
 /**
+ * Writes the open chats' drafts into the kept list now (on shutdown). Only drafts change: chats
+ * are neither added nor removed here, as tabs may already be going away.
+ */
+function flushDrafts() {
+  if (!chatsBack || shuttingDown) { return; }
+  try {
+    const list = mergeDrafts(JSON.parse(fs.readFileSync(OPEN_FILE, 'utf8')), (id) => {
+      const o = [...open.values()].find((x) => (x.session.sessionId || x.session.reopening) === id);
+      return o && o.view ? o.view.draft || '' : null;
+    });
+    if (!list) { return; }
+    const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, OPEN_FILE);
+  } catch { /* nothing kept yet, or unreadable: the list must never get in the way */ }
+}
+
+/**
  * Opens again the chats that were open when Faustian was closed, with their queues and the agents
  * they talked with. Chats the editor brought back itself are left as they are.
  */
@@ -1865,7 +1884,9 @@ function restoreOpenChats(context) {
   const back = [];
   for (const e of Array.isArray(list) ? list : []) {
     const there = e && e.sessionId && (openChat(e.sessionId) || [...open.values()].find((o) => o.session.reopening === e.sessionId));
-    if (there) { back.push([e, there.session]); continue; }
+    // Brought back by the editor already: its draft still comes from here (the editor's own copy
+    // may be older, or missing).
+    if (there) { if (typeof e.draft === 'string') { giveDraft(there, e.draft); } back.push([e, there.session]); continue; }
     const account = e && loadAccounts().find((a) => a.id === e.accountId);
     if (!account || !e.sessionId) { continue; }
     let command;
@@ -1912,10 +1933,25 @@ function restoreChats(context) {
       const session = new AgentSession({ account, nickname: !oldNickname(state.nickname) && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
       session.reopening = state.sessionId;
       attachPanel(context, session, panel);
+      // What was being written, as the page kept it.
+      if (typeof state.draft === 'string' && state.draft) { open.get(session.id).view = cleanView({ draft: state.draft, atBottom: true }); }
       log('chat restored', { account: account.id, cwd: session.cwd });
       session.start(undefined, state.sessionId);
     },
   });
+}
+
+/**
+ * Puts text in a chat's composer: kept with the tab's view (a hidden or not yet drawn page gets it
+ * when it is drawn), and given to the page now if it is there. `prepend`: before what is typed;
+ * else only when the box is empty.
+ */
+function giveDraft(entry, text, prepend = false) {
+  const view = entry ? withDraft(entry.view, text, prepend) : null;
+  if (!view) { return; }
+  entry.view = view;
+  try { entry.panel.webview.postMessage({ type: 'draft', text, prepend }); } catch { /* the tab is gone */ }
+  saveOpenChats();
 }
 
 /** Wires a chat tab (new, or brought back by the editor) to its session. */
@@ -1936,13 +1972,18 @@ function attachPanel(context, session, panel) {
   let shownSleeping = false;
   // Coming to the front brings this chat's own previews with it. A hidden tab's page is gone: what
   // happens meanwhile waits in the session, and the new page gets all of it when it is ready.
-  panel.onDidChangeViewState(() => { syncTabColor(); if (!panel.visible) { ready = false; } if (panel.active) { syncPreview(); } });
+  panel.onDidChangeViewState(() => { syncTabColor(); if (!panel.visible) { ready = false; saveOpenChats(); } if (panel.active) { syncPreview(); } });
   syncTabColor();
   panel.webview.html = html(panel.webview, context.extensionUri);
   // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
   agentLink.attach(session);
+  // The user's messages that could not be sent go back in the box, before what is typed there.
+  session.onUnsent = (texts) => {
+    giveDraft(open.get(session.id), texts.join('\n\n'), true);
+    session.append({ kind: 'notice', text: t('notSentBack') });
+  };
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); workitems.turnEnded(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
@@ -2072,9 +2113,11 @@ async function chatAction(context, session, m, insert) {
       }
       session.autoRelays = 0;
       agentLink.userWrote(session);
-      session.send(m.text);
+      // Not taken (its agent is not running): the text went back to the composer, and the sender is told.
+      if (session.send(m.text) === false) { return { notSent: true }; }
       break;
     case 'cancel': session.cancel(); break;
+    case 'restart': session.restart(); break;
     case 'decide': session.decide(m.item, m.option); break;
     case 'option': session.setOption(m.id, m.value); break;
     case 'unqueue': if (Number.isInteger(m.index) && m.index >= 0) { session.queued.splice(m.index, 1); session.onChange(); } break;
@@ -2452,6 +2495,8 @@ function showRunning(context) {
 }
 
 function deactivate() {
+  // A draft typed in the last moments is kept at once, not after the usual wait.
+  flushDrafts();
   shuttingDown = true;
   for (const { session } of open.values()) { session.close(); }
   tokenlog.db.close();

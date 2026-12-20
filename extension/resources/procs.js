@@ -231,25 +231,27 @@ function cpuSeconds(text) {
  */
 function listWithCommands() {
   if (process.platform === 'win32') { return windowsDetailed(); }
+  // The start time (`lstart`, in the C locale) tells a process from a later one given the same id.
   const ps = (fields) => new Promise((resolve, reject) => {
-    execFile('ps', ['-axo', fields], { timeout: 8000, maxBuffer: 32 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(String(out))));
+    execFile('ps', ['-axo', fields], { timeout: 8000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } }, (err, out) => (err ? reject(err) : resolve(String(out))));
   });
-  return Promise.all([ps('pid=,ppid=,rss=,time=,comm='), ps('pid=,command=')]).then(([base, cmds]) => parseDetailed(base, cmds));
+  return Promise.all([ps('pid=,ppid=,rss=,time=,comm='), ps('pid=,lstart=,command=')]).then(([base, cmds]) => parseDetailed(base, cmds));
 }
 
 /** The two `ps` outputs of listWithCommands, joined by pid. */
 function parseDetailed(base, cmds) {
   const commands = new Map();
   for (const line of String(cmds).split('\n')) {
-    const m = /^\s*(\d+)\s(.*)$/.exec(line);
-    if (m) { commands.set(Number(m[1]), m[2].trim()); }
+    const m = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d+:\d+:\d+\s+\d{4})\s(.*)$/.exec(line);
+    if (m) { commands.set(Number(m[1]), { started: Date.parse(m[2].replace(/\s+/g, ' ')) || 0, command: m[3].trim() }); }
   }
   const out = [];
   for (const line of String(base).split('\n')) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
     if (!m) { continue; }
     const pid = Number(m[1]);
-    out.push({ pid, ppid: Number(m[2]), rss: Number(m[3]) * 1024, cpuTime: cpuSeconds(m[4]), comm: m[5], command: commands.get(pid) || m[5] });
+    const c = commands.get(pid) || { started: 0, command: m[5] };
+    out.push({ pid, ppid: Number(m[2]), rss: Number(m[3]) * 1024, cpuTime: cpuSeconds(m[4]), comm: m[5], command: c.command, started: c.started });
   }
   return out;
 }

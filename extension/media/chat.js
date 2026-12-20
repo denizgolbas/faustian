@@ -227,8 +227,15 @@
     return { draft: input.value, scrollTop: log.scrollTop, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, anchor, offset, opened: [...opened], first };
   }
 
+  /** What the editor keeps of this tab to bring it back after a restart, the draft with it. */
+  function keepState() {
+    if (!meta || !meta.sessionId) { return; }
+    vscode.setState({ accountId: meta.account.id, sessionId: meta.sessionId, cwd: meta.cwd, nickname: meta.nickname, draft: input.value.slice(0, 100000) });
+  }
+
   let viewTimer = null;
   function saveView(now) {
+    keepState();
     if (!gotChat) { return; }
     clearTimeout(viewTimer);
     const post = () => vscode.postMessage({ type: 'view', ...currentView() });
@@ -319,6 +326,7 @@
         ${machineChip()}<span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
         ${meta.sleeping ? `<span class="pill still sleep" title="${esc(T('sleepingTip'))}">☾ ${esc(T('sleepingMark'))}</span>` : ''}
+        ${meta.restartable ? `<button class="pill restart" data-act="restart" title="${esc(T('startAgainTip'))}">↻ ${esc(T('startAgain'))}</button>` : ''}
         ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       </div>
       <div class="right">
@@ -433,6 +441,7 @@
       case 'mcpRefresh': vscode.postMessage({ type: 'mcpRefresh' }); break;
       case 'decide': vscode.postMessage({ type: 'decide', item: d.item, option: d.option }); break;
       case 'unqueue': vscode.postMessage({ type: 'unqueue', index: Number(d.index) }); break;
+      case 'restart': vscode.postMessage({ type: 'restart' }); break;
       case 'steerQueued': vscode.postMessage({ type: 'steerQueued', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
@@ -504,6 +513,9 @@
   });
   // The draft is kept by the extension at every change, so a hidden tab gets it back.
   input.addEventListener('input', () => { grow(); renderBar(); saveView(true); });
+  // A tab going to the back loses its page: the draft and where it was are handed over at once.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { saveView(true); } });
+  window.addEventListener('pagehide', () => saveView(true));
 
   // ---- Files dropped or pasted into the chat ----
   // A dragged file reaches a webview as its content, never as a path; so does a macOS screenshot's
@@ -565,10 +577,18 @@
       saveView(true);
       return;
     }
+    // A draft kept by the extension (after a restart), or messages that could not be sent: back in the box.
+    if (m.type === 'draft' && typeof m.text === 'string') {
+      if (m.prepend) { input.value = m.text + (input.value ? `\n\n${input.value}` : ''); } else if (!input.value) { input.value = m.text; }
+      grow();
+      renderBar();
+      saveView(true);
+      return;
+    }
     if (m.type !== 'update') { return; }
     meta = m.meta;
     // What the editor needs to bring this chat back after a restart.
-    if (meta.sessionId) { vscode.setState({ accountId: meta.account.id, sessionId: meta.sessionId, cwd: meta.cwd, nickname: meta.nickname }); }
+    if (meta.sessionId) { keepState(); }
     order = m.order;
     const changed = new Set();
     for (const item of m.items) { items.set(item.id, item); changed.add(item.id); }

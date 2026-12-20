@@ -20,7 +20,7 @@ Module._resolveFilename = function (request, ...rest) { return request === 'vsco
 const { AgentSession } = require('../session');
 const sleep = require('../sleep');
 const procs = require('../resources/procs');
-const { cleanView, ChatMirror } = require('../chatview');
+const { cleanView, ChatMirror, withDraft, mergeDrafts } = require('../chatview');
 
 const STUB = path.join(__dirname, 'stub-agent.js');
 const LOG = path.join(HOME, 'stub.log');
@@ -78,7 +78,8 @@ async function rules() {
   const playwright = { command: 'npx', args: ['-y', '@playwright/mcp@latest'] };
   const faustian = { command: '/Applications/Faustian.app/Contents/MacOS/Faustian', args: ['/Applications/Faustian.app/x/mcp-server/server.js'] };
   check('an npx server is known by its package, whatever npm calls the process', sleep.isServer('npm exec @playwright/mcp@latest', playwright) && sleep.isServer('node /usr/local/bin/npx -y @playwright/mcp@latest', playwright));
-  check('faustian-mcp (the editor\'s Node) is known by its script', sleep.isServer('/Applications/Faustian.app/Contents/Frameworks/Faustian Helper.app/Contents/MacOS/Faustian Helper /Applications/Faustian.app/x/mcp-server/server.js', faustian));
+  const helper = '/Applications/Faustian.app/Contents/Frameworks/Faustian Helper (Plugin).app/Contents/MacOS/Faustian Helper (Plugin)';
+  check('faustian-mcp (the editor\'s Node, a path with spaces) is known by its program and script', sleep.isServer({ comm: helper, command: `${helper} /Applications/Faustian.app/x/mcp-server/server.js` }, { command: helper, args: ['/Applications/Faustian.app/x/mcp-server/server.js'] }));
   check('a server with no arguments is known by its program', sleep.isServer('/usr/local/bin/github-mcp', { command: 'github-mcp', args: [] }) && !sleep.isServer('/usr/bin/vim', { command: 'github-mcp', args: [] }));
   check('other programs are not taken for a server', !sleep.isServer('node node_modules/.bin/vite', playwright) && !sleep.isServer('pytest -x', faustian));
   const tree = [
@@ -121,9 +122,9 @@ async function sleeperRules() {
   const killed = [];
   const sl = new sleep.Sleeper({ sessions: () => [s], afterMs: () => 15 * 60000, list: async () => list, known: () => ({ agent: '/usr/local/bin/claude', servers: [{ command: 'npx', args: ['@playwright/mcp@latest'] }] }), kill: (pid) => killed.push(pid), now: () => now, killAfterMs: 0 });
   const base = [
-    { pid: 10, ppid: 1, rss: 100e6, cpuTime: 5, comm: 'node', command: 'node adapter' },
-    { pid: 11, ppid: 10, rss: 300e6, cpuTime: 20, comm: '/usr/local/bin/claude', command: '/usr/local/bin/claude' },
-    { pid: 12, ppid: 11, rss: 60e6, cpuTime: 1, comm: 'npm', command: 'npm exec @playwright/mcp@latest' },
+    { pid: 10, ppid: 1, rss: 100e6, cpuTime: 5, comm: 'node', command: 'node adapter', started: 5000 },
+    { pid: 11, ppid: 10, rss: 300e6, cpuTime: 20, comm: '/usr/local/bin/claude', command: '/usr/local/bin/claude', started: 6000 },
+    { pid: 12, ppid: 11, rss: 60e6, cpuTime: 1, comm: 'npm', command: 'npm exec @playwright/mcp@latest', started: 7000 },
   ];
   list = base;
   await sl.check();
@@ -188,7 +189,7 @@ async function realTrees() {
   await turnDone(calm, 'calm');
   const mcpPid = (stubLog().filter((e) => e.event === 'mcp started').pop() || {}).child;
   const agentPid = calm.connection.child.pid;
-  const sl2 = new sleep.Sleeper({ sessions: () => [calm], afterMs: () => 1, list: () => procs.listWithCommands(), known: (s) => ({ servers: s.mcpList }), cpuWindowMs: 1200, killAfterMs: 300, kill: (pid) => require('../platform').killPid(pid) });
+  const sl2 = new sleep.Sleeper({ sessions: () => [calm], afterMs: () => 1, list: () => procs.listWithCommands(), known: (s) => ({ servers: s.mcpList }), cpuWindowMs: 1200, killAfterMs: 300, kill: (pid) => require('../platform').killOne(pid) });
   for (let i = 0; i < 8 && !calm.sleeping; i++) { await sl2.check(); await wait(700); }
   check('real processes: a stand-in agent with only its MCP server sleeps', calm.sleeping && calm.freedBytes > 0, calm.sleepReason);
   check('real processes: its agent process and its MCP server are ended', await until(() => !alive(agentPid) && !alive(mcpPid), 8000), { agentPid, mcpPid });
@@ -323,14 +324,214 @@ function hiddenTabs() {
   check('a page with no view yet gets the chat without one', !('view' in new ChatMirror().full(null)));
 }
 
+// ---- The review of PR #36: each case where a chat with live work could still sleep, or work be lost.
+
+/** A tool call as the session keeps it. */
+const tool = (name, input, output, at, status = 'completed') => ({ kind: 'tool', id: `${name}-${at}`, name, rawInput: input, rawOutput: output, status, time: at });
+
+function reviewRules() {
+  const T0 = 10_000_000;
+  const reason = (items, over = {}, now = T0) => sleep.chatReason(fake({ items: [SAID, ...items], ...over }), { now: () => now });
+  const key = (...a) => { const r = reason(...a); return r ? `${r.key}${r.arg ? `:${r.arg}` : ''}` : ''; };
+
+  // 1. Timers inside the agent: ScheduleWakeup, CronCreate (and /loop), Monitor.
+  const wake20 = tool('ScheduleWakeup', { delaySeconds: 1200, prompt: '/loop check CI' }, undefined, T0);
+  check('#1 a scheduled wakeup keeps the chat awake until it is due', key([wake20], {}, T0 + 15 * 60000) === 'scheduled:wakeup');
+  check('#1 ...and a margin after it', key([wake20], {}, T0 + 20 * 60000 + sleep.DUE_MARGIN_MS - 1000) === 'scheduled:wakeup' && key([wake20], {}, T0 + 20 * 60000 + sleep.DUE_MARGIN_MS + 1000) === '');
+  check('#1 the time the agent gave (scheduledFor) wins over the delay asked', key([tool('ScheduleWakeup', { delaySeconds: 60 }, { scheduledFor: T0 + 3600000 }, T0)], {}, T0 + 30 * 60000) === 'scheduled:wakeup');
+  check('#1 a delay out of range is taken as the agent clamps it (at most an hour)', key([tool('ScheduleWakeup', { delaySeconds: 99999 }, undefined, T0)], {}, T0 + 3600000 + sleep.DUE_MARGIN_MS + 1000) === '');
+  check('#1 a wakeup with no known time stays pending until the agent began a turn on its own after it', key([tool('ScheduleWakeup', {}, undefined, T0)], {}, T0 + 86400000) === 'scheduled:wakeup' && key([tool('ScheduleWakeup', {}, undefined, T0)], { selfTurnStartedAt: T0 + 5000 }, T0 + 86400000) === '');
+  check('#1 ScheduleWakeup stop ends the pending wakeups', key([wake20, tool('ScheduleWakeup', { stop: true }, undefined, T0 + 1000)], {}, T0 + 60000) === '');
+  check('#1 a failed ScheduleWakeup schedules nothing', key([tool('ScheduleWakeup', { delaySeconds: 1200 }, undefined, T0, 'failed')], {}, T0 + 60000) === '');
+  const cron = tool('CronCreate', { cron: '*/20 * * * *', prompt: 'check CI' }, { id: 'job-1', recurring: true }, T0);
+  check('#1 a cron job keeps the chat awake for good', key([cron], {}, T0 + 30 * 86400000) === 'scheduled:cron');
+  check('#1 ...until it is deleted by its id', key([cron, tool('CronDelete', { id: 'job-1' }, undefined, T0 + 1000)]) === '' && key([cron, tool('CronDelete', { id: 'other' }, undefined, T0 + 1000)]) === 'scheduled:cron');
+  check('#1 a job whose id came only as text is matched in that text', key([tool('CronCreate', { cron: '0 9 * * *', prompt: 'x' }, 'Scheduled job abc123 (every day at 9)', T0), tool('CronDelete', { id: 'abc123' }, undefined, T0 + 1)]) === '');
+  check('#1 with no id known at all, a delete ends one job, never two', key([tool('CronCreate', { cron: '* * * * *', prompt: 'a' }, undefined, T0), tool('CronCreate', { cron: '* * * * *', prompt: 'b' }, undefined, T0 + 1), tool('CronDelete', { id: 'zz' }, undefined, T0 + 2)]) === 'scheduled:cron');
+  check('#1 a one-off job is pending until it fired', key([tool('CronCreate', { cron: '30 14 28 2 *', prompt: 'x', recurring: false }, { id: 'o', recurring: false, nextFireAt: T0 + 7200000 }, T0)], {}, T0 + 3600000) === 'scheduled:cron' && key([tool('CronCreate', { cron: '30 14 28 2 *', prompt: 'x', recurring: false }, { id: 'o', recurring: false, nextFireAt: T0 + 7200000 }, T0)], {}, T0 + 7200000 + sleep.DUE_MARGIN_MS + 1) === '');
+  check('#1 a /loop through a cron counts the same (its CronCreate), in a subagent too', key([{ kind: 'subagent', state: 'completed', tools: [cron] }]) === 'scheduled:cron');
+  const watch = tool('Monitor', { description: 'logs', timeout_ms: 600000, ws: { url: 'ws://x' } }, { taskId: 'm1', timeoutMs: 600000 }, T0);
+  check('#1 a watch (Monitor) keeps the chat awake until its timeout', key([watch], {}, T0 + 9 * 60000) === 'scheduled:watch' && key([watch], {}, T0 + 10 * 60000 + sleep.DUE_MARGIN_MS + 1) === '');
+  check('#1 a persistent watch until it is stopped (TaskStop)', key([tool('Monitor', { timeout_ms: 0, command: 'tail -f x' }, { taskId: 'm2', persistent: true }, T0)], {}, T0 + 86400000) === 'scheduled:watch' && key([tool('Monitor', { timeout_ms: 0 }, { taskId: 'm2', persistent: true }, T0), tool('TaskStop', { task_id: 'm2' }, undefined, T0 + 5)], {}, T0 + 86400000) === '');
+  check('#1 a turn the agent started on its own counts as busy while its updates come, and a while after', key([], { selfTurnAt: T0 - 60000 }) === 'selfTurn' && key([], { selfTurnAt: T0 - sleep.SELF_TURN_QUIET_MS - 1 }) === '');
+
+  // 2. MCP servers: only the exact program and arguments of a server the chat was given.
+  const py = { name: 'srv', command: 'python', args: ['-m', 'server'] };
+  check('#2 python manage.py runserver is not the server `python -m server`', !sleep.isServer({ comm: 'python', command: 'python manage.py runserver' }, py) && sleep.isServer({ comm: '/usr/bin/python', command: 'python -m server' }, py));
+  check('#2 a server is its whole command line: one argument more or less is not it', !sleep.isServer('python -m server --port 9', py) && !sleep.isServer('python -m', py));
+  const uv = { name: 'uvs', command: 'uv', args: ['run', 'server.py'] };
+  check('#2 `npm run dev && python server.py` (in a shell) is not `uv run server.py`', !sleep.isServer({ comm: '/bin/sh', command: 'sh -c npm run dev && python server.py' }, uv) && !sleep.isServer('python server.py', uv) && sleep.isServer('uv run server.py', uv));
+  check('#2 a server with no arguments is not any command that holds its name', !sleep.isServer('vim /x/github-mcp', { command: 'github-mcp', args: [] }) && !sleep.isServer('grep github-mcp log', { command: 'github-mcp', args: [] }));
+  check('#2 a shell is never a server, even one configured as the server', !sleep.isServer('bash -c run-server', { command: 'bash', args: ['-c', 'run-server'] }) && !sleep.isServer({ comm: 'C:\\Windows\\System32\\cmd.exe', command: 'cmd.exe /c npx x' }, { command: 'cmd', args: ['/c', 'npx', 'x'] }));
+  const bunx = { name: 'playwright', command: 'bunx', args: ['@playwright/mcp@latest', '--browser', 'chromium'] };
+  check('#2 bunx\'s server is known from the folder named after its package', sleep.isServer({ comm: 'node', command: 'node /var/folders/9_/T/bunx-501-@playwright/mcp@latest/node_modules/.bin/playwright-mcp --browser chromium' }, bunx) && !sleep.isServer({ comm: 'node', command: 'node /var/folders/9_/T/bunx-501-@playwright/mcp@latest/node_modules/.bin/playwright-mcp --browser firefox' }, bunx));
+  check('#2 a Windows command line with quotes and backslashes', sleep.isServer({ comm: 'C:\\Program Files\\nodejs\\node.exe', command: '"C:\\Program Files\\nodejs\\node.exe" "C:\\x\\server.js"' }, { command: 'C:\\Program Files\\nodejs\\node.exe', args: ['C:\\x\\server.js'] }));
+  const agentTree = [
+    { pid: 10, ppid: 1, rss: 100e6, cpuTime: 1, comm: 'node', command: 'node /x/claude-agent-acp/dist/index.js' },
+    { pid: 11, ppid: 10, rss: 300e6, cpuTime: 1, comm: '/usr/local/bin/claude', command: '/usr/local/bin/claude --output-format stream-json' },
+    { pid: 12, ppid: 11, rss: 40e6, cpuTime: 0, comm: '/usr/bin/python', command: 'python -m server' },
+  ];
+  const known2 = { agent: '/usr/local/bin/claude', servers: [py] };
+  check('#2 the given server alone: no stranger', !sleep.treeCheck(10, agentTree, known2).stranger);
+  const dev = sleep.treeCheck(10, [...agentTree, { pid: 20, ppid: 11, rss: 50e6, cpuTime: 0, comm: '/usr/bin/python', command: 'python manage.py runserver' }], known2);
+  check('#2 a background `python manage.py runserver` next to the `python -m server` server keeps the chat awake', dev.stranger && dev.stranger.pid === 20 && !dev.by);
+  const pw = { name: 'playwright', command: 'npx', args: ['-y', '@playwright/mcp@latest'] };
+  const npxTree = [
+    ...agentTree.slice(0, 2),
+    { pid: 30, ppid: 11, rss: 60e6, cpuTime: 0, comm: '/usr/local/bin/node', command: 'npm exec @playwright/mcp@latest' },
+    { pid: 31, ppid: 30, rss: 1e6, cpuTime: 0, comm: '/bin/sh', command: 'sh -c mcp-server-playwright' },
+    { pid: 32, ppid: 31, rss: 70e6, cpuTime: 0, comm: 'node', command: 'node /Users/x/.npm/_npx/abc/node_modules/.bin/mcp-server-playwright' },
+  ];
+  const known3 = { agent: '/usr/local/bin/claude', servers: [pw] };
+  const idlePw = sleep.treeCheck(10, npxTree, known3);
+  check('#2 npx\'s steps (npm exec, the shell it uses, then the program) are the server', !idlePw.stranger && idlePw.pids.length === 5);
+  const browsing = sleep.treeCheck(10, [...npxTree, { pid: 40, ppid: 32, rss: 300e6, cpuTime: 0, comm: '/Users/x/Library/Caches/ms-playwright/chromium/Google Chrome for Testing', command: '/Users/x/Library/Caches/ms-playwright/chromium/Google Chrome for Testing --remote-debugging-pipe' }], known3);
+  check('#2 a browser a Playwright server opened keeps the chat awake, said as started by it', browsing.stranger && browsing.stranger.pid === 40 && browsing.by === 'playwright');
+  const words = sleep.reasonText({ key: 'mcpChild', arg: { what: sleep.shownName(browsing.stranger), server: browsing.by } }, require('../i18n').t);
+  check('#2 ...in words: "<program> started by MCP playwright"', words === 'google chrome for testing started by MCP playwright', words);
+  const dc = { name: 'desktop-commander', command: 'npx', args: ['-y', '@wonderwhy-er/desktop-commander'] };
+  const dcTree = [
+    ...agentTree.slice(0, 2),
+    { pid: 50, ppid: 11, rss: 60e6, cpuTime: 0, comm: 'npm', command: 'npm exec @wonderwhy-er/desktop-commander' },
+    { pid: 51, ppid: 50, rss: 70e6, cpuTime: 0, comm: 'node', command: 'node /x/_npx/1/node_modules/.bin/desktop-commander' },
+    { pid: 52, ppid: 51, rss: 2e6, cpuTime: 0, comm: '/bin/zsh', command: '/bin/zsh -c npm run dev' },
+    { pid: 53, ppid: 52, rss: 90e6, cpuTime: 0, comm: 'node', command: 'node node_modules/.bin/vite' },
+  ];
+  const dcCheck = sleep.treeCheck(10, dcTree, { agent: '/usr/local/bin/claude', servers: [dc] });
+  check('#2 a dev server an MCP server started (Desktop Commander start_process) keeps the chat awake', dcCheck.stranger && dcCheck.stranger.pid === 52 && dcCheck.by === 'desktop-commander');
+  // Which servers count: only those the chat was given, or that Claude Code starts for the account and folder.
+  const own = sleep.claudeOwnServers({
+    mcpServers: { playwright: { command: 'bunx', args: ['@playwright/mcp@latest'] }, web: { type: 'http', url: 'https://x' }, off: { command: 'off-mcp' } },
+    projects: { '/p': { mcpServers: { local: { command: 'local-mcp', args: ['-v'] } }, disabledMcpServers: ['off'], enabledMcpjsonServers: ['ok'], disabledMcpjsonServers: ['no'] }, '/q': { mcpServers: { elsewhere: { command: 'q-mcp' } } } },
+  }, { mcpServers: { ok: { command: 'ok-mcp' }, no: { command: 'no-mcp' }, unapproved: { command: 'new-mcp' } } }, '/p');
+  check('#2 Claude\'s own servers: the account\'s and this folder\'s, approved .mcp.json ones; not those switched off, of other folders, or remote', own.map((x) => x.name).sort().join(',') === 'local,ok,playwright', own.map((x) => x.name));
+
+  // 3. The delayed end of what the agent left: the same process only.
+  const a = { pid: 7, comm: 'node', started: 1000 };
+  check('#3 the same process: same id, program and start time', sleep.sameProcess({ pid: 7, comm: 'node', started: 1000 }, a) && sleep.sameProcess({ pid: 7, comm: 'node', started: 1400 }, a));
+  check('#3 a later process with the same id and program is not it', !sleep.sameProcess({ pid: 7, comm: 'node', started: 9000 }, a));
+  check('#3 a process whose start time is unknown is never taken for the same', !sleep.sameProcess({ pid: 7, comm: 'node' }, a) && !sleep.sameProcess({ pid: 7, comm: 'node', started: 1000 }, { pid: 7, comm: 'node' }));
+  check('#3 a delayed end never takes what the process started since (one process, no tree)', typeof require('../platform').killOne === 'function');
+
+  // 5. Drafts across a restart.
+  check('#5 a kept draft goes into an empty box, never over what is typed', withDraft(null, 'kept').draft === 'kept' && withDraft({ draft: 'typed' }, 'kept') === null && withDraft({ draft: '' }, 'kept').draft === 'kept');
+  check('#5 messages that could not be sent go before what is typed', withDraft({ draft: 'typed', scrollTop: 30 }, 'unsent', true).draft === 'unsent\n\ntyped' && withDraft({ draft: 'typed', scrollTop: 30 }, 'unsent', true).scrollTop === 30);
+  const kept = [{ sessionId: 'a', draft: 'old' }, { sessionId: 'b' }, { sessionId: 'c', draft: 'keep me' }];
+  const merged = mergeDrafts(kept, (id) => ({ a: 'newer', b: 'fresh', c: null })[id]);
+  check('#5 on shutdown the drafts are written at once, other chats untouched', merged && merged.map((e) => e.draft || '').join('|') === 'newer|fresh|keep me' && merged.length === 3);
+  check('#5 ...a draft emptied is removed, and nothing changed writes nothing', mergeDrafts([{ sessionId: 'a', draft: 'x' }], () => '')[0].draft === undefined && mergeDrafts(kept, (id) => (kept.find((e) => e.sessionId === id).draft || '')) === null);
+}
+
+async function reviewSleeper() {
+  // The Sleeper itself: a scheduled wakeup and a turn of the agent's own keep it from sleeping.
+  let now = 50_000_000;
+  const procsNow = [
+    { pid: 10, ppid: 1, rss: 100e6, cpuTime: 5, comm: 'node', command: 'node adapter', started: 1 },
+    { pid: 11, ppid: 10, rss: 300e6, cpuTime: 5, comm: '/usr/local/bin/claude', command: '/usr/local/bin/claude', started: 2 },
+  ];
+  const s = fake({ id: 'r1', nickname: 'r1', activeAt: now - 30 * 60000, connection: { child: { pid: 10 } }, sleep() { this.sleeping = true; return true; }, items: [SAID, tool('ScheduleWakeup', { delaySeconds: 1200 }, undefined, now - 10 * 60000)] });
+  const killed = [];
+  const sl = new sleep.Sleeper({ sessions: () => [s], afterMs: () => 15 * 60000, list: async () => procsNow, known: () => ({ agent: '/usr/local/bin/claude', servers: [] }), now: () => now, kill: (pid) => killed.push(pid), killAfterMs: 0 });
+  await sl.check(); now += 60000; await sl.check();
+  check('#1 the Sleeper keeps a chat with a pending wakeup awake, and says why', !s.sleeping && s.sleepReason.key === 'scheduled' && s.sleepReason.arg === 'wakeup');
+  now += 20 * 60000;
+  await sl.check(); now += 60000; await sl.check();
+  check('#1 once the wakeup is long past, the chat may sleep', s.sleeping, s.sleepReason);
+  // 3. The leftovers are ended only while they are the same processes.
+  await wait(20);
+  check('#3 the agent left behind is ended (same id, program and start time)', killed.join() === '11', killed);
+  const s2 = fake({ id: 'r2', nickname: 'r2', activeAt: now - 30 * 60000, connection: { child: { pid: 10 } }, sleep() { this.sleeping = true; return true; } });
+  let listNow = procsNow;
+  const killed2 = [];
+  const sl2 = new sleep.Sleeper({ sessions: () => [s2], afterMs: () => 15 * 60000, list: async () => listNow, known: () => ({ agent: '/usr/local/bin/claude', servers: [] }), now: () => now, kill: (pid) => killed2.push(pid), killAfterMs: 30 });
+  await sl2.check(); now += 60000; await sl2.check();
+  check('#3 (the second chat sleeps)', s2.sleeping, s2.sleepReason);
+  // Meanwhile pid 11 ended and the id went to another program of the same name: not touched.
+  listNow = [{ pid: 11, ppid: 1, rss: 1e6, cpuTime: 0, comm: '/usr/local/bin/claude', command: '/usr/local/bin/claude', started: 999999 }];
+  await wait(120);
+  check('#3 a reused id (a later process, same program) is not ended', killed2.length === 0, killed2);
+}
+
+async function reviewReal() {
+  // 1. A scheduled wakeup through the stand-in agent as Claude Code reports it, and a turn of its own.
+  const s = stubSession();
+  await s.start();
+  s.send(`SCHEDULE: ${JSON.stringify({ name: 'ScheduleWakeup', input: { delaySeconds: 1200, prompt: '/loop check CI', reason: 'CI takes a while' } })}\nREPLY: will check again in 20 minutes`);
+  await turnDone(s, '20 minutes');
+  const sched = s.items.find((i) => i.kind === 'tool' && i.name === 'ScheduleWakeup');
+  check('#1 the session keeps what a ScheduleWakeup asked for', sched && sched.rawInput && sched.rawInput.delaySeconds === 1200);
+  const r1 = sleep.chatReason(s, { now: () => Date.now() + 15 * 60000 });
+  check('#1 a real chat with a wakeup set for 20 minutes is not put to sleep after 15', r1 && r1.key === 'scheduled' && r1.arg === 'wakeup', r1);
+  s.close();
+
+  const own = stubSession();
+  await own.start();
+  own.send('LATER: 300\nREPLY: done for now');
+  await turnDone(own, 'done for now');
+  check('(before its own turn, nothing keeps it awake)', sleep.chatReason(own) === null, sleep.chatReason(own));
+  await until(() => own.items.some((i) => i.kind === 'agent' && i.text.includes('fired')), 5000);
+  const r2 = sleep.chatReason(own);
+  check('#1 a turn the agent started on its own (no prompt of ours) makes the chat busy, though its state stays idle', own.state === 'idle' && own.selfTurnAt > 0 && r2 && r2.key === 'selfTurn', { state: own.state, r2 });
+  own.close();
+
+  // 4. A wake that fails: nothing is lost, the senders learn it, nothing keeps running, and it can be started again.
+  const failFile = path.join(HOME, 'cannot-continue');
+  const w = stubSession({ STUB_AGENT_FAIL_FILE: failFile });
+  const unsent = [];
+  w.onUnsent = (texts) => unsent.push(...texts);
+  await w.start();
+  w.send('REPLY: first');
+  await turnDone(w, 'first');
+  const id = w.sessionId;
+  w.sleep();
+  fs.writeFileSync(failFile, 'x');
+  const fails = [];
+  w.send('my own message');
+  w.send('from another agent', { label: 'A → B', onDone: () => fails.push('done?'), onFail: (why) => fails.push(why) });
+  await until(() => w.state === 'failed');
+  const failedPid = w.connection.child && w.connection.child.pid;
+  check('#4 a failed wake hands the user\'s message back to the composer', unsent.join('|') === 'my own message', unsent);
+  check('#4 ...and a sender waiting for a reply gets an error, not silence', fails.length === 1 && fails[0] !== 'done?', fails);
+  check('#4 ...and the chat says so, with nothing left queued', w.queued.length === 0 && w.items.some((i) => i.kind === 'notice' && /not sent/.test(i.text)));
+  check('#4 the agent started for the wake is stopped', await until(() => !failedPid || !alive(failedPid), 5000), failedPid);
+  const before = unsent.length;
+  check('#4 send() to a failed chat refuses and hands the text back, never drops it', w.send('typed after') === false && unsent.length === before + 1 && unsent[before] === 'typed after');
+  check('#4 a failed chat offers "Start again"', w.canRestart() && w.snapshot(true).meta.restartable === true);
+  fs.rmSync(failFile);
+  check('#4 Start again continues the same chat', (await w.restart()) === true && w.state === 'idle' && w.sessionId === id && !w.snapshot(true).meta.restartable);
+  w.send('REPLY: back again');
+  check('#4 ...and it takes messages again', await turnDone(w, 'back again'));
+  w.close();
+
+  // 6. Closing a chat while it wakes: it stays closed, and nothing is sent or left running.
+  const c = stubSession({ STUB_AGENT_RESUME_DELAY: '600' });
+  await c.start();
+  c.send('REPLY: hello');
+  await turnDone(c, 'hello');
+  c.sleep();
+  const prompts = stubLog().filter((e) => e.event === 'prompt').length;
+  c.send('REPLY: should never go');
+  await until(() => stubLog().filter((e) => e.event === 'resume' && e.sessionId === c.sessionId).length > 0, 5000);
+  const wakePid = c.connection.child.pid;
+  c.close();
+  await wait(1200);
+  check('#6 a chat closed while it wakes stays closed (not "failed"), with no wake notice', c.state === 'ended' && !c.items.some((i) => i.kind === 'notice' && /woken/.test(i.text)), c.state);
+  check('#6 ...the message that woke it is not sent to a closed chat', stubLog().filter((e) => e.event === 'prompt').length === prompts);
+  check('#6 ...and its agent is not left running', await until(() => !alive(wakePid), 5000), wakePid);
+  check('#6 a closed chat cannot be started again', !c.canRestart());
+}
+
 (async () => {
-  const timer = setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 150000);
+  const timer = setTimeout(() => { console.log('FAIL timed out'); process.exit(1); }, 240000);
   try {
     await rules();
     await sleeperRules();
     hiddenTabs();
     await sleepAndWake();
     await realTrees();
+    reviewRules();
+    await reviewSleeper();
+    await reviewReal();
   } catch (err) {
     check('no exception', false, String(err && err.stack || err));
   } finally {
