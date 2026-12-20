@@ -80,6 +80,18 @@ process.on('exit', () => { try { fs.rmSync(HOME, { recursive: true, force: true 
   check('scheduler: due on time', out.start.length === 1 && out.start[0].occurrence === Date.UTC(2026, 11, 18, 9, 5) && !out.start[0].late, out);
   out = scheduler.evaluate({ jobs: [{ id: 'j', job: job() }], state, now: T + 5 * 60000 + 20000 });
   check('scheduler: the same occurrence never twice (a second tick in the same minute)', !out.start.length);
+  {
+    // Made at 08:59:30 for 09:00, first seen at 09:00:01: the 09:00 run still happens.
+    const fresh = job({ created: Date.UTC(2026, 11, 18, 8, 59, 30), schedule: { cron: '0 9 * * *', tz: 'UTC' } });
+    const s1 = { jobs: {} };
+    const o1 = scheduler.evaluate({ jobs: [{ id: 'j', job: fresh }], state: s1, now: Date.UTC(2026, 11, 18, 9, 0, 1) });
+    check('scheduler: a job made just before its time runs even if first seen after it', o1.start.length === 1 && o1.start[0].occurrence === Date.UTC(2026, 11, 18, 9, 0) && !o1.start[0].late, o1);
+    // A job file made long ago (copied in, or seen for the first time after a long time) catches nothing up.
+    const old = job({ created: Date.UTC(2026, 11, 17, 9, 0), schedule: { cron: '0 9 * * *', tz: 'UTC' } });
+    const s2 = { jobs: {} };
+    const o2 = scheduler.evaluate({ jobs: [{ id: 'j', job: old }], state: s2, now: Date.UTC(2026, 11, 18, 9, 0, 1) });
+    check('scheduler: an old job seen for the first time catches nothing up', !o2.start.length && !o2.skip.length && s2.jobs.j.since === Date.UTC(2026, 11, 18, 9, 0, 1), o2);
+  }
   // A late timer (the hub slept 40 minutes): run once, late.
   out = scheduler.evaluate({ jobs: [{ id: 'j', job: job() }], state, now: T + 45 * 60000 + 70000 });
   check('scheduler: a late timer runs on time when within the minute', out.start.length === 1);

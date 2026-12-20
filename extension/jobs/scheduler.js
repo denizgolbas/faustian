@@ -8,6 +8,8 @@ const cron = require('./cron');
 const ON_TIME = 90 * 1000;
 /** How far back a gap is looked at: a computer off for months does not count every minute of it. */
 const LOOK_BACK = 31 * 86400000;
+// How recently a job must have been made for its first sight to count from when it was made.
+const FIRST_SIGHT = 5 * 60 * 1000;
 
 /**
  * @param {{jobs: {id: string, job: object}[], state: {jobs: object, pausedAll?: boolean}, now: number, enabled?: boolean}} input
@@ -22,8 +24,15 @@ function evaluate({ jobs, state, now, enabled = true }) {
     if (!job.schedule) { continue; }
     let st = state.jobs[id];
     if (!st) { st = state.jobs[id] = {}; changed = true; }
-    // First sight of a job: it starts counting now, and nothing before is caught up.
-    if (!st.since && !st.lastOccurrence) { st.since = now; changed = true; continue; }
+    // First sight of a job: it starts counting from when it was made, if that was in the last few
+    // minutes (a job made at 08:59:30 for 09:00 and first seen at 09:00:01 still runs), otherwise
+    // from now, so an old or copied job file never catches up runs from before it was seen.
+    if (!st.since && !st.lastOccurrence) {
+      const made = typeof job.created === 'number' && job.created <= now && now - job.created <= FIRST_SIGHT ? job.created : now;
+      st.since = made;
+      changed = true;
+      if (made === now) { continue; }
+    }
     const after = Math.max(st.lastOccurrence || 0, st.since || 0, now - LOOK_BACK);
     let list;
     try { list = cron.between(job.schedule, after, now); } catch { continue; }
