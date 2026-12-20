@@ -10,6 +10,7 @@
 //   ELECTRON_RUN_AS_NODE=1 <editor> mcp-server/server.js
 const link = require('../link/client');
 const ops = require('../link/ops');
+const machines = require('../link/machines');
 
 /** MCP versions spoken, newest first. Structured results came with 2025-06-18. */
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -63,6 +64,8 @@ function schemaOf(spec) {
 
 function toolOf(op) {
   const args = Object.entries(op.args).filter(([, spec]) => !spec.cli);
+  // Another computer's chats, accounts and agents (docs/plans/multi-machine.md): `machine` where it travels.
+  if (machines.ROUTABLE.has(op.name) && !op.args.machine) { args.push(['machine', machines.MACHINE_ARG]); }
   const tool = {
     name: op.tool,
     description: op.description,

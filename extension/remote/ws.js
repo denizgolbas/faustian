@@ -12,9 +12,10 @@ const PING_EVERY = 25000;
 
 /**
  * Takes over an HTTP upgrade request. Returns the connection, or null after refusing it.
- * The connection emits 'message' (text) and 'close'.
+ * The connection emits 'message' (text) and 'close'. `head`: bytes that came with the request,
+ * read once the caller has its listeners in place.
  */
-function accept(req, socket) {
+function accept(req, socket, head) {
   const key = req.headers['sec-websocket-key'];
   if (String(req.headers.upgrade || '').toLowerCase() !== 'websocket' || !key) {
     socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
@@ -23,7 +24,9 @@ function accept(req, socket) {
   const acceptKey = crypto.createHash('sha1').update(key + GUID).digest('base64');
   socket.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade', `Sec-WebSocket-Accept: ${acceptKey}`, '', ''].join('\r\n'));
   socket.setNoDelay(true);
-  return new Connection(socket);
+  const conn = new Connection(socket);
+  if (head && head.length) { setImmediate(() => conn.onData(head)); }
+  return conn;
 }
 
 class Connection extends EventEmitter {

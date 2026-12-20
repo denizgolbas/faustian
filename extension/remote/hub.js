@@ -277,9 +277,9 @@ function serveHttp(req, res) {
   fs.createReadStream(file).pipe(res);
 }
 
-function onUpgrade(req, socket) {
+function onUpgrade(req, socket, head) {
   if (!(config.phone || peers.listening()) || new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
-  const conn = ws.accept(req, socket);
+  const conn = ws.accept(req, socket, head);
   if (!conn) { return; }
   // The first message says who connects: another computer (version 2, peers.js) or a phone.
   conn.once('message', (text) => {

@@ -26,7 +26,8 @@ const platform = require('../platform');
 
 /** What the wire speaks; a call the other side does not know is answered `unknown-op`. */
 const WIRE = 1;
-const PAIR_FOR = 5 * 60 * 1000;
+/** How long a pairing link lasts (five minutes; shorter in tests). */
+const PAIR_FOR = Number(process.env.FAUSTIAN_MACHINES_PAIR_MS) || 5 * 60 * 1000;
 const APPROVE_FOR = 2 * 60 * 1000;
 const PING_EVERY = Number(process.env.FAUSTIAN_MACHINES_PING_MS) || 20000;
 const MISSED = 3;
@@ -131,9 +132,10 @@ function create(hub) {
     return access.on || links.some((l) => l.keepAccepting);
   }
 
-  function accessOn(hours) {
+  function accessOn(hours, ms) {
     const wasOn = access.on;
-    access = { on: true, expiresAt: now() + Math.max(1, Number(hours) || settings.expiryHours || 12) * 3600 * 1000 };
+    // `ms`: a shorter time, for tests of the expiry.
+    access = { on: true, expiresAt: now() + (Number(ms) > 0 ? Number(ms) : Math.max(1, Number(hours) || settings.expiryHours || 12) * 3600 * 1000) };
     if (!wasOn) { log('computer access on', { until: new Date(access.expiresAt).toISOString() }); }
     hub.syncMethods();
     changed();
@@ -1377,7 +1379,7 @@ function create(hub) {
         changed();
         return { ok: true };
       }
-      case 'access': if (m.on) { accessOn(m.hours); } else { accessOff('turned off'); } return { ok: true, data: accessInfo() };
+      case 'access': if (m.on) { accessOn(m.hours, m.ms); } else { accessOff('turned off'); } return { ok: true, data: accessInfo() };
       case 'accept': return { ok: true, data: await acceptStart(win.id, m.owner) };
       case 'acceptStop': pairing = null; changed(); return { ok: true };
       case 'add': { const l = await addByLink(m.link, win.id); return { ok: true, data: { id: l.id, name: l.name } }; }

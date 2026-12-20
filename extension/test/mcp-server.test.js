@@ -10,8 +10,8 @@ process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient } = require('./fakes');
 const ops = require('../link/ops');
 
-const AGENT_TOOLS = ['list_accounts', 'list_chats', 'list_projects', 'read_chat', 'send_message', 'start_agent', 'stop', 'wait_reply'];
-const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_projects', 'read_chat', 'send_message', 'stop', 'wait_reply'];
+const AGENT_TOOLS = ['list_accounts', 'list_chats', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'start_agent', 'stop', 'wait_reply'];
+const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'stop', 'wait_reply'];
 
 async function main() {
   const clients = [];
