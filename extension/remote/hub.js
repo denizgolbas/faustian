@@ -792,6 +792,8 @@ function phoneOff(why) {
 
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
+  // A hub on its way out takes no one new: a job's tick at this moment starts the next hub.
+  if (socketServer) { try { socketServer.close(); } catch { /* closed */ } }
   phoneOff(why);
   // Runs go on in their own processes; the next hub adopts them when they join it.
   jobs.stop();
@@ -810,6 +812,7 @@ function startLocal(done) {
   localServer.listen(0, '127.0.0.1', () => { localPort = localServer.address().port; done(); });
 }
 
+let socketServer = null;
 function startSocket() {
   const server = net.createServer((conn) => {
     // The first message says who connects: a window (`role: 'window'`, or no role, as windows of
@@ -851,6 +854,7 @@ function startSocket() {
     probe.on('connect', () => { probe.end(); log('another hub is running'); process.exit(0); });
     probe.on('error', () => { platform.clearStaleSocket(SOCK); server.listen(SOCK); });
   });
+  socketServer = server;
   server.listen(SOCK, () => {
     platform.protectSocket(SOCK);
     log('hub started', { pid: process.pid, port: localPort });
