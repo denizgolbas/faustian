@@ -469,6 +469,8 @@ const OPS = [
   // runtime ("iPhone 17 / iOS 26.5"); two matches is an error naming both.
   ...deviceOps(),
   ...require('../docker/ops').linkRows(),
+  // Other computers (docs/plans/multi-machine.md): what they are, and read-only files of their chats.
+  ...require('./machines').linkRows(),
 ];
 
 /** The device and run operations, in one place so their shared arguments read alike. */
