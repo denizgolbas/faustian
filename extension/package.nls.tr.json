@@ -145,6 +145,7 @@
   "cfg.docker.term.editor": "Sohbetin yanında, düzenleyici sekmesi olarak",
   "cfg.docker.term.panel": "Terminal panelinde",
   "cfg.resources.gauge": "Durum çubuğunda, bellek baskısına göre renklenen bellek göstergesini göster.",
+  "cfg.chats.sleepAfterMinutes": "Boşta kalan bir sohbetin kaç dakika sonra uyuyacağı: bellek boşalsın diye ajanı (bağdaştırıcı, ajan programı ve MCP sunucuları) durdurulur, sohbet olduğu gibi kalır. Ona yazmak ya da başka bir ajanın mesajı, ajanın kendi devam ettirmesiyle onu uyandırır. 0 kapatır. Yalnızca bir sohbeti güvenle sürdürebilen ajanlar uyur (şimdilik Claude Code), ve onlara ait bir şey çalışırken asla.",
   "cmd.machinesLetIn": "Başka Bir Bilgisayarı İçeri Al",
   "cmd.machinesAdd": "Bilgisayar Ekle",
   "cmd.machinesShow": "Bilgisayarlar",

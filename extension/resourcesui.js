@@ -35,6 +35,7 @@ const treeCost = { runs: 0, ms: 0 };
 
 const conf = () => vscode.workspace.getConfiguration('faustian.resources');
 const gb = (b) => `${(b / 1024 ** 3).toFixed(1)} GB`;
+const mb = (b) => (b >= 1024 ** 3 ? gb(b) : `${Math.round(b / 1024 ** 2)} MB`);
 const visible = () => !!panel && panel.shown().length > 0;
 
 /**
@@ -96,6 +97,9 @@ function drawGauge(s) {
   if (s.swapTotal || s.swapUsed) { md.appendMarkdown(`${t('rsSwapLine', gb(s.swapUsed), gb(s.swapTotal))}\n\n`); }
   const top = last && last.groups ? last.groups.groups.slice(0, 5) : [];
   if (top.length) { md.appendMarkdown(top.map((g) => `- ${g.name.replace(/[*_`[\]]/g, '')}: ${gb(g.mem)}`).join('\n') + '\n\n'); }
+  // Chats asleep (sleep.js): how many, and about how much memory their agents held.
+  const asleep = host.sessions().filter((a) => a.sleeping);
+  if (asleep.length) { md.appendMarkdown(`${t('rsGaugeSleeping', asleep.length, mb(asleep.reduce((n, a) => n + (a.freed || 0), 0)))}\n\n`); }
   md.appendMarkdown(t('rsGaugeClick'));
   item.tooltip = md;
   item.show();
@@ -197,6 +201,8 @@ function resourcesState() {
     rest: r ? r.rest : 0,
     restSpark: spark('rest'),
     docker: last.docker ? { name: last.docker.name, limit: last.docker.limit, inVm: last.docker.inVm } : null,
+    // Chats whose agents sleep, with the memory their agents held when they went to sleep.
+    sleeping: host.sessions().filter((a) => a.sleeping).map((a) => ({ name: a.name, color: a.color, freed: a.freed || 0 })),
     platform: process.platform,
     footprint: !!last.footprint,
   };

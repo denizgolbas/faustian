@@ -1643,6 +1643,12 @@
           "default": true,
           "description": "%cfg.resources.gauge%"
         },
+        "faustian.chats.sleepAfterMinutes": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "description": "%cfg.chats.sleepAfterMinutes%"
+        },
         "faustian.jobs.enabled": {
           "type": "boolean",
           "default": true,

@@ -10,6 +10,8 @@ const { t } = require('./i18n');
 // Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
 const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
 const PERMISSION_LABELS = { allow_once: 'allowOnce', allow_always: 'allowAlways', reject_once: 'rejectOnce', reject_always: 'rejectAlways' };
+/** What a playback consists of: dropped while a chat wakes (see wake). Settings and commands still count. */
+const MUTED = new Set(['user_message_chunk', 'agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'notice', 'compaction_update', 'plan', 'subagent_update', 'session_message', 'usage_update']);
 const STOP_TEXTS = { cancelled: 'stopCancelled', max_tokens: 'stopMaxTokens', max_turn_requests: 'stopMaxTurns', refusal: 'stopRefusal' };
 
 class AgentSession {
@@ -21,8 +23,17 @@ class AgentSession {
     this.account = account;
     this.nickname = nickname;
     this.cwd = cwd;
-    /** starting | idle | running | permission | failed | ended */
+    /**
+     * starting | idle | running | permission | failed | ended. A chat put to sleep (see sleep.js)
+     * stays `idle` with `sleeping` set: its agent's processes are stopped, its transcript is kept,
+     * and the next message or action wakes it (state `starting` with `waking` set until it is back).
+     */
     this.state = 'starting';
+    this.sleeping = false;
+    /** The wake in progress, if any. @type {Promise<boolean>|null} */
+    this.waking = null;
+    /** When the chat last did anything: an item came or changed, or its state changed. */
+    this.activeAt = Date.now();
     this.items = [];
     this.options = [];
     this.commands = [];
@@ -80,9 +91,14 @@ class AgentSession {
     this.capabilities = {};
     // The process itself runs in the home folder; each chat names its own folder when it is opened.
     this.connection = new ACPConnection(command.executable, command.args, command.env, os.homedir());
-    this.connection.onNotification = (method, params) => this.handleNotification(method, params);
-    this.connection.onRequest = (method, params) => this.handleRequest(method, params);
-    this.connection.onExit = (code, stderr) => this.exited(code, stderr);
+    this.wire(this.connection);
+  }
+
+  /** Hands the connection's messages to this session. */
+  wire(connection) {
+    connection.onNotification = (method, params) => this.handleNotification(method, params);
+    connection.onRequest = (method, params) => this.handleRequest(method, params);
+    connection.onExit = (code, stderr) => { if (connection === this.connection) { this.exited(code, stderr); } };
   }
 
   /** Starts the process, performs the handshake and opens a session; sends `prompt` if given. */
@@ -134,7 +150,8 @@ class AgentSession {
 
   /** The MCP servers this chat is given (see mcp.js); none when they cannot be read. */
   mcpServers() {
-    try { return AgentSession.mcpFor(this.account, this.cwd, this.capabilities.mcpCapabilities || {}, this) || []; } catch { return []; }
+    try { this.mcpList = AgentSession.mcpFor(this.account, this.cwd, this.capabilities.mcpCapabilities || {}, this) || []; } catch { this.mcpList = []; }
+    return this.mcpList;
   }
 
   /**
@@ -206,6 +223,12 @@ class AgentSession {
    *   message (who it came from); `onDone` receives the agent's text reply when the turn ends.
    */
   send(text, opts = {}) {
+    // A sleeping chat keeps the message until its agent is back, then sends it (see wake).
+    if (this.sleeping) {
+      this.queued.push({ text, ...opts });
+      this.wake();
+      return;
+    }
     if (this.state !== 'idle') {
       // The user's own message joins the running turn; a message with a sender or waiting for its
       // reply needs a turn of its own, so it waits.
@@ -309,7 +332,7 @@ class AgentSession {
 
   /** Stops the running turn and cancels pending permission requests. */
   cancel() {
-    this.connection.notify('session/cancel', { sessionId: this.sessionId });
+    if (!this.sleeping) { this.connection.notify('session/cancel', { sessionId: this.sessionId }); }
     for (const resolve of this.waiters.values()) { resolve(null); }
     this.waiters.clear();
     // An agent that never answers a stop (it holds a turn it is no longer running) would keep the
@@ -324,6 +347,92 @@ class AgentSession {
         this.setState('idle');
         this.sendNextQueued();
       }, 5000);
+    }
+  }
+
+  /**
+   * Puts the chat to sleep: the agent's processes (the adapter, the agent and its MCP servers) are
+   * stopped; the transcript, settings and queue stay. Only an idle chat sleeps (sleep.js decides
+   * when). Returns false when it cannot sleep now.
+   */
+  sleep() {
+    if (this.sleeping || this.state !== 'idle' || !this.sessionId) { return false; }
+    this.sleeping = true;
+    this.sleptAt = Date.now();
+    const gone = this.connection;
+    // The process ends because it was asked to: that is no failure of the chat.
+    gone.onExit = () => {};
+    gone.stop();
+    AgentSession.log('chat asleep', { chat: this.nickname, items: this.items.length });
+    this.onChange();
+    return true;
+  }
+
+  /**
+   * Wakes a sleeping chat: the agent is started again and the chat continued with the agent's own
+   * resume (`session/resume`, which plays nothing back; else `session/load`, whose playback is not
+   * shown again: the transcript is still here). The mode, model and effort it had are set again,
+   * then the messages that waited go. Resolves true once it is back, false when it failed.
+   * @returns {Promise<boolean>}
+   */
+  wake() {
+    if (!this.sleeping) { return Promise.resolve(this.state !== 'failed' && this.state !== 'ended'); }
+    if (this.waking) { return this.waking; }
+    const wanted = this.options.map((o) => ({ id: o.id, category: o.category, current: o.current }));
+    const started = Date.now();
+    this.waking = (async () => {
+      this.setState('starting');
+      const spec = this.connection.spec;
+      this.connection = new ACPConnection(spec.executable, spec.args, spec.env, spec.cwd);
+      this.wire(this.connection);
+      try {
+        await this.connect();
+        const caps = this.capabilities.sessionCapabilities || {};
+        const params = { sessionId: this.sessionId, cwd: this.cwd, mcpServers: this.mcpServers() };
+        let session;
+        if (caps.resume) {
+          session = await this.requestWithNote('session/resume', params);
+        } else if (this.capabilities.loadSession) {
+          this.muted = true;
+          try { session = await this.requestWithNote('session/load', params); } finally { this.muted = false; }
+        } else {
+          throw new Error('the agent cannot continue a chat');
+        }
+        if (session && Array.isArray(session.configOptions)) { this.options = parseOptions(session.configOptions); }
+        await this.restoreOptions(wanted);
+        this.sleeping = false;
+        this.wokeAt = Date.now();
+        AgentSession.log('chat awake', { chat: this.nickname, ms: Date.now() - started, how: caps.resume ? 'resume' : 'load' });
+        this.setState('idle');
+        this.sendNextQueued();
+        return true;
+      } catch (err) {
+        this.sleeping = false;
+        AgentSession.log('chat wake failed', { chat: this.nickname, error: String(err && err.message || err).slice(0, 200) });
+        this.append({ kind: 'notice', text: t('wakeFailed', String(err && err.message || err)) });
+        this.setState('failed');
+        return false;
+      } finally {
+        this.waking = null;
+      }
+    })();
+    return this.waking;
+  }
+
+  /**
+   * Sets the chat's settings back to what they were: the model first (it decides which efforts
+   * there are), then the others. A value the agent no longer offers is left as the agent has it.
+   * @param {{id: string, category: string, current: string}[]} wanted
+   */
+  async restoreOptions(wanted) {
+    const order = [...wanted].sort((a, b) => (b.category === 'model') - (a.category === 'model'));
+    for (const w of order) {
+      const now = this.options.find((o) => o.id === w.id);
+      if (!now || !w.current || now.current === w.current || !now.choices.some((c) => c.value === w.current)) { continue; }
+      try {
+        const result = await this.connection.request('session/set_config_option', { sessionId: this.sessionId, configId: w.id, value: w.current });
+        if (result && Array.isArray(result.configOptions)) { this.options = parseOptions(result.configOptions); }
+      } catch { /* refused: the agent's value stays */ }
     }
   }
 
@@ -473,6 +582,7 @@ class AgentSession {
 
   /** Changes one of the agent's settings (model, effort, mode). */
   async setOption(configId, value) {
+    if (this.sleeping && !(await this.wake())) { return; }
     try {
       const result = await this.connection.request('session/set_config_option', { sessionId: this.sessionId, configId, value });
       this.options = parseOptions(result.configOptions);
@@ -486,6 +596,8 @@ class AgentSession {
     if (method === 'elicitation/complete') { this.elicitationDone(params && params.elicitationId); return; }
     if (method !== 'session/update' || !params.update) { return; }
     const u = params.update;
+    // While a sleeping chat wakes through session/load, the playback is of what is already shown.
+    if (this.muted && MUTED.has(u.sessionUpdate)) { return; }
     // The agent also sends updates of a subagent's own session. Its tool calls belong inside the
     // subagent's item; its settings, commands, plan, usage and text are its own, not the chat's (a
     // subagent may run on another model and without plan mode). Who started or ended, and the
@@ -730,11 +842,13 @@ class AgentSession {
 
   touch(item) {
     this.dirty.add(item.id);
+    this.activeAt = Date.now();
     this.onChange();
   }
 
   setState(state) {
     this.state = state;
+    this.activeAt = Date.now();
     this.onChange();
   }
 
@@ -790,6 +904,8 @@ class AgentSession {
         accounts: this.accounts || [],
         usage: this.usage,
         autoApprove: !!this.autoApprove,
+        sleeping: !!this.sleeping && !this.waking,
+        waking: !!this.waking,
       },
       order: this.items.map((i) => i.id),
       items,

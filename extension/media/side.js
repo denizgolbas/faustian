@@ -98,7 +98,7 @@
       </div>` : '';
     return `<div class="crow${sel ? ' sel' : ''}" data-row="${esc(c.sessionId)}" style="--c:${esc(acc.color)}">
       <i class="cbar"></i><span class="t">${esc(c.title || T('untitledChat'))}</span><span class="tm">${esc(shortWhen(c.updatedAt))}</span>
-      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge run">${esc(T('chOpen'))}</span>` : ''}</span>
+      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge${c.sleeping ? '' : ' run'}" title="${c.sleeping ? esc(T('sleepingTip')) : ''}">${esc(T(c.sleeping ? 'sleepingMark' : 'chOpen'))}</span>` : ''}</span>
       ${detail}</div>`;
   }
 

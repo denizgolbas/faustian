@@ -161,7 +161,7 @@ function groups({ procs, used, agents = [], selfPid = process.pid, execPath = pr
     if (!a.pid || !t.byPid.has(a.pid)) { continue; }
     const list = take(subtree(t, a.pid, claimed));
     const programs = byProgram(list);
-    out.push({ kind: 'agent', id: `agent:${a.id}`, name: a.name, color: a.color || '', state: a.state || '', mem: sum(list, (p) => p.rss), cpu: sum(list, (p) => p.cpu), top: programs[0] ? programs[0].name : '', children: programs });
+    out.push({ kind: 'agent', id: `agent:${a.id}`, name: a.name, color: a.color || '', state: a.state || '', note: a.note || '', mem: sum(list, (p) => p.rss), cpu: sum(list, (p) => p.cpu), top: programs[0] ? programs[0].name : '', children: programs });
   }
   for (const s of sims) {
     if (!s.pid || !t.byPid.has(s.pid)) { continue; }
@@ -210,4 +210,69 @@ function simulatorRoots(procs) {
   });
 }
 
-module.exports = { parsePs, parseTopMem, footprints, listProcesses, tree, subtree, appRoot, groups, byProgram, simulatorRoots, nameOf };
+/**
+ * `[[dd-]hh:]mm:ss[.cc]` (ps's `time`; on macOS the minutes may pass 59) → seconds of CPU.
+ * @param {string} text
+ */
+function cpuSeconds(text) {
+  const m = /^\s*(?:(\d+)-)?([\d:.]+)\s*$/.exec(String(text || ''));
+  if (!m) { return NaN; }
+  const parts = m[2].split(':').map(Number).reverse();
+  if (parts.some((n) => !Number.isFinite(n))) { return NaN; }
+  return (Number(m[1]) || 0) * 86400 + (parts[0] || 0) + (parts[1] || 0) * 60 + (parts[2] || 0) * 3600;
+}
+
+/**
+ * Processes with what a sleep check needs (sleep.js): parent, resident size, CPU time used so far
+ * (seconds) and the command line. Two `ps` calls on macOS and Linux, as the program path and the
+ * command line may both hold spaces; one PowerShell call on Windows. The command line is used for
+ * matching only and never kept.
+ * @returns {Promise<{pid: number, ppid: number, rss: number, cpuTime: number, comm: string, command: string}[]>}
+ */
+function listWithCommands() {
+  if (process.platform === 'win32') { return windowsDetailed(); }
+  const ps = (fields) => new Promise((resolve, reject) => {
+    execFile('ps', ['-axo', fields], { timeout: 8000, maxBuffer: 32 * 1024 * 1024 }, (err, out) => (err ? reject(err) : resolve(String(out))));
+  });
+  return Promise.all([ps('pid=,ppid=,rss=,time=,comm='), ps('pid=,command=')]).then(([base, cmds]) => parseDetailed(base, cmds));
+}
+
+/** The two `ps` outputs of listWithCommands, joined by pid. */
+function parseDetailed(base, cmds) {
+  const commands = new Map();
+  for (const line of String(cmds).split('\n')) {
+    const m = /^\s*(\d+)\s(.*)$/.exec(line);
+    if (m) { commands.set(Number(m[1]), m[2].trim()); }
+  }
+  const out = [];
+  for (const line of String(base).split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line);
+    if (!m) { continue; }
+    const pid = Number(m[1]);
+    out.push({ pid, ppid: Number(m[2]), rss: Number(m[3]) * 1024, cpuTime: cpuSeconds(m[4]), comm: m[5], command: commands.get(pid) || m[5] });
+  }
+  return out;
+}
+
+const WIN_DETAILED = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,WorkingSetSize,KernelModeTime,UserModeTime,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress';
+/** Windows' processes for listWithCommands. */
+function windowsDetailed() {
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', WIN_DETAILED], { timeout: 20000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, out) => {
+      if (err) { reject(err); return; }
+      try { resolve(parseWindowsDetailed(String(out))); } catch (e) { reject(e); }
+    });
+  });
+}
+
+/** PowerShell's JSON of Win32_Process → processes as listWithCommands gives them (CPU times come in 100 ns). */
+function parseWindowsDetailed(text) {
+  const raw = JSON.parse(text);
+  return (Array.isArray(raw) ? raw : [raw]).filter(Boolean).map((p) => ({
+    pid: Number(p.ProcessId), ppid: Number(p.ParentProcessId), rss: Number(p.WorkingSetSize) || 0,
+    cpuTime: ((Number(p.KernelModeTime) || 0) + (Number(p.UserModeTime) || 0)) / 1e7,
+    comm: p.ExecutablePath || p.Name || '', command: p.CommandLine || p.ExecutablePath || p.Name || '',
+  }));
+}
+
+module.exports = { parsePs, parseTopMem, footprints, listProcesses, tree, subtree, appRoot, groups, byProgram, simulatorRoots, nameOf, cpuSeconds, listWithCommands, parseDetailed, parseWindowsDetailed };

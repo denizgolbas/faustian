@@ -342,6 +342,7 @@ function sendChats() {
       project: path.basename(s.cwd || ''),
       title: host.titleOf(s),
       state: s.state,
+      ...(s.sleeping && !s.waking ? { sleeping: true } : {}),
       autoApprove: !!s.autoApprove,
       options: (s.options || []).map((o) => ({ id: o.id, category: o.category, current: o.current || '', choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
       lastActivity: lastActivity.get(s.id) || 0,
@@ -537,4 +538,7 @@ const devConnected = () => !!(conn && !conn.destroyed);
 const phones = () => devices();
 const onStatus = (fn) => { statusListeners.add(fn); return { dispose: () => statusListeners.delete(fn) }; };
 
-module.exports = { phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/** True while a phone, another computer, a Link client or another window's tab follows the chat live. */
+function followed(chatId) { return following.has(chatId); }
+
+module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
