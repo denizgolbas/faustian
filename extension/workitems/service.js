@@ -469,10 +469,11 @@ class ProjectsService {
     p.watchers = [];
     const inRepo = !p.personal && path.basename(p.dir) === 'project' && path.basename(path.dirname(p.dir)) === '.faustian';
     const personal = p.personal && require('../platform').samePath(path.dirname(p.dir), this.base);
-    if (inRepo || personal) { fs.rmSync(p.dir, { recursive: true, force: true }); }
+    // A watcher just closed may hold the folder a moment longer on Windows: a few tries.
+    if (inRepo || personal) { fs.rmSync(p.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
     // The .faustian folder the project made, when nothing else is in it now.
     if (inRepo) { try { fs.rmdirSync(path.dirname(p.dir)); } catch { /* other files in it */ } }
-    fs.rmSync(path.join(this.base, p.id), { recursive: true, force: true });
+    fs.rmSync(path.join(this.base, p.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     this.projects.delete(p.id);
     this.log('project deleted', { project: p.id });
     this.onRemove(p.id);

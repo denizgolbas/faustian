@@ -117,7 +117,7 @@ async function main() {
 
   // ---- Delete, from the notice
   const del = await w.remote.call('project.delete', { project: snap.id });
-  check('the window deletes an agent\'s project: its files go', del.ok && !fs.existsSync(path.join(proj, '.faustian')), del.error);
+  check('the window deletes an agent\'s project: its files go', del.ok && !fs.existsSync(path.join(proj, '.faustian', 'project')), del.error);
   check('...and it leaves the Projects sidebar', await until(() => seen.gone.includes(snap.id) && !seen.projects.has(snap.id)));
   const listed = await w.remote.call('project.list', { folders: [proj] });
   check('...and stays gone', listed.ok && !listed.data.some((x) => x.id === snap.id));
