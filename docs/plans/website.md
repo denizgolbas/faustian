@@ -47,7 +47,7 @@ The newest release is `v0.1.0-beta.22` (published 2026-12-19 11:41 UTC). Everyth
 | Projects, phases 1–3 (work item tree, start and continue in a worktree, review, roll-up) | PR #13, being integrated | from the 2.0 release, once merged |
 | Simulators phase 1 (iOS runs from Xcode, Expo, React Native, Gradle; live view; basic Android) | PR #14, being integrated | from the 2.0 release, once merged |
 | Docker view and RAM (compose projects, logs, inspect, safety tiers, RAM gauge, Resources view) | PR #15, being integrated | from the 2.0 release, once merged |
-| Jobs, multi-machine, previews on the phone, MCP tools for work items, devices and Docker | plans only | not on the site |
+| Jobs, multi-machine, previews on the phone, MCP tools for work items, devices and Docker | plans only | not on the site (since then: jobs, PR #30, and multi-machine with the Computers sidebar, PRs #31 and #32, are released in v2.0.0-beta.3 and beta.4 and have sections, `#jobs` and `#computers`) |
 
 ## Decisions proposed
 

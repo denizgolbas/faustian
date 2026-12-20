@@ -8,6 +8,7 @@ const path = require('path');
 const vscode = require('vscode');
 const { DEFAULT_GRANTS, GRANTS } = require('../remote/agents');
 const snap = require('../snap');
+const msstore = require('../msstore');
 
 // On Windows the command is a batch file, which clients start through `cmd /c` (see run()).
 const WIN = process.platform === 'win32';
@@ -34,15 +35,19 @@ const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 /**
  * Writes ~/.faustian/bin/faustian-mcp (owner-only): it runs this build's Node with the server, so
  * the command clients keep stays the same when Faustian is updated or moved. Written at each start.
+ * The Microsoft Store build goes through its app execution alias (see msstore.js), since the Store
+ * updates it into a new folder while it is closed.
  */
-function writeCommand() {
+function writeCommand(store = msstore.inStore()) {
   const text = WIN ? [
     '@echo off',
     'rem The Faustian MCP server, for MCP clients outside Faustian. Faustian writes this file each time',
     'rem it starts, so it runs the current build. Set FAUSTIAN_MCP_TOKEN to the token that',
     'rem "Faustian: Connect An MCP Client" gave.',
-    'set ELECTRON_RUN_AS_NODE=1',
-    `"${process.execPath}" "${SERVER}" %*`,
+    ...(store ? msstore.cmdLines('__mcp-server', process.execPath, SERVER, ['echo Faustian is not installed any more 1>&2', 'exit /b 1']) : [
+      'set ELECTRON_RUN_AS_NODE=1',
+      `"${process.execPath}" "${SERVER}" %*`,
+    ]),
     '',
   ].join('\r\n') : [
     '#!/bin/sh',

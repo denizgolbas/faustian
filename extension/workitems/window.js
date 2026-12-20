@@ -60,12 +60,12 @@ function init(h) {
     vscode.workspace.onDidChangeWorkspaceFolders(() => list()),
   );
   vscode.commands.executeCommand('setContext', 'faustian.workFilter', filter);
-  remote.useProjects({ connected: () => { sendSettings(); list(); }, changed, openChat: openChatFromHub, deliver });
+  remote.useProjects({ connected: () => { sendSettings(); list(); }, changed, gone, byAgent, openChat: openChatFromHub, deliver });
 }
 
 function sendSettings() {
   const cfg = vscode.workspace.getConfiguration('faustian.projects');
-  call('settings', { agentsMayClaim: cfg.get('agentsMayClaim', false), contextChars: cfg.get('contextChars', 12000) });
+  call('settings', { agentsMayClaim: cfg.get('agentsMayClaim', false), agentsMayCreate: cfg.get('agentsMayCreate', true), contextChars: cfg.get('contextChars', 12000) });
 }
 
 /** Asks the hub for every project this window should show: the open folders' and the known ones. */
@@ -96,6 +96,41 @@ function changed(snapshot) {
       const q = it.runtime && it.runtime.question ? it.runtime.question.text : '';
       vscode.window.showInformationMessage(t('wiNeedsYouNote', it.title, q.slice(0, 120)), t('wiOpen')).then((pick) => { if (pick) { act(q ? 'open' : 'continue', { p: snapshot, it }); } });
     }
+  }
+}
+
+/** A project's files were deleted: it leaves the tree. */
+function gone(id) {
+  if (projects.delete(id)) { redraw(); }
+}
+
+/**
+ * An agent created a project: the user is told, with Open (the project in the Projects sidebar and
+ * its goal's page) and Delete (its files, after asking). The project is in the tree already.
+ */
+async function byAgent(m) {
+  const info = m && m.project;
+  if (!info || !info.id) { return; }
+  log('project created by an agent', { project: info.id, by: m.by });
+  const open = t('wiOpen');
+  const del = t('wiDeleteProjectButton');
+  const pick = await vscode.window.showInformationMessage(t('wiAgentCreatedProject', m.by || '', info.title || info.id, info.folder || ''), open, del);
+  const p = projectOf(info.id);
+  if (pick === open) {
+    await vscode.commands.executeCommand('faustian.work.focus');
+    if (p) {
+      try { await workView.reveal({ p }, { select: true, focus: true, expand: true }); } catch { /* not drawn yet */ }
+      const root = p.items.find((i) => i.id === p.rootId);
+      if (root) { openItemPage(p, root); }
+    }
+  } else if (pick === del) {
+    const yes = t('wiDeleteProjectYes');
+    const where = p ? p.dir : info.dir;
+    if ((await vscode.window.showWarningMessage(t('wiDeleteProjectAsk', info.title || info.id), { modal: true, detail: t('wiDeleteProjectDetail', where || info.folder || '') }, yes)) !== yes) { return; }
+    const r = await call('project.delete', { project: info.id });
+    if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+    gone(info.id);
+    log('project deleted', { project: info.id });
   }
 }
 

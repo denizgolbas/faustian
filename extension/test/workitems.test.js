@@ -147,6 +147,9 @@ function permissions() {
   check(`permission table: ${table.length} caller and action pairs`, !wrong.length, wrong.map(([c, a, id, want]) => `${c.kind}/${c.role || ''} ${a} ${id}: want ${want}`).join('; '));
   check('permission table: agentsMayClaim lets an agent claim', model.may(other, 'claim', T('o'), { ...ctx, settings: { agentsMayClaim: true } }) === '');
   check('permission table: an agent can never accept, whatever the setting', /never accept/.test(model.may(worker, 'status.accepted', T('w'), { ...ctx, settings: { agentsMayClaim: true } })));
+  // Creating a project: the user always; an agent (any role) only with agentsMayCreate.
+  check('permission table: agents create projects only with agentsMayCreate', model.may(user, 'createProject', null, ctx) === ''
+    && [worker, other, planner, reviewer].every((c) => /agentsMayCreate is off/.test(model.may(c, 'createProject', null, ctx)) && model.may(c, 'createProject', null, { ...ctx, settings: { agentsMayCreate: true } }) === ''));
 }
 
 function protocols() {

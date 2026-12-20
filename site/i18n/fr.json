@@ -129,6 +129,22 @@
     "en": "0e5ff989",
     "text": "Un serveur MCP intégré permet aux agents de se poser des questions, de se passer du travail et de se lancer les uns les autres."
   },
+  "card.jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Des jobs qui tournent sans vous"
+  },
+  "card.jobs.text": {
+    "en": "b35b853f",
+    "text": "Confiez une fois sa tâche à un agent, puis lancez-la quand vous voulez ou selon un planning, même avec Faustian fermé."
+  },
+  "card.computers.title": {
+    "en": "4e07c72d",
+    "text": "Sur tous vos ordinateurs"
+  },
+  "card.computers.text": {
+    "en": "8cb0d8a5",
+    "text": "Associez deux ordinateurs, puis suivez, pilotez et lancez des agents sur l'un depuis l'autre."
+  },
   "card.projects.title": {
     "en": "2243abdd",
     "text": "Des projets découpés en tâches"
@@ -264,6 +280,90 @@
   "mcp.servers": {
     "en": "e5998a74",
     "text": "<b>Vos serveurs MCP, pour tous les agents.</b> Les serveurs configurés dans Claude, Codex et Gemini sont détectés et partagés ; désactivez-en un ou réservez-le à certains comptes."
+  },
+  "jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Des jobs qui tournent sans vous"
+  },
+  "jobs.text": {
+    "en": "aaadd137",
+    "text": "Un job est une tâche que vous confiez une fois à un agent : un compte, un dossier et un prompt. Lancez-le quand vous voulez, ou programmez-le."
+  },
+  "ui.howTo": {
+    "en": "ee0ad3b5",
+    "text": "Comment faire"
+  },
+  "jobs.step1": {
+    "en": "9881f30f",
+    "text": "Ouvrez le panneau <i>Jobs</i> et cliquez sur <i>New Job</i>, ou transformez une conversation ouverte en job avec <i>Save Chat As Job</i>."
+  },
+  "jobs.step2": {
+    "en": "d31c4cd2",
+    "text": "Choisissez le compte, le dossier et le prompt."
+  },
+  "jobs.step3": {
+    "en": "30e7c30b",
+    "text": "Choisissez un planning si vous le souhaitez, par exemple en semaine à 09:00."
+  },
+  "jobs.step4": {
+    "en": "cba32058",
+    "text": "Lancez-le tout de suite avec <i>Run Job Now</i>, ou laissez-le partir à l'heure prévue. Chaque exécution laisse une conversation que vous pouvez ouvrir et suivre en direct."
+  },
+  "jobs.closed": {
+    "en": "d79dc0a3",
+    "text": "<b>Tourne même avec Faustian fermé.</b> À l'heure prévue, c'est le système qui lance le job : launchd sous macOS, un timer systemd sous Linux, Task Scheduler sous Windows."
+  },
+  "jobs.safe": {
+    "en": "073f8f81",
+    "text": "<b>Sans surveillance, mais pas sans contrôle.</b> Un job ne fait que ce que sa liste d'autorisations permet ; tout le reste arrête l'exécution et vous prévient avec un <i>needs you</i>. Les exécutions sont limitées en durée, en tours, en tokens et en coût, et les agents ne peuvent jamais créer ni modifier un job."
+  },
+  "computers.title": {
+    "en": "3686e296",
+    "text": "Faustian sur tous vos ordinateurs"
+  },
+  "computers.text": {
+    "en": "1e9f5c37",
+    "text": "Associez deux ordinateurs : depuis l'un, vous suivez et pilotez les conversations de l'autre, ou vous y lancez des agents avec ses propres comptes."
+  },
+  "computers.step1": {
+    "en": "80635ff1",
+    "text": "Installez Faustian sur les deux ordinateurs."
+  },
+  "computers.step2": {
+    "en": "77fa2777",
+    "text": "Sur l'ordinateur que vous voulez joindre, ouvrez la barre latérale <i>Computers</i> et cliquez sur <i>Let Another Computer In</i>. Copiez le lien d'association qui s'affiche."
+  },
+  "computers.step3": {
+    "en": "c5b4a152",
+    "text": "Sur l'autre ordinateur, cliquez sur <i>Add A Computer</i> et collez le lien."
+  },
+  "computers.step4": {
+    "en": "e2968ea9",
+    "text": "Vérifiez que les deux écrans affichent les mêmes six chiffres, puis confirmez sur les deux."
+  },
+  "computers.step5": {
+    "en": "0cae5208",
+    "text": "Sur l'ordinateur joint, choisissez dans <i>What It May Do Here</i> : <i>See</i>, <i>Steer</i> ou <i>Start Agents</i>."
+  },
+  "computers.step6": {
+    "en": "e97a77a8",
+    "text": "Pour un poste fixe que vous voulez toujours pouvoir joindre, faites-y un clic droit sur l'autre ordinateur et choisissez <i>Keep Accepting It While Faustian Runs</i>. Sinon, il cesse de l'accepter au bout de 12 heures."
+  },
+  "computers.grouped": {
+    "en": "9bc5105f",
+    "text": "<b>Les conversations regroupées par ordinateur.</b> La barre latérale affiche chaque ordinateur, en ligne ou non, avec ses conversations ; cliquez sur l'une d'elles pour l'ouvrir en direct dans un onglet."
+  },
+  "computers.where": {
+    "en": "4d2ae5ce",
+    "text": "<b>New Agent demande où.</b> Si <i>Start Agents</i> est autorisé, un nouvel agent peut tourner sur l'autre ordinateur, avec ses comptes et dans ses dossiers."
+  },
+  "computers.network": {
+    "en": "1d65dc0b",
+    "text": "<b>Même réseau, ou un tunnel.</b> Faites la première association sur le même réseau. Pour joindre un ordinateur depuis ailleurs, donnez-lui un tunnel Cloudflare, comme pour le téléphone."
+  },
+  "computers.safe": {
+    "en": "c1a8ed39",
+    "text": "<b>Sûr par défaut.</b> Tout ce qui passe entre les deux est chiffré de bout en bout. Le lancement d'agents, et l'accès des agents à l'autre ordinateur, restent désactivés tant que vous ne les activez pas."
   },
   "projects.title": {
     "en": "2243abdd",
@@ -509,6 +609,22 @@
     "en": "588723a1",
     "text": "L'accès depuis le téléphone est désactivé tant que vous ne l'activez pas, et se désactive tout seul au bout de 12 heures. Vous associez un téléphone en scannant un code QR affiché sur l'écran de l'ordinateur, puis en l'approuvant sur celui-ci. Tout ce qui transite entre le téléphone et l'ordinateur est chiffré de bout en bout : le réseau Wi-Fi ou le tunnel Cloudflare ne voient que des données illisibles. Vous pouvez retirer un téléphone à tout moment."
   },
+  "faq.jobs.q": {
+    "en": "07a8b738",
+    "text": "Les jobs programmés tournent-ils quand Faustian est fermé ?"
+  },
+  "faq.jobs.a": {
+    "en": "7049aaf0",
+    "text": "Oui. À l'heure prévue, c'est le système qui lance le job : launchd sous macOS, un timer utilisateur systemd sous Linux, Task Scheduler sous Windows. L'ordinateur doit être allumé et votre session ouverte. Une exécution manquée pendant la veille de l'ordinateur a lieu une fois à son réveil, ou est sautée, selon ce que prévoit le job."
+  },
+  "faq.computers.q": {
+    "en": "f6d9f4ba",
+    "text": "Relier deux ordinateurs, est-ce sûr ?"
+  },
+  "faq.computers.a": {
+    "en": "004593e4",
+    "text": "L'association demande un lien valable une seule fois, pendant cinq minutes, et les mêmes six chiffres confirmés sur les deux écrans. Tout ce qui passe entre les deux ordinateurs est chiffré de bout en bout. C'est l'ordinateur joint qui décide de ce que l'autre peut y faire : le lancement d'agents, et l'accès des agents à cet ordinateur, restent désactivés tant que vous ne les activez pas. Chacun des deux peut annuler l'association à tout moment."
+  },
   "faq.code.q": {
     "en": "a81c8592",
     "text": "Faustian envoie-t-il mon code quelque part ?"
@@ -548,6 +664,10 @@
   "footer.issues": {
     "en": "53de38de",
     "text": "Signaler un problème"
+  },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Confidentialité"
   },
   "meta.description": {
     "en": "7f76ffd9",
@@ -612,6 +732,22 @@
   "mcp.alt": {
     "en": "98154052",
     "text": "Une conversation dans laquelle un agent pose une question à un autre et reçoit sa réponse"
+  },
+  "jobs.alt": {
+    "en": "b6c72239",
+    "text": "Le panneau Jobs : un job qui tourne en semaine à 09:00, un job lancé à la main, et une exécution qui a besoin de vous"
+  },
+  "jobs.termAlt": {
+    "en": "cee24f68",
+    "text": "Une session de terminal qui crée, lance et liste des jobs avec la commande faustian"
+  },
+  "computers.alt": {
+    "en": "f7f506fa",
+    "text": "La barre latérale Computers : cet ordinateur, et le Studio en ligne avec sa conversation en cours, ouverte en direct dans un onglet"
+  },
+  "computers.termAlt": {
+    "en": "623226c3",
+    "text": "Une session de terminal qui associe deux ordinateurs avec la commande faustian"
   },
   "projects.alt": {
     "en": "8f89ca6d",

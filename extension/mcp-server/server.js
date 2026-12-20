@@ -90,8 +90,10 @@ async function tools() {
   const me = await whoami();
   const grants = new Set(me ? me.grants : AGENT ? ['read', 'message', 'start', 'jobs'] : ['read', 'message']);
   const agent = AGENT || (me && me.role === 'chat');
-  // Running and cancelling jobs is an agent's only while the user allows it (agentsIf).
-  return ops.OPS.filter((op) => op.tool && grants.has(op.grant) && !(agent && op.agents === false) && !(agent && op.agentsIf && !(me && me[op.agentsIf]))).map(toolOf);
+  // Running and cancelling jobs, and creating projects, is an agent's only while the user allows it
+  // (agentsIf); an agent reaches project.create with its own grant (agentGrant).
+  const granted = (op) => grants.has(op.grant) || (agent && op.agentGrant && grants.has(op.agentGrant));
+  return ops.OPS.filter((op) => op.tool && granted(op) && !(agent && op.agents === false) && !(agent && op.agentsIf && !(me && me[op.agentsIf]))).map(toolOf);
 }
 
 const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });

@@ -189,6 +189,9 @@ async function onHub(m) {
     }
     case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
     case 'project': if (projects) { projects.changed(m.project); } break;
+    case 'projectGone': if (projects && projects.gone) { projects.gone(m.id); } break;
+    // An agent created a project (faustian.projects.agentsMayCreate): the user is told in this window.
+    case 'projectByAgent': if (projects && projects.byAgent) { projects.byAgent(m); } break;
     case 'devReply': {
       const c = devCalls.get(m.id);
       if (c) { devCalls.delete(m.id); clearTimeout(c.timer); if (m.ok) { c.resolve(m.data); } else { c.reject(Object.assign(new Error(m.error || 'failed'), { data: m.data })); } }

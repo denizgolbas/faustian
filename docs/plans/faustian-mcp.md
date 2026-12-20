@@ -111,6 +111,7 @@ On start it connects through Link. When the hub is not there (Faustian is not ru
 | `answer_permission` | `chat`, `item`, `option` | the decision as shown in the chat |
 | `list_accounts` | none | `id`, tool, label, colour, whether it is signed in; never directories or keys |
 | `list_projects` | none | the known projects and the folders of open chats |
+| `create_project` | `folder`, `title`, `goal?`, `baseBranch?`, `personal?` | the new work-item project; agents only, while `faustian.projects.agentsMayCreate` is on, in their own folder (or one inside it) or a folder `list_projects` gives, at most 3 a day per chat (see `project-management.md`, *Agents creating projects*) |
 
 - **Chat handles.** `chat` takes the `<window>:<chat>` key or a nickname ("Varyemez Temel", or its last word, as `@Name:` lines do). A nickname that matches chats in two windows is an error listing both keys. Keys change when a window reloads; nicknames are kept across reloads, so they are what agents should use.
 - **What a transcript item looks like.** Short and textual, so a page fits in a model's context:
@@ -218,6 +219,7 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
 | `permissions` | `answer_permission` | off |
 
 - Tools of a grant that is off are not listed in `tools/list`; a call to one anyway is refused by the hub.
+- `create_project` is never an outside client's: it needs the `projects` grant, which only the user's terminal has; the agents inside Faustian reach it with their `items` grant (`agentGrant` in `link/ops.js`).
 - A message to a chat in automatic approval or an automatic mode is refused without `autoChats`: it would run whatever the client asks without anyone seeing a card.
 - With no token, or one that was removed, the server answers every tool with "not connected: run Faustian: Connect An MCP Client".
 

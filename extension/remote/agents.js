@@ -23,7 +23,8 @@ const AGENT_GRANTS = ['read', 'message', 'start', 'items', 'jobs'];
  * (`docker`; Docker's read rows need only `read`, its destroy tier is not offered over Link). Only
  * processes of the same user reach the socket at all. Outside clients and agents cannot be given
  * `projects`, `devices` or `docker`: they are not among their grants (the MCP tools for them are
- * later work).
+ * later work). One exception: project.create's `agentGrant` lets an agent create a project of its
+ * own with `items`, within the limits of workitems/service.js, while faustian.projects.agentsMayCreate is on.
  */
 const TERMINAL_GRANTS = [...GRANTS, 'control', 'items', 'projects', 'devices', 'docker'];
 // Jobs: agents may list and read them (`jobs`), and run them only while faustian.jobs.agentsMayRun
@@ -108,7 +109,10 @@ function create(hub) {
   function refusal(w, op) {
     if (w.kind === 'unknown') { return NOT_CONNECTED; }
     if (w.kind === 'chat' && op.agents === false) { return `${op.name}: agents cannot do this; only the user can (in the chat tab or on the phone)`; }
-    if (!w.grants.has(op.grant)) { return `not allowed: ${op.name} needs the ${op.grant} grant`; }
+    // `agentGrant`: an agent inside Faustian reaches the operation with that grant instead (the
+    // service then applies the agent's own rules); outside clients still need `grant`.
+    const asAgent = w.kind === 'chat' && op.agentGrant && w.grants.has(op.agentGrant);
+    if (!w.grants.has(op.grant) && !asAgent) { return `not allowed: ${op.name} needs the ${op.grant} grant`; }
     return '';
   }
 
