@@ -663,8 +663,9 @@ async function cmdSend(ctx) {
   const text = await messageText(ctx);
   // Following starts before the message goes, so the turn it starts cannot be missed.
   const watch = ctx.flags.wait && !chat.offline ? await startWatch(ctx, chat) : null;
-  // --queue also keeps it in the outbox while another computer is offline.
-  const sent = await call(ctx, 'chat.send', { chat: chat.key, text, ...(ctx.flags.queue ? { queue: true, outbox: true } : {}) });
+  // --queue also keeps it in the outbox while another computer (`<computer id>:…`) is offline.
+  const remote = /^m[a-z0-9]{10}:/.test(chat.key) || chat.offline;
+  const sent = await call(ctx, 'chat.send', { chat: chat.key, text, ...(ctx.flags.queue ? { queue: true, ...(remote ? { outbox: true } : {}) } : {}) });
   const how = (sent && (sent.status || sent.state)) || 'sent';
   if (sent && sent.status === 'outbox') { return outboxWait(ctx, chat, sent, watch); }
   if (!ctx.flags.wait) {
