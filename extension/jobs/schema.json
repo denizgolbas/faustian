@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "A Faustian job, one file in ~/.faustian/jobs/<id>.json (see docs/plans/jobs.md). Checked by jobs/validate.js, which reads the keywords used here: type, enum, properties, required, additionalProperties, items, minimum, maximum, minLength, maxLength, pattern, maxItems. Chains (then), triggers, shell jobs, worktrees and standing chats (continue) are later phases: a job that uses them is refused, not quietly run without them.",
+  "type": "object",
+  "required": ["v", "id", "name", "account", "folder"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "type": "integer", "enum": [1] },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "enabled": { "type": "boolean" },
+    "kind": { "type": "string", "enum": ["agent"] },
+    "account": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "folder": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "prompt": { "type": "string", "maxLength": 20000 },
+    "promptFile": { "type": "string", "maxLength": 1000 },
+    "mode": { "type": ["string", "null"], "maxLength": 100 },
+    "model": { "type": ["string", "null"], "maxLength": 100 },
+    "effort": { "type": ["string", "null"], "maxLength": 100 },
+    "schedule": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "cron": { "type": "string", "maxLength": 200 },
+        "at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}$" },
+        "tz": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "whenClosed": { "type": "boolean" },
+    "missed": { "type": "string", "enum": ["once", "skip"] },
+    "missedWithinHours": { "type": "number", "minimum": 0, "maximum": 720 },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allow": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "deny": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 500 } },
+        "otherwise": { "type": "string", "enum": ["ask", "reject", "fail"] },
+        "askMinutes": { "type": "number", "minimum": 0.01, "maximum": 1440 },
+        "afterAsk": { "type": "string", "enum": ["reject", "fail"] }
+      }
+    },
+    "autoApprove": { "type": "boolean" },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timeoutMinutes": { "type": "number", "minimum": 0.01, "maximum": 240 },
+        "maxTurns": { "type": "integer", "minimum": 1, "maximum": 50 },
+        "maxTokens": { "type": ["integer", "null"], "minimum": 1 },
+        "maxCost": { "type": ["number", "null"], "minimum": 0 },
+        "runsPerDay": { "type": "integer", "minimum": 1, "maximum": 1440 },
+        "minQuotaLeft": { "type": "number", "minimum": 0, "maximum": 100 },
+        "stopAtQuota": { "type": "number", "minimum": 1, "maximum": 100 }
+      }
+    },
+    "overlap": { "type": "string", "enum": ["skip", "queue"] },
+    "fallbackAccounts": { "type": "array", "maxItems": 10, "items": { "type": "string", "minLength": 1, "maxLength": 200 } },
+    "show": { "type": "string", "enum": ["background", "tab"] },
+    "notify": { "type": "array", "maxItems": 5, "items": { "type": "string", "enum": ["needsYou", "failed", "done"] } },
+    "created": { "type": "number" }
+  }
+}

@@ -14,6 +14,7 @@ const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const remote = require('./remote/client');
+const jobsWindow = require('./jobs/window');
 const { PreviewPanel } = require('./preview');
 const devicesui = require('./devicesui');
 const i18n = require('./i18n');
@@ -37,36 +38,14 @@ const workitems = require('./workitems/window');
 const { t } = i18n;
 const HOME = os.homedir();
 const DATA_DIR = path.join(HOME, '.faustian');
-const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
-const ADAPTERS_DIR = path.join(DATA_DIR, 'adapters');
-const ADAPTERS = path.join(ADAPTERS_DIR, 'node_modules', '@agentclientprotocol');
+// How agents are started, shared with a job's runner (see core/agents.js).
+const { ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, TOOLS, binaryOf, which, accountEnv, commandFor, nativeMcp } = require('./core/agents');
 const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.116.0', '@agentclientprotocol/codex-acp@2.13.0'];
-// When the editor is launched from the desktop the PATH is short, so well-known install
-// directories are searched too (each system's own, see platform.js).
-const SEARCH_PATH = platform.searchPath(HOME);
-const PATH_VALUE = SEARCH_PATH.join(path.delimiter);
-/** Where programs keep their data by the XDG convention; the user's own setting wins. */
-const XDG_DATA = process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share');
-const TOOLS = {
-  claude: { name: 'Claude Code', env: 'CLAUDE_CONFIG_DIR', home: '.claude', login: 'claude', adapter: 'claude-agent-acp', binaryEnv: 'CLAUDE_CODE_EXECUTABLE' },
-  codex: { name: 'Codex', env: 'CODEX_HOME', home: '.codex', login: 'codex login', adapter: 'codex-acp', binaryEnv: 'CODEX_PATH' },
-  gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini', acpArgs: ['--acp'] },
-  grok: { name: 'Grok', env: 'GROK_HOME', home: '.grok', login: 'grok login', acpArgs: ['agent', 'stdio'] },
-  // OpenCode keeps its sign-ins (one per model provider) and its chats in its data folder, which follows
-  // XDG_DATA_HOME; a separate account gets a data folder of its own. `open`: it also works with no
-  // sign-in at all, on its free models.
-  opencode: { name: 'OpenCode', env: 'XDG_DATA_HOME', home: path.join(XDG_DATA, 'opencode'), login: 'opencode auth login', acpArgs: ['acp'], open: true },
-  // Antigravity keeps one sign-in in the system keyring; there is no account directory to separate.
-  antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
-};
 
 /** Each tool's own colour, used by the first account of that tool. */
 const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
 /** Colours handed to further accounts, so two accounts of one tool can be told apart. */
 const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
-
-/** Name of a tool's executable. */
-const binaryOf = (tool) => TOOLS[tool].binary || tool;
 
 /** Open sessions: session id → { session, panel }. */
 const open = new Map();
@@ -80,11 +59,6 @@ const AUTO_RELAY_LIMIT = 8;
 const statuses = new Map();
 /** Side panels, set in `activate`. @type {{accounts: SidePanel, previews: SidePanel}} */
 let panels = null;
-
-/** Finds the full path of an executable, or `null`. */
-function which(name) {
-  return platform.which(name, SEARCH_PATH);
-}
 
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
 
@@ -277,43 +251,6 @@ async function updateAdapters() {
   log('components updated', { code, packages: ADAPTER_PACKAGES });
 }
 
-/**
- * The environment variables that make a tool use a separate account's directory; none for a tool's own sign-in.
- * @returns {Record<string,string>}
- */
-function accountEnv(account) {
-  const tool = TOOLS[account.tool];
-  if (account.isDefault || !tool.env) { return {}; }
-  const env = { [tool.env]: account.directory };
-  // XDG_DATA_HOME is read by other programs too, and the agent's commands inherit it. mise keeps its
-  // installed tools there, so it is pointed back at its real folder.
-  const mise = path.join(XDG_DATA, 'mise');
-  if (tool.env === 'XDG_DATA_HOME' && !process.env.MISE_DATA_DIR && fs.existsSync(mise)) { env.MISE_DATA_DIR = mise; }
-  return env;
-}
-
-/**
- * The command that starts the agent in ACP mode. The account directory is passed as an environment variable.
- * @returns {{executable: string, args: string[], env: object}}
- */
-function commandFor(account) {
-  const tool = TOOLS[account.tool];
-  const binary = which(binaryOf(account.tool));
-  if (!binary) { throw new Error(t('notInstalled', tool.name)); }
-  const env = { PATH: PATH_VALUE, ...accountEnv(account) };
-  // Tools that speak ACP themselves need no adapter.
-  if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
-  const node = which('node');
-  if (!node) { throw new Error(t('nodeMissing')); }
-  const entry = path.join(ADAPTERS, tool.adapter, 'dist', 'index.js');
-  if (!fs.existsSync(entry)) { throw Object.assign(new Error(t('adaptersMissing')), { missingAdapters: true }); }
-  // Make the adapter use the agent installed on this machine instead of its bundled copy. On Windows
-  // an npm-installed Claude is a `.cmd` the adapter cannot start; its script runs on Node instead.
-  const shim = account.tool === 'claude' && /\.cmd$/i.test(binary) ? platform.readShim(binary) : null;
-  env[tool.binaryEnv] = shim && shim.js ? shim.target : binary;
-  return { executable: node, args: [entry], env };
-}
-
 /** The bird nicknames of earlier versions: a chat brought back with one gets a new name. */
 const OLD_NICKNAMES = new Set(['Eagle', 'Hawk', 'Falcon', 'Kestrel', 'Crane', 'Stork', 'Gull', 'Owl', 'Heron', 'Swift', 'Kartal', 'Şahin', 'Atmaca', 'Doğan', 'Turna', 'Leylek', 'Martı', 'Baykuş', 'Balaban', 'Ebabil']);
 const oldNickname = (name) => !name || OLD_NICKNAMES.has(name) || /^(Bird|Kuş) \d+$/.test(name);
@@ -387,21 +324,6 @@ function accountsState() {
       return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(ownerKey(a) || a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
-}
-
-/**
- * The MCP sources a card's tool already reads by itself, so they are not handed to it again: Codex's
- * config and Gemini's settings when the card shares them, Claude's settings for its own folder.
- */
-function nativeMcp(account) {
-  const tool = TOOLS[account.tool];
-  const home = account.isDefault || !tool.env ? (path.isAbsolute(tool.home) ? tool.home : path.join(HOME, tool.home)) : account.directory;
-  const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
-  const native = [];
-  if (account.tool === 'claude' && (account.isDefault || same(path.join(home, '.claude.json'), path.join(HOME, '.claude.json')))) { native.push('claude'); }
-  if (account.tool === 'codex' && same(path.join(home, 'config.toml'), path.join(HOME, '.codex', 'config.toml'))) { native.push('codex'); }
-  if (account.tool === 'antigravity' || (account.tool === 'gemini' && account.isDefault)) { native.push('gemini'); }
-  return native;
 }
 
 /** Folders whose .mcp.json is read: the open folders, the open chats' folders and the known projects. */
@@ -1073,6 +995,8 @@ async function refreshUsage(force) {
     refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
   }
   if (panels) { panels.accounts.refresh(); }
+  // Jobs check an account's usage before a run starts (jobs/service.js).
+  jobsWindow.quota(statuses);
   // A Claude account unused for hours shows its old reading until its key is renewed: renew it in
   // the background, then read it again.
   for (const a of loadAccounts()) {
@@ -2343,6 +2267,22 @@ function activate(context) {
     chatFiles: (id) => open.get(id)?.files || [],
     workspaceRoots: workspacePaths,
     mentionedFiles,
+  });
+  // Jobs (jobs/window.js; the hub runs them, also with Faustian closed).
+  jobsWindow.activate(context, {
+    t, log, remote,
+    lang: () => i18n.language(),
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    folder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
+    frontChat: () => {
+      const s = frontChat()?.session;
+      if (!s) { return null; }
+      const last = [...s.items].reverse().find((i) => i.kind === 'user');
+      return { accountId: s.account.id, cwd: s.cwd, nickname: s.nickname, prompt: last ? last.text : '' };
+    },
+    chatHtml: (webview) => html(webview, context.extensionUri),
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });

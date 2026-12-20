@@ -11,5 +11,11 @@
   "event.state": { "fields": { "v": "number", "event": "string", "chat": "string", "state": "string" } },
   "event.permission": { "fields": { "v": "number", "event": "string", "chat": "string", "permission": "object" } },
   "event.end": { "fields": { "v": "number", "event": "string", "chat": "string" } },
+  "jobs": { "fields": { "v": "number", "jobs": "array" }, "list": "jobs", "items": { "id": "string", "name": "string", "problems": "array", "enabled": "boolean", "paused": "boolean", "account": "string", "folder": "string", "schedule": "string", "autoApprove": "boolean", "running": "array", "needsYou": "boolean" } },
+  "job": { "fields": { "v": "number", "job": "object" } },
+  "job.run": { "fields": { "v": "number", "run": "string", "status": "string" } },
+  "runs": { "fields": { "v": "number", "runs": "array" }, "list": "runs", "items": { "run": "string", "job": "string", "outcome": "string" } },
+  "run": { "fields": { "v": "number", "run": "object" } },
+  "run.ended": { "fields": { "v": "number", "run": "string", "job": "string", "status": "string", "outcome": "string", "reason": "string", "turns": "number", "tokens": "number" } },
   "error": { "fields": { "v": "number", "ok": "boolean", "error": "object" } }
 }
