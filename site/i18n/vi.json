@@ -129,6 +129,22 @@
     "en": "0e5ff989",
     "text": "Máy chủ MCP có sẵn cho phép các agent hỏi nhau, bàn giao việc và khởi động lẫn nhau."
   },
+  "card.jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Tác vụ tự chạy không cần bạn"
+  },
+  "card.jobs.text": {
+    "en": "b35b853f",
+    "text": "Giao việc cho agent một lần, rồi chạy khi bạn muốn hoặc theo lịch, kể cả khi Faustian đã đóng."
+  },
+  "card.computers.title": {
+    "en": "4e07c72d",
+    "text": "Trên mọi máy tính của bạn"
+  },
+  "card.computers.text": {
+    "en": "8cb0d8a5",
+    "text": "Ghép nối hai máy tính, rồi từ máy này theo dõi, điều khiển và khởi động agent trên máy kia."
+  },
   "card.projects.title": {
     "en": "2243abdd",
     "text": "Dự án, chia thành đầu việc"
@@ -264,6 +280,90 @@
   "mcp.servers": {
     "en": "e5998a74",
     "text": "<b>Máy chủ MCP của bạn, cho mọi agent.</b> Máy chủ trong cài đặt của Claude, Codex và Gemini được tự động tìm thấy và dùng chung; tắt bất kỳ máy chủ nào hoặc chỉ cấp cho những tài khoản bạn chọn."
+  },
+  "jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Tác vụ tự chạy không cần bạn"
+  },
+  "jobs.text": {
+    "en": "aaadd137",
+    "text": "Tác vụ là một việc bạn giao cho agent một lần: một tài khoản, một thư mục và một prompt. Chạy nó bất cứ khi nào bạn muốn, hoặc đặt lịch cho nó."
+  },
+  "ui.howTo": {
+    "en": "ee0ad3b5",
+    "text": "Cách làm"
+  },
+  "jobs.step1": {
+    "en": "9881f30f",
+    "text": "Mở bảng <i>Jobs</i> và bấm <i>New Job</i>, hoặc biến một cuộc trò chuyện đang mở thành tác vụ bằng <i>Save Chat As Job</i>."
+  },
+  "jobs.step2": {
+    "en": "d31c4cd2",
+    "text": "Chọn tài khoản, thư mục và prompt."
+  },
+  "jobs.step3": {
+    "en": "30e7c30b",
+    "text": "Chọn lịch nếu muốn, chẳng hạn 09:00 các ngày làm việc."
+  },
+  "jobs.step4": {
+    "en": "cba32058",
+    "text": "Chạy ngay bằng <i>Run Job Now</i>, hoặc để nó tự chạy đúng giờ. Mỗi lần chạy để lại một cuộc trò chuyện mà bạn có thể mở và theo dõi trực tiếp."
+  },
+  "jobs.closed": {
+    "en": "d79dc0a3",
+    "text": "<b>Chạy cả khi Faustian đã đóng.</b> Đến giờ, hệ thống sẽ khởi động tác vụ: launchd trên macOS, timer systemd trên Linux, Task Scheduler trên Windows."
+  },
+  "jobs.safe": {
+    "en": "073f8f81",
+    "text": "<b>Không cần trông, nhưng không thả nổi.</b> Tác vụ chỉ làm những gì có trong danh sách cho phép của nó; mọi việc khác sẽ dừng lần chạy và báo cho bạn rằng nó <i>needs you</i>. Mỗi lần chạy đều có giới hạn về thời gian, số lượt, token và chi phí, và agent không bao giờ được tạo hay sửa tác vụ."
+  },
+  "computers.title": {
+    "en": "3686e296",
+    "text": "Faustian trên mọi máy tính của bạn"
+  },
+  "computers.text": {
+    "en": "1e9f5c37",
+    "text": "Ghép nối hai máy tính, và từ máy này bạn có thể theo dõi và điều khiển các cuộc trò chuyện của máy kia, hoặc khởi động agent ở đó bằng chính tài khoản của máy đó."
+  },
+  "computers.step1": {
+    "en": "80635ff1",
+    "text": "Cài Faustian trên cả hai máy tính."
+  },
+  "computers.step2": {
+    "en": "77fa2777",
+    "text": "Trên máy tính bạn muốn truy cập, mở thanh bên <i>Computers</i> và bấm <i>Let Another Computer In</i>. Sao chép liên kết ghép nối hiện ra."
+  },
+  "computers.step3": {
+    "en": "c5b4a152",
+    "text": "Trên máy tính còn lại, bấm <i>Add A Computer</i> và dán liên kết."
+  },
+  "computers.step4": {
+    "en": "e2968ea9",
+    "text": "Kiểm tra rằng cả hai màn hình hiện cùng sáu chữ số, rồi xác nhận trên cả hai."
+  },
+  "computers.step5": {
+    "en": "0cae5208",
+    "text": "Trên máy tính được truy cập, chọn <i>What It May Do Here</i>: <i>See</i>, <i>Steer</i> hoặc <i>Start Agents</i>."
+  },
+  "computers.step6": {
+    "en": "e97a77a8",
+    "text": "Với một máy để bàn bạn luôn muốn truy cập, hãy nhấp chuột phải vào máy tính kia ngay trên máy đó và chọn <i>Keep Accepting It While Faustian Runs</i>. Nếu không, máy sẽ ngừng chấp nhận sau 12 giờ."
+  },
+  "computers.grouped": {
+    "en": "9bc5105f",
+    "text": "<b>Cuộc trò chuyện được nhóm theo máy tính.</b> Thanh bên hiện từng máy tính, dù đang online hay không, cùng các cuộc trò chuyện của nó; bấm vào một cuộc để mở trực tiếp trong một tab."
+  },
+  "computers.where": {
+    "en": "4d2ae5ce",
+    "text": "<b>New Agent hỏi chạy ở đâu.</b> Khi <i>Start Agents</i> được cho phép, agent mới có thể chạy trên máy tính kia, bằng tài khoản và trong thư mục của máy đó."
+  },
+  "computers.network": {
+    "en": "1d65dc0b",
+    "text": "<b>Cùng mạng, hoặc qua tunnel.</b> Ghép nối lần đầu trên cùng một mạng. Để truy cập một máy tính từ nơi khác, hãy cho nó một tunnel Cloudflare, như với điện thoại."
+  },
+  "computers.safe": {
+    "en": "c1a8ed39",
+    "text": "<b>An toàn ngay từ đầu.</b> Mọi dữ liệu giữa hai máy đều được mã hóa đầu cuối. Việc khởi động agent, và việc agent truy cập máy kia, vẫn tắt cho đến khi bạn bật."
   },
   "projects.title": {
     "en": "2243abdd",
@@ -509,6 +609,22 @@
     "en": "588723a1",
     "text": "Truy cập từ điện thoại tắt cho đến khi bạn bật, và tự tắt sau 12 giờ. Điện thoại được ghép nối bằng cách quét mã QR trên màn hình máy tính và phê duyệt ngay trên máy tính. Mọi dữ liệu giữa điện thoại và máy tính đều được mã hóa đầu cuối, nên mạng Wi-Fi hay tunnel Cloudflare chỉ thấy dữ liệu đã bị xáo trộn. Bạn có thể gỡ điện thoại bất cứ lúc nào."
   },
+  "faq.jobs.q": {
+    "en": "07a8b738",
+    "text": "Tác vụ theo lịch có chạy khi Faustian đã đóng không?"
+  },
+  "faq.jobs.a": {
+    "en": "7049aaf0",
+    "text": "Có. Đến giờ, hệ thống sẽ khởi động tác vụ: launchd trên macOS, timer người dùng systemd trên Linux, Task Scheduler trên Windows. Máy tính phải đang bật và bạn phải đang đăng nhập. Lần chạy bị lỡ khi máy đang ngủ sẽ chạy một lần khi máy thức dậy, hoặc bị bỏ qua, tùy theo cài đặt của tác vụ."
+  },
+  "faq.computers.q": {
+    "en": "f6d9f4ba",
+    "text": "Liên kết hai máy tính có an toàn không?"
+  },
+  "faq.computers.a": {
+    "en": "004593e4",
+    "text": "Để ghép nối cần một liên kết chỉ dùng được một lần, trong năm phút, và cùng sáu chữ số được xác nhận trên cả hai màn hình. Mọi dữ liệu giữa hai máy tính đều được mã hóa đầu cuối. Máy được truy cập quyết định máy kia được làm gì trên nó: việc khởi động agent, và việc agent truy cập nó, vẫn tắt cho đến khi bạn bật. Bên nào cũng có thể hủy ghép nối bất cứ lúc nào."
+  },
   "faq.code.q": {
     "en": "a81c8592",
     "text": "Faustian có gửi mã của tôi đi đâu không?"
@@ -612,6 +728,22 @@
   "mcp.alt": {
     "en": "98154052",
     "text": "Một cuộc trò chuyện trong đó một agent hỏi agent khác và nhận câu trả lời"
+  },
+  "jobs.alt": {
+    "en": "b6c72239",
+    "text": "Bảng Jobs: một tác vụ chạy lúc 09:00 các ngày làm việc, một tác vụ được khởi động thủ công, và một lần chạy đang cần bạn"
+  },
+  "jobs.termAlt": {
+    "en": "cee24f68",
+    "text": "Một phiên terminal tạo, chạy và liệt kê tác vụ bằng lệnh faustian"
+  },
+  "computers.alt": {
+    "en": "f7f506fa",
+    "text": "Thanh bên Computers: máy tính này, và Studio đang online với cuộc trò chuyện đang chạy, được mở trực tiếp trong một tab"
+  },
+  "computers.termAlt": {
+    "en": "623226c3",
+    "text": "Một phiên terminal ghép nối hai máy tính bằng lệnh faustian"
   },
   "projects.alt": {
     "en": "8f89ca6d",

@@ -196,6 +196,11 @@
   .term .ok { color: #4ade80; }
   .term .wait { color: #fbbf24; }
   .note { margin-top: 12px; font-size: 14px; color: var(--dim); }
+  .howto { margin: 26px 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ember); }
+  .guide li { margin: 7px 0; }
+  .guide i { color: var(--text); font-style: normal; font-weight: 600; }
+  .feature > .term, .feature > .frame { min-width: 0; }
+  .feature > .span { grid-column: 1 / -1; }
 
   /* Downloads */
   .downloads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; margin-top: 40px; }
@@ -335,6 +340,8 @@
       <a class="card" href="#phone" data-feature="phone"><h3 data-ld="feature" data-new="phone"><span data-t="card.phone.title">Your agents on your phone</span></h3><p data-t="card.phone.text">Pair with a QR code, then follow chats and answer agents from anywhere. No app needed.</p></a>
       <a class="card" href="#terminal" data-feature="cli-read"><h3 data-ld="feature" data-new="cli-read"><span data-t="card.terminal.title">Your chats from the terminal</span></h3><p data-t="card.terminal.text">The <code>faustian</code> command lists, reads and follows chats, from any shell or script.</p></a>
       <a class="card" href="#mcp" data-feature="mcp"><h3 data-ld="feature" data-new="mcp"><span data-t="card.mcp.title">Agents that work together</span></h3><p data-t="card.mcp.text">A built-in MCP server lets agents ask each other, hand over work and start one another.</p></a>
+      <a class="card" href="#jobs" data-feature="jobs"><h3 data-ld="feature" data-new="jobs"><span data-t="card.jobs.title">Jobs that run without you</span></h3><p data-t="card.jobs.text">Give an agent its task once, then run it when you like or on a schedule, even with Faustian closed.</p></a>
+      <a class="card" href="#computers" data-feature="machines"><h3 data-ld="feature" data-new="machines"><span data-t="card.computers.title">Across your computers</span></h3><p data-t="card.computers.text">Pair two computers, then follow, steer and start agents on one from the other.</p></a>
       <a class="card" href="#projects" data-feature="projects"><h3 data-ld="feature" data-new="projects"><span data-t="card.projects.title">Projects, broken into work</span></h3><p data-t="card.projects.text">A tree of work items, each started in its own worktree, reviewed and rolled up.</p></a>
       <a class="card" href="#simulators" data-feature="sims-run"><h3 data-ld="feature" data-new="sims-run"><span data-t="card.simulators.title">Apps on a simulator</span></h3><p data-t="card.simulators.text">Run iOS and Android apps with one click, and tap the screen beside the chat.</p></a>
       <a class="card" href="#docker" data-feature="docker"><h3 data-ld="feature" data-new="docker"><span data-t="card.docker.title">Containers and memory</span></h3><p data-t="card.docker.text">Compose projects, logs and a RAM gauge that shows what is using memory.</p></a>
@@ -439,6 +446,81 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       </ul>
     </div>
     <div class="frame"><img src="{{root}}images/mcp-1x.webp" srcset="{{root}}images/mcp-1x.webp 1x, {{root}}images/mcp.webp 2x" width="1248" height="833" loading="lazy" data-ld="screenshot" data-t-alt="mcp.alt" alt="A chat in which one agent asks another a question and gets its reply"></div>
+  </div>
+</section>
+
+<section id="jobs" data-feature="jobs">
+  <div class="wrap feature">
+    <div class="text">
+      <h2 data-new="jobs"><span data-t="jobs.title">Jobs that run without you</span></h2>
+      <p data-t="jobs.text">A job is a task you give an agent once: an account, a folder and a prompt. Run it whenever you like, or put it on a schedule.</p>
+      <h3 class="howto" data-t="ui.howTo">How to</h3>
+      <ol class="steps guide">
+        <li data-t="jobs.step1">Open the <i>Jobs</i> panel and click <i>New Job</i>, or turn an open chat into one with <i>Save Chat As Job</i>.</li>
+        <li data-t="jobs.step2">Pick the account, the folder and the prompt.</li>
+        <li data-t="jobs.step3">Pick a schedule if you want one, such as weekdays at 09:00.</li>
+        <li data-t="jobs.step4">Run it now with <i>Run Job Now</i>, or let it run on time. Each run leaves a chat you can open and follow live.</li>
+      </ol>
+      <ul class="points">
+        <li data-t="jobs.closed"><b>Runs even with Faustian closed.</b> At a job's time the system starts it: launchd on macOS, a systemd timer on Linux, Task Scheduler on Windows.</li>
+        <li data-t="jobs.safe"><b>Unattended, not unchecked.</b> A job does only what its allowlist permits; anything else stops the run and notifies you that it <i>needs you</i>. Runs have limits on time, turns, tokens and cost, and agents can never create or change a job.</li>
+      </ul>
+    </div>
+    <div class="frame narrow"><img src="{{root}}images/jobs-1x.webp" srcset="{{root}}images/jobs-1x.webp 1x, {{root}}images/jobs.webp 2x" width="440" height="420" loading="lazy" data-ld="screenshot" data-t-alt="jobs.alt" alt="The Jobs panel: a job that runs on weekdays at 09:00, a job started by hand, and a run that needs you"></div>
+<pre class="term span" data-t-aria-label="jobs.termAlt" aria-label="A terminal session that makes, runs and lists jobs with the faustian command" role="img"><span class="p">$</span> faustian job new --name "Daily commit review" --account Work --folder ~/Projects/shop --cron "0 9 * * 1-5" --prompt "Sum up yesterday's commits in notes/daily.md"
+Made Daily commit review (daily-commit-review).
+
+<span class="p">$</span> faustian job run release-notes --wait
+**Shop 1.5**
+
+- Prices are rounded to the cent, without the one-cent errors.
+- Coupons apply to the net price.
+- A declined card says why, and the cart stays as it was.
+Release notes: done
+
+<span class="p">$</span> faustian jobs
+JOB                  ID                   SCHEDULE                NEXT                    LAST
+Daily commit review  daily-commit-review  every weekday at 09:00  12/21/2026, 9:00:00 AM
+Release notes        release-notes        launched                                        done</pre>
+  </div>
+</section>
+
+<section id="computers" data-feature="machines">
+  <div class="wrap feature wide">
+    <div class="text">
+      <h2 data-new="machines"><span data-t="computers.title">Faustian across your computers</span></h2>
+      <p data-t="computers.text">Pair two computers, and from one you can follow and steer the other's chats, or start agents there with its own accounts.</p>
+      <h3 class="howto" data-t="ui.howTo">How to</h3>
+      <ol class="steps guide">
+        <li data-t="computers.step1">Install Faustian on both computers.</li>
+        <li data-t="computers.step2">On the computer you want to reach, open the <i>Computers</i> sidebar and click <i>Let Another Computer In</i>. Copy the pairing link it shows.</li>
+        <li data-t="computers.step3">On the other computer, click <i>Add A Computer</i> and paste the link.</li>
+        <li data-t="computers.step4">Check that both screens show the same six digits, and confirm on both.</li>
+        <li data-t="computers.step5">On the computer reached, choose <i>What It May Do Here</i>: <i>See</i>, <i>Steer</i> or <i>Start Agents</i>.</li>
+        <li data-t="computers.step6">For a desktop you always want to reach, right-click the other computer there and choose <i>Keep Accepting It While Faustian Runs</i>. Otherwise it stops accepting after 12 hours.</li>
+      </ol>
+      <ul class="points">
+        <li data-t="computers.grouped"><b>Chats grouped by computer.</b> The sidebar shows each computer, online or not, with its chats; click one to open it live in a tab.</li>
+        <li data-t="computers.where"><b>New Agent asks where.</b> With <i>Start Agents</i> allowed, a new agent can run on the other computer, with its accounts and in its folders.</li>
+        <li data-t="computers.network"><b>Same network, or a tunnel.</b> Pair the first time on the same network. To reach a computer from elsewhere, give it a Cloudflare tunnel, as for the phone.</li>
+        <li data-t="computers.safe"><b>Safe by default.</b> Everything between the two is encrypted end to end. Starting agents, and agents reaching the other computer, stay off until you turn them on.</li>
+      </ul>
+    </div>
+    <div class="frame"><img src="{{root}}images/computers-1x.webp" srcset="{{root}}images/computers-1x.webp 1x, {{root}}images/computers.webp 2x" width="1252" height="833" loading="lazy" data-ld="screenshot" data-t-alt="computers.alt" alt="The Computers sidebar: this computer, and the Studio online with its running chat, which is open live in a tab"></div>
+<pre class="term" data-t-aria-label="computers.termAlt" aria-label="A terminal session that pairs two computers with the faustian command" role="img"><span class="p">$</span> faustian machine accept --name Studio   <span class="c"># on the Studio</span>
+On the other computer, run Faustian: Add A Computer and paste this link, or there: faustian machine add '&lt;link&gt;'. It works once, for 5 minutes.
+faustian-pair:…
+MacBook Pro shows 573490. Go on only if the other computer shows 573490 too.
+Paired with MacBook Pro. It may see and steer this computer's chats; change that with faustian machine grants "MacBook Pro".
+
+<span class="p">$</span> faustian machine add 'faustian-pair:…'   <span class="c"># on the MacBook Pro</span>
+Pairing with the other computer…
+Studio shows 573490. Go on only if the other computer shows 573490 too.
+Paired with Studio.
+
+<span class="p">$</span> faustian machines   <span class="c"># on the MacBook Pro</span>
+COMPUTER  STATE   LAST SEEN  THIS ONE MAY THERE  IT MAY HERE
+Studio    online  now        steer               none</pre>
   </div>
 </section>
 
@@ -636,6 +718,14 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       <details data-feature="phone">
         <summary data-ld="q" data-t="faq.phone.q">Is the phone connection safe?</summary>
         <p data-ld="a" data-t="faq.phone.a">Phone access is off until you turn it on, and turns itself off after 12 hours. A phone is paired by scanning a QR code on the computer's screen and approving it there. Everything between the phone and the computer is encrypted end to end, so the Wi-Fi network or the Cloudflare tunnel sees only scrambled data. You can remove a phone at any time.</p>
+      </details>
+      <details data-feature="jobs">
+        <summary data-ld="q" data-t="faq.jobs.q">Do scheduled jobs run when Faustian is closed?</summary>
+        <p data-ld="a" data-t="faq.jobs.a">Yes. At a job's time the system starts it: launchd on macOS, a systemd user timer on Linux, Task Scheduler on Windows. The computer must be on and you must be logged in. A run missed while the computer slept runs once when it wakes, or is skipped, as the job says.</p>
+      </details>
+      <details data-feature="machines">
+        <summary data-ld="q" data-t="faq.computers.q">Is linking two computers safe?</summary>
+        <p data-ld="a" data-t="faq.computers.a">Pairing takes a link that works once, for five minutes, and the same six digits confirmed on both screens. Everything between the two computers is encrypted end to end. The computer reached decides what the other may do there: starting agents, and agents reaching it, stay off until you turn them on. Either side can unpair at any time.</p>
       </details>
       <details>
         <summary data-ld="q" data-t="faq.code.q">Does Faustian send my code anywhere?</summary>
