@@ -243,7 +243,7 @@ async function showTranscript(rec) {
   }
   for (const i of ((rec.transcript || {}).items || [])) {
     if (i.kind === 'user') { lines.push(`**› ${i.label || ''}**`, '', String(i.text || ''), ''); }
-    if (i.kind === 'assistant' || i.kind === 'text') { lines.push(String(i.text || ''), ''); }
+    if (i.kind === 'agent') { lines.push(String(i.text || ''), ''); }
     if (i.kind === 'tool') { lines.push(`- \`${i.title || i.toolKind || 'tool'}\` ${i.status || ''}`); }
     if (i.kind === 'permission') { lines.push(`- ${t('jobPermissionCard')}: ${i.title || ''} → ${i.decision || '—'}`); }
     if (i.kind === 'notice' || i.kind === 'error') { lines.push(`> ${i.text || ''}`, ''); }
@@ -252,4 +252,180 @@ async function showTranscript(rec) {
   vscode.window.showTextDocument(doc, { preview: true });
 }
 
-module.exports = { request, settings, sendConfig, quota, message, JobsTree, openRun, rewatch, _setDeps: (d) => { deps = d; t = d.t; }, _replies: replies };
+// ---------------------------------------------------------------- the commands
+
+/** The job a command is for: the panel's node, or one picked from the list. */
+async function pickJob(node, placeHolder) {
+  if (node && node.job) { return node.job; }
+  const r = await request('jobs.list', {});
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return null; }
+  if (!r.data.length) { vscode.window.showInformationMessage(t('jobsNone')); return null; }
+  const pick = await vscode.window.showQuickPick(r.data.map((j) => ({ label: j.name, description: j.schedule || t('jobLaunched'), detail: j.folder, job: j })), { placeHolder });
+  return pick ? pick.job : null;
+}
+
+async function show(r, okText) {
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return false; }
+  if (okText) { vscode.window.setStatusBarMessage(okText, 4000); }
+  refreshSoon();
+  return true;
+}
+
+async function runJob(node) {
+  const job = await pickJob(node, t('jobsPickRun'));
+  if (!job) { return; }
+  const r = await request('jobs.run', { job: job.id });
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+  if (r.data.status === 'skipped') { vscode.window.showWarningMessage(t('jobSkippedMsg', job.name, r.data.reason)); return; }
+  vscode.window.setStatusBarMessage(t(r.data.status === 'queued' ? 'jobQueued' : 'jobStarted', job.name), 5000);
+  refreshSoon();
+}
+
+/** The schedule for a new job, from a few common ones or typed as cron. */
+async function pickSchedule() {
+  const items = [
+    { label: t('jobScheduleNone'), value: null },
+    { label: t('jobScheduleWeekdays'), value: '0 9 * * 1-5' },
+    { label: t('jobScheduleDaily'), value: '0 9 * * *' },
+    { label: t('jobScheduleHourly'), value: '0 * * * *' },
+    { label: t('jobScheduleWeekly'), value: '0 9 * * 1' },
+    { label: t('jobScheduleCron'), value: 'custom' },
+  ];
+  const pick = await vscode.window.showQuickPick(items.map((i) => ({ ...i, description: i.value && i.value !== 'custom' ? i.value : '' })), { placeHolder: t('jobSchedulePick') });
+  if (!pick) { return undefined; }
+  if (pick.value !== 'custom') { return pick.value; }
+  const cron = require('./cron');
+  const text = await vscode.window.showInputBox({ prompt: t('jobScheduleCronPrompt'), value: '0 9 * * 1-5', validateInput: (v) => { try { cron.parse({ cron: v }); return null; } catch (err) { return err.message; } } });
+  return text === undefined ? undefined : text.trim();
+}
+
+/** Makes a job: from a chat (its account, folder and last message) or from nothing. */
+async function newJob(from) {
+  const accounts = deps.accounts();
+  if (!accounts.length) { vscode.window.showWarningMessage(t('jobsNoAccounts')); return; }
+  const name = await vscode.window.showInputBox({ prompt: t('jobNamePrompt'), value: from ? from.nickname : '' });
+  if (!name) { return; }
+  let account = from && accounts.find((a) => a.id === from.accountId);
+  if (!account) {
+    const pick = await vscode.window.showQuickPick(accounts.map((a) => ({ label: `${deps.toolName(a.tool)} · ${a.label}`, account: a })), { placeHolder: t('jobAccountPick') });
+    if (!pick) { return; }
+    account = pick.account;
+  }
+  let folder = from ? from.cwd : deps.folder();
+  if (!folder) {
+    const chosen = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: t('jobFolderPick') });
+    if (!chosen || !chosen.length) { return; }
+    folder = chosen[0].fsPath;
+  }
+  const prompt = await vscode.window.showInputBox({ prompt: t('jobPromptPrompt'), value: from ? from.prompt : '' });
+  if (!prompt) { return; }
+  const schedule = await pickSchedule();
+  if (schedule === undefined) { return; }
+  const job = { name, account: account.id, folder, prompt, permissions: { allow: ['read'], otherwise: 'ask' }, ...(schedule ? { schedule: { cron: schedule } } : {}) };
+  const r = await request('jobs.create', { job });
+  if (!(await show(r, t('jobMade', name)))) { return; }
+  const made = await request('jobs.get', { job: r.data.job });
+  if (made.ok) {
+    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(made.data.file));
+    wakeHint(made.data);
+  }
+}
+
+/** For a scheduled job: how to wake the computer for it, which Faustian never sets itself. */
+async function wakeHint(job) {
+  const w = job.wake;
+  if (!w) { return; }
+  if (w.note === 'windowsWake') { vscode.window.showInformationMessage(t('jobWakeWindows')); return; }
+  if (!w.command) { return; }
+  const copy = t('jobWakeCopy');
+  if (await vscode.window.showInformationMessage(t('jobWakeHint', w.command), copy) === copy) { await vscode.env.clipboard.writeText(w.command); }
+}
+
+async function confirmAuto(node) {
+  const job = await pickJob(node, t('jobsPickConfirm'));
+  if (!job) { return; }
+  const yes = t('jobConfirmAutoYes');
+  const pick = await vscode.window.showWarningMessage(t('jobConfirmAuto', job.name), { modal: true, detail: t('jobConfirmAutoDetail', job.folder, job.account) }, yes);
+  if (pick !== yes) { return; }
+  show(await request('jobs.confirmAuto', { job: job.id }), t('jobConfirmed', job.name));
+}
+
+async function deleteJob(node) {
+  const job = await pickJob(node, t('jobsPickDelete'));
+  if (!job) { return; }
+  const yes = t('jobDeleteYes');
+  if (await vscode.window.showWarningMessage(t('jobDeleteAsk', job.name), { modal: true, detail: t('jobDeleteDetail') }, yes) !== yes) { return; }
+  show(await request('jobs.delete', { job: job.id }), t('jobDeleted', job.name));
+}
+
+async function editJob(node) {
+  const job = await pickJob(node, t('jobsPickEdit'));
+  if (!job) { return; }
+  const r = await request('jobs.get', { job: job.id });
+  if (r.ok) { vscode.commands.executeCommand('vscode.open', vscode.Uri.file(r.data.file)); } else { vscode.window.showWarningMessage(r.error); }
+}
+
+async function history(node) {
+  const job = node && node.job ? node.job : null;
+  const r = await request('jobs.history', { ...(job ? { job: job.id } : {}), limit: 50 });
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+  if (!r.data.length) { vscode.window.showInformationMessage(t('jobsNoRuns')); return; }
+  const pick = await vscode.window.showQuickPick(r.data.map((x) => ({ label: `${x.name || x.job} · ${t(`jobOutcome.${x.outcome}`)}`, description: when(x.start || x.queued || x.end), detail: x.reason || '', run: x })), { placeHolder: t('jobsHistoryPick'), matchOnDetail: true });
+  if (pick) { openRun({ run: pick.run }); }
+}
+
+async function cancelRun(node) {
+  const runId = node && node.run && node.run.run;
+  if (!runId) { return; }
+  show(await request('runs.cancel', { run: runId }), t('jobCancelled'));
+}
+
+/** Goes on with an ended run's conversation in an ordinary chat tab of the same account and folder. */
+async function continueRun(node) {
+  const runId = node && node.run && node.run.run;
+  if (!runId) { return; }
+  const r = await request('runs.get', { run: runId });
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+  if (!r.data.sessionId || r.data.outcome === 'running') { vscode.window.showWarningMessage(t('jobCannotContinue')); return; }
+  deps.resumeChat(r.data.account, r.data.sessionId, r.data.folder);
+}
+
+/** Save As Job: the chat in front becomes a launched job with its account, folder and last message. */
+function saveAsJob() {
+  const from = deps.frontChat();
+  if (!from) { vscode.window.showInformationMessage(t('jobNoChat')); return; }
+  newJob(from);
+}
+
+function activate(context, d) {
+  deps = d;
+  t = d.t;
+  tree = new JobsTree();
+  const pauseAll = async (on) => show(await request('jobs.pauseAll', { on }), t(on ? 'jobsAllPaused' : 'jobsAllResumed'));
+  const setPaused = (paused) => async (node) => {
+    const job = await pickJob(node, t(paused ? 'jobsPickPause' : 'jobsPickResume'));
+    if (job) { show(await request(paused ? 'jobs.pause' : 'jobs.resume', { job: job.id }), t(paused ? 'jobPaused' : 'jobResumed', job.name)); }
+  };
+  context.subscriptions.push(
+    vscode.window.registerTreeDataProvider('faustian.jobs', tree),
+    vscode.commands.registerCommand('faustian.jobs.refresh', () => tree.refresh()),
+    vscode.commands.registerCommand('faustian.jobs.new', () => newJob(null)),
+    vscode.commands.registerCommand('faustian.jobs.run', runJob),
+    vscode.commands.registerCommand('faustian.jobs.pause', setPaused(true)),
+    vscode.commands.registerCommand('faustian.jobs.resume', setPaused(false)),
+    vscode.commands.registerCommand('faustian.jobs.pauseAll', () => pauseAll(true)),
+    vscode.commands.registerCommand('faustian.jobs.resumeAll', () => pauseAll(false)),
+    vscode.commands.registerCommand('faustian.jobs.delete', deleteJob),
+    vscode.commands.registerCommand('faustian.jobs.edit', editJob),
+    vscode.commands.registerCommand('faustian.jobs.history', history),
+    vscode.commands.registerCommand('faustian.jobs.confirmAuto', confirmAuto),
+    vscode.commands.registerCommand('faustian.jobs.saveAsJob', saveAsJob),
+    vscode.commands.registerCommand('faustian.jobs.openRun', openRun),
+    vscode.commands.registerCommand('faustian.jobs.cancelRun', cancelRun),
+    vscode.commands.registerCommand('faustian.jobs.continueRun', continueRun),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.jobs')) { sendConfig(); refreshSoon(); } }),
+  );
+  d.remote.useJobs({ connected: () => { sendConfig(); rewatch(); refreshSoon(); }, message });
+}
+
+module.exports = { activate, request, settings, quota, message, JobsTree, openRun };
