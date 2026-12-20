@@ -306,6 +306,8 @@ async function fakeWindow(label, settings = {}, opts = {}) {
     chatAction,
     saveDropped: () => null,
     accounts: () => win.accounts,
+    // What the accounts panel read for each account (usage.js readStatus); `win.statuses` by account id.
+    statusOf: (id) => (win.statuses || {})[id] || null,
     toolName,
     titleOf: (s) => s.nickname,
     projects: () => win.projects,

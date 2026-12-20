@@ -1,9 +1,11 @@
 // A computer's chats: grouped by window (its folder), those waiting for the user first.
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { Alert, Pressable, RefreshControl, SectionList, Text, View } from 'react-native';
 import type { ChatSummary } from '../../link/connection';
 import { fill, W } from '../../i18n';
+import { Limits } from '../../limits';
+import { accountsOf, type AccountUsage } from '../../link/usage';
 import { useLink } from '../../state';
 import { T } from '../../theme';
 import { Button, Center, Dot, s, Spinner, stateColor } from '../../ui';
@@ -17,6 +19,22 @@ export default function ComputerChats() {
   const navigation = useNavigation();
   const [refreshing, setRefreshing] = useState(false);
   const computer = link.computers.find((c) => c.fp === fp);
+  const [accounts, setAccounts] = useState<AccountUsage[]>([]);
+  const { connection, status } = link;
+
+  // The accounts' limits: read when connected and each minute after; the computer reads the
+  // services every few minutes, so more often would only repeat the same reading.
+  useEffect(() => {
+    if (!connection || status !== 'online') { return; }
+    let gone = false;
+    const read = async () => {
+      const r = await connection.request({ t: 'accounts' }, 15000);
+      if (!gone && r.ok) { setAccounts(accountsOf(r.data)); }
+    };
+    read();
+    const timer = setInterval(read, 60000);
+    return () => { gone = true; clearInterval(timer); };
+  }, [connection, status]);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -74,8 +92,14 @@ export default function ComputerChats() {
       <SectionList
         sections={sections}
         keyExtractor={(c) => c.key}
-        refreshControl={<RefreshControl tintColor={T.muted} refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await link.connection?.request({ t: 'list' }, 5000); setRefreshing(false); }} />}
+        refreshControl={<RefreshControl tintColor={T.muted} refreshing={refreshing} onRefresh={async () => {
+          setRefreshing(true);
+          const [, got] = await Promise.all([connection?.request({ t: 'list' }, 5000), connection?.request({ t: 'accounts' }, 15000)]);
+          if (got && got.ok) { setAccounts(accountsOf(got.data)); }
+          setRefreshing(false);
+        }} />}
         renderSectionHeader={({ section }) => (section.title ? <Text style={[s.note, { textAlign: 'left', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }]}>{section.title}</Text> : null)}
+        ListFooterComponent={<Limits accounts={accounts} />}
         ListEmptyComponent={<Text style={[s.note, { padding: 24 }]}>{W.none}</Text>}
         renderItem={({ item }) => {
           const state = stateOf(item);

@@ -17,6 +17,11 @@ Status: milestone M1 is built (branch `feature/mobile-app`, see *Built*); M2 to 
 - CI: `.github/workflows/mobile.yml` (types, lint, tests; an iOS simulator build that checks the privacy manifest and the export answer; an Android debug build).
 - Tried by hand in the iPhone 17 Pro simulator (iOS 26.5): pairing, the chats, a chat, a restart that reconnects from the Keychain, CryptoKit in use.
 
+**Limits** (after M1, asked for by the owner): the accounts' usage limits on the phone, as the editor's accounts panel shows them.
+- The window's answer to `accounts` (`remote/client.js`) carries each account's plan, limits (5-hour, weekly, a model's own) with their reset times, and why a reading is missing, through `usage.js` `shownStatus`, which `remote/machines-window.js` uses too. Never the email, the sign-in or a folder. The hub tells phones `usage` in `features`; MCP clients get the same through `list_accounts`.
+- The phone page and the app show a *Limits* section under a computer's chats, read when connected and once a minute after (the editor reads the services every few minutes). The page's *New agent* list shows each account's limits on one line.
+- Tests: `mcp-server.test.js` (what the window sends, and what it never sends), the app's `usage.test.ts` and its hub test.
+
 Decided while building:
 - **Expo Router decodes a deep link before reading it**, so the pairing link's fragment arrives as a parameter named `#`; the pair screen puts it back.
 - **The Android build allows clear-text traffic** (`usesCleartextTraffic`), since Same Wi-Fi connections are `ws://` to a LAN address. Their content is end-to-end encrypted; Android's network security config cannot name IP ranges.

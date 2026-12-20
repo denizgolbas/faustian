@@ -42,6 +42,22 @@ const en = {
   you: 'You',
   noItems: 'Nothing in this chat yet.',
   step: 'Step',
+  limits: 'Limits',
+  resets: 'resets {0}',
+  today: 'today',
+  tomorrow: 'tomorrow',
+  win: { win5h: '5-hour window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)' } as Record<string, string>,
+  winShort: { win5h: '5 hours', winWeek: 'weekly' } as Record<string, string>,
+  notes: {
+    signInMissing: 'Not signed in.',
+    signInExpired: 'The sign-in has expired; sign in again on the computer.',
+    usageAsleep: 'The sign-in key is being renewed; this is the last reading.',
+    usageUnreadable: 'Usage could not be read.',
+    usageLimited: 'The usage service is limiting requests; this is the last reading.',
+    usageNone: 'No usage recorded yet.',
+    usageNotAvailable: 'This tool does not report a usage percentage.',
+    freeModelsOnly: 'Free models only.',
+  } as Record<string, string>,
 };
 
 const tr: typeof en = {
@@ -84,8 +100,27 @@ const tr: typeof en = {
   you: 'Sen',
   noItems: 'Bu sohbette henüz bir şey yok.',
   step: 'Adım',
+  limits: 'Limitler',
+  resets: 'sıfırlanma {0}',
+  today: 'bugün',
+  tomorrow: 'yarın',
+  win: { win5h: '5 saatlik pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)' },
+  winShort: { win5h: '5 saat', winWeek: 'haftalık' },
+  notes: {
+    signInMissing: 'Giriş yapılmamış.',
+    signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.',
+    usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.',
+    usageUnreadable: 'Kullanım okunamadı.',
+    usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.',
+    usageNone: 'Henüz kullanım kaydı yok.',
+    usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.',
+    freeModelsOnly: 'Yalnızca ücretsiz modeller.',
+  },
 };
 
 export const W = /^tr\b/i.test(locale) ? tr : en;
+
+/** For dates and times: the phone's own locale. */
+export const LOCALE = locale;
 
 export const fill = (text: string, ...args: string[]) => text.replace(/\{(\d)\}/g, (_, i) => args[Number(i)] ?? '');

@@ -2399,6 +2399,7 @@ function activate(context) {
     chatAction: (session, m) => chatAction(context, session, m, () => {}),
     saveDropped,
     accounts: () => loadAccounts(),
+    statusOf: (id) => statuses.get(id) || null,
     toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
     titleOf,
     projects: () => projects.list(),

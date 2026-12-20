@@ -5,6 +5,7 @@
 import * as net from 'net';
 import { Connection, pair, PairError, type ChatSummary, type ClientInfo, type Status } from '../connection';
 import { parsePairLink } from '../pairlink';
+import { accountsOf } from '../usage';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fakes = require('../../../../extension/test/machines-fakes.js');
@@ -45,6 +46,7 @@ function window(sock: string, chats: object[]): Promise<Win> {
           let reply: object = { ok: false, error: 'unknown' };
           if (m.kind === 'full') { reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'idle' }, order: ['i1'], items: [{ id: 'i1', kind: 'user', text: 'hello' }] } }; }
           if (m.kind === 'post') { w.posts.push(m); reply = { ok: true, data: {} }; }
+          if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'acc-work', tool: 'claude', toolName: 'Claude Code', label: 'Work', color: '#d97757', signedIn: true, plan: 'Max', note: '', updatedAt: 1, usage: [{ name: 'win5h', percent: 64, resetsAt: 1767225600000 }] }] }; }
           w.send({ t: 'reply', id: m.id, ...reply });
         }
       }
@@ -107,6 +109,12 @@ test('pairing, the handshake, chats, following, posting, reconnecting and revoki
   await until(() => connection.status === 'online');
   expect(connection.api).toBe(2);
   expect(connection.features).toContain('client');
+  expect(connection.features).toContain('usage');
+
+  // The accounts and their limits, through the hub.
+  const accounts = accountsOf((await connection.request({ t: 'accounts' })).data);
+  expect(accounts).toHaveLength(1);
+  expect(accounts[0]).toMatchObject({ label: 'Work', plan: 'Max', usage: [{ name: 'win5h', percent: 64, resetsAt: 1767225600000 }] });
   await until(() => chats.length === 2);
   expect(chats.map((c) => c.nickname).sort()).toEqual(['Deli Recep', 'Uzun Hasan']);
   expect(chats[0].key).toBe(`${win.id}:${chats[0].id}`);

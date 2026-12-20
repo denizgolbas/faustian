@@ -408,4 +408,19 @@ function gemini(account, s) {
   s.note = 'usageNotAvailable';
 }
 
-module.exports = { readStatus, claudeMcpSignIns, forgetClaudeMcp };
+/**
+ * An account's status as a phone or another computer is shown it: signed in, plan and limits, and
+ * why there are none; never the email, the sign-in or a folder.
+ * @param {AccountStatus|null} st
+ */
+function shownStatus(st) {
+  return {
+    signedIn: st ? st.auth === 'ok' : true,
+    plan: st && st.plan ? String(st.plan) : '',
+    note: st && st.note ? String(st.note) : '',
+    updatedAt: st && st.updatedAt ? Number(st.updatedAt) : 0,
+    usage: st && Array.isArray(st.windows) ? st.windows.slice(0, 8).map((w) => ({ name: String(w.name), ...(w.group ? { group: String(w.group) } : {}), percent: Number(w.percent) || 0, resetsAt: Number(w.resetsAt) || 0 })) : [],
+  };
+}
+
+module.exports = { readStatus, shownStatus, claudeMcpSignIns, forgetClaudeMcp };

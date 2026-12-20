@@ -53,6 +53,7 @@ async function main() {
         let reply = { ok: false, error: 'not in the fake computer' };
         if (m.kind === 'full') { reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: (chats.find((c) => c.id === m.chat) || {}).nickname, state: 'idle' }, order: items.map((x) => x.id), items } }; }
         if (m.kind === 'post') { console.log('Phone posted', JSON.stringify(m.msg)); reply = { ok: true, data: {} }; }
+        if (m.kind === 'accounts') { reply = { ok: true, data: accounts() }; }
         send({ t: 'reply', id: m.id, ...reply });
       }
     }
@@ -65,6 +66,17 @@ async function main() {
     // A new pairing code every 2 minutes, as the editor's QR code would be opened again.
     setInterval(() => send({ t: 'pairStart' }), 110000);
   });
+}
+
+/** Two accounts with limits, as the editor's accounts panel reads them (usage.js shownStatus). */
+function accounts() {
+  const h = 3600000;
+  return [
+    { id: 'acc-work', tool: 'claude', toolName: 'Claude Code', label: 'Work', color: '#d97757', signedIn: true, plan: 'Max', note: '', updatedAt: Date.now(),
+      usage: [{ name: 'win5h', percent: 64, resetsAt: Date.now() + 2.5 * h }, { name: 'winWeek', percent: 31, resetsAt: Date.now() + 80 * h }, { name: 'winWeek', group: 'Fable', percent: 86, resetsAt: Date.now() + 80 * h }] },
+    { id: 'acc-home', tool: 'codex', toolName: 'Codex', label: 'Home', color: '#7ea7ff', signedIn: true, plan: 'Plus', note: 'usageLimited', updatedAt: Date.now() - 10 * 60000,
+      usage: [{ name: 'win5h', percent: 12, resetsAt: Date.now() + 4 * h }, { name: 'winWeek', percent: 47, resetsAt: Date.now() + 30 * h }] },
+  ];
 }
 
 main();

@@ -11,6 +11,8 @@
 
   // ---- The phone's own words (the chat screen gets the computer's) ----
   const tr = /^tr\b/i.test(navigator.language || '');
+  // Upper-case headings follow the page's language: "LİMİTLER" in Turkish, not "LIMITLER".
+  if (tr) { document.documentElement.lang = 'tr'; }
   const W = tr ? {
     pairTitle: 'Bilgisayarla eşleştir', pairHow: 'Bilgisayarda Faustian: Telefonu Eşleştir komutunu çalıştır ve QR kodunu telefonun kamerasıyla okut.',
     compare: 'Bilgisayarda aynı kodu gördüğünü kontrol et ve orada onayla.', pairing: 'Eşleştiriliyor…', connecting: 'Bağlanıyor…',
@@ -21,6 +23,9 @@
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
     chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
+    limits: 'Limitler', resets: 'sıfırlanma {0}', today: 'bugün', tomorrow: 'yarın',
+    win: { win5h: '5 saatlik pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)' }, winShort: { win5h: '5 saat', winWeek: 'haftalık' },
+    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.' },
     refused: { denied: 'Bu dosya telefonda hiç gösterilmez (anahtarlar, parolalar, .env, .git ve hesap klasörleri).', outside: 'Telefonda yalnızca bu sohbetin klasöründeki ya da ajanının gösterdiği dosyalar açılır.', missing: 'Dosya artık yerinde değil.', notFile: 'Bu bir dosya değil.', bad: 'Geçersiz yol.', other: 'Dosya açılamadı.' },
   } : {
     pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
@@ -32,6 +37,9 @@
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
     chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
+    limits: 'Limits', resets: 'resets {0}', today: 'today', tomorrow: 'tomorrow',
+    win: { win5h: '5-hour window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)' }, winShort: { win5h: '5 hours', winWeek: 'weekly' },
+    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.' },
     refused: { denied: 'This file is never shown on the phone (keys, passwords, .env, .git and account folders).', outside: 'The phone opens only files in this chat\'s folder, or ones its agent pointed at.', missing: 'The file is not there any more.', notFile: 'This is not a file.', bad: 'Not a valid path.', other: 'The file could not be opened.' },
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -192,6 +200,7 @@
         pc.name = m.computer; pc.addresses = mergeAddresses(m.addresses, pc.addresses); save(store);
         status(computer.url.startsWith('https://') ? W.tunnel : W.wifi, 'on');
         if (following && following.key && following.frame) { followAgain(); } else { $('#heading').textContent = m.computer || 'Faustian'; }
+        readUsage();
         break;
       }
       case 'addresses': { const pc = store.computers[computer.fp]; pc.addresses = mergeAddresses(m.list, pc.addresses); save(store); break; }
@@ -302,10 +311,51 @@
     if (computer && computer.fp === fp) { return; }
     attempt++;
     drop();
-    chats = []; following = null;
+    chats = []; following = null; usage = null;
     store.current = fp; save(store);
     $('#heading').textContent = nameOf(fp);
     connect(fp);
+  }
+
+  // ---- The accounts' limits, under the chats: what the editor's accounts panel shows ----
+
+  /** The last reading of the accounts and their limits on the computer connected; null before the first. */
+  let usage = null;
+  let usageAt = 0;
+  async function readUsage() {
+    const s = sock;
+    if (!s) { return; }
+    usageAt = Date.now();
+    const r = await request({ t: 'accounts' }, 15000);
+    if (sock !== s || !r.ok) { return; }
+    usage = Array.isArray(r.data) ? r.data : [];
+    const box = !following && $('#usage');
+    if (box) { box.innerHTML = usageHtml(); }
+  }
+  // Read again each minute while the chats are on screen; the computer reads the services every few minutes.
+  setInterval(() => { if (sock && !following && document.visibilityState === 'visible' && Date.now() - usageAt > 60000) { readUsage(); } }, 15000);
+
+  const locale = tr ? 'tr-TR' : 'en-GB';
+  /** "today 14:30", "tomorrow 09:00" or "Friday 09:00", as the accounts panel says it. */
+  function resetText(ms) {
+    const d = new Date(ms), now = new Date();
+    const time = d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+    const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+    return `${days === 0 ? W.today : days === 1 ? W.tomorrow : d.toLocaleDateString(locale, { weekday: 'long' })} ${time}`;
+  }
+  const level = (p) => (p >= 80 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
+  const windowName = (w) => (w.group ? `${w.group} · ${W.winShort[w.name] || W.win[w.name] || w.name}` : W.win[w.name] || w.name);
+  /** The limits on one line, for the new-agent list: "5 hours 34% · weekly 12%". */
+  const usageLine = (a) => (a.usage || []).map((w) => `${w.group ? w.group + ' ' : ''}${W.winShort[w.name] || W.win[w.name] || w.name} ${Math.round(w.percent)}%`).join(' · ');
+
+  function usageHtml() {
+    // A computer whose Faustian is older sends the accounts without their limits.
+    const list = (usage || []).filter((a) => Array.isArray(a.usage));
+    if (!list.length) { return ''; }
+    return `<div class="group">${esc(W.limits)}</div>${list.map((a) => `<div class="acct">
+      <div class="ahead"><span class="dot" style="background:${esc(colorOf(a))}"></span><b>${esc(a.toolName)} · ${esc(a.label)}</b>${a.plan ? `<small>${esc(a.plan)}</small>` : ''}</div>
+      ${a.usage.map((w) => `<div class="urow"><span>${esc(windowName(w))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(W.resets.replace('{0}', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(Math.max(w.percent, 0), 100)}%;background:${level(w.percent)}"></i></div>`).join('')}
+      ${a.note && W.notes[a.note] ? `<small class="anote">${esc(W.notes[a.note])}</small>` : ''}</div>`).join('')}`;
   }
 
   function showChats() {
@@ -317,7 +367,7 @@
     const order = { permission: 0, running: 1, starting: 2 };
     const list = [...chats].sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || (b.lastActivity || 0) - (a.lastActivity || 0));
     const rows = list.map((c) => `<button class="chat" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(stateOf(c))}">${esc(W.states[stateOf(c)] || stateOf(c))}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
-    screen(`<div class="pad">${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button></div>`);
+    screen(`<div class="pad">${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button><div id="usage">${usageHtml()}</div></div>`);
     view.querySelectorAll('.chat').forEach((b) => { b.onclick = () => openChat(b.dataset.key); });
     view.querySelectorAll('.machine').forEach((b) => { b.onclick = () => switchTo(b.dataset.fp); });
     $('#new').onclick = () => newAgent();
@@ -416,7 +466,7 @@
     following = { key: null, frame: null };
     $('#heading').textContent = W.pickAccount;
     $('#sub').textContent = '';
-    screen(`<div class="pad">${(accounts.data || []).map((a, i) => `<button class="row" data-i="${i}">${esc(a.toolName)} · ${esc(a.label)}<small>${esc(a.directory || '')}</small></button>`).join('')}</div>`);
+    screen(`<div class="pad">${(accounts.data || []).map((a, i) => `<button class="row" data-i="${i}">${esc(a.toolName)} · ${esc(a.label)}<small>${esc(usageLine(a))}</small></button>`).join('')}</div>`);
     view.querySelectorAll('.row').forEach((b) => { b.onclick = () => pickFolder(accounts.data[Number(b.dataset.i)], null); });
   }
 
