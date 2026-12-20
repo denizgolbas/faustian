@@ -80,6 +80,8 @@ const clients = new Set();
 const phones = new Set();
 /** Phone access is off until a window turns it on (`phone: true` with `expiresAt`). */
 let config = { phone: false, methods: ['auto'], lanPort: 47321, expiresAt: 0, pageUrl: '', keepAwake: true, namedHostname: '', namedToken: '' };
+// Tests of computers (FAUSTIAN_MACHINES_LOOPBACK) reach each other on 127.0.0.1 only: no LAN, no tunnel, even with no window to say so.
+if (process.env.FAUSTIAN_MACHINES_LOOPBACK) { config.methods = []; }
 let pairing = null; // { code, expires }
 const approvals = new Map(); // id -> { phone, resolve }
 const methods = new Map(); // name -> { handle, state, urls, error }
@@ -829,7 +831,8 @@ function startSocket() {
 let idleTimer = null;
 function idleCheck() {
   clearTimeout(idleTimer);
-  if (!windows.size && !clients.size) { idleTimer = setTimeout(() => { if (!windows.size && !clients.size) { stop('no window open'); } }, IDLE_EXIT); }
+  // A computer without a screen keeps its hub while it accepts other computers (faustian machine accept).
+  if (!windows.size && !clients.size) { idleTimer = setTimeout(() => { if (windows.size || clients.size) { return; } if (peers.listening()) { idleCheck(); } else { stop('no window open'); } }, IDLE_EXIT); }
 }
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));

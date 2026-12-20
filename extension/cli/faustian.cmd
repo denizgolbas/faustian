@@ -20,7 +20,7 @@ set "cli=%here%faustian.js"
 set "exe=%app%\..\..\Faustian.exe"
 
 set "first=%~1"
-for %%c in (status chats show follow permissions accounts projects send stop start allow reject decide mode model effort auto-approve completion help open __complete --help -h --version -v) do if /i "%first%"=="%%c" goto cli
+for %%c in (status chats show follow permissions accounts projects send stop start allow reject decide mode model effort auto-approve machines machine completion help open __complete --help -h --version -v) do if /i "%first%"=="%%c" goto cli
 goto editor
 
 :cli

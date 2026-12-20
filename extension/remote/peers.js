@@ -81,6 +81,8 @@ function create(hub) {
   let pairing = null;
   /** Questions to the user (pairing approvals) waiting for a window's answer. */
   const asks = new Map();
+  /** Pairing questions put to a terminal, by question id: its Link client. */
+  const askedClients = new Map();
 
   /** Per link, what outlives a connection. */
   const states = new Map();
@@ -407,6 +409,7 @@ function create(hub) {
       if (!here || !there || peer.closed) {
         log('computer pairing refused', { name, here, there });
         send(peer, { t: 'pairRefused', by: !here ? 'target' : 'caller' });
+        if (asked.window && asked.window.client) { hub.toClient(asked.window.client, { t: 'event', event: 'machine.pairRefused', name, by: !here ? 'here' : 'there' }); }
         setTimeout(() => conn.close(1000), 200);
         return;
       }
@@ -418,6 +421,7 @@ function create(hub) {
       peer.pairingWith = null;
       peer.link = l;
       hub.toWindows({ t: 'machineEvent', event: 'paired', id: l.id, name: l.name, side: 'target' });
+      if (asked.window && asked.window.client) { hub.toClient(asked.window.client, { t: 'event', event: 'machine.paired', id: l.id, name: l.name }); }
       up(peer);
       changed();
       return;
@@ -439,7 +443,13 @@ function create(hub) {
     return new Promise((resolve) => {
       const id = newId();
       const timer = setTimeout(() => { asks.delete(id); hub.toWindows({ t: 'machineEvent', event: 'pairDone', id }); resolve(false); }, APPROVE_FOR);
-      asks.set(id, (ok) => { clearTimeout(timer); asks.delete(id); hub.toWindows({ t: 'machineEvent', event: 'pairDone', id }); resolve(!!ok); });
+      asks.set(id, (ok) => { clearTimeout(timer); asks.delete(id); askedClients.delete(id); hub.toWindows({ t: 'machineEvent', event: 'pairDone', id }); resolve(!!ok); });
+      // A terminal (`faustian machine accept` or `add`) is asked as a Link event, answered with machine.answer.
+      if (windowId && typeof windowId === 'object' && windowId.client) {
+        askedClients.set(id, windowId.client);
+        hub.toClient(windowId.client, { t: 'event', event: 'machine.pairAsk', ask: id, ...question });
+        return;
+      }
       const msg = { t: 'machineEvent', event: 'pairAsk', id, ...question };
       const win = hub.windows.get(windowId);
       if (win) { hub.toWindow(win, msg); } else { hub.toWindows(msg); }
@@ -546,7 +556,7 @@ function create(hub) {
     // The addresses come once the methods are up.
     for (let i = 0; i < 50 && !myAddresses().length; i++) { await new Promise((r) => setTimeout(r, 100)); }
     pairing = { code: crypto.randomBytes(16).toString('base64url'), expires: now() + PAIR_FOR, window: windowId, owner: 'self' };
-    log('computer pairing started', { window: windowId });
+    log('computer pairing started', { by: windowId && windowId.client ? 'terminal' : 'window' });
     changed();
     return { link: `faustian-pair:${myAddresses().map(encodeURIComponent).join(',')}#c=${pairing.code}&h=${myFp}`, expires: pairing.expires, name: myName() };
   }
@@ -981,7 +991,7 @@ function create(hub) {
   // ------------------------------------------------------------ this side's callers, routed
 
   /** Link operations about computers (answered here). */
-  const handles = (name) => name === 'machines.list' || name === 'machine.grants';
+  const handles = (name) => grantsOf.MANAGE.has(name);
 
   function machineSummary(l) {
     return { id: l.id, name: l.name, mine: l.owner === 'self', online: online(l), lastSeen: l.lastSeen || 0, canHere: l.grants.level, canThere: (l.theirGrants || grantsOf.NOTHING).level };
@@ -989,12 +999,44 @@ function create(hub) {
 
   async function run(client, name, args) {
     if (name === 'machines.list') { return { ok: true, data: links.map(machineSummary) }; }
+    if (name !== 'machines.list' && name !== 'machine.grants') { return manage(client, name, args); }
     if (name === 'machine.grants') {
-      const r = resolve(args.machine);
+      const r = resolve(args.computer);
       if (!r.link) { return { ok: false, error: r.error || 'which computer?' }; }
       return { ok: true, data: { machine: r.link.name, here: r.link.grants, there: r.link.theirGrants || grantsOf.NOTHING } };
     }
     return null;
+  }
+
+  /** `faustian machine ...`: pairing and managing computers from the user's terminal. */
+  async function manage(client, name, args) {
+    const asker = { client };
+    try {
+      switch (name) {
+        case 'machine.accept': {
+          // A computer without a window has no editor setting for its name: the terminal gives it.
+          if (args.name) { settings.name = String(args.name).replace(/[:\r\n]/g, ' ').trim().slice(0, 40) || settings.name; }
+          if (args.other) { return { ok: false, error: 'pairing someone else\'s computer is not built yet; only your own computers can be paired' }; }
+          return { ok: true, data: await acceptStart(asker, 'self') };
+        }
+        case 'machine.answer': {
+          const a = asks.get(String(args.ask));
+          if (!a || askedClients.get(String(args.ask)) !== client) { return { ok: false, error: 'no such question' }; }
+          a(!!args.ok);
+          return { ok: true };
+        }
+        case 'machine.add': { const l = await addByLink(args.link, asker); return { ok: true, data: machineSummary(l) }; }
+        case 'machine.setGrants': {
+          const level = String(args.level || '');
+          if (!grantsOf.LEVELS.includes(level)) { return { ok: false, error: `level is one of ${grantsOf.LEVELS.join(', ')}` }; }
+          return fromWindow(null, { op: 'grants', machine: args.computer, grants: { level, ...(level === 'start' ? { folders: args.anyFolder ? 'any' : 'projects' } : {}) } });
+        }
+        case 'machine.revoke': return fromWindow(null, { op: 'revoke', machine: args.computer });
+        case 'machine.rename': return fromWindow(null, { op: 'rename', machine: args.computer, name: args.name });
+        case 'machine.access': return fromWindow(null, { op: 'access', on: !!args.on, hours: args.hours });
+        default: return { ok: false, error: `unknown operation: ${name}` };
+      }
+    } catch (err) { return { ok: false, error: err.message }; }
   }
 
   /** The other computer's chat a handle names: `<their key>` within their list, or a nickname. */
@@ -1052,6 +1094,7 @@ function create(hub) {
     }
     // Replies to messages sent from here are kept here, whichever computer they went to.
     if (op === 'reply.wait') { delete args.machine; return null; }
+    if (grantsOf.MANAGE.has(op)) { return null; }
     const where = routeOf(args);
     if (op === 'chats.list' && links.length && (caller.kind === 'chat' || (where && where.all))) {
       delete args.machine;
@@ -1342,7 +1385,10 @@ function create(hub) {
     if (!set.size) { s.subs.delete(theirKey); call(l, 'chat.unfollow', { chat: theirKey }).catch(() => {}); }
   }
 
-  function clientGone(client) { for (const l of links) { for (const key of [...stateOf(l.id).subs.keys()]) { dropSub(l, key, (x) => x.client === client); } } }
+  function clientGone(client) {
+    for (const [id, c2] of [...askedClients]) { if (c2 === client) { const a = asks.get(id); if (a) { a(false); } } }
+    for (const l of links) { for (const key of [...stateOf(l.id).subs.keys()]) { dropSub(l, key, (x) => x.client === client); } }
+  }
   function windowGone(win) { for (const l of links) { for (const key of [...stateOf(l.id).subs.keys()]) { dropSub(l, key, (x) => x.win === win); } } }
 
   /** Splits `<machine>:<their key>`. */
