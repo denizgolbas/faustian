@@ -90,7 +90,7 @@ async function jobs() {
     await H.cli(s, mac, ['job', 'new', '--name', 'Release notes', '--account', 'Work', '--folder', shop, '--prompt', 'Write the release notes for the changes since the last tag.']);
     const prompt = "Sum up yesterday's commits in notes/daily.md";
     runs.push({
-      cmd: `faustian job new --name "Daily commit review" --account Work --folder ~/Projects/shop --cron "0 9 * * 1-5" --prompt "${prompt}"`,
+      cmd: `faustian job new --name "Daily commit review" --account Work \\\n    --folder ~/Projects/shop --cron "0 9 * * 1-5" \\\n    --prompt "${prompt}"`,
       out: await H.cli(s, mac, ['job', 'new', '--name', 'Daily commit review', '--account', 'Work', '--folder', shop, '--cron', '0 9 * * 1-5', '--prompt', prompt]),
     });
     runs.push({ cmd: 'faustian job run release-notes --wait', out: await H.cli(s, mac, ['job', 'run', 'release-notes', '--wait']) });

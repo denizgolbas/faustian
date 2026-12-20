@@ -198,7 +198,7 @@
   .note { margin-top: 12px; font-size: 14px; color: var(--dim); }
   .howto { margin: 26px 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ember); }
   .guide li { margin: 7px 0; }
-  .guide i { color: var(--text); font-style: normal; font-weight: 600; }
+  .guide i, .points i { color: var(--text); font-style: normal; font-weight: 600; }
   .feature > .term, .feature > .frame { min-width: 0; }
   .feature > .span { grid-column: 1 / -1; }
 
@@ -467,7 +467,9 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       </ul>
     </div>
     <div class="frame narrow"><img src="{{root}}images/jobs-1x.webp" srcset="{{root}}images/jobs-1x.webp 1x, {{root}}images/jobs.webp 2x" width="440" height="420" loading="lazy" data-ld="screenshot" data-t-alt="jobs.alt" alt="The Jobs panel: a job that runs on weekdays at 09:00, a job started by hand, and a run that needs you"></div>
-<pre class="term span" data-t-aria-label="jobs.termAlt" aria-label="A terminal session that makes, runs and lists jobs with the faustian command" role="img"><span class="p">$</span> faustian job new --name "Daily commit review" --account Work --folder ~/Projects/shop --cron "0 9 * * 1-5" --prompt "Sum up yesterday's commits in notes/daily.md"
+<pre class="term span" data-t-aria-label="jobs.termAlt" aria-label="A terminal session that makes, runs and lists jobs with the faustian command" role="img"><span class="p">$</span> faustian job new --name "Daily commit review" --account Work \
+    --folder ~/Projects/shop --cron "0 9 * * 1-5" \
+    --prompt "Sum up yesterday's commits in notes/daily.md"
 Made Daily commit review (daily-commit-review).
 
 <span class="p">$</span> faustian job run release-notes --wait
