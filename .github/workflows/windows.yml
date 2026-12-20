@@ -291,12 +291,14 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $p = Get-AppxPackage -Name $env:PKG
           Get-CimInstance Win32_Process -Filter "Name='Faustian.exe'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          # Read before removing: the package object no longer knows its folder afterwards.
+          $loc = $p.InstallLocation
           Remove-AppxPackage -Package $p.PackageFullName
           if (Get-AppxPackage -Name $env:PKG) { throw 'the package is still installed' }
           foreach ($i in 1..30) { if (-not (Test-Path $env:FAUSTIAN_ALIAS)) { break }; Start-Sleep -Seconds 1 }
           if (Test-Path $env:FAUSTIAN_ALIAS) { throw 'the alias is still there' }
-          foreach ($i in 1..60) { if (-not (Test-Path $p.InstallLocation)) { break }; Start-Sleep -Seconds 1 }
-          if (Test-Path $p.InstallLocation) { Write-Host "(Windows has not deleted the package folder yet: $($p.InstallLocation))" }
+          foreach ($i in 1..60) { if (-not $loc -or -not (Test-Path $loc)) { break }; Start-Sleep -Seconds 1 }
+          if ($loc -and (Test-Path $loc)) { Write-Host "(Windows has not deleted the package folder yet: $loc)" }
           $data = Join-Path $env:LOCALAPPDATA "Packages\$env:PFN"
           if (Test-Path $data) { Write-Warning "the package's data folder is still there: $data" }
           Write-Host 'PASS Remove-AppxPackage removed the package and its alias'
