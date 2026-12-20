@@ -28,13 +28,18 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 const home = () => os.homedir();
 const binDir = () => path.join(home(), '.faustian', 'bin');
+// systemd's user folder; in a test's scratch home, never one outside it.
+const configDir = () => {
+  const xdg = process.env.XDG_CONFIG_HOME;
+  return xdg && !(scratchHome() && path.relative(home(), xdg).startsWith('..')) ? xdg : path.join(home(), '.config');
+};
 const paths = () => ({
   bin: path.join(binDir(), 'faustian-jobs'),
   cmd: path.join(binDir(), 'faustian-jobs.cmd'),
   vbs: path.join(binDir(), 'faustian-jobs.vbs'),
   plist: path.join(home(), 'Library', 'LaunchAgents', `${LABEL}.plist`),
-  timer: path.join(process.env.XDG_CONFIG_HOME || path.join(home(), '.config'), 'systemd', 'user', 'faustian-jobs.timer'),
-  service: path.join(process.env.XDG_CONFIG_HOME || path.join(home(), '.config'), 'systemd', 'user', 'faustian-jobs.service'),
+  timer: path.join(configDir(), 'systemd', 'user', 'faustian-jobs.timer'),
+  service: path.join(configDir(), 'systemd', 'user', 'faustian-jobs.service'),
   taskXml: path.join(home(), '.faustian', 'jobs', 'alarm-task.xml'),
   log: path.join(home(), '.faustian', 'jobs', 'tick.log'),
 });

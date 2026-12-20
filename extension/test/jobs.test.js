@@ -8,6 +8,8 @@ const { execFileSync } = require('child_process');
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-jobs-'));
 process.env.HOME = HOME; process.env.USERPROFILE = HOME;
+// systemd's folder follows XDG_CONFIG_HOME: never the user's own.
+delete process.env.XDG_CONFIG_HOME;
 const STUB_LOG = path.join(HOME, 'system.log');
 const STUB = path.join(HOME, 'system-stub.js');
 fs.writeFileSync(STUB, `require('fs').appendFileSync(${JSON.stringify(STUB_LOG)}, JSON.stringify(process.argv.slice(2)) + '\\n');\nif (process.argv[2] === 'launchctl' && process.argv[3] === 'print-disabled') { console.log(process.env.STUB_DISABLED ? '"dev.faustian.jobs" => disabled' : ''); }\nif (process.argv[2] === 'schtasks' && process.argv[3] === '/Query') { console.log(process.env.STUB_DISABLED ? 'Status: Disabled' : 'Status: Ready'); }\nif (process.argv[2] === 'loginctl') { console.log('Linger=no'); }\n`);

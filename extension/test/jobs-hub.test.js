@@ -11,7 +11,7 @@ const { spawn } = require('child_process');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-jobshub-'));
 process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 // Run from inside an agent's chat, this process may carry that chat's identity; the test is the user's terminal.
-for (const k of ['FAUSTIAN_CHAT', 'FAUSTIAN_CHAT_TOKEN', 'FAUSTIAN_JOB', 'FAUSTIAN_RUN', 'FAUSTIAN_LAUNCH']) { delete process.env[k]; }
+for (const k of ['FAUSTIAN_CHAT', 'FAUSTIAN_CHAT_TOKEN', 'FAUSTIAN_JOB', 'FAUSTIAN_RUN', 'FAUSTIAN_LAUNCH', 'XDG_CONFIG_HOME']) { delete process.env[k]; }
 const AGENT_LOG = path.join(HOME, 'agent.log');
 const SYSTEM_LOG = path.join(HOME, 'system.log');
 const SYSTEM_STUB = path.join(HOME, 'system-stub.js');
