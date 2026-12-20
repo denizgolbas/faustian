@@ -10,7 +10,10 @@
 // projects (the user's own project operations: the user's terminal only), devices (simulators,
 // emulators and runs, see docs/plans/simulators.md: the user's terminal only for now), docker
 // (start, stop and restart containers, see docker/ops.js for the tiers: the user's terminal only
-// for now; Docker's read rows need only read, and its destroy tier is not offered over Link).
+// for now; Docker's read rows need only read, and its destroy tier is not offered over Link), jobs
+// (list, run, cancel, pause and resume jobs) and jobsAdmin (create, change and delete them; see
+// jobs/ops.js). `agentsIf: 'mayRunJobs'` gives an operation to agents only while the user lets
+// agents run jobs (faustian.jobs.agentsMayRun); the hub checks it again.
 // `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
 // keeps it from the agents inside Faustian whatever their grants (see the hub). An argument with
 // `cli: true` is for the user's terminal only and is left out of the MCP tool.
@@ -471,6 +474,7 @@ const OPS = [
   ...require('../docker/ops').linkRows(),
   // Other computers (docs/plans/multi-machine.md): what they are, and read-only files of their chats.
   ...require('./machines').linkRows(),
+  ...require('../jobs/ops').linkRows(),
 ];
 
 /** The device and run operations, in one place so their shared arguments read alike. */

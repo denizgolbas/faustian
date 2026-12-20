@@ -25,6 +25,7 @@ const workitems = require('./projects');
 const deviceService = require('../devices/service');
 const ios = require('../devices/ios');
 const files = require('./files');
+const jobsService = require('../jobs/service');
 const peersModule = require('./peers');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
@@ -45,7 +46,7 @@ const PROTOCOL = 3;
  * The services this hub runs, told to every window: a window replaces a hub that lacks one it
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
-const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews'];
+const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -109,14 +110,27 @@ const deviceSvc = deviceService.create({
   },
   // Erase and delete asked by a Link caller: the user answers in a window; no window, no.
   confirm: async (what) => {
-    const win = windows.values().next().value;
+    const win = firstWindow();
     if (!win) { return false; }
     const answer = await ask(win, { kind: 'confirmDevice', ...what }, 120000);
     return !!(answer.ok && answer.data && answer.data.yes);
   },
 });
 
+/**
+ * Jobs (jobs/service.js): the scheduler, the checks before a run, and the runs. Each run is a
+ * runner process that joins this socket like a window (`role: 'runner'`) with one chat, so phones,
+ * Link clients and windows follow it as any chat.
+ */
+const jobs = jobsService.create({ windows: () => windows, toWindow, toWindows, ask, log });
+
 // ---------------------------------------------------------------- windows
+
+/** The first window of the editor (not a job's runner): where questions for the user go. */
+function firstWindow() { for (const w of windows.values()) { if (!w.runner) { return w; } } return undefined; }
+
+/** What a job's runner may send: its chat, its token and its run's end; nothing a window decides. */
+const RUNNER_MESSAGES = new Set(['chats', 'update', 'reply', 'chatToken', 'chatTokenDrop', 'done', 'runEnd', 'runState']);
 
 function toWindow(win, msg) { try { win.conn.write(JSON.stringify(msg) + '\n'); } catch { /* gone */ } }
 function toWindows(msg) { for (const win of windows.values()) { toWindow(win, msg); } }
@@ -132,11 +146,12 @@ function ask(win, msg, timeout = 20000) {
 }
 
 function onWindowMessage(win, m) {
+  if (win.runner && !RUNNER_MESSAGES.has(m.t)) { return; }
   switch (m.t) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
-    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp) { win.mcp = m.mcp; } broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); break;
+    case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp && !win.runner) { win.mcp = m.mcp; } if (win.runner) { jobs.chatsOf(win); } broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); break;
     case 'op': workitems.fromWindow(win, m).then((r) => toWindow(win, { ...r, t: 'opResult', id: m.id })); break;
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
@@ -144,6 +159,18 @@ function onWindowMessage(win, m) {
       peers.onUpdate(chatKey, m.msg || {});
       const followers = [...clients].filter((x) => x.follows.has(chatKey));
       if (followers.length) { const event = updateEvent(chatKey, m.msg || {}); for (const x of followers) { toClient(x, event); } }
+      // A window's viewer tab of a job's run (jobs/window.js).
+      for (const w of windows.values()) { if (w.watches && w.watches.has(chatKey)) { toWindow(w, { t: 'watched', chat: chatKey, msg: m.msg }); } }
+      break;
+    }
+    case 'runEnd': case 'runState': if (win.runner) { jobs.fromRunner(win, m); } break;
+    case 'jobs': case 'jobsConfig': case 'jobsQuota': jobs.fromWindow(win, m).catch((err) => log('jobs message failed', { error: err.message })); break;
+    case 'runWatch': runWatch(win, String(m.chat || ''), !!m.on); break;
+    case 'runPost': {
+      const w = windowOf(String(m.chat || ''));
+      const reply = (data) => toWindow(win, { ...data, t: 'runPostReply', id: m.id });
+      if (!w || !w.win || !w.win.runner || !m.msg || !POSTABLE.has(m.msg.type)) { reply({ ok: false, error: 'not a running job\'s chat' }); break; }
+      ask(w.win, { kind: 'post', chat: w.chat, msg: m.msg, by: 'editor' }).then(reply);
       break;
     }
     case 'reply': { const done = win.pending.get(m.id); if (done) { win.pending.delete(m.id); done(m); } break; }
@@ -461,7 +488,7 @@ async function onPhoneMessage(phone, m) {
     case 'previews': case 'file': await phonePreview(phone, m, reply); return;
     case 'simWatch': case 'simAck': case 'simInput': await phoneScreen(phone, m, reply); return;
     case 'accounts': case 'folders': case 'start': {
-      const win = windows.get(m.window) || windows.values().next().value;
+      const win = (windows.get(m.window) && !windows.get(m.window).runner ? windows.get(m.window) : null) || firstWindow();
       if (!win) { reply({ ok: false, error: 'no window is open' }); return; }
       if (m.t === 'start') { log('phone start', { device: phone.device.id, folder: m.folder }); }
       const answer = await ask(win, { kind: m.t, account: m.account, folder: m.folder, path: m.path });
@@ -593,6 +620,8 @@ function join(conn, m) {
   const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
   windows.set(win.id, win);
   clearTimeout(idleTimer);
+  // A job's runner: a window with one chat and nothing else (see RUNNER_MESSAGES).
+  if (m.role === 'runner') { win.label = String(m.label || '').slice(0, 100); jobs.runnerJoined(win, m.run || {}); }
   toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL, features: FEATURES });
   return { kind: 'window', win };
 }
@@ -640,7 +669,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     case 'whoami': {
       if (caller.kind === 'chat') {
         const me = allChats().find((x) => x.key === caller.key);
-        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants] } };
+        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants], mayRunJobs: jobs.mayRun() && !caller.win.runner, inJob: !!caller.win.runner } };
       }
       return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
     }
@@ -661,7 +690,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     }
     case 'hub.status': return {
       ok: true,
-      data: { protocol: PROTOCOL, phone: !!config.phone, phones: [...phones].filter((p) => p.authed).length, windows: [...windows.values()].map((w) => ({ id: w.id, label: w.label, chats: w.chats.length })) },
+      data: { protocol: PROTOCOL, phone: !!config.phone, phones: [...phones].filter((p) => p.authed).length, windows: [...windows.values()].filter((w) => !w.runner).map((w) => ({ id: w.id, label: w.label, chats: w.chats.length })), jobs: jobs.status() },
     };
     case 'chat.follow': {
       const found = findChat(args.chat);
@@ -678,18 +707,22 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       return { ok: true, data: { chat: key } };
     }
     case 'accounts.list': case 'projects.list': {
-      const win = windows.values().next().value;
+      const win = firstWindow();
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
     default:
       if (peers.handles(name)) { return peers.run(client, name, args, caller); }
+      if (jobs.handles(name)) {
+        const who = caller.kind === 'client' ? { kind: 'client', label: caller.record.name } : { kind: caller.kind, label: caller.label, win: caller.win };
+        return jobs.call(who, name, args);
+      }
       if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
       if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
       // Docker lives in the windows for now (phase 1 of the Docker plan); the caller's grants go
       // with the request, and the window's Docker service applies the tier rules.
       if (name.startsWith('docker.')) {
-        const win = windows.values().next().value;
+        const win = firstWindow();
         if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
         return ask(win, { kind: 'docker', op: name, args, grants: [...caller.grants] }, 60000);
       }
@@ -711,6 +744,9 @@ function updateEvent(chatKey, msg) {
 /** Followed chats that closed, or whose window did: their followers are told, and stop following. */
 function dropGoneFollows() {
   const live = new Set(allChats().map((x) => x.key));
+  for (const w of windows.values()) {
+    for (const key of [...(w.watches || [])]) { if (!live.has(key)) { w.watches.delete(key); unfollow(key); toWindow(w, { t: 'watchGone', chat: key }); } }
+  }
   for (const client of clients) {
     for (const key of client.follows) {
       if (live.has(key)) { continue; }
@@ -719,6 +755,17 @@ function dropGoneFollows() {
       toClient(client, { t: 'event', event: 'chat.gone', chat: key });
     }
   }
+}
+
+/** A window's viewer tab follows a job's run: the run's updates go to that window, the first one whole. */
+async function runWatch(win, chatKey, on) {
+  if (!win.watches) { win.watches = new Set(); }
+  if (!on) { if (win.watches.delete(chatKey)) { unfollow(chatKey); } return; }
+  const w = windowOf(chatKey);
+  if (!w || !w.win) { toWindow(win, { t: 'watchGone', chat: chatKey }); return; }
+  if (!win.watches.has(chatKey)) { win.watches.add(chatKey); follow(chatKey); }
+  const full = await ask(w.win, { kind: 'full', chat: w.chat });
+  if (full.ok) { toWindow(win, { t: 'watched', chat: chatKey, msg: full.data }); }
 }
 
 /** What Link callers see of a chat in a list. */
@@ -773,7 +820,11 @@ function phoneOff(why) {
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
   peers.close();
+  // A hub on its way out takes no one new: a job's tick at this moment starts the next hub.
+  if (socketServer) { try { socketServer.close(); } catch { /* closed */ } }
   phoneOff(why);
+  // Runs go on in their own processes; the next hub adopts them when they join it.
+  jobs.stop();
   // Devices Faustian booted are shut down when Faustian closes, not when a newer hub takes over.
   deviceSvc.close(why !== 'a window replaced the hub');
   log('hub stopped', { why });
@@ -789,6 +840,7 @@ function startLocal(done) {
   localServer.listen(0, '127.0.0.1', () => { localPort = localServer.address().port; done(); });
 }
 
+let socketServer = null;
 function startSocket() {
   const server = net.createServer((conn) => {
     // The first message says who connects: a window (`role: 'window'`, or no role, as windows of
@@ -812,7 +864,12 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); peers.windowGone(peer.win); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
+      if (peer && peer.kind === 'window') {
+        windows.delete(peer.win.id); peers.windowGone(peer.win); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id);
+        for (const key of peer.win.watches || []) { unfollow(key); }
+        if (peer.win.runner) { jobs.runnerGone(peer.win); }
+        broadcastChats(); dropGoneFollows(); workitems.chatsChanged();
+      }
       if (peer && peer.kind === 'client') { clients.delete(peer.client); peers.clientGone(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
@@ -825,14 +882,22 @@ function startSocket() {
     probe.on('connect', () => { probe.end(); log('another hub is running'); process.exit(0); });
     probe.on('error', () => { platform.clearStaleSocket(SOCK); server.listen(SOCK); });
   });
-  server.listen(SOCK, () => { platform.protectSocket(SOCK); log('hub started', { pid: process.pid, port: localPort }); });
+  socketServer = server;
+  server.listen(SOCK, () => {
+    platform.protectSocket(SOCK);
+    log('hub started', { pid: process.pid, port: localPort });
+    // The scheduler starts once this hub owns the socket: a second hub started at the same moment exits.
+    try { jobs.start(); } catch (err) { log('jobs failed to start', { error: err.message }); }
+  });
 }
 
 let idleTimer = null;
 function idleCheck() {
   clearTimeout(idleTimer);
-  // A computer without a screen keeps its hub while it accepts other computers (faustian machine accept).
-  if (!windows.size && !clients.size) { idleTimer = setTimeout(() => { if (windows.size || clients.size) { return; } if (peers.listening()) { idleCheck(); } else { stop('no window open'); } }, IDLE_EXIT); }
+  // Runners count as windows; runs waiting for a slot keep the hub too, and so does a computer
+  // without a screen while it accepts other computers (faustian machine accept).
+  const busy = () => windows.size || clients.size || jobs.busy() || peers.listening();
+  if (!windows.size && !clients.size && !jobs.busy()) { idleTimer = setTimeout(() => { if (busy()) { idleCheck(); } else { stop('no window open'); } }, IDLE_EXIT); }
 }
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));

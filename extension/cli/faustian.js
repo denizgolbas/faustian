@@ -23,7 +23,7 @@ const machines = require('./machines');
 const { ROUTABLE } = require('../link/machines');
 
 /** Exit codes, as the plan fixes them for scripts. */
-const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3, notFound: 4, notAllowed: 5, permission: 6, offline: 8, timeout: 124 };
+const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3, notFound: 4, notAllowed: 5, permission: 6, skipped: 7, offline: 8, timeout: 124 };
 const NOT_RUNNING = 'Faustian is not running. Start it, or pass --launch.';
 
 class CliError extends Error {
@@ -31,6 +31,8 @@ class CliError extends Error {
   constructor(exit, code, message, data) { super(message); this.exit = exit; this.word = code; this.data = data; }
 }
 const usageError = (message) => new CliError(EXIT.usage, 'usage', message);
+/** The job commands (jobs, job, runs, run) live in jobs/cli.js; they get this file's helpers. */
+const jobCommand = (name) => (ctx) => require('../jobs/cli')[name](ctx, { EXIT, CliError, usageError, link, spawn, whereRun, hubStatus, call, table, display, resolveAccount, askYesNo, printItems });
 
 // ---------------------------------------------------------------- the commands
 
@@ -58,6 +60,10 @@ const COMMANDS = {
   'auto-approve': { op: 'chat.autoApprove', args: '<chat> on|off [--yes]', about: 'Turn automatic approval on or off.', run: cmdAutoApprove },
   machines: { op: 'machines.list', args: '', run: (ctx) => machines.cmdMachines(ctx, helpers()), local: true },
   machine: { args: `${Object.keys(machines.SUBCOMMANDS).join('|')} ...`, about: 'Pair other computers and say what they may do here (faustian machine with no more words lists how).', flags: { name: 'string', none: 'bool', see: 'bool', steer: 'bool', start: 'bool', 'any-folder': 'bool', hours: 'int' }, run: (ctx) => machines.cmdMachine(ctx, helpers()), local: true },
+  jobs: { op: 'jobs.list', args: '[--paused] [--needs-you]', flags: { paused: 'bool', 'needs-you': 'bool' }, run: jobCommand('jobs') },
+  job: { op: 'jobs.get', args: 'show|run|pause|resume|new|edit|rm <job> [--input T|-] [--wait] [--timeout S]', about: 'A job: show it, run it now (--wait for its outcome), pause or resume it, make one (new --name N --account A --folder F --prompt T [--cron C] [--tz Z], or a definition on standard input), edit its file, or delete it.', flags: { input: 'string', wait: 'bool', timeout: 'int', name: 'string', account: 'string', folder: 'string', prompt: 'string', cron: 'string', at: 'string', tz: 'string' }, run: jobCommand('job') },
+  runs: { op: 'jobs.history', args: '[<job>] [--outcome O] [--limit N]', about: 'The runs of every job, or of one, newest first.', flags: { outcome: 'string', limit: 'int' }, run: jobCommand('runs') },
+  run: { op: 'runs.get', args: 'show|cancel|wait <run> [--timeout S]', about: 'A run: show its record and last items, cancel it, or wait for its outcome.', flags: { timeout: 'int' }, run: jobCommand('run') },
   open: { args: '[path]', about: 'Start Faustian or bring it forward, on a folder.', run: cmdOpen, local: true },
   completion: { args: 'zsh|bash|fish', about: 'Print a shell completion script.', run: cmdCompletion, local: true },
   help: { args: '[command]', about: 'This help.', run: cmdHelp, local: true },
@@ -154,6 +160,8 @@ function fromHub(err, op) {
   if (/^not allowed|needs the \S+ grant|refused|agents cannot|did not allow|not confirmed/i.test(msg)) { return new CliError(EXIT.notAllowed, 'not-allowed', msg); }
   if (/^no computer named|names \d+ computers/.test(msg)) { return new CliError(EXIT.notFound, 'no-machine', msg); }
   if (/names \d+ chats/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
+  if (/names \d+ jobs/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
+  if (/no job named|no such run|no such active run/.test(msg)) { return new CliError(EXIT.notFound, 'no-job', msg); }
   if (/no chat named|no such|is closed|is gone|does not exist/i.test(msg)) { return new CliError(EXIT.notFound, 'no-chat', msg); }
   return new CliError(EXIT.failed, 'failed', msg);
 }
@@ -975,9 +983,10 @@ function cmdHelp(ctx) {
   ctx.line('       faustian [path]   opens Faustian, as before\n');
   for (const n of Object.keys(COMMANDS).filter((x) => x !== 'help')) { ctx.line(`  ${ctx.c.bold(n)} ${COMMANDS[n].args}`.trimEnd()); ctx.line(ctx.c.dim(`      ${about(n)}`)); }
   ctx.line('\nA chat is named by its nickname, the last word of it, or its key; another computer\'s chat by');
-  ctx.line('its computer first (desktop:Temel), or with --machine (-m, or FAUSTIAN_MACHINE). Exit codes: 0 done,');
-  ctx.line('1 failed, 2 wrong usage, 3 Faustian is not running, 4 no such chat (or more than one), 5 not allowed,');
-  ctx.line('6 a permission card is waiting (--wait), 8 the other computer is offline, 124 timed out.');
+  ctx.line('its computer first (desktop:Temel), or with --machine (-m, or FAUSTIAN_MACHINE); a job by its id,');
+  ctx.line('its name or a unique start of either. Exit codes: 0 done, 1 failed, 2 wrong usage, 3 Faustian is');
+  ctx.line('not running, 4 no such chat or job (or more than one), 5 not allowed, 6 a permission card is waiting');
+  ctx.line('(--wait), 7 the run was skipped, 8 the other computer is offline, 124 timed out.');
   ctx.line('`faustian help <command>` says more.');
   return EXIT.ok;
 }

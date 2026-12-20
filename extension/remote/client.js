@@ -20,7 +20,7 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews'];
+const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -133,6 +133,7 @@ async function join(start) {
   if (host.agentLink) { host.agentLink.joined(); }
   if (host.machines) { host.machines.joined(); }
   if (projects) { projects.connected(); }
+  if (jobsUi) { jobsUi.connected(); }
   devEvents.emit('connected');
   return true;
 }
@@ -191,6 +192,8 @@ async function onHub(m) {
     case 'devEvent': case 'devFrame': devEvents.emit(m.t, m); break;
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
+    // Jobs (jobs/window.js): replies, changes, notices and the runs a viewer tab follows.
+    case 'jobsReply': case 'jobsChanged': case 'jobEvent': case 'watched': case 'watchGone': case 'runPostReply': if (jobsUi) { jobsUi.message(m); } break;
     // Other computers (remote/machines-window.js).
     default: if (host.machines) { host.machines.onHub(m); }
   }
@@ -504,8 +507,13 @@ async function devCall(op, args = {}, { confirmed = false, timeout = 15 * 60 * 1
   });
 }
 
+/** Jobs take what the hub sends about them (jobs/window.js); `ready` joins the hub, starting it if needed. */
+let jobsUi = null;
+function useJobs(handler) { jobsUi = handler; if (conn) { handler.connected(); } }
+const hubReady = () => connect(true);
+
 /** Sends a device message (watch, ack, list, config) when the hub is there. */
 function devSend(msg) { send(msg); }
 const devConnected = () => !!(conn && !conn.destroyed);
 
-module.exports = { call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+module.exports = { useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };

@@ -92,7 +92,7 @@ async function main() {
   check('...and What It May Do Here was offered with its four levels', wb.picks.some((p) => p.items.length === 4 && p.items.every((i) => i.detail)));
   wb.pick = (items) => items.find((i) => i.level === 'start') || items.find((i) => i.value === 'projects');
   await pageB.fromPage({ type: 'grants', id: laptopId });
-  await until(() => (wa.machines.list()[0].theirGrants || {}).level === 'start');
+  await until(() => (wa.machines.list()[0].theirGrants || {}).level === 'start' && wb.machines.list()[0].grants.level === 'start');
   check('Start Agents, in known projects, saved', wb.machines.list()[0].grants.level === 'start' && wb.machines.list()[0].grants.folders === 'projects', wb.machines.list()[0].grants);
 
   // ---- New Agent: where?
