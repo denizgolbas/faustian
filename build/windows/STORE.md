@@ -147,9 +147,8 @@ section:
 ### Properties
 
 - **Category:** Developer tools. No subcategory.
-- **Privacy policy URL:** `https://denizgolbas.github.io/faustian/privacy/`. This page does not
-  exist yet. Add it to the site with the text under [Privacy policy](#privacy-policy) below before
-  you submit. Until then, the link to that heading in this file on GitHub works too.
+- **Privacy policy URL:** `https://denizgolbas.github.io/faustian/privacy/`, from
+  `site/privacy.html`; it goes live with the next release's site build.
 - **Website:** `https://denizgolbas.github.io/faustian/`.
 - **Support contact info:** `https://github.com/denizgolbas/faustian/issues`.
 - **Product declarations:** leave the defaults. The package says it runs on Windows 10 version 1809
@@ -292,7 +291,7 @@ uses the Partner Center submission API and needs:
 
 ## Privacy policy
 
-The text for `/privacy/` on the site:
+The text of `/privacy/` on the site (`site/privacy.html` is the one to change):
 
 > **Faustian privacy policy**
 >

@@ -47,9 +47,11 @@
       Store takes one per package. An alias must start an exe of the package, and Faustian.exe is
       a windowed program, which a terminal neither waits for nor shows the output of, so the alias
       starts bin\faustian.exe, a small console launcher (launcher.cs). It runs cli\launch.js with
-      Faustian.exe as Node: the CLI for its commands, the editor for anything else.
+      Faustian.exe as Node: the CLI for its commands, the editor for anything else. A console alias
+      needs SupportsMultipleInstances; the editor keeps to one window process itself, as Electron
+      apps do, and `faustian` commands run alongside it.
     -->
-    <Application Id="Faustian" Executable="Faustian.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="Faustian" Executable="Faustian.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="Faustian"
         Description="One editor for every coding agent."

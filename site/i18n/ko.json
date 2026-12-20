@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "문제 신고"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "개인정보 보호"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Faustian은 Claude Code, Codex, Gemini CLI, OpenCode, Antigravity, Grok을 나란히 실행하는 무료 오픈 소스 코드 에디터입니다. 어떤 탭에서든 어떤 에이전트든, 원하는 계정으로, 하나의 채팅 화면에서."
