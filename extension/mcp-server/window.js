@@ -105,7 +105,8 @@ function note(session) {
 
 const sessionNamed = (id) => host.sessionOf(id);
 const closed = () => ({ ok: false, error: t('remoteNoChat') });
-const fromLabel = (from) => (from.kind === 'client' ? t('mcpClientLabel', from.name) : from.kind === 'terminal' ? 'terminal' : from.nickname);
+// `label`: a sender of another computer, named with it by the hub ("Deli Recep (Laptop)").
+const fromLabel = (from) => (from.label ? String(from.label) : from.kind === 'client' ? t('mcpClientLabel', from.name) : from.kind === 'terminal' ? 'terminal' : from.nickname);
 
 /**
  * Counts one message of an agent: the hop counter it shares with `@Name:` lines (the user writing
@@ -274,7 +275,7 @@ async function startAgent(m) {
   const session = host.startChat(account, folder, terminal && m.sessionId ? m.sessionId : undefined);
   if (!session) { return { ok: false, error: t('remoteStartFailed') }; }
   const accountName = `${host.toolName(account.tool)} · ${account.label}`;
-  const by = byAgent ? caller.nickname : terminal ? 'terminal' : t('mcpClientLabel', m.from.name);
+  const by = byAgent ? caller.nickname : terminal ? 'terminal' : fromLabel(m.from);
   session.append({ kind: 'notice', text: terminal ? t('mcpStartedFromTerminal', accountName) : t('mcpStartedBy', by, accountName) });
   log('mcp agent started', { by, account: account.id, folder, prompt: !!m.prompt });
   if (byAgent) {
@@ -291,7 +292,7 @@ async function startAgent(m) {
     } else if (terminal) {
       deliver(session, m.prompt, null, m.messageId);
     } else {
-      deliver(session, m.prompt, t('mcpClientLabel', m.from.name), m.messageId);
+      deliver(session, m.prompt, fromLabel(m.from), m.messageId);
     }
   }
   return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder } };

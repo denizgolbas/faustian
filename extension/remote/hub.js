@@ -26,6 +26,7 @@ const deviceService = require('../devices/service');
 const ios = require('../devices/ios');
 const files = require('./files');
 const jobsService = require('../jobs/service');
+const peersModule = require('./peers');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
@@ -45,7 +46,7 @@ const PROTOCOL = 3;
  * The services this hub runs, told to every window: a window replaces a hub that lacks one it
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
-const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs'];
+const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -80,6 +81,8 @@ const clients = new Set();
 const phones = new Set();
 /** Phone access is off until a window turns it on (`phone: true` with `expiresAt`). */
 let config = { phone: false, methods: ['auto'], lanPort: 47321, expiresAt: 0, pageUrl: '', keepAwake: true, namedHostname: '', namedToken: '' };
+// Tests of computers (FAUSTIAN_MACHINES_LOOPBACK) reach each other on 127.0.0.1 only: no LAN, no tunnel, even with no window to say so.
+if (process.env.FAUSTIAN_MACHINES_LOOPBACK) { config.methods = []; }
 let pairing = null; // { code, expires }
 const approvals = new Map(); // id -> { phone, resolve }
 const methods = new Map(); // name -> { handle, state, urls, error }
@@ -88,6 +91,14 @@ let localPort = 0;
 /** Agents and outside MCP clients: who calls, messages and their replies, client tokens (agents.js). */
 const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson });
 /** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
+/** Other computers linked to this one: their connections, pairing, and requests both ways (peers.js). */
+const peers = peersModule.create({
+  key, hubPub, fingerprint: hubFingerprint, readJson, writeJson, log, windows, ask, toWindow, toWindows,
+  toClient: (client, msg) => toClient(client, msg), allChats, findChat, chatSummary: (x) => chatSummary(x),
+  runOp: (client, name, args, caller) => runOp(client, name, args, caller), follow: (k) => follow(k), unfollow: (k) => unfollow(k),
+  updateEvent: (k, msg) => updateEvent(k, msg), addresses: () => addresses(), localPort: () => localPort,
+  syncMethods: (restart) => { syncMethods(!!restart); sendStatus(); }, sendStatus: () => sendStatus(), keepAwake: () => keepAwake(), mcpHub,
+});
 const deviceSvc = deviceService.create({
   log,
   emit: (msg) => toWindows(msg),
@@ -145,6 +156,7 @@ function onWindowMessage(win, m) {
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
       for (const phone of phones) { if (phone.authed && phone.follows.has(chatKey)) { sendPhone(phone, { t: 'update', chat: chatKey, msg: m.msg }); } }
+      peers.onUpdate(chatKey, m.msg || {});
       const followers = [...clients].filter((x) => x.follows.has(chatKey));
       if (followers.length) { const event = updateEvent(chatKey, m.msg || {}); for (const x of followers) { toClient(x, event); } }
       // A window's viewer tab of a job's run (jobs/window.js).
@@ -180,7 +192,7 @@ function onWindowMessage(win, m) {
     case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
     case 'devList': deviceSvc.listen(win.id, !!m.on); break;
     case 'devConfig': deviceSvc.configure(m.config); break;
-    default: mcpHub.onWindowMessage(win, m);
+    default: if (!peers.onWindowMessage(win, m)) { mcpHub.onWindowMessage(win, m); }
   }
 }
 
@@ -190,6 +202,8 @@ function sendStatus(win) {
     on: config.phone,
     methods: [...methods.entries()].map(([name, x]) => ({ name, state: x.state, urls: x.urls || [], error: x.error || '' })),
     phones: [...phones].filter((p) => p.authed).length,
+    computers: peers.onlineCount(),
+    machines: peers.listening(),
     expiresAt: config.expiresAt,
     addresses: addresses(),
   };
@@ -228,7 +242,7 @@ function setMethod(name, change) {
 }
 
 function syncMethods(restart) {
-  const want = config.phone ? wantedMethods() : new Set();
+  const want = config.phone || peers.listening() ? wantedMethods() : new Set();
   for (const [name, entry] of methods) {
     if (restart || !want.has(name)) { entry.handle.stop(); methods.delete(name); }
   }
@@ -237,7 +251,7 @@ function syncMethods(restart) {
     const entry = { state: 'starting', urls: [], error: '' };
     methods.set(name, entry);
     const update = (u) => setMethod(name, { state: u.state, error: u.error || '', urls: u.urls || (u.url ? [u.url] : entry.urls) });
-    if (name === 'lan') { entry.handle = lan.serve({ port: config.lanPort, handle: serveHttp, upgrade: onUpgrade, update, log }); }
+    if (name === 'lan') { entry.handle = lan.serve({ port: config.lanPort, handle: serveHttp, upgrade: onUpgrade, update, log, overlay: peers.privateNetworks() }); }
     if (name === 'cloudflareQuick') { entry.handle = cloudflare.tunnel('quick', { port: localPort, update, log }); }
     if (name === 'cloudflareNamed') {
       if (!config.namedToken || !config.namedHostname) { entry.handle = { stop() {} }; update({ state: 'failed', error: 'set a hostname and a token for the named tunnel' }); continue; }
@@ -292,10 +306,17 @@ function serveHttp(req, res) {
   fs.createReadStream(file).pipe(res);
 }
 
-function onUpgrade(req, socket) {
-  if (!config.phone || new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
-  const conn = ws.accept(req, socket);
-  if (conn) { onPhone(conn); }
+function onUpgrade(req, socket, head) {
+  if (!(config.phone || peers.listening()) || new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
+  const conn = ws.accept(req, socket, head);
+  if (!conn) { return; }
+  // The first message says who connects: another computer (version 2, peers.js) or a phone.
+  conn.once('message', (text) => {
+    if (peers.incoming(conn, text)) { return; }
+    if (!config.phone) { conn.close(1008); return; }
+    onPhone(conn);
+    conn.emit('message', text);
+  });
 }
 
 // ---------------------------------------------------------------- phones
@@ -404,6 +425,7 @@ function broadcastChats() {
     chatsTimer = null;
     const list = allChats();
     for (const phone of phones) { if (phone.authed) { sendPhone(phone, { t: 'chats', list }); } }
+    peers.chatsChanged();
   }, 150);
 }
 
@@ -624,6 +646,10 @@ async function onClientMessage(client, m) {
   if (client.calls.length >= 30) { result({ ok: false, error: 'too many requests' }); return; }
   client.calls.push(now);
   const args = m.args && typeof m.args === 'object' ? m.args : {};
+  // For another computer (`machine`, or a chat handle with a computer's prefix): its hub answers.
+  const routed = peers.route(client, caller, op.name, args);
+  if (routed) { const answer = await routed.catch((err) => ({ ok: false, error: err.message })); result(answer); return; }
+  delete args.machine;
   const problem = ops.check(op, args);
   if (problem) { result({ ok: false, error: problem }); return; }
   let answer;
@@ -686,6 +712,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
     default:
+      if (peers.handles(name)) { return peers.run(client, name, args, caller); }
       if (jobs.handles(name)) {
         const who = caller.kind === 'client' ? { kind: 'client', label: caller.record.name } : { kind: caller.kind, label: caller.label, win: caller.win };
         return jobs.call(who, name, args);
@@ -781,17 +808,18 @@ function phoneOff(why) {
   config.phone = false;
   config.expiresAt = 0;
   pairing = null;
-  for (const entry of methods.values()) { entry.handle.stop(); }
-  methods.clear();
+  // The methods stay up while other computers are accepted (peers.js).
+  if (peers.listening()) { syncMethods(false); } else { for (const entry of methods.values()) { entry.handle.stop(); } methods.clear(); }
   for (const phone of phones) { phone.conn.close(1001); }
   if (awake) { awake.kill(); awake = null; }
   clearTimeout(awakeTimer);
   if (wasOn) { log('phone access off', { why }); }
-  toWindows({ t: 'status', on: false, why, methods: [], phones: 0, addresses: [] });
+  if (peers.listening()) { sendStatus(); } else { toWindows({ t: 'status', on: false, why, methods: [], phones: 0, addresses: [], computers: peers.onlineCount() }); }
 }
 
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
+  peers.close();
   // A hub on its way out takes no one new: a job's tick at this moment starts the next hub.
   if (socketServer) { try { socketServer.close(); } catch { /* closed */ } }
   phoneOff(why);
@@ -837,12 +865,12 @@ function startSocket() {
     });
     conn.on('close', () => {
       if (peer && peer.kind === 'window') {
-        windows.delete(peer.win.id); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id);
+        windows.delete(peer.win.id); peers.windowGone(peer.win); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id);
         for (const key of peer.win.watches || []) { unfollow(key); }
         if (peer.win.runner) { jobs.runnerGone(peer.win); }
         broadcastChats(); dropGoneFollows(); workitems.chatsChanged();
       }
-      if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
+      if (peer && peer.kind === 'client') { clients.delete(peer.client); peers.clientGone(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
     conn.on('error', () => {});
@@ -866,8 +894,10 @@ function startSocket() {
 let idleTimer = null;
 function idleCheck() {
   clearTimeout(idleTimer);
-  // Runners count as windows; runs waiting for a slot keep the hub too.
-  if (!windows.size && !clients.size && !jobs.busy()) { idleTimer = setTimeout(() => { if (!windows.size && !clients.size && !jobs.busy()) { stop('no window open'); } else { idleCheck(); } }, IDLE_EXIT); }
+  // Runners count as windows; runs waiting for a slot keep the hub too, and so does a computer
+  // without a screen while it accepts other computers (faustian machine accept).
+  const busy = () => windows.size || clients.size || jobs.busy() || peers.listening();
+  if (!windows.size && !clients.size && !jobs.busy()) { idleTimer = setTimeout(() => { if (busy()) { idleCheck(); } else { stop('no window open'); } }, IDLE_EXIT); }
 }
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));

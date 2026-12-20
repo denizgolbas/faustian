@@ -463,7 +463,9 @@ function create(hub) {
     if (w.kind === 'client' && Date.now() - (w.record.lastSeen || 0) > 60000) { w.record.lastSeen = Date.now(); saveRecords(); }
   }
 
-  return { who, joined, refusal, decorate, reach, run, onWindowMessage, windowGone, clientGone, seen, messages, waits, NOT_CONNECTED };
+  return { who, joined, refusal, decorate, reach, run, onWindowMessage, windowGone, clientGone, seen, messages, waits, NOT_CONNECTED,
+    // For messages to another computer's chats (remote/peers.js), kept here like the others.
+    replied, waitFor };
 }
 
 module.exports = { create, DEFAULT_GRANTS, GRANTS, hashOf };

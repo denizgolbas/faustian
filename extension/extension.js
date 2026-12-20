@@ -15,6 +15,8 @@ const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const remote = require('./remote/client');
 const jobsWindow = require('./jobs/window');
+// Faustian across computers: its screens and the window's part (docs/plans/multi-machine.md).
+const machinesui = require('./machinesui');
 const { PreviewPanel } = require('./preview');
 const devicesui = require('./devicesui');
 const i18n = require('./i18n');
@@ -1102,6 +1104,7 @@ function chatsState() {
   const openIds = new Set([...open.values()].map((o) => o.session.sessionId).filter(Boolean));
   return {
     loading: listingChats,
+    machines: machinesui.forChats(),
     accounts: accounts.map((a) => ({ id: a.id, who: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
     chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
       const mine = used.get(c.sessionId) || null;
@@ -1515,6 +1518,12 @@ async function guardDefault(account, status) {
  * @param {object} [account] Account to use without asking.
  */
 async function newChat(context, account) {
+  // With another computer linked: where the agent runs comes first (this computer by default).
+  if (!account) {
+    const where = await machinesui.pickWhere();
+    if (!where) { return; }
+    if (where !== 'here') { await machinesui.startThere(where); return; }
+  }
   const accounts = loadAccounts();
   const picked = account ? { account } : await vscode.window.showQuickPick(
     [
@@ -1896,6 +1905,8 @@ function attachPanel(context, session, panel) {
     ms: turn.ms,
     tokens: tokenlog.tokensOf(turn.usage, turn.quota),
     cost: turn.cost,
+    // Started here by another computer (machinesui.js): its turns say which, for the usage report.
+    ...(session.remoteBy ? { by: session.remoteBy } : {}),
   });
   session.onFileTouched = (file, tool) => {
     addProduced(open.get(session.id), file);
@@ -1927,6 +1938,7 @@ function attachPanel(context, session, panel) {
     timer = null;
     // One round of changes goes to the tab and to every phone following this chat.
     const update = session.snapshot(full);
+    update.meta.machine = machinesui.chipHere();
     session.dirty.clear();
     if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...update }); }
     remote.chatUpdated(session, { type: 'update', full: !!full, ...update });
@@ -2135,6 +2147,7 @@ function activate(context) {
     chats: new SidePanel(context.extensionUri, 'chats', chatsState, (m) => {
       if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }
       else if (m.type === 'resumeOther') { resumeWithOther(context, m.account, m.id, m.cwd); }
+      else if (m.type === 'openRemote') { machinesui.openRemote(m.key); }
       else if (m.type === 'detail') {
         const account = loadAccounts().find((a) => a.id === m.account);
         panels.chats.post({ type: 'detail', id: m.id, first: account ? chats.firstMessage(account, m.id) : '' });
@@ -2246,8 +2259,19 @@ function activate(context) {
   mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
   require('./cli/install').activate(context, t);
+  // Other computers: their screens, and the window's part the hub's computer links talk to.
+  const machines = machinesui.init(context, {
+    t, log, remote: () => remote, accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    statusOf: (id) => statuses.get(id) || null,
+    sessionOf: (id) => open.get(id)?.session || null,
+    chatHtml: html,
+    chatsChanged: () => { if (panels && panels.chats) { panels.chats.refresh(); } },
+    frontChat: () => { const f = frontChat(); return f ? { key: f.session.id, nickname: f.session.nickname } : null; },
+  });
   // Phone access: this window joins the hub if one runs, and answers the phones through it.
   remote.init({
+    machines,
     agentLink,
     context,
     t,

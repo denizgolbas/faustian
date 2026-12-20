@@ -17,7 +17,7 @@
     offline: 'Bilgisayara ulaşılamıyor', offlineHow: 'Faustian açık mı, telefon erişimi açık mı? Evin dışındaysan bilgisayarda bir tünelin açık olması gerekir. Tünelin adresi değiştiyse QR kodunu yeniden okut.',
     retry: 'Yeniden dene', rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
-    chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
+    computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
     chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
@@ -28,7 +28,7 @@
     offline: 'Cannot reach the computer', offlineHow: 'Is Faustian open, with phone access on? Away from home, the computer needs a tunnel. If the tunnel\'s address changed, scan the QR code again.',
     retry: 'Try again', rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
-    chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
+    computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
     chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
@@ -218,6 +218,28 @@
   }
 
   const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
+  // ---- More than one computer paired: which one each chat is on, and a switch between them ----
+
+  const paired = () => Object.keys(store.computers);
+  const nameOf = (fp) => (store.computers[fp] && store.computers[fp].name) || 'Faustian';
+  /** The computer a chat is on, with the dot of this connection; only once another computer is paired. */
+  const chipOf = () => (paired().length > 1 && computer ? `<span class="mchip"><i class="dot${sock ? ' on' : ''}"></i>${esc(nameOf(computer.fp))}</span>` : '');
+
+  function switcher() {
+    if (paired().length < 2) { return ''; }
+    return `<div class="group">${esc(W.computers)}</div><div class="machines">${paired().map((fp) => `<button class="machine${computer && computer.fp === fp ? ' on' : ''}" data-fp="${esc(fp)}"><i class="dot${computer && computer.fp === fp && sock ? ' on' : ''}"></i>${esc(nameOf(fp))}</button>`).join('')}</div>`;
+  }
+
+  /** Leaves this computer and connects to another paired one. */
+  function switchTo(fp) {
+    if (computer && computer.fp === fp) { return; }
+    if (sock) { sock.onclose = null; sock.close(); }
+    sock = null; channel = null; chats = []; following = null;
+    store.current = fp; save(store);
+    $('#heading').textContent = nameOf(fp);
+    connect(fp);
+  }
+
   function showChats() {
     following = null;
     previews.close();
@@ -226,16 +248,17 @@
     $('#sub').textContent = '';
     const order = { permission: 0, running: 1, starting: 2 };
     const list = [...chats].sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || (b.lastActivity || 0) - (a.lastActivity || 0));
-    const rows = list.map((c) => `<button class="chat" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(c.state)}">${esc(W.states[c.state] || c.state)}</span><span class="what">${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
-    screen(`<div class="pad"><div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button></div>`);
+    const rows = list.map((c) => `<button class="chat" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(c.state)}">${esc(W.states[c.state] || c.state)}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
+    screen(`<div class="pad">${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button></div>`);
     view.querySelectorAll('.chat').forEach((b) => { b.onclick = () => openChat(b.dataset.key); });
+    view.querySelectorAll('.machine').forEach((b) => { b.onclick = () => switchTo(b.dataset.fp); });
     $('#new').onclick = () => newAgent();
   }
 
   function updateHeader() {
     if (!following) { return; }
     const c = chats.find((x) => x.key === following.key);
-    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [W.states[c.state] || c.state, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '); }
+    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [paired().length > 1 && computer ? nameOf(computer.fp) : '', W.states[c.state] || c.state, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '); }
   }
 
   /** Chat or Previews, while a chat is open. The hidden one stays as it was, its place kept. */

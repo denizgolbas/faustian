@@ -20,7 +20,7 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs'];
+const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -131,6 +131,7 @@ async function join(start) {
   sendChats();
   // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
   if (host.agentLink) { host.agentLink.joined(); }
+  if (host.machines) { host.machines.joined(); }
   if (projects) { projects.connected(); }
   if (jobsUi) { jobsUi.connected(); }
   devEvents.emit('connected');
@@ -193,7 +194,8 @@ async function onHub(m) {
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
     // Jobs (jobs/window.js): replies, changes, notices and the runs a viewer tab follows.
     case 'jobsReply': case 'jobsChanged': case 'jobEvent': case 'watched': case 'watchGone': case 'runPostReply': if (jobsUi) { jobsUi.message(m); } break;
-    default:
+    // Other computers (remote/machines-window.js).
+    default: if (host.machines) { host.machines.onHub(m); }
   }
 }
 
@@ -209,7 +211,13 @@ async function answer(m) {
       case 'post': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
-        log('phone action', { chat: session.nickname, kind: m.msg.type, device: m.device });
+        // From another computer: never a card's "allow always" or an automatic mode (the hub let the kind through).
+        if (m.machine) {
+          const no = machinePostRefusal(session, m.msg);
+          if (no) { log('computer action refused', { chat: session.nickname, kind: m.msg.type, machine: m.machine.name, why: no }); return { ok: false, error: no }; }
+          if (m.msg.type === 'send') { session.remoteBy = { machine: String(m.machine.id || ''), name: String(m.machine.name || '') }; }
+        }
+        log(m.machine ? 'computer action' : 'phone action', { chat: session.nickname, kind: m.msg.type, device: m.device });
         await host.chatAction(session, m.msg, null);
         return { ok: true };
       }
@@ -251,7 +259,7 @@ async function answer(m) {
         const session = host.startChat(account, folder);
         return session ? { ok: true, data: { chat: session.id } } : { ok: false, error: t('remoteStartFailed') };
       }
-      default: return { ok: false, error: 'unknown request' };
+      default: return (host.machines && host.machines.answer(m)) || { ok: false, error: 'unknown request' };
     }
   } catch (err) {
     return { ok: false, error: err.message };
@@ -259,6 +267,25 @@ async function answer(m) {
 }
 
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+
+/**
+ * Why a chat screen's message from another computer is refused here, or '': "allow always" on a
+ * card and an automatic mode let the agent act without asking, which only this computer's user
+ * may choose (docs/plans/multi-machine.md, Security).
+ */
+function machinePostRefusal(session, msg) {
+  if (msg.type === 'decide') {
+    const item = (session.items || []).find((i) => i.id === msg.item && i.kind === 'permission');
+    const option = item && (item.options || []).find((o) => o.id === msg.option);
+    if (option && !['allow_once', 'reject_once'].includes(option.kind)) { return 'only "allow once" and "reject" can be chosen from another computer'; }
+  }
+  if (msg.type === 'option') {
+    const option = (session.options || []).find((o) => o.id === msg.id);
+    const choices = option ? option.choices || option.options || [] : [];
+    if (option && require('../link/modes').isAutomatic({ ...option, choices }, msg.value)) { return 'an automatic mode cannot be chosen from another computer'; }
+  }
+  return '';
+}
 const display = (p) => platform.tildePath(p, HOME);
 
 /** A folder for the phone's folder picker: its subfolders, and the known projects at the start. */
@@ -331,10 +358,11 @@ function chatUpdated(session, msg) {
 
 function showStatus() {
   if (!item) { return; }
-  if (!status.on) { item.hide(); return; }
-  item.text = `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}`;
+  if (!status.on && !status.machines && !status.computers) { item.hide(); return; }
+  // Phones, then other computers (docs/plans/multi-machine.md): "📱 1 · 🖥 2".
+  item.text = [status.on ? `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}` : '', status.machines || status.computers ? `$(vm)${status.computers ? ` ${status.computers}` : ''}` : ''].filter(Boolean).join(' · ');
   const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${x.error})` : ''}`);
-  item.tooltip = [t('remoteOnTip', status.phones || 0), ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
+  item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
   item.show();
 }
 
@@ -378,14 +406,22 @@ function devices() {
 
 async function showDevices() {
   const list = await devices();
-  if (!list.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
-  const pick = await vscode.window.showQuickPick(list.map((d) => ({
+  // Paired computers are listed too (docs/plans/multi-machine.md); they are managed on the Computers page.
+  const computers = host && host.machines ? host.machines.list() : [];
+  if (!list.length && !computers.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
+  const pick = await vscode.window.showQuickPick([...list.map((d) => ({
     label: `${d.online ? '$(circle-filled) ' : ''}${d.name}`,
     description: t('remoteLastSeen', new Date(d.lastSeen).toLocaleString()),
     detail: t('remoteRevokeHint'),
     id: d.id,
-  })), { placeHolder: t('remoteDevicesTitle') });
+  })), ...computers.map((m) => ({
+    label: `$(vm) ${m.online ? '$(circle-filled) ' : ''}${m.name}`,
+    description: m.online ? t('mcOnline') : t('mcLastSeen', new Date(m.lastSeen || m.created).toLocaleString()),
+    detail: t('mcComputers'),
+    computer: m.id,
+  }))], { placeHolder: t('remoteDevicesTitle') });
   if (!pick) { return; }
+  if (pick.computer) { vscode.commands.executeCommand('faustian.machines.show'); return; }
   const yes = t('remoteRevokeYes');
   if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', pick.label.replace(/^\$\([^)]*\) /, '')), { modal: true }, yes)) === yes) { send({ t: 'revoke', device: pick.id }); }
 }
@@ -404,6 +440,8 @@ async function menu() {
     { label: `$(device-mobile) ${t('remotePair')}`, run: pair },
     on ? { label: `$(debug-stop) ${t('remoteTurnOff')}`, run: turnOff } : { label: `$(play) ${t('remoteTurnOn')}`, run: turnOn },
     { label: `$(list-unordered) ${t('remoteDevices')}`, run: showDevices },
+    // The status bar's item counts computers too: their screens are one step away.
+    ...(host && host.machines ? [{ label: `$(vm) ${t('mcAccess')}`, run: () => vscode.commands.executeCommand('faustian.machines.access') }] : []),
     { label: `$(key) ${t('remoteNamedToken')}`, run: setNamedToken },
     { label: `$(gear) ${t('remoteSettings')}`, run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'faustian.remote') },
   ], { placeHolder: on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip') });
