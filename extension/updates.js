@@ -2,12 +2,14 @@
 // build came from (no account, nothing about you is sent) and compares release dates, so a build on
 // the prerelease channel hears of every newer release and a stable build only of stable ones.
 // Installing stays in your hands: Faustian points you to the download and says how to put it in place.
-// On Windows it can also put it in place itself, after you quit (see winupdate.js).
+// On Windows it can also put it in place itself, after you quit (see winupdate.js). The snap and the
+// Microsoft Store build are updated by their stores, and this stands down there.
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const { t } = require('./i18n');
 const snap = require('./snap');
+const msstore = require('./msstore');
 
 const DEFAULT_REPO = 'denizgolbas/faustian';
 const FIRST_CHECK = 15 * 1000;
@@ -66,6 +68,19 @@ function start(context, log) {
   if (snap.inSnap()) {
     log('updates come from the Snap Store');
     const say = () => vscode.window.showInformationMessage(t('updateSnap'));
+    context.subscriptions.push(
+      vscode.commands.registerCommand('faustian.checkForUpdates', say),
+      vscode.commands.registerCommand('faustian.showUpdate', say),
+    );
+    return;
+  }
+  // The Microsoft Store installs new versions by itself; the commands open its updates page.
+  if (msstore.inStore()) {
+    log('updates come from the Microsoft Store');
+    const say = async () => {
+      const open = t('updateStoreOpen');
+      if ((await vscode.window.showInformationMessage(t('updateStore'), open)) === open) { vscode.env.openExternal(vscode.Uri.parse('ms-windows-store://downloadsandupdates')); }
+    };
     context.subscriptions.push(
       vscode.commands.registerCommand('faustian.checkForUpdates', say),
       vscode.commands.registerCommand('faustian.showUpdate', say),
