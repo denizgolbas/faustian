@@ -17,7 +17,7 @@ Run Claude Code, Codex, Gemini, OpenCode, Antigravity and Grok side by side, one
 - **Previews beside the chat.** Images, PDFs, Markdown, spreadsheets and code the agent writes or points at.
 - **Your phone.** Pair once with a QR code, then follow chats, answer permissions, see previews and start agents from anywhere. End-to-end encrypted, no app needed.
 - **A `faustian` command.** List, read, follow and steer your chats from any terminal or script.
-- **Agents that work together.** A built-in MCP server lets agents message and start each other. Outside MCP clients connect with `faustian-mcp`.
+- **Agents that work together.** A built-in MCP server lets agents message and start each other, and create projects of their own (you are told, and can delete them). Outside MCP clients connect with `faustian-mcp`.
 - **Jobs.** Give an agent a task once, then run it when you like or on a schedule, even with Faustian closed. An allowlist and limits keep unattended runs in check.
 - **Across your computers.** Pair two computers, then follow, steer and start agents on one from the other, end-to-end encrypted.
 - **Projects.** Break work into a tree of items. Start each in its own worktree with an agent, review it, and watch the progress roll up.
