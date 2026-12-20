@@ -3,13 +3,18 @@
 const os = require('os');
 const http = require('http');
 
-/** This computer's private IPv4 addresses (home and office networks). */
-function lanAddresses() {
+/**
+ * This computer's private IPv4 addresses (home and office networks). With `overlay`, also those of
+ * a private network laid over the internet (Tailscale's 100.64.0.0/10; ZeroTier and WireGuard use
+ * the private ranges already taken), for another computer on the same one (docs/plans/multi-machine.md).
+ */
+function lanAddresses(overlay = false) {
   const found = [];
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) {
       if (a.family !== 'IPv4' || a.internal) { continue; }
       if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) { found.push(a.address); }
+      else if (overlay && /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a.address)) { found.push(a.address); }
     }
   }
   return found;
@@ -25,13 +30,13 @@ function localName() {
  * Serves `handle` (an HTTP handler, with `upgrade` for the socket) on every LAN address at `port`.
  * Calls `update({ state, urls, error })`; returns `{ stop }`.
  */
-function serve({ port, handle, upgrade, update, log }) {
+function serve({ port, handle, upgrade, update, log, overlay = false }) {
   const servers = new Map();
   let stopped = false;
 
   const sync = () => {
     if (stopped) { return; }
-    const want = new Set(lanAddresses());
+    const want = new Set(lanAddresses(overlay));
     for (const [address, server] of servers) {
       if (!want.has(address)) { server.close(); servers.delete(address); }
     }

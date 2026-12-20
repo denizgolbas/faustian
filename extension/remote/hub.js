@@ -25,6 +25,7 @@ const workitems = require('./projects');
 const deviceService = require('../devices/service');
 const ios = require('../devices/ios');
 const files = require('./files');
+const peersModule = require('./peers');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
@@ -87,6 +88,14 @@ let localPort = 0;
 /** Agents and outside MCP clients: who calls, messages and their replies, client tokens (agents.js). */
 const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson });
 /** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
+/** Other computers linked to this one: their connections, pairing, and requests both ways (peers.js). */
+const peers = peersModule.create({
+  key, hubPub, fingerprint: hubFingerprint, readJson, writeJson, log, windows, ask, toWindow, toWindows,
+  toClient: (client, msg) => toClient(client, msg), allChats, findChat, chatSummary: (x) => chatSummary(x),
+  runOp: (client, name, args, caller) => runOp(client, name, args, caller), follow: (k) => follow(k), unfollow: (k) => unfollow(k),
+  updateEvent: (k, msg) => updateEvent(k, msg), addresses: () => addresses(), localPort: () => localPort,
+  syncMethods: (restart) => { syncMethods(!!restart); sendStatus(); }, sendStatus: () => sendStatus(), keepAwake: () => keepAwake(), mcpHub,
+});
 const deviceSvc = deviceService.create({
   log,
   emit: (msg) => toWindows(msg),
@@ -130,6 +139,7 @@ function onWindowMessage(win, m) {
     case 'update': {
       const chatKey = `${win.id}:${m.chat}`;
       for (const phone of phones) { if (phone.authed && phone.follows.has(chatKey)) { sendPhone(phone, { t: 'update', chat: chatKey, msg: m.msg }); } }
+      peers.onUpdate(chatKey, m.msg || {});
       const followers = [...clients].filter((x) => x.follows.has(chatKey));
       if (followers.length) { const event = updateEvent(chatKey, m.msg || {}); for (const x of followers) { toClient(x, event); } }
       break;
@@ -153,7 +163,7 @@ function onWindowMessage(win, m) {
     case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
     case 'devList': deviceSvc.listen(win.id, !!m.on); break;
     case 'devConfig': deviceSvc.configure(m.config); break;
-    default: mcpHub.onWindowMessage(win, m);
+    default: if (!peers.onWindowMessage(win, m)) { mcpHub.onWindowMessage(win, m); }
   }
 }
 
@@ -163,6 +173,8 @@ function sendStatus(win) {
     on: config.phone,
     methods: [...methods.entries()].map(([name, x]) => ({ name, state: x.state, urls: x.urls || [], error: x.error || '' })),
     phones: [...phones].filter((p) => p.authed).length,
+    computers: peers.onlineCount(),
+    machines: peers.listening(),
     expiresAt: config.expiresAt,
     addresses: addresses(),
   };
@@ -201,7 +213,7 @@ function setMethod(name, change) {
 }
 
 function syncMethods(restart) {
-  const want = config.phone ? wantedMethods() : new Set();
+  const want = config.phone || peers.listening() ? wantedMethods() : new Set();
   for (const [name, entry] of methods) {
     if (restart || !want.has(name)) { entry.handle.stop(); methods.delete(name); }
   }
@@ -210,7 +222,7 @@ function syncMethods(restart) {
     const entry = { state: 'starting', urls: [], error: '' };
     methods.set(name, entry);
     const update = (u) => setMethod(name, { state: u.state, error: u.error || '', urls: u.urls || (u.url ? [u.url] : entry.urls) });
-    if (name === 'lan') { entry.handle = lan.serve({ port: config.lanPort, handle: serveHttp, upgrade: onUpgrade, update, log }); }
+    if (name === 'lan') { entry.handle = lan.serve({ port: config.lanPort, handle: serveHttp, upgrade: onUpgrade, update, log, overlay: peers.privateNetworks() }); }
     if (name === 'cloudflareQuick') { entry.handle = cloudflare.tunnel('quick', { port: localPort, update, log }); }
     if (name === 'cloudflareNamed') {
       if (!config.namedToken || !config.namedHostname) { entry.handle = { stop() {} }; update({ state: 'failed', error: 'set a hostname and a token for the named tunnel' }); continue; }
@@ -266,9 +278,16 @@ function serveHttp(req, res) {
 }
 
 function onUpgrade(req, socket) {
-  if (!config.phone || new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
+  if (!(config.phone || peers.listening()) || new URL(req.url, 'http://x').pathname !== '/ws') { socket.destroy(); return; }
   const conn = ws.accept(req, socket);
-  if (conn) { onPhone(conn); }
+  if (!conn) { return; }
+  // The first message says who connects: another computer (version 2, peers.js) or a phone.
+  conn.once('message', (text) => {
+    if (peers.incoming(conn, text)) { return; }
+    if (!config.phone) { conn.close(1008); return; }
+    onPhone(conn);
+    conn.emit('message', text);
+  });
 }
 
 // ---------------------------------------------------------------- phones
@@ -377,6 +396,7 @@ function broadcastChats() {
     chatsTimer = null;
     const list = allChats();
     for (const phone of phones) { if (phone.authed) { sendPhone(phone, { t: 'chats', list }); } }
+    peers.chatsChanged();
   }, 150);
 }
 
@@ -595,6 +615,10 @@ async function onClientMessage(client, m) {
   if (client.calls.length >= 30) { result({ ok: false, error: 'too many requests' }); return; }
   client.calls.push(now);
   const args = m.args && typeof m.args === 'object' ? m.args : {};
+  // For another computer (`machine`, or a chat handle with a computer's prefix): its hub answers.
+  const routed = peers.route(client, caller, op.name, args);
+  if (routed) { const answer = await routed.catch((err) => ({ ok: false, error: err.message })); result(answer); return; }
+  delete args.machine;
   const problem = ops.check(op, args);
   if (problem) { result({ ok: false, error: problem }); return; }
   let answer;
@@ -657,6 +681,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       return ask(win, { kind: name === 'accounts.list' ? 'accounts' : 'projects' });
     }
     default:
+      if (peers.handles(name)) { return peers.run(client, name, args, caller); }
       if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
       if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
       // Docker lives in the windows for now (phase 1 of the Docker plan); the caller's grants go
@@ -734,17 +759,18 @@ function phoneOff(why) {
   config.phone = false;
   config.expiresAt = 0;
   pairing = null;
-  for (const entry of methods.values()) { entry.handle.stop(); }
-  methods.clear();
+  // The methods stay up while other computers are accepted (peers.js).
+  if (peers.listening()) { syncMethods(false); } else { for (const entry of methods.values()) { entry.handle.stop(); } methods.clear(); }
   for (const phone of phones) { phone.conn.close(1001); }
   if (awake) { awake.kill(); awake = null; }
   clearTimeout(awakeTimer);
   if (wasOn) { log('phone access off', { why }); }
-  toWindows({ t: 'status', on: false, why, methods: [], phones: 0, addresses: [] });
+  if (peers.listening()) { sendStatus(); } else { toWindows({ t: 'status', on: false, why, methods: [], phones: 0, addresses: [], computers: peers.onlineCount() }); }
 }
 
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
+  peers.close();
   phoneOff(why);
   // Devices Faustian booted are shut down when Faustian closes, not when a newer hub takes over.
   deviceSvc.close(why !== 'a window replaced the hub');
@@ -784,8 +810,8 @@ function startSocket() {
       }
     });
     conn.on('close', () => {
-      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
-      if (peer && peer.kind === 'client') { clients.delete(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
+      if (peer && peer.kind === 'window') { windows.delete(peer.win.id); peers.windowGone(peer.win); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id); broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); }
+      if (peer && peer.kind === 'client') { clients.delete(peer.client); peers.clientGone(peer.client); mcpHub.clientGone(peer.client); for (const key of peer.client.follows) { unfollow(key); } }
       idleCheck();
     });
     conn.on('error', () => {});
