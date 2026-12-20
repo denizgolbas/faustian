@@ -198,6 +198,7 @@ function create(hub) {
   function outcome(msg) {
     if (!msg.done) { return { status: 'pending' }; }
     if (msg.state === 'closed') { return { status: 'closed', note: 'the chat was closed before it replied' }; }
+    if (msg.state === 'failed') { return { status: 'failed', note: msg.reply || 'the message was not delivered' }; }
     return { status: 'replied', reply: msg.reply, state: msg.state, ...(msg.deliveredToChat ? { alsoDeliveredToChat: true } : {}) };
   }
 

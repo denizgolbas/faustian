@@ -18,7 +18,7 @@
     retry: 'Yeniden dene', rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
     computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
-    up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', error: 'hata', closed: 'kapandı' },
+    up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
     chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
     refused: { denied: 'Bu dosya telefonda hiç gösterilmez (anahtarlar, parolalar, .env, .git ve hesap klasörleri).', outside: 'Telefonda yalnızca bu sohbetin klasöründeki ya da ajanının gösterdiği dosyalar açılır.', missing: 'Dosya artık yerinde değil.', notFile: 'Bu bir dosya değil.', bad: 'Geçersiz yol.', other: 'Dosya açılamadı.' },
@@ -29,12 +29,14 @@
     retry: 'Try again', rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
     computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
-    up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', error: 'error', closed: 'closed' },
+    up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
     chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
     refused: { denied: 'This file is never shown on the phone (keys, passwords, .env, .git and account folders).', outside: 'The phone opens only files in this chat\'s folder, or ones its agent pointed at.', missing: 'The file is not there any more.', notFile: 'This is not a file.', bad: 'Not a valid path.', other: 'The file could not be opened.' },
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  /** A chat's state as shown: a sleeping chat (its agent stopped to free memory) says so. */
+  const stateOf = (c) => (c.sleeping && c.state === 'idle' ? 'sleeping' : c.state);
 
   // ---- What the phone keeps: its key for each paired computer ----
   const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || { computers: {} }; } catch { return { computers: {} }; } };
@@ -248,7 +250,7 @@
     $('#sub').textContent = '';
     const order = { permission: 0, running: 1, starting: 2 };
     const list = [...chats].sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || (b.lastActivity || 0) - (a.lastActivity || 0));
-    const rows = list.map((c) => `<button class="chat" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(c.state)}">${esc(W.states[c.state] || c.state)}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
+    const rows = list.map((c) => `<button class="chat" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(stateOf(c))}">${esc(W.states[stateOf(c)] || stateOf(c))}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
     screen(`<div class="pad">${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button></div>`);
     view.querySelectorAll('.chat').forEach((b) => { b.onclick = () => openChat(b.dataset.key); });
     view.querySelectorAll('.machine').forEach((b) => { b.onclick = () => switchTo(b.dataset.fp); });
@@ -258,7 +260,7 @@
   function updateHeader() {
     if (!following) { return; }
     const c = chats.find((x) => x.key === following.key);
-    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [paired().length > 1 && computer ? nameOf(computer.fp) : '', W.states[c.state] || c.state, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '); }
+    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [paired().length > 1 && computer ? nameOf(computer.fp) : '', W.states[stateOf(c)] || stateOf(c), c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '); }
   }
 
   /** Chat or Previews, while a chat is open. The hidden one stays as it was, its place kept. */

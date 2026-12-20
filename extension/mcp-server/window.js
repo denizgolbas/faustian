@@ -138,6 +138,11 @@ function deliver(target, text, label, messageId) {
       if (!target.mcpIncoming.delete(messageId)) { return; }
       host.toHub({ t: 'done', messageId, reply, state: target.state });
     } : undefined,
+    // Not delivered after all (the chat could not be woken): the sender's wait ends with why.
+    onFail: messageId ? (why) => {
+      if (!target.mcpIncoming.delete(messageId)) { return; }
+      host.toHub({ t: 'done', messageId, reply: `Not delivered: ${why}`, state: 'failed' });
+    } : undefined,
   });
   return status;
 }

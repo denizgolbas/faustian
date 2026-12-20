@@ -275,6 +275,14 @@ async function main() {
   const closedReply = await waiting;
   check('a chat closed while a message waits: the caller is told', closedReply.ok && closedReply.data.status === 'closed', closedReply);
 
+  // ---- a chat that cannot take the message after all (its agent could not be woken)
+  const broken = w1.openChat('Kırık Kemal', { brain: async () => 'never' });
+  broken.refuse = 'the chat could not be woken';
+  await sleep(400);
+  userWrites(w1, recep);
+  const failedReply = await a.call('send_message', { chat: 'Kırık Kemal', text: 'hello?', wait: true, timeoutSeconds: 5 });
+  check('a message a chat could not take after all (a failed wake): the caller is told why, not left waiting', failedReply.ok && failedReply.data.status === 'failed' && /could not be woken/.test(failedReply.data.note), failedReply);
+
   // ---- what is logged
   await sleep(300);
   const hubLog = fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8');

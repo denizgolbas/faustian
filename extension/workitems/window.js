@@ -687,4 +687,10 @@ async function turnEnded(session, reply) {
 
 const countItems = (list) => list.reduce((n, x) => n + 1 + countItems(x.children || []), 0);
 
-module.exports = { init, turnEnded, projects, act };
+/** True when the chat is bound to a work item that is running (a sleeping chat would hold it up). */
+function running(sessionId) {
+  const b = bindingOf(sessionId);
+  return !!b && ['running', 'reopened'].includes(b.it.status);
+}
+
+module.exports = { init, turnEnded, projects, act, running };

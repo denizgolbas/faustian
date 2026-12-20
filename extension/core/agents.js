@@ -67,6 +67,9 @@ function accountEnv(account) {
 function commandFor(account) {
   const tool = TOOLS[account.tool];
   if (!tool) { throw new Error(t('notInstalled', account.tool)); }
+  // Tests and measurements only: every chat runs the stand-in agent (test/stub-agent.js) on the
+  // editor's own Node. Ignored unless the variable is set.
+  if (process.env.FAUSTIAN_TEST_AGENT) { return { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', PATH: PATH_VALUE, ...accountEnv(account) } }; }
   const binary = which(binaryOf(account.tool));
   if (!binary) { throw new Error(t('notInstalled', tool.name)); }
   const env = { PATH: PATH_VALUE, ...accountEnv(account) };

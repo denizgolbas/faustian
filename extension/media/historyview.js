@@ -14,6 +14,10 @@
   const view = { tab: 'chats', q: '', acc: null, folder: null, sel: null, limit: 120, firsts: new Map(), asked: new Set(), measure: 'total', tip: null };
   /** The report form: open or not, the days (both included), the accounts and whether topics are listed. */
   const rp = { open: false, preset: 'month', from: '', to: '', accs: null, topics: true };
+  // The tab keeps no page while hidden: what the user picked comes back from the page's saved state.
+  const saved = vscode.getState();
+  if (saved && saved.view) { for (const k of ['tab', 'q', 'acc', 'folder', 'sel', 'limit', 'measure']) { if (k in saved.view) { view[k] = saved.view[k]; } } }
+  if (saved && saved.rp) { Object.assign(rp, saved.rp); }
 
   const dayDiff = (ms) => { const d = new Date(ms), n = new Date(); return Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000); };
   const shortWhen = (ms) => { const n = dayDiff(ms), d = new Date(ms); return n <= 0 ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : n === 1 ? T('yesterday') : d.toLocaleDateString(locale, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
@@ -201,6 +205,7 @@
     root.innerHTML = `<header class="top"><div class="seg2 big"><button class="${view.tab === 'chats' ? 'on' : ''}" data-tab="chats">${esc(T('hChats'))}</button><button class="${view.tab === 'stats' ? 'on' : ''}" data-tab="stats">${esc(T('hStats'))}</button></div></header>
       ${view.tab === 'chats' ? chatsView() : statsView()}<div id="tip" class="tip"></div>`;
     if (typing !== null) { const q = document.getElementById('q'); if (q) { q.focus(); q.setSelectionRange(typing, typing); } }
+    vscode.setState({ view: { tab: view.tab, q: view.q, acc: view.acc, folder: view.folder, sel: view.sel, limit: view.limit, measure: view.measure }, rp });
   }
 
   document.addEventListener('input', (e) => { if (e.target.id === 'q') { view.q = e.target.value; view.limit = 120; draw(); } });

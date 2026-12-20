@@ -154,6 +154,8 @@ class FakeSession {
   setState(state) { this.state = state; this.changed(); }
 
   send(text, opts = {}) {
+    // As AgentSession when its agent cannot be started again: the sender learns it (`refuse`: why).
+    if (this.refuse) { if (opts.onFail) { opts.onFail(this.refuse); } return false; }
     if (this.state !== 'idle') {
       // As AgentSession: the user's own message joins a running turn when the agent takes it.
       if (['running', 'permission'].includes(this.state) && this.canSteer && !opts.label && !opts.onDone) { this.steer(text); return; }
