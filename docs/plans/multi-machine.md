@@ -1,6 +1,6 @@
 # Plan: Faustian across computers
 
-Status: proposal. Nothing here is built yet.
+Status: phases 1, 2 and 3 built for **my computers** (branch `feature/multi-machine`); phases 4 and 5 and the relay are not. See *Built* below for what was built, the decisions taken while building, and what is left of those phases.
 
 ## Goal
 
@@ -52,6 +52,68 @@ A plan for project management (hierarchical work items that start agents, `plan/
 5. **Accounts never leave their computer.** Requests name an account by id; nothing about an account's folder, sign-in, keys, environment or MCP headers is ever sent. Usage counts on the account's own computer, and the interface always says whose account pays.
 6. **My computers and someone else's are different cases.** The same person's computers trust each other at the level the target sets; another person's computer starts at "see shared chats only", and every start, job or device action there needs consent on that computer.
 7. **Faustian Link gains one field, `machine`.** Every operation can be sent to another computer; the MCP tools, the CLI, jobs, Docker, simulators and work items get it without their own design.
+
+## The owner's requirement: always see which computer
+
+Added by the owner when phases 1 to 3 were built. The user must always see, and manage, which computer every agent and chat is on:
+
+- the Chats panel is grouped by computer, **This Computer** first;
+- every chat carries a small computer chip with the computer's name and an online/offline dot: on the chat's tab (the header's bar, and the title of another computer's chat: "Varyemez Temel · Desktop"), on the Chats panel's rows, and on the phone's list;
+- the Chats panel has a filter by computer;
+- a **Computers** view lists the paired computers: name, online or offline, last seen, its chats and running agents, and the actions pair, rename, unpair and grants (*What It May Do Here*);
+- starting an agent asks on which computer when more than one is paired, this one by default;
+- every new string is in English and Turkish.
+
+The chip and the grouping show only once another computer is paired, so a Faustian on one computer looks as before.
+
+## Built (phases 1 to 3)
+
+What was built, by file:
+
+- `remote/ws.js`: the WebSocket client (`connect`, masked frames, fragmentation) beside the server.
+- `remote/handshake.js`: handshake version 2, Noise-KK-like: static and ephemeral X25519 keys on both sides, `ikm = ss || ee || es || se`, HKDF salted with the transcript hash, a confirmation HMAC from each side; the frames reuse the phone's counter channel. Fixed vectors in `test/remote-crypto.test.js`.
+- `remote/peers.js`, in the hub: `machines.json` (owner-only), pairing links, both sides' approval with the compare code, one connection per pair with either side dialling, keepalive, reconnect with backoff (1 s to 60 s) and at once on a new network or after sleep, `resume` with kept events, the routing of Link operations by `machine` or a chat's computer prefix, the grant checks on the target, the outbox, reach rules, hop counter and wait chains across computers, per-link caps, `file.read` and `file.list` with the deny list, starting agents, revoke both ways, the audit log on both sides.
+- `remote/mdns.js`: discovery with the daily tag.
+- `link/machines.js`: the grant table, `machine` for the MCP tools, `list_machines`, and the terminal's management operations.
+- `remote/machines-window.js` and `machinesui.js`: the window's part and the screens (commands, the Computers page `media/machines.js`, the remote chat tab on `chat.js`, read-only files and diffs, New Agent's *Where?* step); the Chats panel (`media/side.js`), the chat tab's chip (`media/chat.js`), the phone page's switcher and chips (`media/remote/app.js`).
+- `cli/machines.js` and `cli/faustian.js`: `--machine`, `faustian machines`, `faustian machine accept|add|grants|revoke|rename|access`, exit code 8.
+- Strings in `i18n-machines.js` (merged into `i18n.js`) and `package.nls*.json`, English and Turkish.
+
+Tests (each runs with `node`, two or three real hubs in scratch homes linked over 127.0.0.1): `machines.test.js` (WebSocket client, grants for every operation and level, the management rows, the mDNS tag), `machines-hub.test.js` (phase 1's "Done when" at hub level), `machines-agents.test.js` (phase 2 and 3's, with the real window code and stub agents), `machines-cli.test.js` (the CLI, a build server paired from its terminal), `machines-ui.test.js` (the screens over a stand-in for the editor), and the handshake vectors in `remote-crypto.test.js`.
+
+### Decisions taken while building
+
+Where the plan left a choice open, its own proposal was taken:
+
+1. **Pairing** is by a pasted link (`faustian-pair:<addresses>#c=<code>&h=<fingerprint>`), valid once for five minutes, and both screens confirm the same six digits; there is no QR code for computers and no word code. A *reconnect link* (`#h=…&l=<link id>`) re-teaches a paired computer this one's addresses.
+2. **Only my computers** pair (`owner: 'self'`); `--other` and someone else's computer are phase 5. The `owner` choice made on the target is enough (open question 3).
+3. **Pairing is per pair** (open question 2): no shared "my computers" key.
+4. **Who answers B's questions** (open question 1): B's own screen, as proposed; A's `faustian.mcp.agentReach` is checked on A only when it is `linked`, and B's `faustian.machines.agentReach` (`ask`, `linked`, `none`) decides on B.
+5. **Grants on a new link**: Steer (with all accounts and known projects for a later Start) on the target, nothing the other way until that computer's user says so. The accounts list (with usage, never folders) is visible with See; `canStart` says which may be used.
+6. **Agents starting agents on another computer** (open question 8): on, with the caps (6 starts and 60 messages an hour per link), and an agent started that way starts none anywhere.
+7. **Remote history** (open question 4): open chats only.
+8. **Caching B's content on A** (open question 7): nothing on disk; an offline tab keeps what was in memory, read only, with a banner.
+9. **Waking B** (open question 5): no Wake-on-LAN; the target keeps itself awake while another computer works with it (the hub's existing keep-awake).
+10. **mDNS without dns-sd or Avahi** (open question 6): no discovery; known addresses only. A test hub (loopback only) never advertises.
+11. **One chat steered from two computers** (open question 9): no holding; both labels show.
+12. **Version skew** (open question 10): handshake version 2 is required; an operation the other side does not know is refused as `unknown operation`, which the screens show.
+13. **Phones** keep handshake version 1 (open question 11).
+14. **The outbox** is used by the screens and by agents; the CLI only with `--queue` (offline without it: exit code 8). A queued message is withdrawn from the tab's notice or the Computers page, and dropped with a notice after `faustian.machines.outboxHours`.
+15. **Link ids** are `m` and ten lower-case letters or digits, never eight hex digits like a window id; a computer's name never contains `:`.
+16. **Managing computers over Link** (`machine.accept`, `.answer`, `.add`, `.setGrants`, `.revoke`, `.rename`, `.access`) needs the terminal's `control` grant, is never an agent's and never an MCP tool, and names the computer `computer`, not `machine` (which would send the call there). A pairing question for a terminal comes as a `machine.pairAsk` event.
+17. **A computer without a screen**: `faustian machine accept` starts the hub when none runs, and the hub stays up while it accepts computers (`faustian machine accept --name "Build Server"` names it). Its connection methods are the hub's defaults.
+18. **The remote chat tab** runs `chat.js` with the other computer's updates; the bar's *Hand Over* and *Talks With* menus are empty there (not across computers yet), and actions with no meaning across computers (attach from this disk, `/mcp`) say so.
+19. **No relay.**
+20. **Windows** (named pipe hub) works as before: the tests run there in CI; discovery needs Bonjour's `dns-sd`.
+
+### Left of phases 1 to 3
+
+- *Hand Over To* a remote account, matching folders by git remote, the "not pushed" warning (phase 2, item 2). *Report back here* is built for New Agent's *Where?*.
+- The accounts panel under each linked computer (phase 1's sidebar section); accounts show in the *Where?* step only.
+- A folder browser on B beyond its known projects (`folders` with `any` is answered by the hub, the screen offers known projects).
+- *Faustian: Computer Activity* (the target's side of the audit, for 7 days) and *Share This Chat With…*.
+- The Chats panel lists another computer's open chats as one list, not by its windows' folders, and shows no count of waiting cards on the heading.
+- In test windows over CDP and by hand (two Macs, a tunnel, a Linux server over SSH): not done here; the automated tests stand in for them.
 
 ## Pairing computers
 
