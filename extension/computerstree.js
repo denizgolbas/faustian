@@ -10,6 +10,27 @@ const RUNNING = new Set(['running', 'permission']);
 /** A chat's icon by its state, as the Chats panel's badge says it; an idle chat a plain one. */
 const CHAT_ICON = { starting: 'loading~spin', running: 'sync~spin', permission: 'bell-dot', failed: 'error', ended: 'circle-slash' };
 const CHAT_COLOR = { permission: 'charts.yellow', failed: 'errorForeground', ended: 'disabledForeground' };
+/** The badge each state wears; an idle chat wears none. */
+const BADGES = { starting: 'run', running: 'run', permission: 'wait', failed: 'bad', ended: '' };
+
+/**
+ * Another computer's chat as the Chats panel draws it, laid out like a chat of this computer:
+ * the title, then who (the agent's name when the title is not it, the tool, the account) and the
+ * project; the state as a small badge. The name is said once.
+ */
+function chatRow(x) {
+  const nickname = String(x.nickname || '');
+  const title = String(x.title || '') || nickname;
+  return {
+    key: x.key, title, nickname,
+    who: [nickname !== title ? nickname : '', x.toolName, x.account].filter(Boolean).join(' · '),
+    project: String(x.project || ''),
+    state: String(x.state || ''),
+    badge: Object.prototype.hasOwnProperty.call(BADGES, x.state) ? BADGES[x.state] : null,
+    color: x.color || '',
+  };
+}
+
 const ON = 'charts.green';
 const OFF = 'disabledForeground';
 
@@ -17,11 +38,10 @@ const OFF = 'disabledForeground';
  * The rows of the Computers sidebar, top level first, each with its children.
  * @param {{name: string, access: {on: boolean, expiresAt?: number}, list: any[], phones: any[]}} s
  *   this computer's name and access, the linked computers (machines-window.js's list), the paired phones.
- * @param {{t: Function, when: (ms: number) => string, chatRow: Function}} f the words, how a time
- *   is written, and machinesui.chatRow (the Chats panel's row of another computer's chat).
+ * @param {{t: Function, when: (ms: number) => string}} f the words, and how a time is written.
  * @returns {object[]} nothing at all while no computer and no phone is linked: the welcome shows then.
  */
-function model(s, { t, when, chatRow }) {
+function model(s, { t, when }) {
   const list = s.list || [];
   const phones = s.phones || [];
   if (!list.length && !phones.length) { return []; }
@@ -36,7 +56,7 @@ function model(s, { t, when, chatRow }) {
   if (!list.length) {
     rows.push({ kind: 'none', id: 'none', label: t('mcNone'), tooltip: t('mcNoneHint'), icon: 'info', contextValue: 'none', command: { command: 'faustian.machines.letIn', args: [] } });
   }
-  for (const m of list) { rows.push(computer(m, { t, when, chatRow })); }
+  for (const m of list) { rows.push(computer(m, { t, when })); }
   if (phones.length) {
     rows.push({
       kind: 'phones', id: 'phones', label: t('mcTreePhones'), description: String(phones.length), icon: 'device-mobile', contextValue: 'phones',
@@ -52,7 +72,7 @@ function model(s, { t, when, chatRow }) {
 }
 
 /** A linked computer: online or since when, what this computer may do there, how many run; its chats. */
-function computer(m, { t, when, chatRow }) {
+function computer(m, { t, when }) {
   const chats = m.chats || [];
   const canThere = (m.theirGrants || {}).level || 'none';
   const canHere = (m.grants || {}).level || 'none';
@@ -72,12 +92,12 @@ function computer(m, { t, when, chatRow }) {
     icon: m.online ? 'circle-filled' : 'circle-outline', color: m.online ? ON : OFF,
     contextValue: flags.join(' '),
     expanded: true,
-    children: chats.length ? chats.map((x) => chat(m, x, { t, chatRow })) : [{ kind: 'empty', id: `computer:${m.id}:none`, label: t('mcTreeNoChats'), contextValue: 'noChats' }],
+    children: chats.length ? chats.map((x) => chat(m, x, { t })) : [{ kind: 'empty', id: `computer:${m.id}:none`, label: t('mcTreeNoChats'), contextValue: 'noChats' }],
   };
 }
 
 /** Another computer's chat, with the Chats panel's row: the title, its state, who and the project. */
-function chat(m, x, { t, chatRow }) {
+function chat(m, x, { t }) {
   const row = chatRow(x);
   const state = row.badge !== null && row.badge !== undefined ? t(`mcSt${row.state}`) : '';
   return {
@@ -126,4 +146,4 @@ class ComputersTree {
   }
 }
 
-module.exports = { model, ComputersTree };
+module.exports = { model, chatRow, ComputersTree };
