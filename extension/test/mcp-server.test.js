@@ -10,7 +10,9 @@ process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient } = require('./fakes');
 const ops = require('../link/ops');
 
-const AGENT_TOOLS = ['list_accounts', 'list_chats', 'list_projects', 'read_chat', 'send_message', 'start_agent', 'stop', 'wait_reply'];
+const AGENT_TOOLS = ['get_run', 'job_history', 'list_accounts', 'list_chats', 'list_jobs', 'list_projects', 'read_chat', 'send_message', 'start_agent', 'stop', 'wait_reply'];
+// Jobs (jobs/ops.js): agents list and read them; running them needs faustian.jobs.agentsMayRun; changing them is the user's.
+const JOB_ONLY_TOOLS = ['create_job', 'update_job', 'run_job', 'cancel_run'];
 const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_projects', 'read_chat', 'send_message', 'stop', 'wait_reply'];
 
 async function main() {
@@ -50,7 +52,7 @@ async function main() {
   check('an unknown method is an error', (await newer.request('nope/nothing', {})).error.code === -32601);
   check('an unknown tool is an error', (await newer.request('tools/call', { name: 'delete_everything', arguments: {} })).error.code === -32602);
   check('a broken line is a parse error', (await newer.raw('{not json')).error.code === -32700);
-  check('the tool names match the ops table', ops.OPS.filter((o) => o.tool).map((o) => o.tool).sort().join() === [...AGENT_TOOLS, 'answer_permission'].sort().join());
+  check('the tool names match the ops table', ops.OPS.filter((o) => o.tool).map((o) => o.tool).sort().join() === [...AGENT_TOOLS, ...JOB_ONLY_TOOLS, 'answer_permission'].sort().join());
 
   // ---- with the hub and a window
   hub = await startHub();

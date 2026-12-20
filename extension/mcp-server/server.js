@@ -85,7 +85,7 @@ function toolOf(op) {
  */
 async function tools() {
   const me = await whoami();
-  const grants = new Set(me ? me.grants : AGENT ? ['read', 'message', 'start'] : ['read', 'message']);
+  const grants = new Set(me ? me.grants : AGENT ? ['read', 'message', 'start', 'jobs'] : ['read', 'message']);
   const agent = AGENT || (me && me.role === 'chat');
   // Running and cancelling jobs is an agent's only while the user allows it (agentsIf).
   return ops.OPS.filter((op) => op.tool && grants.has(op.grant) && !(agent && op.agents === false) && !(agent && op.agentsIf && !(me && me[op.agentsIf]))).map(toolOf);
