@@ -33,3 +33,12 @@ pre, code { white-space: pre-wrap; word-break: break-word; }
 #bar .right > :first-child { margin-left: auto; }
 #bar .left > .pill.shrink { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 #bar .pill.still, #bar .pill[data-act="account"] { display: none; }
+#bar .pill.still.sleep { display: inline-flex; }
+/*
+ * A subagent's box: its name gets the whole first row and may wrap; the tags go below it. There
+ * is no panel beside the chat on a phone, so the hint is only an arrow.
+ */
+.sub-head { flex-wrap: wrap; row-gap: 4px; }
+.sub-head .sum { flex: 1 1 60%; white-space: normal; overflow: visible; }
+.sub-head .chev { font-size: 0; }
+.sub-head .chev::after { content: "›"; font-size: 18px; line-height: 1; }
