@@ -442,6 +442,96 @@
         "title": "%cmd.wi.copyId%",
         "category": "Faustian",
         "icon": "$(copy)"
+      },
+      {
+        "command": "faustian.jobs.refresh",
+        "title": "%cmd.jobs.refresh%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.jobs.new",
+        "title": "%cmd.jobs.new%",
+        "category": "Faustian",
+        "icon": "$(add)"
+      },
+      {
+        "command": "faustian.jobs.run",
+        "title": "%cmd.jobs.run%",
+        "category": "Faustian",
+        "icon": "$(play)"
+      },
+      {
+        "command": "faustian.jobs.pause",
+        "title": "%cmd.jobs.pause%",
+        "category": "Faustian",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "faustian.jobs.resume",
+        "title": "%cmd.jobs.resume%",
+        "category": "Faustian",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "faustian.jobs.pauseAll",
+        "title": "%cmd.jobs.pauseAll%",
+        "category": "Faustian",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "faustian.jobs.resumeAll",
+        "title": "%cmd.jobs.resumeAll%",
+        "category": "Faustian",
+        "icon": "$(debug-continue)"
+      },
+      {
+        "command": "faustian.jobs.delete",
+        "title": "%cmd.jobs.delete%",
+        "category": "Faustian",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "faustian.jobs.edit",
+        "title": "%cmd.jobs.edit%",
+        "category": "Faustian",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "faustian.jobs.history",
+        "title": "%cmd.jobs.history%",
+        "category": "Faustian",
+        "icon": "$(history)"
+      },
+      {
+        "command": "faustian.jobs.confirmAuto",
+        "title": "%cmd.jobs.confirmAuto%",
+        "category": "Faustian",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "faustian.jobs.saveAsJob",
+        "title": "%cmd.jobs.saveAsJob%",
+        "category": "Faustian",
+        "icon": "$(save-as)"
+      },
+      {
+        "command": "faustian.jobs.openRun",
+        "title": "%cmd.jobs.openRun%",
+        "category": "Faustian",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "faustian.jobs.cancelRun",
+        "title": "%cmd.jobs.cancelRun%",
+        "category": "Faustian",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "faustian.jobs.continueRun",
+        "title": "%cmd.jobs.continueRun%",
+        "category": "Faustian",
+        "icon": "$(comment-discussion)"
       }
     ],
     "keybindings": [
@@ -603,6 +693,31 @@
           "command": "faustian.projects.refresh",
           "when": "view == faustian.work || view == faustian.review",
           "group": "more@2"
+        },
+        {
+          "command": "faustian.jobs.new",
+          "when": "view == faustian.jobs",
+          "group": "navigation@1"
+        },
+        {
+          "command": "faustian.jobs.history",
+          "when": "view == faustian.jobs",
+          "group": "navigation@2"
+        },
+        {
+          "command": "faustian.jobs.refresh",
+          "when": "view == faustian.jobs",
+          "group": "navigation@3"
+        },
+        {
+          "command": "faustian.jobs.pauseAll",
+          "when": "view == faustian.jobs",
+          "group": "more@1"
+        },
+        {
+          "command": "faustian.jobs.resumeAll",
+          "when": "view == faustian.jobs",
+          "group": "more@2"
         }
       ],
       "view/item/context": [
@@ -735,6 +850,56 @@
           "command": "faustian.projects.commit",
           "when": "view == faustian.work && viewItem == wiProject",
           "group": "5more@3"
+        },
+        {
+          "command": "faustian.jobs.run",
+          "when": "view == faustian.jobs && viewItem =~ /^job\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "faustian.jobs.edit",
+          "when": "view == faustian.jobs && viewItem =~ /^job\\b/",
+          "group": "inline@2"
+        },
+        {
+          "command": "faustian.jobs.pause",
+          "when": "view == faustian.jobs && viewItem =~ /^job active/",
+          "group": "job@1"
+        },
+        {
+          "command": "faustian.jobs.resume",
+          "when": "view == faustian.jobs && viewItem =~ /^job paused/",
+          "group": "job@1"
+        },
+        {
+          "command": "faustian.jobs.history",
+          "when": "view == faustian.jobs && viewItem =~ /^job\\b/",
+          "group": "job@2"
+        },
+        {
+          "command": "faustian.jobs.confirmAuto",
+          "when": "view == faustian.jobs && viewItem =~ /\\bunconfirmed\\b/",
+          "group": "job@3"
+        },
+        {
+          "command": "faustian.jobs.delete",
+          "when": "view == faustian.jobs && viewItem =~ /^job\\b/",
+          "group": "zdelete@1"
+        },
+        {
+          "command": "faustian.jobs.cancelRun",
+          "when": "view == faustian.jobs && viewItem == 'jobRun active'",
+          "group": "inline@1"
+        },
+        {
+          "command": "faustian.jobs.continueRun",
+          "when": "view == faustian.jobs && viewItem == jobRun",
+          "group": "run@1"
+        },
+        {
+          "command": "faustian.jobs.openRun",
+          "when": "view == faustian.jobs && viewItem =~ /^jobRun/",
+          "group": "run@2"
         }
       ],
       "commandPalette": [
@@ -825,6 +990,18 @@
         {
           "command": "faustian.projects.refresh",
           "when": "false"
+        },
+        {
+          "command": "faustian.jobs.openRun",
+          "when": "false"
+        },
+        {
+          "command": "faustian.jobs.cancelRun",
+          "when": "false"
+        },
+        {
+          "command": "faustian.jobs.continueRun",
+          "when": "false"
         }
       ]
     },
@@ -878,6 +1055,10 @@
           "id": "faustian.chats",
           "name": "%views.chats%",
           "type": "webview"
+        },
+        {
+          "id": "faustian.jobs",
+          "name": "%views.jobs%"
         },
         {
           "id": "faustian.notes",
@@ -1123,6 +1304,81 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.resources.gauge%"
+        },
+        "faustian.jobs.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.jobs.enabled%"
+        },
+        "faustian.jobs.runWhenClosed": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.jobs.runWhenClosed%"
+        },
+        "faustian.jobs.maxConcurrent": {
+          "type": "integer",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 8,
+          "description": "%cfg.jobs.maxConcurrent%"
+        },
+        "faustian.jobs.perAccount": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 4,
+          "description": "%cfg.jobs.perAccount%"
+        },
+        "faustian.jobs.maxTimeoutMinutes": {
+          "type": "integer",
+          "default": 240,
+          "minimum": 1,
+          "maximum": 240,
+          "description": "%cfg.jobs.maxTimeoutMinutes%"
+        },
+        "faustian.jobs.dailyTokens": {
+          "type": "integer",
+          "default": 20000000,
+          "minimum": 0,
+          "description": "%cfg.jobs.dailyTokens%"
+        },
+        "faustian.jobs.dailyCost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "minimum": 0,
+          "description": "%cfg.jobs.dailyCost%"
+        },
+        "faustian.jobs.minQuotaLeft": {
+          "type": "integer",
+          "default": 25,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "%cfg.jobs.minQuotaLeft%"
+        },
+        "faustian.jobs.agentsMayRun": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.jobs.agentsMayRun%"
+        },
+        "faustian.jobs.keepAwake": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.jobs.keepAwake%"
+        },
+        "faustian.jobs.quietHours": {
+          "type": "string",
+          "default": "",
+          "pattern": "^$|^\\d{1,2}:\\d{2}-\\d{1,2}:\\d{2}$",
+          "description": "%cfg.jobs.quietHours%"
+        },
+        "faustian.jobs.keepTranscriptsDays": {
+          "type": "integer",
+          "default": 90,
+          "minimum": 1,
+          "description": "%cfg.jobs.keepTranscriptsDays%"
         }
       }
     },

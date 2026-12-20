@@ -14,6 +14,7 @@ const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const remote = require('./remote/client');
+const jobsWindow = require('./jobs/window');
 const { PreviewPanel } = require('./preview');
 const devicesui = require('./devicesui');
 const i18n = require('./i18n');
@@ -994,6 +995,8 @@ async function refreshUsage(force) {
     refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
   }
   if (panels) { panels.accounts.refresh(); }
+  // Jobs check an account's usage before a run starts (jobs/service.js).
+  jobsWindow.quota(statuses);
   // A Claude account unused for hours shows its old reading until its key is renewed: renew it in
   // the background, then read it again.
   for (const a of loadAccounts()) {
@@ -2264,6 +2267,22 @@ function activate(context) {
     chatFiles: (id) => open.get(id)?.files || [],
     workspaceRoots: workspacePaths,
     mentionedFiles,
+  });
+  // Jobs (jobs/window.js; the hub runs them, also with Faustian closed).
+  jobsWindow.activate(context, {
+    t, log, remote,
+    lang: () => i18n.language(),
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    folder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
+    frontChat: () => {
+      const s = frontChat()?.session;
+      if (!s) { return null; }
+      const last = [...s.items].reverse().find((i) => i.kind === 'user');
+      return { accountId: s.account.id, cwd: s.cwd, nickname: s.nickname, prompt: last ? last.text : '' };
+    },
+    chatHtml: (webview) => html(webview, context.extensionUri),
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
