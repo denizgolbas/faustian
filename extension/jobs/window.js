@@ -151,4 +151,105 @@ async function notice(m) {
   }
 }
 
-module.exports = { request, settings, sendConfig, quota, message, JobsTree, _setDeps: (d) => { deps = d; t = d.t; }, _replies: replies };
+// ---------------------------------------------------------------- a run in a tab
+
+/** chat key → { panel, ready, pending: messages before the page was ready, run } */
+const viewers = new Map();
+const posts = new Map();
+/** What a viewer tab may do to a run: what a job's chat lets through (jobs/runner.js). */
+const POSTED = new Set(['send', 'cancel', 'decide', 'unqueue', 'steerQueued']);
+
+/**
+ * Opens a run: one still going in a tab that follows it (the chat screen, fed by the hub), one
+ * that ended as its transcript.
+ */
+async function openRun(node) {
+  const runId = node && node.run && node.run.run;
+  if (!runId) { return; }
+  const r = await request('runs.get', { run: runId, transcript: true, limit: 200 });
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+  const rec = r.data;
+  const chatKey = await liveChat(rec);
+  if (chatKey) { viewRun(chatKey, rec); return; }
+  showTranscript(rec);
+}
+
+/** The `<window>:<chat>` key of a run still going, from the chats the hub lists. */
+async function liveChat(rec) {
+  if (rec.outcome !== 'running') { return null; }
+  const list = await request('jobs.list', {});
+  const job = list.ok && list.data.find((j) => j.id === rec.job);
+  const run = job && job.running.find((x) => x.run === rec.run);
+  return run && run.chat && !/:$/.test(run.chat) ? run.chat : null;
+}
+
+function viewRun(chatKey, rec) {
+  const there = viewers.get(chatKey);
+  if (there) { there.panel.reveal(); return; }
+  const panel = vscode.window.createWebviewPanel('faustianRun', `⏱ ${rec.name}`, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+  const v = { panel, ready: false, pending: [], rec };
+  viewers.set(chatKey, v);
+  panel.webview.html = deps.chatHtml(panel.webview);
+  panel.onDidDispose(() => { viewers.delete(chatKey); deps.remote.toHub({ t: 'runWatch', chat: chatKey, on: false }); });
+  panel.webview.onDidReceiveMessage(async (m) => {
+    if (m.type === 'ready') {
+      v.ready = true;
+      for (const msg of v.pending.splice(0)) { panel.webview.postMessage(msg); }
+      deps.remote.toHub({ t: 'runWatch', chat: chatKey, on: true });
+      return;
+    }
+    if (m.type === 'copy' && typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); return; }
+    if (m.type === 'openLink' && /^https?:\/\//.test(String(m.url || ''))) { vscode.env.openExternal(vscode.Uri.parse(m.url)); return; }
+    if (m.type === 'openFile' && typeof m.path === 'string') { vscode.commands.executeCommand('vscode.open', vscode.Uri.file(m.path)); return; }
+    if (!POSTED.has(m.type)) { vscode.window.setStatusBarMessage(t('jobFixed'), 5000); return; }
+    const answer = await postRun(chatKey, m);
+    if (!answer.ok) { vscode.window.showWarningMessage(answer.error || t('jobsNoAnswer')); }
+  });
+}
+
+function postRun(chatKey, msg) {
+  return new Promise((resolve) => {
+    const id = `p${nextId++}`;
+    const timer = setTimeout(() => { posts.delete(id); resolve({ ok: false, error: t('jobsNoAnswer') }); }, 30000);
+    posts.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    if (!deps.remote.toHub({ t: 'runPost', id, chat: chatKey, msg })) { clearTimeout(timer); posts.delete(id); resolve({ ok: false, error: t('remoteHubFailed') }); }
+  });
+}
+
+function viewerMessage(m) {
+  if (m.t === 'runPostReply') { const done = posts.get(m.id); if (done) { posts.delete(m.id); done(m); } return; }
+  const v = viewers.get(m.chat);
+  if (!v) { return; }
+  if (m.t === 'watched') {
+    if (v.ready) { v.panel.webview.postMessage(m.msg); } else { v.pending.push(m.msg); }
+    return;
+  }
+  // The run ended (or its runner went away): the tab keeps what it shows and says so.
+  v.panel.title = `⏱ ${v.rec.name} · ${t('jobRunEnded')}`;
+  refreshSoon();
+}
+
+/** A tab that followed a run joins the hub again after a reload of the hub or of this window. */
+function rewatch() { for (const key of viewers.keys()) { deps.remote.toHub({ t: 'runWatch', chat: key, on: true }); } }
+
+/** An ended run: its record and transcript as a Markdown document. */
+async function showTranscript(rec) {
+  const lines = [`# ⏱ ${rec.name}`, '', `- ${t('jobRunLabel')}: \`${rec.run}\``, `- ${t(`jobOutcome.${rec.outcome}`)}${rec.reason ? `: ${rec.reason}` : ''}`,
+    `- ${rec.trigger || ''} · ${rec.account || ''} · ${when(rec.start)} → ${when(rec.end)}`, `- ${rec.turns || 0} turns · ${rec.tokens || 0} tokens`, ''];
+  if ((rec.decisions || []).length) {
+    lines.push(`## ${t('jobDecisions')}`, '');
+    for (const d of rec.decisions) { lines.push(`- ${d.what}: ${d.answer || '—'} (${d.by || ''}${d.rule ? `, ${d.rule}` : ''})`); }
+    lines.push('');
+  }
+  for (const i of ((rec.transcript || {}).items || [])) {
+    if (i.kind === 'user') { lines.push(`**› ${i.label || ''}**`, '', String(i.text || ''), ''); }
+    if (i.kind === 'assistant' || i.kind === 'text') { lines.push(String(i.text || ''), ''); }
+    if (i.kind === 'tool') { lines.push(`- \`${i.title || i.toolKind || 'tool'}\` ${i.status || ''}`); }
+    if (i.kind === 'permission') { lines.push(`- ${t('jobPermissionCard')}: ${i.title || ''} → ${i.decision || '—'}`); }
+    if (i.kind === 'notice' || i.kind === 'error') { lines.push(`> ${i.text || ''}`, ''); }
+  }
+  const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: lines.join('\n') });
+  vscode.window.showTextDocument(doc, { preview: true });
+}
+
+module.exports = { request, settings, sendConfig, quota, message, JobsTree, openRun, rewatch, _setDeps: (d) => { deps = d; t = d.t; }, _replies: replies };
