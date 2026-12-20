@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Faustian",
+    "NSCameraUsageDescription": "Bilgisayarında gösterilen eşleştirme QR kodunu okut.",
+    "NSLocalNetworkUsageDescription": "Faustian evdeyken bilgisayarına Wi-Fi üzerinden bağlanır. Ağındaki başka hiçbir şeye bağlanmaz."
+  }
+}

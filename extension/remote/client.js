@@ -434,7 +434,7 @@ async function showDevices() {
   if (!list.length && !computers.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
   const pick = await vscode.window.showQuickPick([...list.map((d) => ({
     label: `${d.online ? '$(circle-filled) ' : ''}${d.name}`,
-    description: t('remoteLastSeen', new Date(d.lastSeen).toLocaleString()),
+    description: [({ ios: t('remoteAppIos'), android: t('remoteAppAndroid') })[d.client && d.client.os] || '', t('remoteLastSeen', new Date(d.lastSeen).toLocaleString())].filter(Boolean).join(' · '),
     detail: t('remoteRevokeHint'),
     id: d.id,
   })), ...computers.map((m) => ({

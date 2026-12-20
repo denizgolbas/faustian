@@ -1,0 +1,153 @@
+/** @jest-environment node */
+// The app's link against a real hub (extension/remote/hub.js) in a scratch home, with a window
+// that speaks the window protocol by hand: pairing with the compare code, the handshake, chats,
+// following a chat, posting, the client kind on the computer's side, reconnecting, and revoking.
+import * as net from 'net';
+import { Connection, pair, PairError, type ChatSummary, type ClientInfo, type Status } from '../connection';
+import { parsePairLink } from '../pairlink';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const fakes = require('../../../../extension/test/machines-fakes.js');
+
+jest.setTimeout(60000);
+
+const client: ClientInfo = { kind: 'app', os: 'ios', version: '1.0.0' };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(fn: () => boolean | Promise<boolean>, ms = 8000) {
+  for (let i = 0; i < ms / 50; i++) { if (await fn()) { return true; } await sleep(50); }
+  return !!(await fn());
+}
+
+interface Win {
+  id: string | null;
+  send(m: object): void;
+  got: any[];
+  approve: boolean | null;
+  posts: any[];
+}
+
+/** A window on the hub: registers chats, answers requests, approves (or not) pairing. */
+function window(sock: string, chats: object[]): Promise<Win> {
+  return new Promise((resolve) => {
+    const s = net.connect(sock);
+    const w: Win = { id: null, send: (m) => s.write(JSON.stringify(m) + '\n'), got: [], approve: true, posts: [] };
+    let buf = '';
+    s.on('data', (d) => {
+      buf += d;
+      let at;
+      while ((at = buf.indexOf('\n')) >= 0) {
+        const m = JSON.parse(buf.slice(0, at));
+        buf = buf.slice(at + 1);
+        w.got.push(m);
+        if (m.t === 'welcome') { w.id = m.window; resolve(w); }
+        if (m.t === 'approve' && w.approve !== null) { setTimeout(() => w.send({ t: 'approveAnswer', id: m.id, ok: w.approve }), 20); }
+        if (m.t === 'request') {
+          let reply: object = { ok: false, error: 'unknown' };
+          if (m.kind === 'full') { reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'idle' }, order: ['i1'], items: [{ id: 'i1', kind: 'user', text: 'hello' }] } }; }
+          if (m.kind === 'post') { w.posts.push(m); reply = { ok: true, data: {} }; }
+          w.send({ t: 'reply', id: m.id, ...reply });
+        }
+      }
+    });
+    s.on('error', () => {});
+    s.on('connect', () => {
+      w.send({ t: 'hello', role: 'window', label: 'shop' });
+      // Phone access on, with no connection method: the hub's own server on 127.0.0.1 is the address.
+      w.send({ t: 'config', config: { methods: [], lanPort: 1, expiresAt: Date.now() + 3600000 } });
+      w.send({ t: 'chats', list: chats });
+    });
+  });
+}
+
+async function pairingLink(w: Win): Promise<string> {
+  const before = w.got.length;
+  w.send({ t: 'pairStart' });
+  await until(() => w.got.slice(before).some((m) => m.t === 'pairing'));
+  return w.got.slice(before).find((m) => m.t === 'pairing').link;
+}
+
+let comp: any;
+let win: Win;
+
+beforeAll(async () => {
+  comp = await fakes.computer('Phone');
+  win = await window(comp.sock, [fakes.chat('c1', 'Deli Recep', { state: 'permission' }), fakes.chat('c2', 'Uzun Hasan')]);
+});
+afterAll(() => { comp?.clean(); });
+
+test('a link to a computer with another key is refused before anything is sent', async () => {
+  const link = parsePairLink(await pairingLink(win))!;
+  await expect(pair({ ...link, fingerprint: 'AAAAAAAAAAAAAAAAAAAAAA' }, { name: 'iPhone', client })).rejects.toMatchObject({ reason: 'wrong-key' });
+});
+
+test('the computer says no', async () => {
+  win.approve = false;
+  const link = parsePairLink(await pairingLink(win))!;
+  await expect(pair(link, { name: 'iPhone', client })).rejects.toBeInstanceOf(PairError);
+  win.approve = true;
+});
+
+test('pairing, the handshake, chats, following, posting, reconnecting and revoking', async () => {
+  const link = parsePairLink(await pairingLink(win))!;
+  let compare = '';
+  const statuses: Status[] = [];
+  let chats: ChatSummary[] = [];
+  const updates: any[] = [];
+  const { computer, connection } = await pair(link, {
+    name: 'iPhone 17',
+    client,
+    onCompare: (c) => { compare = c; },
+    handlers: { status: (s) => statuses.push(s), chats: (l) => { chats = l; }, update: (chat, msg) => updates.push({ chat, msg }) },
+  });
+  const asked = win.got.find((m) => m.t === 'approve' && m.name === 'iPhone 17');
+  expect(compare).toMatch(/^\d{6}$/);
+  expect(asked.compare).toBe(compare);
+  expect(computer.device).toMatch(/^[\w-]+$/);
+
+  await until(() => connection.status === 'online');
+  expect(connection.api).toBe(2);
+  expect(connection.features).toContain('client');
+  await until(() => chats.length === 2);
+  expect(chats.map((c) => c.nickname).sort()).toEqual(['Deli Recep', 'Uzun Hasan']);
+  expect(chats[0].key).toBe(`${win.id}:${chats[0].id}`);
+
+  // The computer lists the phone as an iPhone app.
+  win.send({ t: 'devices' });
+  await until(() => win.got.some((m) => m.t === 'devices'));
+  const listed = win.got.filter((m) => m.t === 'devices').pop().list;
+  expect(listed).toHaveLength(1);
+  expect(listed[0].client).toEqual({ kind: 'app', os: 'ios', version: '1.0.0' });
+  expect(listed[0].online).toBe(true);
+
+  // Following a chat: the whole chat first, then the window's updates.
+  const key = `${win.id}:c1`;
+  const f = await connection.request({ t: 'follow', chat: key });
+  expect(f.ok).toBe(true);
+  await until(() => updates.some((u) => u.chat === key && u.msg.full));
+  win.send({ t: 'update', chat: 'c1', msg: { type: 'update', items: [{ id: 'i2', kind: 'agent', text: 'done' }] } });
+  await until(() => updates.some((u) => u.msg.items && u.msg.items[0].id === 'i2'));
+
+  // Posting: allowed kinds reach the window; others are refused by the hub.
+  const sent = await connection.request({ t: 'post', chat: key, msg: { type: 'send', text: 'go on' } });
+  expect(sent.ok).toBe(true);
+  expect(win.posts.some((p) => p.msg.type === 'send' && p.msg.text === 'go on')).toBe(true);
+  const refused = await connection.request({ t: 'post', chat: key, msg: { type: 'openFile', path: '/etc/passwd' } });
+  expect(refused.ok).toBe(false);
+
+  // The connection drops: a fresh handshake with the saved keys brings it back.
+  const again = new Connection(computer, client, {});
+  await again.connect();
+  await until(() => again.status === 'online');
+  expect(again.status).toBe('online');
+  again.close();
+
+  // Revoked on the computer: the phone learns it is no longer paired.
+  win.send({ t: 'revoke', device: computer.device });
+  await until(() => connection.status === 'offline' || connection.status === 'connecting');
+  const after = new Connection(computer, client, {});
+  await after.connect();
+  await until(() => after.status === 'forgotten');
+  expect(after.status).toBe('forgotten');
+  after.close();
+  connection.close();
+});
