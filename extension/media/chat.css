@@ -171,3 +171,8 @@ button.copy { user-select: none; position: absolute; top: 2px; right: 0; z-index
 #log .user:hover > button.copy, #log .step:hover > button.copy, .md pre:hover > button.copy { opacity: 1; }
 button.copy:hover { color: var(--fg); }
 .user > button.copy { top: -2px; right: 48px; }
+
+/* Faustian across computers: the computer chip and a remote chat's banner (machinesui.js). */
+.pill.mchip .dot.on { background: var(--ok); }
+.pill.mchip .dot.off { background: var(--muted); }
+#mbanner { margin: 0 0 6px; padding: 6px 10px; border-radius: 6px; background: var(--vscode-inputValidation-warningBackground, rgba(200, 150, 0, .15)); border: 1px solid var(--vscode-inputValidation-warningBorder, rgba(200, 150, 0, .5)); font-size: 12px; }

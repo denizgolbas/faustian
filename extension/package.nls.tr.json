@@ -144,5 +144,19 @@
   "cfg.docker.terminalLocation": "Konteynerdeki terminalin açılacağı yer.",
   "cfg.docker.term.editor": "Sohbetin yanında, düzenleyici sekmesi olarak",
   "cfg.docker.term.panel": "Terminal panelinde",
-  "cfg.resources.gauge": "Durum çubuğunda, bellek baskısına göre renklenen bellek göstergesini göster."
+  "cfg.resources.gauge": "Durum çubuğunda, bellek baskısına göre renklenen bellek göstergesini göster.",
+  "cmd.machinesLetIn": "Başka Bir Bilgisayarı İçeri Al",
+  "cmd.machinesAdd": "Bilgisayar Ekle",
+  "cmd.machinesShow": "Bilgisayarlar",
+  "cmd.machinesAccess": "Bilgisayar Erişimi",
+  "cfg.machines.name": "Bu bilgisayarın diğer bilgisayarlarda görünen adı. Boşsa ana makine adı.",
+  "cfg.machines.expiryHours": "Başka Bir Bilgisayarı İçeri Al ya da Bilgisayar Erişimi'nden sonra başka bilgisayarların kaç saat kabul edileceği.",
+  "cfg.machines.agentReach": "Başka bir bilgisayarın ajanlarının buradaki sohbetlere mesaj atıp okuyup durdurabilmesi.",
+  "cfg.machines.reach.ask": "Başka bir bilgisayarın ajanı buradaki bir sohbete ilk kez ulaştığında sor",
+  "cfg.machines.reach.linked": "Yalnız o ajana bağlı sohbetler (Şununla Konuşur)",
+  "cfg.machines.reach.none": "Asla: yalnız diğer bilgisayarlardaki kişiler",
+  "cfg.machines.outboxHours": "Bağlı olmayan bir bilgisayar için yazılan mesajın, bir bildirimle bırakılmadan önce giden kutusunda kaç saat bekleyeceği.",
+  "cfg.machines.privateNetworks": "Bu bilgisayarı Tailscale, ZeroTier ve WireGuard adreslerinde de sun (100.64.0.0/10).",
+  "cfg.machines.discovery": "Bağlı bilgisayarları yerel ağda (mDNS) yalnız onların tanıyabileceği bir adla bul.",
+  "cfg.machines.denyFiles": "Anahtarlar, .env dosyaları ve girişler dışında, başka bir bilgisayara hiç gösterilmeyecek dosya kalıpları (örneğin **/secrets/**)."
 }

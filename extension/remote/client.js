@@ -403,14 +403,22 @@ function devices() {
 
 async function showDevices() {
   const list = await devices();
-  if (!list.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
-  const pick = await vscode.window.showQuickPick(list.map((d) => ({
+  // Paired computers are listed too (docs/plans/multi-machine.md); they are managed on the Computers page.
+  const computers = host && host.machines ? host.machines.list() : [];
+  if (!list.length && !computers.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
+  const pick = await vscode.window.showQuickPick([...list.map((d) => ({
     label: `${d.online ? '$(circle-filled) ' : ''}${d.name}`,
     description: t('remoteLastSeen', new Date(d.lastSeen).toLocaleString()),
     detail: t('remoteRevokeHint'),
     id: d.id,
-  })), { placeHolder: t('remoteDevicesTitle') });
+  })), ...computers.map((m) => ({
+    label: `$(vm) ${m.online ? '$(circle-filled) ' : ''}${m.name}`,
+    description: m.online ? t('mcOnline') : t('mcLastSeen', new Date(m.lastSeen || m.created).toLocaleString()),
+    detail: t('mcComputers'),
+    computer: m.id,
+  }))], { placeHolder: t('remoteDevicesTitle') });
   if (!pick) { return; }
+  if (pick.computer) { vscode.commands.executeCommand('faustian.machines.show'); return; }
   const yes = t('remoteRevokeYes');
   if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', pick.label.replace(/^\$\([^)]*\) /, '')), { modal: true }, yes)) === yes) { send({ t: 'revoke', device: pick.id }); }
 }
@@ -429,6 +437,8 @@ async function menu() {
     { label: `$(device-mobile) ${t('remotePair')}`, run: pair },
     on ? { label: `$(debug-stop) ${t('remoteTurnOff')}`, run: turnOff } : { label: `$(play) ${t('remoteTurnOn')}`, run: turnOn },
     { label: `$(list-unordered) ${t('remoteDevices')}`, run: showDevices },
+    // The status bar's item counts computers too: their screens are one step away.
+    ...(host && host.machines ? [{ label: `$(vm) ${t('mcAccess')}`, run: () => vscode.commands.executeCommand('faustian.machines.access') }] : []),
     { label: `$(key) ${t('remoteNamedToken')}`, run: setNamedToken },
     { label: `$(gear) ${t('remoteSettings')}`, run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'faustian.remote') },
   ], { placeHolder: on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip') });

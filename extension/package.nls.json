@@ -144,5 +144,19 @@
   "cfg.docker.terminalLocation": "Where a terminal in a container opens.",
   "cfg.docker.term.editor": "Beside the chat, as an editor tab",
   "cfg.docker.term.panel": "In the terminal panel",
-  "cfg.resources.gauge": "Show the memory gauge in the status bar, coloured by memory pressure."
+  "cfg.resources.gauge": "Show the memory gauge in the status bar, coloured by memory pressure.",
+  "cmd.machinesLetIn": "Let Another Computer In",
+  "cmd.machinesAdd": "Add A Computer",
+  "cmd.machinesShow": "Computers",
+  "cmd.machinesAccess": "Computer Access",
+  "cfg.machines.name": "This computer's name as other computers show it. Empty: its host name.",
+  "cfg.machines.expiryHours": "How many hours accepting other computers stays on after Let Another Computer In or Computer Access.",
+  "cfg.machines.agentReach": "Whether agents of another computer may message, read and stop chats here.",
+  "cfg.machines.reach.ask": "Ask the first time an agent of another computer reaches a chat here",
+  "cfg.machines.reach.linked": "Only chats linked to that agent (Talks With)",
+  "cfg.machines.reach.none": "Never: only people on other computers",
+  "cfg.machines.outboxHours": "How many hours a message for an offline computer waits in the outbox before it is dropped with a notice.",
+  "cfg.machines.privateNetworks": "Also offer this computer on Tailscale, ZeroTier and WireGuard addresses (100.64.0.0/10).",
+  "cfg.machines.discovery": "Find linked computers on the local network (mDNS), with a name only they can recognise.",
+  "cfg.machines.denyFiles": "More file patterns (like **/secrets/**) never shown to another computer, besides keys, .env files and sign-ins."
 }

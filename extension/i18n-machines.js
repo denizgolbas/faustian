@@ -38,6 +38,7 @@ module.exports = {
     mcAddress: 'address {0}', mcExpires: 'link until {0}', mcUntilRevoked: 'until unpaired', mcVersion: 'Faustian {0}', mcError: 'last problem: {0}',
     mcActionsPair: 'Pair', mcOpenChat: 'Open', mcComputer: 'Computer', mcCanThere: 'This computer may: {0}', mcCanHere: 'It may here: {0}',
     mcAccessExpired: 'Computer access turned off after {0} hours.', mcNoAddresses: 'No address is ready yet; turn on a connection method (Same Wi-Fi, or a Cloudflare tunnel) in the phone access settings.',
+    mcNotThere: 'This is not available for a chat on another computer.', mcFoldersProjects: 'Known projects only', mcNoReport: 'Do not report back',
   },
   tr: {
     mcNoHub: 'Faustian\'ın merkezi çalışmıyor; birazdan yeniden dene.',
@@ -76,5 +77,6 @@ module.exports = {
     mcAddress: 'adres {0}', mcExpires: '{0} tarihine kadar', mcUntilRevoked: 'eşleşme kaldırılana kadar', mcVersion: 'Faustian {0}', mcError: 'son sorun: {0}',
     mcActionsPair: 'Eşleştir', mcOpenChat: 'Aç', mcComputer: 'Bilgisayar', mcCanThere: 'Bu bilgisayar orada şunları yapabilir: {0}', mcCanHere: 'O burada şunları yapabilir: {0}',
     mcAccessExpired: 'Bilgisayar erişimi {0} saat sonra kapandı.', mcNoAddresses: 'Henüz hazır bir adres yok; telefon erişimi ayarlarından bir bağlantı yöntemi aç (Aynı Wi-Fi ya da bir Cloudflare tüneli).',
+    mcNotThere: 'Başka bir bilgisayardaki sohbet için bu kullanılamaz.', mcFoldersProjects: 'Yalnız bilinen projeler', mcNoReport: 'Geri bildirme',
   },
 };

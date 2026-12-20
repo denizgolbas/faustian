@@ -78,7 +78,7 @@
 
   /* ---------- Chats ---------- */
   /** What the Chats panel keeps between redraws: search text, chosen accounts, the open row, first messages read. */
-  const view = { q: '', accs: new Set(), sel: null, limit: 80, firsts: new Map() };
+  const view = { q: '', accs: new Set(), sel: null, limit: 80, firsts: new Map(), machine: '' };
   const dayDiff = (ms) => { const d = new Date(ms), n = new Date(); return Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000); };
   const shortWhen = (ms) => { const n = dayDiff(ms), d = new Date(ms); return n <= 0 ? d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }) : n === 1 ? T('yesterday') : d.toLocaleDateString(locale, { day: 'numeric', month: 'short' }); };
   const longWhen = (ms) => { const d = new Date(ms); return `${d.toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' })} ${d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`; };
@@ -98,13 +98,45 @@
       </div>` : '';
     return `<div class="crow${sel ? ' sel' : ''}" data-row="${esc(c.sessionId)}" style="--c:${esc(acc.color)}">
       <i class="cbar"></i><span class="t">${esc(c.title || T('untitledChat'))}</span><span class="tm">${esc(shortWhen(c.updatedAt))}</span>
-      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${c.open ? `<span class="badge run">${esc(T('chOpen'))}</span>` : ''}</span>
+      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge run">${esc(T('chOpen'))}</span>` : ''}</span>
       ${detail}</div>`;
+  }
+
+  // ---- other computers' chats (Faustian across computers, machinesui.js)
+
+  /** This computer's name while another computer is linked: every row says where it runs. */
+  let here = '';
+  const mchip = (name, online) => `<span class="mchip${online ? '' : ' off'}" title="${esc(`${name} · ${T(online ? 'mcOnline' : 'mcOffline')}`)}"><i class="dot" style="background:${online ? 'var(--ok)' : 'var(--muted)'}"></i>${esc(name)}</span>`;
+
+  /** The filter by computer: every computer, this one, or one of the others. */
+  function machineChips(m) {
+    const chip = (id, label, online) => `<button class="chip${view.machine === id ? ' on' : ''}" data-mchip="${esc(id)}">${online === undefined ? '' : `<i class="dot" style="background:${online ? 'var(--ok)' : 'var(--muted)'}"></i>`}${esc(label)}</button>`;
+    return `<div class="chips">${chip('', T('mcFilter'))}${chip('here', T('mcThisComputer'), true)}${m.list.map((x) => chip(x.id, x.name, x.online)).join('')}</div>`;
+  }
+
+  /** One other computer's open chats, under its name with its online dot. */
+  function machineGroup(x, q) {
+    const rows = x.chats.filter((c) => !q || `${c.nickname} ${c.title} ${c.project}`.toLocaleLowerCase(locale).includes(q)).map((c) => `<div class="row" data-remote="${esc(c.key)}">
+      <i class="cbar" style="${c.color ? `background:${esc(c.color)}` : ''}"></i><span class="t">${esc(c.title || c.nickname)}</span><span class="tm">${esc(T(c.state === 'running' ? 'mcRunningAgents' : 'chOpen', 1))}</span>
+      <span class="m">${mchip(x.name, x.online)}<span class="proj">${esc([c.nickname, c.project].filter(Boolean).join(' · '))}</span></span></div>`).join('');
+    const status = x.online ? '' : ` · ${T('mcOfflineSince', x.since || x.lastSeen ? new Date(x.since || x.lastSeen).toLocaleString(locale, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }) : '')}`;
+    return `<div class="mgroup">${mchip(x.name, x.online)}<small>${esc(T('mcChatsOf', x.name) + status)}</small></div>${rows || `<div class="empty">${esc(T('mcNoChatsThere'))}</div>`}`;
   }
 
   let state = null;
   function chats(s) {
     state = s;
+    here = s.machines ? s.machines.here : '';
+    // Grouped by computer, this one first; the filter shows one computer, or every one.
+    if (s.machines && view.machine && view.machine !== 'here') {
+      const x = s.machines.list.find((m) => m.id === view.machine);
+      return machineChips(s.machines) + (x ? machineGroup(x, view.q.toLocaleLowerCase(locale)) : '');
+    }
+    const others = s.machines && !view.machine ? s.machines.list.map((x) => machineGroup(x, view.q.toLocaleLowerCase(locale))).join('') : '';
+    return (s.machines ? `${machineChips(s.machines)}<div class="mgroup">${mchip(here, true)}<small>${esc(T('mcThisComputer'))}</small></div>` : '') + localChats(s) + others;
+  }
+
+  function localChats(s) {
     const accs = new Map(s.accounts.map((a) => [a.id, a]));
     const q = view.q.toLocaleLowerCase(locale);
     const list = s.chats.filter((c) => accs.has(c.account) && (!view.accs.size || view.accs.has(c.account))
@@ -295,6 +327,10 @@
 
   /** Clicks inside the Chats panel: filters and opening a row stay here; continuing goes to the editor. */
   function chatsClick(e) {
+    const mc = e.target.closest('[data-mchip]');
+    if (mc) { view.machine = mc.dataset.mchip; draw(); return true; }
+    const remote = e.target.closest('[data-remote]');
+    if (remote) { vscode.postMessage({ type: 'openRemote', key: remote.dataset.remote }); return true; }
     const chip = e.target.closest('[data-chip]');
     if (chip) { const id = chip.dataset.chip; if (!id) { view.accs.clear(); } else if (view.accs.has(id)) { view.accs.delete(id); } else { view.accs.add(id); } draw(); return true; }
     if (e.target.closest('[data-more]')) { view.limit += 80; draw(); return true; }

@@ -238,7 +238,7 @@
         ${canRefreshMcp() ? `<button class="ic" data-act="mcpRefresh" aria-label="${esc(T('aMcpRefresh'))}" title="${esc(T('aMcpRefresh'))}">↻</button>` : ''}
         ${subsAll ? `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot${subsRunning ? ' live' : ''}"></span>${esc(subsAll === 1 ? T('subPill1') : T('subPill', subsAll))}${subsRunning ? `<span class="dim live">${esc(T('subPillRunning', subsRunning))}</span>` : ''}</button>` : ''}
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
-        <span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
+        ${machineChip()}<span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
         ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       </div>
@@ -248,8 +248,28 @@
         <button id="go" data-act="${running && !input.value.trim() ? 'cancel' : 'send'}" aria-label="${esc(T(running ? 'aStop' : 'aSend'))}">${running && !input.value.trim() ? '<span class="sq"></span>' : '↑'}</button>
       </div>`;
     document.getElementById('go').toggleAttribute('disabled', !running && !input.value.trim());
+    // A chat of another computer (machinesui.js): its banner, and no composer while it may only be seen.
+    remoteBanner();
+    if (meta.remote && meta.remote.readOnly) { input.disabled = true; input.placeholder = meta.remote.banner || ''; document.getElementById('go').disabled = true; queue.innerHTML = ''; return; }
+    input.disabled = false;
     input.placeholder = busy() ? T(meta.canSteer && (meta.state === 'running' || meta.state === 'permission') ? 'placeholderSteer' : 'placeholderBusy') : T('placeholder', meta.nickname);
     queue.innerHTML = meta.queued.map((q, i) => `<div class="q">${esc(T('queued'))}<span>${esc(q)}</span>${(meta.steerable || [])[i] ? `<button data-act="steerQueued" data-index="${i}" aria-label="${esc(T('aSteerQueued'))}" title="${esc(T('aSteerQueued'))}">↑</button>` : ''}<button data-act="unqueue" data-index="${i}" aria-label="${esc(T('aUnqueue'))}">✕</button></div>`).join('');
+  }
+
+  /** The computer the chat runs on, with its online dot: shown once another computer is linked. */
+  function machineChip() {
+    const m = meta.machine;
+    if (!m) { return ''; }
+    const state = m.online ? T('mcOnline') : T('mcOffline');
+    return `<span class="pill still mchip" title="${esc(`${m.name} · ${state}`)}"><span class="dot${m.online ? ' on' : ' off'}"></span>${esc(m.name)}</span>`;
+  }
+
+  function remoteBanner() {
+    let el = document.getElementById('mbanner');
+    const text = meta.remote && meta.remote.banner;
+    if (!text) { if (el) { el.remove(); } return; }
+    if (!el) { el = document.createElement('div'); el.id = 'mbanner'; document.getElementById('dock').prepend(el); }
+    el.textContent = text;
   }
 
   function send() {

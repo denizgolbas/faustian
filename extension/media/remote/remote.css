@@ -62,3 +62,11 @@ iframe[hidden] { display: none; }
 .row { display: block; width: 100%; text-align: left; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--raise); margin-bottom: 8px; }
 .row small { display: block; color: var(--muted); font-size: 13px; }
 .warn { color: var(--warn); font-size: 13px; }
+
+/* More than one computer paired: the switch between them, and the computer of each chat. */
+.machines { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.machine { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 16px; border: 1px solid var(--line, #444); background: none; color: inherit; font: inherit; }
+.machine.on { border-color: var(--accent, #d97757); }
+.machine .dot, .mchip .dot { width: 7px; height: 7px; border-radius: 50%; background: #888; display: inline-block; }
+.machine .dot.on, .mchip .dot.on { background: #3fb950; }
+.mchip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; margin-right: 4px; border-radius: 9px; border: 1px solid var(--line, #444); font-size: 11px; }

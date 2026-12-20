@@ -242,6 +242,30 @@
         "icon": "$(device-mobile)"
       },
       {
+        "command": "faustian.machines.letIn",
+        "title": "%cmd.machinesLetIn%",
+        "category": "Faustian",
+        "icon": "$(vm-connect)"
+      },
+      {
+        "command": "faustian.machines.add",
+        "title": "%cmd.machinesAdd%",
+        "category": "Faustian",
+        "icon": "$(add)"
+      },
+      {
+        "command": "faustian.machines.show",
+        "title": "%cmd.machinesShow%",
+        "category": "Faustian",
+        "icon": "$(vm)"
+      },
+      {
+        "command": "faustian.machines.access",
+        "title": "%cmd.machinesAccess%",
+        "category": "Faustian",
+        "icon": "$(vm-active)"
+      },
+      {
         "command": "faustian.remote.menu",
         "title": "%cmd.remoteMenu%",
         "category": "Faustian",
@@ -488,6 +512,11 @@
           "command": "faustian.openHistory",
           "when": "view == faustian.chats",
           "group": "navigation@0"
+        },
+        {
+          "command": "faustian.machines.show",
+          "when": "view == faustian.chats",
+          "group": "navigation@1"
         },
         {
           "command": "faustian.openMcp",
@@ -1073,6 +1102,48 @@
           "enumDescriptions": ["%cfg.mcp.reach.ask%", "%cfg.mcp.reach.linked%", "%cfg.mcp.reach.all%"],
           "default": "ask",
           "description": "%cfg.mcp.agentReach%"
+        },
+        "faustian.machines.name": {
+          "type": "string",
+          "default": "",
+          "description": "%cfg.machines.name%"
+        },
+        "faustian.machines.expiryHours": {
+          "type": "number",
+          "default": 12,
+          "minimum": 1,
+          "maximum": 168,
+          "description": "%cfg.machines.expiryHours%"
+        },
+        "faustian.machines.agentReach": {
+          "type": "string",
+          "enum": ["ask", "linked", "none"],
+          "enumDescriptions": ["%cfg.machines.reach.ask%", "%cfg.machines.reach.linked%", "%cfg.machines.reach.none%"],
+          "default": "ask",
+          "description": "%cfg.machines.agentReach%"
+        },
+        "faustian.machines.outboxHours": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 48,
+          "description": "%cfg.machines.outboxHours%"
+        },
+        "faustian.machines.privateNetworks": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.machines.privateNetworks%"
+        },
+        "faustian.machines.discovery": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.machines.discovery%"
+        },
+        "faustian.machines.denyFiles": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "%cfg.machines.denyFiles%"
         },
         "faustian.mcp.agentsMayStart": {
           "type": "boolean",

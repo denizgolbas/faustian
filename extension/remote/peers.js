@@ -1484,7 +1484,7 @@ function create(hub) {
         const r = resolve(m.machine);
         if (!r.link) { return { ok: false, error: r.error }; }
         const op = String(m.callOp || '');
-        if (op === 'agent.start') { return startThere(null, { kind: 'window', id: `window:${win.id}`, label: 'window' }, r.link, stateOf(r.link.id), { ...(m.args || {}), reportTo: m.args && m.args.reportTo ? String(m.args.reportTo) : null }); }
+        if (op === 'agent.start') { return startThere(null, { kind: 'window', id: `window:${win.id}`, label: 'window' }, r.link, stateOf(r.link.id), { ...(m.args || {}), reportTo: m.args && m.args.reportTo ? (String(m.args.reportTo).includes(':') ? String(m.args.reportTo) : `${win.id}:${m.args.reportTo}`) : null }); }
         return call(r.link, op, m.args || {}, { kind: 'window' });
       }
       case 'follow': {
