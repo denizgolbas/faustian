@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "الإبلاغ عن مشكلة"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "الخصوصية"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Faustian محرر شيفرة مجاني ومفتوح المصدر يشغّل Claude Code وCodex وGemini CLI وOpenCode وAntigravity وGrok معًا: أي وكيل في أي تبويب، بالحساب الذي تختاره."

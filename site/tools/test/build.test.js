@@ -96,6 +96,9 @@ const rel = (tag, days, extra = {}) => ({ tag_name: tag, prerelease: /-/.test(ta
     check('every language has a page', ['tr', 'ar', 'ja'].every((c) => fs.existsSync(path.join(plain.out, c, 'index.html'))));
     check('Arabic is right to left', /<html[^>]*dir="rtl"/.test(fs.readFileSync(path.join(plain.out, 'ar', 'index.html'), 'utf8')));
     check('the sitemap and llms.txt are written', fs.existsSync(path.join(plain.out, 'sitemap.xml')) && fs.existsSync(path.join(plain.out, 'llms.txt')));
+    const privacy = fs.existsSync(path.join(plain.out, 'privacy', 'index.html')) ? fs.readFileSync(path.join(plain.out, 'privacy', 'index.html'), 'utf8') : '';
+    check('the privacy page is written, styled, with the repository filled in', /no telemetry/.test(privacy) && /<style>/.test(privacy) && !/\{\{repo\}\}|<!--style-->/.test(privacy));
+    check('the sitemap lists the privacy page', /privacy\/<\/loc>/.test(fs.readFileSync(path.join(plain.out, 'sitemap.xml'), 'utf8')));
   }
   try {
     const signed = run('signed', [...mac, ...win], { macos: 'notarized' });
