@@ -48,6 +48,12 @@ const PROTOCOL = 3;
  */
 const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 /**
+ * When this hub's code was written to disk, told to every window. The hub outlives the windows, so
+ * after the app is updated it still runs the code it was started with; a window from a newer build
+ * replaces it (see remote/client.js).
+ */
+const BUILT = (() => { try { return fs.statSync(__filename).mtimeMs; } catch { return 0; } })();
+/**
  * What a phone client may count on, told in `ready`: the page sends nothing and reads nothing of it;
  * the app (mobile/) hides what a hub lacks. `api` is raised when the phone protocol gains calls.
  */
@@ -638,7 +644,7 @@ function join(conn, m) {
   clearTimeout(idleTimer);
   // A job's runner: a window with one chat and nothing else (see RUNNER_MESSAGES).
   if (m.role === 'runner') { win.label = String(m.label || '').slice(0, 100); jobs.runnerJoined(win, m.run || {}); }
-  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL, features: FEATURES });
+  toWindow(win, { t: 'welcome', window: win.id, protocol: PROTOCOL, features: FEATURES, built: BUILT });
   return { kind: 'window', win };
 }
 

@@ -139,7 +139,13 @@
     if (turn !== attempt) { got.s.close(); return; }
     if (!hello || hello.t !== 'hello') {
       got.s.onclose = null; got.s.close();
-      if (hello && hello.e === 'unknown-device') { trying = 0; delete store.computers[fp]; save(store); following = null; $('#tabs').hidden = true; $('#back').hidden = true; previews.close(); message(W.unknown); return; }
+      if (hello && hello.e === 'unknown-device') { trying = 0; delete store.computers[fp]; save(store); following = null; $('#tabs').hidden = true; $('#back').hidden = true; previews.close();
+        // Removed on the computer, and a QR code was just scanned: its code pairs this phone again.
+        const redo = scanned && scanned.fp === fp && Date.now() < scanned.until ? scanned.params : null;
+        scanned = null;
+        if (redo) { pair(redo); } else { message(W.unknown); }
+        return;
+      }
       failed(); return;
     }
     start(got, fp, C.sessionKeys(C.x25519(C.unb64(pc.priv), C.unb64(pc.hubPub)), n, C.unb64(hello.n)));
@@ -264,6 +270,8 @@
   function mergeAddresses(fresh, old) { return [...new Set([...(fresh || []), ...(old || [])])].slice(0, 8); }
 
   // ---- Pairing ----
+  /** The QR code last scanned for a computer this phone already knows, while its code is good. */
+  let scanned = null;
   async function pair(params) {
     pairing = true;
     try { await pairWith(params); } finally { pairing = false; }
@@ -275,7 +283,14 @@
     history.replaceState(null, '', location.pathname); // the code is not left in the address bar
     if (!fp) { showPair(); return; }
     // Already paired with this computer: the QR code only brings new addresses.
-    if (store.computers[fp]) { store.computers[fp].addresses = mergeAddresses(list, store.computers[fp].addresses); save(store); connect(fp); return; }
+    if (store.computers[fp]) {
+      store.computers[fp].addresses = mergeAddresses(list, store.computers[fp].addresses);
+      save(store);
+      // Unless the computer no longer knows this phone: then the code is used after all (see connect).
+      scanned = code ? { fp, params, until: Date.now() + 2 * 60 * 1000 } : null;
+      connect(fp);
+      return;
+    }
     if (!code) { showPair(); return; }
     screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.pairing)}</p></div>`);
     status(W.pairing, 'wait');
