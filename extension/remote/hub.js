@@ -873,6 +873,10 @@ function stop(why) {
   // A hub on its way out takes no one new: a job's tick at this moment starts the next hub.
   if (socketServer) { try { socketServer.close(); } catch { /* closed */ } }
   phoneOff(why);
+  // phoneOff leaves the methods up while other computers are accepted. A hub that ends takes them
+  // all down: a tunnel left running would point at a port nobody listens on, and keep running.
+  for (const entry of methods.values()) { entry.handle.stop(); }
+  methods.clear();
   // Runs go on in their own processes; the next hub adopts them when they join it.
   jobs.stop();
   // Devices Faustian booted are shut down when Faustian closes, not when a newer hub takes over.
