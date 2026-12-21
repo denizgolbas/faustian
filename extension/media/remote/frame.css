@@ -21,17 +21,18 @@ button, .pill { min-height: 32px; }
 textarea#input { font-size: 16px; } /* below 16px, iOS zooms in on focus */
 pre, code { white-space: pre-wrap; word-break: break-word; }
 /*
- * The composer on a narrow screen: the chips get a row of their own, each whole, above the
- * buttons, instead of every name cut short. The project and the account are in the header
- * already, and moving the chat to another account is the computer's.
+ * The composer on a narrow screen: the chips side by side in one row, each whole, swiped sideways
+ * when they do not fit; the buttons in a row below (frame.js moves them there). The project and
+ * the account are in the header already, and moving the chat to another account is the computer's.
  */
-#bar { flex-wrap: wrap; justify-content: flex-start; row-gap: 6px; column-gap: 6px; }
-#bar .left, #bar .right { display: contents; }
-#bar .pill { order: -1; flex: none; max-width: 100%; }
-#bar::before { content: ""; order: 0; flex-basis: 100%; height: 0; }
-#bar .left > :not(.pill), #bar .right > * { order: 1; }
-#bar .right > :first-child { margin-left: auto; }
-#bar .left > .pill.shrink { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+#bar { flex-direction: column; align-items: stretch; gap: 6px; }
+#bar .left { flex: none; overflow-x: auto; overflow-y: hidden; gap: 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; margin: 0 -8px 0 -10px; padding: 0 8px 0 10px; }
+#bar .left::-webkit-scrollbar { display: none; }
+#bar .left:empty { display: none; }
+#bar .left > .pill, #bar .left > .pill.shrink { flex: none; min-width: 0; overflow: visible; max-width: none; }
+#bar .pill.shrink .dim { overflow: visible; }
+#bar .right { gap: 6px; }
+#bar .right > .mode { margin-left: auto; }
 #bar .pill.still, #bar .pill[data-act="account"] { display: none; }
 #bar .pill.still.sleep { display: inline-flex; }
 /*
