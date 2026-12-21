@@ -668,6 +668,7 @@ class AgentSession {
     if (!item || item.kind !== 'permission') { return; }
     const option = item.options.find((o) => o.id === optionId);
     item.decision = option ? option.label : optionId;
+    if (option && option.key) { item.decisionKey = option.key; } else { delete item.decisionKey; }
     item.chosenId = optionId;
     this.touch(item);
     const resolve = this.waiters.get(itemId);
@@ -778,24 +779,32 @@ class AgentSession {
     const raw = call.rawInput || {};
     const options = (params.options || []).map((o) => ({ id: o.optionId, name: o.name, kind: o.kind }));
     // Use the translated label when the kind is unambiguous; otherwise keep the agent's own wording.
-    for (const o of options) { o.label = options.filter((x) => x.kind === o.kind).length === 1 && PERMISSION_LABELS[o.kind] ? t(PERMISSION_LABELS[o.kind]) : o.name; }
+    // `key` names the string the label was taken from: a phone in another language than this
+    // computer's shows the card in its own (media/chat.js).
+    for (const o of options) {
+      const key = options.filter((x) => x.kind === o.kind).length === 1 ? PERMISSION_LABELS[o.kind] : null;
+      if (key) { o.key = key; }
+      o.label = key ? t(key) : o.name;
+    }
     // With automatic approval on, Faustian answers by itself: allow once, never "always", which the
     // agent would keep in its own settings beyond this chat.
     let auto = this.autoApprove && (options.find((o) => o.kind === 'allow_once') || options.find((o) => o.kind === 'allow_always'));
     let decision = auto ? t('autoApproved') : null;
+    let decisionKey = auto ? 'autoApproved' : null;
     // A job's rules (jobs/runner.js) answer before a card waits: allow once or reject once, never
     // "always", which the agent would keep beyond the job. `null`: the card waits for a person.
     const ruled = !auto && this.policy ? this.policy(call, options) : null;
     let refused = false;
     if (ruled && ruled.answer === 'allow') { auto = options.find((o) => o.kind === 'allow_once') || null; }
     if (ruled && ruled.answer === 'reject') { auto = options.find((o) => o.kind === 'reject_once') || null; refused = !auto; }
-    if (ruled && (auto || refused)) { decision = ruled.label || null; }
+    if (ruled && (auto || refused)) { decision = ruled.label || null; decisionKey = null; }
     const item = this.append({
       kind: 'permission',
       title: call.title || '',
       detail: INPUT_KEYS.map((k) => raw[k]).find((v) => typeof v === 'string') || '',
       options,
       decision,
+      ...(decisionKey ? { decisionKey } : {}),
     });
     if (refused) { return Promise.resolve({ outcome: { outcome: 'cancelled' } }); }
     if (auto) { return Promise.resolve({ outcome: { outcome: 'selected', optionId: auto.id } }); }

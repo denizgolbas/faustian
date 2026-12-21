@@ -9,7 +9,7 @@
   const view = $('#view');
   const STORE = 'faustian-remote-v1';
 
-  // ---- The phone's own words (the chat screen gets the computer's) ----
+  // ---- The phone's own words (the chat screen gets the computer's, asked for in this language) ----
   const tr = /^tr\b/i.test(navigator.language || '');
   // Upper-case headings follow the page's language: "LİMİTLER" in Turkish, not "LIMITLER".
   if (tr) { document.documentElement.lang = 'tr'; }
@@ -213,7 +213,8 @@
       if (m) { onMessage(m); } else { s.close(); }
     };
     s.onclose = () => { if (sock !== s) { return; } drop(); status(W.offline, ''); again(fp, 3000); };
-    send({ t: 'auth' });
+    // The chat's strings come from the computer; saying the page's language gets them in it.
+    send({ t: 'auth', lang: tr ? 'tr' : 'en' });
   }
 
   /** The chat that was open is followed again on a new connection: the computer sends all of it, into the same frame. */

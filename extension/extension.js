@@ -2394,6 +2394,7 @@ function activate(context) {
     t,
     log,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+    languages: () => i18n.tables(),
     sessionOf: (id) => open.get(id)?.session || null,
     sessions: () => [...open.values()].map((o) => o.session),
     chatAction: (session, m) => chatAction(context, session, m, () => {}),

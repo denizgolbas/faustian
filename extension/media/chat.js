@@ -11,6 +11,9 @@
   const STR = window.STR || {};
   /** Interface string for `key`, with `{0}`, `{1}`… replaced by `args`. */
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
+  // A text the window wrote in its own language, with the key it took it from: this screen's own
+  // string for the key when it has one, since a phone may be in another language than the computer.
+  const said = (key, text) => (key && typeof STR[key] === 'string' ? STR[key] : text);
 
   /** @type {Map<string, any>} */
   const items = new Map();
@@ -62,8 +65,8 @@
   /** A permission request: what is asked, then its buttons, or the decision once it is made. */
   function permissionHtml(item) {
     return `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
-      ? `<div class="dec">${esc(T('decision', item.decision))}</div>`
-      : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`}</div>`;
+      ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
+      : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(said(o.key, o.label))}</button>`).join('')}</div>`}</div>`;
   }
 
   /** Paints an item into its DOM node. */
