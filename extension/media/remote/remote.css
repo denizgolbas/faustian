@@ -8,12 +8,18 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 button { font: inherit; color: inherit; }
 
 #top {
-  display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+  display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px);
 }
 #top .title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 #top .title b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #top .title span { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The state of the open chat, first under its name, in the colours of the list. */
+#sub .st { font-style: normal; font-weight: 600; color: var(--text); }
+#sub .st.running { color: var(--ok); }
+#sub .st.permission, #sub .st.wait { color: var(--warn); }
+#sub .st.error, #sub .st.off { color: var(--bad); }
+#sub .st.sleeping, #sub .st.closed { color: var(--dim); }
 .icon { border: 0; background: transparent; font-size: 30px; line-height: 1; width: 34px; height: 34px; padding: 0; color: var(--ember-hi); }
 .link { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .link::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
@@ -25,11 +31,15 @@ button { font: inherit; color: inherit; }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: #141417; }
 iframe[hidden] { display: none; }
 
-/* Chat and Previews, while a chat is open. */
-#tabs { display: flex; gap: 6px; padding: 6px 14px 8px; border-bottom: 1px solid var(--line); }
+/* Chat and Previews, while a chat is open: a small switch in the header, so the chat gets the row. */
+#tabs { display: flex; flex: none; padding: 2px; border-radius: 11px; border: 1px solid var(--line); background: var(--raise); }
 #tabs[hidden] { display: none; }
-#tabs button { flex: 1; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
-#tabs button.on { background: var(--card); color: var(--text); border-color: var(--line2); }
+#tabs button { display: flex; align-items: center; justify-content: center; width: 42px; height: 32px; padding: 0; border-radius: 9px; border: 0; background: transparent; color: var(--dim); }
+#tabs button.on { background: color-mix(in srgb, var(--text) 13%, var(--raise)); color: var(--text); }
+/* Beside the switch there is room for the connection's dot and a short word (Wi-Fi, Tunnel); a longer one is said under the chat's name. */
+#tabs:not([hidden]) ~ .link:not(.on) { font-size: 0; gap: 0; }
+@media (max-width: 359px) { #tabs:not([hidden]) ~ .link { font-size: 0; gap: 0; } }
+#view.frame { background: #141417; }
 .toast { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 18px); padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line2); font-size: 14px; z-index: 10; }
 
 .pad { padding: 16px 14px calc(env(safe-area-inset-bottom) + 24px); }
@@ -90,5 +100,25 @@ iframe[hidden] { display: none; }
 .bar { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--line2); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; }
 .anote { display: block; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
-/* While the keyboard is up, the tabs give their row to the chat. */
-body.typing #tabs { display: none; }
+/* While the keyboard is up, the header is only the chat's name: the line under it gives its room to the chat. */
+body.typing #sub { display: none; }
+body.typing #top { padding-top: calc(env(safe-area-inset-top) + 5px); padding-bottom: 5px; }
+body.typing #tabs button { height: 28px; }
+
+/* Pairing by a link that is pasted (the home-screen app cannot be opened by a QR code). */
+.paste { display: flex; gap: 8px; width: 100%; max-width: 420px; }
+.paste input { flex: 1; min-width: 0; padding: 12px; border-radius: 13px; border: 1px solid var(--line2); background: var(--raise); color: var(--text); font: inherit; font-size: 16px; }
+.paste .secondary { width: auto; padding: 12px 16px; }
+.note.or { margin: 6px 0 -4px; font-size: 13px; color: var(--dim); }
+.center .warn { margin: 0; min-height: 1.4em; }
+.center > .secondary { max-width: 420px; }
+/* How to add the page to the home screen, until it is closed; and the link offered for the app made that way. */
+.hint, .offer { position: relative; padding: 12px 40px 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--ember) 40%, transparent); background: color-mix(in srgb, var(--ember) 7%, var(--raise)); font-size: 13.5px; }
+.hint p, .offer p { margin: 4px 0 0; color: var(--muted); }
+.hint p:last-child { font-size: 12.5px; color: var(--dim); }
+.x { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; border: 0; background: transparent; color: var(--muted); font-size: 22px; line-height: 1; }
+.offer { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 9; background: var(--card); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.offer p { margin: 0; color: var(--text); }
+.offer .secondary { margin-top: 10px; padding: 10px; }
+/* The connection's words lead to the pairing screen in the home-screen app while the computer is not reached. */
+.standalone .link:not(.on) { text-decoration: underline; text-underline-offset: 3px; }
