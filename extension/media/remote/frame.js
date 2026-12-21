@@ -5,6 +5,8 @@
   'use strict';
   const host = window.parent && window.parent.FaustianPhone;
   window.STR = (host && host.strings()) || {};
+  // chat.js does not put the cursor in the box when a chat opens: that would bring up the keyboard.
+  window.FAUSTIAN_PHONE = true;
   window.acquireVsCodeApi = () => ({
     postMessage: (msg) => window.parent.postMessage({ faustianChat: true, msg }, '*'),
     getState: () => null,

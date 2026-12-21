@@ -35,6 +35,8 @@ pre, code { white-space: pre-wrap; word-break: break-word; }
 #bar .right > .mode { margin-left: auto; }
 #bar .pill.still, #bar .pill[data-act="account"] { display: none; }
 #bar .pill.still.sleep { display: inline-flex; }
+/* While the keyboard is up (the page around says so), the chips give their row to the chat. */
+.typing #bar .left { display: none; }
 /*
  * A subagent's box: its name gets the whole first row and may wrap; the tags go below it. There
  * is no panel beside the chat on a phone, so the hint is only an arrow.

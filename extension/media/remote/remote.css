@@ -34,6 +34,7 @@ iframe[hidden] { display: none; }
 
 .pad { padding: 16px 14px calc(env(safe-area-inset-bottom) + 24px); }
 .note { color: var(--muted); font-size: 14px; }
+.why { color: var(--muted); font-size: 12px; opacity: .75; word-break: break-all; min-height: 1.4em; margin: 0; }
 .center { min-height: 70dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 24px; }
 .center h2 { margin: 0; font-size: 20px; }
 .code { font: 700 34px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .18em; color: var(--ember-hi); padding: 14px 18px; border: 1px solid var(--line2); border-radius: 14px; background: var(--raise); }
@@ -89,3 +90,5 @@ iframe[hidden] { display: none; }
 .bar { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--line2); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; }
 .anote { display: block; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+/* While the keyboard is up, the tabs give their row to the chat. */
+body.typing #tabs { display: none; }

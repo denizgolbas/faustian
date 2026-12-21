@@ -58,7 +58,7 @@ const BUILT = (() => { try { return fs.statSync(__filename).mtimeMs; } catch { r
  * the app (mobile/) hides what a hub lacks. `api` is raised when the phone protocol gains calls.
  */
 const PHONE_API = 2;
-const PHONE_FEATURES = ['client', 'usage'];
+const PHONE_FEATURES = ['client', 'usage', 'trouble'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -483,6 +483,14 @@ async function onPhoneMessage(phone, m) {
   }
   switch (m.t) {
     case 'list': reply({ ok: true, data: allChats() }); return;
+    // The phone's tries that did not reach this computer, told once it is connected again: kept in
+    // the log, where the reason a phone "could not reach the computer" can be read afterwards.
+    case 'trouble': {
+      const word = (v) => String(v || '').replace(/[^\w.:\-]/g, '').slice(0, 80);
+      const tries = (Array.isArray(m.log) ? m.log : []).slice(-30).map((t) => ({ at: new Date(Math.min(Math.max(Number(t && t.at) || 0, 0), 4e12)).toISOString(), host: word(t && t.host), how: word(t && t.how), ms: Number(t && t.ms) || 0, online: !!(t && t.online), seen: !!(t && t.seen) }));
+      log('phone trouble', { device: phone.device.id, tries });
+      return;
+    }
     case 'follow': {
       const w = windowOf(m.chat);
       if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }

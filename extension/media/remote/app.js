@@ -17,7 +17,7 @@
     pairTitle: 'Bilgisayarla eşleştir', pairHow: 'Bilgisayarda Faustian: Telefonu Eşleştir komutunu çalıştır ve QR kodunu telefonun kamerasıyla okut.',
     compare: 'Bilgisayarda aynı kodu gördüğünü kontrol et ve orada onayla.', pairing: 'Eşleştiriliyor…', connecting: 'Bağlanıyor…',
     offline: 'Bilgisayara ulaşılamıyor', offlineHow: 'Faustian açık mı, telefon erişimi açık mı? Evin dışındaysan bilgisayarda bir tünelin açık olması gerekir. Tünelin adresi değiştiyse QR kodunu yeniden okut.',
-    retry: 'Yeniden dene', tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
+    retry: 'Yeniden dene', why: { timeout: 'cevap yok', error: 'bağlanamadı', silent: 'bağlandı, cevap vermedi' }, pageOk: 'adres açılıyor', pageBad: 'adres açılmıyor', noNet: 'telefon çevrimdışı', sec: (n) => `${n} sn`, tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
     computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
@@ -31,7 +31,7 @@
     pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
     compare: 'Check that the computer shows the same code, and approve it there.', pairing: 'Pairing…', connecting: 'Connecting…',
     offline: 'Cannot reach the computer', offlineHow: 'Is Faustian open, with phone access on? Away from home, the computer needs a tunnel. If the tunnel\'s address changed, scan the QR code again.',
-    retry: 'Try again', tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
+    retry: 'Try again', why: { timeout: 'no answer', error: 'could not connect', silent: 'connected, then silent' }, pageOk: 'the address opens', pageBad: 'the address does not open', noNet: 'the phone is offline', sec: (n) => `${n} s`, tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
     computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
@@ -70,13 +70,37 @@
   const usable = (list) => list.filter((u) => location.protocol !== 'https:' || u.startsWith('https://'));
   const wsUrl = (u) => u.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
 
+  /**
+   * What became of the last tries to reach a computer: shown under "cannot reach", and told to the
+   * computer once it is reached again, where its log keeps them. Hosts and times only.
+   */
+  const TRAIL = 'faustian.trail';
+  let trail = [];
+  try { trail = JSON.parse(localStorage.getItem(TRAIL) || '[]'); } catch { trail = []; }
+  if (!Array.isArray(trail)) { trail = []; }
+  function note(url, how, ms) {
+    let host = ''; try { host = new URL(url).host; } catch { /* as it is */ }
+    trail.push({ at: Date.now(), host, how, ms: Math.round(ms), online: navigator.onLine !== false, seen: document.visibilityState === 'visible' });
+    trail = trail.slice(-30);
+    try { localStorage.setItem(TRAIL, JSON.stringify(trail)); } catch { /* no room */ }
+  }
+  /** Whether the address answers plain HTTPS: tells a computer that is away from a connection that will not open. */
+  async function probe(url) {
+    const started = Date.now();
+    try {
+      const r = await fetch(url.replace(/\/$/, '') + '/k', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      note(url, r.ok ? 'page-ok' : 'page-bad', Date.now() - started);
+    } catch { note(url, 'page-bad', Date.now() - started); }
+  }
+
   function open(url, timeout = 5000) {
     return new Promise((resolve) => {
+      const started = Date.now();
       let s;
-      try { s = new WebSocket(wsUrl(url)); } catch { resolve(null); return; }
-      const timer = setTimeout(() => { s.close(); resolve(null); }, timeout);
+      try { s = new WebSocket(wsUrl(url)); } catch { note(url, 'error', 0); resolve(null); return; }
+      const timer = setTimeout(() => { s.onerror = null; s.close(); note(url, 'timeout', Date.now() - started); resolve(null); }, timeout);
       s.onopen = () => { clearTimeout(timer); resolve(s); };
-      s.onerror = () => { clearTimeout(timer); resolve(null); };
+      s.onerror = () => { clearTimeout(timer); note(url, 'error', Date.now() - started); resolve(null); };
     });
   }
 
@@ -113,6 +137,23 @@
     for (const done of asked) { done({ ok: false, error: W.offline }); }
   }
 
+  /** Tries in a row that did not reach the computer. */
+  let fails = 0;
+  /**
+   * A page that has been in the background for long can lose the ability to connect at all, while a
+   * page loaded anew connects at once. So after three tries in a row, when the address itself still
+   * answers, the page loads itself anew, once in three minutes; the open chat opens again (recall).
+   */
+  function freshPage() {
+    const last = trail[trail.length - 1];
+    if (fails < 3 || document.visibilityState !== 'visible' || !last || last.how !== 'page-ok') { return; }
+    let before = 0; try { before = Number(sessionStorage.getItem('faustian.fresh')) || 0; } catch { return; }
+    if (Date.now() - before < 3 * 60 * 1000) { return; }
+    try { sessionStorage.setItem('faustian.fresh', String(Date.now())); } catch { return; }
+    note(location.href, 'reload', 0);
+    location.reload();
+  }
+
   async function connect(fp) {
     const pc = store.computers[fp];
     if (!pc) { showPair(); return; }
@@ -129,7 +170,13 @@
       if (chats.length && computer && computer.fp === fp) { showChats(); view.classList.add('stale'); }
       else { following = null; $('#back').hidden = true; screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.connecting)}</p></div>`); }
     }
-    const failed = () => { trying = 0; if (kept()) { status(W.offline, ''); again(fp, 5000); } else { showOffline(fp); } };
+    const failed = () => {
+      trying = 0;
+      fails++;
+      if (kept()) { status(W.offline, ''); again(fp, 5000); } else { showOffline(fp); }
+      const first = usable(pc.addresses || [])[0];
+      if (first) { probe(first).then(() => { if (turn === attempt && !sock) { whyOffline(); freshPage(); } }); }
+    };
     const got = await reach(pc.addresses || []);
     if (turn !== attempt) { if (got) { got.s.close(); } return; }
     if (!got) { failed(); return; }
@@ -138,6 +185,7 @@
     const hello = await nextFrame(got.s, 8000);
     if (turn !== attempt) { got.s.close(); return; }
     if (!hello || hello.t !== 'hello') {
+      if (!hello) { note(got.url, 'silent', 8000); }
       got.s.onclose = null; got.s.close();
       if (hello && hello.e === 'unknown-device') { trying = 0; delete store.computers[fp]; save(store); following = null; $('#tabs').hidden = true; $('#back').hidden = true; previews.close();
         // Removed on the computer, and a QR code was just scanned: its code pairs this phone again.
@@ -204,6 +252,9 @@
     switch (m.t) {
       case 'ready': {
         strings = m.strings || {};
+        fails = 0;
+        if ((m.features || []).includes('trouble') && trail.some((t) => t.how !== 'page-ok')) { send({ t: 'trouble', log: trail }); }
+        trail = []; try { localStorage.removeItem(TRAIL); } catch { /* nothing kept */ }
         const pc = store.computers[computer.fp];
         pc.name = m.computer; pc.addresses = mergeAddresses(m.addresses, pc.addresses); save(store);
         status(computer.url.startsWith('https://') ? W.tunnel : W.wifi, 'on');
@@ -342,9 +393,22 @@
   }
   function showOffline(fp) {
     status(W.offline, '');
-    screen(`<div class="center"><h2>${esc(W.offline)}</h2><p class="note">${esc(W.offlineHow)}</p>${fp ? `<button class="secondary" id="retry">${esc(W.retry)}</button>` : ''}</div>`);
+    screen(`<div class="center"><h2>${esc(W.offline)}</h2><p class="note">${esc(W.offlineHow)}</p>${fp ? `<button class="secondary" id="retry">${esc(W.retry)}</button>` : ''}<p class="why" id="why"></p></div>`);
     const b = $('#retry'); if (b) { b.onclick = () => connect(fp); }
+    whyOffline();
     if (fp) { again(fp, 15000); }
+  }
+  /** Under "cannot reach": the last try, in a few words. */
+  function whyOffline() {
+    const box = $('#why');
+    if (!box) { return; }
+    const tries = trail.filter((t) => W.why[t.how]);
+    const last = tries[tries.length - 1];
+    if (!last || Date.now() - last.at > 60000) { box.textContent = ''; return; }
+    const page = trail[trail.length - 1];
+    const parts = [last.host, `${W.why[last.how]} (${W.sec((last.ms / 1000).toFixed(1))})`];
+    if (!last.online) { parts.push(W.noNet); } else if (page && page.at >= last.at && /^page-/.test(page.how)) { parts.push(page.how === 'page-ok' ? W.pageOk : W.pageBad); }
+    box.textContent = parts.join(' · ');
   }
 
   const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
@@ -557,6 +621,29 @@
   // The chat frame asks the page for the computer's strings before chat.js starts. A diff opens
   // on the phone, not in an editor, so its link says so.
   window.FaustianPhone = { strings: () => ({ ...(strings || {}), openDiff: (strings && strings.phoneShowDiff) || W.showDiff }) };
+
+  // ---- The keyboard ----
+  // iOS does not make the page smaller for the keyboard: it slides the whole page up, the header out
+  // of sight, and the box can end up behind the keys. So the page is given the height that is really
+  // seen and kept at the top; and while the keyboard is up, the tabs and the composer's chips are
+  // hidden (body.typing, and the same on the chat's frame), so more of the chat stays in view.
+  const seen = window.visualViewport;
+  if (seen) {
+    let full = 0, wide = 0;
+    const fit = () => {
+      if (seen.width !== wide) { wide = seen.width; full = 0; } // turned: measure anew
+      full = Math.max(full, seen.height);
+      const typing = full - seen.height > 150;
+      document.body.style.height = `${Math.round(seen.height)}px`;
+      document.body.classList.toggle('typing', typing);
+      const inner = following && following.frame && following.frame.contentDocument;
+      if (inner && inner.documentElement) { inner.documentElement.classList.toggle('typing', typing); }
+      if (window.scrollY || seen.offsetTop) { window.scrollTo(0, 0); }
+    };
+    seen.addEventListener('resize', fit);
+    seen.addEventListener('scroll', fit);
+    fit();
+  }
 
   // ---- Start ----
   const params = new URLSearchParams(location.hash.slice(1));
