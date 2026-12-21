@@ -607,6 +607,7 @@
   });
 
   renderBar();
-  input.focus();
+  // On a phone the keyboard would cover half of a chat that was only opened to be read (remote/frame.js).
+  if (!window.FAUSTIAN_PHONE) { input.focus(); }
   vscode.postMessage({ type: 'ready' });
 })();
