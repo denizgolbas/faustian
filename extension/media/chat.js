@@ -11,6 +11,9 @@
   const STR = window.STR || {};
   /** Interface string for `key`, with `{0}`, `{1}`… replaced by `args`. */
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
+  // A text the window wrote in its own language, with the key it took it from: this screen's own
+  // string for the key when it has one, since a phone may be in another language than the computer.
+  const said = (key, text) => (key && typeof STR[key] === 'string' ? STR[key] : text);
 
   /** @type {Map<string, any>} */
   const items = new Map();
@@ -32,6 +35,8 @@
   // The Markdown renderer is shared with the preview panel (media/md.js).
   const { esc, linkify, markdown } = window.FaustianMarkdown;
   const busy = () => ['starting', 'running', 'permission'].includes(meta.state);
+  /** True in the phone page's frame (remote/frame.js): a narrow screen, fingers, no panel beside the chat. */
+  const PHONE = !!window.FAUSTIAN_PHONE;
 
   // Tool calls, diffs and input/output boxes are drawn by the code shared with the preview panel (media/steps.js).
   const { ioBox, toolHtml } = window.FaustianSteps({ T, esc, opened });
@@ -57,6 +62,13 @@
     return { cls: `${cls}${item.id === shownSub ? ' shown' : ''}`, html };
   }
 
+  /** A permission request: what is asked, then its buttons, or the decision once it is made. */
+  function permissionHtml(item) {
+    return `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
+      ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
+      : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(said(o.key, o.label))}</button>`).join('')}</div>`}</div>`;
+  }
+
   /** Paints an item into its DOM node. */
   function paint(node, item) {
     node.className = 'step';
@@ -77,6 +89,10 @@
         const t = toolHtml(item);
         node.classList.add(t.cls);
         node.innerHTML = t.html;
+        // On a phone two or three open steps fill the screen: a step is its one line, and its diff or
+        // its input and output open on a tap of that line. What was opened is kept by item id, as
+        // the step is painted anew at every update of a running turn.
+        if (PHONE && node.children.length > 1) { node.classList.add('fold'); node.classList.toggle('open', opened.has(STEP + item.id)); }
         break;
       }
       case 'subagent': {
@@ -120,14 +136,46 @@
         break;
       case 'permission':
         if (!item.decision) { node.classList.add('run'); }
-        node.innerHTML = `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
-          ? `<div class="dec">${esc(T('decision', item.decision))}</div>`
-          : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`}</div>`;
+        // On a phone a question that waits is shown above the composer (pinAsks), not here.
+        if (PHONE && !item.decision) { node.classList.add('asked'); }
+        node.innerHTML = permissionHtml(item);
         break;
       default:
         node.className = 'notice';
         node.textContent = item.text || '';
     }
+  }
+
+  // ---- On a phone: steps of one line, and the questions that wait kept above the composer ----
+
+  /** The key under which `opened` keeps a step opened on a phone; the bare id is its input/output box. */
+  const STEP = 'step:';
+
+  /** A tap on a step's line opens the step or closes it. */
+  function toggleStep(target) {
+    const head = target.closest('#log > .step.fold > .head');
+    if (!head || window.getSelection().toString()) { return; }
+    const node = head.parentElement;
+    const key = STEP + node.dataset.id;
+    if (opened.has(key)) { opened.delete(key); } else { opened.add(key); }
+    node.classList.toggle('open', opened.has(key));
+    // The last step opens downwards, out of sight: it is brought into view.
+    if (opened.has(key)) { node.scrollIntoView({ block: 'nearest' }); }
+  }
+
+  let asks = null;
+  let asksHtml = '';
+  /**
+   * The permission requests still waiting, in a card above the composer: the agent stands still
+   * until they are answered, and in the log they would have to be scrolled to. The card is drawn
+   * by the code that draws them in the log, so its buttons answer the same way.
+   */
+  function pinAsks() {
+    const html = order.map((id) => items.get(id)).filter((i) => i && i.kind === 'permission' && !i.decision).map((i) => `<div class="ask">${permissionHtml(i)}</div>`).join('');
+    if (html === asksHtml) { return; }
+    if (!asks) { asks = document.createElement('div'); asks.id = 'asks'; queue.before(asks); }
+    asksHtml = html;
+    asks.innerHTML = html;
   }
 
   /** Messages whose redraw waits until the user's selection inside them is gone. */
@@ -199,6 +247,8 @@
       tail.className = 'tail';
       tail.innerHTML = '';
     }
+    // Before the scroll below: the card makes the log shorter.
+    if (PHONE) { pinAsks(); }
     if (stick) { log.scrollTop = log.scrollHeight; }
   }
 
@@ -432,7 +482,7 @@
     const link = e.target.closest('a[href]');
     if (link) { return; }
     const t = e.target.closest('[data-act]');
-    if (!t) { return; }
+    if (!t) { if (PHONE) { toggleStep(e.target); } return; }
     const d = t.dataset;
     switch (d.act) {
       case 'send': send(); break;

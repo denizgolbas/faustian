@@ -56,9 +56,11 @@ const BUILT = (() => { try { return fs.statSync(__filename).mtimeMs; } catch { r
 /**
  * What a phone client may count on, told in `ready`: the page sends nothing and reads nothing of it;
  * the app (mobile/) hides what a hub lacks. `api` is raised when the phone protocol gains calls.
+ * `lang`: a phone may say its language in `auth` (`lang: 'tr'`), and `ready` then carries the
+ * chat's strings in that language instead of the computer's.
  */
 const PHONE_API = 2;
-const PHONE_FEATURES = ['client', 'usage', 'trouble'];
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -160,7 +162,7 @@ function ask(win, msg, timeout = 20000) {
 function onWindowMessage(win, m) {
   if (win.runner && !RUNNER_MESSAGES.has(m.t)) { return; }
   switch (m.t) {
-    case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; broadcastChats(); sendStatus(win); break;
+    case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; win.languages = m.languages && typeof m.languages === 'object' ? m.languages : null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
     case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp && !win.runner) { win.mcp = m.mcp; } if (win.runner) { jobs.chatsOf(win); } broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); break;
@@ -353,7 +355,7 @@ function onPhone(conn) {
       saveDevices();
       log('phone connected', { device: phone.device.id });
       keepAwake();
-      sendPhone(phone, { t: 'ready', device: phone.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: firstStrings(), api: PHONE_API, features: PHONE_FEATURES });
+      sendPhone(phone, { t: 'ready', device: phone.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: stringsFor(m.lang), api: PHONE_API, features: PHONE_FEATURES });
       sendPhone(phone, { t: 'chats', list: allChats() });
       sendStatus();
       return;
@@ -434,6 +436,24 @@ function askApproval(name, compare, win) {
 }
 
 function firstStrings() { for (const win of windows.values()) { if (win.strings) { return win.strings; } } return null; }
+
+/**
+ * The chat's strings for a phone that said its language in `auth`: that language's table, or the
+ * English one for a language Faustian does not have. A phone that said none (an older page, the
+ * app) and windows that sent no tables (an older build) leave the computer's strings, as before.
+ */
+function stringsFor(lang) {
+  const code = typeof lang === 'string' ? lang.toLowerCase().split(/[-_]/)[0] : '';
+  if (code) {
+    for (const want of [code, 'en']) {
+      for (const win of windows.values()) {
+        const table = win.languages && Object.prototype.hasOwnProperty.call(win.languages, want) ? win.languages[want] : null;
+        if (table && typeof table === 'object') { return table; }
+      }
+    }
+  }
+  return firstStrings();
+}
 
 /** The chats of every window, each with its window, for the phone's list. */
 function allChats() {
@@ -647,7 +667,7 @@ function join(conn, m) {
     toClient(client, { t: 'welcome', protocol: PROTOCOL, features: FEATURES, client: client.id });
     return { kind: 'client', client };
   }
-  const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null };
+  const win = { conn, id: crypto.randomBytes(4).toString('hex'), label: '', chats: [], follows: new Map(), pending: new Map(), strings: null, languages: null };
   windows.set(win.id, win);
   clearTimeout(idleTimer);
   // A job's runner: a window with one chat and nothing else (see RUNNER_MESSAGES).

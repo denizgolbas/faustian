@@ -45,3 +45,27 @@ pre, code { white-space: pre-wrap; word-break: break-word; }
 .sub-head .sum { flex: 1 1 60%; white-space: normal; overflow: visible; }
 .sub-head .chev { font-size: 0; }
 .sub-head .chev::after { content: "›"; font-size: 18px; line-height: 1; }
+/*
+ * A tool step is one line (chat.js folds it on a phone): a tap on the line opens its diff or its
+ * input and output, another closes it. The dot still tells a running step, and a failed one says so.
+ */
+#log > .step.fold > .head { cursor: pointer; align-items: center; min-height: 24px; }
+#log > .step.fold > .head::after { content: "›"; flex: none; margin-left: auto; padding: 0 2px 0 10px; color: var(--faint); font-size: 18px; line-height: 1; transition: transform .15s; }
+#log > .step.fold.open > .head::after { transform: translateX(-3px) rotate(90deg); }
+#log > .step.fold:not(.open) > .io, #log > .step.fold:not(.open) > .diff { display: none; }
+.head .fail { font-size: 12px; }
+/*
+ * A permission request that waits is in a card above the composer (chat.js draws it there on a
+ * phone), so it is answered without looking for it; its copy in the log shows once it is decided.
+ */
+#log > .step.asked { display: none; }
+#asks { display: flex; flex-direction: column; gap: 6px; max-height: 45vh; overflow-y: auto; margin-bottom: 8px; }
+#asks:empty { display: none; }
+#asks .ask { border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line2)); border-radius: 14px; background: var(--raised); padding: 10px 12px 12px; }
+#asks .head .sum { white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+#asks .perm .btns { gap: 8px; }
+#asks .btn { flex: 1 1 auto; min-height: 40px; font-size: 14px; }
+/* The way to the end of the chat (frame.js): round, above the composer; a dot when more has come. */
+#jump { all: unset; position: absolute; right: 14px; top: -46px; z-index: 3; width: 38px; height: 38px; min-height: 0; border-radius: 50%; display: grid; place-items: center; font-size: 17px; cursor: pointer; color: var(--fg); background: var(--raised); border: 1px solid var(--line2); box-shadow: var(--shadow); -webkit-tap-highlight-color: transparent; }
+#jump[hidden] { display: none; }
+#jump.fresh::after { content: ""; position: absolute; top: -2px; right: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid var(--vscode-editor-background); }
