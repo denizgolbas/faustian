@@ -942,7 +942,7 @@ function toggleLink(aId, bId) {
  * Looks for `@Name: message` lines in an agent's reply and delivers each to the connected agent of
  * that name. A counter stops two agents from talking forever without the user.
  */
-function autoRelay(session, reply) {
+async function autoRelay(session, reply) {
   const peers = linkedTo(session);
   if (!reply || !peers.length) { return; }
   for (const line of reply.split('\n')) {
@@ -952,8 +952,12 @@ function autoRelay(session, reply) {
     const target = match && peers.find((p) => { const name = p.nickname.toLocaleLowerCase('tr-TR'); return name === said || name.split(' ').pop() === said; });
     if (!target) { continue; }
     if (session.autoRelays >= AUTO_RELAY_LIMIT) {
-      session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
-      return;
+      // Not a stop: the user is asked, and Allow starts the count again.
+      if (!await agentLink.more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {
+        session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
+        return;
+      }
+      session.autoRelays = 0;
     }
     session.autoRelays += 1;
     log('relay sent', { from: session.nickname, to: target.nickname, toState: target.state, chars: match[2].length, count: session.autoRelays });
@@ -1985,7 +1989,7 @@ function attachPanel(context, session, panel) {
     giveDraft(open.get(session.id), texts.join('\n\n'), true);
     session.append({ kind: 'notice', text: t('notSentBack') });
   };
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); workitems.turnEnded(session, reply); };
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message })); workitems.turnEnded(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
