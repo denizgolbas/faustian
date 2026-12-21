@@ -79,7 +79,7 @@
   "cfg.mcp.reach.ask": "Ask in the other chat's window first; Allow links the two chats",
   "cfg.mcp.reach.linked": "Only linked chats; others are refused without asking",
   "cfg.mcp.reach.all": "Every open chat, without asking",
-  "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (at most 3 per agent until you write to it; an agent started by an agent starts none).",
+  "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (after 3 by one agent, and before an agent started by an agent starts one, you are asked).",
   "cfg.cli.unattendedAutoApprove": "Let a script turn on automatic approval or an automatic mode with faustian ... --yes without the window asking you first. Off: a dialog asks, which someone must answer at the computer.",
   "cmd.wi.newProject": "New Project",
   "cmd.wi.plan": "Plan With An Agent",

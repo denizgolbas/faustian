@@ -190,12 +190,12 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
 
 ### Loops and caps
 
-- **One counter for both ways of messaging.** A message from an agent carries a hop count: the sender's `autoRelays` plus one; the target takes it over, as `relay` does today, and the user writing to a chat sets it back to 0. `@Name:` lines and `send_message` count together, against `AUTO_RELAY_LIMIT` (8). At the limit the call is refused with the reason, and the chat shows "Stopped after 8 automatic messages", as today.
+- **One counter for both ways of messaging.** A message from an agent carries a hop count: the sender's `autoRelays` plus one; the target takes it over, as `relay` does today, and the user writing to a chat sets it back to 0. `@Name:` lines and `send_message` count together, against `AUTO_RELAY_LIMIT` (8). At 8 the user is asked in the window ("Deli Recep has sent 8 messages to other agents without you. Let it continue?"); Allow starts the count again, and Deny or no answer in two minutes refuses the call with the reason and shows "Stopped after 8 automatic messages" in the chat.
 - **Waiting in a circle.** The hub keeps who is waiting for whom (`send_message` with `wait`). A message that would close a circle (B asks A with `wait` while A is waiting for B) is refused at once: "Deli Recep is waiting for your reply; answer in your reply instead". Without `wait` it is queued as usual, which cannot lock.
-- **Caps per chat**, until the user writes to it again:
-  - at most 4 messages waiting for a reply at once;
-  - at most 30 agent messages an hour;
-  - at most 3 agents started with `start_agent`; an agent started by an agent may start none (one level).
+- **Amounts past which the user is asked**, per chat (none of them stops an agent on its own; the owner's word: no limit nobody asked for). Allow starts the count again, as the user writing to the chat does; Deny or no answer in two minutes refuses the call:
+  - 4 messages waiting for a reply at once;
+  - 30 agent messages an hour;
+  - 3 agents started with `start_agent`; an agent started by an agent asks once before it starts its first.
 - **Starting agents from an agent:** only in the caller's own folder or a known project, never anywhere on disk; `faustian.mcp.agentsMayStart` (default on) turns it off.
 - **Caps per outside client:** 30 calls in 10 seconds, as for phones.
 

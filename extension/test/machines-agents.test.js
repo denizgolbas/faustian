@@ -81,6 +81,10 @@ async function main() {
   const ping = wa.openChat('Ping Ali', { brain: pinger('Desktop:Pong Veli') });
   const pong = wb.openChat('Pong Veli', { brain: pinger('Laptop:Ping Ali') });
   await until(() => (wa.machines.list()[0].chats || []).some((x) => x.nickname === 'Pong Veli') && (wb.machines.list()[0].chats || []).some((x) => x.nickname === 'Ping Ali'));
+  // Nobody answers "Let it continue?" here, which refuses.
+  const answers = [wa.answer, wb.answer];
+  const reachOnly = (text, buttons) => (/wants to message/.test(text) ? buttons.find((b) => b === 'Allow') : undefined);
+  wa.answer = reachOnly; wb.answer = reachOnly;
   ping.send('start bouncing');
   await sleep(7000);
   const sentLogs = () => [...wa.logs, ...wb.logs].filter((l) => /mcp message sent/.test(l) && /(Ping Ali|Pong Veli)/.test(l)).length;
@@ -88,6 +92,8 @@ async function main() {
   await sleep(1500);
   const quiet = sentLogs() === bounced;
   check('two agents on two computers stop: one counter for both', quiet && ping.autoRelays <= 8 && pong.autoRelays <= 8 && bounced >= 8, [bounced, ping.autoRelays, pong.autoRelays]);
+  check('...after each window asked its user', [...wa.questions, ...wb.questions].some((q) => /has sent 8 messages to other agents without you\. Let it continue\?/.test(q)));
+  [wa.answer, wb.answer] = answers;
   check('...and a chat says it stopped after 8', [ping, pong].some((s) => s.items.some((i) => i.kind === 'notice' && /after 8 automatic/.test(i.text))));
   for (const s of [ping, pong]) { s.brain = async () => 'resting'; }
   pong.autoRelays = 0; wb.agentLink.userWrote(pong);

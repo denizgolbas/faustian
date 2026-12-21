@@ -208,11 +208,11 @@ const OPS = [
   {
     name: 'items.create',
     grant: 'items',
-    description: 'Create work items, nested, under an item (a planner\'s are drafts). At most 50 per call and 200 per chat.',
+    description: 'Create work items, nested, under an item (a planner\'s are drafts). Past 50 in one call or 200 in a chat the user is asked whether to allow it.',
     args: {
       project: { type: 'string', description: 'The project.' },
       parent: { type: 'string', description: 'The item to create them under (your own by default; the goal for the user).' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
+      items: { type: 'array', required: true, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
       draft: { type: 'boolean', description: 'Create them as drafts (always so for a planner).' },
     },
   },
@@ -222,7 +222,7 @@ const OPS = [
     description: 'Change items: a planner its drafts; a worker may only add to its own item\'s description, and propose criteria.',
     args: {
       project: { type: 'string', description: 'The project.' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
+      items: { type: 'array', required: true, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
     },
   },
   {
