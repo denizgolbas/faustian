@@ -113,7 +113,7 @@
   "views.workWelcome": "No project yet. A project is a tree of work items that agents plan, work on and report on, and that you review.\n[New Project](command:faustian.projects.newProject)",
   "views.reviewWelcome": "Nothing waits for review.",
   "cfg.projects.claim": "Let agents claim work items they were not started on. Off by default; an agent can never accept an item either way.",
-  "cfg.projects.create": "Let agents create work-item projects through the faustian MCP server: only in their own chat's folder (or a folder inside it) or a folder open in Faustian, in a folder that exists, at most 3 a day per chat. You are told each time, and can delete the project. Agents still never accept items.",
+  "cfg.projects.create": "Let agents create work-item projects through the faustian MCP server: only in their own chat's folder (or a folder inside it) or a folder open in Faustian, in a folder that exists. You are told each time, and can delete the project. Agents still never accept items.",
   "cfg.projects.contextChars": "The longest first message an agent gets when it starts a work item; longer context is cut from the middle.",
   "cmd.run": "Run…",
   "cmd.runDefault": "Run",

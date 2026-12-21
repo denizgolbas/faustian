@@ -18,9 +18,6 @@ const prompts = require('./prompts');
 
 const MAX_PER_CALL = 50;
 const MAX_PER_CHAT = 200;
-/** Projects an agent may create in a day (faustian.projects.agentsMayCreate), per chat. */
-const AGENT_PROJECTS_PER_DAY = 3;
-const DAY = 24 * 60 * 60 * 1000;
 const PUBLIC_FIELDS = ['id', 'parent', 'order', 'title', 'status', 'flags', 'owner', 'folder', 'branch', 'blockedBy', 'pr', 'createdBy', 'draft', 'created', 'updated', 'rev'];
 
 class OpError extends Error {
@@ -59,8 +56,6 @@ class ProjectsService {
     this.projects = new Map();
     /** Items created per chat, for the cap. */
     this.createdBy = new Map();
-    /** When each chat (session id or chat key) created projects, for the cap a day. */
-    this.agentProjects = new Map();
   }
 
   // -------------------------------------------------------------- loading
@@ -413,7 +408,8 @@ class ProjectsService {
    * A project an agent creates (faustian.projects.agentsMayCreate): only a chat inside Faustian,
    * whose window told the hub its folder (`callerIn.chat`: key, nickname, cwd, and `known`, the
    * folders open in Faustian); in that folder or one inside it, or in a known one; in a folder that
-   * exists; at most AGENT_PROJECTS_PER_DAY a day per chat. The project records who made it.
+   * exists. How many is not limited: the user turned the setting on, is told of each one, and
+   * may delete it. The project records who made it.
    */
   createForAgent(callerIn, caller, args) {
     const why = model.may(caller, 'createProject', null, { items: new Map(), rootId: '', settings: this.settings() });
@@ -421,18 +417,8 @@ class ProjectsService {
     const chat = callerIn && callerIn.chat;
     if (!chat || !chat.cwd) { fail('not allowed: only the user and the agents inside Faustian create projects'); }
     const folder = this.agentFolder(args.folder, chat);
-    const key = caller.sessionId || chat.key;
-    const now = Date.now();
-    const times = (this.agentProjects.get(key) || []).filter((at) => now - at < DAY);
-    if (times.length >= AGENT_PROJECTS_PER_DAY) {
-      this.log('project refused', { by: caller.by, why: 'cap' });
-      fail(`not allowed: an agent creates at most ${AGENT_PROJECTS_PER_DAY} projects a day; ask the user to create more`);
-    }
     const name = str(chat.nickname, 100).trim() || String(chat.key || 'agent');
-    const p = this.create({ ...args, folder, personal: !!args.personal }, { by: `agent ${name}`, createdBy: name, chat: chat.key || '' });
-    times.push(now);
-    this.agentProjects.set(key, times);
-    return p;
+    return this.create({ ...args, folder, personal: !!args.personal }, { by: `agent ${name}`, createdBy: name, chat: chat.key || '' });
   }
 
   /** The folder an agent asked for, or why it may not have it. Compared as the system does, links followed. */

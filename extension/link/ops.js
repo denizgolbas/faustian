@@ -343,10 +343,10 @@ const OPS = [
     tool: 'create_project',
     grant: 'projects',
     // The agents inside Faustian, while the user lets them: only in their own folder (or one inside
-    // it) or a folder open in Faustian, at most 3 a day per chat; the user is told (workitems/service.js).
+    // it) or a folder open in Faustian; the user is told (workitems/service.js).
     agentGrant: 'items',
     agentsIf: 'mayCreateProjects',
-    description: 'Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian\'s Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects), at most 3 a day; the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.',
+    description: 'Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian\'s Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects); the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.',
     args: {
       folder: { type: 'string', required: true, description: 'The project\'s folder (normally a git repository); it must exist.' },
       title: { type: 'string', required: true, description: 'The title.' },
