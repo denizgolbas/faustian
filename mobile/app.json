@@ -84,10 +84,18 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan the pairing QR code shown on your computer.",
+          "cameraPermission": "Faustian uses the camera to scan the pairing QR code on your computer, and to take a photo when you choose to send one to a chat.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose photos to send to a chat on your computer. Faustian sees only the photos you pick.",
+          "cameraPermission": "Faustian uses the camera to scan the pairing QR code on your computer, and to take a photo when you choose to send one to a chat.",
+          "microphonePermission": false
         }
       ],
       "expo-secure-store",

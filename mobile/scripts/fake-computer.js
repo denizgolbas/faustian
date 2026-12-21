@@ -15,16 +15,29 @@ const platform = require('../../extension/platform');
 const lan = process.argv.includes('--lan');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const items = [
-  { id: 'i1', kind: 'user', text: 'Add a dark mode toggle to the settings page.' },
-  { id: 'i2', kind: 'agent', text: 'I will add a toggle to `Settings.tsx` and keep the choice in local storage.' },
-  { id: 'i3', kind: 'tool', title: 'Edit src/Settings.tsx', status: 'completed' },
-];
+// The chats' contents. Deli Recep's has every item kind (src/chat/fixtures/all-kinds.json) and
+// waits for a permission answer; the others are short. What the phone sends is acted out: a
+// message gets a reply, a permission answer goes on, a stop stops, options change.
+const fixture = require('../src/chat/fixtures/all-kinds.json');
+const baseMeta = (nickname, tool, label, color, state) => ({ ...fixture.meta, nickname, account: { id: `acc-${label.toLowerCase()}`, tool, label, color }, state, queued: [], steerable: [], usage: null });
+const state = {
+  c1: { meta: JSON.parse(JSON.stringify(fixture.meta)), items: JSON.parse(JSON.stringify(fixture.items)) },
+  c2: { meta: baseMeta('Uzun Hasan', 'codex', 'Home', '#10a37f', 'running'), items: [
+    { id: 'u1', kind: 'user', text: 'Run the tests and fix what fails.', label: null, time: Date.now() - 120000 },
+    { id: 'u2', kind: 'tool', title: 'npm test', toolKind: 'execute', status: 'in_progress', diffs: [], locations: [], output: '', input: 'npm test', note: 'Run the tests' },
+  ] },
+  c3: { meta: baseMeta('Varyemez Temel', 'gemini', 'Work', '#4f8ef7', 'idle'), items: [] },
+};
 const chats = [
-  { id: 'c1', nickname: 'Deli Recep', tool: 'claude', toolName: 'Claude Code', accountLabel: 'Work', color: '#d97757', cwd: '/Users/me/shop', project: 'shop', title: 'Dark mode', state: 'permission', autoApprove: false, options: [] },
-  { id: 'c2', nickname: 'Uzun Hasan', tool: 'codex', toolName: 'Codex', accountLabel: 'Home', color: '#10a37f', cwd: '/Users/me/shop', project: 'shop', title: 'Tests', state: 'running', autoApprove: false, options: [] },
-  { id: 'c3', nickname: 'Varyemez Temel', tool: 'gemini', toolName: 'Gemini CLI', accountLabel: 'Work', color: '#4f8ef7', cwd: '/Users/me/shop', project: 'shop', title: 'Release notes', state: 'idle', autoApprove: false, options: [] },
+  { id: 'c1', title: 'Dark mode' },
+  { id: 'c2', title: 'Tests' },
+  { id: 'c3', title: 'Release notes' },
 ];
+const summary = (c) => {
+  const m = state[c.id].meta;
+  return { id: c.id, nickname: m.nickname, tool: m.account.tool, toolName: { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }[m.account.tool], accountLabel: m.account.label, color: m.account.color, cwd: '/Users/me/shop', project: 'shop', title: c.title, state: m.state, autoApprove: !!m.autoApprove, options: m.options };
+};
+let nextId = 100;
 
 async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-fake-computer-'));
@@ -38,6 +51,54 @@ async function main() {
 
   const s = net.connect(sock);
   const send = (m) => s.write(JSON.stringify(m) + '\n');
+
+  /** Tells the phone what changed in a chat, and the chats list its state. */
+  const changed = (id, ...touched) => {
+    const c = state[id];
+    send({ t: 'update', chat: id, msg: { type: 'update', meta: c.meta, order: c.items.map((x) => x.id), items: touched } });
+    send({ t: 'chats', list: chats.map(summary) });
+  };
+  const add = (id, item) => { const it = { id: `n${nextId++}`, ...item }; state[id].items.push(it); return it; };
+  const later = (ms, fn) => setTimeout(fn, ms);
+  /** A short reply, streamed in two parts, then the agent is idle. */
+  const answer = (id, text) => {
+    const c = state[id];
+    c.meta.state = 'running';
+    const tool = add(id, { kind: 'tool', title: 'Read README.md', toolKind: 'read', status: 'in_progress', diffs: [], locations: [{ path: '/Users/me/shop/README.md' }], output: '', input: '/Users/me/shop/README.md', note: '' });
+    changed(id, tool);
+    later(900, () => { tool.status = 'completed'; const a = add(id, { kind: 'agent', text: text.slice(0, Math.ceil(text.length / 2)) }); changed(id, tool, a);
+      later(700, () => { a.text = text; c.meta.state = 'idle'; changed(id, a); }); });
+  };
+  function act(id, msg) {
+    const c = state[id];
+    switch (msg.type) {
+      case 'send':
+        if (['running', 'permission'].includes(c.meta.state)) { c.meta.queued.push(msg.text); c.meta.steerable.push(true); changed(id); break; }
+        changed(id, add(id, { kind: 'user', text: msg.text, label: null, time: Date.now() }));
+        answer(id, `You said: **${msg.text}**. This is the fake computer: nothing ran.`);
+        break;
+      case 'cancel': c.meta.state = 'idle'; changed(id, add(id, { kind: 'notice', text: 'Stopped.' })); break;
+      case 'decide': {
+        const item = c.items.find((x) => x.id === msg.item);
+        const option = item && (item.options || []).find((o) => o.id === msg.option);
+        if (!item || !option || item.decision) { break; }
+        item.decision = option.label;
+        changed(id, item);
+        if (/reject/.test(option.kind)) { c.meta.state = 'idle'; changed(id, add(id, { kind: 'notice', text: 'The agent was told no.' })); } else { answer(id, 'Installed **zustand**; the choice is kept in a store now.'); }
+        break;
+      }
+      case 'option': {
+        const o = c.meta.options.find((x) => x.id === msg.id);
+        const choice = o && o.choices.find((x) => x.value === msg.value);
+        if (choice) { o.current = choice.value; o.currentName = choice.name; changed(id, add(id, { kind: 'notice', text: `${o.name}: ${choice.name}` })); }
+        break;
+      }
+      case 'autoApprove': c.meta.autoApprove = !c.meta.autoApprove; changed(id, add(id, { kind: 'notice', text: c.meta.autoApprove ? 'Auto-approve is on.' : 'Auto-approve is off.' })); break;
+      case 'unqueue': c.meta.queued.splice(msg.index, 1); c.meta.steerable.splice(msg.index, 1); changed(id); break;
+      case 'steerQueued': { const [text] = c.meta.queued.splice(msg.index, 1); c.meta.steerable.splice(msg.index, 1); if (text) { changed(id, add(id, { kind: 'user', text, label: null, time: Date.now() })); } break; }
+      default: break;
+    }
+  }
   let buf = '';
   s.on('data', (d) => {
     buf += d;
@@ -51,8 +112,10 @@ async function main() {
       if (m.t === 'approve') { console.log(`Approving "${m.name}" (compare code ${m.compare})`); send({ t: 'approveAnswer', id: m.id, ok: true }); }
       if (m.t === 'request') {
         let reply = { ok: false, error: 'not in the fake computer' };
-        if (m.kind === 'full') { reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: (chats.find((c) => c.id === m.chat) || {}).nickname, state: 'idle' }, order: items.map((x) => x.id), items } }; }
-        if (m.kind === 'post') { console.log('Phone posted', JSON.stringify(m.msg)); reply = { ok: true, data: {} }; }
+        const c = state[m.chat];
+        if (m.kind === 'full' && c) { reply = { ok: true, data: { type: 'update', full: true, meta: c.meta, order: c.items.map((x) => x.id), items: c.items } }; }
+        if (m.kind === 'post' && c) { console.log('Phone posted', JSON.stringify(m.msg)); act(m.chat, m.msg || {}); reply = { ok: true, data: {} }; }
+        if (m.kind === 'upload') { console.log(`Phone sent a file: ${m.name} (${Math.round(String(m.data || '').length * 0.75 / 1024)} KB)`); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
         if (m.kind === 'accounts') { reply = { ok: true, data: accounts() }; }
         send({ t: 'reply', id: m.id, ...reply });
       }
@@ -61,7 +124,7 @@ async function main() {
   s.on('connect', () => {
     send({ t: 'hello', role: 'window', label: 'shop' });
     send({ t: 'config', config: { methods: lan ? ['lan'] : [], lanPort: 0, expiresAt: Date.now() + 12 * 3600000 } });
-    send({ t: 'chats', list: chats });
+    send({ t: 'chats', list: chats.map(summary) });
     setTimeout(() => send({ t: 'pairStart' }), lan ? 1500 : 300);
     // A new pairing code every 2 minutes, as the editor's QR code would be opened again.
     setInterval(() => send({ t: 'pairStart' }), 110000);

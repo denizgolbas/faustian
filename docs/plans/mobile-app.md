@@ -1,6 +1,6 @@
 # Plan: a Faustian app for iPhone and Android
 
-Status: milestone M1 is built (branch `feature/mobile-app`, see *Built*); M2 to M6 are not. The store accounts and keys (*Left for the owner*) are not made yet.
+Status: milestones M1 and the first part of M2 are built (see *Built*); the rest of M2 and M3 to M6 are not. The store accounts and keys (*Left for the owner*) are not made yet.
 
 **About the toolkit.** The owner asked for this by voice, in Turkish. "Expo" (React Native with Expo's tools) is how the request was read. The plan is written for Expo. Where plain React Native or fully native Swift and Kotlin apps would change something, it says so (see *If not Expo*).
 
@@ -21,6 +21,17 @@ Status: milestone M1 is built (branch `feature/mobile-app`, see *Built*); M2 to 
 - The window's answer to `accounts` (`remote/client.js`) carries each account's plan, limits (5-hour, weekly, a model's own) with their reset times, and why a reading is missing, through `usage.js` `shownStatus`, which `remote/machines-window.js` uses too. Never the email, the sign-in or a folder. The hub tells phones `usage` in `features`; MCP clients get the same through `list_accounts`.
 - The phone page and the app show a *Limits* section under a computer's chats, read when connected and once a minute after (the editor reads the services every few minutes). The page's *New agent* list shows each account's limits on one line.
 - Tests: `mcp-server.test.js` (what the window sends, and what it never sends), the app's `usage.test.ts` and its hub test.
+
+**M2, first part** (December 2026):
+- The native timeline (`mobile/src/chat/`): every item kind of the snapshot (user, agent, thought, tool with its input and output or its diff, subagent, MCP, sign-in, compaction, plan, permission, notice), drawn as `extension/media/chat.js` and `media/steps.js` draw them. Markdown is read by `marked`'s lexer only and drawn as native text (code blocks, lists, tasks, quotes, tables, links to web pages only); no web view, no HTML.
+- The composer: Send, Stop while the agent works (also in the header), a photo from the library or the camera (`upload`, then the path goes in the message), the model and effort, the mode, Faustian's auto-approve, the context used, and the queued messages with *remove* and *send now*. Choosing a mode or auto-approve that lets the agent act without asking asks first, as the page does.
+- The waiting permission question as a sheet over the chat, with *Later*; the card in the timeline answers it too.
+- The sign-in card never signs in: it says to sign in on the computer (3.1).
+- The words of the timeline come from the editor (`mobile/scripts/words.js` writes `src/chat/words.json`; a test fails when they part ways), in the phone's language.
+- Tests: the model and the Markdown reader in Node, the timeline drawn from `src/chat/fixtures/all-kinds.json` (every kind, the shapes `session.js` makes), and photo upload and every chat action through a real hub. `scripts/fake-computer.js` serves the fixture and acts out what the phone sends.
+- Seen working in the iOS simulator against the fake computer: every kind drawn, the permission sheet with *Later*, *Allow* answering and the reply streaming in, sending a message, the mode sheet, and the "act without asking?" question after *Bypass permissions*. Not seen yet: the keyboard pushing the composer up (the simulator shows no keyboard), a photo upload by hand, and the Android build with the image picker.
+- Not yet in M2: new agent, previews, `ui` in updates, Maestro flows, TestFlight and Play internal testing (they need the owner's accounts).
+- Found on the way: the page took a model option for a mode (`model` contains `mode`) and could ask "act without asking?" for a model named *auto*; fixed in both.
 
 Decided while building:
 - **Expo Router decodes a deep link before reading it**, so the pairing link's fragment arrives as a parameter named `#`; the pair screen puts it back.
