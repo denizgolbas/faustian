@@ -385,4 +385,12 @@ function all() {
   return { ...STRINGS.en, ...STRINGS[lang] };
 }
 
-module.exports = { setLanguage, t, all, language: () => lang };
+/**
+ * Every language's strings, each a whole table as `all` gives it, with its code in `lang`: a phone
+ * shows a chat in its own language, whatever the editor's is (remote/hub.js picks one for it).
+ */
+function tables() {
+  return Object.fromEntries(Object.keys(STRINGS).map((code) => [code, { lang: code, ...STRINGS.en, ...STRINGS[code] }]));
+}
+
+module.exports = { setLanguage, t, all, tables, language: () => lang };

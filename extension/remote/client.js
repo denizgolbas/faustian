@@ -133,7 +133,9 @@ async function join(start) {
   });
   s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); statusChanged(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
-  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
+  // `strings` are in the editor's language; `languages` holds every language's, so that the hub can
+  // give a phone the chat's strings in the phone's own language.
+  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings(), ...(host.languages ? { languages: host.languages() } : {}) });
   await sendConfig(false);
   sendChats();
   // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
