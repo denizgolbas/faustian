@@ -899,7 +899,7 @@ class AgentSession {
     }
     if (Array.isArray(u.content)) {
       tool.diffs = u.content.filter((c) => c.type === 'diff').map((c) => ({ path: c.path || '', oldText: c.oldText || '', newText: c.newText || '' }));
-      tool.output = u.content.filter((c) => c.type === 'content').map((c) => textOf(c.content)).join('\n');
+      tool.output = u.content.filter((c) => c.type === 'content').map((c) => unfenced(textOf(c.content))).join('\n');
     }
     // Some agents (OpenCode) send no diff for a file they have just created: show what was written as one.
     const written = this.writes.get(u.toolCallId);
@@ -1031,6 +1031,21 @@ function textOf(content) {
   return content && typeof content.text === 'string' ? content.text : '';
 }
 
+/**
+ * A tool's output without the code fence around it. Agents hand output over as Markdown: Claude
+ * Code's adapter wraps a command's output in "```console" … "```" (in a longer fence when the
+ * output has fence lines of its own). The output is shown as plain text, where those two lines
+ * would be read as part of it. Only a fence around the whole text is taken off.
+ */
+function unfenced(text) {
+  const lines = text.replace(/\s+$/, '').split('\n');
+  const open = /^(`{3,}|~{3,})[^`\s]*$/.exec(lines[0]);
+  if (!open || lines.length < 2) { return text; }
+  const close = lines[lines.length - 1];
+  if (close[0] !== open[1][0] || close.length < open[1].length || close !== close[0].repeat(close.length)) { return text; }
+  return lines.slice(1, -1).join('\n');
+}
+
 /** Images and documents worth showing beside the chat when an agent opens them. */
 const SHOWABLE = /\.(png|jpe?g|gif|webp|svg|pdf|xlsx|xlsm|csv|tsv|md|html?)$/i;
 /** Of those, what an agent merely reading is worth showing: what it looks at, not what it studies. */
@@ -1087,4 +1102,4 @@ AgentSession.log = () => {};
 /** Awaited before an agent process starts (the extension waits there for a component update). */
 AgentSession.beforeStart = async () => {};
 
-module.exports = { AgentSession, shownFiles };
+module.exports = { AgentSession, shownFiles, unfenced };

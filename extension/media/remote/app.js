@@ -22,7 +22,7 @@
     computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
-    chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
+    chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', toBottom: 'Sohbetin sonuna git', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
     limits: 'Limitler', resets: 'sıfırlanma {0}', today: 'bugün', tomorrow: 'yarın',
     win: { win5h: '5 saatlik pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)' }, winShort: { win5h: '5 saat', winWeek: 'haftalık' },
     notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.' },
@@ -36,7 +36,7 @@
     computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
-    chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
+    chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', toBottom: 'Go to the end of the chat', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
     limits: 'Limits', resets: 'resets {0}', today: 'today', tomorrow: 'tomorrow',
     win: { win5h: '5-hour window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)' }, winShort: { win5h: '5 hours', winWeek: 'weekly' },
     notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.' },
@@ -619,8 +619,9 @@
   window.addEventListener('popstate', () => { if (following) { leaveChat(); } });
 
   // The chat frame asks the page for the computer's strings before chat.js starts. A diff opens
-  // on the phone, not in an editor, so its link says so.
-  window.FaustianPhone = { strings: () => ({ ...(strings || {}), openDiff: (strings && strings.phoneShowDiff) || W.showDiff }) };
+  // on the phone, not in an editor, so its link says so; the button to the end of the chat is the
+  // phone's own (frame.js), and so is its name.
+  window.FaustianPhone = { strings: () => ({ ...(strings || {}), openDiff: (strings && strings.phoneShowDiff) || W.showDiff, phoneToBottom: W.toBottom }) };
 
   // ---- The keyboard ----
   // iOS does not make the page smaller for the keyboard: it slides the whole page up, the header out

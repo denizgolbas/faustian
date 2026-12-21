@@ -33,4 +33,39 @@
     };
     new MutationObserver(arrange).observe(bar, { childList: true });
   }
+
+  // A round button above the composer that leads to the end of the chat, shown while the chat is
+  // scrolled away from it. chat.js follows new output only when the chat is at its end (within
+  // 80px, the same measure as here), so further up nothing tells that more has come: the button
+  // then carries a mark. An update that brings items is new output; it is seen here before
+  // chat.js draws it, so where the chat stood is still known.
+  const log = document.getElementById('log');
+  const dock = document.getElementById('dock');
+  if (log && dock) {
+    const jump = document.createElement('button');
+    jump.id = 'jump';
+    jump.type = 'button';
+    jump.hidden = true;
+    jump.textContent = '↓';
+    jump.setAttribute('aria-label', window.STR.phoneToBottom || '');
+    dock.append(jump);
+    let fresh = false;
+    const away = () => log.scrollHeight - log.scrollTop - log.clientHeight >= 80;
+    const show = () => {
+      const far = away();
+      if (!far) { fresh = false; }
+      jump.hidden = !far;
+      jump.classList.toggle('fresh', fresh);
+    };
+    jump.addEventListener('click', () => log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }));
+    log.addEventListener('scroll', show, { passive: true });
+    window.addEventListener('message', (e) => {
+      const m = e.data;
+      if (m && m.type === 'update' && !m.full && Array.isArray(m.items) && m.items.length && away()) { fresh = true; }
+    });
+    // The chat grows without being scrolled (new items, a step opened), and the log gets shorter
+    // (the keyboard, a permission card): the button is looked at again each time.
+    new MutationObserver(show).observe(log, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    if (window.ResizeObserver) { new ResizeObserver(show).observe(log); }
+  }
 })();
