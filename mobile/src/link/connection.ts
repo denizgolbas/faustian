@@ -99,7 +99,11 @@ export async function pair(link: PairLink, opts: { name: string; client: ClientI
   for (const url of link.addresses) {
     try {
       // The computer's key, checked against the fingerprint in the QR code before anything is sent.
-      const r = await fetch(`${url}/k`, { cache: 'no-store' } as RequestInit);
+      // An address that does not answer (the computer's Wi-Fi address, from mobile data) is given
+      // up on like a socket that does not open, so the next address gets its turn.
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), HELLO_TIMEOUT);
+      const r = await fetch(`${url}/k`, { cache: 'no-store', signal: stop.signal } as RequestInit).finally(() => clearTimeout(timer));
       const k = await r.json();
       const pub = unb64(String(k.pub || ''));
       if (fingerprint(pub) !== link.fingerprint) { throw new PairError('wrong-key'); }
