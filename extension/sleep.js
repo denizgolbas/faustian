@@ -24,7 +24,7 @@ const path = require('path');
  * resume has been tried as well: Codex's adapter has `session/resume` but is untested here; Gemini
  * CLI, OpenCode, Grok and Antigravity either cannot resume or only by playing the chat back.
  */
-const SLEEPS = { claude: true, codex: false, gemini: false, grok: false, opencode: false, antigravity: false };
+const SLEEPS = { claude: true, codex: false, gemini: false, grok: false, opencode: false, deepseek: false, antigravity: false };
 
 /** How long the agent's CPU use is watched before it may sleep, and the most it may use meanwhile (% of one core). */
 const CPU_WINDOW_MS = 50 * 1000;

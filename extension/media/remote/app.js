@@ -9,7 +9,7 @@
   const view = $('#view');
   const STORE = 'faustian-remote-v1';
 
-  // ---- The phone's own words (the chat screen gets the computer's) ----
+  // ---- The phone's own words (the chat screen gets the computer's, asked for in this language) ----
   const tr = /^tr\b/i.test(navigator.language || '');
   // Upper-case headings follow the page's language: "LİMİTLER" in Turkish, not "LIMITLER".
   if (tr) { document.documentElement.lang = 'tr'; }
@@ -17,31 +17,52 @@
     pairTitle: 'Bilgisayarla eşleştir', pairHow: 'Bilgisayarda Faustian: Telefonu Eşleştir komutunu çalıştır ve QR kodunu telefonun kamerasıyla okut.',
     compare: 'Bilgisayarda aynı kodu gördüğünü kontrol et ve orada onayla.', pairing: 'Eşleştiriliyor…', connecting: 'Bağlanıyor…',
     offline: 'Bilgisayara ulaşılamıyor', offlineHow: 'Faustian açık mı, telefon erişimi açık mı? Evin dışındaysan bilgisayarda bir tünelin açık olması gerekir. Tünelin adresi değiştiyse QR kodunu yeniden okut.',
-    retry: 'Yeniden dene', tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
+    retry: 'Yeniden dene', why: { timeout: 'cevap yok', error: 'bağlanamadı', silent: 'bağlandı, cevap vermedi' }, pageOk: 'adres açılıyor', pageBad: 'adres açılmıyor', noNet: 'telefon çevrimdışı', sec: (n) => `${n} sn`, tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
     computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
-    chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
+    pairHowApp: 'Ana ekrandaki uygulama Safari\'den ayrı eşleşir. Bilgisayarda yeni bir QR kodu aç ve telefonun kamerasıyla okut; Safari\'de açılan sayfada "Bağlantıyı kopyala"ya dokun, sonra buraya dönüp yapıştır. (Kamerada, bağlantının yanındaki QR düğmesinden "Bağlantıyı Kopyala" da olur.)',
+    pasteOr: 'ya da eşleştirme bağlantısını yapıştır', pasteHint: 'Eşleştirme bağlantısı', paste: 'Yapıştır', pasteBad: 'Bu bir eşleştirme bağlantısı değil.', pasteOpen: 'Eşleştirme bağlantısı yapıştır', cancel: 'Vazgeç', close: 'Kapat',
+    homeTitle: 'Tam ekran aç', homeHow: 'Safari\'nin çubukları olmadan açmak için: Paylaş düğmesi, sonra "Ana Ekrana Ekle".', homeNote: 'Ana ekrandaki uygulama bilgisayarla ayrıca eşleşir; ilk açılışta nasıl yapılacağını söyler.',
+    copyOffer: 'Ana ekrandaki uygulamayı eşleştirmek için bu bağlantıyı kopyala, uygulamayı aç ve yapıştır.', copyLink: 'Bağlantıyı kopyala', copied: 'Kopyalandı. Şimdi ana ekrandaki Faustian\'ı aç ve yapıştır.',
+    chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', toBottom: 'Sohbetin sonuna git', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
     limits: 'Limitler', resets: 'sıfırlanma {0}', today: 'bugün', tomorrow: 'yarın',
     win: { win5h: '5 saatlik pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)' }, winShort: { win5h: '5 saat', winWeek: 'haftalık' },
-    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.' },
+    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.', dsBalance: 'DeepSeek API bakiyesi; token başına ücretlendirilir.', dsBalanceEmpty: 'DeepSeek bakiyesi bitti.', dsKeyInvalid: 'DeepSeek API anahtarını kabul etmedi; bilgisayarda yeniden giriş yap.' },
     refused: { denied: 'Bu dosya telefonda hiç gösterilmez (anahtarlar, parolalar, .env, .git ve hesap klasörleri).', outside: 'Telefonda yalnızca bu sohbetin klasöründeki ya da ajanının gösterdiği dosyalar açılır.', missing: 'Dosya artık yerinde değil.', notFile: 'Bu bir dosya değil.', bad: 'Geçersiz yol.', other: 'Dosya açılamadı.' },
   } : {
     pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
     compare: 'Check that the computer shows the same code, and approve it there.', pairing: 'Pairing…', connecting: 'Connecting…',
     offline: 'Cannot reach the computer', offlineHow: 'Is Faustian open, with phone access on? Away from home, the computer needs a tunnel. If the tunnel\'s address changed, scan the QR code again.',
-    retry: 'Try again', tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
+    retry: 'Try again', why: { timeout: 'no answer', error: 'could not connect', silent: 'connected, then silent' }, pageOk: 'the address opens', pageBad: 'the address does not open', noNet: 'the phone is offline', sec: (n) => `${n} s`, tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
     computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
-    chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
+    pairHowApp: 'The home-screen app pairs separately from Safari. Open a new QR code on the computer and scan it with the phone\'s camera; on the page that opens in Safari tap "Copy link", then come back here and paste it. (In the camera, the QR button beside the link also offers "Copy Link".)',
+    pasteOr: 'or paste the pairing link', pasteHint: 'Pairing link', paste: 'Paste', pasteBad: 'This is not a pairing link.', pasteOpen: 'Paste a pairing link', cancel: 'Cancel', close: 'Close',
+    homeTitle: 'Open full screen', homeHow: 'To open without Safari\'s bars: the Share button, then "Add to Home Screen".', homeNote: 'The home-screen app pairs with the computer on its own; it says how when first opened.',
+    copyOffer: 'To pair the home-screen app, copy this link, open the app and paste it.', copyLink: 'Copy link', copied: 'Copied. Now open Faustian on the home screen and paste it.',
+    chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', toBottom: 'Go to the end of the chat', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
     limits: 'Limits', resets: 'resets {0}', today: 'today', tomorrow: 'tomorrow',
     win: { win5h: '5-hour window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)' }, winShort: { win5h: '5 hours', winWeek: 'weekly' },
-    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.' },
+    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.', dsBalance: 'DeepSeek API balance; billed per token.', dsBalanceEmpty: 'The DeepSeek balance is used up.', dsKeyInvalid: 'DeepSeek did not accept the API key; sign in again on the computer.' },
     refused: { denied: 'This file is never shown on the phone (keys, passwords, .env, .git and account folders).', outside: 'The phone opens only files in this chat\'s folder, or ones its agent pointed at.', missing: 'The file is not there any more.', notFile: 'This is not a file.', bad: 'Not a valid path.', other: 'The file could not be opened.' },
   };
+  /**
+   * Opened from the home screen, without the browser's bars. On an iPhone such an app keeps its own
+   * storage, apart from Safari's: a pairing made in Safari is not here, and a QR code scanned with
+   * the camera opens Safari. So this app pairs by a pairing link that is pasted (see showPair).
+   */
+  const standalone = navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  /**
+   * An iPhone's browser, where the page can be added to the home screen and is worth adding: only
+   * the page on the web. The page a computer serves on Wi-Fi lives at that computer's address in the
+   * house, so an app made of it would open to nothing anywhere else, or after the address changes.
+   */
+  const canInstall = navigator.standalone === false && location.protocol === 'https:';
+  if (standalone) { document.documentElement.classList.add('standalone'); }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   /** A chat's state as shown: a sleeping chat (its agent stopped to free memory) says so. */
   const stateOf = (c) => (c.sleeping && c.state === 'idle' ? 'sleeping' : c.state);
@@ -70,13 +91,37 @@
   const usable = (list) => list.filter((u) => location.protocol !== 'https:' || u.startsWith('https://'));
   const wsUrl = (u) => u.replace(/^http/, 'ws').replace(/\/$/, '') + '/ws';
 
+  /**
+   * What became of the last tries to reach a computer: shown under "cannot reach", and told to the
+   * computer once it is reached again, where its log keeps them. Hosts and times only.
+   */
+  const TRAIL = 'faustian.trail';
+  let trail = [];
+  try { trail = JSON.parse(localStorage.getItem(TRAIL) || '[]'); } catch { trail = []; }
+  if (!Array.isArray(trail)) { trail = []; }
+  function note(url, how, ms) {
+    let host = ''; try { host = new URL(url).host; } catch { /* as it is */ }
+    trail.push({ at: Date.now(), host, how, ms: Math.round(ms), online: navigator.onLine !== false, seen: document.visibilityState === 'visible' });
+    trail = trail.slice(-30);
+    try { localStorage.setItem(TRAIL, JSON.stringify(trail)); } catch { /* no room */ }
+  }
+  /** Whether the address answers plain HTTPS: tells a computer that is away from a connection that will not open. */
+  async function probe(url) {
+    const started = Date.now();
+    try {
+      const r = await fetch(url.replace(/\/$/, '') + '/k', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      note(url, r.ok ? 'page-ok' : 'page-bad', Date.now() - started);
+    } catch { note(url, 'page-bad', Date.now() - started); }
+  }
+
   function open(url, timeout = 5000) {
     return new Promise((resolve) => {
+      const started = Date.now();
       let s;
-      try { s = new WebSocket(wsUrl(url)); } catch { resolve(null); return; }
-      const timer = setTimeout(() => { s.close(); resolve(null); }, timeout);
+      try { s = new WebSocket(wsUrl(url)); } catch { note(url, 'error', 0); resolve(null); return; }
+      const timer = setTimeout(() => { s.onerror = null; s.close(); note(url, 'timeout', Date.now() - started); resolve(null); }, timeout);
       s.onopen = () => { clearTimeout(timer); resolve(s); };
-      s.onerror = () => { clearTimeout(timer); resolve(null); };
+      s.onerror = () => { clearTimeout(timer); note(url, 'error', Date.now() - started); resolve(null); };
     });
   }
 
@@ -113,6 +158,23 @@
     for (const done of asked) { done({ ok: false, error: W.offline }); }
   }
 
+  /** Tries in a row that did not reach the computer. */
+  let fails = 0;
+  /**
+   * A page that has been in the background for long can lose the ability to connect at all, while a
+   * page loaded anew connects at once. So after three tries in a row, when the address itself still
+   * answers, the page loads itself anew, once in three minutes; the open chat opens again (recall).
+   */
+  function freshPage() {
+    const last = trail[trail.length - 1];
+    if (fails < 3 || document.visibilityState !== 'visible' || !last || last.how !== 'page-ok') { return; }
+    let before = 0; try { before = Number(sessionStorage.getItem('faustian.fresh')) || 0; } catch { return; }
+    if (Date.now() - before < 3 * 60 * 1000) { return; }
+    try { sessionStorage.setItem('faustian.fresh', String(Date.now())); } catch { return; }
+    note(location.href, 'reload', 0);
+    location.reload();
+  }
+
   async function connect(fp) {
     const pc = store.computers[fp];
     if (!pc) { showPair(); return; }
@@ -129,7 +191,13 @@
       if (chats.length && computer && computer.fp === fp) { showChats(); view.classList.add('stale'); }
       else { following = null; $('#back').hidden = true; screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.connecting)}</p></div>`); }
     }
-    const failed = () => { trying = 0; if (kept()) { status(W.offline, ''); again(fp, 5000); } else { showOffline(fp); } };
+    const failed = () => {
+      trying = 0;
+      fails++;
+      if (kept()) { status(W.offline, ''); again(fp, 5000); } else { showOffline(fp); }
+      const first = usable(pc.addresses || [])[0];
+      if (first) { probe(first).then(() => { if (turn === attempt && !sock) { whyOffline(); freshPage(); } }); }
+    };
     const got = await reach(pc.addresses || []);
     if (turn !== attempt) { if (got) { got.s.close(); } return; }
     if (!got) { failed(); return; }
@@ -138,8 +206,15 @@
     const hello = await nextFrame(got.s, 8000);
     if (turn !== attempt) { got.s.close(); return; }
     if (!hello || hello.t !== 'hello') {
+      if (!hello) { note(got.url, 'silent', 8000); }
       got.s.onclose = null; got.s.close();
-      if (hello && hello.e === 'unknown-device') { trying = 0; delete store.computers[fp]; save(store); following = null; $('#tabs').hidden = true; $('#back').hidden = true; previews.close(); message(W.unknown); return; }
+      if (hello && hello.e === 'unknown-device') { trying = 0; delete store.computers[fp]; save(store); following = null; $('#tabs').hidden = true; $('#back').hidden = true; previews.close();
+        // Removed on the computer, and a QR code was just scanned: its code pairs this phone again.
+        const redo = scanned && scanned.fp === fp && Date.now() < scanned.until ? scanned.params : null;
+        scanned = null;
+        if (redo) { pair(redo); } else { message(W.unknown); }
+        return;
+      }
       failed(); return;
     }
     start(got, fp, C.sessionKeys(C.x25519(C.unb64(pc.priv), C.unb64(pc.hubPub)), n, C.unb64(hello.n)));
@@ -156,10 +231,14 @@
     sock.onmessage = (e) => {
       let frame; try { frame = JSON.parse(e.data); } catch { return; }
       const m = channel.unwrap(frame);
-      if (m) { onMessage(m); } else { s.close(); }
+      if (!m) { s.close(); return; }
+      // In the order they came: a compressed message (a whole chat) is unpacked without the ones
+      // after it overtaking it.
+      inbox = inbox.then(async () => { if (sock === s) { onMessage(m.t === 'z' ? await unpack(m.d) : m); } }).catch(() => { if (sock === s) { s.close(); } });
     };
     s.onclose = () => { if (sock !== s) { return; } drop(); status(W.offline, ''); again(fp, 3000); };
-    send({ t: 'auth' });
+    // The chat's strings come from the computer; saying the page's language gets them in it.
+    send({ t: 'auth', lang: tr ? 'tr' : 'en', z: CAN_UNPACK, tail: true });
   }
 
   /** The chat that was open is followed again on a new connection: the computer sends all of it, into the same frame. */
@@ -190,6 +269,17 @@
   window.addEventListener('online', wake);
 
   function send(m) { if (sock && channel) { sock.send(JSON.stringify(channel.wrap(m))); } }
+  /** Whether this browser unpacks what the computer compresses (long messages come several times smaller). */
+  const CAN_UNPACK = typeof DecompressionStream === 'function' && typeof Response === 'function';
+  /** The messages being handled, one after another. */
+  let inbox = Promise.resolve();
+  /** A compressed message (`t: 'z'`): its base64 text unpacked and parsed. */
+  async function unpack(d) {
+    const bytes = Uint8Array.from(atob(d), (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return JSON.parse(await new Response(stream).text());
+  }
+
   function request(m, timeout = 60000) {
     return new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ ...m, id }); setTimeout(() => { chunks.delete(id); if (waiting.delete(id)) { resolve({ ok: false, error: 'timeout' }); } }, timeout); });
   }
@@ -198,6 +288,9 @@
     switch (m.t) {
       case 'ready': {
         strings = m.strings || {};
+        fails = 0;
+        if ((m.features || []).includes('trouble') && trail.some((t) => t.how !== 'page-ok')) { send({ t: 'trouble', log: trail }); }
+        trail = []; try { localStorage.removeItem(TRAIL); } catch { /* nothing kept */ }
         const pc = store.computers[computer.fp];
         pc.name = m.computer; pc.addresses = mergeAddresses(m.addresses, pc.addresses); save(store);
         status(computer.url.startsWith('https://') ? W.tunnel : W.wifi, 'on');
@@ -264,6 +357,8 @@
   function mergeAddresses(fresh, old) { return [...new Set([...(fresh || []), ...(old || [])])].slice(0, 8); }
 
   // ---- Pairing ----
+  /** The QR code last scanned for a computer this phone already knows, while its code is good. */
+  let scanned = null;
   async function pair(params) {
     pairing = true;
     try { await pairWith(params); } finally { pairing = false; }
@@ -275,7 +370,14 @@
     history.replaceState(null, '', location.pathname); // the code is not left in the address bar
     if (!fp) { showPair(); return; }
     // Already paired with this computer: the QR code only brings new addresses.
-    if (store.computers[fp]) { store.computers[fp].addresses = mergeAddresses(list, store.computers[fp].addresses); save(store); connect(fp); return; }
+    if (store.computers[fp]) {
+      store.computers[fp].addresses = mergeAddresses(list, store.computers[fp].addresses);
+      save(store);
+      // Unless the computer no longer knows this phone: then the code is used after all (see connect).
+      scanned = code ? { fp, params, until: Date.now() + 2 * 60 * 1000 } : null;
+      connect(fp);
+      return;
+    }
     if (!code) { showPair(); return; }
     screen(`<div class="center"><div class="spin"></div><p class="note">${esc(W.pairing)}</p></div>`);
     status(W.pairing, 'wait');
@@ -319,20 +421,120 @@
 
   // ---- Screens ----
   function screen(html, frame) { view.className = frame ? 'frame' : ''; view.innerHTML = html; }
-  function status(text, kind) { const l = $('#link'); l.textContent = text || ''; l.className = `link ${kind || ''}`; }
-  function message(text) { screen(`<div class="center"><p>${esc(text)}</p></div>`); status('', ''); }
-  function showPair() {
+  /** How the connection is, as last said: beside an open chat only its dot fits, so the chat's header says the rest. */
+  let linked = { text: '', kind: '' };
+  function status(text, kind) {
+    linked = { text: text || '', kind: kind || '' };
+    const l = $('#link'); l.textContent = linked.text; l.className = `link ${linked.kind}`;
+    updateHeader();
+  }
+  /** A screen that only says something. The home-screen app has no address bar and no reload, so there it also leads on to the pairing screen. */
+  function message(text) {
+    screen(`<div class="center"><p>${esc(text)}</p>${standalone ? `<button class="secondary" id="topair">${esc(W.pairTitle)}</button>` : ''}</div>`);
     status('', '');
-    screen(`<div class="center"><h2>${esc(W.pairTitle)}</h2><p class="note">${esc(W.pairHow)}</p></div>`);
+    const b = $('#topair'); if (b) { b.onclick = () => showPair(); }
+  }
+  /** What a pairing link carries after its #: null when the text is not such a link. */
+  function linkParams(text) {
+    const s = String(text || '').trim();
+    const at = s.indexOf('#');
+    if (at < 0) { return null; }
+    const p = new URLSearchParams(s.slice(at + 1));
+    return p.get('h') && p.get('a') ? p : null;
+  }
+  /**
+   * The pairing screen. A browser is paired by scanning the QR code, which opens this page with the
+   * link. The home-screen app cannot be opened that way, so the link can be pasted too: into the
+   * field, or with one touch where the phone lets a page read what was copied. `fp` is the computer
+   * to go back to when this was opened over one that is paired already.
+   */
+  function showPair(fp) {
+    status('', '');
+    const canRead = !!(navigator.clipboard && navigator.clipboard.readText);
+    screen(`<div class="center"><h2>${esc(W.pairTitle)}</h2><p class="note">${esc(standalone ? W.pairHowApp : W.pairHow)}</p>
+      ${standalone ? '' : `<p class="note or">${esc(W.pasteOr)}</p>`}
+      <div class="paste"><input id="plink" type="url" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="${esc(W.pasteHint)}" aria-label="${esc(W.pasteHint)}">${canRead ? `<button class="secondary" id="ppaste">${esc(W.paste)}</button>` : ''}</div>
+      <p class="warn" id="pbad"></p>${fp ? `<button class="secondary" id="pcancel">${esc(W.cancel)}</button>` : ''}</div>`);
+    const input = $('#plink');
+    const use = (text) => {
+      const p = linkParams(text);
+      if (p) { pair(p); } else { $('#pbad').textContent = String(text || '').trim() ? W.pasteBad : ''; }
+    };
+    // A link that is pasted is used at once; there is nothing to type here.
+    input.oninput = () => use(input.value);
+    if (canRead) {
+      $('#ppaste').onclick = async () => {
+        let text = '';
+        try { text = await navigator.clipboard.readText(); } catch { input.focus(); return; }
+        input.value = text;
+        use(text);
+      };
+    }
+    if (fp) { $('#pcancel').onclick = () => { pairing = false; connect(fp); }; }
+  }
+  /**
+   * The pairing screen over a computer that is paired but not reached: the home-screen app's way to
+   * take a new address (a tunnel's address changes), where a browser would scan the QR code again.
+   * Tries to connect stop meanwhile, as they do during a pairing, so the screen is not taken away.
+   */
+  function repair(fp) {
+    attempt++;
+    clearTimeout(retry);
+    pairing = true;
+    following = null; previews.close();
+    $('#tabs').hidden = true; $('#back').hidden = true; $('#sub').textContent = '';
+    showPair(fp);
+  }
+  $('#link').onclick = () => { const fp = store.current; if (standalone && !sock && !pairing && fp && store.computers[fp]) { repair(fp); } };
+
+  /**
+   * In Safari, a QR code scanned for a computer this browser is paired with already: its code is
+   * still unused, so the link can pair the home-screen app. It is offered for copying, for as long
+   * as the code is good.
+   */
+  function offerLink(href) {
+    const el = document.createElement('div');
+    el.className = 'offer';
+    el.innerHTML = `<p>${esc(W.copyOffer)}</p><button class="secondary" data-do="copy">${esc(W.copyLink)}</button><button class="x" data-do="close" aria-label="${esc(W.close)}">×</button>`;
+    document.body.appendChild(el);
+    const gone = setTimeout(() => el.remove(), 2 * 60 * 1000);
+    el.querySelector('[data-do=close]').onclick = () => { clearTimeout(gone); el.remove(); };
+    el.querySelector('[data-do=copy]').onclick = async () => {
+      try { await navigator.clipboard.writeText(href); } catch { return; }
+      el.querySelector('p').textContent = W.copied;
+      el.querySelector('[data-do=copy]').remove();
+    };
+  }
+
+  /** Said once, until it is closed: how to add the page to the home screen, where it opens without Safari's bars. */
+  const HOME_HINT = 'faustian.home';
+  function homeHint() {
+    let closed = true; try { closed = !!localStorage.getItem(HOME_HINT); } catch { /* not said */ }
+    if (!canInstall || closed) { return ''; }
+    return `<div class="hint" id="home"><b>${esc(W.homeTitle)}</b><button class="x" id="homex" aria-label="${esc(W.close)}">×</button><p>${esc(W.homeHow)}</p><p>${esc(W.homeNote)}</p></div>`;
   }
   function showOffline(fp) {
     status(W.offline, '');
-    screen(`<div class="center"><h2>${esc(W.offline)}</h2><p class="note">${esc(W.offlineHow)}</p>${fp ? `<button class="secondary" id="retry">${esc(W.retry)}</button>` : ''}</div>`);
+    screen(`<div class="center"><h2>${esc(W.offline)}</h2><p class="note">${esc(W.offlineHow)}</p>${fp ? `<button class="secondary" id="retry">${esc(W.retry)}</button>` : ''}${standalone ? `<button class="secondary" id="repair">${esc(W.pasteOpen)}</button>` : ''}<p class="why" id="why"></p></div>`);
     const b = $('#retry'); if (b) { b.onclick = () => connect(fp); }
+    const paste = $('#repair'); if (paste) { paste.onclick = () => (fp ? repair(fp) : showPair()); }
+    whyOffline();
     if (fp) { again(fp, 15000); }
   }
+  /** Under "cannot reach": the last try, in a few words. */
+  function whyOffline() {
+    const box = $('#why');
+    if (!box) { return; }
+    const tries = trail.filter((t) => W.why[t.how]);
+    const last = tries[tries.length - 1];
+    if (!last || Date.now() - last.at > 60000) { box.textContent = ''; return; }
+    const page = trail[trail.length - 1];
+    const parts = [last.host, `${W.why[last.how]} (${W.sec((last.ms / 1000).toFixed(1))})`];
+    if (!last.online) { parts.push(W.noNet); } else if (page && page.at >= last.at && /^page-/.test(page.how)) { parts.push(page.how === 'page-ok' ? W.pageOk : W.pageBad); }
+    box.textContent = parts.join(' · ');
+  }
 
-  const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
+  const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a', deepseek: '#4d6bfe' }[c.tool] || '#888';
   // ---- More than one computer paired: which one each chat is on, and a switch between them ----
 
   const paired = () => Object.keys(store.computers);
@@ -406,28 +608,49 @@
     const order = { permission: 0, running: 1, starting: 2 };
     const list = [...chats].sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || (b.lastActivity || 0) - (a.lastActivity || 0));
     const rows = list.map((c) => `<button class="chat ${esc(stateOf(c))}" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(stateOf(c))}">${esc(W.states[stateOf(c)] || stateOf(c))}</span><span class="when">${esc(ago(c.lastActivity))}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
-    screen(`<div class="pad">${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button><div id="usage">${usageHtml()}</div></div>`);
+    screen(`<div class="pad">${homeHint()}${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button><div id="usage">${usageHtml()}</div></div>`);
     view.querySelectorAll('.chat').forEach((b) => { b.onclick = () => openChat(b.dataset.key); });
     view.querySelectorAll('.machine').forEach((b) => { b.onclick = () => switchTo(b.dataset.fp); });
     $('#new').onclick = () => newAgent();
+    const x = $('#homex');
+    if (x) { x.onclick = () => { try { localStorage.setItem(HOME_HINT, '1'); } catch { /* said again next time */ } $('#home').remove(); }; }
   }
 
+  /**
+   * The header of the chat that is open: its name, and under it the state first, in its colour;
+   * while the computer is not reached, that is said in its place. What follows (the computer when
+   * there are several, the tool, the account, the project) is shown only as far as it fits whole:
+   * a part that would be cut off is left out, the last one first.
+   */
   function updateHeader() {
-    if (!following) { return; }
+    if (!following || !following.key) { return; }
     const c = chats.find((x) => x.key === following.key);
-    if (c) { $('#heading').textContent = c.nickname; $('#sub').textContent = [paired().length > 1 && computer ? nameOf(computer.fp) : '', W.states[stateOf(c)] || stateOf(c), c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '); }
+    if (!c) { return; }
+    $('#heading').textContent = c.nickname;
+    const sub = $('#sub');
+    const away = linked.kind !== 'on' && linked.text;
+    const lead = away ? `<i class="st ${linked.kind === 'wait' ? 'wait' : 'off'}">${esc(linked.text)}</i>` : `<i class="st ${esc(stateOf(c))}">${esc(W.states[stateOf(c)] || stateOf(c))}</i>`;
+    const rest = [paired().length > 1 && computer ? nameOf(computer.fp) : '', c.toolName, c.accountLabel, c.project].filter(Boolean);
+    for (;;) {
+      sub.innerHTML = lead + rest.map((p) => ` · ${esc(p)}`).join('');
+      if (!rest.length || sub.scrollWidth <= sub.clientWidth) { break; }
+      rest.pop();
+    }
   }
+  // Turned, or made wider: more of it may fit.
+  window.addEventListener('resize', updateHeader);
 
   /** Chat or Previews, while a chat is open. The hidden one stays as it was, its place kept. */
   function showTab(which) {
     if (!following || !following.frame) { return; }
-    $('#tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === which));
+    $('#tabs').querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === which); b.setAttribute('aria-pressed', String(b.dataset.tab === which)); });
     const before = following.tab;
     following.tab = which;
     if (which === 'previews' && before !== 'previews') { previews.showTab(); }
     if (which === 'chat' && before !== 'chat') { previews.hideTab(); }
     following.frame.hidden = which !== 'chat';
     view.querySelectorAll('iframe.previews').forEach((f) => { f.hidden = which !== 'previews'; });
+    foot();
   }
 
   function toast(text) {
@@ -438,6 +661,11 @@
     setTimeout(() => el.remove(), 3500);
   }
 
+  /** The two views of an open chat, as pictures: a speech bubble, and a page with a part of it marked. */
+  const ICON = {
+    chat: '<svg viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3.5h11a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H9.2l-3.9 3v-3h-.8a2 2 0 0 1-2-2V5.5a2 2 0 0 1 2-2z"/></svg>',
+    previews: '<svg viewBox="0 0 20 20" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.8" y="3.5" width="14.4" height="13" rx="2"/><path d="M2.8 7.5h14.4M8 7.5v9"/></svg>',
+  };
   function openChat(key) {
     if (following) { send({ t: 'unfollow', chat: following.key }); }
     previews.close();
@@ -446,7 +674,8 @@
     remember(key);
     step();
     const tabs = $('#tabs');
-    tabs.innerHTML = `<button data-tab="chat" class="on">${esc(W.chatTab)}</button><button data-tab="previews">${esc(W.previewsTab)}</button>`;
+    // The switch sits in the header, so it is two small pictures; their names are for a screen reader.
+    tabs.innerHTML = `<button data-tab="chat" class="on" aria-pressed="true" aria-label="${esc(W.chatTab)}" title="${esc(W.chatTab)}">${ICON.chat}</button><button data-tab="previews" aria-pressed="false" aria-label="${esc(W.previewsTab)}" title="${esc(W.previewsTab)}">${ICON.previews}</button>`;
     tabs.hidden = false;
     tabs.querySelectorAll('button').forEach((b) => { b.onclick = () => showTab(b.dataset.tab); });
     $('#back').hidden = false;
@@ -457,7 +686,7 @@
     screen('', true);
     view.appendChild(frame);
     following.frame = frame;
-    frame.onload = () => request({ t: 'follow', chat: key });
+    frame.onload = () => { foot(); request({ t: 'follow', chat: key }); };
   }
 
   /** What the chat screen asks for: some things are done here on the phone, the rest goes to the computer. */
@@ -541,12 +770,59 @@
   window.addEventListener('popstate', () => { if (following) { leaveChat(); } });
 
   // The chat frame asks the page for the computer's strings before chat.js starts. A diff opens
-  // on the phone, not in an editor, so its link says so.
-  window.FaustianPhone = { strings: () => ({ ...(strings || {}), openDiff: (strings && strings.phoneShowDiff) || W.showDiff }) };
+  // on the phone, not in an editor, so its link says so; the button to the end of the chat is the
+  // phone's own (frame.js), and so is its name.
+  window.FaustianPhone = { strings: () => ({ ...(strings || {}), openDiff: (strings && strings.phoneShowDiff) || W.showDiff, phoneToBottom: W.toBottom }) };
+
+  // ---- The keyboard ----
+  // iOS does not make the page smaller for the keyboard: it slides the whole page up, the header out
+  // of sight, and the box can end up behind the keys. So the page is given the height that is really
+  // seen and kept at the top; and while the keyboard is up, the line under the chat's name and
+  // the composer's chips are hidden (body.typing, and the same on the chat's frame), so more of the
+  // chat stays in view. The switch between chat and previews costs no row, so it stays.
+  /**
+   * The bottom edge of a phone without a home button belongs to the bar that is swiped up. The
+   * chat's frame leaves that room itself where the phone tells a frame how much it is; where it
+   * does not, the page leaves it around the frame. Not while the keyboard is up: it covers that edge.
+   */
+  const edge = document.createElement('div');
+  edge.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none';
+  document.body.appendChild(edge);
+  function foot() {
+    const shown = [...view.querySelectorAll('iframe')].find((f) => !f.hidden);
+    let need = view.classList.contains('frame') && shown && !document.body.classList.contains('typing') ? edge.offsetHeight : 0;
+    if (need) {
+      try { need -= parseFloat(getComputedStyle(shown.contentDocument.body).paddingBottom) || 0; } catch { /* a frame not loaded yet */ }
+    }
+    view.style.paddingBottom = need > 0 ? `${need}px` : '';
+  }
+  const seen = window.visualViewport;
+  if (seen) {
+    let full = 0, wide = 0;
+    const fit = () => {
+      if (seen.width !== wide) { wide = seen.width; full = 0; } // turned: measure anew
+      full = Math.max(full, seen.height);
+      const typing = full - seen.height > 150;
+      document.body.style.height = `${Math.round(seen.height)}px`;
+      document.body.classList.toggle('typing', typing);
+      const inner = following && following.frame && following.frame.contentDocument;
+      if (inner && inner.documentElement) { inner.documentElement.classList.toggle('typing', typing); }
+      foot();
+      if (window.scrollY || seen.offsetTop) { window.scrollTo(0, 0); }
+    };
+    seen.addEventListener('resize', fit);
+    seen.addEventListener('scroll', fit);
+    fit();
+  }
 
   // ---- Start ----
   const params = new URLSearchParams(location.hash.slice(1));
-  if (params.get('h')) { pair(params); }
+  if (params.get('h')) {
+    // Kept before the pairing takes the code out of the address bar.
+    const href = location.href;
+    if (canInstall && params.get('c') && store.computers[params.get('h')] && navigator.clipboard && navigator.clipboard.writeText) { offerLink(href); }
+    pair(params);
+  }
   else if (store.current && store.computers[store.current]) { recall(store.current); connect(store.current); }
   else { const first = Object.keys(store.computers)[0]; if (first) { store.current = first; recall(first); connect(first); } else { showPair(); } }
 })();

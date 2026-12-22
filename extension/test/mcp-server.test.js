@@ -69,7 +69,7 @@ async function main() {
   await w.remote.call('settings', { agentsMayCreate: true });
   check('with agentsMayCreate on, an agent also sees create_project', JSON.stringify(await agent.tools()) === JSON.stringify([...AGENT_TOOLS, ...PROJECT_TOOLS].sort()));
   const createTool = (await agent.request('tools/list', {})).result.tools.find((x) => x.name === 'create_project');
-  check('create_project requires folder and title, and says where an agent may create one', createTool && createTool.inputSchema.required.join() === 'folder,title' && /own folder/.test(createTool.description) && /3 a day/.test(createTool.description));
+  check('create_project requires folder and title, and says where an agent may create one', createTool && createTool.inputSchema.required.join() === 'folder,title' && /own folder/.test(createTool.description) && !/a day/.test(createTool.description));
   await w.remote.call('settings', { agentsMayCreate: false });
   check('with it off, not', JSON.stringify(await agent.tools()) === JSON.stringify(AGENT_TOOLS));
   await w.remote.call('settings', { agentsMayCreate: true });

@@ -1273,7 +1273,7 @@ function create(hub) {
       const no = reachThere(caller, l, s, theirChat);
       if (no) { return { ok: false, error: no }; }
       const pending = [...hub.mcpHub.messages.values()].filter((m) => m.from === caller.id && !m.done && m.to).map((m) => m.created);
-      const out = await hub.ask(caller.win, { kind: 'outgoing', chat: caller.chat, to: toName, starting: false, pending });
+      const out = await hub.ask(caller.win, { kind: 'outgoing', chat: caller.chat, to: toName, starting: false, pending }, 125000);
       if (!out.ok) { return out; }
       hops = out.data.hops;
       extra = { nickname: out.data.nickname, toolName: out.data.toolName };
@@ -1316,7 +1316,7 @@ function create(hub) {
       if (settingsHere && settingsHere.mayStart === false) { return { ok: false, error: 'Faustian is set not to let agents start agents (faustian.mcp.agentsMayStart).' }; }
       if (args.prompt) {
         const pending = [...hub.mcpHub.messages.values()].filter((m) => m.from === caller.id && !m.done && m.to).map((m) => m.created);
-        const out = await hub.ask(caller.win, { kind: 'outgoing', chat: caller.chat, to: `a new agent on ${l.name}`, starting: true, pending });
+        const out = await hub.ask(caller.win, { kind: 'outgoing', chat: caller.chat, to: `a new agent on ${l.name}`, starting: true, pending }, 125000);
         if (!out.ok) { return out; }
         extra = { nickname: out.data.nickname, toolName: out.data.toolName };
       } else {

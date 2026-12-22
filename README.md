@@ -6,7 +6,7 @@
 
 <p align="center"><a href="https://denizgolbas.github.io/faustian/">Website</a> · <a href="https://github.com/denizgolbas/faustian/releases">Download</a> · <a href="docs/features.md">All features</a></p>
 
-Run Claude Code, Codex, Gemini, OpenCode, Antigravity and Grok side by side, one agent per tab, each with the account you pick. Faustian is [VSCodium](https://vscodium.com) with an agent workspace built in, so the editor itself is the one you already know.
+Run Claude Code, Codex, Gemini, OpenCode, DeepSeek, Antigravity and Grok side by side, one agent per tab, each with the account you pick. Faustian is [VSCodium](https://vscodium.com) with an agent workspace built in, so the editor itself is the one you already know.
 
 ![Faustian: accounts on the left, a chat with a diff and a permission card in the middle, the chat's previews on the right](docs/images/overview.png)
 
@@ -39,7 +39,7 @@ Download the build for your machine from [Releases](../../releases).
 
 Faustian tells you when a new release is out. Settings, chats and accounts are kept when you update.
 
-**Requirements:** macOS, Linux or Windows; Node.js 22 or newer, and the agent CLIs you want to use (`claude`, `codex`, `gemini`, `opencode`, `agy`, `grok`), installed and signed in.
+**Requirements:** macOS, Linux or Windows; Node.js 22 or newer, and the agent CLIs you want to use (`claude`, `codex`, `gemini`, `opencode`, `agy`, `grok`), installed and signed in. DeepSeek runs on `opencode` with a DeepSeek API key.
 
 ## Quick start
 

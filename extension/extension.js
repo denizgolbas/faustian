@@ -44,11 +44,11 @@ const { t } = i18n;
 const HOME = os.homedir();
 const DATA_DIR = path.join(HOME, '.faustian');
 // How agents are started, shared with a job's runner (see core/agents.js).
-const { ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, TOOLS, binaryOf, which, accountEnv, commandFor, nativeMcp } = require('./core/agents');
+const { ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, TOOLS, binaryOf, notInstalledText, which, accountEnv, commandFor, nativeMcp } = require('./core/agents');
 const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.116.0', '@agentclientprotocol/codex-acp@2.13.0'];
 
 /** Each tool's own colour, used by the first account of that tool. */
-const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
+const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283', deepseek: '#4d6bfe' };
 /** Colours handed to further accounts, so two accounts of one tool can be told apart. */
 const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
 
@@ -177,9 +177,9 @@ function slug(text) {
  * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
  */
 async function addAccount() {
-  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
+  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id, ...(def.via ? { description: t('viaTool', TOOLS[def.via].name) } : {}) })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
-  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(notInstalledText(tool.id)); return; }
   const wasHidden = hiddenDefaults().includes(tool.id);
   if (TOOLS[tool.id].single) {
     // One sign-in only: adding means having its card (back) and signing in to it.
@@ -942,7 +942,7 @@ function toggleLink(aId, bId) {
  * Looks for `@Name: message` lines in an agent's reply and delivers each to the connected agent of
  * that name. A counter stops two agents from talking forever without the user.
  */
-function autoRelay(session, reply) {
+async function autoRelay(session, reply) {
   const peers = linkedTo(session);
   if (!reply || !peers.length) { return; }
   for (const line of reply.split('\n')) {
@@ -952,8 +952,12 @@ function autoRelay(session, reply) {
     const target = match && peers.find((p) => { const name = p.nickname.toLocaleLowerCase('tr-TR'); return name === said || name.split(' ').pop() === said; });
     if (!target) { continue; }
     if (session.autoRelays >= AUTO_RELAY_LIMIT) {
-      session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
-      return;
+      // Not a stop: the user is asked, and Allow starts the count again.
+      if (!await agentLink.more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {
+        session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
+        return;
+      }
+      session.autoRelays = 0;
     }
     session.autoRelays += 1;
     log('relay sent', { from: session.nickname, to: target.nickname, toState: target.state, chars: match[2].length, count: session.autoRelays });
@@ -1985,7 +1989,7 @@ function attachPanel(context, session, panel) {
     giveDraft(open.get(session.id), texts.join('\n\n'), true);
     session.append({ kind: 'notice', text: t('notSentBack') });
   };
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); workitems.turnEnded(session, reply); };
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message })); workitems.turnEnded(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
@@ -2394,6 +2398,7 @@ function activate(context) {
     t,
     log,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+    languages: () => i18n.tables(),
     sessionOf: (id) => open.get(id)?.session || null,
     sessions: () => [...open.values()].map((o) => o.session),
     chatAction: (session, m) => chatAction(context, session, m, () => {}),

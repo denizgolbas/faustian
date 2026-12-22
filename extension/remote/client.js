@@ -22,6 +22,8 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
 const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
+/** When this build's hub code was written to disk: a hub started from older code is replaced too. */
+const BUILT = (() => { try { return fs.statSync(path.join(__dirname, 'hub.js')).mtimeMs; } catch { return 0; } })();
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -131,7 +133,9 @@ async function join(start) {
   });
   s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); statusChanged(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
-  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
+  // `strings` are in the editor's language; `languages` holds every language's, so that the hub can
+  // give a phone the chat's strings in the phone's own language.
+  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings(), ...(host.languages ? { languages: host.languages() } : {}) });
   await sendConfig(false);
   sendChats();
   // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
@@ -164,8 +168,9 @@ async function onHub(m) {
       windowId = m.window;
       // A hub from an older build (one that ran only for phone access, or one without a service
       // this window uses) is asked to end; the window then starts the current one.
-      if (!m.protocol || m.protocol < PROTOCOL || NEEDS.some((f) => !(m.features || []).includes(f))) {
-        log('replacing an older hub', { protocol: m.protocol || 1, features: m.features || [] });
+      // So is a hub that an update of the app left running its old code.
+      if (!m.protocol || m.protocol < PROTOCOL || NEEDS.some((f) => !(m.features || []).includes(f)) || (BUILT && (m.built || 0) < BUILT)) {
+        log('replacing an older hub', { protocol: m.protocol || 1, features: m.features || [], built: m.built || 0 });
         send({ t: m.protocol ? 'quit' : 'off' });
       }
       break;
@@ -257,7 +262,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems':
         return await host.agentLink.answer(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };

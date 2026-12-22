@@ -2,7 +2,7 @@
 
 The longer description of each feature, moved out of the README. For a short overview see the [README](../README.md).
 
-- **Any agent in any tab.** Every chat tab runs the agent and account you pick for it, so Claude, Codex, Antigravity, Grok, OpenCode and Gemini can work side by side in one window, in the same project or in different ones.
+- **Any agent in any tab.** Every chat tab runs the agent and account you pick for it, so Claude, Codex, Antigravity, Grok, OpenCode, DeepSeek and Gemini can work side by side in one window, in the same project or in different ones.
 - **One chat for every agent.** The same timeline, diff boxes, permission cards and composer whether the agent is Claude, Codex or Gemini.
 - **Pick the account per chat.** Each account has its own directory, so several Claude, Codex or Gemini sign-ins can live side by side. Faustian never uses a tool's usual sign-in (`~/.claude`, `~/.codex`), which changes whenever you sign in to another account in the terminal; older cards that did are moved to a folder of their own and keep their earlier chats and settings through links. Only Antigravity, which has a single sign-in, uses its own.
 - **Sign-in in the account's own browser window.** A sign-in page opens in a Chrome/Edge/Chromium profile kept for that account (`~/.faustian/browser/<account>`), never in your everyday browser, which would approve with whatever account is open there. Claude signs in through it directly; Codex uses its device code (copied for you). Each account's window remembers its own sign-in for next time.
@@ -48,5 +48,7 @@ The usage shown for Claude comes from the endpoint behind Claude Code's own usag
 Google retired Gemini CLI's sign-in for individual accounts in favour of Antigravity. Antigravity keeps a single sign-in in the system keyring, so Faustian shows one Antigravity account.
 
 OpenCode needs no sign-in to start: without one it offers its free models. It keeps one sign-in per model provider (DeepSeek, OpenRouter, Anthropic and so on), so a Faustian account for OpenCode is a set of provider sign-ins with its own chat history.
+
+DeepSeek runs on OpenCode, with DeepSeek's own API as the model provider; DeepSeek's documentation lists OpenCode among its agent integrations, and OpenCode speaks ACP itself, so no adapter is involved. Adding a DeepSeek account opens OpenCode's sign-in for DeepSeek in a terminal, where you paste a DeepSeek API key yourself (DeepSeek has no browser sign-in for its API). OpenCode keeps the key in the account's own folder (`opencode/auth.json`, readable only by you); Faustian reads it only to ask DeepSeek for the account's balance, which the card shows. The DeepSeek API is billed per token from a topped-up balance. A new DeepSeek chat starts on `deepseek-flash`; the composer offers `deepseek-v4-pro` and the thinking effort (low, high, max), and every other model OpenCode offers stays selectable.
 
 Claude and Codex need two small adapter packages; Faustian offers to install them into `~/.faustian/adapters` the first time you start one of those agents.
