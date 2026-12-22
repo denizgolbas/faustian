@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "L'éditeur après la modification d'un agent : les lignes modifiées dans la couleur de l'agent, avec son nom, et ses initiales sur le fichier"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "L'onglet des statistiques : les tokens de cette semaine et de ce mois, et un graphique hebdomadaire par compte"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Cartes de compte avec forfait, limites d'utilisation et boutons"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "L'onglet des statistiques : les tokens de cette semaine et de ce mois, et un graphique hebdomadaire par compte"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Une demande d'autorisation sur le téléphone, avec les boutons Allow et Reject"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Vidéo : une demande d'autorisation à laquelle on répond sur le téléphone, et la même carte qui change au même moment dans la fenêtre de Faustian"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Un projet sous forme d'arbre de tâches, avec leur état et leur avancement"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Vidéo : Start sur une tâche, sa conversation qui s'ouvre, l'agent qui termine, puis Review et Accept, et la tâche parente qui passe au vert"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "L'aperçu avec la carte d'une exécution et une app iOS en cours d'exécution sur un simulateur"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Vidéo : un clic sur Run, la compilation, l'app sur un simulateur iOS dans l'aperçu à côté de la conversation, et deux touchers sur son écran"
   },
   "docker.alt": {
     "en": "299f0abf",

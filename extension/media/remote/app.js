@@ -154,7 +154,7 @@
     sock = null; channel = null;
     if (s) { s.onclose = null; s.onmessage = null; try { s.close(); } catch { /* already closed */ } }
     const asked = [...waiting.values()];
-    waiting.clear(); chunks.clear();
+    waiting.clear(); chunks.clear(); hideAsk();
     for (const done of asked) { done({ ok: false, error: W.offline }); }
   }
 
@@ -317,6 +317,9 @@
         if (done) { waiting.delete(m.id); done(m); }
         break;
       }
+      // An "Allow?" question of the computer (an agent past a usual amount, or reaching another chat).
+      case 'ask': if (typeof m.id === 'string' && typeof m.text === 'string') { showAsk(m); } break;
+      case 'askDone': hideAsk(m.id); break;
       case 'devFrame': previews.frame(m); break;
       case 'sims': previews.sims(m); break;
       default:
@@ -652,6 +655,21 @@
     view.querySelectorAll('iframe.previews').forEach((f) => { f.hidden = which !== 'previews'; });
     foot();
   }
+
+  /**
+   * The computer's "Allow?" questions, over whatever is on screen: the same question shows there,
+   * and the first answer counts. It goes when it is answered anywhere or the computer gives up.
+   */
+  function showAsk(m) {
+    hideAsk(m.id);
+    const el = document.createElement('div');
+    el.className = 'ask';
+    el.dataset.ask = m.id;
+    el.innerHTML = `<p>${esc(m.text)}</p><div><button data-say="no">${esc(m.deny || 'Deny')}</button><button class="pri" data-say="yes">${esc(m.allow || 'Allow')}</button></div>`;
+    el.querySelectorAll('button').forEach((b) => { b.onclick = () => { send({ t: 'askAnswer', id: m.id, allow: b.dataset.say === 'yes' }); el.remove(); }; });
+    document.body.appendChild(el);
+  }
+  function hideAsk(id) { document.querySelectorAll('.ask').forEach((el) => { if (id === undefined || el.dataset.ask === id) { el.remove(); } }); }
 
   function toast(text) {
     const el = document.createElement('div');

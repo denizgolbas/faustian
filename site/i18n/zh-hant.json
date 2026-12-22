@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "代理編輯後的編輯器：變更的行以該代理的顏色和名稱標示，檔案上顯示它的名稱縮寫"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "統計分頁：本週和本月的 token 數，以及按帳號區分的每週圖表"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "帳號卡片，顯示方案、使用量限額和按鈕"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "統計分頁：本週和本月的 token 數，以及按帳號區分的每週圖表"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "手機上的權限請求，附有 Allow 和 Reject 按鈕"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "影片：在手機上回應一個權限請求，Faustian 視窗中的同一張卡片同時跟著改變"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "以工作項目樹狀結構呈現的專案，顯示各項目的狀態和進度"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "影片：在一個工作項目上按 Start，它的對話開啟，代理完成工作，接著 Review 與 Accept，上層工作項目變成綠色"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "預覽中顯示一次執行的卡片，以及在模擬器上執行的 iOS App"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "影片：按一下 Run，完成建置，App 出現在對話旁預覽中的 iOS 模擬器上，再在它的螢幕上點按兩次"
   },
   "docker.alt": {
     "en": "299f0abf",
