@@ -29,7 +29,7 @@
     chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', toBottom: 'Sohbetin sonuna git', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
     limits: 'Limitler', resets: 'sıfırlanma {0}', today: 'bugün', tomorrow: 'yarın',
     win: { win5h: '5 saatlik pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)' }, winShort: { win5h: '5 saat', winWeek: 'haftalık' },
-    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.' },
+    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.', dsBalance: 'DeepSeek API bakiyesi; token başına ücretlendirilir.', dsBalanceEmpty: 'DeepSeek bakiyesi bitti.', dsKeyInvalid: 'DeepSeek API anahtarını kabul etmedi; bilgisayarda yeniden giriş yap.' },
     refused: { denied: 'Bu dosya telefonda hiç gösterilmez (anahtarlar, parolalar, .env, .git ve hesap klasörleri).', outside: 'Telefonda yalnızca bu sohbetin klasöründeki ya da ajanının gösterdiği dosyalar açılır.', missing: 'Dosya artık yerinde değil.', notFile: 'Bu bir dosya değil.', bad: 'Geçersiz yol.', other: 'Dosya açılamadı.' },
   } : {
     pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
@@ -47,7 +47,7 @@
     chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', toBottom: 'Go to the end of the chat', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
     limits: 'Limits', resets: 'resets {0}', today: 'today', tomorrow: 'tomorrow',
     win: { win5h: '5-hour window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)' }, winShort: { win5h: '5 hours', winWeek: 'weekly' },
-    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.' },
+    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.', dsBalance: 'DeepSeek API balance; billed per token.', dsBalanceEmpty: 'The DeepSeek balance is used up.', dsKeyInvalid: 'DeepSeek did not accept the API key; sign in again on the computer.' },
     refused: { denied: 'This file is never shown on the phone (keys, passwords, .env, .git and account folders).', outside: 'The phone opens only files in this chat\'s folder, or ones its agent pointed at.', missing: 'The file is not there any more.', notFile: 'This is not a file.', bad: 'Not a valid path.', other: 'The file could not be opened.' },
   };
   /**
@@ -534,7 +534,7 @@
     box.textContent = parts.join(' · ');
   }
 
-  const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a' }[c.tool] || '#888';
+  const colorOf = (c) => c.color || { claude: '#d97757', codex: '#7ea7ff', gemini: '#4c8bf5', agy: '#a78bfa', grok: '#e5e5e5', opencode: '#4cc38a', deepseek: '#4d6bfe' }[c.tool] || '#888';
   // ---- More than one computer paired: which one each chat is on, and a switch between them ----
 
   const paired = () => Object.keys(store.computers);
