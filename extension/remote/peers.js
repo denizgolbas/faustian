@@ -201,12 +201,33 @@ function create(hub) {
 
   /** Reads the next plain (handshake) message of a connection, or null after `ms`. */
   function nextPlain(conn, ms = 10000) {
+    const box = boxOf(conn);
     return new Promise((resolve) => {
-      const timer = setTimeout(() => { conn.off('message', on); resolve(null); }, ms);
-      const on = (text) => { clearTimeout(timer); conn.off('message', on); try { resolve(JSON.parse(text)); } catch { resolve(null); } };
-      conn.on('message', on);
-      conn.once('close', () => { clearTimeout(timer); conn.off('message', on); resolve(null); });
+      const parsed = (text) => { try { resolve(JSON.parse(text)); } catch { resolve(null); } };
+      if (box.queue.length) { parsed(box.queue.shift()); return; }
+      const timer = setTimeout(() => { box.waiter = null; resolve(null); }, ms);
+      box.waiter = (text) => { clearTimeout(timer); parsed(text); };
+      conn.once('close', () => { clearTimeout(timer); if (box.waiter) { box.waiter = null; resolve(null); } });
     });
+  }
+
+  /**
+   * A connection's messages, none lost between the steps of a handshake. Two messages can arrive
+   * in one piece (the other side's `confirm` and the first encrypted one right behind it), and
+   * the connection hands both over at once: a step that waits for one message would take the
+   * first and the second would reach nobody. So one listener stays for the connection's life
+   * and keeps what nobody waits for yet, for the next step (nextPlain) or the channel (attach).
+   */
+  function boxOf(conn) {
+    if (conn.box) { return conn.box; }
+    const box = { queue: [], waiter: null, handler: null };
+    conn.on('message', (text) => {
+      if (box.handler) { box.handler(text); }
+      else if (box.waiter) { const w = box.waiter; box.waiter = null; w(text); }
+      else { box.queue.push(text); }
+    });
+    conn.box = box;
+    return box;
   }
 
   /**
@@ -215,13 +236,17 @@ function create(hub) {
    */
   function attach(conn, channel, { link, dialed, url, pairingWith }) {
     const peer = { conn, channel, link, dialed, url: url || '', ready: false, closed: false, pending: new Map(), next: 1, missed: 0, pingTimer: null, follows: new Set(), pairingWith: pairingWith || null, client: null };
-    conn.on('message', (text) => {
+    const take = (text) => {
       let frame; try { frame = JSON.parse(text); } catch { conn.close(1003); return; }
       const m = channel.unwrap(frame);
       if (!m) { log('computer message refused', { machine: peer.link ? peer.link.id : 'pairing' }); conn.close(1008); return; }
       peer.missed = 0;
       onMessage(peer, m).catch((err) => log('computer message failed', { error: err.message }));
-    });
+    };
+    // What arrived behind the handshake's last message goes first, in its order, once the caller
+    // of attach has the peer; until then new messages wait behind it.
+    const box = boxOf(conn);
+    setImmediate(() => { while (box.queue.length) { take(box.queue.shift()); } box.handler = take; });
     conn.on('close', () => closed(peer));
     if (link) { up(peer); }
     return peer;
@@ -389,6 +414,7 @@ function create(hub) {
   function incoming(conn, text) {
     let f; try { f = JSON.parse(text); } catch { return false; }
     if (!f || f.v !== hs.VERSION) { return false; }
+    boxOf(conn); // from here on nothing this computer sends is lost, whatever accept waits for
     accept(conn, f).catch((err) => { log('computer handshake failed', { error: err.message }); conn.close(1008); });
     return true;
   }
