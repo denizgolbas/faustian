@@ -196,6 +196,7 @@
       fails++;
       if (kept()) { status(W.offline, ''); again(fp, 5000); } else { showOffline(fp); }
       const first = usable(pc.addresses || [])[0];
+      try { whyHost = first ? new URL(first).host : ''; } catch { whyHost = ''; }
       if (first) { probe(first).then(() => { if (turn === attempt && !sock) { whyOffline(); freshPage(); } }); }
     };
     const got = await reach(pc.addresses || []);
@@ -357,7 +358,12 @@
   }
 
   /** New addresses first; old ones stay as fallbacks, at most eight. */
-  function mergeAddresses(fresh, old) { return [...new Set([...(fresh || []), ...(old || [])])].slice(0, 8); }
+  function mergeAddresses(fresh, old) {
+    // A quick tunnel's address never comes back once the tunnel ended: when the computer names its
+    // addresses, an old one of these that is not among them is gone for good.
+    const gone = (u) => (fresh || []).length > 0 && /^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/i.test(u) && !fresh.includes(u);
+    return [...new Set([...(fresh || []), ...(old || []).filter((u) => !gone(u))])].slice(0, 8);
+  }
 
   // ---- Pairing ----
   /** The QR code last scanned for a computer this phone already knows, while its code is good. */
@@ -525,11 +531,14 @@
     if (fp) { again(fp, 15000); }
   }
   /** Under "cannot reach": the last try, in a few words. */
+  /** The host of the first address of the computer last tried: the one whyOffline names. */
+  let whyHost = '';
   function whyOffline() {
     const box = $('#why');
     if (!box) { return; }
     const tries = trail.filter((t) => W.why[t.how]);
-    const last = tries[tries.length - 1];
+    // The newest address (the one a QR code just brought) is the one to name, not the last old one tried after it.
+    const last = tries.filter((t) => t.host === whyHost && Date.now() - t.at <= 60000).pop() || tries[tries.length - 1];
     if (!last || Date.now() - last.at > 60000) { box.textContent = ''; return; }
     const page = trail[trail.length - 1];
     const parts = [last.host, `${W.why[last.how]} (${W.sec((last.ms / 1000).toFixed(1))})`];
