@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "智能体编辑后的编辑器：改动的行以该智能体的颜色和名字标出，文件上显示它的名字缩写"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "统计标签页：本周和本月的 token 数，以及按账号划分的每周图表"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "账号卡片，显示套餐、用量限额和按钮"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "统计标签页：本周和本月的 token 数，以及按账号划分的每周图表"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "手机上的权限请求，带有 Allow 和 Reject 按钮"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "视频：在手机上回应一个权限请求，Faustian 窗口中的同一张卡片同时发生变化"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "以工作项树呈现的项目，显示各项的状态和进度"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "视频：在一个工作项上点 Start，它的对话打开，智能体完成工作，然后 Review 和 Accept，上级工作项变成绿色"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "预览中显示一次运行的卡片，以及在模拟器上运行的 iOS 应用"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "视频：点一下 Run，完成构建，应用出现在对话旁预览中的 iOS 模拟器上，再在它的屏幕上点按两次"
   },
   "docker.alt": {
     "en": "299f0abf",

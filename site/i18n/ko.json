@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "에이전트가 편집한 뒤의 에디터: 변경된 줄이 에이전트의 색과 이름으로 표시되고, 파일에는 에이전트의 이니셜이 붙어 있음"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "통계 탭: 이번 주와 이번 달의 토큰, 계정별 주간 차트"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "플랜, 사용 한도, 버튼이 있는 계정 카드"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "통계 탭: 이번 주와 이번 달의 토큰, 계정별 주간 차트"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "휴대폰의 권한 요청, Allow와 Reject 버튼이 있음"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "동영상: 휴대폰에서 권한 요청에 답하면 같은 순간 Faustian 창의 같은 카드가 바뀌는 모습"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "상태와 진행 상황이 표시된 작업 항목 트리 형태의 프로젝트"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "동영상: 작업 항목에서 Start를 누르면 채팅이 열리고, 에이전트가 작업을 마친 뒤 Review와 Accept를 거쳐 상위 항목이 초록색으로 바뀌는 모습"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "실행 카드와 시뮬레이터에서 실행 중인 iOS 앱이 보이는 미리보기"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "동영상: Run을 한 번 클릭하면 빌드가 진행되고, 채팅 옆 미리보기의 iOS 시뮬레이터에 앱이 나타나며, 그 화면을 두 번 탭하는 모습"
   },
   "docker.alt": {
     "en": "299f0abf",
