@@ -185,6 +185,8 @@ async function onHub(m) {
       if (m.on) { following.add(m.chat); } else { following.delete(m.chat); }
       break;
     case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
+    // A phone answered an "Allow?" question of this window (mcp-server/window.js).
+    case 'askAnswer': if (host.agentLink && host.agentLink.answered) { host.agentLink.answered(String(m.id || ''), m.allow === true); } break;
     case 'pairing': showPairing(m.link, m.expires); break;
     case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
@@ -244,7 +246,7 @@ async function answer(m) {
       }
       // The accounts with their limits (usage.js reads them for the accounts panel); no email or folder.
       case 'accounts':
-        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', ...shownStatus(host.statusOf ? host.statusOf(a.id) : null) })) };
+        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(host.statusOf ? host.statusOf(a.id) : null) })) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
       case 'previews': case 'file': return previews.answer(m);
@@ -349,6 +351,7 @@ function sendChats() {
       toolName: host.toolName(s.account.tool),
       accountLabel: s.account.label,
       color: s.account.color || '',
+      group: (host.accounts().find((a) => a.id === s.account.id) || s.account).group || '',
       cwd: s.cwd,
       project: path.basename(s.cwd || ''),
       title: host.titleOf(s),

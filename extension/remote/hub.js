@@ -67,7 +67,17 @@ const PHONE_API = 2;
  * (mobile/src/chat/model.ts KNOWN_UI) says when the computer is ahead of what it draws.
  */
 const PHONE_UI = 1;
-const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang'];
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask'];
+/** "Allow?" questions of the windows that are open now, for the phones: id -> { win, text, allow, deny, at }. */
+const asks = new Map();
+/** A question nobody answered is forgotten after this (the window gives up after two minutes). */
+const ASK_FOR = 130 * 1000;
+const short = (v, n) => String(v || '').slice(0, n);
+function openAsks() {
+  for (const [id, a] of asks) { if (Date.now() - a.at > ASK_FOR || !windows.has(a.win.id)) { asks.delete(id); } }
+  return [...asks].map(([id, a]) => ({ t: 'ask', id, text: a.text, allow: a.allow, deny: a.deny }));
+}
+function toPhones(msg) { for (const phone of phones) { if (phone.authed) { sendPhone(phone, msg); } } }
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
@@ -172,6 +182,15 @@ function onWindowMessage(win, m) {
     case 'hello': win.label = String(m.label || ''); win.strings = m.strings || null; win.languages = m.languages && typeof m.languages === 'object' ? m.languages : null; broadcastChats(); sendStatus(win); break;
     case 'config': applyConfig(m.config); break;
     case 'quit': stop('a window replaced the hub'); break;
+    // A window asks the user "Allow?": the paired phones show it too, and the first answer counts.
+    case 'ask': {
+      const id = short(m.id, 40);
+      if (!id || win.runner) { break; }
+      asks.set(id, { win, text: short(m.text, 500), allow: short(m.allow, 40), deny: short(m.deny, 40), at: Date.now() });
+      toPhones({ t: 'ask', id, text: short(m.text, 500), allow: short(m.allow, 40), deny: short(m.deny, 40) });
+      break;
+    }
+    case 'askDone': if (asks.delete(short(m.id, 40))) { toPhones({ t: 'askDone', id: short(m.id, 40) }); } break;
     case 'chats': win.chats = Array.isArray(m.list) ? m.list : []; if (m.mcp && !win.runner) { win.mcp = m.mcp; } if (win.runner) { jobs.chatsOf(win); } broadcastChats(); dropGoneFollows(); workitems.chatsChanged(); break;
     case 'op': workitems.fromWindow(win, m).then((r) => toWindow(win, { ...r, t: 'opResult', id: m.id })); break;
     case 'update': {
@@ -388,6 +407,8 @@ function onPhone(conn) {
       log('phone connected', { device: phone.device.id });
       keepAwake();
       sendPhone(phone, { t: 'ready', device: phone.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: stringsFor(m.lang), api: PHONE_API, features: PHONE_FEATURES });
+      // Questions already open (asked while the phone was away) are shown at once.
+      for (const a of openAsks()) { sendPhone(phone, a); }
       sendPhone(phone, { t: 'chats', list: allChats() });
       sendStatus();
       return;
@@ -537,6 +558,13 @@ async function onPhoneMessage(phone, m) {
     case 'list': reply({ ok: true, data: allChats() }); return;
     // The phone's tries that did not reach this computer, told once it is connected again: kept in
     // the log, where the reason a phone "could not reach the computer" can be read afterwards.
+    case 'askAnswer': {
+      const a = asks.get(short(m.id, 40));
+      if (!a || !windows.has(a.win.id)) { return; }
+      log('phone answered a question', { device: phone.device.id, allowed: m.allow === true });
+      toWindow(a.win, { t: 'askAnswer', id: short(m.id, 40), allow: m.allow === true });
+      return;
+    }
     case 'trouble': {
       const word = (v) => String(v || '').replace(/[^\w.:\-]/g, '').slice(0, 80);
       const tries = (Array.isArray(m.log) ? m.log : []).slice(-30).map((t) => ({ at: new Date(Math.min(Math.max(Number(t && t.at) || 0, 0), 4e12)).toISOString(), host: word(t && t.host), how: word(t && t.how), ms: Number(t && t.ms) || 0, online: !!(t && t.online), seen: !!(t && t.seen) }));

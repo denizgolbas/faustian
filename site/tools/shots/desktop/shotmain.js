@@ -66,7 +66,9 @@ function chatPanel(context, title, account, items, meta, column = vscode.ViewCol
   const strings = JSON.stringify({ lang: i18n.language(), ...i18n.all() }).replace(/</g, '\\u003c');
   panel.webview.html = `<!DOCTYPE html><html lang="${i18n.language()}"><head><meta charset="utf-8"><link rel="stylesheet" href="${asset('steps.css')}"><link rel="stylesheet" href="${asset('chat.css')}"></head><body><div id="log"></div><div id="dock"><div id="queue"></div><div id="composer"><textarea id="input" rows="1"></textarea><div id="bar"></div></div></div><div id="menu" hidden></div><script>window.STR = ${strings};</script><script src="${asset('md.js')}"></script><script src="${asset('steps.js')}"></script><script src="${asset('chat.js')}"></script></body></html>`;
   const fullMeta = { project: 'shop', cwd: SHOP, options: [], commands: [], queued: [], steerable: [], canSteer: true, peers: [], accounts: [{}], autoApprove: false, ...meta, account: { ...account, logoSvg: logo(account.tool) } };
-  panel.webview.onDidReceiveMessage((m) => { if (m.type === 'ready') { panel.webview.postMessage({ type: 'update', full: true, meta: fullMeta, order: items.map((i) => i.id), items }); } });
+  // show() puts a transcript on the page; the videos call it again as the demo turn goes on.
+  panel.show = (list, more = {}) => panel.webview.postMessage({ type: 'update', full: true, meta: { ...fullMeta, ...more }, order: list.map((i) => i.id), items: list });
+  panel.ready = new Promise((resolve) => { panel.webview.onDidReceiveMessage((m) => { if (m.type === 'ready') { panel.show(items); resolve(); } }); });
   return panel;
 }
 
@@ -94,6 +96,43 @@ const SCENES = {
     chatPanel(context, c.title, ACCOUNTS.work, c.items, c.meta);
     await vscode.commands.executeCommand('workbench.action.closeSidebar');
   },
+  // The same chat for the video: mcpVideo opens it with the request only, mcpPlay lets the turn
+  // go on (the question to the other agent, its answer, the fix) at a pace one can follow.
+  async mcpVideo(context) {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.action.closeSidebar');
+    await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(() => {}, () => {});
+    const c = demo.relay(SHOP, now);
+    panels.relay = { panel: chatPanel(context, c.title, ACCOUNTS.work, c.items.slice(0, 1), c.meta), c };
+    await panels.relay.panel.ready;
+  },
+  async mcpPlay() {
+    const { panel, c } = panels.relay;
+    const [u1, m1, u2, a1, e1, r1] = c.items;
+    const steps = [
+      [700, [u1, { ...m1, status: 'in_progress', output: '' }]],
+      [2300, [u1, m1]],
+      [700, [u1, m1, u2]],
+      [1700, [u1, m1, u2, a1]],
+      [1500, [u1, m1, u2, a1, e1]],
+      [1400, [u1, m1, u2, a1, e1, { ...r1, output: '' }]],
+      [1300, [u1, m1, u2, a1, e1, r1]],
+      [1200, [u1, m1, u2, a1, e1, { ...r1, status: 'completed', output: `${r1.output}\n\n 23 tests passed` }, { id: 'a2', kind: 'agent', text: 'The checkout tests pass again.' }], { state: 'idle' }],
+    ];
+    for (const [wait, list, more] of steps) { await sleep(wait); panel.show(list, more); }
+  },
+  // An empty window, before a scene that opens its own chat.
+  async tidy() {
+    await vscode.commands.executeCommand('workbench.action.closeSidebar');
+    await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(() => {}, () => {});
+    await vscode.commands.executeCommand('workbench.action.closePanel').then(() => {}, () => {});
+  },
+  // The phone, for the video: turned on as the user would from the status bar's menu.
+  async phoneOn() {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await vscode.commands.executeCommand('workbench.action.closeSidebar');
+    if (!(await require('./remote/client.js').turnOn())) { throw new Error('the phone connection did not turn on'); }
+  },
   async editor() {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     const file = path.join(SHOP, 'src', 'pricing', 'lineTotal.js');
@@ -110,6 +149,7 @@ const SCENES = {
   async projects() {
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await vscode.commands.executeCommand('faustian.projects.refresh').then(() => {}, () => {});
+    await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(() => {}, () => {});
     await vscode.commands.executeCommand('workbench.view.extension.faustian-projects');
     await sleep(800);
     await vscode.commands.executeCommand('list.expandAll').then(() => {}, () => {});

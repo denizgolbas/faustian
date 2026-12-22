@@ -326,7 +326,7 @@ function accountsState() {
       const status = statuses.get(a.id) || null;
       // An earlier account of the same tool that is signed in to the very same account.
       const twin = status && status.identity && accounts.slice(0, index).find((b) => b.tool === a.tool && statuses.get(b.id)?.identity === status.identity);
-      return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(ownerKey(a) || a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
+      return { id: a.id, tool: a.tool, label: a.label, color: a.color, group: a.group || '', logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(ownerKey(a) || a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
 }
@@ -1213,7 +1213,7 @@ async function exportReport(m) {
   const notes = tokenlog.chatNotes();
   const data = report.build({ from: m.from, to: m.to, accounts: m.accounts, topics: !!m.topics }, {
     // Chosen by owner: cards signed in to one account count as one, and a card added again keeps its past.
-    accounts: [...new Map(accounts.map((a) => [ownerKey(a) || a.id, { id: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] }])).values()],
+    accounts: [...new Map(accounts.map((a) => [ownerKey(a) || a.id, { id: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool], group: a.group || '' }])).values()],
     aliases: owners(),
     chat: (id) => (notes.get(id) && notes.get(id).title ? { title: notes.get(id).title, cwd: notes.get(id).cwd } : known.get(id) || null),
     first: (accountId, id) => {
@@ -1376,6 +1376,41 @@ async function renameAccount(account) {
   }
   updatePeers();
   panels.accounts.refresh();
+}
+
+/**
+ * Puts an account in a group (see accountgroups.js): one of the groups in use, a new one, or none.
+ * Agents start agents only with accounts of their own group; open chats follow the change at once,
+ * since the rule reads the account's group when an agent asks.
+ */
+async function setAccountGroup(account) {
+  const groups = require('./accountgroups');
+  const accounts = loadAccounts();
+  const stored = accounts.find((a) => a.id === account.id);
+  if (!stored) { return; }
+  const now = groups.clean(stored.group);
+  const NEW = { label: `$(add) ${t('groupNew')}`, make: true };
+  const NONE = { label: t('groupNone'), description: now ? '' : t('groupCurrent'), group: '' };
+  const picks = [...groups.names(accounts).map((g) => ({ label: g, description: [groups.same(g, now) ? t('groupCurrent') : '', accounts.filter((a) => groups.same(a, g)).map((a) => a.label).join(', ')].filter(Boolean).join(' · '), group: g })), NONE, NEW];
+  const pick = await vscode.window.showQuickPick(picks, { title: t('groupTitle', `${TOOLS[stored.tool].name} · ${stored.label}`), placeHolder: t('groupHint') });
+  if (!pick) { return; }
+  let group = pick.group;
+  if (pick.make) {
+    const typed = await vscode.window.showInputBox({ prompt: t('groupAsk'), validateInput: (v) => (groups.clean(v) ? null : t('renameEmpty')) });
+    if (typed === undefined) { return; }
+    // A name already in use, written another way, is that group.
+    group = groups.names(accounts).find((g) => groups.same(g, typed)) || groups.clean(typed);
+  }
+  if (groups.clean(group) === now) { return; }
+  if (group) { stored.group = group; } else { delete stored.group; }
+  saveAccounts(accounts);
+  for (const { session } of open.values()) {
+    if (session.account.id === account.id) { session.account.group = group; }
+  }
+  if (remote && remote.chatsChanged) { remote.chatsChanged(); }
+  panels.accounts.refresh();
+  vscode.window.setStatusBarMessage(group ? t('groupSaved', stored.label, group) : t('groupCleared', stored.label), 4000);
+  log('account group', { account: stored.id, grouped: !!group });
 }
 
 /**
@@ -2263,6 +2298,7 @@ function activate(context) {
       else if (m.type === 'remove') { removeAccount(account); }
       else if (m.type === 'rename') { renameAccount(account); }
       else if (m.type === 'color') { setAccountColor(account, m.color); }
+      else if (m.type === 'group') { setAccountGroup(account); }
     }, () => [vscode.Uri.file(LOGOS_DIR)]),
     chats: new SidePanel(context.extensionUri, 'chats', chatsState, (m) => {
       if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }

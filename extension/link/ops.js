@@ -54,7 +54,7 @@ const OPS = [
     name: 'accounts.list',
     tool: 'list_accounts',
     grant: 'read',
-    description: 'The agent accounts set up in Faustian, with each one\'s plan and usage limits (percent used, when the limit resets) where its tool reports them.',
+    description: 'The agent accounts set up in Faustian, with each one\'s group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account\'s group.',
     args: {},
   },
   {
@@ -114,7 +114,7 @@ const OPS = [
     name: 'agent.start',
     tool: 'start_agent',
     grant: 'start',
-    description: 'Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects); the new agent and its starter can message each other.',
+    description: 'Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account\'s group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other.',
     args: {
       account: { type: 'string', required: true, description: 'The account\'s id or label (from list_accounts).' },
       folder: { type: 'string', required: true, description: 'The folder the agent works in.' },

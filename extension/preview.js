@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { readTable } = require('./tables');
 const i18n = require('./i18n');
+const htmlserve = require('./htmlserve');
 const hub = require('./remote/client');
 const ios = require('./devices/ios');
 
@@ -233,6 +234,7 @@ class PreviewPanel {
       if (this.act && chat) { this.act({ type: 'select', chat, file: m.file }); }
       this.sendContent(m.file);
     }
+    else if (m.type === 'htmlPage') { this.sendPage(String(m.file || '')); }
     else if (m.type === 'frameShown') { if (this.streaming) { hub.devSend({ t: 'devAck', device: this.streaming }); } }
     else if (['simTap', 'simSwipe', 'simText', 'simKey', 'simHome'].includes(m.type)) { this.simInput(m); }
     else if (m.type === 'simSave') { this.saveFrame(); }
@@ -282,6 +284,18 @@ class PreviewPanel {
     this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs, docker });
   }
 
+  /**
+   * An HTML file as a page (the panel's Preview button): served from this computer only
+   * (htmlserve.js), so its scripts run and the files beside it load, as in a browser.
+   */
+  async sendPage(file) {
+    if (!this.panel || !this.current.files.includes(file) || !htmlserve.isPage(file)) { return; }
+    const url = await htmlserve.urlFor(file);
+    if (!this.panel || this.current.select !== file) { return; }
+    if (!url) { this.log('preview page failed', { file }); this.panel.webview.postMessage({ type: 'content', file, kind: 'none' }); return; }
+    this.panel.webview.postMessage({ type: 'content', file, kind: 'page', url });
+  }
+
   /** Sends the full content of the file picked in the page. */
   sendContent(file) {
     if (!this.panel) { return; }
@@ -324,6 +338,8 @@ class PreviewPanel {
       else {
         message.text = readText(file);
         if (message.text === null) { message.kind = 'none'; }
+        // An HTML file can be shown as a page too (sendPage).
+        else if (htmlserve.isPage(file)) { message.page = true; }
       }
     } catch (err) {
       this.log('preview content failed', { file, error: String(err && err.message || err) });
@@ -333,6 +349,7 @@ class PreviewPanel {
   }
 
   dispose() {
+    htmlserve.stop();
     if (this.panel) { this.panel.dispose(); }
   }
 
