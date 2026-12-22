@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "O editor após a edição de um agente: as linhas alteradas na cor do agente, com o nome dele, e suas iniciais no arquivo"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "A aba de estatísticas: tokens desta semana e deste mês e um gráfico semanal por conta"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Cartões de conta com plano, limites de uso e botões"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "A aba de estatísticas: tokens desta semana e deste mês e um gráfico semanal por conta"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Um pedido de permissão no celular, com os botões Permitir e Rejeitar"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Vídeo: um pedido de permissão respondido no celular e o mesmo cartão mudando naquele instante na janela do Faustian"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Um projeto como árvore de itens de trabalho, com status e progresso"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Vídeo: Start em um item de trabalho, o chat dele abrindo, o agente terminando, depois Review e Accept, e o item pai ficando verde"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "A pré-visualização com o cartão de uma execução e um app iOS rodando em um simulador"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Vídeo: um clique em Run, a compilação, o app em um simulador de iOS na pré-visualização ao lado do chat e dois toques na tela dele"
   },
   "docker.alt": {
     "en": "299f0abf",

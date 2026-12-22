@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "De editor na een wijziging door een agent: de gewijzigde regels in de kleur van de agent met zijn naam, en zijn initialen op het bestand"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "Het statistiektabblad: tokens deze week en deze maand, en een weekgrafiek per account"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Accountkaarten met abonnement, gebruikslimieten en knoppen"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "Het statistiektabblad: tokens deze week en deze maand, en een weekgrafiek per account"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Een toestemmingsvraag op de telefoon, met de knoppen Allow en Reject"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Video: een toestemmingsvraag wordt op de telefoon beantwoord, en dezelfde kaart in het Faustian-venster verandert op hetzelfde moment"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Een project als boom van taken met hun status en voortgang"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Video: Start bij een taak, de chat ervan gaat open, de agent rondt af, daarna Review en Accept, en de bovenliggende taak wordt groen"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "Het voorbeeld met de kaart van een run en een draaiende iOS-app op een simulator"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Video: één klik op Run, de build, de app op een iOS-simulator in het voorbeeld naast de chat, en twee tikken op het scherm"
   },
   "docker.alt": {
     "en": "299f0abf",

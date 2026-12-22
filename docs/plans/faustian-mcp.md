@@ -196,6 +196,7 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
   - 4 messages waiting for a reply at once;
   - 30 agent messages an hour;
   - 3 agents started with `start_agent`; an agent started by an agent asks once before it starts its first.
+- **Account groups** (the owner's rule, to keep the use of personal and work accounts apart): the user puts each account in a group on its card (*Group*); accounts with no group are a group of their own. An agent starts agents only with accounts of its own account's group, on this computer and on another one (the caller's group goes with the call and is compared with the account's there). This is a rule, not an amount: nobody is asked, the call is refused with both groups named and the accounts it may use. Messaging across groups is not limited, and the user starts any account from anywhere.
 - **Starting agents from an agent:** only in the caller's own folder or a known project, never anywhere on disk; `faustian.mcp.agentsMayStart` (default on) turns it off.
 - **Caps per outside client:** 30 calls in 10 seconds, as for phones.
 
