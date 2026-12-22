@@ -111,6 +111,7 @@ On start it connects through Link. When the hub is not there (Faustian is not ru
 | `answer_permission` | `chat`, `item`, `option` | the decision as shown in the chat |
 | `list_accounts` | none | `id`, tool, label, colour, whether it is signed in; never directories or keys |
 | `list_projects` | none | the known projects and the folders of open chats |
+| `create_project` | `folder`, `title`, `goal?`, `baseBranch?`, `personal?` | the new work-item project; agents only, while `faustian.projects.agentsMayCreate` is on, in their own folder (or one inside it) or a folder `list_projects` gives (see `project-management.md`, *Agents creating projects*) |
 
 - **Chat handles.** `chat` takes the `<window>:<chat>` key or a nickname ("Varyemez Temel", or its last word, as `@Name:` lines do). A nickname that matches chats in two windows is an error listing both keys. Keys change when a window reloads; nicknames are kept across reloads, so they are what agents should use.
 - **What a transcript item looks like.** Short and textual, so a page fits in a model's context:
@@ -189,12 +190,12 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
 
 ### Loops and caps
 
-- **One counter for both ways of messaging.** A message from an agent carries a hop count: the sender's `autoRelays` plus one; the target takes it over, as `relay` does today, and the user writing to a chat sets it back to 0. `@Name:` lines and `send_message` count together, against `AUTO_RELAY_LIMIT` (8). At the limit the call is refused with the reason, and the chat shows "Stopped after 8 automatic messages", as today.
+- **One counter for both ways of messaging.** A message from an agent carries a hop count: the sender's `autoRelays` plus one; the target takes it over, as `relay` does today, and the user writing to a chat sets it back to 0. `@Name:` lines and `send_message` count together, against `AUTO_RELAY_LIMIT` (8). At 8 the user is asked in the window ("Deli Recep has sent 8 messages to other agents without you. Let it continue?"); Allow starts the count again, and Deny or no answer in two minutes refuses the call with the reason and shows "Stopped after 8 automatic messages" in the chat.
 - **Waiting in a circle.** The hub keeps who is waiting for whom (`send_message` with `wait`). A message that would close a circle (B asks A with `wait` while A is waiting for B) is refused at once: "Deli Recep is waiting for your reply; answer in your reply instead". Without `wait` it is queued as usual, which cannot lock.
-- **Caps per chat**, until the user writes to it again:
-  - at most 4 messages waiting for a reply at once;
-  - at most 30 agent messages an hour;
-  - at most 3 agents started with `start_agent`; an agent started by an agent may start none (one level).
+- **Amounts past which the user is asked**, per chat (none of them stops an agent on its own; the owner's word: no limit nobody asked for). Allow starts the count again, as the user writing to the chat does; Deny or no answer in two minutes refuses the call:
+  - 4 messages waiting for a reply at once;
+  - 30 agent messages an hour;
+  - 3 agents started with `start_agent`; an agent started by an agent asks once before it starts its first.
 - **Starting agents from an agent:** only in the caller's own folder or a known project, never anywhere on disk; `faustian.mcp.agentsMayStart` (default on) turns it off.
 - **Caps per outside client:** 30 calls in 10 seconds, as for phones.
 
@@ -218,6 +219,7 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
 | `permissions` | `answer_permission` | off |
 
 - Tools of a grant that is off are not listed in `tools/list`; a call to one anyway is refused by the hub.
+- `create_project` is never an outside client's: it needs the `projects` grant, which only the user's terminal has; the agents inside Faustian reach it with their `items` grant (`agentGrant` in `link/ops.js`).
 - A message to a chat in automatic approval or an automatic mode is refused without `autoChats`: it would run whatever the client asks without anyone seeing a card.
 - With no token, or one that was removed, the server answers every tool with "not connected: run Faustian: Connect An MCP Client".
 

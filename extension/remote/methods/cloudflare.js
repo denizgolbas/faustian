@@ -120,15 +120,33 @@ async function whenResolvable(url, alive, done) {
 }
 
 /**
- * Runs a tunnel and keeps it running: restarts with growing pauses when it exits.
+ * How many connections to Cloudflare the tunnel holds, by cloudflared's own word (its metrics
+ * server's /ready); null when it cannot be asked.
+ */
+async function connections(metrics) {
+  try {
+    const response = await fetch(`http://${metrics}/ready`, { signal: AbortSignal.timeout(4000) });
+    const body = await response.json();
+    return Number(body.readyConnections) || 0;
+  } catch { return null; }
+}
+
+/**
+ * Runs a tunnel and keeps it running: restarts with growing pauses when it exits, and when it has
+ * lost Cloudflare for good. cloudflared keeps running after the computer slept or changed network,
+ * and a quick tunnel that was away too long is never taken back: the process stays, with no
+ * connection, and the address answers nothing. So its connections are asked every `checkEvery` ms,
+ * and after `deadAfter` readings in a row with none it is ended, which starts a new one (a quick
+ * tunnel then has a new address).
  * `kind` is 'quick' (address read from its output) or 'named' (token and hostname from the user).
  * Calls `update({ state, url, error })` as it goes; returns `{ stop }`.
  */
-function tunnel(kind, { port, token, hostname, update, log, allowInstall = true }) {
+function tunnel(kind, { port, token, hostname, update, log, allowInstall = true, checkEvery = 30000, deadAfter = 4 }) {
   let child = null;
   let stopped = false;
   let pause = 2000;
   let timer = null;
+  let watch = null;
 
   const run = async () => {
     if (stopped) { return; }
@@ -149,8 +167,25 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true 
     const me = child;
     const started = Date.now();
     let ready = false;
+    let metrics = '';
+    let none = 0;
+    clearInterval(watch);
+    watch = setInterval(async () => {
+      if (child !== me || !ready || !metrics) { return; }
+      const count = await connections(metrics);
+      if (child !== me) { return; }
+      // No answer says nothing about the tunnel; only cloudflared saying "none" counts.
+      none = count === 0 ? none + 1 : 0;
+      if (none >= deadAfter) {
+        log('tunnel lost its connection; restarting', { kind, ranFor: Date.now() - started });
+        none = 0;
+        me.kill('SIGTERM');
+      }
+    }, checkEvery);
     const read = (chunk) => {
       const text = chunk.toString();
+      const at = /Starting metrics server on (\S+?)\/metrics/.exec(text);
+      if (at) { metrics = at[1]; }
       if (kind === 'quick') {
         const found = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(text);
         if (found && !ready) { ready = true; pause = 2000; whenResolvable(found[0], () => child === me, () => update({ state: 'ready', url: found[0] })); }
@@ -162,7 +197,7 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true 
     child.stderr.on('data', read);
     child.on('error', (err) => update({ state: 'failed', error: err.message }));
     child.on('exit', (code) => {
-      child = null;
+      if (child === me) { child = null; }
       if (stopped) { return; }
       log('tunnel exited', { kind, code, ranFor: Date.now() - started });
       update({ state: 'starting', error: `cloudflared exited (${code}); restarting` });
@@ -175,6 +210,7 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true 
     stop() {
       stopped = true;
       clearTimeout(timer);
+      clearInterval(watch);
       if (child) { child.kill('SIGTERM'); child = null; }
       update({ state: 'off' });
     },

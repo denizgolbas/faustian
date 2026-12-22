@@ -40,6 +40,8 @@ class ACPConnection {
   /** Sends a request and resolves with the `result` of the response. */
   request(method, params) {
     return new Promise((resolve, reject) => {
+      // A process that has exited answers nothing: the request fails at once instead of waiting for good.
+      if (this.finished) { reject(new Error('The agent process exited')); return; }
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
       this.write({ jsonrpc: '2.0', id, method, params });

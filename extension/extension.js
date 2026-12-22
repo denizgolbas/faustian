@@ -14,6 +14,9 @@ const { recentPreviews, roots: previewRoots } = require('./previews');
 const { registerViewers, VIEWERS } = require('./viewers');
 const projects = require('./projects');
 const remote = require('./remote/client');
+const jobsWindow = require('./jobs/window');
+// Faustian across computers: its screens and the window's part (docs/plans/multi-machine.md).
+const machinesui = require('./machinesui');
 const { PreviewPanel } = require('./preview');
 const devicesui = require('./devicesui');
 const i18n = require('./i18n');
@@ -33,40 +36,21 @@ const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
 const workitems = require('./workitems/window');
+const procs = require('./resources/procs');
+const { Sleeper, reasonText, claudeOwnServers, claudeJsonPath } = require('./sleep');
+const { cleanView, withDraft, mergeDrafts } = require('./chatview');
 
 const { t } = i18n;
 const HOME = os.homedir();
 const DATA_DIR = path.join(HOME, '.faustian');
-const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
-const ADAPTERS_DIR = path.join(DATA_DIR, 'adapters');
-const ADAPTERS = path.join(ADAPTERS_DIR, 'node_modules', '@agentclientprotocol');
+// How agents are started, shared with a job's runner (see core/agents.js).
+const { ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, TOOLS, binaryOf, notInstalledText, which, accountEnv, commandFor, nativeMcp } = require('./core/agents');
 const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.116.0', '@agentclientprotocol/codex-acp@2.13.0'];
-// When the editor is launched from the desktop the PATH is short, so well-known install
-// directories are searched too (each system's own, see platform.js).
-const SEARCH_PATH = platform.searchPath(HOME);
-const PATH_VALUE = SEARCH_PATH.join(path.delimiter);
-/** Where programs keep their data by the XDG convention; the user's own setting wins. */
-const XDG_DATA = process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share');
-const TOOLS = {
-  claude: { name: 'Claude Code', env: 'CLAUDE_CONFIG_DIR', home: '.claude', login: 'claude', adapter: 'claude-agent-acp', binaryEnv: 'CLAUDE_CODE_EXECUTABLE' },
-  codex: { name: 'Codex', env: 'CODEX_HOME', home: '.codex', login: 'codex login', adapter: 'codex-acp', binaryEnv: 'CODEX_PATH' },
-  gemini: { name: 'Gemini CLI', env: 'GEMINI_CLI_HOME', home: '.gemini', login: 'gemini', acpArgs: ['--acp'] },
-  grok: { name: 'Grok', env: 'GROK_HOME', home: '.grok', login: 'grok login', acpArgs: ['agent', 'stdio'] },
-  // OpenCode keeps its sign-ins (one per model provider) and its chats in its data folder, which follows
-  // XDG_DATA_HOME; a separate account gets a data folder of its own. `open`: it also works with no
-  // sign-in at all, on its free models.
-  opencode: { name: 'OpenCode', env: 'XDG_DATA_HOME', home: path.join(XDG_DATA, 'opencode'), login: 'opencode auth login', acpArgs: ['acp'], open: true },
-  // Antigravity keeps one sign-in in the system keyring; there is no account directory to separate.
-  antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
-};
 
 /** Each tool's own colour, used by the first account of that tool. */
-const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
+const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283', deepseek: '#4d6bfe' };
 /** Colours handed to further accounts, so two accounts of one tool can be told apart. */
 const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
-
-/** Name of a tool's executable. */
-const binaryOf = (tool) => TOOLS[tool].binary || tool;
 
 /** Open sessions: session id → { session, panel }. */
 const open = new Map();
@@ -80,11 +64,6 @@ const AUTO_RELAY_LIMIT = 8;
 const statuses = new Map();
 /** Side panels, set in `activate`. @type {{accounts: SidePanel, previews: SidePanel}} */
 let panels = null;
-
-/** Finds the full path of an executable, or `null`. */
-function which(name) {
-  return platform.which(name, SEARCH_PATH);
-}
 
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
 
@@ -198,9 +177,9 @@ function slug(text) {
  * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
  */
 async function addAccount() {
-  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
+  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id, ...(def.via ? { description: t('viaTool', TOOLS[def.via].name) } : {}) })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
-  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(notInstalledText(tool.id)); return; }
   const wasHidden = hiddenDefaults().includes(tool.id);
   if (TOOLS[tool.id].single) {
     // One sign-in only: adding means having its card (back) and signing in to it.
@@ -277,43 +256,6 @@ async function updateAdapters() {
   log('components updated', { code, packages: ADAPTER_PACKAGES });
 }
 
-/**
- * The environment variables that make a tool use a separate account's directory; none for a tool's own sign-in.
- * @returns {Record<string,string>}
- */
-function accountEnv(account) {
-  const tool = TOOLS[account.tool];
-  if (account.isDefault || !tool.env) { return {}; }
-  const env = { [tool.env]: account.directory };
-  // XDG_DATA_HOME is read by other programs too, and the agent's commands inherit it. mise keeps its
-  // installed tools there, so it is pointed back at its real folder.
-  const mise = path.join(XDG_DATA, 'mise');
-  if (tool.env === 'XDG_DATA_HOME' && !process.env.MISE_DATA_DIR && fs.existsSync(mise)) { env.MISE_DATA_DIR = mise; }
-  return env;
-}
-
-/**
- * The command that starts the agent in ACP mode. The account directory is passed as an environment variable.
- * @returns {{executable: string, args: string[], env: object}}
- */
-function commandFor(account) {
-  const tool = TOOLS[account.tool];
-  const binary = which(binaryOf(account.tool));
-  if (!binary) { throw new Error(t('notInstalled', tool.name)); }
-  const env = { PATH: PATH_VALUE, ...accountEnv(account) };
-  // Tools that speak ACP themselves need no adapter.
-  if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
-  const node = which('node');
-  if (!node) { throw new Error(t('nodeMissing')); }
-  const entry = path.join(ADAPTERS, tool.adapter, 'dist', 'index.js');
-  if (!fs.existsSync(entry)) { throw Object.assign(new Error(t('adaptersMissing')), { missingAdapters: true }); }
-  // Make the adapter use the agent installed on this machine instead of its bundled copy. On Windows
-  // an npm-installed Claude is a `.cmd` the adapter cannot start; its script runs on Node instead.
-  const shim = account.tool === 'claude' && /\.cmd$/i.test(binary) ? platform.readShim(binary) : null;
-  env[tool.binaryEnv] = shim && shim.js ? shim.target : binary;
-  return { executable: node, args: [entry], env };
-}
-
 /** The bird nicknames of earlier versions: a chat brought back with one gets a new name. */
 const OLD_NICKNAMES = new Set(['Eagle', 'Hawk', 'Falcon', 'Kestrel', 'Crane', 'Stork', 'Gull', 'Owl', 'Heron', 'Swift', 'Kartal', 'Şahin', 'Atmaca', 'Doğan', 'Turna', 'Leylek', 'Martı', 'Baykuş', 'Balaban', 'Ebabil']);
 const oldNickname = (name) => !name || OLD_NICKNAMES.has(name) || /^(Bird|Kuş) \d+$/.test(name);
@@ -387,21 +329,6 @@ function accountsState() {
       return { id: a.id, tool: a.tool, label: a.label, color: a.color, logo: logoOf(a.tool), logoSvg: toolLogo(a.tool), isDefault: !!a.isDefault, single: !!TOOLS[a.tool].single, open: !!TOOLS[a.tool].open, status, mine: mine.get(ownerKey(a) || a.id) || null, sameAs: twin ? `${TOOLS[twin.tool].name} · ${twin.label}` : null };
     }),
   };
-}
-
-/**
- * The MCP sources a card's tool already reads by itself, so they are not handed to it again: Codex's
- * config and Gemini's settings when the card shares them, Claude's settings for its own folder.
- */
-function nativeMcp(account) {
-  const tool = TOOLS[account.tool];
-  const home = account.isDefault || !tool.env ? (path.isAbsolute(tool.home) ? tool.home : path.join(HOME, tool.home)) : account.directory;
-  const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b); } catch { return false; } };
-  const native = [];
-  if (account.tool === 'claude' && (account.isDefault || same(path.join(home, '.claude.json'), path.join(HOME, '.claude.json')))) { native.push('claude'); }
-  if (account.tool === 'codex' && same(path.join(home, 'config.toml'), path.join(HOME, '.codex', 'config.toml'))) { native.push('codex'); }
-  if (account.tool === 'antigravity' || (account.tool === 'gemini' && account.isDefault)) { native.push('gemini'); }
-  return native;
 }
 
 /** Folders whose .mcp.json is read: the open folders, the open chats' folders and the known projects. */
@@ -731,7 +658,52 @@ function toFrontComposer(text) {
 
 /** Each open chat's agent process, for the Resources view. */
 function agentProcesses() {
-  return [...open.values()].map((o) => ({ id: o.session.id, name: o.session.nickname, color: o.session.account.color || TOOL_COLORS[o.session.account.tool], pid: o.session.connection && o.session.connection.child ? o.session.connection.child.pid : 0, state: o.session.state }));
+  return [...open.values()].map((o) => {
+    const s = o.session;
+    const reason = s.sleepReason && !['state', 'recent', 'measuring'].includes(s.sleepReason.key) ? reasonText(s.sleepReason, t) : '';
+    return {
+      id: s.id, name: s.nickname, color: s.account.color || TOOL_COLORS[s.account.tool],
+      pid: !s.sleeping && s.connection && s.connection.child ? s.connection.child.pid : 0, state: s.state,
+      sleeping: !!s.sleeping && !s.waking, freed: s.sleeping ? s.freedBytes || 0 : 0, note: reason ? t('rsAwake', reason) : '',
+    };
+  });
+}
+
+/** Putting idle chats to sleep (sleep.js); set in `activate`. @type {Sleeper|null} */
+let sleeper = null;
+
+/**
+ * The MCP servers a chat's agent was given: those Faustian handed it (`mcpList`), and for Claude
+ * those it starts by itself from the account's own settings and the folder's approved `.mcp.json`
+ * servers (sleep.js `claudeOwnServers`). Nothing else counts as a server: anything else under the
+ * agent keeps the chat awake.
+ */
+function knownServers(session) {
+  const list = (session.mcpList || []).filter((x) => x && x.command).map((x) => ({ name: x.name, command: x.command, args: x.args || [] }));
+  if (session.account.tool === 'claude') {
+    const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+    const settings = claudeJsonPath(session.account, session.connection && session.connection.spec && session.connection.spec.env, process.env, HOME);
+    list.push(...claudeOwnServers(read(settings), read(path.join(session.cwd, '.mcp.json')), session.cwd));
+  }
+  return list;
+}
+
+/** Starts the check that puts idle chats to sleep, every half minute. */
+function startSleeper(context) {
+  sleeper = new Sleeper({
+    sessions: () => [...open.values()].map((o) => o.session),
+    afterMs: () => Math.max(0, Number(vscode.workspace.getConfiguration('faustian.chats').get('sleepAfterMinutes', 15)) || 0) * 60000,
+    list: () => procs.listWithCommands(),
+    known: (s) => ({ agent: TOOLS[s.account.tool] && TOOLS[s.account.tool].binaryEnv ? (s.connection.spec.env || {})[TOOLS[s.account.tool].binaryEnv] : '', servers: knownServers(s) }),
+    ctx: {
+      followed: (s) => remote.followed(s.id),
+      workItemRunning: (s) => workitems.running(s.sessionId),
+    },
+    kill: (pid) => platform.killOne(pid),
+    log,
+  });
+  const timer = setInterval(() => { sleeper.check().catch((err) => log('sleep check failed', { error: String(err && err.message || err).slice(0, 200) })); }, Number(process.env.FAUSTIAN_SLEEP_TICK_MS) || 30000);
+  context.subscriptions.push({ dispose: () => clearInterval(timer) });
 }
 
 /**
@@ -970,7 +942,7 @@ function toggleLink(aId, bId) {
  * Looks for `@Name: message` lines in an agent's reply and delivers each to the connected agent of
  * that name. A counter stops two agents from talking forever without the user.
  */
-function autoRelay(session, reply) {
+async function autoRelay(session, reply) {
   const peers = linkedTo(session);
   if (!reply || !peers.length) { return; }
   for (const line of reply.split('\n')) {
@@ -980,8 +952,12 @@ function autoRelay(session, reply) {
     const target = match && peers.find((p) => { const name = p.nickname.toLocaleLowerCase('tr-TR'); return name === said || name.split(' ').pop() === said; });
     if (!target) { continue; }
     if (session.autoRelays >= AUTO_RELAY_LIMIT) {
-      session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
-      return;
+      // Not a stop: the user is asked, and Allow starts the count again.
+      if (!await agentLink.more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {
+        session.append({ kind: 'notice', text: t('lLimit', AUTO_RELAY_LIMIT) });
+        return;
+      }
+      session.autoRelays = 0;
     }
     session.autoRelays += 1;
     log('relay sent', { from: session.nickname, to: target.nickname, toState: target.state, chars: match[2].length, count: session.autoRelays });
@@ -1011,6 +987,11 @@ function relay(from, toId, text) {
     onDone: (reply) => {
       log('relay answered', { from: target.nickname, to: from.nickname, chars: (reply || '').length, toState: from.state });
       if (reply) { from.send(t('relayReply', target.nickname, reply, text), { label: `${target.nickname} → ${from.nickname}` }); }
+    },
+    // The other chat could not take it after all (its agent did not come back): the sender learns.
+    onFail: (why) => {
+      log('relay not delivered', { from: from.nickname, to: target.nickname, why });
+      from.append({ kind: 'notice', text: `${t('lUnreachable', target.nickname)} (${why})` });
     },
   });
 }
@@ -1073,6 +1054,8 @@ async function refreshUsage(force) {
     refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
   }
   if (panels) { panels.accounts.refresh(); }
+  // Jobs check an account's usage before a run starts (jobs/service.js).
+  jobsWindow.quota(statuses);
   // A Claude account unused for hours shows its old reading until its key is renewed: renew it in
   // the background, then read it again.
   for (const a of loadAccounts()) {
@@ -1176,12 +1159,14 @@ function chatsState() {
   const accounts = loadAccounts();
   const used = tokenlog.byChat();
   const openIds = new Set([...open.values()].map((o) => o.session.sessionId).filter(Boolean));
+  const sleepingIds = new Set([...open.values()].filter((o) => o.session.sleeping && !o.session.waking).map((o) => o.session.sessionId));
   return {
     loading: listingChats,
+    machines: machinesui.forChats(),
     accounts: accounts.map((a) => ({ id: a.id, who: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
     chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
       const mine = used.get(c.sessionId) || null;
-      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), mine };
+      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), sleeping: sleepingIds.has(c.sessionId), mine };
     }),
   };
 }
@@ -1591,6 +1576,12 @@ async function guardDefault(account, status) {
  * @param {object} [account] Account to use without asking.
  */
 async function newChat(context, account) {
+  // With another computer linked: where the agent runs comes first (this computer by default).
+  if (!account) {
+    const where = await machinesui.pickWhere();
+    if (!where) { return; }
+    if (where !== 'here') { await machinesui.startThere(where); return; }
+  }
   const accounts = loadAccounts();
   const picked = account ? { account } : await vscode.window.showQuickPick(
     [
@@ -1774,13 +1765,15 @@ let iconDir = null;
 
 /**
  * The chat tab's icon: a dot in the account's colour, with the number of running subagents inside
- * when there are any.
+ * when there are any; a ring in that colour while the chat sleeps.
  */
-function tabIcon(color, count) {
-  const file = path.join(iconDir, `tab-${color.replace('#', '')}-${Math.min(count, 10)}.svg`);
+function tabIcon(color, count, sleeping = false) {
+  const file = path.join(iconDir, `tab-${color.replace('#', '')}-${sleeping ? 'z' : Math.min(count, 10)}.svg`);
   if (!fs.existsSync(file)) {
     const label = count > 9 ? '9+' : String(count);
-    const svg = count
+    const svg = sleeping
+      ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.25" fill="none" stroke="${color}" stroke-width="1.5"/></svg>`
+      : count
       ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect x="0.5" y="1.5" width="15" height="13" rx="6.5" fill="${color}"/><text x="8" y="11.6" text-anchor="middle" font-family="-apple-system,Segoe UI,Ubuntu,sans-serif" font-size="${label.length > 1 ? 8 : 10}" font-weight="700" fill="#1b1b1b">${label}</text></svg>`
       : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5" fill="${color}"/></svg>`;
     fs.mkdirSync(iconDir, { recursive: true });
@@ -1826,7 +1819,9 @@ function chatColumn() {
 
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
-  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), chatColumn(), { retainContextWhenHidden: true });
+  // A hidden chat tab keeps no page (about 130 MB each): the page is made again when the tab shows,
+  // and draws the chat as the extension keeps it (see attachPanel and chatview.js).
+  const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), chatColumn(), {});
   attachPanel(context, session, panel);
 }
 
@@ -1855,6 +1850,7 @@ function saveOpenChats() {
       queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
       links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
       autoApprove: !!x.autoApprove,
+      ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
     }));
     try {
       const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
@@ -1862,6 +1858,24 @@ function saveOpenChats() {
       fs.renameSync(tmp, OPEN_FILE);
     } catch { /* the list must never get in the way */ }
   }, 1500);
+}
+
+/**
+ * Writes the open chats' drafts into the kept list now (on shutdown). Only drafts change: chats
+ * are neither added nor removed here, as tabs may already be going away.
+ */
+function flushDrafts() {
+  if (!chatsBack || shuttingDown) { return; }
+  try {
+    const list = mergeDrafts(JSON.parse(fs.readFileSync(OPEN_FILE, 'utf8')), (id) => {
+      const o = [...open.values()].find((x) => (x.session.sessionId || x.session.reopening) === id);
+      return o && o.view ? o.view.draft || '' : null;
+    });
+    if (!list) { return; }
+    const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, OPEN_FILE);
+  } catch { /* nothing kept yet, or unreadable: the list must never get in the way */ }
 }
 
 /**
@@ -1875,7 +1889,9 @@ function restoreOpenChats(context) {
   const back = [];
   for (const e of Array.isArray(list) ? list : []) {
     const there = e && e.sessionId && (openChat(e.sessionId) || [...open.values()].find((o) => o.session.reopening === e.sessionId));
-    if (there) { back.push([e, there.session]); continue; }
+    // Brought back by the editor already: its draft still comes from here (the editor's own copy
+    // may be older, or missing).
+    if (there) { if (typeof e.draft === 'string') { giveDraft(there, e.draft); } back.push([e, there.session]); continue; }
     const account = e && loadAccounts().find((a) => a.id === e.accountId);
     if (!account || !e.sessionId) { continue; }
     let command;
@@ -1886,6 +1902,7 @@ function restoreOpenChats(context) {
     session.reopening = e.sessionId;
     session.autoApprove = !!e.autoApprove;
     session.queued.push(...(Array.isArray(e.queued) ? e.queued.filter((q) => q && q.text) : []));
+    if (typeof e.draft === 'string' && e.draft) { open.get(session.id).view = cleanView({ draft: e.draft, atBottom: true }); }
     log('chat brought back', { account: account.id, nickname: session.nickname, queued: session.queued.length });
     session.start(undefined, e.sessionId);
     back.push([e, session]);
@@ -1921,14 +1938,31 @@ function restoreChats(context) {
       const session = new AgentSession({ account, nickname: !oldNickname(state.nickname) && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
       session.reopening = state.sessionId;
       attachPanel(context, session, panel);
+      // What was being written, as the page kept it.
+      if (typeof state.draft === 'string' && state.draft) { open.get(session.id).view = cleanView({ draft: state.draft, atBottom: true }); }
       log('chat restored', { account: account.id, cwd: session.cwd });
       session.start(undefined, state.sessionId);
     },
   });
 }
 
+/**
+ * Puts text in a chat's composer: kept with the tab's view (a hidden or not yet drawn page gets it
+ * when it is drawn), and given to the page now if it is there. `prepend`: before what is typed;
+ * else only when the box is empty.
+ */
+function giveDraft(entry, text, prepend = false) {
+  const view = entry ? withDraft(entry.view, text, prepend) : null;
+  if (!view) { return; }
+  entry.view = view;
+  try { entry.panel.webview.postMessage({ type: 'draft', text, prepend }); } catch { /* the tab is gone */ }
+  saveOpenChats();
+}
+
 /** Wires a chat tab (new, or brought back by the editor) to its session. */
 function attachPanel(context, session, panel) {
+  /** True while the tab's page is there and has said it is ready. */
+  let ready = false;
   // The tab shows the model until the topic is known, then the topic.
   const tabTitle = () => titleOf(session);
   session.account = { ...session.account, logoSvg: toolLogo(session.account.tool) };
@@ -1940,15 +1974,22 @@ function attachPanel(context, session, panel) {
   const runningSubagents = () => session.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length;
   let shownSubagents = 0;
   panel.iconPath = tabIcon(shownColor, 0);
-  // Coming to the front brings this chat's own previews with it.
-  panel.onDidChangeViewState(() => { syncTabColor(); if (panel.active) { syncPreview(); } });
+  let shownSleeping = false;
+  // Coming to the front brings this chat's own previews with it. A hidden tab's page is gone: what
+  // happens meanwhile waits in the session, and the new page gets all of it when it is ready.
+  panel.onDidChangeViewState(() => { syncTabColor(); if (!panel.visible) { ready = false; saveOpenChats(); } if (panel.active) { syncPreview(); } });
   syncTabColor();
   panel.webview.html = html(panel.webview, context.extensionUri);
   // `files`: what this chat's agent has produced, newest first; shown in the preview panel.
   open.set(session.id, { session, panel, files: [] });
   session.autoRelays = 0;
   agentLink.attach(session);
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply); workitems.turnEnded(session, reply); };
+  // The user's messages that could not be sent go back in the box, before what is typed there.
+  session.onUnsent = (texts) => {
+    giveDraft(open.get(session.id), texts.join('\n\n'), true);
+    session.append({ kind: 'notice', text: t('notSentBack') });
+  };
+  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message })); workitems.turnEnded(session, reply); };
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
@@ -1972,6 +2013,8 @@ function attachPanel(context, session, panel) {
     ms: turn.ms,
     tokens: tokenlog.tokensOf(turn.usage, turn.quota),
     cost: turn.cost,
+    // Started here by another computer (machinesui.js): its turns say which, for the usage report.
+    ...(session.remoteBy ? { by: session.remoteBy } : {}),
   });
   session.onFileTouched = (file, tool) => {
     addProduced(open.get(session.id), file);
@@ -1997,22 +2040,30 @@ function attachPanel(context, session, panel) {
   };
 
   let timer = null;
-  let ready = false;
   let lastState = session.state;
   const flush = (full) => {
     timer = null;
     // One round of changes goes to the tab and to every phone following this chat.
     const update = session.snapshot(full);
+    update.meta.machine = machinesui.chipHere();
     session.dirty.clear();
-    if (ready) { panel.webview.postMessage({ type: 'update', full: !!full, ...update }); }
+    if (ready) {
+      // A new page (first shown, or shown again) gets the view it had: scroll, draft, open boxes.
+      const entry = open.get(session.id);
+      const view = full && entry && entry.view ? { ...entry.view, ...(entry.sub ? { sub: entry.sub } : {}) } : null;
+      panel.webview.postMessage({ type: 'update', full: !!full, ...update, ...(view ? { view } : {}) });
+    }
     remote.chatUpdated(session, { type: 'update', full: !!full, ...update });
     const entry = open.get(session.id);
     if (entry && entry.sub && preview) { preview.updateSub(session.id, session.findItem(entry.sub)); }
     const subagents = runningSubagents();
-    if (subagents !== shownSubagents || colorOf() !== shownColor) {
+    const sleeping = !!session.sleeping && !session.waking;
+    if (subagents !== shownSubagents || colorOf() !== shownColor || sleeping !== shownSleeping) {
+      if (sleeping !== shownSleeping) { refreshChatViews(); }
       shownSubagents = subagents;
       shownColor = colorOf();
-      panel.iconPath = tabIcon(shownColor, subagents);
+      shownSleeping = sleeping;
+      panel.iconPath = tabIcon(shownColor, subagents, sleeping);
     }
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
@@ -2028,6 +2079,8 @@ function attachPanel(context, session, panel) {
 
   panel.webview.onDidReceiveMessage(async (m) => {
     if (m.type === 'ready') { ready = true; flush(true); return; }
+    if (m.type === 'view') { const entry = open.get(session.id); if (entry) { const had = entry.view && entry.view.draft; entry.view = cleanView(m); if ((had || '') !== entry.view.draft) { saveOpenChats(); } } return; }
+    if (m.type === 'rendered') { log('chat drawn', { chat: session.nickname, items: Number(m.items) || 0, drawn: Number(m.drawn) || 0, ms: Number(m.ms) || 0 }); return; }
     await chatAction(context, session, m, (text) => panel.webview.postMessage({ type: 'insert', text }));
   });
   panel.onDidDispose(() => {
@@ -2065,9 +2118,12 @@ async function chatAction(context, session, m, insert) {
       }
       session.autoRelays = 0;
       agentLink.userWrote(session);
-      session.send(m.text);
+      // Not taken (its agent is not running): the text went back to the composer, and the sender is told.
+      // From a phone or another computer (`viaRemote`): the sender is told; the text stays out of this composer.
+      if (session.send(m.text, m.viaRemote ? { remote: true } : {}) === false) { return { notSent: true }; }
       break;
     case 'cancel': session.cancel(); break;
+    case 'restart': session.restart(); break;
     case 'decide': session.decide(m.item, m.option); break;
     case 'option': session.setOption(m.id, m.value); break;
     case 'unqueue': if (Number.isInteger(m.index) && m.index >= 0) { session.queued.splice(m.index, 1); session.onChange(); } break;
@@ -2211,6 +2267,7 @@ function activate(context) {
     chats: new SidePanel(context.extensionUri, 'chats', chatsState, (m) => {
       if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }
       else if (m.type === 'resumeOther') { resumeWithOther(context, m.account, m.id, m.cwd); }
+      else if (m.type === 'openRemote') { machinesui.openRemote(m.key); }
       else if (m.type === 'detail') {
         const account = loadAccounts().find((a) => a.id === m.account);
         panels.chats.post({ type: 'detail', id: m.id, first: account ? chats.firstMessage(account, m.id) : '' });
@@ -2251,6 +2308,7 @@ function activate(context) {
   // and inspect views are cards of the preview panel.
   dockerui.activate(context, { log, searchPath: SEARCH_PATH, preview: () => preview, showCard: showDockerCard, toChat: toFrontComposer, openLink: (url, how) => openLink(frontChat(), url, how) });
   resourcesui.activate(context, { log, searchPath: SEARCH_PATH, sessions: agentProcesses, docker: dockerui.getService, wantStats: dockerui.wantStats });
+  startSleeper(context);
   context.subscriptions.push(
     { dispose: () => clearInterval(previewTimer) },
     { dispose: () => preview.dispose() },
@@ -2322,18 +2380,31 @@ function activate(context) {
   mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
   require('./cli/install').activate(context, t);
+  // Other computers: their screens, and the window's part the hub's computer links talk to.
+  const machines = machinesui.init(context, {
+    t, log, remote: () => remote, accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    statusOf: (id) => statuses.get(id) || null,
+    sessionOf: (id) => open.get(id)?.session || null,
+    chatHtml: html,
+    chatsChanged: () => { if (panels && panels.chats) { panels.chats.refresh(); } },
+    frontChat: () => { const f = frontChat(); return f ? { key: f.session.id, nickname: f.session.nickname } : null; },
+  });
   // Phone access: this window joins the hub if one runs, and answers the phones through it.
   remote.init({
+    machines,
     agentLink,
     context,
     t,
     log,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+    languages: () => i18n.tables(),
     sessionOf: (id) => open.get(id)?.session || null,
     sessions: () => [...open.values()].map((o) => o.session),
     chatAction: (session, m) => chatAction(context, session, m, () => {}),
     saveDropped,
     accounts: () => loadAccounts(),
+    statusOf: (id) => statuses.get(id) || null,
     toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
     titleOf,
     projects: () => projects.list(),
@@ -2343,6 +2414,22 @@ function activate(context) {
     chatFiles: (id) => open.get(id)?.files || [],
     workspaceRoots: workspacePaths,
     mentionedFiles,
+  });
+  // Jobs (jobs/window.js; the hub runs them, also with Faustian closed).
+  jobsWindow.activate(context, {
+    t, log, remote,
+    lang: () => i18n.language(),
+    accounts: () => loadAccounts(),
+    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    folder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
+    frontChat: () => {
+      const s = frontChat()?.session;
+      if (!s) { return null; }
+      const last = [...s.items].reverse().find((i) => i.kind === 'user');
+      return { accountId: s.account.id, cwd: s.cwd, nickname: s.nickname, prompt: last ? last.text : '' };
+    },
+    chatHtml: (webview) => html(webview, context.extensionUri),
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
@@ -2416,6 +2503,8 @@ function showRunning(context) {
 }
 
 function deactivate() {
+  // A draft typed in the last moments is kept at once, not after the usual wait.
+  flushDrafts();
   shuttingDown = true;
   for (const { session } of open.values()) { session.close(); }
   tokenlog.db.close();

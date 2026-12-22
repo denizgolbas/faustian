@@ -19,9 +19,11 @@ const ops = require('../link/ops');
 const render = require('../link/render');
 const modes = require('../link/modes');
 const platform = require('../platform');
+const machines = require('./machines');
+const { ROUTABLE } = require('../link/machines');
 
 /** Exit codes, as the plan fixes them for scripts. */
-const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3, notFound: 4, notAllowed: 5, permission: 6, timeout: 124 };
+const EXIT = { ok: 0, failed: 1, usage: 2, notRunning: 3, notFound: 4, notAllowed: 5, permission: 6, skipped: 7, offline: 8, timeout: 124 };
 const NOT_RUNNING = 'Faustian is not running. Start it, or pass --launch.';
 
 class CliError extends Error {
@@ -29,6 +31,8 @@ class CliError extends Error {
   constructor(exit, code, message, data) { super(message); this.exit = exit; this.word = code; this.data = data; }
 }
 const usageError = (message) => new CliError(EXIT.usage, 'usage', message);
+/** The job commands (jobs, job, runs, run) live in jobs/cli.js; they get this file's helpers. */
+const jobCommand = (name) => (ctx) => require('../jobs/cli')[name](ctx, { EXIT, CliError, usageError, link, spawn, whereRun, hubStatus, call, table, display, resolveAccount, askYesNo, printItems });
 
 // ---------------------------------------------------------------- the commands
 
@@ -38,7 +42,7 @@ const usageError = (message) => new CliError(EXIT.usage, 'usage', message);
  */
 const COMMANDS = {
   status: { op: 'hub.status', args: '', run: cmdStatus, local: true },
-  chats: { op: 'chats.list', args: '[--waiting] [--tool T] [--folder F] [--window W]', flags: { waiting: 'bool', tool: 'string', folder: 'string', window: 'string' }, run: cmdChats },
+  chats: { op: 'chats.list', args: '[--waiting] [--tool T] [--folder F] [--window W] [--all-machines]', flags: { waiting: 'bool', tool: 'string', folder: 'string', window: 'string', 'all-machines': 'bool' }, run: cmdChats },
   show: { op: 'chat.read', args: '<chat> [--last N]', about: 'A chat\'s latest items as text: messages, tool calls, edits, open cards.', flags: { last: 'int' }, run: cmdShow },
   follow: { op: 'chat.follow', args: '<chat> [--last N] [--until idle]', about: 'Print a chat, then what it does as it happens, until Ctrl+C (or until it is idle).', flags: { last: 'int', until: 'string' }, run: cmdFollow },
   permissions: { op: 'chat.read', args: '[<chat>]', about: 'The open permission cards, with their options.', run: cmdPermissions },
@@ -54,12 +58,18 @@ const COMMANDS = {
   model: { op: 'chat.option', args: '<chat> [value]', about: 'Show or change the chat\'s model.', run: (ctx) => cmdOption(ctx, 'model') },
   effort: { op: 'chat.option', args: '<chat> [value]', about: 'Show or change the chat\'s reasoning effort.', run: (ctx) => cmdOption(ctx, 'effort') },
   'auto-approve': { op: 'chat.autoApprove', args: '<chat> on|off [--yes]', about: 'Turn automatic approval on or off.', run: cmdAutoApprove },
+  machines: { op: 'machines.list', args: '', run: (ctx) => machines.cmdMachines(ctx, helpers()), local: true },
+  machine: { args: `${Object.keys(machines.SUBCOMMANDS).join('|')} ...`, about: 'Pair other computers and say what they may do here (faustian machine with no more words lists how).', flags: { name: 'string', none: 'bool', see: 'bool', steer: 'bool', start: 'bool', 'any-folder': 'bool', agents: 'string', hours: 'int' }, run: (ctx) => machines.cmdMachine(ctx, helpers()), local: true },
+  jobs: { op: 'jobs.list', args: '[--paused] [--needs-you]', flags: { paused: 'bool', 'needs-you': 'bool' }, run: jobCommand('jobs') },
+  job: { op: 'jobs.get', args: 'show|run|pause|resume|new|edit|rm <job> [--input T|-] [--wait] [--timeout S]', about: 'A job: show it, run it now (--wait for its outcome), pause or resume it, make one (new --name N --account A --folder F --prompt T [--cron C] [--tz Z], or a definition on standard input), edit its file, or delete it.', flags: { input: 'string', wait: 'bool', timeout: 'int', name: 'string', account: 'string', folder: 'string', prompt: 'string', cron: 'string', at: 'string', tz: 'string' }, run: jobCommand('job') },
+  runs: { op: 'jobs.history', args: '[<job>] [--outcome O] [--limit N]', about: 'The runs of every job, or of one, newest first.', flags: { outcome: 'string', limit: 'int' }, run: jobCommand('runs') },
+  run: { op: 'runs.get', args: 'show|cancel|wait <run> [--timeout S]', about: 'A run: show its record and last items, cancel it, or wait for its outcome.', flags: { timeout: 'int' }, run: jobCommand('run') },
   open: { args: '[path]', about: 'Start Faustian or bring it forward, on a folder.', run: cmdOpen, local: true },
   completion: { args: 'zsh|bash|fish', about: 'Print a shell completion script.', run: cmdCompletion, local: true },
   help: { args: '[command]', about: 'This help.', run: cmdHelp, local: true },
 };
 /** Flags every command takes. */
-const GLOBAL = { json: 'bool', launch: 'bool', 'launch-timeout': 'int', help: 'bool', yes: 'bool', color: 'bool', 'no-color': 'bool' };
+const GLOBAL = { json: 'bool', launch: 'bool', 'launch-timeout': 'int', help: 'bool', yes: 'bool', color: 'bool', 'no-color': 'bool', machine: 'string' };
 
 function about(name) {
   const cmd = COMMANDS[name];
@@ -78,6 +88,7 @@ function parse(argv, spec) {
     const a = argv[n];
     if (a === '--') { rest.push(...argv.slice(n + 1)); break; }
     if (a === '-h') { flags.help = true; continue; }
+    if (a === '-m') { if (argv[n + 1] === undefined) { throw usageError('-m needs a computer'); } flags.machine = argv[++n]; continue; }
     if (!a.startsWith('--')) { rest.push(a); continue; }
     const eq = a.indexOf('=');
     const name = a.slice(2, eq > 0 ? eq : undefined);
@@ -113,6 +124,8 @@ function makeContext(name, flags, rest) {
     color,
     c,
     interactive: !!(process.stdin.isTTY && process.stderr.isTTY),
+    // Another computer linked to this Faustian (docs/plans/multi-machine.md); this one when empty.
+    machine: flags.machine || process.env.FAUSTIAN_MACHINE || '',
     out: (text) => process.stdout.write(text),
     line: (text = '') => process.stdout.write(text + '\n'),
     note: (text) => process.stderr.write(text + '\n'),
@@ -138,21 +151,30 @@ function fromHub(err, op) {
   if (err instanceof CliError) { return err; }
   if (err && err.code === 'NOT_RUNNING') { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
   if (err && err.code === 'TIMEOUT') { return new CliError(EXIT.timeout, 'timeout', err.message); }
+  if (err && err.code === 'OFFLINE') { return new CliError(EXIT.offline, 'offline', err.message); }
   // Run inside an agent's chat that Faustian no longer has: its token names nobody now.
   if (err && err.code === 'NOT_CONNECTED') { return new CliError(EXIT.notAllowed, 'not-allowed', 'not allowed: this command runs in an agent\'s chat that Faustian no longer knows (FAUSTIAN_CHAT_TOKEN)'); }
   const msg = String((err && err.message) || err);
   if (/^unknown operation|^not built yet/.test(msg)) { return new CliError(EXIT.failed, 'not-available', `not available yet: this Faustian has no ${op} operation`); }
   if (/no Faustian window is open/.test(msg)) { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
   if (/^not allowed|needs the \S+ grant|refused|agents cannot|did not allow|not confirmed/i.test(msg)) { return new CliError(EXIT.notAllowed, 'not-allowed', msg); }
+  if (/^no computer named|names \d+ computers/.test(msg)) { return new CliError(EXIT.notFound, 'no-machine', msg); }
   if (/names \d+ chats/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
+  if (/names \d+ jobs/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
+  if (/no job named|no such run|no such active run/.test(msg)) { return new CliError(EXIT.notFound, 'no-job', msg); }
   if (/no chat named|no such|is closed|is gone|does not exist/i.test(msg)) { return new CliError(EXIT.notFound, 'no-chat', msg); }
   return new CliError(EXIT.failed, 'failed', msg);
 }
 
 /** Calls a Link operation; a refusal becomes a CliError. */
 async function call(ctx, op, args = {}, options) {
+  // --machine: to another computer, unless a chat key already names one (`<computer>:<window>:<chat>`).
+  if (ctx.machine && ROUTABLE.has(op) && args.machine === undefined && args.chat === undefined) { args = { ...args, machine: ctx.machine }; }
   try { return await ctx.client.call(op, args, options); } catch (err) { throw fromHub(err, op); }
 }
+
+/** What cli/machines.js uses of this file. */
+const helpers = () => ({ call, hubStatus, CliError, EXIT, usageError, table, askYesNo });
 
 /** What the hub says about itself, or null when nobody answers on the socket. */
 async function hubStatus(ctx) {
@@ -253,8 +275,36 @@ function resolveChat(list, handle) {
 }
 
 async function chatArg(ctx) {
+  const handle = String(ctx.rest[0] || '').trim();
+  // `desktop:Temel`: a chat of another computer (a window id, eight hex digits, is this one's).
+  const prefixed = /^([^:]+):(.+)$/.exec(handle);
+  if (prefixed && !/^[0-9a-f]{8}$/.test(prefixed[1])) { return theirChat(ctx, prefixed[1], prefixed[2]); }
+  if (ctx.machine && !/^(this|local|here)$/i.test(ctx.machine)) { return theirChat(ctx, ctx.machine, handle); }
   const list = await call(ctx, 'chats.list');
-  return resolveChat(list, ctx.rest[0]);
+  try { return resolveChat(list, handle); } catch (err) {
+    // A nickname no chat here has: maybe one other computer has it.
+    if (err.word !== 'no-chat') { throw err; }
+    const all = await call(ctx, 'chats.list', { machine: '*' }).catch(() => []);
+    const there = all.filter((x) => x.machine);
+    if (!there.length) { throw err; }
+    return resolveChat(there, handle);
+  }
+}
+
+/** A chat of another computer, by its handle there; its key here is `<computer id>:<their key>`. */
+async function theirChat(ctx, computer, handle) {
+  let list;
+  try { list = await call(ctx, 'chats.list', { machine: computer }); } catch (err) {
+    // Offline: with --queue the message waits in the outbox, for the chat its hub last saw.
+    if (err.word === 'offline' && ctx.name === 'send') {
+      if (ctx.flags.queue) { return { key: `${computer}:${handle}`, nickname: handle, offline: true }; }
+      throw new CliError(EXIT.offline, 'offline', `${err.message}; pass --queue to send it when it is back`);
+    }
+    throw err;
+  }
+  const bare = list.map((x) => ({ ...x, key: x.key.slice(x.key.indexOf(':') + 1), full: x.key }));
+  const hit = resolveChat(bare, handle);
+  return { ...hit, key: hit.full };
 }
 
 /** An account by id, label, or tool/label (`claude/work`). */
@@ -284,6 +334,14 @@ async function resolveFolder(ctx, given) {
   if (hits.length === 1) { return hits[0].path; }
   if (hits.length > 1) { throw new CliError(EXIT.notFound, 'ambiguous', `${given} names ${hits.length} projects: ${hits.map((p) => p.display || p.path).join(', ')}`); }
   throw new CliError(EXIT.notFound, 'no-folder', `no folder or project named ${given}`);
+}
+
+/** A folder on another computer: a known project's name there, or a path as it is. */
+async function theirFolder(ctx, given) {
+  if (!given) { return undefined; }
+  const projects = await call(ctx, 'projects.list').catch(() => []);
+  const hit = projects.filter((p) => String(p.name).toLowerCase() === given.toLowerCase());
+  return hit.length === 1 ? hit[0].path : given;
 }
 
 // ---------------------------------------------------------------- questions on a terminal
@@ -342,16 +400,18 @@ async function cmdStatus(ctx) {
 async function cmdChats(ctx) {
   await ready(ctx);
   const { flags, c } = ctx;
-  let list = await call(ctx, 'chats.list');
+  let list = await call(ctx, 'chats.list', flags['all-machines'] ? { machine: '*' } : {});
   if (flags.waiting) { list = list.filter((x) => x.state === 'permission'); }
   if (flags.tool) { const t = flags.tool.toLowerCase(); list = list.filter((x) => String(x.tool).toLowerCase() === t || String(x.toolName).toLowerCase().includes(t)); }
   if (flags.folder) { const f = path.resolve(flags.folder); list = list.filter((x) => platform.isInside(x.folder, f)); }
   if (flags.window) { const w = flags.window.toLowerCase(); list = list.filter((x) => x.window === flags.window || String(x.windowLabel).toLowerCase() === w); }
   if (ctx.json) { ctx.emit({ chats: list }); return EXIT.ok; }
   if (!list.length) { ctx.note('No open chats.'); return EXIT.ok; }
+  // With other computers' chats, a COMPUTER column first (this computer's rows say "this").
+  const where = list.some((x) => x.machine) ? (x) => [x.machine ? x.machine.name : 'this'] : () => [];
   ctx.out(table([
-    ['CHAT', 'AGENT', 'STATE', 'PROJECT', 'TITLE'].map((h) => c.dim(h)),
-    ...list.map((x) => [c.bold(x.nickname), `${x.toolName}/${x.account}`, render.state(x.state, c) + (x.autoApprove ? c.yellow(' auto') : ''), x.project || display(x.folder), x.title || '']),
+    [...where({ machine: { name: 'COMPUTER' } }), 'CHAT', 'AGENT', 'STATE', 'PROJECT', 'TITLE'].map((h) => c.dim(h)),
+    ...list.map((x) => [...where(x), c.bold(x.nickname), `${x.toolName}/${x.account}`, render.state(x.state, c) + (x.autoApprove ? c.yellow(' auto') : ''), x.project || (x.machine ? x.folder : display(x.folder)), x.title || '']),
   ]));
   return EXIT.ok;
 }
@@ -610,9 +670,12 @@ async function cmdSend(ctx) {
   const chat = await chatArg(ctx);
   const text = await messageText(ctx);
   // Following starts before the message goes, so the turn it starts cannot be missed.
-  const watch = ctx.flags.wait ? await startWatch(ctx, chat) : null;
-  const sent = await call(ctx, 'chat.send', { chat: chat.key, text, ...(ctx.flags.queue ? { queue: true } : {}) });
+  const watch = ctx.flags.wait && !chat.offline ? await startWatch(ctx, chat) : null;
+  // --queue also keeps it in the outbox while another computer (`<computer id>:…`) is offline.
+  const remote = /^m[a-z0-9]{10}:/.test(chat.key) || chat.offline;
+  const sent = await call(ctx, 'chat.send', { chat: chat.key, text, ...(ctx.flags.queue ? { queue: true, ...(remote ? { outbox: true } : {}) } : {}) });
   const how = (sent && (sent.status || sent.state)) || 'sent';
+  if (sent && sent.status === 'outbox') { return outboxWait(ctx, chat, sent, watch); }
   if (!ctx.flags.wait) {
     if (ctx.json) { ctx.emit({ chat: chat.key, ...(sent && typeof sent === 'object' ? sent : {}) }); } else { ctx.note(`Sent to ${chat.nickname} (${how}).`); }
     return EXIT.ok;
@@ -625,18 +688,20 @@ async function cmdStart(ctx) {
   const onPermission = ctx.flags.wait ? onPermissionMode(ctx) : null;
   if (!ctx.flags.account) { throw usageError('start needs --account (see faustian accounts)'); }
   if (ctx.flags.wait && !ctx.flags.prompt) { throw usageError('--wait needs --prompt: a new agent has nothing to answer yet'); }
-  const folderGiven = ctx.flags.folder && fs.existsSync(path.resolve(ctx.flags.folder)) ? path.resolve(ctx.flags.folder) : undefined;
+  const there = ctx.machine && !/^(this|local|here)$/i.test(ctx.machine);
+  const folderGiven = !there && ctx.flags.folder && fs.existsSync(path.resolve(ctx.flags.folder)) ? path.resolve(ctx.flags.folder) : undefined;
   await ready(ctx, folderGiven);
   const account = resolveAccount(await call(ctx, 'accounts.list'), ctx.flags.account);
-  const folder = await resolveFolder(ctx, ctx.flags.folder);
-  const args = { account: account.id, folder };
+  // On another computer the folder is one of its paths or known projects, never this one's.
+  const folder = there ? await theirFolder(ctx, ctx.flags.folder) : await resolveFolder(ctx, ctx.flags.folder);
+  const args = { account: account.id, ...(folder ? { folder } : {}) };
   if (ctx.flags.prompt) { args.prompt = ctx.flags.prompt; }
   if (ctx.flags.continue) { args.sessionId = ctx.flags.continue; }
   const started = await call(ctx, 'agent.start', args, { timeout: 120000 });
   const key = started.key || (String(started.chat || '').includes(':') ? started.chat : '');
   const chat = { key, nickname: started.nickname || key };
   if (!ctx.flags.wait || !key) {
-    if (ctx.json) { ctx.emit({ ...started, key, account: account.id, folder }); } else { ctx.line(`Started ${chat.nickname}${key ? ` (${key})` : ''} with ${account.toolName}/${account.label} in ${display(folder)}.`); }
+    if (ctx.json) { ctx.emit({ ...started, key, account: account.id, folder }); } else { ctx.line(`Started ${chat.nickname}${key ? ` (${key})` : ''} with ${account.toolName}/${account.label}${folder ? ` in ${there ? folder : display(folder)}` : ''}${there ? ` on ${ctx.machine}` : ''}.`); }
     return EXIT.ok;
   }
   if (ctx.json) { ctx.emit({ event: 'started', ...started, key, account: account.id, folder }); } else { ctx.note(`Started ${chat.nickname} (${key}); waiting for the reply…`); }
@@ -645,6 +710,23 @@ async function cmdStart(ctx) {
 }
 
 // ---------------------------------------------------------------- waiting for a reply
+
+/** A message kept in the outbox for an offline computer; with --wait, its reply when it comes. */
+async function outboxWait(ctx, chat, sent, watch) {
+  if (watch) { watch.sub.stop(); }
+  if (ctx.json) { ctx.emit({ event: 'outbox', chat: sent.chat || chat.key, messageId: sent.messageId, outbox: sent.outbox, note: sent.note }); } else { ctx.note(sent.note || 'Kept in the outbox until the other computer is back.'); }
+  if (!ctx.flags.wait) { return EXIT.ok; }
+  const until = ctx.flags.timeout ? Date.now() + ctx.flags.timeout * 1000 : Infinity;
+  for (;;) {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left <= 0) { throw new CliError(EXIT.timeout, 'timeout', `no reply from ${chat.nickname} in ${ctx.flags.timeout} s`, { messageId: sent.messageId }); }
+    const r = await call(ctx, 'reply.wait', { messageId: sent.messageId, timeoutSeconds: Math.min(600, left) }, { timeout: (Math.min(600, left) + 30) * 1000 });
+    if (r.status === 'pending') { continue; }
+    if (r.status !== 'replied') { throw new CliError(EXIT.failed, r.status || 'failed', r.note || `not sent: ${r.status}`); }
+    if (ctx.json) { ctx.emit({ event: 'end', chat: sent.chat || chat.key, reply: r.reply, state: r.state }); } else { ctx.line(r.reply); }
+    return EXIT.ok;
+  }
+}
 
 /** Starts following a chat for --wait, and notes where the chat stood. */
 async function startWatch(ctx, chat, { fromStart } = {}) {
@@ -884,9 +966,7 @@ complete -c faustian -l json -d "JSON output"
 }
 
 function version() {
-  // In the app, product.json sits three folders up (app/extensions/faustian/cli); the extension's own version otherwise.
-  try { const p = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'product.json'), 'utf8')); if (p.faustianVersion) { return p.faustianVersion; } } catch { /* not in the app */ }
-  try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version; } catch { return ''; }
+  return require('../appversion').appVersion();
 }
 
 function cmdHelp(ctx) {
@@ -900,15 +980,21 @@ function cmdHelp(ctx) {
   ctx.line('Usage: faustian <command> [arguments] [--json] [--launch]');
   ctx.line('       faustian [path]   opens Faustian, as before\n');
   for (const n of Object.keys(COMMANDS).filter((x) => x !== 'help')) { ctx.line(`  ${ctx.c.bold(n)} ${COMMANDS[n].args}`.trimEnd()); ctx.line(ctx.c.dim(`      ${about(n)}`)); }
-  ctx.line('\nA chat is named by its nickname, the last word of it, or its key. Exit codes: 0 done, 1 failed,');
-  ctx.line('2 wrong usage, 3 Faustian is not running, 4 no such chat (or more than one), 5 not allowed,');
-  ctx.line('6 a permission card is waiting (--wait), 124 timed out. `faustian help <command>` says more.');
+  ctx.line('\nA chat is named by its nickname, the last word of it, or its key; another computer\'s chat by');
+  ctx.line('its computer first (desktop:Temel), or with --machine (-m, or FAUSTIAN_MACHINE); a job by its id,');
+  ctx.line('its name or a unique start of either. Exit codes: 0 done, 1 failed, 2 wrong usage, 3 Faustian is');
+  ctx.line('not running, 4 no such chat or job (or more than one), 5 not allowed, 6 a permission card is waiting');
+  ctx.line('(--wait), 7 the run was skipped, 8 the other computer is offline, 124 timed out.');
+  ctx.line('`faustian help <command>` says more.');
   return EXIT.ok;
 }
 
 // ---------------------------------------------------------------- main
 
 async function main(argv) {
+  // The computer may come before the command too: faustian -m desktop chats.
+  const lead = /^(-m|--machine)(=.*)?$/.exec(argv[0] || '');
+  if (lead) { argv = lead[2] ? [...argv.slice(1), '--machine', lead[2].slice(1)] : [...argv.slice(2), '--machine', argv[1] === undefined ? '' : argv[1]]; }
   const [name, ...args] = argv;
   if (!name || name === '--help' || name === '-h') { return cmdHelp(makeContext('help', {}, [])); }
   if (name === '--version' || name === '-v') { process.stdout.write(version() + '\n'); return EXIT.ok; }

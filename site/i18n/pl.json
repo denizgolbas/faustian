@@ -129,6 +129,22 @@
     "en": "0e5ff989",
     "text": "Wbudowany serwer MCP pozwala agentom zadawać sobie pytania, przekazywać pracę i uruchamiać się nawzajem."
   },
+  "card.jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Zlecenia, które działają bez ciebie"
+  },
+  "card.jobs.text": {
+    "en": "b35b853f",
+    "text": "Raz opisz agentowi, co ma zrobić, a potem uruchamiaj to, kiedy chcesz, albo według harmonogramu, nawet gdy Faustian jest zamknięty."
+  },
+  "card.computers.title": {
+    "en": "4e07c72d",
+    "text": "Na wszystkich twoich komputerach"
+  },
+  "card.computers.text": {
+    "en": "8cb0d8a5",
+    "text": "Sparuj dwa komputery i z jednego śledź, kieruj i uruchamiaj agentów na drugim."
+  },
   "card.projects.title": {
     "en": "2243abdd",
     "text": "Projekty podzielone na zadania"
@@ -264,6 +280,90 @@
   "mcp.servers": {
     "en": "e5998a74",
     "text": "<b>Twoje serwery MCP dla każdego agenta.</b> Serwery z ustawień Claude, Codex i Gemini są wykrywane i udostępniane wszystkim; każdy możesz wyłączyć albo przydzielić tylko wybranym kontom."
+  },
+  "jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Zlecenia, które działają bez ciebie"
+  },
+  "jobs.text": {
+    "en": "aaadd137",
+    "text": "Zlecenie to praca, którą raz powierzasz agentowi: konto, folder i prompt. Uruchamiaj je, kiedy chcesz, albo ustaw mu harmonogram."
+  },
+  "ui.howTo": {
+    "en": "ee0ad3b5",
+    "text": "Jak to zrobić"
+  },
+  "jobs.step1": {
+    "en": "9881f30f",
+    "text": "Otwórz panel <i>Jobs</i> i kliknij <i>New Job</i> albo zamień otwarty czat w zlecenie poleceniem <i>Save Chat As Job</i>."
+  },
+  "jobs.step2": {
+    "en": "d31c4cd2",
+    "text": "Wybierz konto, folder i prompt."
+  },
+  "jobs.step3": {
+    "en": "30e7c30b",
+    "text": "Jeśli chcesz, wybierz harmonogram, np. w dni robocze o 09:00."
+  },
+  "jobs.step4": {
+    "en": "cba32058",
+    "text": "Uruchom je od razu przez <i>Run Job Now</i> albo pozwól mu ruszyć o czasie. Każde uruchomienie zostawia czat, który możesz otworzyć i śledzić na bieżąco."
+  },
+  "jobs.closed": {
+    "en": "d79dc0a3",
+    "text": "<b>Działa nawet przy zamkniętym Faustianie.</b> O wyznaczonej porze zlecenie uruchamia system: launchd na macOS, timer systemd na Linuksie, Task Scheduler w Windows."
+  },
+  "jobs.safe": {
+    "en": "073f8f81",
+    "text": "<b>Bez nadzoru, ale nie bez kontroli.</b> Zlecenie robi tylko to, na co pozwala jego lista dozwolonych działań; wszystko inne zatrzymuje uruchomienie, a ty dostajesz powiadomienie ze statusem <i>needs you</i>. Uruchomienia mają limity czasu, tur, tokenów i kosztów, a agenci nigdy nie mogą tworzyć ani zmieniać zleceń."
+  },
+  "computers.title": {
+    "en": "3686e296",
+    "text": "Faustian na wszystkich twoich komputerach"
+  },
+  "computers.text": {
+    "en": "1e9f5c37",
+    "text": "Sparuj dwa komputery, a z jednego będziesz śledzić czaty drugiego i nimi kierować albo uruchamiać tam agentów na jego własnych kontach."
+  },
+  "computers.step1": {
+    "en": "80635ff1",
+    "text": "Zainstaluj Faustian na obu komputerach."
+  },
+  "computers.step2": {
+    "en": "77fa2777",
+    "text": "Na komputerze, z którym chcesz się łączyć, otwórz pasek boczny <i>Computers</i> i kliknij <i>Let Another Computer In</i>. Skopiuj wyświetlony link do parowania."
+  },
+  "computers.step3": {
+    "en": "c5b4a152",
+    "text": "Na drugim komputerze kliknij <i>Add A Computer</i> i wklej link."
+  },
+  "computers.step4": {
+    "en": "e2968ea9",
+    "text": "Sprawdź, czy oba ekrany pokazują te same sześć cyfr, i potwierdź na obu."
+  },
+  "computers.step5": {
+    "en": "0cae5208",
+    "text": "Na komputerze docelowym wybierz <i>What It May Do Here</i>: <i>See</i>, <i>Steer</i> albo <i>Start Agents</i>."
+  },
+  "computers.step6": {
+    "en": "e97a77a8",
+    "text": "Jeśli to komputer stacjonarny, z którym chcesz mieć stały kontakt, kliknij tam drugi komputer prawym przyciskiem i wybierz <i>Keep Accepting It While Faustian Runs</i>. Inaczej po 12 godzinach przestanie go przyjmować."
+  },
+  "computers.grouped": {
+    "en": "9bc5105f",
+    "text": "<b>Czaty pogrupowane według komputerów.</b> Pasek boczny pokazuje każdy komputer, online czy nie, z jego czatami; kliknij czat, aby otworzyć go na żywo w karcie."
+  },
+  "computers.where": {
+    "en": "4d2ae5ce",
+    "text": "<b>New Agent pyta, gdzie.</b> Gdy <i>Start Agents</i> jest dozwolone, nowy agent może działać na drugim komputerze, na jego kontach i w jego folderach."
+  },
+  "computers.network": {
+    "en": "1d65dc0b",
+    "text": "<b>Ta sama sieć albo tunel.</b> Pierwsze parowanie zrób w tej samej sieci. Aby łączyć się z komputerem z innego miejsca, daj mu tunel Cloudflare, tak jak dla telefonu."
+  },
+  "computers.safe": {
+    "en": "c1a8ed39",
+    "text": "<b>Domyślnie bezpiecznie.</b> Wszystko między dwoma komputerami jest szyfrowane end-to-end. Uruchamianie agentów i dostęp agentów do drugiego komputera pozostają wyłączone, dopóki ich nie włączysz."
   },
   "projects.title": {
     "en": "2243abdd",
@@ -509,6 +609,22 @@
     "en": "588723a1",
     "text": "Dostęp z telefonu jest wyłączony, dopóki go nie włączysz, i sam wyłącza się po 12 godzinach. Aby sparować telefon, skanujesz kod QR na ekranie komputera i tam go zatwierdzasz. Wszystko między telefonem a komputerem jest szyfrowane end-to-end, więc sieć Wi-Fi i tunel Cloudflare widzą tylko nieczytelne dane. Telefon możesz usunąć w każdej chwili."
   },
+  "faq.jobs.q": {
+    "en": "07a8b738",
+    "text": "Czy zaplanowane zlecenia działają, gdy Faustian jest zamknięty?"
+  },
+  "faq.jobs.a": {
+    "en": "7049aaf0",
+    "text": "Tak. O wyznaczonej porze zlecenie uruchamia system: launchd na macOS, timer użytkownika systemd na Linuksie, Task Scheduler w Windows. Komputer musi być włączony, a ty zalogowany. Uruchomienie, które przypadło podczas uśpienia komputera, wykona się raz po jego wybudzeniu albo zostanie pominięte, zależnie od ustawień zlecenia."
+  },
+  "faq.computers.q": {
+    "en": "f6d9f4ba",
+    "text": "Czy łączenie dwóch komputerów jest bezpieczne?"
+  },
+  "faq.computers.a": {
+    "en": "004593e4",
+    "text": "Do sparowania potrzebny jest link, który działa raz, przez pięć minut, oraz te same sześć cyfr potwierdzone na obu ekranach. Wszystko między komputerami jest szyfrowane end-to-end. To komputer docelowy decyduje, co drugi może na nim robić: uruchamianie agentów i dostęp agentów do niego pozostają wyłączone, dopóki ich nie włączysz. Każda ze stron może w każdej chwili zerwać parowanie."
+  },
   "faq.code.q": {
     "en": "a81c8592",
     "text": "Czy Faustian wysyła gdzieś mój kod?"
@@ -548,6 +664,10 @@
   "footer.issues": {
     "en": "53de38de",
     "text": "Zgłoś problem"
+  },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Prywatność"
   },
   "meta.description": {
     "en": "7f76ffd9",
@@ -612,6 +732,22 @@
   "mcp.alt": {
     "en": "98154052",
     "text": "Czat, w którym jeden agent zadaje pytanie drugiemu i dostaje odpowiedź"
+  },
+  "jobs.alt": {
+    "en": "b6c72239",
+    "text": "Panel Jobs: zlecenie uruchamiane w dni robocze o 09:00, zlecenie uruchomione ręcznie i uruchomienie, które czeka na ciebie"
+  },
+  "jobs.termAlt": {
+    "en": "cee24f68",
+    "text": "Sesja terminala, która tworzy, uruchamia i wyświetla zlecenia poleceniem faustian"
+  },
+  "computers.alt": {
+    "en": "f7f506fa",
+    "text": "Pasek boczny Computers: ten komputer oraz Studio online z trwającym czatem, otwartym na żywo w karcie"
+  },
+  "computers.termAlt": {
+    "en": "623226c3",
+    "text": "Sesja terminala, która paruje dwa komputery poleceniem faustian"
   },
   "projects.alt": {
     "en": "8f89ca6d",

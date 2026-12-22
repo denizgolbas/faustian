@@ -129,6 +129,22 @@
     "en": "0e5ff989",
     "text": "Über einen eingebauten MCP-Server fragen Agenten einander, übergeben Arbeit und starten sich gegenseitig."
   },
+  "card.jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Jobs, die ohne dich laufen"
+  },
+  "card.jobs.text": {
+    "en": "b35b853f",
+    "text": "Gib einem Agenten seine Aufgabe einmal und starte sie dann, wann du willst, oder nach Zeitplan, auch wenn Faustian geschlossen ist."
+  },
+  "card.computers.title": {
+    "en": "4e07c72d",
+    "text": "Auf all deinen Computern"
+  },
+  "card.computers.text": {
+    "en": "8cb0d8a5",
+    "text": "Kopple zwei Computer, dann verfolgst, steuerst und startest du Agenten auf dem einen vom anderen aus."
+  },
   "card.projects.title": {
     "en": "2243abdd",
     "text": "Projekte, in Aufgaben zerlegt"
@@ -264,6 +280,90 @@
   "mcp.servers": {
     "en": "e5998a74",
     "text": "<b>Deine MCP-Server, für jeden Agenten.</b> Server aus den Einstellungen von Claude, Codex und Gemini werden gefunden und geteilt; schalte einzelne aus oder gib sie nur ausgewählten Konten."
+  },
+  "jobs.title": {
+    "en": "a8ea5b20",
+    "text": "Jobs, die ohne dich laufen"
+  },
+  "jobs.text": {
+    "en": "aaadd137",
+    "text": "Ein Job ist eine Aufgabe, die du einem Agenten einmal gibst: ein Konto, ein Ordner und ein Prompt. Starte ihn, wann du willst, oder leg einen Zeitplan fest."
+  },
+  "ui.howTo": {
+    "en": "ee0ad3b5",
+    "text": "So geht's"
+  },
+  "jobs.step1": {
+    "en": "9881f30f",
+    "text": "Öffne das Panel <i>Jobs</i> und klicke auf <i>New Job</i>, oder mach mit <i>Save Chat As Job</i> aus einem offenen Chat einen Job."
+  },
+  "jobs.step2": {
+    "en": "d31c4cd2",
+    "text": "Wähle das Konto, den Ordner und den Prompt."
+  },
+  "jobs.step3": {
+    "en": "30e7c30b",
+    "text": "Wähle bei Bedarf einen Zeitplan, etwa werktags um 09:00."
+  },
+  "jobs.step4": {
+    "en": "cba32058",
+    "text": "Starte ihn sofort mit <i>Run Job Now</i> oder lass ihn zur geplanten Zeit laufen. Jeder Lauf hinterlässt einen Chat, den du öffnen und live verfolgen kannst."
+  },
+  "jobs.closed": {
+    "en": "d79dc0a3",
+    "text": "<b>Läuft auch, wenn Faustian geschlossen ist.</b> Zur geplanten Zeit startet das System den Job: launchd unter macOS, ein systemd-Timer unter Linux, Task Scheduler unter Windows."
+  },
+  "jobs.safe": {
+    "en": "073f8f81",
+    "text": "<b>Unbeaufsichtigt, aber nicht unkontrolliert.</b> Ein Job tut nur, was seine Freigabeliste erlaubt; alles andere hält den Lauf an, und du bekommst eine Meldung: <i>needs you</i>. Läufe haben Grenzen für Zeit, Durchgänge, Tokens und Kosten, und Agenten können niemals einen Job anlegen oder ändern."
+  },
+  "computers.title": {
+    "en": "3686e296",
+    "text": "Faustian auf all deinen Computern"
+  },
+  "computers.text": {
+    "en": "1e9f5c37",
+    "text": "Kopple zwei Computer, und von einem aus verfolgst und steuerst du die Chats des anderen oder startest dort Agenten mit dessen eigenen Konten."
+  },
+  "computers.step1": {
+    "en": "80635ff1",
+    "text": "Installiere Faustian auf beiden Computern."
+  },
+  "computers.step2": {
+    "en": "77fa2777",
+    "text": "Öffne auf dem Computer, den du erreichen willst, die Seitenleiste <i>Computers</i> und klicke auf <i>Let Another Computer In</i>. Kopiere den Kopplungslink, der dann erscheint."
+  },
+  "computers.step3": {
+    "en": "c5b4a152",
+    "text": "Klicke auf dem anderen Computer auf <i>Add A Computer</i> und füge den Link ein."
+  },
+  "computers.step4": {
+    "en": "e2968ea9",
+    "text": "Prüfe, ob beide Bildschirme dieselben sechs Ziffern zeigen, und bestätige auf beiden."
+  },
+  "computers.step5": {
+    "en": "0cae5208",
+    "text": "Lege auf dem erreichten Computer unter <i>What It May Do Here</i> fest: <i>See</i>, <i>Steer</i> oder <i>Start Agents</i>."
+  },
+  "computers.step6": {
+    "en": "e97a77a8",
+    "text": "Für einen Desktop-Rechner, den du immer erreichen willst: Klicke dort mit rechts auf den anderen Computer und wähle <i>Keep Accepting It While Faustian Runs</i>. Sonst lässt er ihn nach 12 Stunden nicht mehr herein."
+  },
+  "computers.grouped": {
+    "en": "9bc5105f",
+    "text": "<b>Chats nach Computer gruppiert.</b> Die Seitenleiste zeigt jeden Computer, ob online oder nicht, mit seinen Chats; klick auf einen, um ihn live in einem Tab zu öffnen."
+  },
+  "computers.where": {
+    "en": "4d2ae5ce",
+    "text": "<b>New Agent fragt, wo.</b> Ist <i>Start Agents</i> erlaubt, kann ein neuer Agent auf dem anderen Computer laufen, mit dessen Konten und in dessen Ordnern."
+  },
+  "computers.network": {
+    "en": "1d65dc0b",
+    "text": "<b>Gleiches Netzwerk oder ein Tunnel.</b> Kopple beim ersten Mal im selben Netzwerk. Um einen Computer von unterwegs zu erreichen, gib ihm einen Cloudflare-Tunnel, wie beim Handy."
+  },
+  "computers.safe": {
+    "en": "c1a8ed39",
+    "text": "<b>Von Haus aus sicher.</b> Alles zwischen den beiden ist Ende-zu-Ende-verschlüsselt. Das Starten von Agenten und der Zugriff von Agenten auf den anderen Computer bleiben aus, bis du sie einschaltest."
   },
   "projects.title": {
     "en": "2243abdd",
@@ -509,6 +609,22 @@
     "en": "588723a1",
     "text": "Der Handy-Zugriff ist aus, bis du ihn einschaltest, und schaltet sich nach 12 Stunden selbst ab. Zum Koppeln scannt das Handy einen QR-Code auf dem Bildschirm des Computers, und du bestätigst es dort. Alles zwischen Handy und Computer ist Ende-zu-Ende-verschlüsselt, sodass das Wi-Fi-Netz oder der Cloudflare-Tunnel nur unlesbare Daten sieht. Du kannst ein Handy jederzeit entfernen."
   },
+  "faq.jobs.q": {
+    "en": "07a8b738",
+    "text": "Laufen geplante Jobs, wenn Faustian geschlossen ist?"
+  },
+  "faq.jobs.a": {
+    "en": "7049aaf0",
+    "text": "Ja. Zur geplanten Zeit startet das System den Job: launchd unter macOS, ein systemd-User-Timer unter Linux, Task Scheduler unter Windows. Der Computer muss eingeschaltet und du musst angemeldet sein. Ein Lauf, der verpasst wurde, während der Computer schlief, läuft einmal nach dem Aufwachen oder wird übersprungen, je nachdem, was im Job eingestellt ist."
+  },
+  "faq.computers.q": {
+    "en": "f6d9f4ba",
+    "text": "Ist es sicher, zwei Computer zu verbinden?"
+  },
+  "faq.computers.a": {
+    "en": "004593e4",
+    "text": "Zum Koppeln braucht es einen Link, der nur einmal und nur fünf Minuten lang funktioniert, und dieselben sechs Ziffern, bestätigt auf beiden Bildschirmen. Alles zwischen den beiden Computern ist Ende-zu-Ende-verschlüsselt. Der erreichte Computer entscheidet, was der andere dort darf: Das Starten von Agenten und der Zugriff von Agenten auf ihn bleiben aus, bis du sie einschaltest. Beide Seiten können die Kopplung jederzeit aufheben."
+  },
   "faq.code.q": {
     "en": "a81c8592",
     "text": "Schickt Faustian meinen Code irgendwohin?"
@@ -548,6 +664,10 @@
   "footer.issues": {
     "en": "53de38de",
     "text": "Problem melden"
+  },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Datenschutz"
   },
   "meta.description": {
     "en": "7f76ffd9",
@@ -612,6 +732,22 @@
   "mcp.alt": {
     "en": "98154052",
     "text": "Ein Chat, in dem ein Agent einem anderen eine Frage stellt und die Antwort bekommt"
+  },
+  "jobs.alt": {
+    "en": "b6c72239",
+    "text": "Das Panel Jobs: ein Job, der werktags um 09:00 läuft, ein von Hand gestarteter Job und ein Lauf, der dich braucht"
+  },
+  "jobs.termAlt": {
+    "en": "cee24f68",
+    "text": "Eine Terminalsitzung, die mit dem Befehl faustian Jobs anlegt, startet und auflistet"
+  },
+  "computers.alt": {
+    "en": "f7f506fa",
+    "text": "Die Seitenleiste Computers: dieser Computer und das Studio, online, mit seinem laufenden Chat, der live in einem Tab offen ist"
+  },
+  "computers.termAlt": {
+    "en": "623226c3",
+    "text": "Eine Terminalsitzung, die mit dem Befehl faustian zwei Computer koppelt"
   },
   "projects.alt": {
     "en": "8f89ca6d",

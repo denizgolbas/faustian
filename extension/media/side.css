@@ -135,3 +135,18 @@ body.wide .auth .acts { grid-column: auto; }
 .modal .tgt { font-family: var(--vscode-editor-font-family, monospace); font-size: 11px; color: var(--muted); margin: 3px 0 0 15px; overflow-wrap: anywhere; }
 .modal .hov { margin: 12px 0 0; background: none; border: none; padding: 0; }
 .modal .hov .btns { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* Faustian across computers: the Computers page (media/machines.js) and computers in the Chats panel. */
+.mpage { padding: 8px 12px; display: grid; gap: 8px; }
+.mpage h3 { margin: 4px 0 0; }
+.mpage .card.machine .head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.mpage code.wrap { display: block; word-break: break-all; padding: 4px 6px; margin: 4px 0; background: var(--vscode-textCodeBlock-background); border-radius: 4px; }
+.mgroup { display: flex; align-items: center; gap: 6px; margin: 10px 0 4px; font-weight: 600; }
+.mchip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; border-radius: 9px; font-size: 11px; border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, .35)); }
+.mchip .dot { width: 6px; height: 6px; }
+.mchip { white-space: nowrap; flex: none; }
+.chips .chip { white-space: nowrap; }
+.crow .m .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
+.crow .m .who + .proj::before { content: '· '; }
+.mgroup small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mchip.off { opacity: .7; }

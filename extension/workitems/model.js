@@ -206,7 +206,8 @@ function progressText(r, width = 5) {
  *   `reviewer` (from the runtime); an agent with no item is `{ kind: 'agent' }`.
  *
  * Actions: create, edit, editAppend, criteria, move, delete, claim, status.<status>, flags,
- * attach, start, review.
+ * attach, start, review, createProject (a new project of the agent's own; the service also checks
+ * where and how often, see service.js).
  *
  * @returns {string} '' when allowed, otherwise the reason.
  */
@@ -218,6 +219,8 @@ function may(caller, action, target, ctx) {
   const under = caller.item && target && target.id !== caller.item && isUnder(items, target.id, caller.item, rootId);
   const role = caller.role || 'worker';
   const no = (why) => why || `an agent may not ${action.replace('status.', 'set status ')} here`;
+  // Whatever the agent's item and role: only while the user lets agents create projects.
+  if (action === 'createProject') { return settings.agentsMayCreate ? '' : no('agents may not create projects (faustian.projects.agentsMayCreate is off)'); }
   if (role === 'planner') {
     // The planner chat makes drafts anywhere under the item it plans, and changes only drafts.
     if (action === 'create') { return caller.item && target && (own || under) ? '' : no('a planner creates items only under the item it plans'); }

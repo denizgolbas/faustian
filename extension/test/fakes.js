@@ -26,12 +26,63 @@ const VSCODE = path.join(__dirname, '__vscode__.js');
 const resolve = Module._resolveFilename;
 Module._resolveFilename = function (request, ...rest) { return request === 'vscode' ? VSCODE : resolve.call(this, request, ...rest); };
 
+/** An editor address, as much of vscode.Uri as the screens use. */
+const fakeUri = (parts) => ({ scheme: parts.scheme || 'file', path: parts.path || '', query: parts.query || '', toString() { return `${this.scheme}:${this.path}`; } });
+
+/**
+ * A webview panel or view: what is posted to its page is kept in `posted`, and `fromPage(msg)`
+ * plays a message from the page (test/machines-ui.test.js).
+ */
+function fakePanel(win, viewType, title) {
+  const listeners = { message: [], dispose: [], state: [] };
+  const panel = {
+    viewType, title, visible: true, active: true, iconPath: null, disposed: false, posted: [],
+    webview: {
+      html: '', options: {}, cspSource: 'fake:',
+      postMessage: (m) => { panel.posted.push(JSON.parse(JSON.stringify(m))); return Promise.resolve(true); },
+      onDidReceiveMessage: (fn) => { listeners.message.push(fn); return { dispose() {} }; },
+      asWebviewUri: (u) => u,
+    },
+    reveal() { panel.revealed = (panel.revealed || 0) + 1; },
+    onDidDispose: (fn) => { listeners.dispose.push(fn); return { dispose() {} }; },
+    onDidChangeViewState: (fn) => { listeners.state.push(fn); return { dispose() {} }; },
+    dispose() { if (panel.disposed) { return; } panel.disposed = true; for (const fn of listeners.dispose) { fn(); } },
+    fromPage: async (m) => { for (const fn of listeners.message) { await fn(m); } },
+  };
+  win.panels.push(panel);
+  return panel;
+}
+
 function vscodeFor(win) {
   return {
     StatusBarAlignment: { Left: 1, Right: 2 },
     ViewColumn: { Active: -1, Beside: -2 },
+    ProgressLocation: { Notification: 15, Window: 10 },
+    QuickPickItemKind: { Separator: -1 },
+    ThemeIcon: class { constructor(id, color) { this.id = id; this.color = color; } },
+    ThemeColor: class { constructor(id) { this.id = id; } },
+    TreeItem: class { constructor(label, collapsibleState) { this.label = label; this.collapsibleState = collapsibleState; } },
+    TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+    EventEmitter: class { constructor() { this.fns = []; this.event = (fn) => { this.fns.push(fn); return { dispose() {} }; }; } fire(x) { for (const fn of this.fns) { fn(x); } } },
+    Uri: { from: fakeUri, file: (p) => fakeUri({ path: p }), parse: (s) => fakeUri({ scheme: s.split(':')[0], path: s.slice(s.indexOf(':') + 1) }), joinPath: (u, ...more) => fakeUri({ scheme: u.scheme, path: [u.path, ...more].join('/') }) },
+    commands: {
+      registerCommand: (id, fn) => { win.commands.set(id, fn); return { dispose() {} }; },
+      executeCommand: (id, ...args) => { win.executed.push([id, ...args]); return win.commands.has(id) ? win.commands.get(id)(...args) : Promise.resolve(); },
+    },
+    env: {
+      clipboard: { writeText: (text) => { win.clipboard = text; return Promise.resolve(); }, readText: () => Promise.resolve(win.clipboard || '') },
+      openExternal: (uri) => { win.executed.push(['openExternal', String(uri)]); return Promise.resolve(true); },
+    },
     window: {
       createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }),
+      createWebviewPanel: (viewType, title) => fakePanel(win, viewType, title),
+      // A tree view: its provider is kept in `trees`, and how often it was told to redraw.
+      createTreeView: (id, options) => { const p = options.treeDataProvider; win.trees.set(id, p); win.redrawn.set(id, 0); if (p.onDidChangeTreeData) { p.onDidChangeTreeData(() => win.redrawn.set(id, win.redrawn.get(id) + 1)); } return { dispose() {} }; },
+      // A pick from a list: what the test says (`win.pick(items, options)`), else nothing.
+      showQuickPick: async (items, options) => { const list = await items; win.picks.push({ items: list, options }); return win.pick(list, options); },
+      showInputBox: async (options) => { win.inputs.push(options); return win.input(options); },
+      withProgress: (options, fn) => fn({ report() {} }),
+      showTextDocument: (doc) => { win.shown.push(doc); return Promise.resolve({}); },
       // "X wants to message Y. Allow?": answered by what the test says this window answers.
       showInformationMessage: (text, ...buttons) => { win.questions.push(text); return Promise.resolve(buttons.length ? win.answer(text, buttons) : undefined); },
       // A modal question ("act without asking?") is answered as the test says, like the others.
@@ -41,6 +92,9 @@ function vscodeFor(win) {
     workspace: {
       name: win.label,
       workspaceFolders: [],
+      registerTextDocumentContentProvider: (scheme, provider) => { win.providers.set(scheme, provider); return { dispose() {} }; },
+      onDidChangeConfiguration: () => ({ dispose() {} }),
+      openTextDocument: async (uri) => ({ uri, text: win.providers.has(uri.scheme) ? win.providers.get(uri.scheme).provideTextDocumentContent(uri) : '' }),
       getConfiguration: (section) => ({ get: (k, d) => (win.settings[`${section}.${k}`] !== undefined ? win.settings[`${section}.${k}`] : d) }),
     },
   };
@@ -91,11 +145,17 @@ class FakeSession {
   async setOption(id, value) { const o = this.options.find((x) => x.id === id); if (o) { o.current = value; this.changed(); } }
   setAutoApprove(on) { this.autoApprove = !!on; this.changed(); }
 
+  /** The chat's state for a viewer, as AgentSession gives it (a tab, a phone, another computer). */
+  snapshot() { return { meta: { nickname: this.nickname, state: this.state, account: { id: this.account.id, tool: this.account.tool, label: this.account.label }, cwd: this.cwd, options: this.options, queued: [], peers: [], commands: [] }, order: this.items.map((i) => i.id), items: this.items }; }
+
   append(item) { item.id = item.id || `i${crypto.randomBytes(4).toString('hex')}`; this.items.push(item); this.changed(); return item; }
-  changed() { this.win.remote.chatsChanged(); }
+  // As a chat's tab does: one round of changes to whoever follows it (phones, other computers), and the list.
+  changed() { this.win.remote.chatUpdated(this, { type: 'update', full: true, ...this.snapshot() }); }
   setState(state) { this.state = state; this.changed(); }
 
   send(text, opts = {}) {
+    // As AgentSession when its agent cannot be started again: the sender learns it (`refuse`: why).
+    if (this.refuse) { if (opts.onFail) { opts.onFail(this.refuse); } return false; }
     if (this.state !== 'idle') {
       // As AgentSession: the user's own message joins a running turn when the agent takes it.
       if (['running', 'permission'].includes(this.state) && this.canSteer && !opts.label && !opts.onDone) { this.steer(text); return; }
@@ -155,7 +215,7 @@ class FakeSession {
 
   /** This chat's own MCP client, as its agent would run the `faustian` server. */
   mcp() {
-    if (!this.client) { this.client = mcpClient({ FAUSTIAN_CHAT_TOKEN: this.chatToken }); }
+    if (!this.client) { this.client = mcpClient({ FAUSTIAN_CHAT_TOKEN: this.chatToken }, this.win.home || HOME); }
     return this.client;
   }
 }
@@ -166,16 +226,24 @@ class FakeSession {
  * A window: the real remote/client.js and mcp-server/window.js, joined to the hub, with stub chats.
  * `answer(text, buttons)` decides what the user answers to a question shown in it.
  */
-async function fakeWindow(label, settings = {}) {
-  const win = { label, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: () => undefined };
+async function fakeWindow(label, settings = {}, opts = {}) {
+  // `opts.home`: the window of another computer's hub, in its own scratch home (test/machines-*.test.js);
+  // `opts.machines`: with the window's part of Faustian across computers (remote/machines-window.js).
+  const savedHome = [process.env.HOME, process.env.USERPROFILE];
+  if (opts.home) { process.env.HOME = opts.home; process.env.USERPROFILE = opts.home; }
+  const win = { label, home: opts.home || null, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: () => undefined,
+    // The screens (`opts.ui`): panels opened, commands, picks and inputs, files shown.
+    panels: [], trees: new Map(), redrawn: new Map(), commands: new Map(), executed: [], picks: [], inputs: [], shown: [], providers: new Map(), pick: () => undefined, input: () => undefined, clipboard: '' };
   require.cache[VSCODE] = { id: VSCODE, filename: VSCODE, loaded: true, exports: vscodeFor(win) };
   const i18n = require('../i18n');
   i18n.setLanguage('en');
   win.remote = fresh('../remote/client');
   win.agentLink = fresh('../mcp-server/window');
+  if (opts.home) { process.env.HOME = savedHome[0]; process.env.USERPROFILE = savedHome[1]; }
   const log = (...parts) => win.logs.push(parts.map((p) => (typeof p === 'string' ? p : JSON.stringify(p))).join(' '));
   const sessions = () => [...win.open.values()];
   const chatAction = async (session, m) => {
+    if (m.type === 'send' && typeof m.text === 'string') { session.autoRelays = 0; win.agentLink.userWrote(session); session.send(m.text); }
     if (m.type === 'cancel') { session.cancel(); }
     if (m.type === 'decide') { session.decide(m.item, m.option); }
   };
@@ -205,7 +273,29 @@ async function fakeWindow(label, settings = {}) {
     projects: () => win.projects,
     startChat: (account, cwd, resumeId) => { const s = win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }); s.resumedFrom = resumeId || null; return s; },
   });
+  if (opts.ui) {
+    // The screens of Faustian across computers, which make the window's part themselves.
+    for (const dep of ['../remote/machines-window', '../sidebar']) { delete require.cache[require.resolve(dep)]; }
+    win.ui = fresh('../machinesui');
+    win.chatsRefreshed = 0;
+    win.machines = win.ui.init({ extensionUri: fakeUri({ path: '/ext' }), subscriptions: [] }, {
+      t: i18n.t, log, remote: () => win.remote, accounts: () => win.accounts, toolName,
+      statusOf: () => ({ auth: 'ok', plan: 'Max', windows: [{ name: 'win5h', percent: 30, resetsAt: 0 }] }),
+      sessionOf: (id) => win.open.get(id) || null,
+      chatHtml: () => '<html>chat page</html>',
+      chatsChanged: () => { win.chatsRefreshed++; },
+      frontChat: () => (win.front ? { key: win.front.id, nickname: win.front.nickname } : null),
+    });
+  } else if (opts.machines) {
+    win.machines = fresh('../remote/machines-window').create({
+      t: i18n.t, log, toHub: (msg) => win.remote.toHub(msg), accounts: () => win.accounts, toolName,
+      statusOf: () => ({ auth: 'ok', plan: 'Max', windows: [{ name: 'win5h', percent: 30, resetsAt: 0 }] }),
+      sessionOf: (id) => win.open.get(id) || null,
+      settings: () => ({ name: label, agentReach: win.settings['faustian.machines.agentReach'] || 'ask', outboxHours: win.settings['faustian.machines.outboxHours'] || 1, denyFiles: win.settings['faustian.machines.denyFiles'] || [] }),
+    });
+  }
   win.remote.init({
+    machines: win.machines,
     agentLink: win.agentLink,
     context: { subscriptions: [], secrets: { get: async () => '' } },
     t: i18n.t,
@@ -216,6 +306,8 @@ async function fakeWindow(label, settings = {}) {
     chatAction,
     saveDropped: () => null,
     accounts: () => win.accounts,
+    // What the accounts panel read for each account (usage.js readStatus); `win.statuses` by account id.
+    statusOf: (id) => (win.statuses || {})[id] || null,
     toolName,
     titleOf: (s) => s.nickname,
     projects: () => win.projects,

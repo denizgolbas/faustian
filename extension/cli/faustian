@@ -68,7 +68,7 @@ open_editor() {
 }
 
 case "$1" in
-  status|chats|show|follow|permissions|accounts|projects|send|stop|start|allow|reject|decide|mode|model|effort|auto-approve|completion|help) # the CLI's commands
+  status|chats|show|follow|permissions|accounts|projects|send|stop|start|allow|reject|decide|mode|model|effort|auto-approve|machines|machine|jobs|job|runs|run|completion|help) # the CLI's commands
     run_cli "$@" ;;
   __complete|--help|-h|--version|-v)
     run_cli "$@" ;;

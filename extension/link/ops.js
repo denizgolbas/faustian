@@ -10,7 +10,13 @@
 // projects (the user's own project operations: the user's terminal only), devices (simulators,
 // emulators and runs, see docs/plans/simulators.md: the user's terminal only for now), docker
 // (start, stop and restart containers, see docker/ops.js for the tiers: the user's terminal only
-// for now; Docker's read rows need only read, and its destroy tier is not offered over Link).
+// for now; Docker's read rows need only read, and its destroy tier is not offered over Link), jobs
+// (list, run, cancel, pause and resume jobs) and jobsAdmin (create, change and delete them; see
+// jobs/ops.js). `agentsIf: 'mayRunJobs'` gives an operation to agents only while the user lets
+// agents run jobs (faustian.jobs.agentsMayRun); the hub checks it again. `agentGrant` lets the
+// agents inside Faustian (chat tokens, never outside clients) call an operation with that grant
+// instead of `grant`; project.create uses it, with `agentsIf: 'mayCreateProjects'`
+// (faustian.projects.agentsMayCreate), and the projects service applies an agent's limits.
 // `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
 // keeps it from the agents inside Faustian whatever their grants (see the hub). An argument with
 // `cli: true` is for the user's terminal only and is left out of the MCP tool.
@@ -48,7 +54,7 @@ const OPS = [
     name: 'accounts.list',
     tool: 'list_accounts',
     grant: 'read',
-    description: 'The agent accounts set up in Faustian.',
+    description: 'The agent accounts set up in Faustian, with each one\'s plan and usage limits (percent used, when the limit resets) where its tool reports them.',
     args: {},
   },
   {
@@ -202,11 +208,11 @@ const OPS = [
   {
     name: 'items.create',
     grant: 'items',
-    description: 'Create work items, nested, under an item (a planner\'s are drafts). At most 50 per call and 200 per chat.',
+    description: 'Create work items, nested, under an item (a planner\'s are drafts). Past 50 in one call or 200 in a chat the user is asked whether to allow it.',
     args: {
       project: { type: 'string', description: 'The project.' },
       parent: { type: 'string', description: 'The item to create them under (your own by default; the goal for the user).' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
+      items: { type: 'array', required: true, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
       draft: { type: 'boolean', description: 'Create them as drafts (always so for a planner).' },
     },
   },
@@ -216,7 +222,7 @@ const OPS = [
     description: 'Change items: a planner its drafts; a worker may only add to its own item\'s description, and propose criteria.',
     args: {
       project: { type: 'string', description: 'The project.' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
+      items: { type: 'array', required: true, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
     },
   },
   {
@@ -334,14 +340,19 @@ const OPS = [
   },
   {
     name: 'project.create',
+    tool: 'create_project',
     grant: 'projects',
-    description: 'Create a project in a folder, with its goal as the root item.',
+    // The agents inside Faustian, while the user lets them: only in their own folder (or one inside
+    // it) or a folder open in Faustian; the user is told (workitems/service.js).
+    agentGrant: 'items',
+    agentsIf: 'mayCreateProjects',
+    description: 'Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian\'s Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects); the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.',
     args: {
-      folder: { type: 'string', required: true, description: 'The project\'s folder (normally a git repository).' },
+      folder: { type: 'string', required: true, description: 'The project\'s folder (normally a git repository); it must exist.' },
       title: { type: 'string', required: true, description: 'The title.' },
       goal: { type: 'string', description: 'The goal, in a few lines.' },
       baseBranch: { type: 'string', description: 'The branch items start from (main by default).' },
-      personal: { type: 'boolean', description: 'Keep the files in ~/.faustian/projects instead of the repository.' },
+      personal: { type: 'boolean', description: 'Keep the files in ~/.faustian/projects instead of the repository (false by default).' },
     },
   },
   {
@@ -469,6 +480,9 @@ const OPS = [
   // runtime ("iPhone 17 / iOS 26.5"); two matches is an error naming both.
   ...deviceOps(),
   ...require('../docker/ops').linkRows(),
+  // Other computers (docs/plans/multi-machine.md): what they are, and read-only files of their chats.
+  ...require('./machines').linkRows(),
+  ...require('../jobs/ops').linkRows(),
 ];
 
 /** The device and run operations, in one place so their shared arguments read alike. */

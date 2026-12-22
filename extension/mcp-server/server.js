@@ -10,6 +10,7 @@
 //   ELECTRON_RUN_AS_NODE=1 <editor> mcp-server/server.js
 const link = require('../link/client');
 const ops = require('../link/ops');
+const machines = require('../link/machines');
 
 /** MCP versions spoken, newest first. Structured results came with 2025-06-18. */
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -28,7 +29,7 @@ const NOT_CONNECTED = AGENT
   ? 'This chat is not known to Faustian any more (it was closed, or Faustian restarted). Reopen the chat to use these tools.'
   : 'not connected: run "Faustian: Connect An MCP Client" in Faustian and set the FAUSTIAN_MCP_TOKEN it gives.';
 /** What a tool's list comes back as, since structured content is an object. */
-const LIST_KEYS = { 'chats.list': 'chats', 'accounts.list': 'accounts', 'projects.list': 'projects' };
+const LIST_KEYS = { 'chats.list': 'chats', 'accounts.list': 'accounts', 'projects.list': 'projects', 'jobs.list': 'jobs', 'jobs.history': 'runs' };
 
 let protocol = VERSIONS[0];
 let clientName = 'mcp client';
@@ -63,6 +64,8 @@ function schemaOf(spec) {
 
 function toolOf(op) {
   const args = Object.entries(op.args).filter(([, spec]) => !spec.cli);
+  // Another computer's chats, accounts and agents (docs/plans/multi-machine.md): `machine` where it travels.
+  if (machines.ROUTABLE.has(op.name) && !op.args.machine) { args.push(['machine', machines.MACHINE_ARG]); }
   const tool = {
     name: op.tool,
     description: op.description,
@@ -85,9 +88,12 @@ function toolOf(op) {
  */
 async function tools() {
   const me = await whoami();
-  const grants = new Set(me ? me.grants : AGENT ? ['read', 'message', 'start'] : ['read', 'message']);
+  const grants = new Set(me ? me.grants : AGENT ? ['read', 'message', 'start', 'jobs'] : ['read', 'message']);
   const agent = AGENT || (me && me.role === 'chat');
-  return ops.OPS.filter((op) => op.tool && grants.has(op.grant) && !(agent && op.agents === false)).map(toolOf);
+  // Running and cancelling jobs, and creating projects, is an agent's only while the user allows it
+  // (agentsIf); an agent reaches project.create with its own grant (agentGrant).
+  const granted = (op) => grants.has(op.grant) || (agent && op.agentGrant && grants.has(op.agentGrant));
+  return ops.OPS.filter((op) => op.tool && granted(op) && !(agent && op.agents === false) && !(agent && op.agentsIf && !(me && me[op.agentsIf]))).map(toolOf);
 }
 
 const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });
@@ -99,7 +105,7 @@ async function callTool(name, args) {
   if (AGENT && op.agents === false) { return toolError('Agents cannot answer permission questions; only the user can.'); }
   const given = Object.fromEntries(Object.entries(args && typeof args === 'object' ? args : {}).filter(([k, v]) => v !== undefined && v !== null && !(op.args[k] && op.args[k].cli)));
   // A call that waits for a reply, or for the user's "Allow?", holds the request open that long.
-  const waits = given.wait || op.name === 'reply.wait' ? (Number(given.timeoutSeconds) || 45) * 1000 : 0;
+  const waits = given.wait || op.name === 'reply.wait' || op.name === 'runs.wait' ? (Number(given.timeoutSeconds) || 45) * 1000 : 0;
   try {
     const data = await connection().call(op.name, given, { timeout: 150000 + waits });
     const structured = Array.isArray(data) ? { [LIST_KEYS[op.name] || 'items']: data } : data && typeof data === 'object' ? data : { result: data };

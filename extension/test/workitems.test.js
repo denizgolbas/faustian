@@ -147,6 +147,9 @@ function permissions() {
   check(`permission table: ${table.length} caller and action pairs`, !wrong.length, wrong.map(([c, a, id, want]) => `${c.kind}/${c.role || ''} ${a} ${id}: want ${want}`).join('; '));
   check('permission table: agentsMayClaim lets an agent claim', model.may(other, 'claim', T('o'), { ...ctx, settings: { agentsMayClaim: true } }) === '');
   check('permission table: an agent can never accept, whatever the setting', /never accept/.test(model.may(worker, 'status.accepted', T('w'), { ...ctx, settings: { agentsMayClaim: true } })));
+  // Creating a project: the user always; an agent (any role) only with agentsMayCreate.
+  check('permission table: agents create projects only with agentsMayCreate', model.may(user, 'createProject', null, ctx) === ''
+    && [worker, other, planner, reviewer].every((c) => /agentsMayCreate is off/.test(model.may(c, 'createProject', null, ctx)) && model.may(c, 'createProject', null, { ...ctx, settings: { agentsMayCreate: true } }) === ''));
 }
 
 function protocols() {
@@ -307,7 +310,18 @@ async function service() {
   const kids = await must(agent, 'items.create', { items: [{ title: 'Remember me checkbox' }] });
   check('agent: creates children of its own item', item('Login page') && snap().items.find((x) => x.id === kids.items[0].id).parent === ids['Login page'] && snap().items.find((x) => x.id === kids.items[0].id).createdBy === 'agent');
   const many = await run(agent, 'items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `x${i}` })) });
-  check('agent: at most 50 items per call', !many.ok && /50/.test(many.error));
+  check('agent: more than 50 items in one call is refused with nobody to ask', !many.ok && /50/.test(many.error));
+  const asked = [];
+  svc.askMore = async (who, what, n) => { asked.push([who.sessionId, what, n]); return asked.length > 1; };
+  const manyDenied = await run(agent, 'items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `y${i}` })) });
+  check('agent: ...the user is asked, and no refuses', !manyDenied.ok && /did not allow/.test(manyDenied.error) && asked.length === 1 && asked[0][1] === 'call' && asked[0][2] === 51, [manyDenied.error, asked]);
+  const before51 = snap().items.length;
+  const manyAllowed = await run(agent, 'items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `z${i}` })) });
+  check('agent: ...and Allow creates them all', manyAllowed.ok && snap().items.length === before51 + 51, manyAllowed.error);
+  svc.createdBy.set(agent.sessionId, 190);
+  const pastChat = await run(agent, 'items.create', { items: Array.from({ length: 11 }, (_, i) => ({ title: `w${i}` })) });
+  check('agent: past 200 items in a chat the user is asked, and Allow starts the count again', pastChat.ok && asked[asked.length - 1][1] === 'chat' && svc.createdBy.get(agent.sessionId) === 11, [pastChat.error, asked]);
+  svc.askMore = null;
   const noSummary = await run(agent, 'item.setStatus', { status: 'done' });
   check('agent: done needs a summary', !noSummary.ok && /summary/.test(noSummary.error));
   live.set('sess-worker', 'permission');

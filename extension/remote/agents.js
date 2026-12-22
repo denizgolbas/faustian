@@ -7,14 +7,14 @@
 const crypto = require('crypto');
 
 /** What an outside client may do until the user changes it (see the plan's grant table). */
-const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: false, permissions: false };
+const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: false, permissions: false, jobs: false, jobsAdmin: false };
 const GRANTS = Object.keys(DEFAULT_GRANTS);
 /**
  * What an agent inside Faustian may ask for; never `permissions` or `autoChats`. `items` is safe
  * here because a chat token is bound to its chat: the projects service checks each call against
  * the item that chat works on (workitems/model.js), and an agent with no item may only read.
  */
-const AGENT_GRANTS = ['read', 'message', 'start', 'items'];
+const AGENT_GRANTS = ['read', 'message', 'start', 'items', 'jobs'];
 /**
  * The user's own terminal (the faustian command, no token and no chat): trusted as the editor is,
  * so it may do all an outside client may, and set chat options and automatic approval (`control`),
@@ -23,9 +23,13 @@ const AGENT_GRANTS = ['read', 'message', 'start', 'items'];
  * (`docker`; Docker's read rows need only `read`, its destroy tier is not offered over Link). Only
  * processes of the same user reach the socket at all. Outside clients and agents cannot be given
  * `projects`, `devices` or `docker`: they are not among their grants (the MCP tools for them are
- * later work).
+ * later work). One exception: project.create's `agentGrant` lets an agent create a project of its
+ * own with `items`, within the limits of workitems/service.js, while faustian.projects.agentsMayCreate is on.
  */
 const TERMINAL_GRANTS = [...GRANTS, 'control', 'items', 'projects', 'devices', 'docker'];
+// Jobs: agents may list and read them (`jobs`), and run them only while faustian.jobs.agentsMayRun
+// is on; creating, changing and deleting (`jobsAdmin`) is never theirs (the job operations say
+// `agents: false`). Outside clients get either only when the user ticks it.
 /** Replies are kept this long after they come, for `reply.wait`. */
 const KEEP_REPLY = 60 * 60 * 1000;
 /** A message whose reply never comes (the user took it out of the queue) is forgotten after this. */
@@ -105,7 +109,10 @@ function create(hub) {
   function refusal(w, op) {
     if (w.kind === 'unknown') { return NOT_CONNECTED; }
     if (w.kind === 'chat' && op.agents === false) { return `${op.name}: agents cannot do this; only the user can (in the chat tab or on the phone)`; }
-    if (!w.grants.has(op.grant)) { return `not allowed: ${op.name} needs the ${op.grant} grant`; }
+    // `agentGrant`: an agent inside Faustian reaches the operation with that grant instead (the
+    // service then applies the agent's own rules); outside clients still need `grant`.
+    const asAgent = w.kind === 'chat' && op.agentGrant && w.grants.has(op.agentGrant);
+    if (!w.grants.has(op.grant) && !asAgent) { return `not allowed: ${op.name} needs the ${op.grant} grant`; }
     return '';
   }
 
@@ -191,6 +198,7 @@ function create(hub) {
   function outcome(msg) {
     if (!msg.done) { return { status: 'pending' }; }
     if (msg.state === 'closed') { return { status: 'closed', note: 'the chat was closed before it replied' }; }
+    if (msg.state === 'failed') { return { status: 'failed', note: msg.reply || 'the message was not delivered' }; }
     return { status: 'replied', reply: msg.reply, state: msg.state, ...(msg.deliveredToChat ? { alsoDeliveredToChat: true } : {}) };
   }
 
@@ -259,7 +267,7 @@ function create(hub) {
    * and its caps. Gives the sender's nickname and tool, or why it may not send.
    */
   async function outgoing(w, toName, starting) {
-    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w) });
+    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w) }, REACH_ASK + 5000);
     return answer;
   }
 
@@ -325,7 +333,8 @@ function create(hub) {
 
   async function start(w, client, args) {
     // An agent's new agent opens next to it; others open in a window already working in that folder.
-    const win = w.kind === 'chat' ? w.win : [...windows.values()].find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || windows.values().next().value;
+    const editors = [...windows.values()].filter((x) => !x.runner);
+    const win = w.kind === 'chat' ? w.win : editors.find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || editors[0];
     if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
     const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait } : null;
     if (msg) { messages.set(msg.id, msg); }
@@ -333,7 +342,8 @@ function create(hub) {
       kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
       from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w) } : {}),
       ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
-    }, 30000);
+      // An agent past its usual amounts waits for the user's "Allow?" (two questions at most).
+    }, w.kind === 'chat' ? REACH_ASK + 15000 : 30000);
     if (!answer.ok) { if (msg) { messages.delete(msg.id); } return refuse(w, 'agent.start', answer.error); }
     const key = `${win.id}:${answer.data.chat}`;
     log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key, folder: answer.data.folder });
@@ -459,7 +469,9 @@ function create(hub) {
     if (w.kind === 'client' && Date.now() - (w.record.lastSeen || 0) > 60000) { w.record.lastSeen = Date.now(); saveRecords(); }
   }
 
-  return { who, joined, refusal, decorate, reach, run, onWindowMessage, windowGone, clientGone, seen, messages, waits, NOT_CONNECTED };
+  return { who, joined, refusal, decorate, reach, run, onWindowMessage, windowGone, clientGone, seen, messages, waits, NOT_CONNECTED,
+    // For messages to another computer's chats (remote/peers.js), kept here like the others.
+    replied, waitFor };
 }
 
 module.exports = { create, DEFAULT_GRANTS, GRANTS, hashOf };

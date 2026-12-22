@@ -67,4 +67,50 @@ for (let n = 0; n < 400; n += 13) {
   ok(phone.compareCode(phone.unb64(h.pub), p.pub) === hub.compareCode(hub.unb64(h.pub), Buffer.from(p.pub)), 'compare code');
   ok(phone.fingerprint(phone.unb64(h.pub)) === hub.fingerprint(hub.unb64(h.pub)), 'fingerprint');
 }
+// The handshake between computers (version 2, remote/handshake.js): fixed vectors, both sides
+// agreeing, a wrong static key on either side, a replayed handshake.
+{
+  const hs = require('../remote/handshake.js');
+  const k = (n) => Buffer.alloc(32, n).toString('base64url');
+  const P = (x) => hub.unb64(hub.publicOf(x));
+  const side = (caller, my, eph, their, theirEph, myNonce, theirNonce) => hs.derive({ caller, myStaticPriv: my, myEphPriv: eph, myStatic: P(my), myEph: P(eph), theirStatic: P(their), theirEph: P(theirEph), myNonce, theirNonce });
+  const nA = Buffer.alloc(16, 5), nB = Buffer.alloc(16, 6);
+  const a = side(true, k(1), k(3), k(2), k(4), nA, nB);
+  const b = side(false, k(2), k(4), k(1), k(3), nB, nA);
+  ok(a.channelKeys.send.toString('hex') === 'a3bc6fe334939f78fb47dfdd639a205f2fd7bc740a4f3b98513392a54bbd8890', 'v2 vector: caller key');
+  ok(a.mine.toString('hex') === '0b11f6d74a028be9cba1976dfd2405096a70437acb863757289e491ded016004', 'v2 vector: caller confirmation');
+  ok(a.th.toString('hex') === '4d31878d49cc837d333ad1f07ccd8c0eccdd24702ed569f25377478e5bd1264e', 'v2 vector: transcript');
+  ok(a.channelKeys.send.equals(b.channelKeys.receive) && a.channelKeys.receive.equals(b.channelKeys.send), 'v2: both sides make the same keys');
+  ok(hs.confirmed(b.theirs, hub.b64(a.mine)) && hs.confirmed(a.theirs, hub.b64(b.mine)), 'v2: confirmations accepted');
+  ok(!a.mine.equals(b.mine), 'v2: each side proves with its own key');
+  const ca = hub.channel(a.channelKeys), cb = hub.channel(b.channelKeys);
+  ok(cb.unwrap(ca.wrap({ t: 'x', s: 'ğ' })).s === 'ğ' && ca.unwrap(cb.wrap({ t: 'y' })).t === 'y', 'v2: the channel works both ways');
+  // A caller with the wrong static key (the target expects k(1)): its proof fails.
+  const wrongCaller = side(true, k(9), k(3), k(2), k(4), nA, nB);
+  ok(!hs.confirmed(b.theirs, hub.b64(wrongCaller.mine)), 'v2: a wrong caller key is refused');
+  // A target with the wrong static key (the caller expects k(2)).
+  const wrongTarget = side(false, k(8), k(4), k(1), k(3), nB, nA);
+  ok(!hs.confirmed(a.theirs, hub.b64(wrongTarget.mine)), 'v2: a wrong target key is refused');
+  // A recorded handshake replayed later: the target's nonce and ephemeral key are new.
+  const later = side(false, k(2), k(7), k(1), k(3), crypto.randomBytes(16), nA);
+  ok(!hs.confirmed(later.theirs, hub.b64(a.mine)), 'v2: a replayed handshake is refused');
+  ok(!hs.confirmed(b.theirs, 'short') && !hs.confirmed(b.theirs, ''), 'v2: a malformed confirmation is refused');
+  let threw = false; try { hs.derive({ caller: true, myStaticPriv: k(1), myEphPriv: k(3), myStatic: P(k(1)), myEph: P(k(3)), theirStatic: Buffer.alloc(5), theirEph: P(k(4)), myNonce: nA, theirNonce: nB }); } catch { threw = true; }
+  ok(threw, 'v2: a short key throws');
+  // The pairing box a computer seals for another.
+  const box = hs.sealPairing(k(1), P(k(2)), nA, { code: 'c0de', name: 'Laptop' });
+  ok(hub.openPairing(k(2), P(k(1)), nA, box).name === 'Laptop', 'v2: pairing box opens on the target');
+}
+// The vectors the phone app checks itself against (mobile/): the hub must still make the same bytes,
+// and the page's JavaScript must agree with them.
+{
+  const saved = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'remote-vectors.json'), 'utf8'));
+  const made = require('./remote-vectors.make').make();
+  ok(JSON.stringify(saved) === JSON.stringify(made), 'remote-vectors.json is what remote/crypto.js makes (run node test/remote-vectors.make.js after a deliberate change)');
+  const H = (x) => Buffer.from(x, 'hex');
+  ok(Buffer.from(phone.x25519(H(saved.x25519.phonePriv), H(saved.x25519.hubPub))).toString('hex') === saved.x25519.shared, 'vectors: the page agrees on x25519');
+  for (const v of saved.aead) { ok(Buffer.from(phone.seal(H(v.key), H(v.nonce), H(v.plain))).toString('hex') === v.sealed, `vectors: the page agrees on seal ${v.plain.length / 2}`); }
+  const pk = phone.sessionKeys(H(saved.x25519.shared), H(saved.session.phoneNonce), H(saved.session.hubNonce));
+  ok(Buffer.from(pk.send).toString('hex') === saved.session.phoneToHub && Buffer.from(pk.receive).toString('hex') === saved.session.hubToPhone, 'vectors: the page agrees on session keys');
+}
 console.log(`remote crypto: ${checks} checks passed`);

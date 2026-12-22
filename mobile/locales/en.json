@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "Faustian",
+    "NSCameraUsageDescription": "Scan the pairing QR code shown on your computer.",
+    "NSLocalNetworkUsageDescription": "Faustian connects to your computer over your Wi-Fi when you are at home. Nothing else on your network is contacted."
+  }
+}

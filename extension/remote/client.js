@@ -12,6 +12,7 @@ const vscode = require('vscode');
 const qr = require('./qr');
 const { transcript } = require('../link/transcript');
 const platform = require('../platform');
+const { shownStatus } = require('../usage');
 const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
@@ -20,7 +21,9 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews'];
+const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
+/** When this build's hub code was written to disk: a hub started from older code is replaced too. */
+const BUILT = (() => { try { return fs.statSync(path.join(__dirname, 'hub.js')).mtimeMs; } catch { return 0; } })();
 
 /** What extension.js gives: its helpers, so this file needs nothing of its internals. */
 let host = null;
@@ -38,6 +41,9 @@ let disposed = false;
 const following = new Set();
 const lastActivity = new Map();
 const waiting = new Map(); // devices request -> resolve
+/** Called when the hub's status changes (phones connect, pair or are removed): the Computers sidebar. */
+const statusListeners = new Set();
+const statusChanged = () => { for (const fn of statusListeners) { try { fn(status); } catch { /* the listener's own problem */ } } };
 /** Work items (workitems/window.js): operations waiting for their result, and the handler of what the hub sends. */
 const calls = new Map();
 let nextCall = 1;
@@ -54,7 +60,8 @@ function init(h) {
   host = h;
   previews = phoneFiles.create(h);
   item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
-  item.command = 'faustian.remote.menu';
+  // The Computers sidebar lists phones and computers; Phone Access is in its title's menu.
+  item.command = 'faustian.machines.show';
   host.context.subscriptions.push(item, { dispose: () => { disposed = true; if (conn) { conn.destroy(); } } });
   // Every window joins the hub, starting it when none runs: agents and Link clients need it whether
   // or not phone access is on.
@@ -124,14 +131,18 @@ async function join(start) {
       onHub(m).catch((err) => log('remote message failed', { error: err.message }));
     }
   });
-  s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); closePairing(); reconnectLater(); });
+  s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); statusChanged(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
-  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings() });
+  // `strings` are in the editor's language; `languages` holds every language's, so that the hub can
+  // give a phone the chat's strings in the phone's own language.
+  send({ t: 'hello', role: 'window', label: vscode.workspace.name || path.basename(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '') || 'Faustian', strings: host.strings(), ...(host.languages ? { languages: host.languages() } : {}) });
   await sendConfig(false);
   sendChats();
   // The chats' tokens are kept by the hub in memory only: a new hub is given them again.
   if (host.agentLink) { host.agentLink.joined(); }
+  if (host.machines) { host.machines.joined(); }
   if (projects) { projects.connected(); }
+  if (jobsUi) { jobsUi.connected(); }
   devEvents.emit('connected');
   return true;
 }
@@ -157,14 +168,16 @@ async function onHub(m) {
       windowId = m.window;
       // A hub from an older build (one that ran only for phone access, or one without a service
       // this window uses) is asked to end; the window then starts the current one.
-      if (!m.protocol || m.protocol < PROTOCOL || NEEDS.some((f) => !(m.features || []).includes(f))) {
-        log('replacing an older hub', { protocol: m.protocol || 1, features: m.features || [] });
+      // So is a hub that an update of the app left running its old code.
+      if (!m.protocol || m.protocol < PROTOCOL || NEEDS.some((f) => !(m.features || []).includes(f)) || (BUILT && (m.built || 0) < BUILT)) {
+        log('replacing an older hub', { protocol: m.protocol || 1, features: m.features || [], built: m.built || 0 });
         send({ t: m.protocol ? 'quit' : 'off' });
       }
       break;
     case 'status':
       status = m;
       showStatus();
+      statusChanged();
       if (pairPanel) { pairPanel.webview.postMessage({ type: 'status', status: m }); }
       if (!m.on) { closePairing(); }
       break;
@@ -173,7 +186,7 @@ async function onHub(m) {
       break;
     case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
     case 'pairing': showPairing(m.link, m.expires); break;
-    case 'paired': closePairing(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
+    case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
       const yes = t('remoteApproveYes');
       const pick = await vscode.window.showWarningMessage(t('remoteApprove', m.name), { modal: true, detail: t('remoteApproveDetail', m.compare) }, yes);
@@ -182,6 +195,9 @@ async function onHub(m) {
     }
     case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
     case 'project': if (projects) { projects.changed(m.project); } break;
+    case 'projectGone': if (projects && projects.gone) { projects.gone(m.id); } break;
+    // An agent created a project (faustian.projects.agentsMayCreate): the user is told in this window.
+    case 'projectByAgent': if (projects && projects.byAgent) { projects.byAgent(m); } break;
     case 'devReply': {
       const c = devCalls.get(m.id);
       if (c) { devCalls.delete(m.id); clearTimeout(c.timer); if (m.ok) { c.resolve(m.data); } else { c.reject(Object.assign(new Error(m.error || 'failed'), { data: m.data })); } }
@@ -190,7 +206,10 @@ async function onHub(m) {
     case 'devEvent': case 'devFrame': devEvents.emit(m.t, m); break;
     case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
-    default:
+    // Jobs (jobs/window.js): replies, changes, notices and the runs a viewer tab follows.
+    case 'jobsReply': case 'jobsChanged': case 'jobEvent': case 'watched': case 'watchGone': case 'runPostReply': if (jobsUi) { jobsUi.message(m); } break;
+    // Other computers (remote/machines-window.js).
+    default: if (host.machines) { host.machines.onHub(m); }
   }
 }
 
@@ -206,8 +225,15 @@ async function answer(m) {
       case 'post': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
-        log('phone action', { chat: session.nickname, kind: m.msg.type, device: m.device });
-        await host.chatAction(session, m.msg, null);
+        // From another computer: never a card's "allow always" or an automatic mode (the hub let the kind through).
+        if (m.machine) {
+          const no = machinePostRefusal(session, m.msg);
+          if (no) { log('computer action refused', { chat: session.nickname, kind: m.msg.type, machine: m.machine.name, why: no }); return { ok: false, error: no }; }
+          if (m.msg.type === 'send') { session.remoteBy = { machine: String(m.machine.id || ''), name: String(m.machine.name || '') }; }
+        }
+        log(m.machine ? 'computer action' : 'phone action', { chat: session.nickname, kind: m.msg.type, device: m.device });
+        const done = await host.chatAction(session, { ...m.msg, viaRemote: true }, null);
+        if (done && done.notSent) { return { ok: false, error: t('notSent', 1, t('notSentChat')) }; }
         return { ok: true };
       }
       case 'upload': {
@@ -216,8 +242,9 @@ async function answer(m) {
         const saved = host.saveDropped(session.cwd, m.name, m.mime, m.data);
         return saved ? { ok: true, data: { insert: '@' + saved + ' ' } } : { ok: false, error: t('dropUnreadable') };
       }
+      // The accounts with their limits (usage.js reads them for the accounts panel); no email or folder.
       case 'accounts':
-        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, toolName: host.toolName(a.tool), label: a.label, color: a.color })) };
+        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', ...shownStatus(host.statusOf ? host.statusOf(a.id) : null) })) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
       case 'previews': case 'file': return previews.answer(m);
@@ -235,7 +262,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems':
         return await host.agentLink.answer(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };
@@ -248,7 +275,7 @@ async function answer(m) {
         const session = host.startChat(account, folder);
         return session ? { ok: true, data: { chat: session.id } } : { ok: false, error: t('remoteStartFailed') };
       }
-      default: return { ok: false, error: 'unknown request' };
+      default: return (host.machines && host.machines.answer(m)) || { ok: false, error: 'unknown request' };
     }
   } catch (err) {
     return { ok: false, error: err.message };
@@ -256,6 +283,25 @@ async function answer(m) {
 }
 
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
+
+/**
+ * Why a chat screen's message from another computer is refused here, or '': "allow always" on a
+ * card and an automatic mode let the agent act without asking, which only this computer's user
+ * may choose (docs/plans/multi-machine.md, Security).
+ */
+function machinePostRefusal(session, msg) {
+  if (msg.type === 'decide') {
+    const item = (session.items || []).find((i) => i.id === msg.item && i.kind === 'permission');
+    const option = item && (item.options || []).find((o) => o.id === msg.option);
+    if (option && !['allow_once', 'reject_once'].includes(option.kind)) { return 'only "allow once" and "reject" can be chosen from another computer'; }
+  }
+  if (msg.type === 'option') {
+    const option = (session.options || []).find((o) => o.id === msg.id);
+    const choices = option ? option.choices || option.options || [] : [];
+    if (option && require('../link/modes').isAutomatic({ ...option, choices }, msg.value)) { return 'an automatic mode cannot be chosen from another computer'; }
+  }
+  return '';
+}
 const display = (p) => platform.tildePath(p, HOME);
 
 /** A folder for the phone's folder picker: its subfolders, and the known projects at the start. */
@@ -307,6 +353,7 @@ function sendChats() {
       project: path.basename(s.cwd || ''),
       title: host.titleOf(s),
       state: s.state,
+      ...(s.sleeping && !s.waking ? { sleeping: true } : {}),
       autoApprove: !!s.autoApprove,
       options: (s.options || []).map((o) => ({ id: o.id, category: o.category, current: o.current || '', choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
       lastActivity: lastActivity.get(s.id) || 0,
@@ -328,10 +375,11 @@ function chatUpdated(session, msg) {
 
 function showStatus() {
   if (!item) { return; }
-  if (!status.on) { item.hide(); return; }
-  item.text = `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}`;
+  if (!status.on && !status.machines && !status.computers) { item.hide(); return; }
+  // Phones, then other computers (docs/plans/multi-machine.md): "📱 1 · 🖥 2".
+  item.text = [status.on ? `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}` : '', status.machines || status.computers ? `$(vm)${status.computers ? ` ${status.computers}` : ''}` : ''].filter(Boolean).join(' · ');
   const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${x.error})` : ''}`);
-  item.tooltip = [t('remoteOnTip', status.phones || 0), ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
+  item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
   item.show();
 }
 
@@ -364,27 +412,47 @@ p{max-width:520px;line-height:1.5;margin:0;color:var(--vscode-descriptionForegro
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
 
+/** The paired phones; two askers at once (the sidebar and Phone Devices) share one question. */
+let devicesAsked = null;
 function devices() {
   if (!conn) { return Promise.resolve([]); }
-  return new Promise((resolve) => {
+  if (devicesAsked) { return devicesAsked; }
+  devicesAsked = new Promise((resolve) => {
     waiting.set('devices', resolve);
     send({ t: 'devices' });
     setTimeout(() => { if (waiting.delete('devices')) { resolve([]); } }, 3000);
-  });
+  }).finally(() => { devicesAsked = null; });
+  return devicesAsked;
+}
+
+/** Removes a paired phone after asking: it can no longer connect until it is paired again. */
+async function removePhone(id, name) {
+  const yes = t('remoteRevokeYes');
+  if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', name), { modal: true }, yes)) !== yes) { return false; }
+  send({ t: 'revoke', device: id });
+  setTimeout(statusChanged, 300);
+  return true;
 }
 
 async function showDevices() {
   const list = await devices();
-  if (!list.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
-  const pick = await vscode.window.showQuickPick(list.map((d) => ({
+  // Paired computers are listed too (docs/plans/multi-machine.md); they are managed on the Computers page.
+  const computers = host && host.machines ? host.machines.list() : [];
+  if (!list.length && !computers.length) { vscode.window.showInformationMessage(t('remoteNoDevices')); return; }
+  const pick = await vscode.window.showQuickPick([...list.map((d) => ({
     label: `${d.online ? '$(circle-filled) ' : ''}${d.name}`,
-    description: t('remoteLastSeen', new Date(d.lastSeen).toLocaleString()),
+    description: [({ ios: t('remoteAppIos'), android: t('remoteAppAndroid') })[d.client && d.client.os] || '', t('remoteLastSeen', new Date(d.lastSeen).toLocaleString())].filter(Boolean).join(' · '),
     detail: t('remoteRevokeHint'),
     id: d.id,
-  })), { placeHolder: t('remoteDevicesTitle') });
+  })), ...computers.map((m) => ({
+    label: `$(vm) ${m.online ? '$(circle-filled) ' : ''}${m.name}`,
+    description: m.online ? t('mcOnline') : t('mcLastSeen', new Date(m.lastSeen || m.created).toLocaleString()),
+    detail: t('mcComputers'),
+    computer: m.id,
+  }))], { placeHolder: t('remoteDevicesTitle') });
   if (!pick) { return; }
-  const yes = t('remoteRevokeYes');
-  if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', pick.label.replace(/^\$\([^)]*\) /, '')), { modal: true }, yes)) === yes) { send({ t: 'revoke', device: pick.id }); }
+  if (pick.computer) { vscode.commands.executeCommand('faustian.machines.show'); return; }
+  await removePhone(pick.id, pick.label.replace(/^\$\([^)]*\) /, ''));
 }
 
 async function turnOn() {
@@ -401,6 +469,8 @@ async function menu() {
     { label: `$(device-mobile) ${t('remotePair')}`, run: pair },
     on ? { label: `$(debug-stop) ${t('remoteTurnOff')}`, run: turnOff } : { label: `$(play) ${t('remoteTurnOn')}`, run: turnOn },
     { label: `$(list-unordered) ${t('remoteDevices')}`, run: showDevices },
+    // The status bar's item counts computers too: their screens are one step away.
+    ...(host && host.machines ? [{ label: `$(vm) ${t('mcAccess')}`, run: () => vscode.commands.executeCommand('faustian.machines.access') }] : []),
     { label: `$(key) ${t('remoteNamedToken')}`, run: setNamedToken },
     { label: `$(gear) ${t('remoteSettings')}`, run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'faustian.remote') },
   ], { placeHolder: on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip') });
@@ -466,8 +536,20 @@ async function devCall(op, args = {}, { confirmed = false, timeout = 15 * 60 * 1
   });
 }
 
+/** Jobs take what the hub sends about them (jobs/window.js); `ready` joins the hub, starting it if needed. */
+let jobsUi = null;
+function useJobs(handler) { jobsUi = handler; if (conn) { handler.connected(); } }
+const hubReady = () => connect(true);
+
 /** Sends a device message (watch, ack, list, config) when the hub is there. */
 function devSend(msg) { send(msg); }
 const devConnected = () => !!(conn && !conn.destroyed);
 
-module.exports = { call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/** The paired phones, from the hub (name, last seen, online); called again when the status changes. */
+const phones = () => devices();
+const onStatus = (fn) => { statusListeners.add(fn); return { dispose: () => statusListeners.delete(fn) }; };
+
+/** True while a phone, another computer, a Link client or another window's tab follows the chat live. */
+function followed(chatId) { return following.has(chatId); }
+
+module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };

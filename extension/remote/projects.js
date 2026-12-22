@@ -8,7 +8,7 @@ const fs = require('fs');
 const { ProjectsService } = require('../workitems/service');
 
 /** The operations answered here; the others are the hub's own. */
-const OPS = new Set(['project.list', 'project.overview', 'project.snapshot', 'project.create', 'project.commit', 'item.get', 'items.create', 'items.update',
+const OPS = new Set(['project.list', 'project.overview', 'project.snapshot', 'project.create', 'project.delete', 'project.commit', 'item.get', 'items.create', 'items.update',
   'item.claim', 'item.setStatus', 'item.flags', 'item.attach', 'item.requestReview', 'item.ask', 'item.answer', 'review.submit', 'item.start', 'item.bind',
   'item.continue', 'item.edit', 'item.move', 'item.delete', 'item.accept', 'item.reopen', 'item.drop', 'plan.start', 'plan.accept', 'plan.discard', 'review.start']);
 const OPENS_CHAT = new Set(['item.start', 'plan.start', 'review.start']);
@@ -22,8 +22,22 @@ function log(what, data) {
   try { fs.appendFileSync(path.join(os.homedir(), '.faustian', 'remote', 'hub.log'), `${new Date().toISOString()} ${what}${data ? ' ' + JSON.stringify(data) : ''}\n`, { mode: 0o600 }); } catch { /* ignore */ }
 }
 
+/** How long the user has to answer "Allow?" in the window (see mcp-server/window.js). */
+const MORE_ASK = 125 * 1000;
+
+/** An agent wants more work items than usual: the user is asked in the window of its chat. */
+async function askMore(caller, what, count) {
+  const chat = hub && caller && caller.sessionId ? hub.allChats().find((x) => x.sessionId === caller.sessionId) : null;
+  const win = chat ? hub.windows().get(chat.window) : null;
+  if (!win) { return false; }
+  const answer = await hub.ask(win, { kind: 'moreItems', chat: chat.id, what, count }, MORE_ASK).catch(() => null);
+  return !!(answer && answer.ok && answer.data && answer.data.allowed);
+}
+
 const service = new ProjectsService({
+  askMore,
   onChange: (snapshot) => { if (hub) { hub.toWindows({ t: 'project', project: snapshot }); } },
+  onRemove: (id) => { if (hub) { hub.toWindows({ t: 'projectGone', id }); } },
   liveState: (sessionId) => live.get(sessionId) || null,
   settings: () => settings,
   log,
@@ -31,7 +45,20 @@ const service = new ProjectsService({
 
 function init(h) { hub = h; }
 
-const handles = (name) => OPS.has(name);
+// project.delete is a window's only (the user's Delete on the notice of an agent's project): it is
+// not in the Link table, so no Link client reaches it.
+const handles = (name) => OPS.has(name) && name !== 'project.delete';
+
+/** Whether agents may create projects now (faustian.projects.agentsMayCreate), for whoami and the tool list. */
+const mayCreate = () => !!settings.agentsMayCreate;
+
+/** The folders open in Faustian, as list_projects gives them: every window's known projects and open chats' folders. */
+async function knownFolders() {
+  const wins = [...hub.windows().values()].filter((w) => !w.runner);
+  const answers = await Promise.all(wins.map((w) => hub.ask(w, { kind: 'projects' }, 5000).catch(() => null)));
+  const folders = answers.flatMap((a) => (a && a.ok && Array.isArray(a.data) ? a.data.map((p) => p && p.path) : []));
+  return [...new Set([...folders, ...hub.allChats().map((c) => c.cwd)].filter((f) => typeof f === 'string' && f))];
+}
 
 /** The windows' chats changed: which bound chats wait for the user now. */
 function chatsChanged() {
@@ -61,15 +88,24 @@ async function fromWindow(win, m) {
  */
 async function fromClient(client, name, args, who) {
   let caller = { kind: 'agent', by: `client ${client.name}` };
+  let chat = null;
   if (who.kind === 'chat') {
-    const chat = hub.allChats().find((x) => x.key === who.key);
+    chat = hub.allChats().find((x) => x.key === who.key) || null;
     caller = chat && chat.sessionId ? { kind: 'agent', sessionId: chat.sessionId } : caller;
+    // An agent's project: the service checks the folder against the chat's own and the known ones.
+    if (name === 'project.create') { caller = { ...caller, chat: { key: who.key, nickname: chat ? chat.nickname : '', cwd: chat ? chat.cwd : '', known: await knownFolders() } }; }
   } else if (who.grants.has('projects')) {
     caller = { kind: 'user', by: `client ${client.name}` };
   }
   const result = await service.run(caller, name, args);
   if (!result.ok || !result.data) { return result; }
   const data = result.data;
+  if (name === 'project.create' && caller.chat) {
+    // The user hears of it in the agent's window (or the first one), with Open and Delete.
+    const win = who.win && !who.win.runner && hub.windows().has(who.win.id) ? who.win : firstWindow();
+    if (win) { hub.toWindow(win, { t: 'projectByAgent', by: caller.chat.nickname || caller.chat.key, project: { id: data.id, title: data.title, folder: data.folder, personal: data.personal, dir: data.dir } }); }
+    log('project created by agent', { chat: caller.chat.key, project: data.id });
+  }
   if (data.deliver) {
     const win = firstWindow();
     if (win) { hub.ask(win, { kind: 'itemDeliver', deliver: data.deliver }).catch(() => {}); }
@@ -86,6 +122,6 @@ async function fromClient(client, name, args, who) {
   return result;
 }
 
-function firstWindow() { return hub ? hub.windows().values().next().value : null; }
+function firstWindow() { return hub ? [...hub.windows().values()].find((w) => !w.runner) || null : null; }
 
-module.exports = { init, handles, chatsChanged, fromWindow, fromClient, service };
+module.exports = { init, handles, mayCreate, chatsChanged, fromWindow, fromClient, service };

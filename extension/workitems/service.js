@@ -16,6 +16,8 @@ const model = require('./model');
 const gitm = require('./git');
 const prompts = require('./prompts');
 
+// Not stops: an agent past either one waits for the user's "Allow?" (opts.askMore). The user's own
+// calls are not counted.
 const MAX_PER_CALL = 50;
 const MAX_PER_CHAT = 200;
 const PUBLIC_FIELDS = ['id', 'parent', 'order', 'title', 'status', 'flags', 'owner', 'folder', 'branch', 'blockedBy', 'pr', 'createdBy', 'draft', 'created', 'updated', 'rev'];
@@ -40,15 +42,19 @@ function writeAtomic(file, text, mode) {
 class ProjectsService {
   /**
    * @param {{home?: string, onChange?: (snapshot: object) => void, liveState?: (sessionId: string) => string|null,
-   *   settings?: () => {agentsMayClaim?: boolean, contextChars?: number}, log?: Function, pollMs?: number}} opts
+   *   onRemove?: (id: string) => void, settings?: () => {agentsMayClaim?: boolean, agentsMayCreate?: boolean, contextChars?: number},
+   *   log?: Function, pollMs?: number}} opts
    */
   constructor(opts = {}) {
     this.home = opts.home || os.homedir();
     this.base = path.join(this.home, '.faustian', 'projects');
     this.onChange = opts.onChange || (() => {});
+    this.onRemove = opts.onRemove || (() => {});
     this.liveState = opts.liveState || (() => null);
     this.settings = opts.settings || (() => ({}));
     this.log = opts.log || (() => {});
+    /** Asks the user whether an agent may go past the usual amount of items: (caller, 'call' | 'chat', count) => allowed. */
+    this.askMore = opts.askMore || null;
     this.pollMs = opts.pollMs === undefined ? 2000 : opts.pollMs;
     /** @type {Map<string, object>} */
     this.projects = new Map();
@@ -372,13 +378,22 @@ class ProjectsService {
         return { ok: true, data: [...this.projects.values()].map((p) => (args.full ? this.snapshot(p) : this.summary(p))) };
       }
       if (op === 'project.create') {
-        if (caller.kind !== 'user') { fail('not allowed: only the user creates projects'); }
+        if (caller.kind !== 'user') { return { ok: true, data: this.snapshot(this.createForAgent(callerIn, caller, args)) }; }
         return { ok: true, data: this.snapshot(this.create(args)) };
+      }
+      if (op === 'project.delete') {
+        // From a window only (the notice of a project an agent made), after the user said yes.
+        if (caller.kind !== 'user') { fail('not allowed: only the user deletes projects'); }
+        this.discover([]);
+        const p = this.projectOf(args.project, caller);
+        return await this.enqueue(p, async () => ({ ok: true, data: this.remove(p) }));
       }
       this.discover([]);
       // An item id is unique across projects, so it names its project too.
       const owner = !args.project && !caller.project && typeof args.item === 'string' ? [...this.projects.values()].filter((x) => x.items.has(args.item)) : [];
       const p = owner.length === 1 ? owner[0] : this.projectOf(args.project, caller);
+      // Asked before the project's queue, so a question the user has not answered holds nothing up.
+      if (caller.kind === 'agent' && (op === 'items.create' || op === 'items.update')) { await this.askedMore(callerIn, caller, op, args); }
       return await this.enqueue(p, async () => {
         this.rescan(p);
         p.dirty = false;
@@ -395,7 +410,70 @@ class ProjectsService {
     }
   }
 
-  create(args) {
+  /**
+   * A project an agent creates (faustian.projects.agentsMayCreate): only a chat inside Faustian,
+   * whose window told the hub its folder (`callerIn.chat`: key, nickname, cwd, and `known`, the
+   * folders open in Faustian); in that folder or one inside it, or in a known one; in a folder that
+   * exists. How many is not limited: the user turned the setting on, is told of each one, and
+   * may delete it. The project records who made it.
+   */
+  createForAgent(callerIn, caller, args) {
+    const why = model.may(caller, 'createProject', null, { items: new Map(), rootId: '', settings: this.settings() });
+    if (why) { this.log('project refused', { by: caller.by, why }); fail(`not allowed: ${why}`); }
+    const chat = callerIn && callerIn.chat;
+    if (!chat || !chat.cwd) { fail('not allowed: only the user and the agents inside Faustian create projects'); }
+    const folder = this.agentFolder(args.folder, chat);
+    const name = str(chat.nickname, 100).trim() || String(chat.key || 'agent');
+    return this.create({ ...args, folder, personal: !!args.personal }, { by: `agent ${name}`, createdBy: name, chat: chat.key || '' });
+  }
+
+  /** The folder an agent asked for, or why it may not have it. Compared as the system does, links followed. */
+  agentFolder(raw, chat) {
+    const platform = require('../platform');
+    const text = str(raw, 2000).trim();
+    if (!text) { fail('the folder is required'); }
+    const folder = path.resolve(platform.expandHome(text, this.home));
+    let real = '';
+    try { real = fs.realpathSync(folder); } catch { fail(`the folder ${text} does not exist; an agent cannot create folders for a project, so pick one that exists`); }
+    if (!fs.statSync(real).isDirectory()) { fail(`${text} is not a folder`); }
+    const realOf = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+    const home = realOf(this.home);
+    if (platform.samePath(real, home)) { fail('not allowed: an agent may not make the home folder a project'); }
+    const own = realOf(chat.cwd);
+    // A chat working in the home folder or a drive's root gets that folder itself only, not all under it.
+    const broad = platform.samePath(own, home) || path.dirname(own) === own;
+    const mine = platform.samePath(real, own) || (!broad && platform.isInside(real, own));
+    const known = (Array.isArray(chat.known) ? chat.known : []).some((k) => typeof k === 'string' && k && platform.samePath(realOf(k), real));
+    if (!mine && !known) {
+      fail(`not allowed: an agent creates a project only in its own folder (${chat.cwd}) or a folder inside it, or in a folder open in Faustian (list_projects); ${text} is neither`);
+    }
+    return folder;
+  }
+
+  /**
+   * Deletes a project's files: its folder of items (in the repository or personal) and its runtime
+   * file on this computer. Worktrees and branches stay; the user removes those as usual.
+   */
+  remove(p) {
+    for (const w of p.watchers) { try { w.close(); } catch { /* gone */ } }
+    clearInterval(p.poll);
+    clearTimeout(p.watchTimer);
+    p.watchers = [];
+    const inRepo = !p.personal && path.basename(p.dir) === 'project' && path.basename(path.dirname(p.dir)) === '.faustian';
+    const personal = p.personal && require('../platform').samePath(path.dirname(p.dir), this.base);
+    // A watcher just closed may hold the folder a moment longer on Windows: a few tries.
+    if (inRepo || personal) { fs.rmSync(p.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+    // The .faustian folder the project made, when nothing else is in it now.
+    if (inRepo) { try { fs.rmdirSync(path.dirname(p.dir)); } catch { /* other files in it */ } }
+    fs.rmSync(path.join(this.base, p.id), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    this.projects.delete(p.id);
+    this.log('project deleted', { project: p.id });
+    this.onRemove(p.id);
+    return { id: p.id, folder: p.folder };
+  }
+
+  /** @param {{by?: string, createdBy?: string, chat?: string}} [who] an agent's project: who made it */
+  create(args, who = null) {
     const folder = path.resolve(str(args.folder));
     if (!args.folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) { fail('the folder does not exist'); }
     const title = str(args.title, 200).trim();
@@ -410,17 +488,18 @@ class ProjectsService {
       v: 1, id, title, root: rootId, baseBranch: str(args.baseBranch, 200) || 'main',
       review: args.review === 'onRequest' ? 'onRequest' : 'always', depsNeed: args.depsNeed === 'done' ? 'done' : 'accepted', branching: args.branching === 'flat' ? 'flat' : 'nested',
       defaults: { tool: 'claude', mode: 'default' },
+      ...(who ? { createdBy: { agent: who.createdBy, chat: who.chat } } : {}),
     };
     fs.mkdirSync(path.join(dir, 'items'), { recursive: true, ...(personal ? { mode: 0o700 } : {}) });
     writeAtomic(path.join(dir, 'project.json'), JSON.stringify(config, null, 2) + '\n');
     // Two branches that both added log lines merge without a conflict.
     fs.writeFileSync(path.join(dir, '.gitattributes'), '*.jsonl merge=union\n');
     const p = this.load(dir, folder, personal);
-    const root = { id: rootId, parent: null, order: 'n', title, status: 'todo', flags: [], owner: 'user', folder: '', branch: '', blockedBy: [], pr: '', createdBy: 'user', draft: false, created: nowIso(), updated: '', rev: 0, description: str(args.goal), criteria: [], result: '', extra: {} };
+    const root = { id: rootId, parent: null, order: 'n', title, status: 'todo', flags: [], owner: 'user', folder: '', branch: '', blockedBy: [], pr: '', createdBy: who ? who.createdBy : 'user', draft: false, created: nowIso(), updated: '', rev: 0, description: str(args.goal), criteria: [], result: '', extra: {} };
     this.writeItem(p, root);
-    this.appendLog(p, rootId, { by: 'user', kind: 'created', title });
+    this.appendLog(p, rootId, { by: who ? who.by : 'user', kind: 'created', title, ...(who && who.chat ? { chat: who.chat } : {}) });
     p.seq++;
-    this.log('project created', { project: id, personal });
+    this.log('project created', { project: id, personal, ...(who ? { by: who.by } : {}) });
     this.changed(p);
     return p;
   }
@@ -721,18 +800,38 @@ class ProjectsService {
     return n;
   }
 
+  /**
+   * An agent's call with more items than usual, or more than usual in its chat: the user is asked
+   * (opts.askMore; with nobody to ask it is refused, as before). Allow lets this call through and
+   * starts the chat's count again.
+   */
+  async askedMore(callerIn, caller, op, args) {
+    const count = op === 'items.create' ? this.countBatch(args.items) : Array.isArray(args.items) ? args.items.length : 0;
+    const ask = async (what, n, why) => {
+      const allowed = this.askMore ? await this.askMore(callerIn, what, n) : false;
+      this.log('more work items', { by: caller.by || caller.sessionId || 'agent', what, count: n, allowed: !!allowed });
+      if (!allowed) { fail(why); }
+    };
+    if (count > MAX_PER_CALL) { await ask('call', count, `more than ${MAX_PER_CALL} items in one call, and the user did not allow it`); }
+    if (op !== 'items.create') { return; }
+    const key = caller.sessionId || 'agent';
+    const before = this.createdBy.get(key) || 0;
+    if (before + count > MAX_PER_CHAT) {
+      await ask('chat', before + count, `more than ${MAX_PER_CHAT} items in this chat, and the user did not allow more`);
+      this.createdBy.set(key, 0);
+    }
+  }
+
   createItems(p, caller, args) {
     const rootId = this.rootId(p);
     const parent = args.parent ? this.itemOf(p, args.parent, caller) : caller.item && caller.project === p.id ? p.items.get(caller.item) : p.items.get(rootId);
     if (!parent) { fail('no parent item'); }
     this.allow(p, caller, 'create', parent);
     const count = this.countBatch(args.items);
-    if (count > MAX_PER_CALL) { fail(`at most ${MAX_PER_CALL} items per call`); }
+    // Past the usual amounts the user was asked already (askedMore).
     if (caller.kind === 'agent') {
       const key = caller.sessionId || 'agent';
-      const before = this.createdBy.get(key) || 0;
-      if (before + count > MAX_PER_CHAT) { fail(`at most ${MAX_PER_CHAT} items per chat`); }
-      this.createdBy.set(key, before + count);
+      this.createdBy.set(key, (this.createdBy.get(key) || 0) + count);
     }
     const draft = caller.role === 'planner' || !!args.draft;
     const createdBy = caller.kind === 'user' ? 'user' : caller.role === 'planner' ? 'planner' : 'agent';
@@ -786,7 +885,6 @@ class ProjectsService {
 
   updateItems(p, caller, args) {
     if (!Array.isArray(args.items)) { fail('items must be a list'); }
-    if (args.items.length > MAX_PER_CALL) { fail(`at most ${MAX_PER_CALL} items per call`); }
     const out = [];
     for (const spec of args.items) {
       if (!spec || typeof spec !== 'object') { fail('every change must be an object'); }

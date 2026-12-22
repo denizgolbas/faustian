@@ -43,6 +43,22 @@ PowerShell, never `setx`, which cuts long values). Uninstall removes it.
 for this Faustian to exit, then replaces the install folder (or runs the setup silently) and starts
 the new one. Settings, chats and accounts are in the user's profile and are kept.
 
+**The Microsoft Store.** Without a certificate, the Store is the signed way onto Windows: it signs
+the MSIX packages it publishes. `build/windows/msix.ps1` packs the built folder as MSIX (x64 and
+arm64, bundled by the release into a `.msixbundle` workflow artifact, not a release download).
+A flag in its `product.json` (`faustianStore`, `extension/msstore.js`) makes the Store build:
+
+- the updater stands down, since the Store updates the app;
+- `faustian` is an app execution alias, started through a console launcher in the package;
+- the jobs' alarm and the MCP command run through that alias, which outlives the per-version
+  install folder.
+
+Write virtualization is off, so agents and terminals write the user's real `AppData` and `HKCU`.
+The `msix` job in `windows.yml` installs the package, smoke-tests it through the alias, updates
+it, removes it and runs the App Certification Kit. `build/windows/STORE.md` is the owner's guide:
+Partner Center, the identity variables, the first submission and updates. The README keeps
+pointing at the setup until the Store listing is live.
+
 ## The extension and the hub
 
 One module, `extension/platform.js`, holds every platform difference, so shared files change by a

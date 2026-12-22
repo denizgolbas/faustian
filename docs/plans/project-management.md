@@ -299,7 +299,7 @@ Link operations, offered as tools by the `faustian` MCP server. For a chat bound
 | --- | --- | --- | --- |
 | `project.overview` | `project_overview` | any agent of the project | the tree: ids, outline numbers, titles, statuses, progress; one level or a subtree |
 | `item.get` | `get_item` | any agent of the project | one item: description, criteria, results of its dependencies and siblings, log |
-| `items.create` | `create_items` | planner (drafts); worker (children) | a nested batch; at most 50 items per call and 200 per chat |
+| `items.create` | `create_items` | planner (drafts); worker (children) | a nested batch; past 50 items in a call or 200 in a chat the user is asked "Allow?" in the chat's window |
 | `items.update` | `update_items` | planner (drafts); worker (own description, append) | |
 | `item.claim` | `claim_item` | an agent with `agentsMayClaim` | takes an unblocked, unowned `todo` item; binds the chat |
 | `item.setStatus` | `set_status` | per the table | `done` requires a summary and, per criterion, met or not with a line of evidence |
@@ -308,9 +308,21 @@ Link operations, offered as tools by the `faustian` MCP server. For a chat bound
 | `item.requestReview` | `request_review` | worker | `toReview`, with a note for the reviewer |
 | `item.ask` | `ask_user` | worker | a question: the item shows *needs you* and the question, on the computer and the phone; the answer comes back as a message |
 | `review.submit` | `submit_review` | the reviewer chat | findings (severity, file, line, text), criteria checked, a verdict; accepts or reopens only with *may accept* |
-| `item.start` | `start_item` | worker, for its own children | within the MCP plan's caps (3 starts per chat, one level) |
+| `item.start` | `start_item` | worker, for its own children | as the MCP plan's starts: past the usual amount the user is asked |
+| `project.create` | `create_project` | any agent inside Faustian, while `faustian.projects.agentsMayCreate` is on (built) | a new project of its own; see *Agents creating projects* below |
 
-Operations for the user only (windows, phone, CLI, outside MCP clients with a `projects` grant, off by default): `project.create`, `item.edit`, `item.move`, `item.delete`, `item.accept`, `item.reopen`, `item.drop`, `plan.accept`, `plan.discard`, `item.continue`, `review.start`.
+Operations for the user only (windows, phone, CLI, outside MCP clients with a `projects` grant, off by default): `project.create` (apart from an agent's own, below), `item.edit`, `item.move`, `item.delete`, `item.accept`, `item.reopen`, `item.drop`, `plan.accept`, `plan.discard`, `item.continue`, `review.start`.
+
+### Agents creating projects
+
+An agent inside Faustian (a chat token, or a command run in a chat) may create a project with `create_project` while `faustian.projects.agentsMayCreate` is on (on by default). The window sends the setting to the hub with the other project settings; `model.may` (`createProject`) and the hub's projects service check it, and the MCP server offers the tool only while it is on (`agentsIf: 'mayCreateProjects'`). Outside MCP clients never get it: they still need the `projects` grant, which they cannot be given. The user's terminal keeps creating anywhere, as the user.
+
+- **Where.** The chat's own folder or a folder inside it, or a folder open in Faustian (the known projects and the open chats' folders, as `list_projects` gives them). Links are followed before comparing, so a link inside the chat's folder that leads elsewhere is refused. The folder must exist; the agent cannot create folders this way. Never the home folder; a chat working in the home folder or a drive's root gets only that folder itself, not everything under it.
+- **How many.** Not limited (a cap of 3 a day per chat was removed at the owner's word); one project per folder as for the user.
+- **Who made it.** The root item's `createdBy` is the agent's nickname, the root's log says `agent <nickname>` and the chat's key, and `project.json` has `createdBy: { agent, chat }`.
+- **Where the files go.** In the repository by default, as for the user; `personal: true` keeps them in `~/.faustian/projects/<id>/`.
+- **The user is told.** The agent's window shows "<Agent> created the project <title> in <folder>." with *Open* (the project in the Projects sidebar and its goal's page) and *Delete* (after asking, the project's files: its `.faustian/project/` folder, or its personal folder, and its runtime file; the folder itself and worktrees stay). The project is in the Projects sidebar at once.
+- **What does not change.** An agent still never accepts an item, still cannot delete, move or drop projects or items beyond what the table above allows, and a planner's drafts still need *Accept Plan*. Deleting a project is a window's own operation (`project.delete`), not in the Link table.
 
 - **Faustian checks what it can.** Files changed and commits come from `git diff --name-status <base>...<branch>` and `git log`, not from the agent's word. A `done` with no commits on the branch is kept, with a warning on the review page.
 - **Without MCP:** the last lines of a reply may be `ITEM: done: <summary>`, `ITEM: review: <note>`, `ITEM: ask: <question>` or `ITEM: flag: +risky`, read by `onTurnEnd` as the jobs plan reads `OUTCOME:`.
@@ -411,6 +423,7 @@ An agent running `faustian item accept` on its own item is refused by the hub, a
 
 - `faustian.projects.maxRunning` (3), `faustian.projects.perAccount` (2).
 - `faustian.projects.agentsMayClaim` (false).
+- `faustian.projects.agentsMayCreate` (true): agents may create projects of their own (see *Agents creating projects*).
 - `faustian.projects.contextChars` (12000).
 - `faustian.projects.notify` (`["needsYou", "toReview"]`).
 - Per project, in `project.json`: `review`, `depsNeed`, `branching`, `autoStart`, `defaults`.

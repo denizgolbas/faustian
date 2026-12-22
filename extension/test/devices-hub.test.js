@@ -44,6 +44,7 @@ async function main() {
   for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
   const w = await fakeWindow();
   check('the hub says it has the device service', (w.welcome.features || []).includes('devices'));
+  check('the hub says when its code was written, for a newer build to replace it', w.welcome.built === fs.statSync(path.join(__dirname, '..', 'remote', 'hub.js')).mtimeMs);
 
   const list = await w.call('devices.list');
   check('a window lists devices through the hub', list.ok && Array.isArray(list.data), JSON.stringify(list).slice(0, 200));

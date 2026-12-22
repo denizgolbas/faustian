@@ -1,6 +1,6 @@
 # Plan: scheduled and launched jobs
 
-Status: proposal. Nothing here is built yet.
+Status: phases 1 and 2 are built (see *What was built*, before *Phases*). Phases 3 and 4 are not. Windows is supported since the hub runs there (PR #25); its alarm clock is a per-user Task Scheduler task.
 
 ## Goal
 
@@ -19,8 +19,7 @@ Every run leaves a chat that can be opened, a transcript, and an outcome: done, 
 
 Not in scope:
 - running jobs on another computer, or on a server we host;
-- a general workflow engine (branches, loops, parallel fan-out). Chains stay linear;
-- Windows.
+- a general workflow engine (branches, loops, parallel fan-out). Chains stay linear.
 
 This plan builds on three others:
 - phone access (`docs/plans/remote-access.md`, merged): the hub process and its socket `~/.faustian/remote/hub.sock`;
@@ -79,7 +78,8 @@ The main ones, argued in the sections below:
 - **The alarm clock.** When at least one enabled job has *run when Faustian is closed* (`whenClosed`, default on for scheduled jobs), Faustian installs:
   - macOS: `~/Library/LaunchAgents/dev.faustian.jobs.plist`, with `RunAtLoad` (so a login catches up) and `StartCalendarInterval` entries for the jobs' due times. A cron expression is expanded into calendar entries; when it would need more than 48, it falls back to every five minutes. launchd runs a job whose time passed during sleep once on wake.
   - Linux: `~/.config/systemd/user/faustian-jobs.timer` and `.service`, `OnCalendar=` per job, `Persistent=true`.
-  - Both call a stable script, `~/.faustian/bin/faustian-jobs` (owner-only, rewritten at every activation like the MCP plan's `faustian-mcp`), which runs the current build's Node with `jobs/tick.js`. Moving or updating the app does not break the alarm; deleting the app makes each tick log one line and exit.
+  - Windows: a per-user Task Scheduler task, *Faustian Jobs*, made with `schtasks /Create /XML` from `~/.faustian/jobs/alarm-task.xml` (UTF-16 with a byte order mark). No administrator: `LogonType` `InteractiveToken` ("run only when the user is logged on"), `RunLevel` `LeastPrivilege`, `StartWhenAvailable` so a time missed while the computer was off or asleep runs at the next chance, `MultipleInstancesPolicy` `IgnoreNew`, no stop on battery. One `CalendarTrigger` per due time, or a five-minute repetition past 48. Its action is `wscript.exe //B //Nologo faustian-jobs.vbs`, which starts `faustian-jobs.cmd` with no console window. The task is deleted with `schtasks /Delete` when no job needs it; `schtasks /Query` tells the panel when it is disabled.
+  - All three call a stable script, `~/.faustian/bin/faustian-jobs` (owner-only, rewritten at every activation like the MCP plan's `faustian-mcp`), which runs the current build's Node with `jobs/tick.js`. Moving or updating the app does not break the alarm; deleting the app makes each tick log one line and exit.
   - The files are rewritten when jobs change, and removed when no job needs them. A tick is idempotent: firing early, late or twice does nothing wrong.
 - **One occurrence runs once.** The hub records each occurrence (`job id` + the scheduled minute) in `~/.faustian/jobs/state.json` before it starts it. A tick while the hub is up is a no-op.
 - **macOS's notice.** macOS 13 and later shows "Faustian added a background item" when the plist appears, and lets the user turn it off in *System Settings → General → Login Items*. Faustian checks with `launchctl print gui/<uid>/dev.faustian.jobs` and, when it is off, the Jobs panel says "Scheduled jobs run only while Faustian is open" with a button to the settings page.
@@ -95,8 +95,8 @@ The main ones, argued in the sections below:
 
 ### Sleep, waking and staying awake
 
-- **While runs are active**, the hub holds `caffeinate -i` (macOS) or `systemd-inhibit` (Linux), as phone access does (`faustian.jobs.keepAwake`, default on). A closed laptop lid still sleeps. A run interrupted by sleep goes on after waking; its timeout counts wall-clock time, sleep included.
-- **Waking the computer for a job is not automatic.** On macOS it needs `pmset`, which needs an administrator, and holds one repeating wake time. The job editor shows, for a scheduled job, the command to run once (for example `sudo pmset repeat wakeorpoweron MTWRF 08:55:00`) with a copy button and the warning that it replaces any other repeating wake. On Linux, `WakeSystem=true` in the timer is offered the same way (see open questions).
+- **While runs are active**, the hub holds `caffeinate -i` (macOS), `systemd-inhibit` (Linux) or `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` from a small hidden PowerShell (Windows, `platform.keepAwake`), as phone access does (`faustian.jobs.keepAwake`, default on). A closed laptop lid still sleeps. A run interrupted by sleep goes on after waking; its timeout counts wall-clock time, sleep included.
+- **Waking the computer for a job is not automatic.** On macOS it needs `pmset`, which needs an administrator, and holds one repeating wake time. The job editor shows, for a scheduled job, the command to run once (for example `sudo pmset repeat wakeorpoweron MTWRF 08:55:00`) with a copy button and the warning that it replaces any other repeating wake. On Linux, `WakeSystem=true` in the timer is offered the same way (see open questions). On Windows the panel points to the task's own *Wake the computer to run this task* and the power options' wake timers; Faustian sets neither.
 - **After a reboot**, a LaunchAgent runs only after login. The login keychain, where Claude's sign-in lives on macOS, is then unlocked. A run before login is impossible on purpose.
 
 ### Claude Code cloud scheduled tasks
@@ -394,6 +394,47 @@ Added to Link's operation table (`link/ops.js`), so the CLI's commands, the MCP 
 - `faustian.jobs.keepAwake` (true), `faustian.jobs.quietHours` (off), `faustian.jobs.keepTranscriptsDays` (90).
 - Commands: *Faustian: Jobs*, *Faustian: New Job*, *Faustian: Run Job*, *Faustian: Pause All Jobs*, *Faustian: Job History*.
 - Status bar: running jobs join the working-agents item; a job waiting for you makes it show "needs you".
+
+## What was built (phases 1 and 2)
+
+Branch `feature/jobs`. Everything new is under `extension/jobs/`. The shared files only gained small hooks: the hub's `jobs` feature and messages, the Link op rows, the `jobs` and `jobsAdmin` grants, the CLI's four commands, and the window's `useJobs`.
+
+### The modules
+
+- `core/agents.js`: the agent side, moved out of `extension.js` (tools, `which`, `accountEnv`, `commandFor`, `nativeMcp`), so the editor and the runner start agents the same way.
+- `jobs/schema.json`, `jobs/validate.js`, `jobs/store.js`: job files in `~/.faustian/jobs/<id>.json`, their schema and checks, `state.json`, `settings.json`, `quota.json`, run records and transcripts under `runs/<job>/`, the history in `runs.jsonl`. Fields of later phases (`then`, `triggers`, `worktree`, `continue`, `command`, …) are refused as "not built yet".
+- `jobs/cron.js`: five-field cron with time zones and daylight saving. A time skipped by the clock runs at the first minute after the jump; a doubled time runs once.
+- `jobs/scheduler.js`: pure; due, late (`once`, `skip`, `missedWithinHours`), and the occurrence saved before anything starts.
+- `jobs/policy.js`: the permission rules (`read`, `edit:inside`, `execute:<glob>` never matching shell operators, `fetch:<host>`, `mcp:server/tool`), `deny` over `allow`.
+- `jobs/runner.js`: the headless run. It is a `runner` window of the hub with one chat that every client sees and steers. It handles mode, model and effort (a missing one fails the run, never replaced), the placeholders, input from outside wrapped as data, the `OUTCOME:` line, the timeout (cancel, then kill), `maxTurns` and the token and cost caps at turn end, `stopAtQuota`, `askMinutes`/`afterAsk`, and the record with every decision and who made it. A person who writes to a run "attends" it: from then on its cards wait for a person.
+- `jobs/service.js` (in the hub): the queue and its checks (invalid, off, paused, automatic approval not confirmed, overlap, `runsPerDay`, daily tokens and cost, quota and `fallbackAccounts`), `maxConcurrent`, `perAccount`, one writing run per folder, the minute timer, the alarm, keep-awake, and notices: to the open windows, or as a system notification when none is open (none in quiet hours).
+- `jobs/ops.js`: the Link operations and MCP tools (`list_jobs`, `create_job`, `update_job`, `run_job`, `job_history`, `get_run`, `cancel_run`, and the rest without tools).
+- `jobs/alarm.js`, `jobs/tick.js`: the launchd agent, the systemd units, the Task Scheduler task, the stable script, the wake hints, the Login Items, `Linger` and disabled-task checks.
+- `jobs/cli.js`: `faustian jobs`, `faustian job show|run|pause|resume|new|edit|rm`, `faustian runs [<job>]`, `faustian run show|cancel|wait`; exit code 7 for a skipped run. They start the hub when none runs.
+- `jobs/window.js`: the Jobs panel (jobs, their last runs, the alarm's notes) and its commands: *New Job*, *Run Job Now*, *Pause/Resume*, *Pause All*, *Edit Job* (opens the file), *Delete Job*, *Job History*, *Confirm Automatic Approval*, *Save Chat As Job*. A run still going opens in a tab that follows it through the hub (the chat screen; posts limited to send, cancel, decide and the queue). An ended run opens as its transcript; *Continue In A Chat Tab* resumes its conversation. The window also sends notifications, the `faustian.jobs.*` settings and the accounts' usage readings.
+
+### Where it differs from the plan above
+
+- **Quota readings come from the windows.** The hub does not call `readStatus` (no network or keychain from the hub, nothing to fake in tests): windows send their readings (`jobsQuota`) when they read them, and the hub keeps them in `jobs/quota.json`. Readings past their reset time do not count. With no window open for a long time, the last readings are used.
+- **Automatic approval is confirmed by a fingerprint.** `state.confirmed[id]` holds a hash of the job's id, account, folder, prompt, prompt file and mode, set by *Confirm Automatic Approval* in the editor. Changing any of these needs a new confirmation; until then the run is skipped.
+- **No `runs` table in `usage.db`.** The history is `runs.jsonl` and the records; the token log's turns carry `job` and `run`.
+- **Runs are not listed in the Chats panel.** They show in the Jobs panel, and as chats to Link, the CLI, MCP clients and phones.
+- **Agent marks through the hub** (`fileTouched`) are not built: the editor does not mark lines a run changed.
+- **The job page** is the job's JSON file opened in the editor, with the schema's checks shown in the panel; there is no form.
+- **Waking the computer** is only shown (the `pmset` command, `WakeSystem=true`, the Task Scheduler option), never set.
+
+### Tests
+
+- `test/jobs.test.js`: cron and daylight saving, the scheduler, the policy, the schema and store, the alarm files (`plutil -lint` on macOS), the alarm's commands through a stand-in.
+- `test/jobs-hub.test.js` (phase 1's checks, a real hub with a stub agent): run, record and token log; outcomes; mode and model; the permission rules; *needs you*, an answer from a chat screen, and the ask timeout; the run timeout with cancel then kill; quota and fallback; concurrency; overlap, pause and cancel; `runsPerDay`; automatic approval and its confirmation; agents and outside MCP clients against the grants; the CLI; a window reloaded mid-run.
+- `test/jobs-schedule.test.js` (phase 2's checks with Faustian closed): two ticks at once start one hub and one run; a missed occurrence runs once, late, or is skipped; the alarm written and removed through the stand-in; the hub with no window exits when idle.
+- No test touches the real `launchctl`, `systemctl`, `schtasks`, `~/Library/LaunchAgents`, `~/.config/systemd` or Task Scheduler. The alarm refuses system commands when the home folder is not the user's own, unless a stand-in is set.
+
+### Not done or not tested yet
+
+- By hand only, not done: sleep and wake with a due job, a restart and login, the Login Items switch, moving `Faustian.app`, `systemd-analyze --user verify`, and a run with a real Claude or Codex account.
+- Phase 1: agent marks through the hub; runs in the Chats panel; starting a job from the phone (a phone can follow, answer and steer a run, but has no Jobs screen until phase 3).
+- Phases 3 and 4: chains, triggers, shell jobs, project-proposed jobs, worktree jobs, the phone's Jobs screen and Web Push, webhooks, the cloud export.
 
 ## Phases
 
