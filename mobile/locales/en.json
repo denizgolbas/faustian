@@ -1,7 +1,8 @@
 {
   "ios": {
     "CFBundleDisplayName": "Faustian",
-    "NSCameraUsageDescription": "Scan the pairing QR code shown on your computer.",
-    "NSLocalNetworkUsageDescription": "Faustian connects to your computer over your Wi-Fi when you are at home. Nothing else on your network is contacted."
+    "NSCameraUsageDescription": "Faustian uses the camera to scan the pairing QR code on your computer, and to take a photo when you choose to send one to a chat.",
+    "NSLocalNetworkUsageDescription": "Faustian connects to your computer over your Wi-Fi when you are at home. Nothing else on your network is contacted.",
+    "NSPhotoLibraryUsageDescription": "Choose photos to send to a chat on your computer. Faustian sees only the photos you pick."
   }
 }

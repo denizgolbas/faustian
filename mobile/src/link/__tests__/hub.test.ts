@@ -46,6 +46,7 @@ function window(sock: string, chats: object[]): Promise<Win> {
           let reply: object = { ok: false, error: 'unknown' };
           if (m.kind === 'full') { reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'idle' }, order: ['i1'], items: [{ id: 'i1', kind: 'user', text: 'hello' }] } }; }
           if (m.kind === 'post') { w.posts.push(m); reply = { ok: true, data: {} }; }
+          if (m.kind === 'upload') { w.posts.push(m); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'acc-work', tool: 'claude', toolName: 'Claude Code', label: 'Work', color: '#d97757', signedIn: true, plan: 'Max', note: '', updatedAt: 1, usage: [{ name: 'win5h', percent: 64, resetsAt: 1767225600000 }] }] }; }
           w.send({ t: 'reply', id: m.id, ...reply });
         }
@@ -141,6 +142,16 @@ test('pairing, the handshake, chats, following, posting, reconnecting and revoki
   expect(win.posts.some((p) => p.msg.type === 'send' && p.msg.text === 'go on')).toBe(true);
   const refused = await connection.request({ t: 'post', chat: key, msg: { type: 'openFile', path: '/etc/passwd' } });
   expect(refused.ok).toBe(false);
+
+  // A photo: the window keeps it in the chat's folder and gives the text to put in the message.
+  const photo = await connection.request({ t: 'upload', chat: key, name: 'shot.jpg', mime: 'image/jpeg', data: 'aGVsbG8=' });
+  expect(photo).toMatchObject({ ok: true, data: { insert: '@.faustian/dropped/shot.jpg ' } });
+  expect(win.posts.some((p) => p.kind === 'upload' && p.name === 'shot.jpg' && p.data === 'aGVsbG8=')).toBe(true);
+  // The answers of the timeline go through too: a permission option, a model, auto-approve.
+  for (const msg of [{ type: 'decide', item: 'p1', option: 'allow' }, { type: 'option', id: 'model', value: 'sonnet' }, { type: 'autoApprove' }, { type: 'unqueue', index: 0 }, { type: 'steerQueued', index: 0 }, { type: 'cancel' }]) {
+    expect((await connection.request({ t: 'post', chat: key, msg })).ok).toBe(true);
+  }
+  expect(win.posts.filter((p) => p.kind === 'post').map((p) => p.msg.type)).toEqual(expect.arrayContaining(['decide', 'option', 'autoApprove', 'unqueue', 'steerQueued', 'cancel']));
 
   // The connection drops: a fresh handshake with the saved keys brings it back.
   const again = new Connection(computer, client, {});

@@ -734,7 +734,8 @@
   function isAutomatic(msg) {
     const c = chats.find((x) => x.key === (following && following.key)) || {};
     const opt = (c.options || []).find((o) => o.id === msg.id);
-    if (!opt || !(opt.category === 'mode' || /mode|approval|permission/i.test(opt.id))) { return false; }
+    // `mode` as a word of the id (`mode`, `session_mode`), not inside `model`.
+    if (!opt || !(opt.category === 'mode' || /(^|[^a-z])mode($|[^a-z])|approval|permission/i.test(opt.id))) { return false; }
     const choice = (opt.choices || []).find((x) => x.value === msg.value) || { value: msg.value, name: '' };
     return /bypass|yolo|full|auto|accept|dont.?ask|never|danger/i.test(`${choice.value} ${choice.name}`);
   }
