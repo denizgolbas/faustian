@@ -224,6 +224,34 @@ async function main() {
   const grandchildAllowed = await child.mcp().call('start_agent', { account: 'Work', folder: recep.cwd });
   check('...and Allow lets it', grandchildAllowed.ok, grandchildAllowed.text);
   await settle();
+
+  // ---- account groups: an agent starts agents only with accounts of its ownGroup group
+  userWrites(w1, recep);
+  const workAcc = w1.accounts.find((x) => x.id === 'acc-claude');
+  const homeAcc = w1.accounts.find((x) => x.id === 'acc-codex');
+  check('the test\'s agent runs on the Work account', recep.account.id === 'acc-claude', recep.account.id);
+  workAcc.group = 'İş';
+  homeAcc.group = 'Şahsi';
+  const listedGroups = await a.call('list_accounts', {});
+  check('list_accounts says each account\'s group', listedGroups.ok && listedGroups.data.accounts.find((x) => x.id === 'acc-claude').group === 'İş' && listedGroups.data.accounts.find((x) => x.id === 'acc-codex').group === 'Şahsi', listedGroups.text);
+  const startsBefore = w1.open.size;
+  const otherGroup = await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd });
+  check('an account of another group: the start is refused, naming both groups and what it may use', !otherGroup.ok && /is in the group "Şahsi" and your account is in the group "İş"/.test(otherGroup.text) && /Accounts you may use: Work\./.test(otherGroup.text) && w1.open.size === startsBefore, otherGroup.text);
+  check('...and nobody is asked: it is the user\'s rule, not an amount', !w1.questions.some((q) => /Şahsi|group/i.test(q)));
+  const ownGroup = await a.call('start_agent', { account: 'Work', folder: recep.cwd });
+  check('an account of its ownGroup group starts', ownGroup.ok, ownGroup.text);
+  const acrossGroups = await a.call('send_message', { chat: child.nickname, text: 'still there?', wait: true });
+  check('agents of different groups still message each other', acrossGroups.ok && acrossGroups.data.status === 'replied', acrossGroups.text);
+  homeAcc.group = ' iş ';
+  check('a group\'s name is compared without case or outer spaces', (await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd })).ok);
+  userWrites(w1, recep);
+  delete workAcc.group;
+  homeAcc.group = 'Şahsi';
+  const fromNone = await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd });
+  check('accounts with no group are a group of their own', !fromNone.ok && /your account is in no group/.test(fromNone.text), fromNone.text);
+  delete homeAcc.group;
+  check('with no groups set, any account starts, as before', (await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd })).ok);
+  await settle();
   w1.settings['faustian.mcp.agentsMayStart'] = false;
   userWrites(w1, recep);
   const off = await a.call('start_agent', { account: 'Work', folder: recep.cwd });

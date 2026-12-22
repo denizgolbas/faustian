@@ -9,6 +9,7 @@ const path = require('path');
 const crypto = require('crypto');
 const vscode = require('vscode');
 const modes = require('../link/modes');
+const groups = require('../accountgroups');
 
 const HOME = os.homedir();
 const SERVER = path.join(__dirname, 'server.js');
@@ -316,6 +317,18 @@ async function startAgent(m) {
   const wanted = String(m.account || '').trim().toLowerCase();
   const account = host.accounts().find((a) => a.id === m.account || a.label.toLowerCase() === wanted || `${host.toolName(a.tool)} · ${a.label}`.toLowerCase() === wanted);
   if (!account) { return { ok: false, error: `${t('remoteNoAccount')} (list_accounts)` }; }
+  if (byAgent) {
+    // Only within its own group of accounts (the user's, on the accounts panel): groups keep whose
+    // tokens pay for what apart. The caller's group is read now, not as it was when its chat opened.
+    const mine = host.accounts().find((a) => a.id === caller.account.id) || caller.account;
+    const no = groups.refusal(mine, account, host.accounts());
+    if (no) { log('mcp refused', { from: caller.nickname, why: 'another group', account: account.id }); return { ok: false, error: no }; }
+  }
+  // An agent of another computer says its account's group; the same rule holds across computers.
+  if (m.from.kind === 'client' && typeof m.fromGroup === 'string') {
+    const no = groups.refusal(m.fromGroup, account, host.accounts());
+    if (no) { log('mcp refused', { from: fromLabel(m.from), why: 'another group', account: account.id }); return { ok: false, error: no }; }
+  }
   const raw = String(m.folder || '').trim();
   const folder = path.resolve(require('../platform').expandHome(raw, HOME));
   let isDir = false;
