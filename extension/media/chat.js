@@ -642,6 +642,9 @@
     order = m.order;
     const changed = new Set();
     for (const item of m.items) { items.set(item.id, item); changed.add(item.id); }
+    // The items before the ones a phone got first (remote/hub.js): they go above what is drawn,
+    // which stays where it is; scrolling up draws them.
+    if (!m.full && m.earlier > 0) { first += m.earlier; }
     if (!m.full) { renderLog(changed); renderBar(); return; }
     // The whole chat, when the page is new (or made again after its tab was hidden): drawn from its
     // last items, then put back where it was. How long that took goes to the log.
