@@ -1,7 +1,7 @@
 // A chat, followed live: the native timeline, the composer, the permission question as a sheet,
 // Stop in the header, the model and mode. What it sends goes through the hub's `post` allowlist
 // (remote/hub.js POSTABLE), as the phone page's chat frame does.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,6 +34,9 @@ export default function Chat() {
   const [sending, setSending] = useState(false);
   /** The keyboard is up: it covers the home bar, so the composer leaves no room for it. */
   const [keyboard, setKeyboard] = useState(false);
+  /** Where the screen starts under the header: the keyboard's height is counted from there. */
+  const root = useRef<ComponentRef<typeof View>>(null);
+  const [top, setTop] = useState(0);
   useEffect(() => {
     const up = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboard(true));
     const down = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(false));
@@ -130,7 +133,8 @@ export default function Chat() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: T.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}>
+    <View ref={root} onLayout={() => root.current?.measureInWindow((_x: number, y: number) => setTop(y))} style={{ flex: 1, backgroundColor: T.bg }}>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={top}>
       {status !== 'online' ? <Text style={{ color: T.muted, backgroundColor: T.raise, padding: 8, textAlign: 'center' }}>{status === 'connecting' ? W.connecting : W.offline}</Text> : null}
       {ahead(chat) ? <Text style={{ color: T.warn, backgroundColor: T.raise, padding: 8, textAlign: 'center', fontSize: 13 }}>{W.ahead}</Text> : null}
       <FlatList
@@ -147,7 +151,7 @@ export default function Chat() {
         maxToRenderPerBatch={20}
         windowSize={11}
       />
-      <View style={{ paddingBottom: Platform.OS === 'ios' && !keyboard ? insets.bottom : 0, backgroundColor: T.bg }}>
+      <View style={{ paddingBottom: keyboard ? 0 : insets.bottom, backgroundColor: T.bg }}>
         <Composer
           meta={meta}
           w={WORDS}
@@ -176,5 +180,6 @@ export default function Chat() {
         ) : null}
       </Sheet>
     </KeyboardAvoidingView>
+    </View>
   );
 }
