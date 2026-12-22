@@ -6,6 +6,7 @@ import * as net from 'net';
 import { Connection, pair, PairError, type ChatSummary, type ClientInfo, type Status } from '../connection';
 import { parsePairLink } from '../pairlink';
 import { accountsOf } from '../usage';
+import { apply, EMPTY, itemsOf, KNOWN_UI } from '../../chat/model';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fakes = require('../../../../extension/test/machines-fakes.js');
@@ -45,6 +46,8 @@ function window(sock: string, chats: object[]): Promise<Win> {
         if (m.t === 'request') {
           let reply: object = { ok: false, error: 'unknown' };
           if (m.kind === 'full') { reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'idle' }, order: ['i1'], items: [{ id: 'i1', kind: 'user', text: 'hello' }] } }; }
+          // A long chat: 200 items of text, far past what the hub sends in one plain message.
+          if (m.kind === 'full' && m.chat === 'c2') { const items = Array.from({ length: 200 }, (_, i) => ({ id: `l${i}`, kind: 'agent', text: `Line ${i}. ` + 'The same words again and again. '.repeat(20) })); reply = { ok: true, data: { type: 'update', full: true, meta: { nickname: 'Uzun Hasan', state: 'idle' }, order: items.map((x) => x.id), items } }; }
           if (m.kind === 'post') { w.posts.push(m); reply = { ok: true, data: {} }; }
           if (m.kind === 'upload') { w.posts.push(m); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'acc-work', tool: 'claude', toolName: 'Claude Code', label: 'Work', color: '#d97757', signedIn: true, plan: 'Max', note: '', updatedAt: 1, usage: [{ name: 'win5h', percent: 64, resetsAt: 1767225600000 }] }] }; }
@@ -135,6 +138,25 @@ test('pairing, the handshake, chats, following, posting, reconnecting and revoki
   await until(() => updates.some((u) => u.chat === key && u.msg.full));
   win.send({ t: 'update', chat: 'c1', msg: { type: 'update', items: [{ id: 'i2', kind: 'agent', text: 'done' }] } });
   await until(() => updates.some((u) => u.msg.items && u.msg.items[0].id === 'i2'));
+
+  // Every update says which version of the item kinds it carries: the one this app draws.
+  expect(updates.every((u) => u.msg.ui === KNOWN_UI)).toBe(true);
+
+  // A long chat comes compressed, its end first and the rest after it; together they are the chat.
+  const long = `${win.id}:c2`;
+  const packedBefore = connection.packed;
+  expect((await connection.request({ t: 'follow', chat: long })).ok).toBe(true);
+  const parts = updates.filter((u) => u.chat === long).map((u) => u.msg);
+  expect(parts).toHaveLength(2);
+  expect(connection.packed - packedBefore).toBe(2);
+  expect(parts[0].full).toBe(true);
+  expect(parts[0].items).toHaveLength(60);
+  expect(parts[0].items[59].id).toBe('l199');
+  expect(parts[1].earlier).toBe(140);
+  const whole = itemsOf(apply(apply(EMPTY, parts[0]), parts[1]));
+  expect(whole.map((x) => x.id)).toEqual(Array.from({ length: 200 }, (_, i) => `l${i}`));
+  expect(whole[0].text).toContain('Line 0. The same words');
+  connection.send({ t: 'unfollow', chat: long });
 
   // Posting: allowed kinds reach the window; others are refused by the hub.
   const sent = await connection.request({ t: 'post', chat: key, msg: { type: 'send', text: 'go on' } });

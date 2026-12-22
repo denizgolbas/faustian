@@ -33,6 +33,11 @@ Status: milestones M1 and the first part of M2 are built (see *Built*); the rest
 - Not yet in M2: new agent, previews, `ui` in updates, Maestro flows, TestFlight and Play internal testing (they need the owner's accounts).
 - Found on the way: the page took a model option for a mode (`model` contains `mode`) and could ask "act without asking?" for a model named *auto*; fixed in both.
 
+**M2, second part** (December 2026):
+- Seen by hand since the first part, in an iOS 26.5 simulator against the fake computer: the keyboard pushes the composer up and sits right under it; a photo picked from the library reaches the computer and its path goes in the message. Two faults showed and are fixed: the photo picker did not open on iOS (a sheet's choice is now acted on once the sheet is gone), and an iPhone's HEIC photo is now asked for as a JPEG.
+- Long chats open as on the page: the app says `z` and `tail` in `auth`, unpacks compressed messages (`fflate`, pure JavaScript) and takes a chat's end first and the rest after it. A test follows a 200-item chat through a real hub.
+- `ui` in updates: the hub adds the version of the item kinds (`PHONE_UI` in `remote/hub.js`) to every `update` for a phone. The app knows the newest it draws (`KNOWN_UI`); when the computer is ahead, the chat says to update the app, and a kind it does not know shows as plain text.
+
 Decided while building:
 - **Expo Router decodes a deep link before reading it**, so the pairing link's fragment arrives as a parameter named `#`; the pair screen puts it back.
 - **The Android build allows clear-text traffic** (`usesCleartextTraffic`), since Same Wi-Fi connections are `ws://` to a LAN address. Their content is end-to-end encrypted; Android's network security config cannot name IP ranges.

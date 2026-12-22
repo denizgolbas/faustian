@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { Composer } from '../../chat/Composer';
-import { apply, EMPTY, isAutomatic, itemsOf, modeOption, running, say, settingOptions, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
+import { ahead, apply, EMPTY, isAutomatic, itemsOf, modeOption, running, say, settingOptions, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
 import { Sheet, type Section } from '../../chat/Sheet';
 import { ItemView, PermissionCard, Tail } from '../../chat/Timeline';
 import { LOCALE, W } from '../../i18n';
@@ -132,6 +132,7 @@ export default function Chat() {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: T.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}>
       {status !== 'online' ? <Text style={{ color: T.muted, backgroundColor: T.raise, padding: 8, textAlign: 'center' }}>{status === 'connecting' ? W.connecting : W.offline}</Text> : null}
+      {ahead(chat) ? <Text style={{ color: T.warn, backgroundColor: T.raise, padding: 8, textAlign: 'center', fontSize: 13 }}>{W.ahead}</Text> : null}
       <FlatList
         inverted
         style={{ flex: 1 }}

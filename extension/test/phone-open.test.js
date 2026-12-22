@@ -136,11 +136,11 @@ async function main() {
 
   // A page that says nothing (an older page, the app): the whole chat in one message, as it was.
   const plain = await follow(phone, {}, long);
-  check('a phone that says nothing gets the whole chat in one plain message', plain.reply && plain.reply.ok && plain.updates.length === 1 && !plain.updates[0].packed && same(plain.updates[0].msg, FULL), JSON.stringify(plain.updates.map((u) => [u.packed, u.bytes])));
+  check('a phone that says nothing gets the whole chat in one plain message', plain.reply && plain.reply.ok && plain.updates.length === 1 && !plain.updates[0].packed && same(plain.updates[0].msg, { ...FULL, ui: 1 }), JSON.stringify(plain.updates.map((u) => [u.packed, u.bytes])));
 
   // A page that unpacks: the same chat, several times smaller on the wire.
   const packed = await follow(phone, { z: true }, long);
-  check('a phone that unpacks gets it compressed, and it reads the same', packed.updates.length === 1 && packed.updates[0].packed && same(packed.updates[0].msg, FULL));
+  check('a phone that unpacks gets it compressed, and it reads the same', packed.updates.length === 1 && packed.updates[0].packed && same(packed.updates[0].msg, { ...FULL, ui: 1 }));
   check('...several times smaller', packed.updates.length === 1 && packed.updates[0].bytes * 4 < plain.updates[0].bytes, [packed.updates[0] && packed.updates[0].bytes, plain.updates[0].bytes].join(' against '));
   check('`z` must be true, not anything said', (await follow(phone, { z: 'yes' }, long)).updates.every((u) => !u.packed));
 
@@ -156,7 +156,8 @@ async function main() {
 
   // A short chat is neither split nor, being small, compressed.
   const short = await follow(phone, { z: true, tail: true }, `${w.id}:short`);
-  check('a short chat comes whole, in one plain message', short.updates.length === 1 && !short.updates[0].packed && same(short.updates[0].msg, SHORT));
+  check('every update says the version of its item kinds', [plain, packed, short].every((p) => p.updates.every((u) => u.msg.ui === 1)) && !!end && end.msg.ui === 1 && !!rest && rest.msg.ui === 1);
+  check('a short chat comes whole, in one plain message', short.updates.length === 1 && !short.updates[0].packed && same(short.updates[0].msg, { ...SHORT, ui: 1 }));
 
   const logText = fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8');
   const opened = logText.split('\n').filter((l) => / phone chat opened /.test(l)).map((l) => JSON.parse(l.slice(l.indexOf('{'))));

@@ -61,6 +61,12 @@ const BUILT = (() => { try { return fs.statSync(__filename).mtimeMs; } catch { r
  * chat's strings in that language instead of the computer's.
  */
 const PHONE_API = 2;
+/**
+ * The version of a chat's item kinds and their fields, carried by every `update` to a phone as
+ * `ui`. Raise it when media/chat.js learns a new kind or a kind's fields change: the app
+ * (mobile/src/chat/model.ts KNOWN_UI) says when the computer is ahead of what it draws.
+ */
+const PHONE_UI = 1;
 const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang'];
 const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -348,6 +354,7 @@ const TAIL_FIRST = 60;
  */
 function sendPhone(phone, msg) {
   if (!phone.channel) { return 0; }
+  if (msg.t === 'update' && msg.msg && typeof msg.msg === 'object') { msg = { ...msg, msg: { ...msg.msg, ui: PHONE_UI } }; }
   let out = msg;
   if (phone.packs) {
     const text = JSON.stringify(msg);

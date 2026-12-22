@@ -1,5 +1,5 @@
 // The chat model: applying updates, tool views, diffs, the waiting permission, automatic modes, words.
-import { apply, diffBox, diffLines, EMPTY, isAutomatic, itemsOf, say, shortPath, toolView, waitingPermission, wordsFor, type Tool } from '../model';
+import { ahead, apply, diffBox, diffLines, EMPTY, isAutomatic, itemsOf, say, shortPath, toolView, waitingPermission, wordsFor, type Tool } from '../model';
 
 const meta = (state = 'idle') => ({ nickname: 'Deli Recep', account: { tool: 'claude', label: 'Work' }, state, options: [], commands: [], queued: [] });
 
@@ -78,4 +78,20 @@ test('the words file is what the editor says now (node scripts/words.js makes it
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { make } = require('../../../scripts/words.js');
   expect(make()).toEqual(require('../words.json'));
+});
+
+test('the end of a chat first, then what came before it', () => {
+  const item = (id: string) => ({ id, kind: 'agent', text: id });
+  let c = apply(EMPTY, { type: 'update', full: true, meta: meta(), order: ['c', 'd'], items: [item('c'), item('d')] });
+  expect(itemsOf(c).map((i) => i.id)).toEqual(['c', 'd']);
+  c = apply(c, { type: 'update', full: false, meta: meta(), order: ['a', 'b', 'c', 'd'], items: [item('a'), item('b')], earlier: 2 });
+  expect(itemsOf(c).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd']);
+});
+
+test('a computer ahead of the app is noticed from the version in its updates', () => {
+  const c = apply(EMPTY, { type: 'update', full: true, ui: 1, meta: meta(), order: [], items: [] });
+  expect(ahead(c)).toBe(false);
+  expect(ahead(apply(c, { type: 'update', ui: 2, items: [] }))).toBe(true);
+  // An older computer says no version: nothing is claimed.
+  expect(ahead(apply(EMPTY, { type: 'update', full: true, meta: meta(), order: [], items: [] }))).toBe(false);
 });
