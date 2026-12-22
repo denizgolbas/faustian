@@ -178,7 +178,9 @@ async function onHub(m) {
       status = m;
       showStatus();
       statusChanged();
-      if (pairPanel) { pairPanel.webview.postMessage({ type: 'status', status: m }); }
+      // The ways that are up changed while the code is shown (a tunnel came up, or went): a new
+      // code is made, so the QR code leads to what works now.
+      if (pairPanel && m.on && readyMethods(m) !== pairShown.ready) { send({ t: 'pairStart', method: pairShown.method }); }
       if (!m.on) { closePairing(); }
       break;
     case 'follow':
@@ -187,7 +189,7 @@ async function onHub(m) {
     case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
     // A phone answered an "Allow?" question of this window (mcp-server/window.js).
     case 'askAnswer': if (host.agentLink && host.agentLink.answered) { host.agentLink.answered(String(m.id || ''), m.allow === true); } break;
-    case 'pairing': showPairing(m.link, m.expires); break;
+    case 'pairing': showPairing(m.link, m.expires, m.method || ''); break;
     case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
       const yes = t('remoteApproveYes');
@@ -366,6 +368,9 @@ function sendChats() {
   });
 }
 
+/** A connection method's error in the user's language, when it is one Faustian has words for. */
+const methodError = (error) => { const cf = require('./methods/cloudflare'); return error === cf.NOT_PUBLISHED ? t('remoteNotPublished') : error === cf.NOT_YET ? t('remoteNotYet') : error === cf.REFUSED ? t('remoteRefused') : error; };
+
 /** A round of changes of a chat: to the phones following it, and its line in their list. */
 function chatUpdated(session, msg) {
   if (!conn) { return; }
@@ -381,36 +386,56 @@ function showStatus() {
   if (!status.on && !status.machines && !status.computers) { item.hide(); return; }
   // Phones, then other computers (docs/plans/multi-machine.md): "📱 1 · 🖥 2".
   item.text = [status.on ? `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}` : '', status.machines || status.computers ? `$(vm)${status.computers ? ` ${status.computers}` : ''}` : ''].filter(Boolean).join(' · ');
-  const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${x.error})` : ''}`);
+  const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${methodError(x.error)})` : ''}`);
   item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
   item.show();
 }
 
 async function pair() {
   if (!status.on && !(await turnOn())) { return; }
-  send({ t: 'pairStart' });
+  send({ t: 'pairStart', method: pairPanel ? pairShown.method : '' });
 }
 
-function showPairing(link, expires) {
+/** The ways that are up, as one word: to see when they change. */
+const readyMethods = (s) => (s.methods || []).filter((x) => x.state === 'ready').map((x) => x.name).join();
+/** What the pairing page shows now: the way chosen ('' for every way) and the ways that were up. */
+let pairShown = { method: '', ready: '' };
+
+function showPairing(link, expires, method) {
+  pairShown = { method: method || '', ready: readyMethods(status) };
   if (!pairPanel) {
     pairPanel = vscode.window.createWebviewPanel('faustian.remotePair', t('remotePairTitle'), vscode.ViewColumn.Active, { enableScripts: true });
     pairPanel.onDidDispose(() => { pairPanel = null; clearTimeout(pairTimer); });
+    // The page's buttons: a code for one way only, or for every way that is up.
+    pairPanel.webview.onDidReceiveMessage((m) => { if (m && m.type === 'method' && conn) { send({ t: 'pairStart', method: String(m.method || '') }); } });
   }
   const svg = qr.svg(link, { dark: '#0b0b0d', light: '#ffffff' });
   const nonce = Math.random().toString(36).slice(2);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const methods = (status.methods || []).map((x) => `<li>${esc(t(`remoteMethod.${x.name}`))}: ${esc(t(`remoteState.${x.state}`))}${x.urls && x.urls.length ? ` · <code>${esc(x.urls[0])}</code>` : ''}${x.error ? ` · ${esc(x.error)}` : ''}</li>`).join('');
+  const list = status.methods || [];
+  const up = (name) => list.some((x) => x.name === name && x.state === 'ready');
+  const methods = list.map((x) => `<li>${esc(t(`remoteMethod.${x.name}`))}: ${esc(t(`remoteState.${x.state}`))}${x.urls && x.urls.length ? ` · <code>${esc(x.urls[0])}</code>` : ''}${x.error ? ` · ${esc(methodError(x.error))}` : ''}</li>`).join('');
+  // One button per way, and one for all of them: the QR code then leads only to the way chosen.
+  const button = (name, label, on) => `<button data-method="${esc(name)}" class="${pairShown.method === name ? 'on' : ''}"${on ? '' : ' disabled'}>${esc(label)}</button>`;
+  const choose = list.length > 1 ? `<div class="ways"><span>${esc(t('remotePairWay'))}</span>${button('', t('remotePairAny'), true)}${list.map((x) => button(x.name, t(`remoteMethod.${x.name}`), x.state === 'ready')).join('')}</div>` : '';
+  // No way that is up for this code: no QR code, a word instead.
+  const none = list.length > 0 && (pairShown.method ? !up(pairShown.method) : !list.some((x) => x.state === 'ready'));
   pairPanel.webview.html = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <style>body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);display:flex;flex-direction:column;align-items:center;padding:28px;gap:14px;text-align:center}
 .qr{background:#fff;padding:16px;border-radius:14px;width:300px;height:300px}.qr svg{width:100%;height:100%}
+.wait{width:300px;height:300px;display:flex;align-items:center;justify-content:center;border:1px dashed var(--vscode-descriptionForeground);border-radius:14px;padding:16px;box-sizing:border-box;color:var(--vscode-descriptionForeground);line-height:1.5}
+.ways{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;font-size:12px;color:var(--vscode-descriptionForeground)}
+.ways button{font:inherit;padding:4px 12px;border-radius:14px;border:1px solid var(--vscode-button-border,var(--vscode-descriptionForeground));background:transparent;color:var(--vscode-foreground);cursor:pointer}
+.ways button.on{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:transparent}.ways button:disabled{opacity:.45;cursor:default}
 p{max-width:520px;line-height:1.5;margin:0;color:var(--vscode-descriptionForeground)}h2{margin:0}ul{list-style:none;padding:0;margin:0;font-size:12px;color:var(--vscode-descriptionForeground)}code{font-size:11px}</style></head>
-<body><h2>${esc(t('remotePairTitle'))}</h2><div class="qr">${svg}</div><p>${esc(t('remotePairHow'))}</p><p id="left"></p><ul>${methods}</ul>
-<script nonce="${nonce}">const end=${Number(expires)};const el=document.getElementById('left');const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));el.textContent=${JSON.stringify(t('remotePairLeft'))}.replace('{0}',s);};tick();setInterval(tick,1000);</script></body></html>`;
+<body><h2>${esc(t('remotePairTitle'))}</h2>${choose}${none ? `<div class="wait">${esc(t('remotePairNoWay'))}</div>` : `<div class="qr">${svg}</div>`}<p>${esc(t('remotePairHow'))}</p><p id="left"></p><ul>${methods}</ul>
+<script nonce="${nonce}">const vscode=acquireVsCodeApi();for(const b of document.querySelectorAll('button[data-method]')){b.onclick=()=>vscode.postMessage({type:'method',method:b.dataset.method});}
+const end=${Number(expires)};const el=document.getElementById('left');const tick=()=>{const s=Math.max(0,Math.round((end-Date.now())/1000));el.textContent=${JSON.stringify(t('remotePairLeft'))}.replace('{0}',s);};tick();setInterval(tick,1000);</script></body></html>`;
   pairPanel.reveal();
   // A code lasts two minutes; a new one is shown before it runs out.
   clearTimeout(pairTimer);
-  pairTimer = setTimeout(() => { if (pairPanel && conn) { send({ t: 'pairStart' }); } }, Math.max(10000, expires - Date.now() - 15000));
+  pairTimer = setTimeout(() => { if (pairPanel && conn) { send({ t: 'pairStart', method: pairShown.method }); } }, Math.max(10000, expires - Date.now() - 15000));
 }
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }

@@ -100,23 +100,44 @@ async function install(log) {
 }
 
 /**
- * A quick tunnel prints its address some 20-30 s before the name resolves. Asking the computer's own
- * resolver that early makes it remember "no such name" for a minute (and so the phone, if it asks
- * the same resolver), so the name is checked with Cloudflare's DNS over HTTPS instead. Calls `done`
- * once it resolves (or after 90 s anyway), while `alive()` holds.
+ * Asks Cloudflare's DNS over HTTPS whether a name has an address: true, false ("no such name" or
+ * no address), or null when it could not be asked. Not the computer's own resolver: asked too
+ * early it remembers "no such name" for a minute (and so the phone, if it asks the same one).
  */
-async function whenResolvable(url, alive, done) {
+async function published(host) {
+  try {
+    const response = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) });
+    if (!response.ok) { return null; }
+    const answer = await response.json();
+    return !!(answer && Array.isArray(answer.Answer) && answer.Answer.some((r) => r.type === 1));
+  } catch { return null; }
+}
+
+/**
+ * A quick tunnel prints its address before the name resolves: some 20-30 s before as a rule, and
+ * minutes before when Cloudflare is slow. Until then the address reaches nothing, so it is given
+ * out only once the name resolves. Asks `lookup` every `every` ms while `alive()` holds; calls
+ * `waiting()` once when `sayAfter` ms passed without the name. Resolves 'yes' when the name has an
+ * address; 'no' when `within` ms passed and it still has none (Cloudflare never published this
+ * tunnel); 'unknown' when nothing could be asked for `blindFor` ms (the address may well work);
+ * null when the tunnel ended meanwhile.
+ */
+async function whenResolvable(url, alive, { within = 10 * 60 * 1000, every = 2000, blindFor = 90000, sayAfter = 30000, lookup = published, waiting = null } = {}) {
   const host = new URL(url).hostname;
-  const until = Date.now() + 90000;
-  while (alive() && Date.now() < until) {
-    try {
-      const response = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: 'application/dns-json' }, signal: AbortSignal.timeout(5000) });
-      const answer = response.ok ? await response.json() : null;
-      if (answer && Array.isArray(answer.Answer) && answer.Answer.some((r) => r.type === 1)) { break; }
-    } catch { /* try again */ }
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+  const started = Date.now();
+  let heard = started;
+  let said = false;
+  while (alive()) {
+    const answer = await lookup(host);
+    if (!alive()) { return null; }
+    if (answer === true) { return 'yes'; }
+    const now = Date.now();
+    if (answer === false) { heard = now; } else if (now - heard >= blindFor) { return 'unknown'; }
+    if (now - started >= within) { return 'no'; }
+    if (!said && waiting && now - started >= sayAfter) { said = true; waiting(); }
+    await new Promise((resolve) => setTimeout(resolve, every));
   }
-  if (alive()) { done(); }
+  return null;
 }
 
 /**
@@ -131,22 +152,38 @@ async function connections(metrics) {
   } catch { return null; }
 }
 
+/** What the phone access panel says while a new tunnel is tried after one that was never published. */
+const NOT_PUBLISHED = 'Cloudflare did not publish the tunnel\'s address; trying a new one';
+/** ...while a tunnel's address is waited for. */
+const NOT_YET = 'waiting for Cloudflare to publish the tunnel\'s address';
+/** ...and while Cloudflare refuses new quick tunnels from this network. */
+const REFUSED = 'Cloudflare refuses new quick tunnels from this network for now (too many were opened); trying again later';
+
 /**
  * Runs a tunnel and keeps it running: restarts with growing pauses when it exits, and when it has
  * lost Cloudflare for good. cloudflared keeps running after the computer slept or changed network,
  * and a quick tunnel that was away too long is never taken back: the process stays, with no
  * connection, and the address answers nothing. So its connections are asked every `checkEvery` ms,
  * and after `deadAfter` readings in a row with none it is ended, which starts a new one (a quick
- * tunnel then has a new address).
+ * tunnel then has a new address). A quick tunnel whose address Cloudflare never publishes is ended
+ * the same way (`resolve`: whenResolvable's options), and the next one is tried after `slowPause` ms
+ * (doubling up to `slowMax`), as it is when Cloudflare refuses to make one (429).
  * `kind` is 'quick' (address read from its output) or 'named' (token and hostname from the user).
  * Calls `update({ state, url, error })` as it goes; returns `{ stop }`.
  */
-function tunnel(kind, { port, token, hostname, update, log, allowInstall = true, checkEvery = 30000, deadAfter = 4 }) {
+function tunnel(kind, { port, token, hostname, update, log, allowInstall = true, checkEvery = 30000, deadAfter = 4, resolve = {}, slowPause = 5 * 60 * 1000, slowMax = 30 * 60 * 1000 }) {
   let child = null;
   let stopped = false;
   let pause = 2000;
   let timer = null;
   let watch = null;
+  /** Set when a tunnel was ended because its address was never published. */
+  let unpublished = false;
+  /** Set when Cloudflare refused to make the quick tunnel (429: too many from this network). */
+  let refused = false;
+  // After either, the next try waits minutes, not seconds: Cloudflare counts the quick tunnels a
+  // network asks for, and asking again at once keeps it refusing.
+  let slow = slowPause;
 
   const run = async () => {
     if (stopped) { return; }
@@ -187,8 +224,20 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true,
       const at = /Starting metrics server on (\S+?)\/metrics/.exec(text);
       if (at) { metrics = at[1]; }
       if (kind === 'quick') {
+        if (/provisioning failed with status 429/i.test(text)) { refused = true; }
         const found = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(text);
-        if (found && !ready) { ready = true; pause = 2000; whenResolvable(found[0], () => child === me, () => update({ state: 'ready', url: found[0] })); }
+        if (found && !ready) {
+          ready = true;
+          whenResolvable(found[0], () => child === me, { ...resolve, waiting: () => update({ state: 'starting', error: NOT_YET }) }).then((how) => {
+            if (how === null) { return; }
+            if (how !== 'no') { pause = 2000; slow = slowPause; update({ state: 'ready', url: found[0] }); return; }
+            // Cloudflare never published this tunnel: its address reaches nothing, and a QR code
+            // of it would only fail on the phone. It is ended, which starts one with a new address.
+            log('tunnel address was not published; starting a new one', { kind, ranFor: Date.now() - started });
+            unpublished = true;
+            me.kill('SIGTERM');
+          });
+        }
       } else if (!ready && /Registered tunnel connection/i.test(text)) {
         ready = true; pause = 2000; update({ state: 'ready', url: `https://${hostname}` });
       }
@@ -200,6 +249,15 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true,
       if (child === me) { child = null; }
       if (stopped) { return; }
       log('tunnel exited', { kind, code, ranFor: Date.now() - started });
+      if (refused || unpublished) {
+        if (refused) { log('cloudflare refused a quick tunnel (429)', { nextTryIn: slow }); }
+        update({ state: 'starting', error: refused ? REFUSED : NOT_PUBLISHED });
+        refused = false;
+        unpublished = false;
+        timer = setTimeout(run, slow);
+        slow = Math.min(slow * 2, slowMax);
+        return;
+      }
       update({ state: 'starting', error: `cloudflared exited (${code}); restarting` });
       timer = setTimeout(run, pause);
       pause = Math.min(pause * 2, 60000);
@@ -217,4 +275,4 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true,
   };
 }
 
-module.exports = { find, install, tunnel, assetName };
+module.exports = { find, install, tunnel, assetName, whenResolvable, NOT_PUBLISHED, NOT_YET, REFUSED };

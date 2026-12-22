@@ -216,9 +216,11 @@ function onWindowMessage(win, m) {
     case 'reply': { const done = win.pending.get(m.id); if (done) { win.pending.delete(m.id); done(m); } break; }
     case 'pairStart': {
       if (!config.phone) { break; }
+      // `method`: the one way the user chose for this code (the pairing page's buttons); none: every way that is up.
+      const only = METHOD_ORDER.includes(m.method) ? m.method : '';
       pairing = { code: crypto.randomBytes(16).toString('base64url'), expires: Date.now() + PAIR_FOR, window: win.id };
-      toWindow(win, { t: 'pairing', link: pairingLink(), expires: pairing.expires });
-      log('pairing started', { window: win.id });
+      toWindow(win, { t: 'pairing', link: pairingLink(only), expires: pairing.expires, method: only });
+      log('pairing started', { window: win.id, ...(only ? { method: only } : {}) });
       break;
     }
     case 'approveAnswer': { const a = approvals.get(m.id); if (a) { approvals.delete(m.id); a.resolve(!!m.ok); } break; }
@@ -300,15 +302,17 @@ function syncMethods(restart) {
   }
 }
 
-/** Every address a phone can use now, fastest first: the local network, then tunnels. */
-function addresses() {
-  const order = ['lan', 'cloudflareNamed', 'cloudflareQuick'];
-  return order.flatMap((name) => { const m = methods.get(name); return m && m.state === 'ready' ? m.urls : []; });
+/** The ways a phone connects, fastest first. */
+const METHOD_ORDER = ['lan', 'cloudflareNamed', 'cloudflareQuick'];
+
+/** Every address a phone can use now, fastest first: the local network, then tunnels. `only`: of one way. */
+function addresses(only) {
+  return METHOD_ORDER.filter((name) => !only || name === only).flatMap((name) => { const m = methods.get(name); return m && m.state === 'ready' ? m.urls : []; });
 }
 
 /** The page a pairing QR code opens: the hub's own page, or the fixed web page when a tunnel is up. */
-function pairingLink() {
-  const list = addresses();
+function pairingLink(only) {
+  const list = addresses(only);
   const tunnel = list.find((u) => u.startsWith('https://'));
   const base = tunnel && config.pageUrl ? config.pageUrl : `${list[0] || `http://127.0.0.1:${localPort}`}/remote/`;
   return `${base}#a=${list.map(encodeURIComponent).join(',')}&c=${pairing ? pairing.code : ''}&h=${hubFingerprint}`;
