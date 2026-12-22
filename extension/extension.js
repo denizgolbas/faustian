@@ -1914,6 +1914,23 @@ function flushDrafts() {
 }
 
 /**
+ * Closes the chat tabs the editor brought back as empty shells (ghosttabs.js): each is a second
+ * tab of a chat that restoreOpenChats opens itself, and vanished when clicked. Only when the
+ * list of open chats was read, since the chats come back from it.
+ */
+function closeGhostTabs(haveList) {
+  if (!haveList) { return; }
+  try {
+    const isChat = (tab) => tab.input instanceof vscode.TabInputWebview && /faustianChat$/.test(String(tab.input.viewType));
+    const filled = [...open.values()].map((o) => ({ column: o.panel.viewColumn, title: o.panel.title }));
+    const tabs = require('./ghosttabs').ghosts(vscode.window.tabGroups.all, isChat, filled);
+    if (!tabs.length) { return; }
+    log('chat tabs left empty by the editor closed', { tabs: tabs.length });
+    Promise.resolve(vscode.window.tabGroups.close(tabs, true)).catch((err) => log('closing empty chat tabs failed', { error: String(err && err.message || err) }));
+  } catch (err) { log('closing empty chat tabs failed', { error: String(err && err.message || err) }); }
+}
+
+/**
  * Opens again the chats that were open when Faustian was closed, with their queues and the agents
  * they talked with. Chats the editor brought back itself are left as they are.
  */
@@ -1921,6 +1938,7 @@ function restoreOpenChats(context) {
   let list = [];
   try { list = JSON.parse(fs.readFileSync(OPEN_FILE, 'utf8')); } catch { /* nothing kept yet */ }
   chatsBack = true;
+  closeGhostTabs(Array.isArray(list) && list.length > 0);
   const back = [];
   for (const e of Array.isArray(list) ? list : []) {
     const there = e && e.sessionId && (openChat(e.sessionId) || [...open.values()].find((o) => o.session.reopening === e.sessionId));
