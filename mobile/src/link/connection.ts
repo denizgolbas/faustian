@@ -2,7 +2,8 @@
 // their replies, and reconnecting. The same protocol as the phone page (extension/media/remote/app.js)
 // and the hub (extension/remote/hub.js, onPhone and handshake), without any screen: it runs in the
 // app and, for the tests, in Node against a real hub. It needs only the global WebSocket and fetch.
-import { b64, equal, unb64 } from './bytes';
+import { unzlibSync } from 'fflate';
+import { b64, equal, fromUtf8, unb64 } from './bytes';
 import { channel, compareCode, fingerprint, publicKey, sealPairing, sessionKeys, sharedSecret, type Channel } from './crypto';
 import { isTunnel, mergeAddresses, wsUrl, type PairLink } from './pairlink';
 import { randomBytes } from './random';
@@ -148,6 +149,8 @@ export class Connection {
   private nextId = 1;
   private waiting = new Map<number, (r: Reply) => void>();
   private chunks = new Map<number, string[]>();
+  /** How many messages came compressed. */
+  packed = 0;
 
   constructor(public computer: Computer, private client: ClientInfo, public handlers: Handlers) {}
 
@@ -196,7 +199,9 @@ export class Connection {
       if (this.sock !== s || !this.chan) { return; }
       let frame: unknown;
       try { frame = JSON.parse(String(e.data)); } catch { return; }
-      const m = this.chan.unwrap(frame);
+      let m: any = this.chan.unwrap(frame);
+      // A long message (a whole chat) comes compressed: `z` in `auth` asked for it (hub.js sendPhone).
+      if (m && m.t === 'z') { try { m = JSON.parse(fromUtf8(unzlibSync(unb64(String(m.d))))); this.packed++; } catch { m = null; } }
       if (m) { this.onMessage(m); } else { s.close(); }
     };
     s.onclose = () => {
@@ -204,7 +209,9 @@ export class Connection {
       this.drop();
       if (!this.closed) { this.setStatus('offline'); this.again(3000); }
     };
-    this.send({ t: 'auth' });
+    // `z`: long messages may come compressed. `tail`: a long chat's end comes first and the rest
+    // after it (an update with `earlier`), so the chat is on the screen at once.
+    this.send({ t: 'auth', z: true, tail: true });
   }
 
   private failed() {

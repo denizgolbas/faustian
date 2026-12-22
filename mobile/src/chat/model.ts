@@ -57,9 +57,16 @@ export interface Chat {
   order: string[];
   items: Map<string, Item>;
   meta: Meta | null;
+  /** The version of the item kinds the computer sends (`ui` in an update; hub.js PHONE_UI). */
+  ui: number;
 }
 
-export const EMPTY: Chat = { order: [], items: new Map(), meta: null };
+export const EMPTY: Chat = { order: [], items: new Map(), meta: null, ui: 1 };
+
+/** The newest version of the item kinds this timeline draws in full (hub.js PHONE_UI). */
+export const KNOWN_UI = 1;
+/** The computer sends kinds newer than the app knows: what it cannot draw shows as plain text. */
+export const ahead = (c: Chat) => c.ui > KNOWN_UI;
 
 /**
  * Applies an `update`: a whole chat (`full`) or the items that changed, with the whole order and
@@ -77,7 +84,7 @@ export function apply(prev: Chat, msg: any): Chat {
     for (const id of [...items.keys()]) { if (!keep.has(id)) { items.delete(id); } }
   }
   const meta = msg.meta && typeof msg.meta === 'object' ? normalMeta(msg.meta) : prev.meta;
-  return { order, items, meta };
+  return { order, items, meta, ui: Number(msg.ui) || prev.ui };
 }
 
 function normalMeta(m: any): Meta {
