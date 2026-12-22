@@ -59,6 +59,12 @@ jobs:
       - run: npm ci
       - name: Generate the iOS project
         run: npx expo prebuild --platform ios
+      # A simulator's first start takes minutes on a runner: it starts now and is ready after the build.
+      - name: Start a simulator for the flows
+        run: |
+          udid=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$udid"
+          echo "SIM=$udid" >> "$GITHUB_ENV"
       # A release build: the JavaScript is inside it, so the flows below need no Metro. It is signed
       # to run locally (no account is needed for a simulator); without that the Keychain refuses the app.
       - name: Build for the simulator
@@ -85,14 +91,13 @@ jobs:
       # files, and the camera refused.
       - name: End-to-end flows
         run: |
-          udid=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid" -b
-          xcrun simctl install "$udid" "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Faustian.app"
-          node scripts/e2e.js --device "$udid"
+          xcrun simctl bootstatus "$SIM" -b
+          xcrun simctl install "$SIM" "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Faustian.app"
+          node scripts/e2e.js --device "$SIM"
         env:
           MAESTRO_CLI_NO_ANALYTICS: 1
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: 240000
+          # A runner's simulator is slow to take Maestro's driver the first time.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
       - name: Keep what Maestro saw when a flow fails
         if: failure()
         uses: actions/upload-artifact@v4
