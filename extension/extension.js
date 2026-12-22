@@ -44,11 +44,11 @@ const { t } = i18n;
 const HOME = os.homedir();
 const DATA_DIR = path.join(HOME, '.faustian');
 // How agents are started, shared with a job's runner (see core/agents.js).
-const { ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, TOOLS, binaryOf, which, accountEnv, commandFor, nativeMcp } = require('./core/agents');
+const { ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, TOOLS, binaryOf, notInstalledText, which, accountEnv, commandFor, nativeMcp } = require('./core/agents');
 const ADAPTER_PACKAGES = ['@agentclientprotocol/claude-agent-acp@0.116.0', '@agentclientprotocol/codex-acp@2.13.0'];
 
 /** Each tool's own colour, used by the first account of that tool. */
-const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
+const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283', deepseek: '#4d6bfe' };
 /** Colours handed to further accounts, so two accounts of one tool can be told apart. */
 const ACCOUNT_COLORS = ['#e5b93c', '#e06c9f', '#3fbfbf', '#a3c94a', '#c98b5e', '#7f8cf5', '#d95f5f', '#5fb0d9'];
 
@@ -177,9 +177,9 @@ function slug(text) {
  * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
  */
 async function addAccount() {
-  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
+  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id, ...(def.via ? { description: t('viaTool', TOOLS[def.via].name) } : {}) })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
-  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
+  if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(notInstalledText(tool.id)); return; }
   const wasHidden = hiddenDefaults().includes(tool.id);
   if (TOOLS[tool.id].single) {
     // One sign-in only: adding means having its card (back) and signing in to it.

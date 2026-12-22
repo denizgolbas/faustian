@@ -63,6 +63,7 @@ async function readStatus(account, opts = {}) {
     else if (account.tool === 'antigravity') { antigravity(status, opts); }
     else if (account.tool === 'grok') { grok(account, status, opts); }
     else if (account.tool === 'opencode') { opencode(account, status); }
+    else if (account.tool === 'deepseek') { await deepseek(account, status, opts); }
     else { gemini(account, status); }
   } catch {
     status.note = 'usageUnreadable';
@@ -393,6 +394,57 @@ function opencode(account, s) {
   s.plan = providers.length > 3 ? `${providers.slice(0, 3).join(', ')} +${providers.length - 3}` : providers.join(', ') || null;
   // Each provider bills on its own; OpenCode has no overall limit to show.
   s.note = s.empty ? 'freeModelsOnly' : 'usageNotAvailable';
+}
+
+// ---- DeepSeek ----
+
+/** Last balance read per DeepSeek card, so a redraw of the panel does not ask again each time. */
+const deepseekReads = new Map();
+const DEEPSEEK_INTERVAL = 60000;
+
+/**
+ * A DeepSeek card is an OpenCode data folder whose sign-in is a DeepSeek API key, kept by OpenCode
+ * in `opencode/auth.json` inside the card's folder. The key is read only to ask DeepSeek for the
+ * account's balance (DeepSeek bills per token from a topped-up balance; there is no usage window to
+ * show). It is not copied or kept anywhere else.
+ * @param {{force?: boolean, fetch?: typeof fetch}} [opts] `fetch`: tests only.
+ */
+async function deepseek(account, s, opts = {}) {
+  const dir = account.isDefault ? account.directory : path.join(account.directory, 'opencode');
+  const entry = (readJSON(path.join(dir, 'auth.json')) || {}).deepseek;
+  const key = entry && typeof entry.key === 'string' ? entry.key : '';
+  if (!key) { s.note = 'signInMissing'; return; }
+  const fingerprint = crypto.createHash('sha256').update(key).digest('hex');
+  const cached = deepseekReads.get(account.id);
+  let read = cached && cached.fingerprint === fingerprint && !opts.force && Date.now() - cached.at < DEEPSEEK_INTERVAL ? cached : null;
+  if (!read) {
+    read = { fingerprint, at: Date.now(), status: 0, body: null };
+    try {
+      const response = await (opts.fetch || fetch)('https://api.deepseek.com/user/balance', {
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15000),
+      });
+      read.status = response.status;
+      read.body = response.ok ? await response.json() : null;
+    } catch { /* offline or refused: said below */ }
+    deepseekReads.set(account.id, read);
+  }
+  Object.assign(s, deepseekStatus(read));
+}
+
+/** What a balance answer from DeepSeek means for the card. */
+function deepseekStatus(read) {
+  if (read.status === 401 || read.status === 403) { return { auth: 'expired', note: 'dsKeyInvalid' }; }
+  if (!read.body) { return { auth: 'ok', plan: 'DeepSeek API', note: 'usageUnreadable' }; }
+  const balances = (Array.isArray(read.body.balance_infos) ? read.body.balance_infos : [])
+    .filter((b) => b && b.currency && b.total_balance !== undefined)
+    .map((b) => `${b.total_balance} ${b.currency}`);
+  return {
+    auth: 'ok',
+    plan: balances.length ? balances.join(' · ') : 'DeepSeek API',
+    note: read.body.is_available === false ? 'dsBalanceEmpty' : 'dsBalance',
+    updatedAt: read.at,
+  };
 }
 
 // ---- Gemini ----
