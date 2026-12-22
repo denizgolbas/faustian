@@ -129,7 +129,7 @@ export default function NewAgent() {
         ))}
       </ScrollView>
       <View style={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 12, borderTopWidth: 1, borderTopColor: T.line }}>
-        <Button title={busy ? W.starting : W.here} disabled={busy} onPress={() => start(account, folder.path)} />
+        <Button testID="start-here" title={busy ? W.starting : W.here} disabled={busy} onPress={() => start(account, folder.path)} />
       </View>
     </View>
   );

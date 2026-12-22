@@ -49,10 +49,11 @@ export function Composer(p: ComposerProps) {
         {ctx ? <Text style={c.ctx}>{ctx}</Text> : null}
       </View>
       <View style={[c.box, { borderColor: meta.account.color || T.line2 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={W.attach} onPress={p.onAttach} style={c.icon} disabled={p.disabled}>
+        <Pressable testID="composer-attach" accessibilityRole="button" accessibilityLabel={W.attach} onPress={p.onAttach} style={c.icon} disabled={p.disabled}>
           <Text style={c.iconText}>+</Text>
         </Pressable>
         <TextInput
+          testID="composer-input"
           style={c.input}
           value={p.text}
           onChangeText={p.setText}
@@ -63,6 +64,7 @@ export function Composer(p: ComposerProps) {
           accessibilityLabel={placeholder}
         />
         <Pressable
+          testID="composer-send"
           accessibilityRole="button"
           accessibilityLabel={stopNow ? W.stop : W.send}
           disabled={p.disabled || (!stopNow && !p.text.trim())}

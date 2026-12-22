@@ -1,0 +1,20 @@
+# A message typed with the keyboard up, sent, and the reply streaming in.
+appId: dev.faustian.mobile
+name: 02-chat
+---
+- launchApp
+- tapOn:
+    id: computer-row
+- tapOn: ".*Varyemez Temel.*"
+- tapOn:
+    id: composer-input
+- inputText: "Hello from Maestro"
+# With the keyboard up the composer is still on the screen.
+- assertVisible:
+    id: composer-send
+- tapOn:
+    id: composer-send
+- extendedWaitUntil:
+    visible: ".*This is the fake computer: nothing ran.*"
+    timeout: 15000
+- assertVisible: ".*Hello from Maestro.*"

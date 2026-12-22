@@ -101,7 +101,7 @@ export default function ComputerChats() {
         renderSectionHeader={({ section }) => (section.title ? <Text style={[s.note, { textAlign: 'left', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }]}>{section.title}</Text> : null)}
         ListHeaderComponent={link.status === 'online' ? (
           <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
-            <Button kind="plain" title={`+ ${W.newAgent}`} onPress={() => router.push('/new')} />
+            <Button testID="new-agent" kind="plain" title={`+ ${W.newAgent}`} onPress={() => router.push('/new')} />
           </View>
         ) : undefined}
         ListFooterComponent={<Limits accounts={accounts} />}
