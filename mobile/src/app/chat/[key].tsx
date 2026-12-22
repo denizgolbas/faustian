@@ -3,7 +3,7 @@
 // (remote/hub.js POSTABLE), as the phone page's chat frame does.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
@@ -32,6 +32,13 @@ export default function Chat() {
   /** Permission questions put off with Later: their sheet stays closed (the card in the timeline still answers). */
   const [later, setLater] = useState<Set<string>>(() => new Set());
   const [sending, setSending] = useState(false);
+  /** The keyboard is up: it covers the home bar, so the composer leaves no room for it. */
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const up = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboard(true));
+    const down = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboard(false));
+    return () => { up.remove(); down.remove(); };
+  }, []);
   const summary = link.chats.find((c) => c.key === chatKey);
   const { connection: conn, status, onUpdate } = link;
   const meta = chat?.meta || null;
@@ -100,7 +107,8 @@ export default function Chat() {
       const p = await ImagePicker.requestCameraPermissionsAsync();
       if (!p.granted) { return; }
     }
-    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], base64: true, quality: 0.85, exif: false };
+    // An iPhone's own format (HEIC) is asked for as a JPEG: the agents' tools read JPEG and PNG.
+    const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], base64: true, quality: 0.85, exif: false, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible };
     const result = camera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
     const asset = result.canceled ? null : result.assets[0];
     if (!asset || !asset.base64 || !conn) { return; }
@@ -138,7 +146,7 @@ export default function Chat() {
         maxToRenderPerBatch={20}
         windowSize={11}
       />
-      <View style={{ paddingBottom: Platform.OS === 'ios' ? insets.bottom : 0, backgroundColor: T.bg }}>
+      <View style={{ paddingBottom: Platform.OS === 'ios' && !keyboard ? insets.bottom : 0, backgroundColor: T.bg }}>
         <Composer
           meta={meta}
           w={WORDS}

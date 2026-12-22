@@ -1,6 +1,6 @@
 // A sheet from the bottom of the screen: a menu of choices in sections, or any content.
-import type { ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef, type ReactNode } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { T } from '../theme';
 
@@ -9,8 +9,14 @@ export interface Section { title?: string; choices: Choice[] }
 
 export function Sheet({ open, onClose, sections, children, title }: { open: boolean; onClose(): void; sections?: Section[]; children?: ReactNode; title?: string }) {
   const insets = useSafeAreaInsets();
+  // On iOS what a choice opens (the photo picker, a question) cannot come up while the sheet is
+  // still going down: the choice is acted on once the sheet is gone.
+  const picked = useRef<Choice | null>(null);
+  const pick = (c: Choice) => {
+    if (Platform.OS === 'ios') { picked.current = c; onClose(); } else { onClose(); c.pick(); }
+  };
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { const c = picked.current; picked.current = null; c?.pick(); }}>
       <Pressable style={sh.backdrop} onPress={onClose} accessibilityLabel="Close" />
       <View style={[sh.sheet, { paddingBottom: insets.bottom + 12 }]}>
         <View style={sh.grip} />
@@ -25,7 +31,7 @@ export function Sheet({ open, onClose, sections, children, title }: { open: bool
                   key={j}
                   accessibilityRole="button"
                   accessibilityState={{ selected: !!c.checked }}
-                  onPress={() => { onClose(); c.pick(); }}
+                  onPress={() => pick(c)}
                   style={({ pressed }) => [sh.row, pressed && { backgroundColor: T.card }]}
                 >
                   <Text style={[sh.check, { color: T.emberHi }]}>{c.checked ? '✓' : ''}</Text>

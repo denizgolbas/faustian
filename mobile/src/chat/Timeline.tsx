@@ -249,7 +249,7 @@ export function Tail({ meta, items, w }: { meta: Meta | null; items: Item[]; w: 
   if (!meta) { return null; }
   const isBusy = ['starting', 'running', 'permission'].includes(meta.state);
   if (!items.length && !isBusy) {
-    return <Text style={[t.notice, { textAlign: 'center', marginTop: 24 }]}><Text style={{ fontWeight: '700', color: T.text }}>{meta.nickname}</Text>{say(w, 'ready', TOOL_NAMES[meta.account.tool] || meta.account.tool, meta.account.label)}</Text>;
+    return <Text style={[t.notice, { textAlign: 'center', marginTop: 24 }]}><Text style={{ fontWeight: '700', color: T.text }}>{meta.nickname}</Text>{'\n'}{say(w, 'ready', TOOL_NAMES[meta.account.tool] || meta.account.tool, meta.account.label)}</Text>;
   }
   if (!isBusy) { return null; }
   const key = meta.waking ? 'waking' : meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
