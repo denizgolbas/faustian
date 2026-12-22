@@ -83,3 +83,11 @@ test('under the last item: waiting for you, or a new chat\'s first words', async
   await render(<Tail meta={{ ...chat.meta!, state: 'idle' }} items={[]} w={w} />);
   expect(screen.getByText(/Claude Code · Work is ready/)).toBeTruthy();
 });
+
+test('a step\'s file opens in the viewer when the chat shows files', async () => {
+  const opened: string[] = [];
+  await render(<ItemView item={item('i4')} w={w} locale="en-GB" onOpenFile={(p) => opened.push(p)} />);
+  await fireEvent.press(screen.getByText('…/src/Settings.tsx'));
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/src\/Settings\.tsx$/);
+});

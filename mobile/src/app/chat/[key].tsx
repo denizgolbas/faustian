@@ -2,7 +2,7 @@
 // Stop in the header, the model and mode. What it sends goes through the hub's `post` allowlist
 // (remote/hub.js POSTABLE), as the phone page's chat frame does.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -65,13 +65,20 @@ export default function Chat() {
   useLayoutEffect(() => {
     navigation.setOptions({
       title: meta?.nickname || summary?.nickname || title || '',
-      headerRight: isRunning ? () => (
-        <Text accessibilityRole="button" style={{ color: T.bad, fontSize: 15, fontWeight: '600' }} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); }}>
-          {W.stop}
-        </Text>
-      ) : undefined,
+      headerRight: () => (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <Text accessibilityRole="button" style={{ color: T.emberHi, fontSize: 15 }} onPress={() => router.push({ pathname: '/previews/[key]', params: { key: chatKey } })}>
+            {W.files}
+          </Text>
+          {isRunning ? (
+            <Text accessibilityRole="button" style={{ color: T.bad, fontSize: 15, fontWeight: '600' }} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); }}>
+              {W.stop}
+            </Text>
+          ) : null}
+        </View>
+      ),
     });
-  }, [navigation, meta?.nickname, summary?.nickname, title, isRunning, post]);
+  }, [navigation, meta?.nickname, summary?.nickname, title, isRunning, post, chatKey]);
 
   const items = useMemo(() => (chat ? itemsOf(chat) : []), [chat]);
   // Newest at the bottom: the list is drawn upside down, so it stays at the end as items come.
@@ -81,6 +88,7 @@ export default function Chat() {
   if (!chat || !meta) { return <Spinner label={status === 'online' ? W.loading : W.connecting} />; }
 
   const decide = (item: string, option: string) => { post({ type: 'decide', item, option }); };
+  const openFile = (path: string) => router.push({ pathname: '/file', params: { chat: chatKey, path } });
 
   const send = async () => {
     const body = text.trim();
@@ -146,7 +154,7 @@ export default function Chat() {
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={<Tail meta={meta} items={items} w={WORDS} />}
-        renderItem={({ item }: { item: Item }) => <ItemView item={item} w={WORDS} locale={LOCALE} onDecide={decide} />}
+        renderItem={({ item }: { item: Item }) => <ItemView item={item} w={WORDS} locale={LOCALE} onDecide={decide} onOpenFile={openFile} />}
         initialNumToRender={20}
         maxToRenderPerBatch={20}
         windowSize={11}
