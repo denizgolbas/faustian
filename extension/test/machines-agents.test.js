@@ -155,6 +155,22 @@ async function main() {
   check('an agent starts on the desktop with its account in its project, and the first reply comes back', started.ok && child && child.cwd === shop && started.data.status === 'replied' && /hi from the desktop/.test(started.data.reply) && started.data.machine.name === 'Desktop', started);
   check('...with a notice of who started it, from where, and with which account', child && child.items.some((i) => i.kind === 'notice' && i.text === 'Started by Deli Recep (Laptop) with Claude Code · Work.'), child && child.items.filter((i) => i.kind === 'notice').map((i) => i.text));
   check('...its turns are counted with the laptop\'s name (the token log\'s by)', child && child.remoteBy && child.remoteBy.name === 'Laptop');
+  // Account groups hold across computers: the laptop's agent says its account's group.
+  wa.accounts.find((x) => x.id === recep.account.id).group = 'İş';
+  wb.accounts.find((x) => x.label === 'Work').group = 'Şahsi';
+  wa.remote.chatsChanged();
+  await sleep(300);
+  recep.autoRelays = 0; wa.agentLink.userWrote(recep);
+  const otherGroup = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: shop });
+  check('an account of another group on the other computer: refused', !otherGroup.ok && /is in the group "Şahsi" and your account is in the group "İş"/.test(otherGroup.text), otherGroup.text);
+  wb.accounts.find((x) => x.label === 'Work').group = 'iş';
+  const sameGroup = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: shop });
+  check('...and of the same group: started', sameGroup.ok, sameGroup.text);
+  delete wa.accounts.find((x) => x.id === recep.account.id).group;
+  delete wb.accounts.find((x) => x.label === 'Work').group;
+  wa.remote.chatsChanged();
+  await sleep(300);
+  recep.autoRelays = 0; wa.agentLink.userWrote(recep);
   const notThere = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: B.home });
   check('an agent may start agents there only in a known project', !notThere.ok && /known projects/.test(notThere.text), notThere.text);
   const noAccount = await a.call('start_agent', { machine: 'Desktop', account: 'Nobody', folder: shop });
