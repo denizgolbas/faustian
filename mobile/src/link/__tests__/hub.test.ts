@@ -7,11 +7,15 @@ import { Connection, pair, PairError, type ChatSummary, type ClientInfo, type St
 import { parsePairLink } from '../pairlink';
 import { accountsOf } from '../usage';
 import { apply, EMPTY, itemsOf, KNOWN_UI } from '../../chat/model';
+import { cardsOf, fileView, foldersOf } from '../../files/model';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const fakes = require('../../../../extension/test/machines-fakes.js');
 
 jest.setTimeout(60000);
+
+/** A picture's bytes in base64, past the hub's 512 KB chunk: it comes in three parts. */
+const BIG = 'QUJD'.repeat(350000);
 
 const client: ClientInfo = { kind: 'app', os: 'ios', version: '1.0.0' };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +55,17 @@ function window(sock: string, chats: object[]): Promise<Win> {
           if (m.kind === 'post') { w.posts.push(m); reply = { ok: true, data: {} }; }
           if (m.kind === 'upload') { w.posts.push(m); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
           if (m.kind === 'accounts') { reply = { ok: true, data: [{ id: 'acc-work', tool: 'claude', toolName: 'Claude Code', label: 'Work', color: '#d97757', signedIn: true, plan: 'Max', note: '', updatedAt: 1, usage: [{ name: 'win5h', percent: 64, resetsAt: 1767225600000 }] }] }; }
+          // A new agent: the folders to start in, and the start itself.
+          if (m.kind === 'folders') { reply = { ok: true, data: { path: m.path || '/Users/me', display: m.path ? '~/shop' : '~', parent: m.path ? '/Users/me' : '/Users', folders: m.path ? [] : [{ name: 'shop', path: '/Users/me/shop' }], projects: m.path ? [] : [{ name: 'shop', path: '/Users/me/shop', display: '~/shop' }] } }; }
+          if (m.kind === 'start') { w.posts.push(m); reply = m.account === 'acc-work' ? { ok: true, data: { chat: 'c9' } } : { ok: false, error: 'no such account' }; }
+          // A chat's files: the list, a text, and a picture large enough to come in chunks.
+          if (m.kind === 'previews') { reply = { ok: true, data: { chat: { id: m.chat, title: 'Dark mode', color: '', cwd: '/Users/me/shop' }, files: [{ path: '/Users/me/shop/README.md', name: 'README.md', ext: '.md', where: '~/shop', kind: 'markdown', source: 'chat' }] } }; }
+          if (m.kind === 'file') {
+            w.posts.push(m);
+            if (m.path === 'README.md') { reply = { ok: true, data: { kind: 'markdown', name: 'README.md', size: 6, text: '# Shop', path: '/Users/me/shop/README.md', real: '/Users/me/shop/README.md' } }; }
+            else if (m.path === 'big.png') { reply = { ok: true, data: { kind: 'image', name: 'big.png', mime: 'image/png', size: BIG.length, data: BIG, path: '/Users/me/shop/big.png', real: '/Users/me/shop/big.png' } }; }
+            else { reply = { ok: false, error: 'outside', code: 'outside' }; }
+          }
           w.send({ t: 'reply', id: m.id, ...reply });
         }
       }
@@ -174,6 +189,28 @@ test('pairing, the handshake, chats, following, posting, reconnecting and revoki
     expect((await connection.request({ t: 'post', chat: key, msg })).ok).toBe(true);
   }
   expect(win.posts.filter((p) => p.kind === 'post').map((p) => p.msg.type)).toEqual(expect.arrayContaining(['decide', 'option', 'autoApprove', 'unqueue', 'steerQueued', 'cancel']));
+
+  // A new agent: the folders, then the start, which answers with the new chat's key.
+  const home = foldersOf((await connection.request({ t: 'folders', path: null })).data)!;
+  expect(home.projects).toEqual([{ name: 'shop', path: '/Users/me/shop', display: '~/shop' }]);
+  expect(home.folders[0].path).toBe('/Users/me/shop');
+  expect(foldersOf((await connection.request({ t: 'folders', path: '/Users/me/shop' })).data)).toMatchObject({ parent: '/Users/me', folders: [] });
+  const started = await connection.request({ t: 'start', account: 'acc-work', folder: '/Users/me/shop' });
+  expect(started).toMatchObject({ ok: true, data: { chat: 'c9', key: `${win.id}:c9` } });
+  expect(win.posts.some((p) => p.kind === 'start' && p.account === 'acc-work' && p.folder === '/Users/me/shop')).toBe(true);
+  expect((await connection.request({ t: 'start', account: 'nobody', folder: '/Users/me/shop' })).ok).toBe(false);
+
+  // A chat's files: the list, a text, a picture that comes in chunks, and what is refused.
+  expect(cardsOf((await connection.request({ t: 'previews', chat: key })).data)).toEqual([{ path: '/Users/me/shop/README.md', name: 'README.md', where: '~/shop', kind: 'markdown', source: 'chat' }]);
+  expect(fileView(await connection.request({ t: 'file', chat: key, path: 'README.md' }))).toEqual({ kind: 'markdown', name: 'README.md', text: '# Shop', cut: undefined });
+  const picture = fileView(await connection.request({ t: 'file', chat: key, path: 'big.png' }));
+  expect(picture.kind).toBe('image');
+  expect(picture.kind === 'image' && picture.uri === `data:image/png;base64,${BIG}`).toBe(true);
+  expect(fileView(await connection.request({ t: 'file', chat: key, path: '/etc/hosts' }))).toMatchObject({ kind: 'message', why: 'outside' });
+  // The hub itself refuses a key or a password file, before the window is asked.
+  const fileAsks = win.posts.filter((p) => p.kind === 'file').length;
+  expect(fileView(await connection.request({ t: 'file', chat: key, path: '.env' }))).toMatchObject({ kind: 'message', why: 'denied' });
+  expect(win.posts.filter((p) => p.kind === 'file').length).toBe(fileAsks);
 
   // The connection drops: a fresh handshake with the saved keys brings it back.
   const again = new Connection(computer, client, {});

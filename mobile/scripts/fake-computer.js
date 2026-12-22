@@ -117,6 +117,24 @@ async function main() {
         if (m.kind === 'post' && c) { console.log('Phone posted', JSON.stringify(m.msg)); act(m.chat, m.msg || {}); reply = { ok: true, data: {} }; }
         if (m.kind === 'upload') { console.log(`Phone sent a file: ${m.name} (${Math.round(String(m.data || '').length * 0.75 / 1024)} KB)`); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
         if (m.kind === 'accounts') { reply = { ok: true, data: accounts() }; }
+        if (m.kind === 'folders') { reply = { ok: true, data: folders(m.path) }; }
+        if (m.kind === 'start') {
+          const account = accounts().find((a) => a.id === m.account);
+          const id = `c${chats.length + 1}`;
+          const name = path.basename(String(m.folder || 'shop'));
+          state[id] = { meta: baseMeta('Yeni Osman', account ? account.tool : 'claude', account ? account.label : 'Work', account ? account.color : '#d97757', 'idle'), items: [] };
+          chats.push({ id, title: name });
+          console.log(`Phone started an agent in ${m.folder}`);
+          send({ t: 'chats', list: chats.map(summary) });
+          reply = { ok: true, data: { chat: id } };
+        }
+        if (m.kind === 'previews' && c) { reply = { ok: true, data: { chat: { id: m.chat, title: c.meta.nickname, color: c.meta.account.color, cwd: '/Users/me/shop' }, files: FILES.map((f) => ({ path: f.path, name: path.basename(f.path), ext: path.extname(f.path), where: '~/shop' + path.dirname(f.path).slice('/Users/me/shop'.length), kind: f.data.kind, source: f.source })) } }; }
+        if (m.kind === 'file' && c) {
+          const asked = path.resolve('/Users/me/shop', String(m.path || ''));
+          const f = FILES.find((x) => x.path === asked);
+          console.log(`Phone opened ${asked}`);
+          reply = f ? { ok: true, data: { name: path.basename(f.path), size: 1, mtime: Date.now(), ...f.data, path: f.path, real: f.path } } : { ok: false, error: 'outside', code: 'outside' };
+        }
         send({ t: 'reply', id: m.id, ...reply });
       }
     }
@@ -130,6 +148,30 @@ async function main() {
     setInterval(() => send({ t: 'pairStart' }), 110000);
   });
 }
+
+/** The folders a new agent can start in: two projects, and a small tree under a made-up home. */
+function folders(at) {
+  const HOME = '/Users/me';
+  const tree = { [HOME]: ['Documents', 'shop', 'site'], [`${HOME}/Documents`]: ['notes'], [`${HOME}/Documents/notes`]: [], [`${HOME}/shop`]: ['src', 'test'], [`${HOME}/shop/src`]: [], [`${HOME}/shop/test`]: [], [`${HOME}/site`]: [] };
+  const dir = typeof at === 'string' && tree[at] ? at : HOME;
+  return {
+    path: dir,
+    display: '~' + dir.slice(HOME.length),
+    parent: dir === HOME ? '/Users' : path.dirname(dir),
+    folders: tree[dir].map((name) => ({ name, path: `${dir}/${name}` })),
+    projects: at ? [] : [{ name: 'shop', path: `${HOME}/shop`, display: '~/shop' }, { name: 'site', path: `${HOME}/site`, display: '~/site' }],
+  };
+}
+
+/** The files of a chat's previews, one of each kind the app draws, and one it is refused. */
+const FILES = [
+  { path: '/Users/me/shop/README.md', source: 'chat', data: { kind: 'markdown', text: '# Shop\n\nA small shop, with a **dark mode**.\n\n- `npm start` runs it\n- `npm test` checks it\n\n```js\nconsole.log(\'hello\');\n```\n' } },
+  { path: '/Users/me/shop/src/theme.ts', source: 'chat', data: { kind: 'text', text: Array.from({ length: 80 }, (_, i) => (i === 0 ? '// The colours of the shop, light and dark.' : `export const colour${i} = '#${String(i * 4173).padStart(6, '0').slice(0, 6)}';`)).join('\n') } },
+  { path: '/Users/me/shop/prices.csv', source: 'recent', data: { kind: 'table', table: { sheets: [{ name: 'Data', total: 3, rows: [['Item', 'Price', 'Stock'], ['Lamp', '240', '12'], ['Chair', '1150', '4']] }] } } },
+  // A 2 by 2 picture, so the fake computer needs no file on disk.
+  { path: '/Users/me/shop/logo.png', source: 'recent', data: { kind: 'image', mime: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8Dwn4GBgYGJAQoAHgQCAb8N5pEAAAAASUVORK5CYII=' } },
+  { path: '/Users/me/shop/report.pdf', source: 'recent', data: { kind: 'pdf', mime: 'application/pdf', data: 'JVBERi0xLjQK' } },
+];
 
 /** Two accounts with limits, as the editor's accounts panel reads them (usage.js shownStatus). */
 function accounts() {

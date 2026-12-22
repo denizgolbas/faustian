@@ -19,6 +19,8 @@ export interface ItemProps {
   locale: string;
   /** Answers a permission question; absent when the chat may only be seen. */
   onDecide?(item: string, option: string): void;
+  /** Opens a file a step names, read only; absent where files are not shown. */
+  onOpenFile?(path: string): void;
 }
 
 const copy = async (text: string) => {
@@ -26,7 +28,7 @@ const copy = async (text: string) => {
   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 };
 
-export const ItemView = memo(function ItemView({ item, w, locale, onDecide }: ItemProps) {
+export const ItemView = memo(function ItemView({ item, w, locale, onDecide, onOpenFile }: ItemProps) {
   switch (item.kind) {
     case 'user': return <UserItem item={item} locale={locale} />;
     case 'agent':
@@ -36,8 +38,8 @@ export const ItemView = memo(function ItemView({ item, w, locale, onDecide }: It
         </Pressable>
       );
     case 'thought': return <Fold label={say(w, 'thought')} body={String(item.text || '')} dim />;
-    case 'tool': return <ToolItem tool={item as unknown as Tool} w={w} />;
-    case 'subagent': return <SubagentItem item={item} w={w} />;
+    case 'tool': return <ToolItem tool={item as unknown as Tool} w={w} onOpenFile={onOpenFile} />;
+    case 'subagent': return <SubagentItem item={item} w={w} onOpenFile={onOpenFile} />;
     case 'mcp': return <McpItem item={item} w={w} />;
     case 'signin': return <SigninItem item={item} w={w} />;
     case 'compaction': return <CompactionItem item={item} w={w} />;
@@ -85,16 +87,25 @@ function Step({ state, head, children, onPress }: { state: StepState; head: Reac
   );
 }
 
-function ToolItem({ tool, w }: { tool: Tool; w: Words }) {
+function ToolItem({ tool, w, onOpenFile }: { tool: Tool; w: Words; onOpenFile?(path: string): void }) {
   const v = toolView(tool);
   const [open, setOpen] = useState(false);
+  // A file the step read or changed opens in the app's viewer; a deleted one is not there to open.
+  const canOpen = !!onOpenFile && v.isFile && !!v.path && tool.toolKind !== 'delete';
   return (
     <Step
       state={v.state}
       onPress={v.body ? () => setOpen(!open) : undefined}
       head={<>
         <Text style={t.verb}>{say(w, v.verb)}</Text>
-        <Text style={[t.target, v.isFile && { fontFamily: MONO, fontSize: 13 }]} numberOfLines={open ? undefined : 1}>{v.target}</Text>
+        <Text
+          style={[t.target, v.isFile && { fontFamily: MONO, fontSize: 13 }, canOpen && { textDecorationLine: 'underline' }]}
+          numberOfLines={open ? undefined : 1}
+          accessibilityRole={canOpen ? 'link' : undefined}
+          onPress={canOpen ? () => onOpenFile!(v.path) : undefined}
+        >
+          {v.target}
+        </Text>
         {v.state === 'bad' ? <Text style={t.fail}>{say(w, 'failed')}</Text> : null}
         {v.body ? <Text style={[t.small, { marginLeft: 'auto', color: T.dim }]}>{open ? '▾' : '▸'}</Text> : null}
       </>}
@@ -146,7 +157,7 @@ function DiffView({ diff, w }: { diff: Tool['diffs'][number]; w: Words }) {
   );
 }
 
-function SubagentItem({ item, w }: { item: Item; w: Words }) {
+function SubagentItem({ item, w, onOpenFile }: { item: Item; w: Words; onOpenFile?(path: string): void }) {
   const tools: Tool[] = Array.isArray(item.tools) ? item.tools : [];
   const runningNow = item.state === 'running';
   const state: StepState = runningNow ? 'run' : item.stopReason && item.stopReason !== 'end_turn' ? 'bad' : 'ok';
@@ -167,7 +178,7 @@ function SubagentItem({ item, w }: { item: Item; w: Words }) {
       {open ? (
         <View style={{ gap: 8, marginTop: 8 }}>
           {item.prompt ? <View><Text style={t.ioLabel}>{say(w, 'subTask')}</Text><Text selectable style={[t.small, { color: T.text }]}>{String(item.prompt)}</Text></View> : null}
-          {tools.map((tl) => <ToolItem key={tl.id} tool={tl} w={w} />)}
+          {tools.map((tl) => <ToolItem key={tl.id} tool={tl} w={w} onOpenFile={onOpenFile} />)}
           {item.report ? <View><Text style={t.ioLabel}>{say(w, 'subResult')}</Text><Markdown text={String(item.report)} /></View> : null}
         </View>
       ) : null}

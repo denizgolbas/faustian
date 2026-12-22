@@ -20,6 +20,9 @@ export default function Layout() {
         <Stack.Screen name="pair" options={{ title: '', presentation: 'modal' }} />
         <Stack.Screen name="computer/[fp]" options={{ title: '' }} />
         <Stack.Screen name="chat/[key]" options={{ title: '' }} />
+        <Stack.Screen name="new" options={{ title: '' }} />
+        <Stack.Screen name="previews/[key]" options={{ title: '' }} />
+        <Stack.Screen name="file" options={{ title: '' }} />
       </Stack>
     </LinkProvider>
   );

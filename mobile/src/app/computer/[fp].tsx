@@ -99,6 +99,11 @@ export default function ComputerChats() {
           setRefreshing(false);
         }} />}
         renderSectionHeader={({ section }) => (section.title ? <Text style={[s.note, { textAlign: 'left', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4 }]}>{section.title}</Text> : null)}
+        ListHeaderComponent={link.status === 'online' ? (
+          <View style={{ paddingHorizontal: 16, paddingBottom: 4 }}>
+            <Button kind="plain" title={`+ ${W.newAgent}`} onPress={() => router.push('/new')} />
+          </View>
+        ) : undefined}
         ListFooterComponent={<Limits accounts={accounts} />}
         ListEmptyComponent={<Text style={[s.note, { padding: 24 }]}>{W.none}</Text>}
         renderItem={({ item }) => {
