@@ -1213,7 +1213,7 @@ async function exportReport(m) {
   const notes = tokenlog.chatNotes();
   const data = report.build({ from: m.from, to: m.to, accounts: m.accounts, topics: !!m.topics }, {
     // Chosen by owner: cards signed in to one account count as one, and a card added again keeps its past.
-    accounts: [...new Map(accounts.map((a) => [ownerKey(a) || a.id, { id: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] }])).values()],
+    accounts: [...new Map(accounts.map((a) => [ownerKey(a) || a.id, { id: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool], group: a.group || '' }])).values()],
     aliases: owners(),
     chat: (id) => (notes.get(id) && notes.get(id).title ? { title: notes.get(id).title, cwd: notes.get(id).cwd } : known.get(id) || null),
     first: (accountId, id) => {
