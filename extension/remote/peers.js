@@ -857,7 +857,7 @@ function create(hub) {
     let answer = await hub.ask(win, { kind: 'machineAccounts' });
     if (!answer.ok) { answer = await hub.ask(win, { kind: 'accounts' }); }
     if (!answer.ok) { return answer; }
-    const clean = (a) => ({ id: String(a.id), tool: a.tool || '', toolName: a.toolName || '', label: a.label || '', color: a.color || '', signedIn: a.signedIn !== false, plan: a.plan || '', usage: Array.isArray(a.usage) ? a.usage.slice(0, 6).map((w) => ({ name: String(w.name || ''), percent: Number(w.percent) || 0, resetsAt: Number(w.resetsAt) || 0 })) : [], canStart: grantsOf.accountAllowed(l.grants, String(a.id)) });
+    const clean = (a) => ({ id: String(a.id), tool: a.tool || '', toolName: a.toolName || '', label: a.label || '', color: a.color || '', group: String(a.group || '').slice(0, 40), signedIn: a.signedIn !== false, plan: a.plan || '', usage: Array.isArray(a.usage) ? a.usage.slice(0, 6).map((w) => ({ name: String(w.name || ''), percent: Number(w.percent) || 0, resetsAt: Number(w.resetsAt) || 0 })) : [], canStart: grantsOf.accountAllowed(l.grants, String(a.id)) });
     return { ok: true, data: (answer.data || []).map(clean) };
   }
 
@@ -967,7 +967,7 @@ function create(hub) {
     const win = [...hub.windows.values()].find((w) => (w.chats || []).some((x) => platform.samePath(x.cwd || '', folder))) || win0;
     const mid = args.prompt ? newId() : null;
     if (mid) { s.theirMsgs.set(mid, { aid: String(args.aid || ''), targetKey: '', chain: null }); }
-    const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, from: { kind: 'client', name: who.label, label: who.label } }, 30000);
+    const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, from: { kind: 'client', name: who.label, label: who.label }, ...(who.via === 'chat' ? { fromGroup: String(from.group || '') } : {}) }, 30000);
     if (!answer.ok) { if (mid) { s.theirMsgs.delete(mid); } return answer; }
     const key = `${win.id}:${answer.data.chat}`;
     // A quick first reply may have gone back already.
@@ -1323,6 +1323,9 @@ function create(hub) {
         const me = hub.allChats().find((x) => x.key === caller.key);
         extra = { nickname: me ? me.nickname : caller.key };
       }
+      // Its account's group goes along: an agent starts agents only within its own group, there too.
+      const mine = hub.allChats().find((x) => x.key === caller.key);
+      extra.group = mine ? String(mine.group || '') : '';
     }
     if (msg) { hub.mcpHub.messages.set(msg.id, msg); s.sent.set(msg.id, msg); }
     const a = await call(l, 'agent.start', { account: args.account, folder: args.folder, prompt: args.prompt || '', ...(msg ? { aid: msg.id } : {}) }, fromOf(caller, extra));
