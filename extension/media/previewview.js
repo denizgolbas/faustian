@@ -334,6 +334,9 @@ function lineTop(line) {
 /** A note under a text that was cut. */
 const cutNote = (c) => (c.cut ? `<div class="note">${esc(T('previewCut', Math.round(c.cut.shown / 1024), Math.round(c.cut.total / 1024)))}</div>` : '');
 
+/** The HTML files the user asked to see as pages. */
+const pagesShown = new Set();
+
 /** Shows a file's content in the main area. */
 async function showContent(c) {
   const token = ++drawing;
@@ -351,6 +354,22 @@ async function showContent(c) {
   else if (c.kind === 'pdf') { extra = await showPdf(c.src, token); }
   else if (c.kind === 'table') { showTable(c.table, 0); extra = { sheets: c.table.sheets.length }; }
   else if (c.kind === 'markdown') { main.className = ''; main.innerHTML = `<div class="md">${markdown(c.text)}</div>${cutNote(c)}`; highlightBlocks(main); }
+  else if (c.kind === 'text' && c.page) {
+    // An HTML file: its source, with a button that shows it as a page beside the chat.
+    const view = codeView(c.text, c.file);
+    main.className = 'paged';
+    main.innerHTML = `<div class="pagebar"><span>${esc(T('previewHtmlSourceNote'))}</span><button data-page="show" class="pri">${esc(T('previewHtmlShow'))}</button></div><div class="scroll">${view.html}${cutNote(c)}</div>`;
+    main.querySelector('[data-page]').onclick = () => { pagesShown.add(c.file); vscodeApi.postMessage({ type: 'htmlPage', file: c.file }); };
+    extra = { language: view.language };
+    // Once shown as a page, a file opens as one again (also after the agent rewrote it).
+    if (pagesShown.has(c.file)) { vscodeApi.postMessage({ type: 'htmlPage', file: c.file }); }
+  }
+  else if (c.kind === 'page') {
+    main.className = 'web paged';
+    main.innerHTML = `<div class="pagebar"><span>${esc(T('previewHtmlPageNote'))}</span><button data-page="reload">${esc(T('previewHtmlReload'))}</button><button data-page="source">${esc(T('previewHtmlSource'))}</button></div><iframe src="${esc(c.url)}" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>`;
+    main.querySelector('[data-page="source"]').onclick = () => { pagesShown.delete(c.file); vscodeApi.postMessage({ type: 'select', file: c.file }); };
+    main.querySelector('[data-page="reload"]').onclick = () => vscodeApi.postMessage({ type: 'htmlPage', file: c.file });
+  }
   else if (c.kind === 'text') { main.className = ''; const view = codeView(c.text, c.file); main.innerHTML = view.html + cutNote(c); extra = { language: view.language }; }
   else if (c.kind === 'html') { showHtml(c); }
   else if (c.kind === 'diff') { showDiff(c); }
