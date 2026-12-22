@@ -231,11 +231,14 @@
     sock.onmessage = (e) => {
       let frame; try { frame = JSON.parse(e.data); } catch { return; }
       const m = channel.unwrap(frame);
-      if (m) { onMessage(m); } else { s.close(); }
+      if (!m) { s.close(); return; }
+      // In the order they came: a compressed message (a whole chat) is unpacked without the ones
+      // after it overtaking it.
+      inbox = inbox.then(async () => { if (sock === s) { onMessage(m.t === 'z' ? await unpack(m.d) : m); } }).catch(() => { if (sock === s) { s.close(); } });
     };
     s.onclose = () => { if (sock !== s) { return; } drop(); status(W.offline, ''); again(fp, 3000); };
     // The chat's strings come from the computer; saying the page's language gets them in it.
-    send({ t: 'auth', lang: tr ? 'tr' : 'en' });
+    send({ t: 'auth', lang: tr ? 'tr' : 'en', z: CAN_UNPACK, tail: true });
   }
 
   /** The chat that was open is followed again on a new connection: the computer sends all of it, into the same frame. */
@@ -266,6 +269,17 @@
   window.addEventListener('online', wake);
 
   function send(m) { if (sock && channel) { sock.send(JSON.stringify(channel.wrap(m))); } }
+  /** Whether this browser unpacks what the computer compresses (long messages come several times smaller). */
+  const CAN_UNPACK = typeof DecompressionStream === 'function' && typeof Response === 'function';
+  /** The messages being handled, one after another. */
+  let inbox = Promise.resolve();
+  /** A compressed message (`t: 'z'`): its base64 text unpacked and parsed. */
+  async function unpack(d) {
+    const bytes = Uint8Array.from(atob(d), (c) => c.charCodeAt(0));
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return JSON.parse(await new Response(stream).text());
+  }
+
   function request(m, timeout = 60000) {
     return new Promise((resolve) => { const id = nextId++; waiting.set(id, resolve); send({ ...m, id }); setTimeout(() => { chunks.delete(id); if (waiting.delete(id)) { resolve({ ok: false, error: 'timeout' }); } }, timeout); });
   }

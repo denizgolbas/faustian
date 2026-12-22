@@ -13,6 +13,7 @@ const net = require('net');
 const http = require('http');
 const path = require('path');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const ws = require('./ws');
 const c = require('./crypto');
 const lan = require('./methods/lan');
@@ -335,7 +336,27 @@ function onUpgrade(req, socket, head) {
 
 // ---------------------------------------------------------------- phones
 
-function sendPhone(phone, msg) { if (phone.channel) { phone.conn.send(JSON.stringify(phone.channel.wrap(msg))); } }
+/** Messages longer than this go compressed to a phone that can unpack them. */
+const PACK_FROM = 4096;
+/** A chat longer than this goes to a phone in two parts: this many of its last items, then the rest. */
+const TAIL_FIRST = 60;
+
+/**
+ * A message to a phone. A long one (a whole chat is megabytes of text) is compressed before it is
+ * encrypted, for a phone that said it unpacks (`z` in `auth`): a tunnel carries a few hundred
+ * kilobytes a second, so the size is what opening a chat costs. Returns the bytes sent.
+ */
+function sendPhone(phone, msg) {
+  if (!phone.channel) { return 0; }
+  let out = msg;
+  if (phone.packs) {
+    const text = JSON.stringify(msg);
+    if (text.length > PACK_FROM) { out = { t: 'z', d: zlib.deflateSync(Buffer.from(text, 'utf8')).toString('base64') }; }
+  }
+  const frame = JSON.stringify(phone.channel.wrap(out));
+  phone.conn.send(frame);
+  return frame.length;
+}
 
 function onPhone(conn) {
   const phone = { conn, device: null, channel: null, follows: new Set(), authed: false, posts: [], phoneNonce: null, viewer: `phone:${crypto.randomBytes(6).toString('hex')}`, watching: null };
@@ -350,6 +371,10 @@ function onPhone(conn) {
     if (!phone.authed) {
       if (m.t !== 'auth') { conn.close(1008); return; }
       phone.authed = true;
+      // A page that unpacks compressed messages says so (see sendPhone).
+      phone.packs = m.z === true;
+      // ...and one whose chat screen takes a chat's end first and the rest after it.
+      phone.tails = m.tail === true;
       phone.device.lastSeen = Date.now();
       if (phone.client) { phone.device.client = phone.client; }
       saveDevices();
@@ -515,8 +540,25 @@ async function onPhoneMessage(phone, m) {
       const w = windowOf(m.chat);
       if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
       if (!phone.follows.has(m.chat)) { phone.follows.add(m.chat); follow(m.chat); }
+      const asked = Date.now();
       const full = await ask(w.win, { kind: 'full', chat: w.chat });
-      if (full.ok) { sendPhone(phone, { t: 'update', chat: m.chat, msg: full.data }); }
+      if (full.ok) {
+        const all = Array.isArray(full.data.items) ? full.data.items : [];
+        const order = Array.isArray(full.data.order) ? full.data.order : [];
+        let first = 0;
+        let bytes = 0;
+        if (phone.tails && all.length > TAIL_FIRST && order.length === all.length) {
+          // The end of the chat first, which is what the phone shows, so it is there at once; the
+          // items before it follow as an ordinary round of changes that says how many it puts above.
+          const cut = all.length - TAIL_FIRST;
+          first = sendPhone(phone, { t: 'update', chat: m.chat, msg: { ...full.data, order: order.slice(cut), items: all.slice(cut) } });
+          bytes = first + sendPhone(phone, { t: 'update', chat: m.chat, msg: { type: 'update', full: false, meta: full.data.meta, order, items: all.slice(0, cut), earlier: cut } });
+        } else {
+          bytes = sendPhone(phone, { t: 'update', chat: m.chat, msg: full.data });
+        }
+        // How long the window took and how much went out: what a slow opening is made of.
+        log('phone chat opened', { device: phone.device.id, items: all.length, bytes, ...(first ? { first } : {}), packed: !!phone.packs, windowMs: Date.now() - asked });
+      }
       reply({ ok: full.ok, error: full.error });
       return;
     }
