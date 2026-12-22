@@ -124,6 +124,8 @@ function card(id, key) {
   check('the editor gives it a colour', /deepseek: '#[0-9a-f]{6}'/.test(read('extension.js')));
   check('the phone gives it a colour and its notes', /deepseek: '#[0-9a-f]{6}'/.test(read('media/remote/app.js')) && (read('media/remote/app.js').match(/dsKeyInvalid:/g) || []).length === 2);
   check('DeepSeek chats do not sleep, like OpenCode\'s', sleep.toolSleeps('deepseek') === false);
+  const noLogo = Object.keys(require('../core/agents').TOOLS).filter((tool) => { try { return !/^<svg[^>]*viewBox/.test(fs.readFileSync(path.join(__dirname, '..', 'media', 'tools', `${tool}.svg`), 'utf8')); } catch { return true; } });
+  check('every tool has its logo, DeepSeek too', noLogo.length === 0, noLogo.join());
   const tables = i18n.tables();
   const keys = ['notInstalledVia', 'viaTool', 'dsBalance', 'dsBalanceEmpty', 'dsKeyInvalid'];
   check('every new string is in English and Turkish', ['en', 'tr'].every((l) => tables[l] && keys.every((k) => typeof tables[l][k] === 'string' && tables[l][k].length > 0)), Object.keys(tables));
