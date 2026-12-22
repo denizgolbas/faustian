@@ -185,6 +185,8 @@ async function onHub(m) {
       if (m.on) { following.add(m.chat); } else { following.delete(m.chat); }
       break;
     case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
+    // A phone answered an "Allow?" question of this window (mcp-server/window.js).
+    case 'askAnswer': if (host.agentLink && host.agentLink.answered) { host.agentLink.answered(String(m.id || ''), m.allow === true); } break;
     case 'pairing': showPairing(m.link, m.expires); break;
     case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {

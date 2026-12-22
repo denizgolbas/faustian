@@ -118,17 +118,43 @@ const fromLabel = (from) => (from.label ? String(from.label) : from.kind === 'cl
  * @param {string} what which amount: the key of the question's text (`mcpMore…`) names it
  */
 function more(session, what, text) {
-  const key = `more:${session.id}:${what}`;
+  return question(`more:${session.id}:${what}`, text).then((allowed) => { log('mcp more', { chat: session.nickname, what, allowed }); return allowed; });
+}
+
+/** Questions open now that a phone may answer: id -> what to call with its answer. */
+const phoneAsks = new Map();
+
+/**
+ * An "Allow?" question to the user: in this window, and on the paired phones through the hub, so
+ * an agent does not wait for nothing while the user is away from the computer. The first answer
+ * counts; one question answers every call waiting on the same `key`; left unanswered for two
+ * minutes it counts as Deny, so a later call asks again.
+ */
+function question(key, text) {
   if (!asking.has(key)) {
     const allow = t('mcpReachAllow');
-    const question = Promise.race([
-      vscode.window.showInformationMessage(text, allow, t('mcpReachDeny')).then((pick) => pick === allow),
+    const deny = t('mcpReachDeny');
+    const id = crypto.randomBytes(8).toString('hex');
+    const phone = new Promise((r) => phoneAsks.set(id, r));
+    try { host.toHub({ t: 'ask', id, text, allow, deny }); } catch { /* no hub: the window alone asks */ }
+    const asked = Promise.race([
+      vscode.window.showInformationMessage(text, allow, deny).then((pick) => pick === allow),
+      phone,
       new Promise((r) => setTimeout(() => r(false), REACH_ASK)),
     ]);
-    asking.set(key, question);
-    question.then(() => asking.delete(key), () => asking.delete(key));
+    const over = () => { asking.delete(key); phoneAsks.delete(id); try { host.toHub({ t: 'askDone', id }); } catch { /* no hub */ } };
+    asking.set(key, asked);
+    asked.then(over, over);
   }
-  return asking.get(key).then((allowed) => { log('mcp more', { chat: session.nickname, what, allowed }); return allowed; });
+  return asking.get(key);
+}
+
+/** A phone answered a question of this window (the hub passes it on). */
+function answered(id, allow) {
+  const done = phoneAsks.get(id);
+  if (!done) { return; }
+  log('mcp question answered on a phone', { allowed: !!allow });
+  done(!!allow);
 }
 
 /**
@@ -276,18 +302,8 @@ async function reach(m) {
   const target = sessionNamed(m.chat);
   if (!target) { return closed(); }
   const pair = `${m.from.key}>${target.id}`;
-  if (!asking.has(pair)) {
-    const allow = t('mcpReachAllow');
-    // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny,
-    // so a later call asks again instead of waiting on a question the user no longer sees.
-    const question = Promise.race([
-      vscode.window.showInformationMessage(t('mcpReachAsk', m.from.nickname, target.nickname), allow, t('mcpReachDeny')).then((pick) => pick === allow),
-      new Promise((r) => setTimeout(() => r(false), REACH_ASK)),
-    ]);
-    asking.set(pair, question);
-    question.then(() => asking.delete(pair), () => asking.delete(pair));
-  }
-  const allowed = await asking.get(pair);
+  // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny.
+  const allowed = await question(pair, t('mcpReachAsk', m.from.nickname, target.nickname));
   log('mcp reach', { from: m.from.nickname, to: target.nickname, allowed });
   if (!allowed) { return { ok: false, error: `The user did not allow you to reach ${target.nickname}.` }; }
   const from = sessionNamed(m.from.chat);
@@ -430,4 +446,4 @@ async function control(m) {
   return { ok: true, data: { option: option.id, current: now ? now.current : m.value } };
 }
 
-module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more };
+module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more, answered };

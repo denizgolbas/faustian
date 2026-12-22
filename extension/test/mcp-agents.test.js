@@ -224,6 +224,22 @@ async function main() {
   const grandchildAllowed = await child.mcp().call('start_agent', { account: 'Work', folder: recep.cwd });
   check('...and Allow lets it', grandchildAllowed.ok, grandchildAllowed.text);
   await settle();
+  // ---- a phone answers "Allow?": the question goes to the hub, and an answer from there counts
+  // The hub takes 30 calls in 10 seconds from one client; the checks above have used most of them.
+  await sleep(10500);
+  userWrites(w1, recep);
+  recep.mcpStarted = 3;
+  const toHub = w1.remote.toHub;
+  const sentAsks = [];
+  w1.remote.toHub = (msg) => { if (msg && (msg.t === 'ask' || msg.t === 'askDone')) { sentAsks.push(msg); if (msg.t === 'ask') { setTimeout(() => w1.agentLink.answered(msg.id, true), 50); } } return toHub(msg); };
+  const savedAnswer = w1.answer;
+  w1.answer = () => new Promise(() => {}); // nobody at the computer
+  const byPhone = await a.call('start_agent', { account: 'Work', folder: '~/proj' });
+  w1.answer = savedAnswer;
+  w1.remote.toHub = toHub;
+  check('the question goes to the hub for the phones, with the buttons\' words', sentAsks.length >= 1 && sentAsks[0].t === 'ask' && /has started 3 agents/.test(sentAsks[0].text) && sentAsks[0].allow === 'Allow' && sentAsks[0].deny === 'Deny', JSON.stringify(sentAsks));
+  check('Allow from a phone lets the agent go on with nobody at the computer', byPhone.ok, byPhone.text);
+  check('...and the question is then taken off the phones', sentAsks.some((x) => x.t === 'askDone' && x.id === sentAsks[0].id));
 
   // ---- account groups: an agent starts agents only with accounts of its ownGroup group
   userWrites(w1, recep);
