@@ -67,7 +67,7 @@ export default function Chat() {
       title: meta?.nickname || summary?.nickname || title || '',
       headerRight: () => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <Text accessibilityRole="button" style={{ color: T.emberHi, fontSize: 15 }} onPress={() => router.push({ pathname: '/previews/[key]', params: { key: chatKey } })}>
+          <Text testID="chat-files" accessibilityRole="button" style={{ color: T.emberHi, fontSize: 15 }} onPress={() => router.push({ pathname: '/previews/[key]', params: { key: chatKey } })}>
             {W.files}
           </Text>
           {isRunning ? (
@@ -181,7 +181,7 @@ export default function Chat() {
         {waiting ? (
           <View style={{ gap: 10 }}>
             <PermissionCard big item={waiting} w={WORDS} onDecide={decide} />
-            <Pressable accessibilityRole="button" onPress={() => setLater(new Set([...later, waiting.id]))} style={{ alignSelf: 'center', padding: 10 }}>
+            <Pressable testID="permission-later" accessibilityRole="button" onPress={() => setLater(new Set([...later, waiting.id]))} style={{ alignSelf: 'center', padding: 10 }}>
               <Text style={{ color: T.muted, fontSize: 15 }}>{W.later}</Text>
             </Pressable>
           </View>

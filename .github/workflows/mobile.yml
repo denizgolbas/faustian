@@ -1,8 +1,9 @@
 name: Mobile
 
 # The phone app (mobile/, docs/plans/mobile-app.md): types, lint and tests, including the app's link
-# against a real hub; then a simulator build for iOS and a debug build for Android, so a change that
-# breaks the native side shows here. Store builds are not made here yet (EAS, milestone M5).
+# against a real hub; then a simulator build for iOS with the end-to-end flows (mobile/.maestro) run
+# on it, and a debug build for Android, so a change that breaks the native side shows here. Store
+# builds are not made here yet (EAS, milestone M5).
 on:
   workflow_dispatch:
   pull_request:
@@ -58,18 +59,52 @@ jobs:
       - run: npm ci
       - name: Generate the iOS project
         run: npx expo prebuild --platform ios
+      # A simulator's first start takes minutes on a runner: it starts now and is ready after the build.
+      - name: Start a simulator for the flows
+        run: |
+          udid=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$udid"
+          echo "SIM=$udid" >> "$GITHUB_ENV"
+      # A release build: the JavaScript is inside it, so the flows below need no Metro. It is signed
+      # to run locally (no account is needed for a simulator); without that the Keychain refuses the app.
       - name: Build for the simulator
         working-directory: mobile/ios
         run: |
           set -o pipefail
-          xcodebuild -workspace Faustian.xcworkspace -scheme Faustian -configuration Debug \
+          xcodebuild -workspace Faustian.xcworkspace -scheme Faustian -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -n 50
+            -derivedDataPath "$RUNNER_TEMP/dd" build | tail -n 50
       - name: The privacy manifest and export answer are in the build
         run: |
-          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Faustian.app"
+          app="$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Faustian.app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$app/Info.plist")" = "false"
           grep -q NSPrivacyAccessedAPICategoryUserDefaults "$app/PrivacyInfo.xcprivacy"
+      - name: Maestro
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          echo "MAESTRO_HOME=$RUNNER_TEMP/maestro" >> "$GITHUB_ENV"
+        env:
+          MAESTRO_VERSION: 2.14.0
+      # The flows of mobile/.maestro on a fresh simulator, against scripts/fake-computer.js: first
+      # run, pairing, a message with the keyboard up, the permission sheet, a new agent, a chat's
+      # files, and the camera refused.
+      - name: End-to-end flows
+        run: |
+          xcrun simctl bootstatus "$SIM" -b
+          xcrun simctl install "$SIM" "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/Faustian.app"
+          node scripts/e2e.js --device "$SIM"
+        env:
+          MAESTRO_CLI_NO_ANALYTICS: 1
+          # A runner's simulator is slow to take Maestro's driver the first time.
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000
+      - name: Keep what Maestro saw when a flow fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-ios
+          path: ~/.maestro/tests
+          if-no-files-found: ignore
 
   android:
     runs-on: ubuntu-latest

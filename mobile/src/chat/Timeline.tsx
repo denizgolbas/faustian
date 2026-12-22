@@ -241,6 +241,7 @@ export function PermissionCard({ item, w, onDecide, big }: { item: Item; w: Word
             {options.map((o) => (
               <Pressable
                 key={o.id}
+                testID={`${big ? 'sheet' : 'card'}-option-${o.id}`}
                 accessibilityRole="button"
                 disabled={!onDecide}
                 onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onDecide?.(item.id, o.id); }}

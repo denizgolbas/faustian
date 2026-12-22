@@ -4,15 +4,19 @@
 // opens the app's pair screen in a simulator:
 //   node scripts/fake-computer.js            (loopback: simulators on this Mac)
 //   node scripts/fake-computer.js --lan      (also on the local network, for a phone)
+//   node scripts/fake-computer.js --link-port 8719   (for scripts/e2e.js)
 // Press Ctrl-C to stop; the scratch home is removed.
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
+const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const platform = require('../../extension/platform');
 
 const lan = process.argv.includes('--lan');
+/** `--link-port 8719`: serves a fresh pairing link at http://127.0.0.1:8719/ (the end-to-end flows ask for one). */
+const linkPort = Number(process.argv[process.argv.indexOf('--link-port') + 1]) || 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The chats' contents. Deli Recep's has every item kind (src/chat/fixtures/all-kinds.json) and
@@ -99,6 +103,15 @@ async function main() {
       default: break;
     }
   }
+  // For the end-to-end flows (scripts/e2e.js): a fresh pairing link on request, since a code
+  // lives two minutes and is used once. Only on this computer.
+  const linkWaiters = [];
+  if (linkPort) {
+    http.createServer((req, res) => {
+      linkWaiters.push((link) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ link, app: `faustian:///pair?link=${encodeURIComponent(link)}`, port: Number(new URL(link).port) })); });
+      send({ t: 'pairStart' });
+    }).listen(linkPort, '127.0.0.1');
+  }
   let buf = '';
   s.on('data', (d) => {
     buf += d;
@@ -107,6 +120,7 @@ async function main() {
       const m = JSON.parse(buf.slice(0, at));
       buf = buf.slice(at + 1);
       if (m.t === 'pairing') {
+        for (const give of linkWaiters.splice(0)) { give(m.link); }
         console.log(`\nPairing link:\n  ${m.link}\nIn a simulator:\n  xcrun simctl openurl booted 'faustian:///pair?link=${encodeURIComponent(m.link)}'\n`);
       }
       if (m.t === 'approve') { console.log(`Approving "${m.name}" (compare code ${m.compare})`); send({ t: 'approveAnswer', id: m.id, ok: true }); }

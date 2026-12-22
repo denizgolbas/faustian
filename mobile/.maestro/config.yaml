@@ -1,0 +1,14 @@
+# The end-to-end flows, run by `node scripts/e2e.js` against the fake computer
+# (scripts/fake-computer.js). They find things by test id or by what the fake computer sends, so
+# they pass in English and in Turkish. The first flow pairs; the others go on from there.
+flows:
+  - "*.yaml"
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-pair
+    - 02-chat
+    - 03-permission
+    - 04-new-agent
+    - 05-files
+    - 06-camera-refused

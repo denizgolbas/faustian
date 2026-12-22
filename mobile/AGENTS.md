@@ -46,3 +46,4 @@ Docs: https://docs.expo.dev/eas/index.md
 - No EAS Update (over-the-air JavaScript) in store builds; every change goes through review.
 - The link to the computer (`src/link/`) must make the same bytes as `extension/remote/crypto.js`. `npm test` checks it against `extension/test/remote-vectors.json` and against a real hub.
 - `node scripts/fake-computer.js` starts a hub with a fake editor window, for trying the app without the editor.
+- `node scripts/e2e.js` runs the end-to-end flows in `.maestro/` against the fake computer, on a simulator or emulator that has the app with its JavaScript inside (a release build). Maestro must be on the PATH, or its folder in `MAESTRO_HOME`. The flows find things by test id (`testID`) or by what the fake computer sends, never by the app's own words, so they pass in both languages: give a new control a `testID` when a flow needs it.

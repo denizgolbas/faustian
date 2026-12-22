@@ -3,10 +3,11 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { T } from './theme';
 
-export function Button({ title, onPress, kind = 'primary', disabled }: { title: string; onPress(): void; kind?: 'primary' | 'plain' | 'danger'; disabled?: boolean }) {
+export function Button({ title, onPress, kind = 'primary', disabled, testID }: { title: string; onPress(): void; kind?: 'primary' | 'plain' | 'danger'; disabled?: boolean; testID?: string }) {
   return (
     <Pressable
       accessibilityRole="button"
+      testID={testID}
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [s.button, kind === 'primary' ? s.primary : kind === 'danger' ? s.danger : s.plain, (pressed || disabled) && { opacity: 0.6 }]}

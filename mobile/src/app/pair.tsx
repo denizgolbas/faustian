@@ -132,11 +132,11 @@ export default function Pair() {
   if (!permission.granted) {
     return (
       <Center>
-        <Text style={[s.body, { textAlign: 'center' }]}>{permission.canAskAgain ? W.cameraWhy : W.cameraDenied}</Text>
+        <Text testID={permission.canAskAgain ? 'camera-why' : 'camera-denied'} style={[s.body, { textAlign: 'center' }]}>{permission.canAskAgain ? W.cameraWhy : W.cameraDenied}</Text>
         {permission.canAskAgain
           ? <Button title={W.cameraAllow} onPress={requestPermission} />
           : <Button title={W.openSettings} onPress={() => Linking.openSettings()} />}
-        <Button kind="plain" title={W.paste} onPress={() => setStep({ kind: 'paste' })} />
+        <Button testID="pair-paste" kind="plain" title={W.paste} onPress={() => setStep({ kind: 'paste' })} />
       </Center>
     );
   }
