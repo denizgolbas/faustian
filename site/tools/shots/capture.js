@@ -32,10 +32,11 @@ async function pngOf(page, clip) {
 /**
  * Saves a 2× PNG as name.webp, and a half-size copy as name-1x.webp, both encoded by Chrome's own
  * WebP encoder (a canvas in `page`, any Playwright page). Returns the two sizes in pixels.
+ * `scales` are the two sizes against the PNG (a PNG that is not 2× is saved as it is, twice).
  */
-async function saveWebp(page, png, dir, name, quality = 0.8) {
+async function saveWebp(page, png, dir, name, quality = 0.8, scales = [1, 0.5]) {
   fs.mkdirSync(dir, { recursive: true });
-  const out = await page.evaluate(async ({ data, q }) => {
+  const out = await page.evaluate(async ({ data, q, s }) => {
     const img = new Image();
     img.src = `data:image/png;base64,${data}`;
     await img.decode();
@@ -48,8 +49,8 @@ async function saveWebp(page, png, dir, name, quality = 0.8) {
       g.drawImage(img, 0, 0, c.width, c.height);
       return { data: c.toDataURL('image/webp', q).split(',')[1], width: c.width, height: c.height };
     };
-    return [encode(1), encode(0.5)];
-  }, { data: png.toString('base64'), q: quality });
+    return s.map(encode);
+  }, { data: png.toString('base64'), q: quality, s: scales });
   const [two, one] = out;
   fs.writeFileSync(path.join(dir, `${name}.webp`), Buffer.from(two.data, 'base64'));
   fs.writeFileSync(path.join(dir, `${name}-1x.webp`), Buffer.from(one.data, 'base64'));

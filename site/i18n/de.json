@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "Der Editor nach der Änderung eines Agenten: die geänderten Zeilen in der Farbe des Agenten mit seinem Namen und seine Initialen an der Datei"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "Der Statistik-Tab: Tokens dieser Woche und dieses Monats und ein Wochendiagramm nach Konto"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Kontokarten mit Tarif, Nutzungslimits und Schaltflächen"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "Der Statistik-Tab: Tokens dieser Woche und dieses Monats und ein Wochendiagramm nach Konto"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Eine Berechtigungsanfrage auf dem Handy mit den Schaltflächen Allow und Reject"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Video: eine Berechtigungsanfrage wird auf dem Handy beantwortet, und dieselbe Karte im Faustian-Fenster ändert sich im selben Moment"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Ein Projekt als Baum aus Aufgaben mit Status und Fortschritt"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Video: Start bei einer Aufgabe, ihr Chat öffnet sich, der Agent wird fertig, dann Review und Accept, und die übergeordnete Aufgabe wird grün"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "Die Vorschau mit der Karte eines Laufs und einer laufenden iOS-App auf einem Simulator"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Video: ein Klick auf Run, der Build, die App auf einem iOS-Simulator in der Vorschau neben dem Chat und zwei Tipper auf ihren Bildschirm"
   },
   "docker.alt": {
     "en": "299f0abf",

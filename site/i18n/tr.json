@@ -705,13 +705,13 @@
     "en": "3291e173",
     "text": "Bir ajanın düzenlemesinden sonra editör: değişen satırlar ajanın renginde ve adıyla, dosyanın üzerinde de ajanın baş harfleri"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "İstatistik sekmesi: bu hafta ve bu ay harcanan tokenlar ve hesaplara göre haftalık bir grafik"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Plan, kullanım limitleri ve düğmeleriyle hesap kartları"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "İstatistik sekmesi: bu hafta ve bu ay harcanan tokenlar ve hesaplara göre haftalık bir grafik"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -724,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Telefonda bir izin sorusu, İzin Ver ve Reddet düğmeleriyle"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Video: telefonda yanıtlanan bir izin sorusu ve aynı anda Faustian penceresinde değişen aynı kart"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -752,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Durumları ve ilerlemeleriyle bir iş ağacı olarak gösterilen bir proje"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Video: bir işte Start, sohbetinin açılması, ajanın işi bitirmesi, ardından Review ve Accept, ve üst işin yeşile dönmesi"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "Bir çalıştırmanın kartı ve simülatörde çalışan bir iOS uygulamasıyla önizleme"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Video: Run'a tek tıklama, derleme, sohbetin yanındaki önizlemede iOS simülatöründe açılan uygulama ve ekranına iki dokunuş"
   },
   "docker.alt": {
     "en": "299f0abf",
