@@ -549,6 +549,19 @@ function deviceOps() {
     op('app.launch', 'Launches an installed app.', { device, bundle }),
     op('app.terminate', 'Ends a running app.', { device, bundle }),
     op('app.uninstall', 'Removes an app.', { device, bundle }),
+    // The shims' call (devices/shims.js, faustian.devices.inPreview): a command in a chat or a
+    // terminal wanted a device on screen; it is shown in the preview beside that chat instead. Only
+    // shows what is already running, so reading is enough.
+    {
+      name: 'device.surface',
+      grant: 'read',
+      description: 'Shows a running device in the preview beside the caller\'s chat (the shims\' call; boots nothing).',
+      args: {
+        platform: { type: 'string', description: 'ios or android.' },
+        device: { type: 'string', description: 'The device; the one booted last when left out.' },
+        why: { type: 'string', description: 'What the command did: open, activate, boot or emulator.' },
+      },
+    },
   ];
 }
 

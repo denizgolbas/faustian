@@ -12,6 +12,7 @@ const budget = require('./budget');
 const projects = require('./projects');
 const { Runs } = require('./runs');
 const { Screens, shotBuffer } = require('./screens');
+const windowsWatch = require('./windows');
 
 let android = null;
 try { android = require('./android'); } catch { /* not built in this version */ }
@@ -19,6 +20,8 @@ try { android = require('./android'); } catch { /* not built in this version */ 
 const DIR = () => path.join(os.homedir(), '.faustian', 'devices');
 const RECORD_MAX = 10 * 60 * 1000;
 const LIST_EVERY = 5000;
+/** How long a command's wish to see a device waits for it to boot (an emulator's first boot is slow). */
+const SURFACE_WAIT = 5 * 60 * 1000;
 
 /** The operations of the service, and whether each changes something. */
 const OPERATIONS = new Set([
@@ -26,7 +29,7 @@ const OPERATIONS = new Set([
   'device.screenshot', 'device.input', 'device.openUrl', 'device.push', 'device.location', 'device.appearance',
   'device.statusBar', 'device.privacy', 'device.record', 'device.apps', 'device.tools',
   'runs.configs', 'runs.list', 'run.start', 'run.status', 'run.stop', 'run.reload', 'run.save', 'app.logs',
-  'app.install', 'app.launch', 'app.terminate', 'app.uninstall',
+  'app.install', 'app.launch', 'app.terminate', 'app.uninstall', 'device.surface',
 ]);
 
 function readState() {
@@ -62,6 +65,8 @@ function resolve(list, handle) {
  * @param {(viewer: string, msg: object) => void} o.toViewer Sends a frame to one window.
  * @param {(text: object) => Promise<boolean>} o.confirm Asks the user in a window (for Link callers).
  * @param {object} [o.ios] The iOS functions; tests give fakes.
+ * @param {boolean} [o.watchWindows] Hide Simulator.app and emulator windows (devices/windows.js); the hub's.
+ * @param {object} [o.windowsIo] Fakes of that watch's processes and hiding, for tests.
  */
 function create(o) {
   const plat = { ios: o.ios || ios, android: 'android' in o ? o.android : android };
@@ -77,7 +82,7 @@ function create(o) {
       fs.renameSync(path.join(DIR(), 'state.json.tmp'), path.join(DIR(), 'state.json'));
     } catch (err) { o.log('device state not saved', { error: err.message }); }
   };
-  let settings = { idleMinutes: 20, memoryBudgetGB: 0, maxBooted: 3, keepOnExit: false, fps: 15, androidSdk: '' };
+  let settings = { idleMinutes: 20, memoryBudgetGB: 0, maxBooted: 3, keepOnExit: false, fps: 15, androidSdk: '', inPreview: false };
   let devices = [];
   let runtimes = [];
   let listMark = '';
@@ -101,6 +106,68 @@ function create(o) {
   });
 
   function touch(id) { state.lastUsed[id] = Date.now(); }
+
+  // ---------------------------------------------------------------- devices in the preview
+
+  /**
+   * Commands that wanted a device on screen (the shims, and the window watch): each waits until its
+   * device runs, then the windows are told to show it beside the chat that ran the command
+   * (`chat`: its id; '' for a terminal, which the focused window takes).
+   */
+  const pending = [];
+  let pendingTimer = null;
+  const shownAt = new Map();
+  /** The device each chat wanted last (`${platform}|${chat}` -> {handle, at}): "activate Simulator" means that one. */
+  const lastWanted = new Map();
+
+  function surface(args, chat) {
+    const platform = args.platform === 'android' ? 'android' : 'ios';
+    const device = String(args.device || '').trim();
+    const mark = `${platform}|${chat || ''}`;
+    // Simulator.app (and a window watch hiding it) may show up for any of these: look soon.
+    watch.soon();
+    if (device) { lastWanted.set(mark, { handle: device, at: Date.now() }); }
+    // A command without a device (Expo's "activate Simulator") right after one with a device (its
+    // boot) of the same chat means that device.
+    const recent = !device && lastWanted.get(mark);
+    if (!device && pending.some((p) => p.platform === platform && p.chat === String(chat || '') && p.device)) { return checkPending(); }
+    pending.push({ platform, device: device || (recent && Date.now() - recent.at < 5 * 60 * 1000 ? recent.handle : ''), chat: String(chat || ''), why: String(args.why || ''), at: Date.now(), before: new Set(devices.filter((d) => d.state === 'booted').map((d) => d.id)) });
+    o.log('device surface asked', { platform, device, why: args.why || '', chat: chat ? 'yes' : 'no' });
+    return checkPending();
+  }
+
+  /** The device a wish names, once it runs: the one named; else one booted since; else the one booted last. */
+  function pickFor(p) {
+    const mine = devices.filter((d) => d.platform === p.platform);
+    if (p.device) { const r = resolve(mine, p.device); return r.device && r.device.state === 'booted' ? r.device : null; }
+    const booted = mine.filter((d) => d.state === 'booted');
+    return booted.find((d) => !p.before.has(d.id)) || booted.sort((a, b) => String(b.lastBootedAt || '').localeCompare(String(a.lastBootedAt || '')))[0] || null;
+  }
+
+  async function checkPending() {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+    if (!pending.length) { return { shown: [] }; }
+    await refresh(true);
+    const shown = [];
+    for (const p of [...pending]) {
+      const d = pickFor(p);
+      if (!d && Date.now() - p.at < SURFACE_WAIT) { continue; }
+      pending.splice(pending.indexOf(p), 1);
+      if (!d) { o.log('device surface gave up', { platform: p.platform, device: p.device }); continue; }
+      const key = `${d.id}|${p.chat}`;
+      if (Date.now() - (shownAt.get(key) || 0) < 10000) { continue; }
+      shownAt.set(key, Date.now());
+      touch(d.id);
+      shown.push(d.id);
+      o.log('device surfaced', { device: d.name, id: d.id, why: p.why, chat: p.chat ? 'yes' : 'no' });
+      o.emit({ t: 'devEvent', kind: 'show', chat: p.chat, device: { id: d.id, name: d.name, runtime: d.runtime, platform: d.platform, state: 'booted' } });
+    }
+    if (pending.length) { pendingTimer = setTimeout(() => { checkPending().catch(() => {}); }, Number(process.env.FAUSTIAN_SURFACE_EVERY_MS) || 2000); pendingTimer.unref(); }
+    return { shown, waiting: pending.length };
+  }
+
+  const watch = windowsWatch.create({ log: o.log, surface: (args, chat) => { surface(args, chat).catch(() => {}); }, ...(o.windowsIo ? { io: o.windowsIo, platform: 'darwin' } : {}) });
 
   /** Re-reads the device list (at most every second unless `force`); tells windows when it changed. */
   async function refresh(force) {
@@ -171,7 +238,10 @@ function create(o) {
       touch(d.id);
       save();
       o.log('device boot', { device: d.name, id: d.id });
+      // A Simulator.app already running opens a window for any device booted: hidden at once.
+      watch.soon();
       try { await platformOf(d).boot(d.id, d); } catch (err) { delete state.booted[d.id]; save(); throw err; }
+      watch.soon();
     })();
     busyBoots.set(d.id, p);
     o.emit({ t: 'devEvent', kind: 'booting', id: d.id });
@@ -398,6 +468,7 @@ function create(o) {
       case 'app.launch': { const d = await find(args.device); const pid = await platformOf(d).launch(d.id, args.bundle); return { pid, device: await after(d) }; }
       case 'app.terminate': { const d = await find(args.device); await platformOf(d).terminate(d.id, args.bundle); return after(d); }
       case 'app.uninstall': { const d = await find(args.device); await platformOf(d).uninstall(d.id, args.bundle); return after(d); }
+      case 'device.surface': return surface(args, ctx.chat || '');
       default: throw new Error(`unknown device operation: ${op}`);
     }
   }
@@ -405,7 +476,7 @@ function create(o) {
   // ---------------------------------------------------------------- windows
 
   /** A window's screen viewer: frames of one device, newest when the window is ready. */
-  function watch(viewer, id, on) {
+  function watchScreen(viewer, id, on) {
     if (!on) { screens.unwatch(id, viewer); refresh(true); return; }
     touch(id);
     screens.watch(id, viewer, (frame, seq) => { touch(id); o.toViewer(viewer, { t: 'devFrame', device: id, seq, jpeg: frame.toString('base64') }); });
@@ -424,6 +495,15 @@ function create(o) {
   function configure(next) {
     if (!next) { return; }
     settings = { ...settings, ...next };
+    // The window watch hides real windows: only the hub turns it on, once a window says the setting
+    // is on (tests give fakes).
+    if (o.watchWindows || o.windowsIo) { watch.configure(settings.inPreview === true); }
+  }
+
+  /** "Bring Simulator To Front": the one way Simulator.app's own window is opened on purpose. */
+  async function front(udid) {
+    await watch.front().catch(() => {});
+    plat.ios.front(udid);
   }
 
   // The list is read every few seconds only while someone looks at it.
@@ -456,6 +536,8 @@ function create(o) {
   function close(shutDevices) {
     clearInterval(listTimer);
     clearInterval(idleTimer);
+    clearTimeout(pendingTimer);
+    watch.close();
     screens.stopAll();
     runs.close();
     for (const id of [...recordings.keys()]) { stopRecording(id).catch(() => {}); }
@@ -470,7 +552,7 @@ function create(o) {
     }
   }
 
-  return { call, watch, ack, listen, gone, configure, close, refresh, idleCheck, runs, screens, state: () => state, handles: (op) => OPERATIONS.has(op) };
+  return { call, watch: watchScreen, ack, listen, gone, configure, close, refresh, idleCheck, runs, screens, front, surface, windows: watch, state: () => state, handles: (op) => OPERATIONS.has(op) };
 }
 
 module.exports = { create, resolve, OPERATIONS };

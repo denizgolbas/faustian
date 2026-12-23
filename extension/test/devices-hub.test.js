@@ -79,6 +79,17 @@ async function main() {
   let refused = null;
   try { await c.call('devices.list'); } catch (err) { refused = err; }
   check('an agent without the devices grant is refused', refused && /devices grant/.test(refused.message), refused && refused.message);
+  // The shims' call (faustian.devices.inPreview) needs reading only, and names the agent's chat.
+  const wish = await c.call('device.surface', { platform: 'ios', device: 'no such device at all', why: 'open' });
+  check('an agent\'s command may ask to see a device (it waits for it to run)', wish.waiting === 1 && wish.shown.length === 0, JSON.stringify(wish));
+  const running = list.ok ? list.data.filter((d) => d.platform === 'ios' && d.state === 'booted') : [];
+  if (running.length) {
+    w.events.length = 0;
+    await c.call('device.surface', { platform: 'ios', device: running[0].id, why: 'boot' });
+    await sleep(200);
+    const shown = w.events.find((e) => e.kind === 'show');
+    check('the window is told to show it beside the agent\'s own chat', shown && shown.chat === 'c1' && shown.device.id === running[0].id, JSON.stringify(shown));
+  }
   c.close();
   const terminal = link.connect({ name: 'test', reconnect: false });
   const me = await terminal.call('whoami');
