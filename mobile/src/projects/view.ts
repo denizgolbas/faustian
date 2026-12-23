@@ -82,12 +82,13 @@ export function cardOf(P: Indexed): CardView {
   };
 }
 
-/** Projeler's order: waiting for you first, then at work, then the rest, finished last. */
+/** Projeler's order: waiting for you first, then a draft, then at work, then the rest, finished last. */
 export function rankOf(P: Indexed): number {
   const c = cardOf(P);
-  if (c.where.kind === 'done') { return 3; }
-  if (c.pill) { return 0; }
-  return c.agents.length ? 1 : 2;
+  if (c.where.kind === 'done') { return 4; }
+  if (c.pill && c.pill.kind !== 'draft') { return 0; }
+  if (c.pill) { return 1; }
+  return c.agents.length ? 2 : 3;
 }
 
 export type StepKind = 'done' | 'now' | 'later';

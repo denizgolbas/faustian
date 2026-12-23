@@ -2,8 +2,8 @@
 // Bar with the names and props the shared set in src/b/ is to have, kept here until it lands; then
 // these become re-exports. Plus the parts only these screens draw: the glass round button, the
 // pill, the progress ring, the step segments, the top bar and the action bar at the bottom.
-import type { ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, Image, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
+import { ActionSheetIOS, ActivityIndicator, Alert, Image, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EMBER, HEIGHT, RADIUS, SPACE, TYPE, usePalette, type Palette } from '../b/tokens';
@@ -52,44 +52,48 @@ export function accent(hex: string | null | undefined, pal: Palette): string {
 // ------------------------------------------------------------------ the shared set's names
 
 /** A raised surface (.card): radius 26, padding 20, a hairline and a soft shadow. */
-export function Card({ children, style, onPress, testID }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?(): void; testID?: string }) {
-  const pal = usePalette();
-  const look = [k.card, { backgroundColor: pal.s1, borderColor: pal.hair, shadowOpacity: pal.dark ? 0.5 : 0.1 }, style];
-  if (!onPress) { return <View style={look} testID={testID}>{children}</View>; }
-  return <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={({ pressed }) => [look, pressed && { opacity: 0.86 }]}>{children}</Pressable>;
-}
-
-export type ButtonKind = 'primary' | 'plain' | 'ghost' | 'red';
-
-/** A button (.btn): 52 tall; `size` 'wide' is a sheet's 56, 'small' 44. Ember only for `primary`. */
-export function Button({ title, onPress, kind = 'plain', size = 'normal', icon, disabled, busy, testID, style }: {
-  title: string; onPress(): void; kind?: ButtonKind; size?: 'normal' | 'wide' | 'small'; icon?: IconName; disabled?: boolean; busy?: boolean; testID?: string; style?: StyleProp<ViewStyle>;
+export function Card({ children, onPress, onLongPress, padding = SPACE.cardPad, style, testID }: {
+  children: ReactNode; tone?: 'hero' | 'err'; onPress?: () => void; onLongPress?: () => void; padding?: number; style?: StyleProp<ViewStyle>; testID?: string;
 }) {
   const pal = usePalette();
-  const h = size === 'wide' ? HEIGHT.sheetButton : size === 'small' ? HEIGHT.buttonSm : HEIGHT.button;
-  const r = size === 'wide' ? 19 : size === 'small' ? RADIUS.buttonSm : RADIUS.button;
+  const look = [k.card, { padding, backgroundColor: pal.s1, borderColor: pal.hair, shadowOpacity: pal.dark ? 0.5 : 0.1 }, style];
+  if (!onPress) { return <View style={look} testID={testID}>{children}</View>; }
+  return <Pressable testID={testID} accessibilityRole="button" onPress={onPress} onLongPress={onLongPress} style={({ pressed }) => [look, pressed && { opacity: 0.86 }]}>{children}</Pressable>;
+}
+
+export type ButtonKind = 'primary' | 'plain' | 'ghost' | 'line' | 'danger';
+export type ButtonSize = 'md' | 'wide' | 'sm';
+
+/** A button (.btn): 52 tall; 'wide' is a sheet's 56, 'sm' 44. Ember only for `primary`. */
+export function Button({ title, onPress, kind = 'plain', size = 'md', icon, disabled, loading, style, testID }: {
+  title: string; onPress?: () => void; kind?: ButtonKind; size?: ButtonSize; icon?: IconName; disabled?: boolean; loading?: boolean; style?: StyleProp<ViewStyle>; testID?: string;
+}) {
+  const pal = usePalette();
+  const h = size === 'wide' ? HEIGHT.sheetButton : size === 'sm' ? HEIGHT.buttonSm : HEIGHT.button;
+  const r = size === 'wide' ? 19 : size === 'sm' ? RADIUS.buttonSm : RADIUS.button;
   const pri = kind === 'primary';
-  const color = pri ? EMBER.on : kind === 'red' ? pal.err : kind === 'ghost' ? pal.tx2 : pal.tx;
+  const color = pri ? EMBER.on : kind === 'danger' ? pal.err : kind === 'ghost' ? pal.tx2 : pal.tx;
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled || !!busy }}
-      disabled={disabled || busy}
+      accessibilityState={{ disabled: !!disabled || !!loading }}
+      disabled={disabled || loading}
       onPress={onPress}
       style={({ pressed }) => [
         k.btn,
-        { height: h, borderRadius: r, paddingHorizontal: size === 'small' ? 18 : 20, backgroundColor: pri ? EMBER.base : kind === 'ghost' ? 'transparent' : pal.s3 },
+        { height: h, borderRadius: r, paddingHorizontal: size === 'sm' ? 18 : 20, backgroundColor: pri ? EMBER.base : kind === 'ghost' || kind === 'line' ? 'transparent' : pal.s3 },
+        kind === 'line' && { borderWidth: 1.5, borderColor: pal.hair2 },
         pri && { backgroundImage: `linear-gradient(180deg, ${EMBER.hi}, ${EMBER.base})` },
         pri && k.ember,
         (pressed || disabled) && { opacity: disabled ? 0.45 : 0.85 },
         style,
       ]}
     >
-      {busy ? <ActivityIndicator color={color} /> : (
+      {loading ? <ActivityIndicator color={color} /> : (
         <>
           {icon ? <Icon name={icon} color={color} size={20} /> : null}
-          <Text style={[k.btnText, { color, fontSize: size === 'small' ? 16 : 17 }]} numberOfLines={1}>{title}</Text>
+          <Text style={[k.btnText, { color, fontSize: size === 'sm' ? 16 : 17 }]} numberOfLines={1}>{title}</Text>
         </>
       )}
     </Pressable>
@@ -112,10 +116,10 @@ const AV = { s: { box: 32, r: 11, font: 15, badge: 16, pad: 2.5, off: 4 }, m: { 
  * badge. `color` is the account's own colour; it is drawn as the nearest of B's four. `ring` is
  * the colour of the gap around it in a stack.
  */
-export function Avatar({ name, color, tool, size = 'm', ring, dim }: { name: string; color?: string | null; tool?: string; size?: 's' | 'm' | 'l'; ring?: string; dim?: boolean }) {
+export function Avatar({ name, color, tool, size = 'm', ring }: { name: string; color?: string | null; tool?: string | null; size?: 's' | 'm' | 'l'; ring?: string }) {
   const pal = usePalette();
   const d = AV[size];
-  const c = dim ? pal.tx3 : accent(color, pal);
+  const c = accent(color, pal);
   const logo = tool ? TOOLS[tool] : undefined;
   return (
     <View style={[{ width: d.box, height: d.box, borderRadius: d.r, backgroundColor: mix(c, pal.s2, 0.17), borderWidth: 1, borderColor: alpha(c, 0.28), alignItems: 'center', justifyContent: 'center' }, ring ? { borderWidth: 2.5, borderColor: ring, width: d.box + 5, height: d.box + 5, borderRadius: d.r + 2.5 } : null]}>
@@ -129,54 +133,65 @@ export function Avatar({ name, color, tool, size = 'm', ring, dim }: { name: str
   );
 }
 
-/** A section's heading (.sh): 20 pt rounded, something small on the right. */
-export function Section({ title, right, onRight, style, rightStyle }: { title: string; right?: ReactNode; onRight?(): void; style?: StyleProp<ViewStyle>; rightStyle?: StyleProp<TextStyle> }) {
+/**
+ * A section's heading (.sh): 20 pt rounded, a small action on the right. `right` (this folder's
+ * own) puts something else there: the review's counts.
+ */
+export function Section({ title, action, right, style }: { title: string; action?: { title: string; onPress: () => void }; right?: ReactNode; style?: StyleProp<ViewStyle> }) {
   const pal = usePalette();
-  const r = typeof right === 'string' ? <Text style={[k.shRight, { color: pal.tx2 }, rightStyle]}>{right}</Text> : right;
   return (
     <View style={[k.sh, style]}>
       <Text style={[TYPE.section, { color: pal.tx }]} accessibilityRole="header">{title}</Text>
-      {onRight ? <Pressable hitSlop={12} accessibilityRole="button" onPress={onRight}>{r}</Pressable> : r}
+      {action ? <Pressable hitSlop={12} accessibilityRole="button" onPress={action.onPress}><Text style={[k.shRight, { color: pal.tx2 }]}>{action.title}</Text></Pressable> : right}
     </View>
   );
 }
 
-/** A grouped list (.list): radius 22, rows split by hairlines. */
-export function Group({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+/** What a row needs from its group: whether a line goes above it, and where the line starts. */
+const GroupCtx = createContext<{ first: boolean; inset: number }>({ first: true, inset: 62 });
+
+/** A grouped list (.list): radius 22, rows split by hairlines; `flat` rows' lines start at the left. */
+export function Group({ children, flat, style }: { children: ReactNode; header?: string; footer?: string; flat?: boolean; style?: StyleProp<ViewStyle> }) {
   const pal = usePalette();
-  return <View style={[k.group, { backgroundColor: pal.s1, borderColor: pal.hair }, style]}>{children}</View>;
+  const rows = Children.toArray(children).filter(isValidElement);
+  return (
+    <View style={[k.group, { backgroundColor: pal.s1, borderColor: pal.hair }, style]}>
+      {rows.map((row, i) => <GroupCtx.Provider key={row.key ?? i} value={{ first: i === 0, inset: flat ? 16 : 62 }}>{row}</GroupCtx.Provider>)}
+    </View>
+  );
 }
 
 /**
- * A row of a group (.li): something on the left, a title and a second line, something on the
- * right, a chevron when it opens something. `first` leaves out the hairline above it.
+ * A row of a group with room for what these screens say (a criterion and its evidence, a file and
+ * its counts): the title and second line wrap to two lines, the second line may take a colour.
  */
-export function Row({ left, title, sub, subColor, right, onPress, chevron, first, inset = 16, testID, titleStyle }: {
-  left?: ReactNode; title: ReactNode; sub?: ReactNode; subColor?: string; right?: ReactNode; onPress?(): void; chevron?: boolean; first?: boolean; inset?: number; testID?: string; titleStyle?: StyleProp<TextStyle>;
+export function ItemRow({ leading, title, sub, subColor, titleColor, right, onPress, chevron, testID }: {
+  leading?: ReactNode; title: string; sub?: string; subColor?: string; titleColor?: string; right?: ReactNode; onPress?: () => void; chevron?: boolean; testID?: string;
 }) {
   const pal = usePalette();
+  const place = useContext(GroupCtx);
   const body = (
     <>
-      {first ? null : <View style={[k.hair, { left: inset, backgroundColor: pal.hair }]} />}
-      {left}
+      {place.first ? null : <View style={[k.hair, { left: place.inset, backgroundColor: pal.hair }]} />}
+      {leading}
       <View style={{ flex: 1, minWidth: 0 }}>
-        {typeof title === 'string' ? <Text style={[TYPE.co, { color: pal.tx }, titleStyle]} numberOfLines={2}>{title}</Text> : title}
-        {typeof sub === 'string' ? <Text style={[k.rowSub, { color: subColor || pal.tx3 }]} numberOfLines={2}>{sub}</Text> : sub}
+        <Text style={[TYPE.co, { color: titleColor || pal.tx }]} numberOfLines={2}>{title}</Text>
+        {sub ? <Text style={[k.rowSub, { color: subColor || pal.tx3 }]} numberOfLines={2}>{sub}</Text> : null}
       </View>
       {right}
-      {chevron ? <Icon name="chevR" color={pal.tx3} size={18} /> : null}
+      {chevron ? <Icon name="chev-r" color={pal.tx3} size={18} /> : null}
     </>
   );
   if (!onPress) { return <View style={k.row} testID={testID}>{body}</View>; }
-  return <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={({ pressed }) => [k.row, pressed && { backgroundColor: pal.s3 }]}>{body}</Pressable>;
+  return <Pressable testID={testID} accessibilityRole="button" onPress={onPress} style={({ pressed }) => [k.row, pressed && { backgroundColor: pal.hair }]}>{body}</Pressable>;
 }
 
-/** A progress bar (.bar): `value` 0 to 1. */
-export function Bar({ value, color, thin, style }: { value: number; color?: string; thin?: boolean; style?: StyleProp<ViewStyle> }) {
+/** A progress bar (.bar): `value` 0 to 1; it fills the width it is given. */
+export function Bar({ value, color, thin }: { value: number; color?: string; thin?: boolean }) {
   const pal = usePalette();
   const h = thin ? 5 : 8;
   return (
-    <View style={[{ height: h, borderRadius: h / 2, backgroundColor: pal.s3, overflow: 'hidden' }, style]}>
+    <View style={{ height: h, borderRadius: h / 2, backgroundColor: pal.s3, overflow: 'hidden' }}>
       <View style={{ width: `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`, height: h, borderRadius: h / 2, backgroundColor: color || pal.ok }} />
     </View>
   );
@@ -185,7 +200,7 @@ export function Bar({ value, color, thin, style }: { value: number; color?: stri
 // ------------------------------------------------------------------ parts of these screens
 
 /** The round glass button of the top bars (.gb). */
-export function GlassButton({ icon, onPress, label, testID }: { icon: IconName; onPress(): void; label: string; testID?: string }) {
+export function GlassButton({ icon, onPress, label, testID }: { icon: IconName; onPress?: () => void; label: string; testID?: string }) {
   const pal = usePalette();
   return (
     <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={onPress}
@@ -196,7 +211,7 @@ export function GlassButton({ icon, onPress, label, testID }: { icon: IconName; 
 }
 
 /** A small rounded label (.pill): `tone` wait, ok, err or plain. */
-export function Pill({ text, tone = 'plain', icon }: { text: string; tone?: 'wait' | 'ok' | 'err' | 'plain'; icon?: IconName }) {
+export function Pill({ text, tone = 'plain', icon }: { text: string; icon?: IconName; tone?: 'wait' | 'err' | 'ok' | 'plain' }) {
   const pal = usePalette();
   const c = tone === 'wait' ? pal.wait : tone === 'ok' ? pal.ok : tone === 'err' ? pal.err : pal.tx2;
   const bg = tone === 'plain' ? pal.s3 : alpha(tone === 'wait' ? (pal.dark ? '#ffb547' : '#c77a00') : c, pal.dark ? 0.14 : 0.1);
@@ -250,7 +265,7 @@ export function Nav({ title, sub, right }: { title?: string; sub?: string; right
   const pal = usePalette();
   return (
     <View style={k.nav}>
-      <GlassButton icon="chevL" label="Back" testID="nav-back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/projeler'))} />
+      <GlassButton icon="chev-l" label="Back" testID="nav-back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/projeler'))} />
       <View style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
         {title ? <Text style={[TYPE.hl, { color: pal.tx, lineHeight: 21 }]} numberOfLines={1}>{title}</Text> : null}
         {sub ? <Text style={[TYPE.fn, { color: pal.tx2, marginTop: 1 }]} numberOfLines={1}>{sub}</Text> : null}

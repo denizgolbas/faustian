@@ -26,7 +26,7 @@ export default function Projects() {
   const q = (query || '').trim().toLocaleLowerCase(PW.locale);
   const list = [...projects]
     .filter((P) => !q || P.title.toLocaleLowerCase(PW.locale).includes(q))
-    .sort((a, b) => rankOf(a) - rankOf(b) || a.title.localeCompare(b.title, PW.locale));
+    .sort((a, b) => rankOf(a) - rankOf(b) || cardOf(b).agents.length - cardOf(a).agents.length || a.title.localeCompare(b.title, PW.locale));
   const open = (P: Indexed) => router.push({ pathname: '/project/[id]', params: { id: P.id } });
   return (
     <View style={{ flex: 1, backgroundColor: pal.bg, paddingTop: insets.top }}>
@@ -35,7 +35,7 @@ export default function Projects() {
         <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '500', color: pal.tx2 }} numberOfLines={1}>
           {projects.length && computer ? fillP(projects.length === 1 ? PW.countOneOn : PW.countOn, projects.length, computer) : computer}
         </Text>
-        <GlassButton icon={query === null ? 'search' : 'cross'} label={PW.search} testID="projects-search" onPress={() => setQuery(query === null ? '' : null)} />
+        <GlassButton icon={query === null ? 'search' : 'x'} label={PW.search} testID="projects-search" onPress={() => setQuery(query === null ? '' : null)} />
       </View>
       <View style={{ paddingHorizontal: 20, paddingTop: 6 }}>
         <Text style={[TYPE.d1, { color: pal.tx, letterSpacing: -0.8 }]} accessibilityRole="header">{PW.title}</Text>
@@ -99,12 +99,12 @@ function ProjectCard({ P, computer, chats, accounts, onPress }: { P: Indexed; co
       {c.draftOnly ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16 }}>
           <Text style={[TYPE.co, { flex: 1, color: pal.tx2 }]}>{PW.draftNote}</Text>
-          <Button size="small" title={PW.seeDraft} testID={`project-draft-${P.id}`} onPress={() => router.push({ pathname: '/project/[id]/plan', params: { id: P.id } })} />
+          <Button size="sm" title={PW.seeDraft} testID={`project-draft-${P.id}`} onPress={() => router.push({ pathname: '/project/[id]/plan', params: { id: P.id } })} />
         </View>
       ) : w.kind !== 'empty' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 18 }}>
           <Text style={{ fontFamily: TYPE.d1.fontFamily, fontSize: 28, lineHeight: 30, fontWeight: '700', color: c.quiet ? pal.tx2 : pal.tx, fontVariant: ['tabular-nums'] }}>%{c.percent}</Text>
-          {c.segs.length ? <Segs parts={c.segs} dim={c.quiet} /> : <Bar value={c.percent / 100} style={{ flex: 1, height: 6 }} />}
+          {c.segs.length ? <Segs parts={c.segs} dim={c.quiet} /> : <View style={{ flex: 1 }}><Bar thin value={c.percent / 100} /></View>}
         </View>
       ) : null}
       {c.agents.length ? (

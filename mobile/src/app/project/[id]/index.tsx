@@ -90,7 +90,7 @@ export default function ProjectScreen() {
 
         {steps.length ? (
           <>
-            <Section title={mode === 'seq' ? PW.order : PW.parts} right={steps.length > 1 ? (mode === 'seq' ? PW.inOrder : PW.allTogether) : undefined} onRight={steps.length > 1 ? more : undefined} />
+            <Section title={mode === 'seq' ? PW.order : PW.parts} action={steps.length > 1 ? { title: mode === 'seq' ? PW.inOrder : PW.allTogether, onPress: more } : undefined}  />
             {mode === 'seq' ? (
               <View style={{ paddingHorizontal: 2 }}>
                 {steps.map((s, i) => <StepRow key={s.it.id} P={P} s={s} last={i === steps.length - 1} gate={gate} chats={chats} accounts={accounts} />)}
@@ -124,7 +124,7 @@ function StepRow({ P, s, last, gate, chats, accounts }: { P: Indexed; s: Step; l
         : fillP(stepsOf(P, s.it.id).mode === 'seq' ? PW.nInOrder : PW.nTogether, kids.length);
   const open = () => (leaf ? router.push({ pathname: '/project/[id]/item/[item]', params: { id: P.id, item: s.it.id } }) : router.push({ pathname: '/project/[id]', params: { id: P.id, at: s.it.id } }));
   const node = s.kind === 'done'
-    ? <View style={[st.node, { backgroundColor: pal.ok }]}><Icon name="check" color={pal.dark ? '#05301c' : '#ffffff'} size={16} stroke={2.6} /></View>
+    ? <View style={[st.node, { backgroundColor: pal.ok }]}><Icon name="check" color={pal.dark ? '#05301c' : '#ffffff'} size={16} weight={2.4} /></View>
     : s.kind === 'now'
       ? <View style={[st.node, { backgroundColor: pal.tx, borderWidth: 0, shadowOpacity: 0 }]}><Text style={[st.num, { color: pal.bg }]}>{s.n}</Text></View>
       : <View style={[st.node, { backgroundColor: pal.s3 }]}><Text style={[st.num, { color: pal.tx2 }]}>{s.n}</Text></View>;
@@ -158,7 +158,7 @@ function Kids({ P, items, chats, accounts, style }: { P: Indexed; items: Item[];
         const look = agentLook(worker, chats, accounts);
         const sh = shares(P, it);
         const color = ps === 'question' || ps === 'permission' || ps === 'rev' ? pal.wait : ps === 'ok' ? pal.ok : pal.tx2;
-        const sub = leaf || !sh.n ? PW.part[ps] : `${PW.part[ps]} · ${sh.ok}/${sh.n}`;
+        const sub = leaf || !sh.n ? PW.part[ps] : `${ps === 'todo' && sh.ok ? PW.waitsStart2 : PW.part[ps]} · ${sh.ok}/${sh.n}`;
         const open = () => (leaf ? router.push({ pathname: '/project/[id]/item/[item]', params: { id: P.id, item: it.id } }) : router.push({ pathname: '/project/[id]', params: { id: P.id, at: it.id } }));
         return (
           <View key={it.id}>
@@ -170,7 +170,7 @@ function Kids({ P, items, chats, accounts, style }: { P: Indexed; items: Item[];
                 <Text style={{ fontSize: 16, lineHeight: 20, fontWeight: '500', color: pal.tx }} numberOfLines={1}>{it.title}</Text>
                 <Text style={{ fontSize: 14, lineHeight: 18, color }} numberOfLines={1}>{sub}</Text>
               </View>
-              {!leaf && sh.n && ps !== 'ok' ? <Bar thin value={percentOf(P, it) / 100} style={{ width: 48 }} /> : null}
+              {!leaf && sh.n && ps !== 'ok' ? <View style={{ width: 48 }}><Bar thin value={percentOf(P, it) / 100} /></View> : null}
               {ps === 'run' && leaf ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: pal.ok }} /> : null}
             </Pressable>
           </View>

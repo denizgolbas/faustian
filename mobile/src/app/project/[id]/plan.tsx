@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TYPE, usePalette } from '../../../b/tokens';
 import { accountName, agentLook, useNow, useProject, useRead } from '../../../projects/data';
 import { lastChat, since, type VersionItem } from '../../../projects/model';
-import { ActionBar, Avatar, Button, Empty, Fade, GlassButton, Group, menu, Nav, openChat, Pill, Row, Section } from '../../../projects/parts';
+import { ActionBar, Avatar, Button, Empty, Fade, GlassButton, Group, ItemRow, menu, Nav, openChat, Pill, Section } from '../../../projects/parts';
 import { draftView } from '../../../projects/view';
 import { fillP, PW } from '../../../projects/words';
 
@@ -66,7 +66,7 @@ export default function PlanScreen() {
       {!v.steps.length ? <Empty title={PW.noDraft} /> : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: insets.bottom + 200 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <Avatar size="l" name={look.name === '?' ? PW.planner : look.name} color={look.color} tool={look.tool} dim={!planner} />
+            <Avatar size="l" name={look.name === '?' ? PW.planner : look.name} color={look.color} tool={look.tool} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[TYPE.t2, { color: pal.tx, letterSpacing: -0.3 }]} numberOfLines={2}>{v.steps.length === 1 ? fillP(PW.proposedOne, who) : fillP(PW.proposed, who, v.steps.length)}</Text>
               {meta ? <Text style={[TYPE.sub, { color: pal.tx2, marginTop: 2 }]} numberOfLines={1}>{meta}</Text> : null}
@@ -99,13 +99,13 @@ export default function PlanScreen() {
                     {lines || after ? <Text style={[TYPE.sub, { color: pal.tx2 }]}>{[lines, after].filter(Boolean).join(' · ')}</Text> : null}
                     {s.item.description ? <Text style={[TYPE.co, { color: pal.tx2, marginTop: 4 }]} numberOfLines={3}>{s.item.description}</Text> : null}
                     {kids.length || crit ? (
-                      <Group style={{ marginTop: 10, borderRadius: 20 }}>
+                      <Group flat style={{ marginTop: 10, borderRadius: 20 }}>
                         {kids.map((c, j) => {
                           const m = markText(v.marks[c.title.trim().toLowerCase()] || '');
-                          return <Row key={c.key || c.title} first={!j} inset={16} title={c.title} titleStyle={{ fontWeight: '500' }} right={m ? <Pill tone={m === PW.marks.new ? 'ok' : 'wait'} text={m} /> : undefined} sub={c.criteria.length ? (c.criteria.length === 1 ? PW.critOne : fillP(PW.critN, c.criteria.length)) : undefined} />;
+                          return <ItemRow key={c.key || c.title} title={c.title} right={m ? <Pill tone={m === PW.marks.new ? 'ok' : 'wait'} text={m} /> : undefined} sub={c.criteria.length ? (c.criteria.length === 1 ? PW.critOne : fillP(PW.critN, c.criteria.length)) : undefined} />;
                         })}
                         {s.item.criteria.map((c, j) => (
-                          <Row key={`c${j}`} first={!kids.length && !j} inset={16} left={<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: pal.tx3, marginLeft: 4 }} />} title={c} titleStyle={{ color: pal.tx2, fontSize: 15, lineHeight: 20 }} />
+                          <ItemRow key={`c${j}`} leading={<View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: pal.tx3, marginLeft: 4 }} />} title={c} titleColor={pal.tx2} />
                         ))}
                       </Group>
                     ) : null}
@@ -118,8 +118,8 @@ export default function PlanScreen() {
           {v.removed.length ? (
             <>
               <Section title={PW.removed} style={{ marginTop: 6 }} right={String(v.removed.length)} />
-              <Group>
-                {v.removed.map((r, i) => <Row key={r.title} first={!i} title={r.title} titleStyle={{ color: pal.tx2, textDecorationLine: 'line-through' }} />)}
+              <Group flat>
+                {v.removed.map((r, i) => <ItemRow key={r.title} title={r.title} titleColor={pal.tx2} />)}
               </Group>
             </>
           ) : null}
@@ -130,8 +130,8 @@ export default function PlanScreen() {
         <>
           <Fade height={220} />
           <ActionBar note={v.total === 1 ? PW.approveNoteOne : fillP(PW.approveNote, v.total)}>
-            <Button title={PW.discard} kind="red" style={{ flex: 1 }} testID="plan-discard" busy={busy === 'discard'} onPress={discard} />
-            <Button title={PW.approve} kind="primary" style={{ flex: 1 }} testID="plan-accept" busy={busy === 'accept'} onPress={() => run('accept')} />
+            <Button title={PW.discard} kind="danger" style={{ flex: 1 }} testID="plan-discard" loading={busy === 'discard'} onPress={discard} />
+            <Button title={PW.approve} kind="primary" style={{ flex: 1 }} testID="plan-accept" loading={busy === 'accept'} onPress={() => run('accept')} />
           </ActionBar>
         </>
       ) : null}

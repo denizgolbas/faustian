@@ -37,7 +37,8 @@ test('a project with only a draft offers it; a finished one ranks last', () => {
   const done = project([{ id: 'x', status: 'accepted' }, { id: 'y', status: 'accepted' }]);
   expect(cardOf(done).where.kind).toBe('done');
   expect(cardOf(done).percent).toBe(100);
-  expect(rankOf(done)).toBe(3);
+  expect(rankOf(done)).toBe(4);
+  expect(rankOf(draft)).toBe(1);
 });
 
 test('steps in order: done before the first unfinished one, later after it', () => {
