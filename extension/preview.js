@@ -93,6 +93,13 @@ class PreviewPanel {
      * (`(chat, id) => void`, agentbrowser.js).
      */
     this.onAgentStop = null;
+    /**
+     * Set by extension.js: where the page goes instead of a tab of its own, or null for a tab. With
+     * the shell on, it is Ajanlar's right column (shell/preview.js): an object with what this class
+     * uses of a WebviewPanel.
+     * @type {(() => any)|null}
+     */
+    this.surface = null;
     /** Whether the page reached the editor's browser: null until it says, then true or false. */
     this.bridge = null;
     /** Agents' steps handed to the editor's browser, waiting for its answer: id → done. */
@@ -326,6 +333,8 @@ class PreviewPanel {
   show(chat, files, chatColumn, select, sub) {
     this.current = { chat, files, select: select || files[0] || (sub ? `sub:${sub.id}` : null), sub: sub || null };
     this.subMark = '';
+    // In the shell's column the preview is always there (its "+ Browser" too): it is made at once.
+    if (!this.panel && this.surface && this.surface()) { this.openPanel(); return; }
     if (!this.panel) {
       const browsers = this.browsers && chat && chat.id ? this.browsers.list({ id: chat.id, sessionId: chat.sessionId }).length : 0;
       if (!files.length && !sub && !browsers && !/^(sim|run|dk|web):/.test(String(this.current.select || ''))) { return; }
@@ -339,7 +348,8 @@ class PreviewPanel {
   /** Creates the tab (in `column`), showing what `current` holds. */
   openPanel(column) {
     if (this.panel) { return; }
-    this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: column || vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
+    const surface = this.surface ? this.surface() : null;
+    this.panel = surface || vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: column || vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
     this.panel.iconPath = new vscode.ThemeIcon('eye');
     this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
     this.panel.onDidDispose(() => {
@@ -401,8 +411,13 @@ class PreviewPanel {
     this.panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media'), ...folders] };
   }
 
-  /** Address of a file for the page; the modified time makes a rewritten file show its new content. */
-  src(file) {
+  /**
+   * Address of a file for the page; the modified time makes a rewritten file show its new content.
+   * @param {boolean} [thumb] for a card of the strip
+   */
+  src(file, thumb) {
+    // The shell's page cannot be given the files' folders (that would load it again): it gets data.
+    if (typeof this.panel.dataSrc === 'function') { return this.panel.dataSrc(file, !!thumb); }
     let version = 0;
     try { version = Math.round(fs.statSync(file).mtimeMs); } catch { /* shown as missing by the page */ }
     return `${this.panel.webview.asWebviewUri(vscode.Uri.file(file))}?v=${version}`;
@@ -419,7 +434,7 @@ class PreviewPanel {
         return { path: file, name: u ? (u.host + u.pathname).replace(/\/$/, '') : file, ext: '', where: u ? u.host : '', host: u ? u.host : '', kind };
       }
       const card = { path: file, name: path.basename(file), ext: path.extname(file).toLowerCase(), where: path.dirname(file).replace(HOME, '~'), kind };
-      if (kind === 'image') { card.src = this.src(file); }
+      if (kind === 'image') { card.src = this.src(file, true); }
       else if (kind === 'text' || kind === 'markdown') { card.text = (readText(file) || '').split('\n').slice(0, 14).map((l) => l.slice(0, 60)).join('\n'); }
       return card;
     });

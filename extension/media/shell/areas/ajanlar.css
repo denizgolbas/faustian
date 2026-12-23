@@ -62,6 +62,34 @@
 .ajanlar.ajan .none h1 { font-size: 17px; color: var(--tx); }
 
 .ajanlar.ajan .ctxp { display: flex; flex-direction: column; overflow: hidden; }
+
+/* The editor's preview over the right column's Önizleme (shell/preview.js; ajanlar.js placePreview).
+   Its own styles come scoped under .a-pvbox, ahead of these, which fit it to the column as 2-ajan
+   draws it: the cards in a row on top (.thumbs), the card shown below them as the document (.doc). */
+.ajanlar.ajan .pvslot { flex: 1; min-height: 0; }
+.ajanlar.a-pvbox { position: fixed; z-index: 5; left: 0; top: 0; width: 360px; height: 400px; display: flex; flex-direction: column; overflow: hidden; background: transparent; color: var(--tx); font: 12.5px var(--sans); }
+.ajanlar.a-pvbox.off { visibility: hidden; pointer-events: none; }
+.ajanlar.a-pvbox #body { display: contents; }
+.ajanlar.a-pvbox #strip { order: 0; flex: none; width: auto; flex-direction: row; align-items: stretch; gap: 8px; padding: 12px; border: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.ajanlar.a-pvbox #strip.single { display: flex; }
+.ajanlar.a-pvbox #strip .card { width: 84px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg2); }
+.ajanlar.a-pvbox #strip .card:hover { border-color: var(--line2); }
+.ajanlar.a-pvbox #strip .card.on { border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember); }
+.ajanlar.a-pvbox #strip .thumb { height: 58px; background: var(--bg0); }
+.ajanlar.a-pvbox #strip .thumb .type { font: 600 13px var(--sans); color: var(--tx3); letter-spacing: 0; }
+.ajanlar.a-pvbox #strip .sub-thumb b { font-size: 10.5px; } .ajanlar.a-pvbox #strip .sub-thumb small { font-size: 9.5px; }
+.ajanlar.a-pvbox #strip .cap { font-size: 10.5px; padding: 4px 6px; color: var(--tx2); border-top: 0; }
+.ajanlar.a-pvbox #strip .bbadge { font-size: 8.5px; }
+.ajanlar.a-pvbox #strip .bplus { width: 84px; border-radius: 9px; border-color: var(--line2); color: var(--tx2); white-space: normal; }
+.ajanlar.a-pvbox #strip .bplus:hover { color: var(--tx); background: var(--bg3); }
+.ajanlar.a-pvbox #head { order: 1; margin: 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--bg0); }
+.ajanlar.a-pvbox #head .dot, .ajanlar.a-pvbox #head b, .ajanlar.a-pvbox #head [data-act="newBrowser"] { display: none; }
+.ajanlar.a-pvbox #head small { color: var(--tx2); }
+.ajanlar.a-pvbox #head button { border-color: var(--line); background: transparent; color: var(--tx2); border-radius: 7px; }
+.ajanlar.a-pvbox #head button:hover { background: var(--bg3); color: var(--tx); }
+.ajanlar.a-pvbox #main { order: 2; flex: 1; min-height: 0; margin: 0 12px 12px; border: 1px solid var(--line); border-top-color: var(--line); border-radius: 0 0 12px 12px; background: var(--bg0); }
+.ajanlar.a-pvbox .empty { border: 0; border-radius: 0; }
+.ajanlar.a-pvbox #main .empty { color: var(--tx3); }
 .ajanlar.ajan .aj-tabs, .ajanlar.rv .aj-tabs { display: flex; gap: 2px; padding: 10px 10px 0; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
 .ajanlar.ajan .aj-tabs a { padding: 7px 11px 9px; font-size: 12.5px; color: var(--tx2); display: flex; gap: 6px; align-items: center; border-bottom: 2px solid transparent; cursor: default; white-space: nowrap; }
 .ajanlar.ajan .aj-tabs a:hover { color: var(--tx); }

@@ -202,7 +202,9 @@ function register(shell, deps) {
     data: () => area.data(),
     onMessage: (msg) => area.onMessage(msg),
     onArea: () => area.viewChanged(),
-    onReady: () => { area.framesAsked.clear(); },
+    // The page was loaded again: the chats' frames and the preview are made again in it.
+    onReady: () => { area.framesAsked.clear(); if (area.pv) { area.pv.mount(); } },
+    onClose: () => { if (area.pv) { area.pv.dispose(); area.pv = null; } },
   });
   return area;
 }
@@ -223,6 +225,22 @@ class Ajanlar {
     this.mdRender = null;
     /** Kod's agent dock (shell/kod.js), which shows the chats too: it gets every message a chat's page gets. */
     this.dock = null;
+    /** The preview in the right column (shell/preview.js), made when PreviewPanel first asks for it. */
+    this.pv = null;
+  }
+
+  /**
+   * Where the preview (preview.js) draws while the shell holds the chats: the right column's
+   * Önizleme, the same for every chat (PreviewPanel shows the chat in front). One at a time.
+   */
+  previewHost() {
+    if (!this.pv || this.pv.gone) {
+      const { PreviewHost } = require('../preview');
+      this.pv = new PreviewHost(this);
+      const pv = this.pv;
+      pv.onDidDispose(() => { if (this.pv === pv) { this.pv = null; } });
+    }
+    return this.pv;
   }
 
   log(what, data) { this.deps.log(what, data); }
@@ -263,11 +281,12 @@ class Ajanlar {
       if (before) { before.viewChanged(); }
       host.viewChanged();
     }
+    if (this.pv) { this.pv.viewChanged(); }
     if (toFront) { this.shell.setArea('ajanlar'); } else { this.shell.refresh(); }
   }
 
-  /** The area shown or the shell's tab changed: the chat shown may have become (in)active. */
-  viewChanged() { if (this.shown) { this.shown.viewChanged(); } }
+  /** The area shown or the shell's tab changed: the chat shown may have become (in)active, and the preview with it. */
+  viewChanged() { if (this.shown) { this.shown.viewChanged(); } if (this.pv) { this.pv.viewChanged(); } }
 
   /** attachPanel set the chat's page: a frame made before is made again. */
   reload(host) {
@@ -818,8 +837,11 @@ class Ajanlar {
         if (m.route === 'review') { if (!held(m.chat)) { return; } this.reviewId = m.chat; }
         this.route = m.route;
         this.shell.refresh();
+        if (this.pv) { this.pv.viewChanged(); }
         return;
       }
+      // The preview's page in the right column (shell/preview.js checks what it passes on).
+      case 'pv': if (this.pv) { this.pv.receive(m.msg); } return;
       case 'act': this.act(m); return;
       case 'preview': {
         const host = held(m.chat);
