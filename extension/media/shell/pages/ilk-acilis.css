@@ -77,14 +77,14 @@
 @media (max-width: 1100px) { .w-cols { grid-template-columns: 1fr; max-height: none; } .w-st { min-height: 0; } .w-wrap { padding: 24px; } }
 
 /* Gruplar: a box per group to drag accounts between */
-.w-gbs { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
-.w-gbs .w-gb { --g: var(--info); min-height: 96px; border-color: color-mix(in srgb, var(--g) 35%, transparent); background: color-mix(in srgb, var(--g) 4%, transparent); }
-.w-gbs .w-gb .gt { color: var(--g); background: color-mix(in srgb, var(--g) 13%, transparent); }
-.w-gbs .w-gb.none { border-style: dashed; }
-.w-gbs .w-gb.over, .w-newg.over { border-color: var(--ember); background: var(--ember-soft); }
-.w-gbs .w-ac[draggable="true"] { cursor: grab; }
-.w-gbs .w-ac.drag { opacity: .45; }
-.w-dropto { font-size: 12px; padding: 8px 0; }
-.w-newg { all: unset; box-sizing: border-box; border: 1.5px dashed var(--line2); border-radius: 14px; padding: 12px; text-align: center; font-size: 12px; color: var(--tx3); cursor: default; }
-.w-newg:focus-visible { outline: 1px solid var(--ember); }
-.w-gbs .w-ac.add { align-self: flex-start; }
+.w-wrap .w-gbs { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
+.w-wrap .w-gbs .w-gb { --g: var(--info); min-height: 96px; border-color: color-mix(in srgb, var(--g) 35%, transparent); background: color-mix(in srgb, var(--g) 4%, transparent); }
+.w-wrap .w-gbs .w-gb .gt { position: static; flex: none; height: auto; color: var(--g); background: color-mix(in srgb, var(--g) 13%, transparent); }
+.w-wrap .w-gbs .w-gb.none { border-style: dashed; }
+.w-wrap .w-gbs .w-gb.over, .w-wrap .w-newg.over { border-color: var(--ember); background: var(--ember-soft); }
+.w-wrap .w-gbs .w-ac[draggable="true"] { cursor: grab; }
+.w-wrap .w-gbs .w-ac.drag { opacity: .45; }
+.w-wrap .w-dropto { font-size: 12px; padding: 8px 0; }
+.w-wrap .w-newg { all: unset; box-sizing: border-box; border: 1.5px dashed var(--line2); border-radius: 14px; padding: 12px; text-align: center; font-size: 12px; color: var(--tx3); cursor: default; }
+.w-wrap .w-newg:focus-visible { outline: 1px solid var(--ember); }
+.w-wrap .w-gbs .w-ac.add { align-self: flex-start; }
