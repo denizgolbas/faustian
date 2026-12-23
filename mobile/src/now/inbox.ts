@@ -7,6 +7,7 @@ import type { AccountUsage } from '../link/usage';
 import { useProjects } from '../projects/data';
 import { lastChat, reviewQueue, type Indexed, type Item } from '../projects/model';
 import { useLink } from '../state';
+import { usePendingCount } from './decide';
 import { useAccounts, useFollowed } from './hooks';
 import { accountCards, nowGroups, questionOf, type AccountCard, type Question } from './model';
 
@@ -71,5 +72,16 @@ export function useInboxCount(): number {
   const link = useLink();
   const { projects } = useProjects();
   const g = nowGroups(link.chats);
-  return g.waiting.length + g.failed.length + reviewQueue(projects).length;
+  const answered = usePendingCount();
+  return Math.max(0, g.waiting.length - answered) + g.failed.length + reviewQueue(projects).length;
+}
+
+/**
+ * The command a permission is for, to show in code type: the one-line command, or the title of a
+ * command whose detail is longer (a tool of kind `execute`); '' when it is not a command.
+ */
+export function commandOf(q: Question | null): string {
+  if (!q) { return ''; }
+  if (q.code) { return q.text; }
+  return q.item.toolKind === 'execute' ? String(q.item.title || '').trim() : '';
 }

@@ -32,7 +32,7 @@ export function Sheet({ children, footer, full, style }: { children: ReactNode; 
   const p = usePalette();
   const insets = useSafeAreaInsets();
   if (!full) {
-    return <View style={[{ backgroundColor: p.s2, paddingHorizontal: 22, paddingTop: 30, paddingBottom: Math.max(30, insets.bottom + 8) }, style]}>{children}</View>;
+    return <View style={[{ backgroundColor: p.s2, paddingHorizontal: 22, paddingTop: 30, paddingBottom: 4 }, style]}>{children}</View>;
   }
   return (
     <View style={{ flex: 1, backgroundColor: p.s2 }}>

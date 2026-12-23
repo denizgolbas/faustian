@@ -35,6 +35,11 @@ export async function post(conn: Poster, chat: string, msg: Record<string, unkno
   return true;
 }
 
+/** How many answers wait for their moment to undo (their cards are gone already). */
+export function usePendingCount(): number {
+  return useSyncExternalStore(subscribe, get, get).length;
+}
+
 /** The answers waiting for their moment to undo; and the functions to answer, undo and send now. */
 export function useDecisions() {
   const { connection } = useLink();

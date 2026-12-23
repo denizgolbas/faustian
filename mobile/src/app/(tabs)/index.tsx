@@ -13,7 +13,7 @@ import type { ChatSummary } from '../../link/connection';
 import { resetText } from '../../link/usage';
 import { ago } from '../../now/model';
 import { useLastSeen } from '../../now/hooks';
-import { useInbox, type InboxCard } from '../../now/inbox';
+import { commandOf, useInbox, type InboxCard } from '../../now/inbox';
 import { post, useDecisions } from '../../now/decide';
 import { Swipe } from '../../now/Swipe';
 import { useLink } from '../../state';
@@ -102,7 +102,7 @@ export default function Now() {
               case 'review':
                 return (
                   <Card key={c.key} testID="now-review" onPress={() => router.push({ pathname: '/project/[id]', params: { id: c.P.id, item: c.it.id } })}>
-                    <Who name={c.who.name} color={c.who.color} tool={c.who.tool} where={[c.P.title, computer]} kind={{ icon: 'eye', text: N.kindReview }} />
+                    <Who name={c.who.name} color={c.who.color} tool={c.who.tool} where={[c.who.name === c.P.title ? '' : c.P.title, computer]} kind={{ icon: 'eye', text: N.kindReview }} />
                     <Txt v="t2" style={{ marginTop: 16 }} numberOfLines={3}>{c.it.title}</Txt>
                   </Card>
                 );
@@ -162,11 +162,12 @@ function Who({ name, color, tool, where, kind }: { name: string; color?: string;
 function PermCard({ card, computer, hero, onAllow, onDeny }: { card: Extract<InboxCard, { kind: 'perm' }>; computer: string; hero: boolean; onAllow: () => void; onDeny: () => void }) {
   const { chat, q } = card;
   const open = () => router.push({ pathname: '/permission', params: { key: chat.key } });
+  const command = commandOf(q);
   return (
     <Card tone={hero ? 'hero' : undefined} testID="now-waiting" onPress={open}>
       <Who name={chat.nickname} color={chat.color} tool={chat.tool} where={[chat.project, computer]} kind={{ icon: 'term', text: N.kindPerm, tone: 'wait' }} />
-      <Txt v="t2" style={{ marginTop: 16 }} numberOfLines={3}>{!q ? N.wantsThis : q.code ? N.wantsCommand : q.text}</Txt>
-      {q?.code ? <View style={{ marginTop: 12 }}><Cmd text={q.text} lines={2} /></View> : null}
+      <Txt v="t2" style={{ marginTop: 16 }} numberOfLines={3}>{!q ? N.wantsThis : command ? N.wantsCommand : q.text}</Txt>
+      {command ? <View style={{ marginTop: 12 }}><Cmd text={command} lines={2} /></View> : null}
       {q?.pair ? (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
           <Button testID="now-deny" title={N.deny} onPress={onDeny} style={{ flex: 1 }} />

@@ -8,6 +8,7 @@ import { waitingPermission } from '../chat/model';
 import { fill } from '../i18n';
 import { useFollowed } from '../now/hooks';
 import { questionOf } from '../now/model';
+import { commandOf } from '../now/inbox';
 import { postDecision } from '../now/decide';
 import { useLink } from '../state';
 import { Avatar, Button, Cmd, GlassButton, Icon, Sheet, Spin, Txt, usePalette } from '../b';
@@ -28,6 +29,7 @@ export default function Permission() {
   const options: { id: string; kind: string }[] = q && Array.isArray(q.item.options) ? q.item.options : [];
   const always = options.find((o) => o.kind === 'allow_always');
   const folder = String(full?.meta?.project || chat?.project || '');
+  const command = commandOf(q);
   const account = [chat?.toolName, chat?.accountLabel].filter(Boolean).join(' ');
 
   const answer = async (option: string | undefined, faceId: string | null) => {
@@ -51,8 +53,8 @@ export default function Permission() {
         full && full.meta ? <Txt v="co" color={p.tx2} style={{ marginTop: 22 }}>{P.gone}</Txt> : <View style={{ marginTop: 30, marginBottom: 20 }}><Spin /></View>
       ) : (
         <>
-          <Txt v="t1" style={{ marginTop: 22 }}>{q.code ? P.runThis : P.allowThis}</Txt>
-          {q.code ? <View style={{ marginTop: 16 }}><Cmd big text={q.text} lines={6} /></View> : <Txt v="co" color={p.tx2} style={{ marginTop: 12 }}>{q.text}</Txt>}
+          <Txt v="t1" style={{ marginTop: 22 }}>{command ? P.runThis : P.allowThis}</Txt>
+          {command ? <View style={{ marginTop: 16 }}><Cmd big text={command} lines={6} /></View> : <Txt v="co" color={p.tx2} style={{ marginTop: 12 }}>{q.text}</Txt>}
           {folder ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 14 }}>
               <Icon name="folder" size={20} color={p.tx2} />

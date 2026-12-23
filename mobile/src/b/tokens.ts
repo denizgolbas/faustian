@@ -1,6 +1,7 @@
 // Direction B ("focused and expressive"): the phone's design tokens, from
 // docs/plans/redesign/phone-v2-B (b.css and README.md on branch design/phone-b). Screens take
 // colours, type, spacing and shapes from here, never by hand.
+import { createContext, useContext } from 'react';
 import { Platform, useColorScheme } from 'react-native';
 
 export type Palette = {
@@ -42,14 +43,19 @@ export const LIGHT: Palette = {
   dark: false,
 };
 
-/** The palette for the system's light or dark setting. */
+/** A part of the screen that keeps one palette whatever the theme (the camera is always dark). */
+export const PaletteScope = createContext<Palette | null>(null);
+
+/** The palette for the system's light or dark setting (or the PaletteScope around). */
 export function usePalette(): Palette {
-  return useColorScheme() === 'light' ? LIGHT : DARK;
+  const scheme = useColorScheme();
+  const forced = useContext(PaletteScope);
+  return forced || (scheme === 'light' ? LIGHT : DARK);
 }
 
 /** SF Pro Rounded on iOS for titles and numbers; the system font elsewhere. */
 const ROUND = Platform.select({ ios: 'ui-rounded', default: undefined });
-const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
+const MONO = Platform.select({ ios: 'ui-monospace', default: 'monospace' });
 
 /** The type scale (size / line height / weight), README "Type". */
 export const TYPE = {

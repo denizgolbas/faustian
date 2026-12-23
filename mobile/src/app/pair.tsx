@@ -13,7 +13,7 @@ import { pair, PairError, type Connection } from '../link/connection';
 import { parsePairLink, type PairLink } from '../link/pairlink';
 import { fill, W } from '../i18n';
 import { CLIENT, deviceName, useLink } from '../state';
-import { Button, computerIcon, GlassButton, Icon, Spin, Txt, usePalette, DARK, TYPE } from '../b';
+import { Button, computerIcon, GlassButton, Icon, PaletteScope, Spin, Txt, usePalette, DARK, TYPE } from '../b';
 import { ek } from '../b/ek';
 import { currentPrefs } from '../b/prefs';
 import { B } from '../b/words';
@@ -114,6 +114,7 @@ export default function Pair() {
 
   const scanning = step.kind === 'scan' && !!permission?.granted;
   return (
+    <PaletteScope.Provider value={DARK}>
     <View style={{ flex: 1, backgroundColor: '#121110' }}>
       {/* The camera, or its warm dark stand-in, behind every step. */}
       {scanning || step.kind === 'pairing' || step.kind === 'compare'
@@ -137,6 +138,7 @@ export default function Pair() {
         </View>
       ) : null}
     </View>
+    </PaletteScope.Provider>
   );
 }
 

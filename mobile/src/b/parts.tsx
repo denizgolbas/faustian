@@ -55,8 +55,8 @@ export function Cmd({ text, big, lines = 3 }: { text: string; big?: boolean; lin
   const p = usePalette();
   return (
     <View style={{ flexDirection: 'row', gap: 10, paddingVertical: big ? 16 : 14, paddingHorizontal: big ? 18 : 16, borderRadius: 15, backgroundColor: p.dark ? p.s3 : '#f1f0ec' }}>
-      <Text style={[TYPE.cmd, { color: p.tx3 }]}>$</Text>
-      <Text style={[TYPE.cmd, { color: p.tx, flex: 1 }]} numberOfLines={lines}>{text}</Text>
+      <Text style={[TYPE.cmd, { color: p.tx3, fontWeight: '400' }]}>$</Text>
+      <Text style={[TYPE.cmd, { color: p.tx, flex: 1, fontWeight: '400' }]} numberOfLines={lines}>{text}</Text>
     </View>
   );
 }
