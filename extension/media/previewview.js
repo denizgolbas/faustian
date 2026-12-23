@@ -7,9 +7,11 @@ const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(Stri
 const head = document.getElementById('head');
 const strip = document.getElementById('strip');
 const main = document.getElementById('main');
-let state = { chat: null, files: [], sub: null, sims: [], runs: [], docker: [] };
+let state = { chat: null, files: [], sub: null, sims: [], runs: [], docker: [], browsers: [] };
 /** Docker's cards (logs, inspect): drawn by dockerview.js. */
 const DK = window.FaustianDocker;
+/** Browser cards: drawn by browsercard.js (the editor's preview only; not on the phone). */
+const BC = window.FaustianBrowser;
 let selected = null;
 /** The newest picture of a device, drawn again when its view is rebuilt. */
 let lastFrame = null;
@@ -342,6 +344,14 @@ async function showContent(c) {
   const token = ++drawing;
   main.onclick = null;
   let extra = {};
+  // A browser card's page is hidden while anything else is shown (and kept, with its state).
+  if (BC && c.kind !== 'browser') { BC.leave(); }
+  if (c.kind === 'browser') {
+    if (!BC) { return; }
+    BC.show(c, main, vscodeApi);
+    vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: 'browser', bridge: BC.ready() });
+    return;
+  }
   if (c.kind === 'subagent') { showSub(c.sub, true); return; }
   shownSub = null;
   if (c.kind === 'sim') { showSim(c); vscodeApi.postMessage({ type: 'rendered', file: c.file, kind: 'sim', touch: c.touch }); return; }
@@ -387,6 +397,8 @@ function thumb(f) {
   return `<span class="type">${esc(f.ext.replace('.', '').toUpperCase() || 'FILE')}</span>`;
 }
 
+const hostOf = (u) => { try { return new URL(u).host; } catch { return ''; } };
+
 function select(file) {
   selected = file;
   for (const card of strip.children) { card.classList.toggle('on', card.dataset.file === file); }
@@ -395,9 +407,11 @@ function select(file) {
   const sim = (state.sims || []).find((s) => s.key === file);
   const run = (state.runs || []).find((r) => r.key === file);
   const dk = (state.docker || []).find((d) => d.key === file);
+  const web = (state.browsers || []).find((b) => b.key === file);
   const openButton = head.querySelector('[data-act="open"]');
-  if (openButton) { openButton.style.display = sub || dk || (sim && sim.platform === 'android') ? 'none' : ''; openButton.textContent = T(run ? 'runLog' : sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
-  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : run ? `${run.device.name} · ${runWords(run)}` : dk ? `${dk.title} · ${dk.sub || ''}` : '';
+  // A browser card has its own buttons in its bar.
+  if (openButton) { openButton.style.display = sub || dk || web || (sim && sim.platform === 'android') ? 'none' : ''; openButton.textContent = T(run ? 'runLog' : sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
+  head.querySelector('small').textContent = f ? `${f.name} · ${f.where}` : sub ? `${T('vSubagent')} · ${sub.title || sub.agentType || ''}` : sim ? `${sim.name} · ${sim.runtime || ''}` : run ? `${run.device.name} · ${runWords(run)}` : dk ? `${dk.title} · ${dk.sub || ''}` : web ? `${T('browserTitle')} · ${hostOf(BC.urlOf(web.key) || web.url) || T('browserBlank')}` : '';
   vscodeApi.postMessage({ type: 'select', file });
 }
 
@@ -407,20 +421,24 @@ function draw() {
   const sims = state.sims || [];
   const runs = state.runs || [];
   const docker = DK ? state.docker || [] : [];
-  head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length || sims.length || runs.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}`;
-  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length + runs.length + docker.length > 1 ? '' : 'single';
-  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + runs.map(runCard).join('') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('') + docker.map((d) => DK.card(d)).join('');
-  if (!state.files.length && !state.sub && !sims.length && !runs.length && !docker.length) {
+  const browsers = BC ? state.browsers || [] : [];
+  head.innerHTML = `<span class="dot"></span><b>${esc(chat.title || '')}</b><small></small>${state.files.length || sims.length || runs.length ? `<button data-act="open">${esc(T('previewOpen'))}</button>` : ''}${BC ? `<button data-act="newBrowser" title="${esc(T('browserNewTip'))}">+ ${esc(T('browserTitle'))}</button>` : ''}`;
+  // With a browser card the strip stays, for its "+".
+  strip.className = state.files.length + (state.sub ? 1 : 0) + sims.length + runs.length + docker.length + browsers.length > 1 || browsers.length ? '' : 'single';
+  strip.innerHTML = (state.sub ? subCard(state.sub) : '') + runs.map(runCard).join('') + browsers.map((b) => BC.card(b)).join('') + state.files.map((f) => `<div class="card" data-file="${esc(f.path)}"><div class="thumb">${thumb(f)}</div><div class="cap">${esc(f.name)}</div></div>`).join('') + sims.map(simCard).join('') + docker.map((d) => DK.card(d)).join('') + (BC ? BC.plus() : '');
+  if (!state.files.length && !state.sub && !sims.length && !runs.length && !docker.length && !browsers.length) {
+    if (BC) { BC.leave(); }
     drawing += 1;
     main.className = 'center';
     main.innerHTML = `<div class="empty">${esc(T('previewEmpty'))}</div>`;
     return;
   }
-  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...runs.map((r) => r.key), ...state.files.map((f) => f.path), ...sims.map((s) => s.key), ...docker.map((d) => d.key)];
+  const keys = [...(state.sub ? [subKey(state.sub)] : []), ...runs.map((r) => r.key), ...browsers.map((b) => b.key), ...state.files.map((f) => f.path), ...sims.map((s) => s.key), ...docker.map((d) => d.key)];
   // A simulator is shown only when picked: its card is in every chat's list, and a chat with
   // nothing of its own to show must not fall back to it.
-  const pick = keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : state.sub ? subKey(state.sub) : null;
+  const pick = keys.includes(state.select) ? state.select : state.files.length ? state.files[0].path : state.sub ? subKey(state.sub) : browsers.length ? browsers[0].key : null;
   if (pick) { select(pick); return; }
+  if (BC) { BC.leave(); }
   drawing += 1;
   selected = null;
   strip.querySelectorAll('.card').forEach((c) => c.classList.remove('on'));
@@ -433,10 +451,14 @@ function draw() {
 strip.addEventListener('click', (e) => {
   const close = e.target.closest('[data-dkclose]');
   if (close) { vscodeApi.postMessage({ type: 'dockerCloseCard', file: close.dataset.dkclose }); return; }
+  const bclose = e.target.closest('[data-bclose]');
+  if (bclose && BC) { BC.close(bclose.dataset.bclose); vscodeApi.postMessage({ type: 'browserClose', key: bclose.dataset.bclose }); return; }
+  if (e.target.closest('[data-act="newBrowser"]')) { vscodeApi.postMessage({ type: 'browserNew' }); return; }
   const card = e.target.closest('[data-file]');
   if (card) { select(card.dataset.file); }
 });
 head.addEventListener('click', (e) => {
+  if (e.target.closest('[data-act="newBrowser"]')) { vscodeApi.postMessage({ type: 'browserNew' }); return; }
   if (e.target.closest('[data-act="open"]') && selected && !selected.startsWith('sub:')) { vscodeApi.postMessage({ type: 'open', file: selected }); }
 });
 window.addEventListener('message', (e) => {
@@ -449,6 +471,8 @@ window.addEventListener('message', (e) => {
     if (img) { img.src = e.data.src; } else { vscodeApi.postMessage({ type: 'frameShown' }); }
   }
   else if (e.data.type === 'run') { updateRun(e.data.run); }
+  else if (e.data.type === 'browserNav' && BC) { BC.nav(e.data.key, e.data.url); }
+  else if (e.data.type === 'browserDrop' && BC) { BC.drop(e.data.id); }
   else if (DK && /^docker[A-Z]/.test(e.data.type)) { if (e.data.file === selected) { DK.message(e.data); } }
   else if (e.data.type === 'sub') {
     // A subagent changed: its card is redrawn, and the view when it is the one shown.

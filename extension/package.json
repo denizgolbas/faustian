@@ -171,6 +171,12 @@
         "icon": "$(device-mobile)"
       },
       {
+        "command": "faustian.previewBrowser",
+        "title": "%cmd.previewBrowser%",
+        "category": "Faustian",
+        "icon": "$(globe)"
+      },
+      {
         "command": "faustian.run",
         "title": "%cmd.run%",
         "category": "Faustian",
@@ -762,6 +768,11 @@
           "command": "faustian.showSimulator",
           "when": "activeWebviewPanelId == 'faustianPreview'",
           "group": "navigation@1"
+        },
+        {
+          "command": "faustian.previewBrowser",
+          "when": "activeWebviewPanelId == 'faustianPreview'",
+          "group": "navigation@2"
         },
         {
           "command": "faustian.kod.viewCode",
