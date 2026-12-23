@@ -213,4 +213,14 @@ export const W = /^tr\b/i.test(locale) ? tr : en;
 /** For dates and times: the phone's own locale. */
 export const LOCALE = locale;
 
+/**
+ * A percent in the app's language: "%39" in Turkish, "39%" in English; "—" when there is no number.
+ * Every percent the app writes goes through this one.
+ */
+export const percent = (n: number | null | undefined): string => percentIn(W === tr ? 'tr' : 'en', n);
+
+/** A percent in the given language (`percent` uses the app's). */
+export const percentIn = (lang: 'tr' | 'en', n: number | null | undefined): string =>
+  typeof n !== 'number' || !Number.isFinite(n) ? '—' : lang === 'tr' ? `%${Math.round(n)}` : `${Math.round(n)}%`;
+
 export const fill = (text: string, ...args: string[]) => text.replace(/\{(\d)\}/g, (_, i) => args[Number(i)] ?? '');

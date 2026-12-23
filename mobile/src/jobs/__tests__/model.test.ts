@@ -4,6 +4,7 @@ import {
   freeOrder, historyFrom, localSchedule, shiftCron, zoneGap, zoneOffset, readingsOf, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
   trAtTime, trLocative, untilText, weekStrip,
 } from '../model';
+import { percent, percentIn, W } from '../../i18n';
 
 const H = 3600000;
 const DAY = 24 * H;
@@ -275,4 +276,13 @@ test('a job\'s schedule shows the phone\'s time, and its own zone only when that
   expect(localSchedule('0 14 * * *', 'local', Date.UTC(2026, 5, 1, 14, 0), TRZ, { local: utc, computer: 'Mac mini', now: JUNE })).toBe('Her gün 14:00');
   // What the phone does not word keeps the computer's words.
   expect(localSchedule('0 9 1 * *', 'Asia/Tokyo', JUNE, TRZ, { local: utc, fallback: 'ayın 1’i 09:00', now: JUNE })).toBe('ayın 1’i 09:00');
+});
+
+test('a percent in either language, the sign where each writes it', () => {
+  expect(percentIn('tr', 39)).toBe('%39');
+  expect(percentIn('en', 39)).toBe('39%');
+  expect(percentIn('tr', 82.6)).toBe('%83');
+  expect(percentIn('en', null)).toBe('—');
+  expect(percentIn('tr', NaN)).toBe('—');
+  expect(percent(39)).toBe(W.cancel === 'Vazgeç' ? '%39' : '39%');
 });

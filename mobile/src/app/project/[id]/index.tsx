@@ -13,6 +13,7 @@ import { agentLook, chatOf, useProject, type Account } from '../../../projects/d
 import { isLeaf, lastChat, percentOf, shares, type Indexed, type Item } from '../../../projects/model';
 import { Empty, Fade, menu, Nav, openChat, Ring } from '../../../projects/parts';
 import { agentOfPart, partState, stepsOf, waiting, type Step } from '../../../projects/view';
+import { percent } from '../../../i18n';
 import { fillP, PW } from '../../../projects/words';
 import type { ChatSummary } from '../../../link/connection';
 
@@ -79,7 +80,7 @@ export default function ProjectScreen() {
 
         <Card style={{ marginTop: 20, paddingVertical: 18, flexDirection: 'row', alignItems: 'center', gap: 18 }}>
           <Ring value={pct / 100} size={72} width={8}>
-            <Text style={{ fontFamily: TYPE.d1.fontFamily, fontSize: 19, fontWeight: '700', color: pal.tx, fontVariant: ['tabular-nums'] }}>%{pct}</Text>
+            <Text style={{ fontFamily: TYPE.d1.fontFamily, fontSize: 19, fontWeight: '700', color: pal.tx, fontVariant: ['tabular-nums'] }}>{percent(pct)}</Text>
           </Ring>
           <View style={{ flex: 1 }}>
             <Text style={[TYPE.hl, { color: pal.tx }]}>{head}</Text>
