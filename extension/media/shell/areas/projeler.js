@@ -1123,8 +1123,8 @@
       const ord = d('blk', d('row', h('h3', { class: 'grow', style: 'margin:0' }, 'Sıra'), h('span', { class: 'faint', style: 'font-size:11.5px' }, 'oklarla değiştir')));
       ord.firstChild.style.marginBottom = '10px';
       kids.forEach((k, n) => {
-        const up = h('button', { type: 'button', title: 'Yukarı', disabled: n === 0 ? true : null, onclick: () => post({ op: 'move', project: P.id, item: k.id, dir: -1 }) }, '▲');
-        const down = h('button', { type: 'button', title: 'Aşağı', disabled: n === kids.length - 1 ? true : null, onclick: () => post({ op: 'move', project: P.id, item: k.id, dir: 1 }) }, '▼');
+        const up = h('button', { type: 'button', title: 'Yukarı', disabled: n === 0 ? true : null, onclick: (e) => { e.stopPropagation(); post({ op: 'move', project: P.id, item: k.id, dir: -1 }); } }, '▲');
+        const down = h('button', { type: 'button', title: 'Aşağı', disabled: n === kids.length - 1 ? true : null, onclick: (e) => { e.stopPropagation(); post({ op: 'move', project: P.id, item: k.id, dir: 1 }); } }, '▼');
         const km = modeOf(k);
         const inner = P.children(k.id).length;
         const name = s('grow', k.title);

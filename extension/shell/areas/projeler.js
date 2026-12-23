@@ -294,8 +294,17 @@ class ProjelerArea {
         const other = sibs[at + m.dir];
         if (!other) { return; }
         run(async () => {
+          // Sırayla stays Sırayla: each waits for the one before it in the new order.
+          const ids = new Set(sibs.map((x) => x.id));
+          const seq = sibs.some((x) => x.blockedBy.some((id) => ids.has(id)));
           const r = await wi.call('item.move', { project: tg.p.id, item: tg.it.id, ...(m.dir < 0 ? { before: other.id } : { after: other.id }) });
-          if (!r.ok) { vscode.window.showWarningMessage(r.error); }
+          if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+          if (seq) {
+            const order = sibs.slice();
+            order[at] = other;
+            order[at + m.dir] = tg.it;
+            await this.chain(tg.p, order.filter((x) => x.status !== 'dropped'), 'seq');
+          }
         });
         return;
       }
@@ -320,6 +329,11 @@ class ProjelerArea {
 
   async setMode(p, parent, mode) {
     const kids = p.items.filter((i) => !i.error && i.parent === parent.id && i.status !== 'dropped').sort(byOrder);
+    await this.chain(p, kids, mode);
+  }
+
+  /** Rewrites the siblings' waits for `mode`, in the order given; waits on other items are kept. */
+  async chain(p, kids, mode) {
     const ids = new Set(kids.map((k) => k.id));
     for (let n = 0; n < kids.length; n++) {
       const own = kids[n].blockedBy.filter((id) => !ids.has(id));

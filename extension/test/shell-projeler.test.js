@@ -149,6 +149,14 @@ async function main() {
     check('move: up goes before the sibling above, down after the one below', moves.length === 2 && moves[0].before === 'a1' && moves[1].after === 'a3', moves);
 
     t.calls.length = 0;
+    t.p.items.find((i) => i.id === 'a2').blockedBy = ['a1'];
+    t.p.items.find((i) => i.id === 'a3').blockedBy = ['x9', 'a2'];
+    send({ op: 'move', project: 'p1', item: 'a3', dir: -1 });
+    await sleep(10);
+    const rechain = t.calls.filter((c) => c[1] === 'item.edit').map((c) => [c[2].item, c[2].blockedBy]);
+    check('move in Sırayla: the waits follow the new order', JSON.stringify(rechain) === JSON.stringify([['a3', ['x9', 'a1']], ['a2', ['a3']]]), rechain);
+
+    t.calls.length = 0;
     send({ op: 'unblock', project: 'p1', item: 'a3', blocker: 'x9' });
     await sleep(10);
     const ub = t.calls.find((c) => c[1] === 'item.edit');
