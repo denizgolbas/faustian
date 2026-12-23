@@ -25,7 +25,8 @@ async function occupy(port) {
 async function main() {
   const addresses = lan.lanAddresses();
   if (!addresses.length) { console.log('PASS no local network here: nothing to test'); return; }
-  const PORT = 46000 + (process.pid % 700) * 2;
+  // Kept below 47001, which Windows keeps for WinRM.
+  const PORT = 46000 + (process.pid % 450) * 2;
 
   // The port is taken on every address: the next one is used.
   const others = await occupy(PORT);

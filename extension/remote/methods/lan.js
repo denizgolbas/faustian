@@ -49,7 +49,9 @@ function serve({ port, handle, upgrade, update, log, overlay = false }) {
     // A server already dropped (the port moved, the address went) says nothing more.
     if (stopped || servers.get(address) !== server) { return; }
     log('lan listen failed', { address, port: current, error: err.code || err.message });
-    if (err.code === 'EADDRINUSE') {
+    // EACCES: Windows keeps some ports for itself (WinRM on 47001, Hyper-V's excluded ranges); such
+    // a port is as good as taken, so it moves on the same way.
+    if (err.code === 'EADDRINUSE' || err.code === 'EACCES') {
       const from = current;
       close();
       current = current + 1 < port + PORT_TRIES ? current + 1 : port;
