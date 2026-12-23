@@ -12,6 +12,45 @@ const TABS = ['phone', 'computer', 'add'];
 const LEVELS = ['see', 'steer', 'start'];
 const METHOD = { lan: 'Aynı Wi-Fi', cloudflareQuick: 'Hızlı tünel', cloudflareNamed: 'Adlı tünel' };
 const METHOD_STATE = { ready: 'hazır', starting: 'başlıyor', installing: 'kuruluyor', failed: 'başarısız', off: 'kapalı' };
+/** Why a way cannot be chosen yet, when it gave no error of its own. */
+const METHOD_WAIT = {
+  starting: 'Açılıyor; hazır olunca seçilebilir.',
+  installing: 'cloudflared kuruluyor; bitince seçilebilir.',
+  failed: 'Açılamadı; Faustian yeniden deniyor.',
+  off: 'Kapalı.',
+};
+
+/**
+ * A way's error in plain Turkish: Cloudflare's known ones with the words the classic pairing page
+ * uses (i18n.js remoteNotYet, remoteRefused, remoteNotPublished); any other as it came.
+ */
+function methodWhy(x) {
+  const error = String((x && x.error) || '');
+  if (error) {
+    try {
+      const cf = require('../../remote/methods/cloudflare');
+      const key = error === cf.NOT_YET ? 'remoteNotYet' : error === cf.REFUSED ? 'remoteRefused' : error === cf.NOT_PUBLISHED ? 'remoteNotPublished' : '';
+      if (key) { return require('../../i18n').tables().tr[key]; }
+    } catch { /* the error as it came */ }
+    return error;
+  }
+  return x && x.state !== 'ready' ? METHOD_WAIT[x.state] || '' : '';
+}
+
+/**
+ * Why there is no code to scan: the way chosen is not up, or none is. '' when the code leads
+ * somewhere (or the ways are not known yet).
+ */
+function noWayOf(list, method) {
+  if (!list.length) { return ''; }
+  if (method) {
+    const x = list.find((m) => m.name === method);
+    if (x && x.state === 'ready') { return ''; }
+    const name = METHOD[method] || method;
+    return `${name} hazır değil, o yüzden okutulacak kod yok. ${x ? methodWhy(x) : 'Bu yol açık değil.'} Başka bir yol seç ya da hazır olmasını bekle.`.replace(/\s+/g, ' ').trim();
+  }
+  return list.some((m) => m.state === 'ready') ? '' : 'Hazır bir yol yok, o yüzden okutulacak kod yok. Yollar hazır olunca kod kendiliğinden çıkar.';
+}
 
 /** A link's QR code for the page: one string of 0 and 1 per row. */
 function qrRows(text) {
@@ -43,7 +82,8 @@ function register(shell, deps) {
 
   const st = {
     tab: 'phone',
-    phone: null, // { link, expires }
+    phone: null, // { link, expires, method }
+    method: '', // the way the phone's code is for ('' for every way that is up)
     computer: null, // { link, expires, name }
     ask: null, // { who: 'phone'|'computer', name, digits, side, answer }
     paired: null, // { who, name }
@@ -53,11 +93,20 @@ function register(shell, deps) {
     choice: { level: 'steer', accounts: ['*'], phones: 'ask', agents: false, askImportant: true },
   };
   const isOpen = () => shell.layer === 'pair';
+  const statusOf = () => (remote && remote.statusNow ? remote.statusNow() || {} : {});
+  /** Why the phone's code would lead nowhere now ('' when it leads somewhere). */
+  const noWayNow = () => { const s = statusOf(); return s.on ? noWayOf((s.methods || []).slice(0, 6), st.method) : ''; };
   const redraw = () => { if (isOpen()) { shell.refresh(); } };
 
   function onPhone(e) {
     if (!isOpen() || !e) { return false; }
-    if (e.link) { st.phone = { link: String(e.link), expires: Number(e.expires) || 0 }; redraw(); return true; }
+    if (e.link) {
+      st.phone = { link: String(e.link), expires: Number(e.expires) || 0, method: typeof e.method === 'string' ? e.method : st.method };
+      // The hub says which way the code is for (a way it does not know counts as every way).
+      st.method = st.phone.method;
+      redraw();
+      return true;
+    }
     if (e.approve) { st.ask = { who: 'phone', name: c.str(e.approve.name, 40) || 'Telefon', digits: digitsOf(e.approve.compare), side: 'target', answer: e.answer }; st.tab = 'phone'; redraw(); return true; }
     if (e.paired !== undefined) { st.ask = null; st.phone = null; st.paired = { who: 'phone', name: c.str(e.paired, 40) || 'Telefon' }; redraw(); return true; }
     return false;
@@ -83,6 +132,10 @@ function register(shell, deps) {
     }
     redraw();
   }
+  // A way came up or went down while the dialog shows the phone's ways: they are drawn again.
+  if (remote && remote.onStatus) { remote.onStatus(() => { if (isOpen() && st.tab === 'phone') { redraw(); } }); }
+  /** A new code from the hub, for the way chosen. */
+  const askCode = () => (remote.pairWith ? remote.pairWith(st.method) : remote.pair());
   function listen() {
     if (remote && remote.onPairing) { remote.onPairing(onPhone); }
     const h = hooks();
@@ -100,7 +153,7 @@ function register(shell, deps) {
     listen();
     if (st.tab === 'phone' && !st.phone && remote && remote.pair) {
       st.busy = true; redraw();
-      try { await remote.pair(); } catch (err) { st.error = String(err && err.message || err); }
+      try { await askCode(); } catch (err) { st.error = String(err && err.message || err); }
       st.busy = false; redraw();
     }
     if (st.tab === 'computer' && (!st.computer || st.computer.expires < Date.now())) {
@@ -115,10 +168,13 @@ function register(shell, deps) {
   }
 
   function data() {
-    const status = remote && remote.statusNow ? remote.statusNow() || {} : {};
+    const status = statusOf();
     const access = (() => { try { return ui.state().access || {}; } catch { return {}; } })();
     const accounts = c.accountRows(deps).map((a) => ({ id: a.id, name: a.name, color: a.color, signedIn: a.signedIn }));
-    const link = st.tab === 'phone' ? st.phone : st.tab === 'computer' ? st.computer : null;
+    const ways = (status.methods || []).slice(0, 6);
+    const noWay = noWayNow();
+    // No QR code that leads nowhere: the reason is shown instead.
+    const link = st.tab === 'phone' ? (noWay ? null : st.phone) : st.tab === 'computer' ? st.computer : null;
     let hours = 12;
     try { hours = ui.settings().expiryHours; } catch { /* the default */ }
     return {
@@ -130,7 +186,11 @@ function register(shell, deps) {
       paired: st.paired,
       choice: { ...st.choice, phones: st.choice.phones === true ? 'on' : st.choice.phones === false ? 'off' : 'ask' },
       accounts,
-      phone: { on: !!status.on, expiresAt: c.num(status.expiresAt), phones: Number(status.phones) || 0, methods: (status.methods || []).slice(0, 6).map((x) => ({ name: METHOD[x.name] || c.str(x.name, 30), state: METHOD_STATE[x.state] || c.str(x.state, 20), ready: x.state === 'ready', url: c.str((x.urls || [])[0], 120).replace(/^\w+:\/\//, '') })) },
+      phone: {
+        on: !!status.on, expiresAt: c.num(status.expiresAt), phones: Number(status.phones) || 0,
+        method: st.method, noWay: c.str(noWay, 400),
+        methods: ways.map((x) => ({ id: c.str(x.name, 30), name: METHOD[x.name] || c.str(x.name, 30), state: METHOD_STATE[x.state] || c.str(x.state, 20), ready: x.state === 'ready', url: c.str((x.urls || [])[0], 120).replace(/^\w+:\/\//, ''), why: c.str(methodWhy(x), 300) })),
+      },
       access: { on: !!access.on, expiresAt: c.num(access.expiresAt), hours: Number(hours) || 12 },
     };
   }
@@ -140,7 +200,17 @@ function register(shell, deps) {
     if (m.op === 'tab' && TABS.includes(m.tab)) { st.tab = m.tab; st.paired = null; st.error = ''; st.added = ''; redraw(); await start(m.tab); return; }
     if (m.op === 'copy') {
       const link = st.tab === 'phone' ? st.phone : st.tab === 'computer' ? st.computer : null;
-      if (link) { await vscode.env.clipboard.writeText(link.link); vscode.window.setStatusBarMessage('Eşleştirme linki kopyalandı', 3000); }
+      if (link && !(st.tab === 'phone' && noWayNow())) { await vscode.env.clipboard.writeText(link.link); vscode.window.setStatusBarMessage('Eşleştirme linki kopyalandı', 3000); }
+      return;
+    }
+    // A way chosen for the phone's code: every way that is up (''), or one that is ready now.
+    if (m.op === 'method' && typeof m.method === 'string' && st.tab === 'phone') {
+      const x = (statusOf().methods || []).find((w) => w.name === m.method);
+      if (m.method && !(x && x.state === 'ready')) { return; }
+      st.method = m.method;
+      st.phone = null;
+      st.error = '';
+      await start('phone');
       return;
     }
     if (m.op === 'renew' && (st.tab === 'phone' || st.tab === 'computer')) { if (st.tab === 'phone') { st.phone = null; } else { st.computer = null; } await start(st.tab); return; }
@@ -190,10 +260,10 @@ function register(shell, deps) {
       unlisten();
       // A question still open is answered no: the dialog that showed it is gone.
       if (st.ask && !st.ask.sent && st.ask.answer) { try { st.ask.answer(false); } catch { /* answered */ } }
-      st.ask = null; st.phone = null; st.busy = false;
+      st.ask = null; st.phone = null; st.busy = false; st.method = '';
     },
     onMessage: (m) => { onMessage(m).catch((err) => deps.log('shell pair failed', { error: String(err && err.message || err) })); },
   });
 }
 
-module.exports = { register, qrRows, digitsOf, shortLink, TABS };
+module.exports = { register, qrRows, digitsOf, shortLink, methodWhy, noWayOf, TABS };
