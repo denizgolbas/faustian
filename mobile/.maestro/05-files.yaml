@@ -1,0 +1,24 @@
+# A chat's files: the list, a Markdown file, a source file, a table.
+appId: dev.faustian.mobile
+name: 05-files
+---
+- launchApp
+- tapOn:
+    id: computer-row
+- tapOn: ".*Varyemez Temel.*"
+- tapOn:
+    id: chat-files
+- assertVisible: ".*README\\.md.*"
+- assertVisible: ".*report\\.pdf.*"
+- tapOn: ".*README\\.md.*"
+- assertVisible: "Shop"
+- assertVisible: "console.log\\('hello'\\);"
+- runFlow: parts/back.yaml
+- waitForAnimationToEnd
+- tapOn: ".*prices\\.csv.*"
+- assertVisible: ".*Lamp.*"
+- runFlow: parts/back.yaml
+- waitForAnimationToEnd
+# Last, since a source file scrolls sideways and takes the swipe that goes back.
+- tapOn: ".*theme\\.ts.*"
+- assertVisible: "// The colours of the shop, light and dark."

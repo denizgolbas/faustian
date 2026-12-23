@@ -32,7 +32,7 @@ function compact(i, at, max) {
       const changes = (i.diffs || []).filter((d) => d.path).map(lineChanges);
       return { at, kind: 'tool', title: cut(i.title, 300), toolKind: i.toolKind, status: i.status, ...(paths.length ? { paths } : {}), ...(changes.length ? { changes } : {}), ...(i.input ? { input: cut(i.input, 500) } : {}), ...(i.output ? { output: cut(i.output.split('\n').slice(0, 8).join('\n'), 800) } : {}) };
     }
-    case 'permission': return { at, kind: 'permission', id: i.id, title: i.title, detail: cut(i.detail, max), options: (i.options || []).map((o) => ({ id: o.id, label: o.label, kind: o.kind })), decision: i.decision || null };
+    case 'permission': return { at, kind: 'permission', id: i.id, title: i.title, detail: cut(i.detail, max), ...(i.toolKind ? { toolKind: i.toolKind } : {}), options: (i.options || []).map((o) => ({ id: o.id, label: o.label, kind: o.kind })), decision: i.decision || null };
     case 'subagent': return { at, kind: 'subagent', title: i.title || i.agentType || '', state: i.state };
     case 'plan': return { at, kind: 'plan', entries: (i.entries || []).map((e) => `${e.done ? '[x]' : '[ ]'} ${e.text}`) };
     case 'compaction': return { at, kind: 'compaction', status: i.status };
@@ -59,7 +59,7 @@ function transcript(session, { before, limit, maxChars }) {
     items,
     total: all.length,
     nextBefore: start > 0 ? start : null,
-    ...(open ? { permission: { id: open.id, title: open.title, detail: cut(open.detail, max), options: (open.options || []).map((o) => ({ id: o.id, label: o.label, kind: o.kind })) } } : {}),
+    ...(open ? { permission: { id: open.id, title: open.title, detail: cut(open.detail, max), ...(open.toolKind ? { toolKind: open.toolKind } : {}), options: (open.options || []).map((o) => ({ id: o.id, label: o.label, kind: o.kind })) } } : {}),
   };
 }
 

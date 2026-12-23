@@ -195,7 +195,7 @@ function state() {
       id: m.id, name: m.name, mine: m.owner === 'self', online: m.online, lastSeen: m.lastSeen, since: m.since, created: m.created,
       keepAccepting: m.keepAccepting, version: m.version, address: m.address, error: m.error,
       canHere: m.grants.level, canThere: (m.theirGrants || {}).level || 'none', foldersHere: m.grants.folders, agentsHere: !!m.grants.agents,
-      chats: (m.chats || []).map((x) => ({ key: x.key, nickname: x.nickname, title: x.title || '', state: x.state, tool: x.tool, toolName: x.toolName, account: x.account, project: x.project || '' })),
+      chats: (m.chats || []).map((x) => ({ key: x.key, nickname: x.nickname, title: x.title || '', state: x.state, ...(x.sleeping ? { sleeping: true } : {}), tool: x.tool, toolName: x.toolName, account: x.account, project: x.project || '' })),
       outbox: m.outbox || [], startedHere: m.startedHere || 0,
     })),
   };
@@ -303,13 +303,16 @@ function openRemote(key, known) {
   const m = k && byId(k.id);
   if (!m) { return null; }
   const chat = (m.chats || []).find((x) => x.key === key) || known || { nickname: k.theirs };
-  const panel = vscode.window.createWebviewPanel('faustianRemoteChat', `${chat.nickname} · ${m.name}`, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [vscode.Uri.joinPath(host.extensionUri, 'media')] });
+  // A hidden tab keeps no page: the page is made again when it shows, from the chat kept here
+  // (tab.items, tab.order, tab.meta) and the view it had (chatview.js).
+  const panel = vscode.window.createWebviewPanel('faustianRemoteChat', `${chat.nickname} · ${m.name}`, vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(host.extensionUri, 'media')] });
   panel.iconPath = new vscode.ThemeIcon('vm');
   panel.webview.html = host.chatHtml(panel.webview, host.extensionUri);
   const tab = { key, id: k.id, theirs: k.theirs, panel, nickname: chat.nickname, items: new Map(), order: [], meta: null, ready: false, gone: false };
   tabs.set(key, tab);
   machines.tab(key, (ev) => onTabEvent(tab, ev));
   panel.webview.onDidReceiveMessage((msg) => fromTab(tab, msg));
+  panel.onDidChangeViewState(() => { if (!panel.visible) { tab.ready = false; } });
   panel.onDidDispose(() => { tabs.delete(key); machines.tab(key, null); machines.request('follow', { key, on: false }, 5000); });
   host.log('computer chat opened', { machine: k.id });
   return tab;
@@ -334,7 +337,7 @@ function decorate(tab) {
 function post(tab, full) {
   if (!tab.ready || !tab.meta) { return; }
   const items = full ? [...tab.items.values()] : [];
-  tab.panel.webview.postMessage({ type: 'update', full: !!full, meta: decorate(tab), order: tab.order, items });
+  tab.panel.webview.postMessage({ type: 'update', full: !!full, meta: decorate(tab), order: tab.order, items, ...(full && tab.view ? { view: tab.view } : {}) });
 }
 
 function redraw(tab) {
@@ -367,6 +370,9 @@ async function fromTab(tab, m) {
     case 'ready': {
       tab.ready = true;
       if (tab.meta) { post(tab, true); }
+      // The page is made again each time the tab shows; the chat is followed once.
+      if (tab.followed) { return; }
+      tab.followed = true;
       const r = await machines.request('follow', { key: tab.key, on: true }, 30000);
       if (!r.ok && !tab.meta) { tab.meta = emptyMeta(tab); post(tab, true); }
       return;
@@ -384,6 +390,8 @@ async function fromTab(tab, m) {
     case 'openDiff': return openDiff(tab, m.item, m.index);
     case 'openLink': if (/^https?:\/\//.test(String(m.url || ''))) { vscode.env.openExternal(vscode.Uri.parse(m.url)); } return;
     case 'copy': if (m.text) { vscode.env.clipboard.writeText(String(m.text)); } return;
+    case 'view': tab.view = require('./chatview').cleanView(m); return;
+    case 'rendered': host.log('computer chat drawn', { items: Number(m.items) || 0, drawn: Number(m.drawn) || 0, ms: Number(m.ms) || 0 }); return;
     default: vscode.window.showInformationMessage(t('mcNotThere'));
   }
 }

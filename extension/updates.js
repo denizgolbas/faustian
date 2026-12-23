@@ -3,12 +3,15 @@
 // the prerelease channel hears of every newer release and a stable build only of stable ones, unless
 // another channel is chosen (faustian.updateChannel).
 // Installing stays in your hands: Faustian points you to the download and says how to put it in place.
-// On Windows it can also put it in place itself, after you quit (see winupdate.js).
+// On Windows and macOS it can also put it in place itself, after you quit (see winupdate.js and
+// macupdate.js). The snap and the
+// Microsoft Store build are updated by their stores, and this stands down there.
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const { t } = require('./i18n');
 const snap = require('./snap');
+const msstore = require('./msstore');
 
 const DEFAULT_REPO = 'denizgolbas/faustian';
 const FIRST_CHECK = 15 * 1000;
@@ -75,6 +78,19 @@ function start(context, log) {
     );
     return;
   }
+  // The Microsoft Store installs new versions by itself; the commands open its updates page.
+  if (msstore.inStore()) {
+    log('updates come from the Microsoft Store');
+    const say = async () => {
+      const open = t('updateStoreOpen');
+      if ((await vscode.window.showInformationMessage(t('updateStore'), open)) === open) { vscode.env.openExternal(vscode.Uri.parse('ms-windows-store://downloadsandupdates')); }
+    };
+    context.subscriptions.push(
+      vscode.commands.registerCommand('faustian.checkForUpdates', say),
+      vscode.commands.registerCommand('faustian.showUpdate', say),
+    );
+    return;
+  }
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 998);
   item.command = 'faustian.showUpdate';
   const { version, repo } = installed();
@@ -90,25 +106,33 @@ function start(context, log) {
     }
   };
 
-  /** Windows: download now, replace after quit, start again. */
-  const installOnWindows = async (release) => {
+  /** Windows and macOS: download now, replace after quit, start again. */
+  const selfInstalls = process.platform === 'win32' || process.platform === 'darwin';
+  let installing = false;
+  const installItself = async (release) => {
+    if (installing) { return; }
+    installing = true;
     log('update install', { from: version, to: versionOf(release) });
     try {
-      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('updateWinDownloading', versionOf(release)) }, () => require('./winupdate').prepare(release, vscode.env.appRoot, log));
+      const updater = require(process.platform === 'darwin' ? './macupdate' : './winupdate');
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('updateWinDownloading', versionOf(release)) }, () => updater.prepare(release, vscode.env.appRoot, log));
     } catch (error) {
+      installing = false;
       log('update install failed', { error: error.message });
       const pick = await vscode.window.showWarningMessage(t('updateWinFailed', error.message), t('updateDownload'));
-      if (pick) { await vscode.env.openExternal(vscode.Uri.parse(assetFor(release))); }
+      if (pick) { await vscode.env.openExternal(vscode.Uri.parse(assetFor(release))); if (process.platform === 'darwin') { await howToInstall(); } }
       return;
     }
     await vscode.commands.executeCommand('workbench.action.quit');
+    // A quit that was called off (unsaved files): the script gives up by itself, and the offer may be taken again.
+    setTimeout(() => { installing = false; }, 11 * 60 * 1000);
   };
 
   const offer = async () => {
     if (!found) { return; }
-    if (process.platform === 'win32') {
+    if (selfInstalls) {
       const pick = await vscode.window.showInformationMessage(t('updateReady', versionOf(found), version), t('updateWinInstall'), t('updateNotes'));
-      if (pick === t('updateWinInstall')) { await installOnWindows(found); } else if (pick === t('updateNotes')) { vscode.env.openExternal(vscode.Uri.parse(found.html_url)); }
+      if (pick === t('updateWinInstall')) { await installItself(found); } else if (pick === t('updateNotes')) { vscode.env.openExternal(vscode.Uri.parse(found.html_url)); }
       return;
     }
     const pick = await vscode.window.showInformationMessage(t('updateReady', versionOf(found), version), t('updateDownload'), t('updateNotes'));

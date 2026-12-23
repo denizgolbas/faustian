@@ -91,6 +91,27 @@ jobs:
             if [ -n "$WIN_CERT" ]; then how=signed; else how=unsigned; fi
             printf '{"windows": "%s"}\n' "$how" > "dist/build-info-${{ matrix.target }}.json"
           fi
+      # The Microsoft Store package (build/windows/STORE.md), from the folder the build left. It is
+      # not part of the release: the store job below bundles both architectures into the file to
+      # upload to Partner Center. A failure here does not hold the release back.
+      - name: MSIX package for the Microsoft Store
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          $target = '${{ matrix.target }}'
+          & build/windows/msix.ps1 ".work/$target/Faustian-$target" $env:GITHUB_REF_NAME ($target -replace '^win32-', '') dist-store
+      - name: Keep the MSIX package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-${{ matrix.target }}
+          path: dist-store/*.msix
+          if-no-files-found: warn
       - name: Remove the signing keychain
         if: always() && runner.os == 'macOS'
         run: |
@@ -112,6 +133,11 @@ jobs:
           merge-multiple: true
       - name: Merge the build notes
         run: |
+          # The store-* artifacts are for the Microsoft Store job only: unsigned until the Store signs
+          # them, they install nowhere, so they stay out of the release's downloads. So does the
+          # store job's bundle, which is there to download when this job runs again after a failed
+          # build was started anew (the store job of the first attempt has finished by then).
+          rm -f dist/*.msix dist/*.msixbundle
           if ls dist/build-info-*.json > /dev/null 2>&1; then
             jq -s 'add' dist/build-info-*.json > dist/build-info.json
             rm dist/build-info-*.json
@@ -124,6 +150,51 @@ jobs:
           flags=""
           case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "Faustian ${GITHUB_REF_NAME#v}" --generate-notes $flags
+
+  # The file for the Microsoft Store: the x64 and arm64 packages in one .msixbundle, kept as the
+  # workflow artifact "microsoft-store" (90 days), not attached to the release. It is unsigned: the
+  # Store signs it when it publishes, and nothing else would install it, so on the release page it
+  # would only be a download that does not work. See build/windows/STORE.md for uploading it.
+  store:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    env:
+      HAS_IDENTITY: ${{ (vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME) != '' && (vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER) != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: store-*
+          path: dist-store
+          merge-multiple: true
+      - name: Bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          New-Item -ItemType Directory -Force store | Out-Null
+          & build/windows/msix-bundle.ps1 dist-store $version "store/Faustian-$version.msixbundle"
+          Copy-Item dist-store/*.msix store/
+          $packages = (Get-ChildItem dist-store -Filter *.msix).Name -join ', '
+          $packageVersion = node build/windows/msix-version.js $version
+          $identity = if ($env:HAS_IDENTITY -eq 'true') { 'the Partner Center identity' } else { 'placeholder identity: set the MSIX_* variables before uploading (STORE.md)' }
+          @(
+            '### Microsoft Store',
+            '',
+            "``Faustian-$version.msixbundle`` (package version $packageVersion, $identity), from $packages.",
+            '',
+            'Download the **microsoft-store** artifact of this run and upload the .msixbundle in Partner Center (build/windows/STORE.md).'
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: microsoft-store
+          path: store/*
+          retention-days: 90
+          if-no-files-found: error
 
   # The website shows the new release (download links, labels, changelog). Pages deploys only
   # from main (the github-pages environment allows no other branch), so this asks for a run on

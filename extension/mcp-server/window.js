@@ -9,14 +9,17 @@ const path = require('path');
 const crypto = require('crypto');
 const vscode = require('vscode');
 const modes = require('../link/modes');
+const groups = require('../accountgroups');
 
 const HOME = os.homedir();
 const SERVER = path.join(__dirname, 'server.js');
-/** At most this many messages an hour from one agent, until the user writes to its chat. */
+// None of these stops an agent: past each one the user is asked "Allow?" (see more), and Allow
+// starts the count again, as the user writing to the chat does.
+/** After this many messages an hour from one agent the user is asked. */
 const HOURLY = 30;
-/** At most this many of an agent's messages waiting for a reply at once. */
+/** After this many of an agent's messages waiting for a reply at once the user is asked. */
 const WAITING = 4;
-/** At most this many agents started by one agent, until the user writes to its chat. */
+/** After this many agents started by one agent the user is asked. */
 const STARTS = 3;
 /** How long the user has to answer "X wants to message Y. Allow?" (the hub waits a little longer). */
 const REACH_ASK = 120 * 1000;
@@ -82,9 +85,12 @@ function userWrote(session) {
   session.mcpStarted = 0;
 }
 
-/** The `faustian` server for a chat's agent (see mcp.js), or null when agents do not get it. */
+/**
+ * The `faustian` server for a chat's agent (see mcp.js), or null when agents do not get it, or this
+ * agent was started with its team off (the shell's new agent dialog, `noTeam`).
+ */
 function server(session) {
-  if (!session || !session.chatToken || !settings().agents) { return null; }
+  if (!session || !session.chatToken || !settings().agents || session.noTeam) { return null; }
   return {
     name: 'faustian',
     command: process.execPath,
@@ -109,22 +115,85 @@ const closed = () => ({ ok: false, error: t('remoteNoChat') });
 const fromLabel = (from) => (from.label ? String(from.label) : from.kind === 'client' ? t('mcpClientLabel', from.name) : from.kind === 'terminal' ? 'terminal' : from.nickname);
 
 /**
- * Counts one message of an agent: the hop counter it shares with `@Name:` lines (the user writing
- * sets it back to 0), the messages of the last hour, and those waiting for a reply. '' when it may
- * go, else why not; the chat says so when the counter runs out, as for `@Name:` lines.
+ * An agent went past one of the usual amounts: the user is asked in this window whether it may go
+ * on, without blocking the editor. One question answers every call waiting on the same thing; a
+ * question left unanswered for two minutes counts as Deny, so a later call asks again.
+ * @param {string} what which amount: the key of the question's text (`mcpMore…`) names it
  */
-function charge(session, pending, to) {
-  const now = Date.now();
-  if (session.autoRelays >= host.limit) {
-    session.append({ kind: 'notice', text: t('lLimit', host.limit) });
-    log('mcp refused', { from: session.nickname, to, why: 'hop limit' });
-    return `Stopped after ${host.limit} automatic messages between agents. The user has to write to your chat before you message agents again.`;
+function more(session, what, text) {
+  return question(`more:${session.id}:${what}`, text).then((allowed) => { log('mcp more', { chat: session.nickname, what, allowed }); return allowed; });
+}
+
+/** Questions open now that a phone may answer: id -> what to call with its answer. */
+const phoneAsks = new Map();
+
+/**
+ * An "Allow?" question to the user: in this window, and on the paired phones through the hub, so
+ * an agent does not wait for nothing while the user is away from the computer. The first answer
+ * counts; one question answers every call waiting on the same `key`; left unanswered for two
+ * minutes it counts as Deny, so a later call asks again.
+ */
+function question(key, text) {
+  if (!asking.has(key)) {
+    const allow = t('mcpReachAllow');
+    const deny = t('mcpReachDeny');
+    const id = crypto.randomBytes(8).toString('hex');
+    const phone = new Promise((r) => phoneAsks.set(id, r));
+    try { host.toHub({ t: 'ask', id, text, allow, deny }); } catch { /* no hub: the window alone asks */ }
+    const asked = Promise.race([
+      vscode.window.showInformationMessage(text, allow, deny).then((pick) => pick === allow),
+      phone,
+      new Promise((r) => setTimeout(() => r(false), REACH_ASK)),
+    ]);
+    const over = () => { asking.delete(key); phoneAsks.delete(id); try { host.toHub({ t: 'askDone', id }); } catch { /* no hub */ } };
+    asking.set(key, asked);
+    asked.then(over, over);
   }
-  session.mcpSent = (session.mcpSent || []).filter((x) => now - x < 3600 * 1000);
-  if (session.mcpSent.length >= HOURLY) { log('mcp refused', { from: session.nickname, to, why: 'hourly cap' }); return `You have sent ${HOURLY} messages to agents in the last hour; wait for the user to write to your chat.`; }
-  if ((pending || []).filter((x) => x >= (session.mcpUserAt || 0)).length >= WAITING) { log('mcp refused', { from: session.nickname, to, why: 'waiting cap' }); return `${WAITING} of your messages are still waiting for a reply; wait for those first (wait_reply).`; }
+  return asking.get(key);
+}
+
+/** A phone answered a question of this window (the hub passes it on). */
+function answered(id, allow) {
+  const done = phoneAsks.get(id);
+  if (!done) { return; }
+  log('mcp question answered on a phone', { allowed: !!allow });
+  done(!!allow);
+}
+
+/**
+ * Counts one message of an agent: the hop counter it shares with `@Name:` lines (the user writing
+ * sets it back to 0), the messages of the last hour, and those waiting for a reply. Past any of
+ * them the user is asked, and Allow starts that count again. '' when the message may go, else why
+ * not (the user said no, or did not answer).
+ */
+async function charge(session, pending, to) {
+  if (session.autoRelays >= host.limit) {
+    if (!await more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {
+      session.append({ kind: 'notice', text: t('lLimit', host.limit) });
+      log('mcp refused', { from: session.nickname, to, why: 'hop limit' });
+      return `The user did not allow more automatic messages between agents after ${host.limit}. The user has to write to your chat before you message agents again.`;
+    }
+    session.autoRelays = 0;
+  }
+  const hour = () => { const now = Date.now(); session.mcpSent = (session.mcpSent || []).filter((x) => now - x < 3600 * 1000); return session.mcpSent; };
+  if (hour().length >= HOURLY) {
+    if (!await more(session, 'hour', t('mcpMoreHour', session.nickname, session.mcpSent.length))) {
+      log('mcp refused', { from: session.nickname, to, why: 'hourly cap' });
+      return `You have sent ${HOURLY} messages to agents in the last hour, and the user did not allow more; wait for the user to write to your chat.`;
+    }
+    session.mcpSent = [];
+  }
+  const waiting = () => (pending || []).filter((x) => x >= (session.mcpUserAt || 0)).length;
+  if (waiting() >= WAITING) {
+    if (!await more(session, 'waiting', t('mcpMoreWaiting', session.nickname, waiting()))) {
+      log('mcp refused', { from: session.nickname, to, why: 'waiting cap' });
+      return `${WAITING} of your messages are still waiting for a reply, and the user did not allow more; wait for those first (wait_reply).`;
+    }
+    // The ones waiting now no longer count.
+    session.mcpUserAt = Date.now();
+  }
   session.autoRelays += 1;
-  session.mcpSent.push(now);
+  hour().push(Date.now());
   return '';
 }
 
@@ -138,6 +207,11 @@ function deliver(target, text, label, messageId) {
       if (!target.mcpIncoming.delete(messageId)) { return; }
       host.toHub({ t: 'done', messageId, reply, state: target.state });
     } : undefined,
+    // Not delivered after all (the chat could not be woken): the sender's wait ends with why.
+    onFail: messageId ? (why) => {
+      if (!target.mcpIncoming.delete(messageId)) { return; }
+      host.toHub({ t: 'done', messageId, reply: `Not delivered: ${why}`, state: 'failed' });
+    } : undefined,
   });
   return status;
 }
@@ -148,7 +222,7 @@ async function answer(m) {
     case 'outgoing': {
       const session = sessionNamed(m.chat);
       if (!session) { return closed(); }
-      const no = charge(session, m.pending, m.to);
+      const no = await charge(session, m.pending, m.to);
       if (no) { return { ok: false, error: no }; }
       log('mcp message sent', { from: session.nickname, to: m.to, count: session.autoRelays });
       return { ok: true, data: { hops: session.autoRelays, nickname: session.nickname, toolName: host.toolName(session.account.tool) } };
@@ -211,6 +285,13 @@ async function answer(m) {
       return { ok: true, data: { chat: session.nickname, decision: item.decision, kind: option.kind } };
     }
     case 'startAgent': return startAgent(m);
+    case 'moreItems': {
+      // The hub's projects service: an agent creates more work items than usual (workitems/service.js).
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      const allowed = await more(session, m.what === 'chat' ? 'itemsChat' : 'itemsCall', t(m.what === 'chat' ? 'mcpMoreItemsChat' : 'mcpMoreItemsCall', session.nickname, Number(m.count) || 0));
+      return { ok: true, data: { allowed } };
+    }
     case 'control': return control(m);
     default: return { ok: false, error: 'unknown request' };
   }
@@ -224,18 +305,8 @@ async function reach(m) {
   const target = sessionNamed(m.chat);
   if (!target) { return closed(); }
   const pair = `${m.from.key}>${target.id}`;
-  if (!asking.has(pair)) {
-    const allow = t('mcpReachAllow');
-    // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny,
-    // so a later call asks again instead of waiting on a question the user no longer sees.
-    const question = Promise.race([
-      vscode.window.showInformationMessage(t('mcpReachAsk', m.from.nickname, target.nickname), allow, t('mcpReachDeny')).then((pick) => pick === allow),
-      new Promise((r) => setTimeout(() => r(false), REACH_ASK)),
-    ]);
-    asking.set(pair, question);
-    question.then(() => asking.delete(pair), () => asking.delete(pair));
-  }
-  const allowed = await asking.get(pair);
+  // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny.
+  const allowed = await question(pair, t('mcpReachAsk', m.from.nickname, target.nickname));
   log('mcp reach', { from: m.from.nickname, to: target.nickname, allowed });
   if (!allowed) { return { ok: false, error: `The user did not allow you to reach ${target.nickname}.` }; }
   const from = sessionNamed(m.from.chat);
@@ -252,13 +323,31 @@ async function startAgent(m) {
   if (byAgent && !caller) { return closed(); }
   if (byAgent) {
     if (!settings().mayStart) { return { ok: false, error: 'Faustian is set not to let agents start agents (faustian.mcp.agentsMayStart).' }; }
-    // One level only: an agent started by an agent starts none.
-    if (caller.startedByAgent) { return { ok: false, error: 'an agent started by another agent cannot start agents' }; }
-    if ((caller.mcpStarted || 0) >= STARTS) { return { ok: false, error: `You have started ${STARTS} agents; the user has to write to your chat before you start more.` }; }
+    // An agent started by an agent starts one only when the user says so; asked once for the chat.
+    if (caller.startedByAgent && !caller.mayStartToo) {
+      if (!await more(caller, 'nested', t('mcpMoreNested', caller.nickname))) { return { ok: false, error: 'You were started by another agent, and the user did not allow you to start agents.' }; }
+      caller.mayStartToo = true;
+    }
+    if ((caller.mcpStarted || 0) >= STARTS) {
+      if (!await more(caller, 'starts', t('mcpMoreStarts', caller.nickname, caller.mcpStarted))) { return { ok: false, error: `You have started ${STARTS} agents, and the user did not allow more; the user has to write to your chat before you start more.` }; }
+      caller.mcpStarted = 0;
+    }
   }
   const wanted = String(m.account || '').trim().toLowerCase();
   const account = host.accounts().find((a) => a.id === m.account || a.label.toLowerCase() === wanted || `${host.toolName(a.tool)} · ${a.label}`.toLowerCase() === wanted);
   if (!account) { return { ok: false, error: `${t('remoteNoAccount')} (list_accounts)` }; }
+  if (byAgent) {
+    // Only within its own group of accounts (the user's, on the accounts panel): groups keep whose
+    // tokens pay for what apart. The caller's group is read now, not as it was when its chat opened.
+    const mine = host.accounts().find((a) => a.id === caller.account.id) || caller.account;
+    const no = groups.refusal(mine, account, host.accounts());
+    if (no) { log('mcp refused', { from: caller.nickname, why: 'another group', account: account.id }); return { ok: false, error: no }; }
+  }
+  // An agent of another computer says its account's group; the same rule holds across computers.
+  if (m.from.kind === 'client' && typeof m.fromGroup === 'string') {
+    const no = groups.refusal(m.fromGroup, account, host.accounts());
+    if (no) { log('mcp refused', { from: fromLabel(m.from), why: 'another group', account: account.id }); return { ok: false, error: no }; }
+  }
   const raw = String(m.folder || '').trim();
   const folder = path.resolve(require('../platform').expandHome(raw, HOME));
   let isDir = false;
@@ -269,7 +358,7 @@ async function startAgent(m) {
     // Compared as the system does: on Windows case and slashes do not matter.
     const allowed = [caller.cwd, ...host.projects().map((p) => p.path)].filter(Boolean);
     if (!allowed.some((p) => require('../platform').samePath(p, folder))) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
-    if (m.prompt) { const no = charge(caller, m.pending, 'a new agent'); if (no) { return { ok: false, error: no }; } }
+    if (m.prompt) { const no = await charge(caller, m.pending, 'a new agent'); if (no) { return { ok: false, error: no }; } }
   }
   const terminal = m.from.kind === 'terminal';
   const session = host.startChat(account, folder, terminal && m.sessionId ? m.sessionId : undefined);
@@ -360,4 +449,4 @@ async function control(m) {
   return { ok: true, data: { option: option.id, current: now ? now.current : m.value } };
 }
 
-module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic };
+module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more, answered };

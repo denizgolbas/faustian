@@ -1,0 +1,28 @@
+# First run: the welcome screen, then pairing from a link, as a scanned QR code would.
+appId: dev.faustian.mobile
+name: 01-pair
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- assertVisible:
+    id: welcome-scan
+- assertVisible:
+    id: welcome-paste
+- runScript: scripts/link.js
+- openLink: ${output.pair}
+# iOS asks before another app's link opens this one.
+- runFlow:
+    when:
+      visible: "Open|Aç"
+    commands:
+      - tapOn: "Open|Aç"
+# The computer approved: its chats, the one waiting first, and the accounts' limits.
+- extendedWaitUntil:
+    visible: ".*Deli Recep.*"
+    timeout: 30000
+- assertVisible: ".*Uzun Hasan.*"
+- assertVisible: ".*Varyemez Temel.*"
+- assertVisible:
+    id: new-agent
+- assertVisible: ".*Claude Code Work.*"

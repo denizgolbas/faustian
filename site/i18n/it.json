@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "Segnala un problema"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Privacy"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Editor di codice gratuito e open source: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity e Grok fianco a fianco, ognuno con l'account che scegli."
@@ -701,13 +705,13 @@
     "en": "3291e173",
     "text": "L'editor dopo la modifica di un agente: le righe modificate nel colore dell'agente con il suo nome, e le sue iniziali sul file"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "La scheda delle statistiche: i token di questa settimana e di questo mese, e un grafico settimanale per account"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Card degli account con piano, limiti di utilizzo e pulsanti"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "La scheda delle statistiche: i token di questa settimana e di questo mese, e un grafico settimanale per account"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -720,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Una richiesta di autorizzazione sul telefono, con i pulsanti Allow e Reject"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Video: una richiesta di autorizzazione a cui si risponde dal telefono, e la stessa scheda che cambia in quel momento nella finestra di Faustian"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -748,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Un progetto come albero di attività, con il loro stato e avanzamento"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Video: Start su un'attività, la sua chat che si apre, l'agente che finisce, poi Review e Accept, e l'attività superiore che diventa verde"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "L'anteprima con la scheda di un'esecuzione e un'app iOS in esecuzione su un simulatore"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Video: un clic su Run, la compilazione, l'app su un simulatore iOS nell'anteprima accanto alla chat e due tocchi sul suo schermo"
   },
   "docker.alt": {
     "en": "299f0abf",

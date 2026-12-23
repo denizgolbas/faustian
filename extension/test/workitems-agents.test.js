@@ -1,7 +1,7 @@
 // Agents creating work-item projects (faustian.projects.agentsMayCreate): a real hub in a scratch
 // home, a window made of the real window code, agents calling create_project through the Faustian
 // MCP server with their chats' tokens, an outside MCP client, and the user's terminal. Covers where
-// an agent may create a project, the cap a day, the setting, who made it, the user's notice, and
+// an agent may create a project (as many as it is asked to), the setting, who made it, the user's notice, and
 // deleting it again. Run: node test/workitems-agents.test.js
 const fs = require('fs');
 const os = require('os');
@@ -17,7 +17,7 @@ const readLog = (dir, id) => fs.readFileSync(path.join(dir, 'items', `${id}.log.
 
 async function main() {
   const proj = path.join(HOME, 'work', 'proj');
-  for (const dir of ['work/proj/sub', 'work/proj/sub2', 'work/proj/sub3', 'other', 'known', 'elsewhere']) { fs.mkdirSync(path.join(HOME, dir), { recursive: true }); }
+  for (const dir of ['work/proj/sub', 'work/proj/sub2', 'work/proj/sub3', 'work/proj/sub4', 'other', 'known', 'elsewhere']) { fs.mkdirSync(path.join(HOME, dir), { recursive: true }); }
   const hub = await startHub();
   const extra = [];
   process.on('exit', () => { for (const c of extra) { try { c.child.kill(); } catch { /* gone */ } } try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
@@ -85,11 +85,11 @@ async function main() {
   const personal = await a.call('create_project', { folder: path.join(proj, 'sub'), title: 'Personal', personal: true });
   check('a folder inside its own, personal when the agent asks', personal.ok && personal.data.personal === true && fs.existsSync(path.join(HOME, '.faustian', 'projects', personal.data.id, 'project.json')) && !fs.existsSync(path.join(proj, 'sub', '.faustian')), personal.text);
 
-  // ---- three a day
+  // ---- how many is not limited
   const fourth = await a.call('create_project', { folder: path.join(proj, 'sub2'), title: 'Fourth' });
-  check('a fourth project in a day is refused', !fourth.ok && /at most 3 projects a day/.test(fourth.text) && !fs.existsSync(path.join(proj, 'sub2', '.faustian')), fourth.text);
-  const other = await temel.mcp().call('create_project', { folder: path.join(proj, 'sub2'), title: 'By Temel' });
-  check('the cap is per chat: another agent still may', other.ok && other.data.items[0].createdBy === 'Varyemez Temel', other.text);
+  check('a fourth project in a day is created like the others', fourth.ok && fs.existsSync(path.join(proj, 'sub2', '.faustian', 'project', 'project.json')), fourth.text);
+  const other = await temel.mcp().call('create_project', { folder: path.join(proj, 'sub4'), title: 'By Temel' });
+  check('another agent creates one too, and it records who made it', other.ok && other.data.items[0].createdBy === 'Varyemez Temel', other.text);
 
   // ---- with the setting off
   await w.remote.call('settings', { agentsMayCreate: false });
@@ -113,7 +113,7 @@ async function main() {
   check('the terminal still creates a project anywhere, as the user', !(byTerminal instanceof Error) && byTerminal.items[0].createdBy === 'user', String(byTerminal.message || ''));
   terminal.close();
   await sleep(200);
-  check('...and the user is not told of their own project', seen.notices.length === 4, seen.notices.map((n) => n.project.title));
+  check('...and the user is not told of their own project', seen.notices.length === 5 && !seen.notices.some((n) => n.project.title === 'Mine'), seen.notices.map((n) => n.project.title));
 
   // ---- Delete, from the notice
   const del = await w.remote.call('project.delete', { project: snap.id });

@@ -6,7 +6,9 @@
 'use strict';
 const os = require('os');
 const path = require('path');
+const fs = require('fs');
 const cron = require('../../jobs/cron');
+const policy = require('../../jobs/policy');
 
 const DAY = 86400000;
 const DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -71,9 +73,25 @@ function zoneName(tz) {
   return city === 'Istanbul' ? 'İstanbul' : city;
 }
 
+/** The ending a time takes for "at" in Turkish, by the last number said: 9'da, 14'te, 17.30'da. */
+function atSuffix(h, mi) {
+  const n = mi ? mi : h;
+  const ONES = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da'];
+  const TENS = { 0: 'da', 10: 'da', 20: 'de', 30: 'da', 40: 'ta', 50: 'de' };
+  return n % 10 ? ONES[n % 10] : TENS[n] || 'da';
+}
+/** "9'da", "17.30'da", "9.30 ve 17.30'da" (the hours as said, the ending on the last). */
+function atWords(hours, mi) {
+  const one = (h) => (mi ? `${h}.${pad(mi)}` : String(h));
+  const last = hours[hours.length - 1];
+  return `${hours.slice(0, -1).map(one).join(', ')}${hours.length > 1 ? ' ve ' : ''}${one(last)}'${atSuffix(last, mi)}`;
+}
+/** The part of the day an hour falls in, as said with "her": sabah, akşam, gece; '' otherwise. */
+const dayPart = (h) => (h >= 5 && h < 12 ? 'sabah' : h >= 18 && h < 22 ? 'akşam' : h >= 22 || h < 5 ? 'gece' : '');
+
 /**
  * A schedule in words: `short` for the chip and the list ("Hafta içi 09:00"), `long` for "Ne zaman"
- * ("hafta içi her gün 09:00'da" would need Turkish suffixes; "hafta içi her gün, saat 09:00").
+ * as a person says it ("hafta içi her sabah 9'da").
  */
 function scheduleWords(schedule) {
   if (!schedule) { return { short: 'Elle', long: 'yalnız elle çalışır', zone: '' }; }
@@ -90,13 +108,19 @@ function scheduleWords(schedule) {
   if (mi === '*' && h === '*' && all && wd === '*') { return { short: 'Her dakika', long: 'her dakika', zone }; }
   if (/^\d+$/.test(mi) && /^\*\/\d+$/.test(h) && all && wd === '*') { return { short: `${h.slice(2)} saatte bir`, long: `her ${h.slice(2)} saatte bir`, zone }; }
   if (/^\d+$/.test(mi) && h === '*' && all && wd === '*') { return { short: `Saatte bir, :${pad(mi)}`, long: `her saat, dakika ${pad(mi)}'de`, zone }; }
-  if (/^\d+$/.test(mi) && /^\d+$/.test(h) && all) {
-    const time = `${pad(h)}:${pad(mi)}`;
-    if (wd === '*') { return { short: `Her gün ${time}`, long: `her gün, saat ${time}`, zone }; }
-    if (wd === '1-5') { return { short: `Hafta içi ${time}`, long: `hafta içi her gün, saat ${time}`, zone }; }
-    if (wd === '0,6' || wd === '6,0' || wd === '6-7') { return { short: `Hafta sonu ${time}`, long: `hafta sonu her gün, saat ${time}`, zone }; }
+  if (/^\d+$/.test(mi) && /^\d+(,\d+){0,3}$/.test(h) && all) {
+    const hours = [...new Set(h.split(',').map(Number))].sort((a, b) => a - b);
+    const m = Number(mi);
+    const time = hours.map((x) => `${pad(x)}:${pad(m)}`).join(', ');
+    const at = atWords(hours, m);
+    // One time of day: "her sabah 9'da"; several, or the afternoon: "her gün 9.30 ve 17.30'da".
+    const part = hours.length === 1 ? dayPart(hours[0]) : '';
+    const every = `her ${part || 'gün'}`;
+    if (wd === '*') { return { short: `Her gün ${time}`, long: `${every} ${at}`, zone }; }
+    if (wd === '1-5') { return { short: `Hafta içi ${time}`, long: `hafta içi ${every} ${at}`, zone }; }
+    if (wd === '0,6' || wd === '6,0' || wd === '6-7') { return { short: `Hafta sonu ${time}`, long: `hafta sonu ${every} ${at}`, zone }; }
     const days = [...new Set(s.weekday)].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
-    return { short: `${days.map((x) => DAYS[x % 7]).join(', ')} ${time}`, long: `her ${days.map((x) => DAY_NAMES[x % 7]).join(', ')}, saat ${time}`, zone };
+    return { short: `${days.map((x) => DAYS[x % 7]).join(', ')} ${time}`, long: `her ${days.map((x) => DAY_NAMES[x % 7]).join(', ')} ${at}`, zone };
   }
   return { short: `cron ${s.text}`, long: `cron: ${s.text}`, zone };
 }
@@ -109,6 +133,149 @@ function ruleWords(rule) {
   const m = /^(execute-raw|execute|fetch|mcp):(.+)$/.exec(r);
   if (m) { return m[2]; }
   return r;
+}
+
+/**
+ * The allowed rules as chips: plain words, a command without its trailing " *", and commands that
+ * differ only in their last word put together ("git log *", "git status *" → "git log / status").
+ */
+function allowWords(rules) {
+  const out = [];
+  const groups = new Map();
+  for (const rule of rules) {
+    const r = String(rule);
+    const m = /^execute:(.+)$/.exec(r);
+    const words = m ? m[1].replace(/\s+\*$/, '').trim().split(/\s+/) : null;
+    if (!words || words.length < 2 || /[*?]/.test(words.join(' '))) { out.push(m ? m[1].replace(/\s+\*$/, '') : ruleWords(r)); continue; }
+    const head = words.slice(0, -1).join(' ');
+    if (groups.has(head)) { groups.get(head).push(words[words.length - 1]); continue; }
+    const tails = [words[words.length - 1]];
+    groups.set(head, tails);
+    out.push(() => `${head} ${tails.join(' / ')}`);
+  }
+  return [...new Set(out.map((x) => (typeof x === 'function' ? x() : x)))];
+}
+
+/** The first words of a command that name what it does ("gh pr comment", "git push"); '' when none. */
+const WIDE_TOOLS = new Set(['gh', 'docker', 'kubectl', 'gcloud', 'aws', 'az', 'npm', 'pnpm', 'yarn', 'bun']);
+function commandHead(command) {
+  const words = String(command || '').trim().split(/\s+/).filter(Boolean);
+  const max = WIDE_TOOLS.has(words[0]) ? 3 : 2;
+  const head = [];
+  for (const w of words.slice(0, max)) { if (/^[A-Za-z][\w.-]*$/.test(w)) { head.push(w); } else { break; } }
+  return head.length >= 2 ? head.join(' ') : '';
+}
+
+/**
+ * The rule "Hep izin ver" adds to the job for the call a card asks about, so later runs do it
+ * without asking: a command by its first words ("execute:gh pr comment *"), a host, a path in the
+ * job's folder; null when no rule would be narrow enough (a command with operators, a path outside).
+ * The rule is checked against the call itself with the jobs' own matcher.
+ */
+function alwaysRule(perm, folder) {
+  if (!perm || typeof perm !== 'object') { return null; }
+  const kind = String(perm.toolKind || '');
+  const detail = String(perm.detail || '').trim();
+  let rule = null;
+  let call = null;
+  if (kind === 'execute') {
+    if (!detail || policy.SHELL_OPERATORS.test(detail) || /[*?]/.test(detail)) { return null; }
+    const head = commandHead(detail);
+    const words = detail.split(/\s+/);
+    rule = head && head.split(' ').length < words.length ? `execute:${head} *` : `execute:${words.join(' ')}`;
+    call = { kind, rawInput: { command: detail } };
+  } else if (kind === 'fetch') {
+    let host = '';
+    try { host = new URL(detail).hostname.toLowerCase(); } catch { return null; }
+    if (!host || /[*?]/.test(host)) { return null; }
+    rule = `fetch:${host}`;
+    call = { kind, rawInput: { url: detail } };
+  } else if (kind === 'search' || kind === 'think') {
+    rule = kind;
+    call = { kind };
+  } else if (['read', 'edit', 'delete', 'move'].includes(kind) && detail && folder) {
+    rule = `${kind}:inside`;
+    call = { kind, rawInput: { path: detail } };
+  }
+  if (!rule || rule.length > 500) { return null; }
+  try { return policy.ruleMatches(rule, call, folder || os.homedir()) ? rule : null; } catch { return null; }
+}
+
+/** "Çalıştırmak istiyor" and the like, by the kind of the call a card asks about. */
+const WANTS = { execute: 'Çalıştırmak istiyor', edit: 'Değiştirmek istiyor', delete: 'Silmek istiyor', move: 'Taşımak istiyor', read: 'Okumak istiyor', fetch: 'Açmak istiyor', search: 'Aramak istiyor' };
+
+/**
+ * What the job asks about (its "otherwise" is ask): the kinds its rules leave out, and the commands
+ * its recent runs asked for (their decisions) or its waiting card asks for, that no rule covers yet.
+ */
+function asksAbout(perms, asked, folder) {
+  const allow = (perms.allow || []).map(String);
+  const deny = (perms.deny || []).map(String);
+  const has = (list, kind) => list.some((r) => r === kind || r.startsWith(`${kind}:`));
+  const out = [];
+  if (!has(allow, 'read') && !has(deny, 'read')) { out.push('dosya okur'); }
+  if (!allow.includes('edit') && !deny.includes('edit')) { out.push(has(allow, 'edit') ? 'klasör dışına yazar' : 'dosya yazar'); }
+  if (!allow.includes('delete') && !deny.includes('delete')) { out.push(has(allow, 'delete') ? 'klasör dışında siler' : 'dosya siler'); }
+  const heads = [];
+  for (const command of asked) {
+    const head = commandHead(command) || String(command).trim().split(/\s+/)[0];
+    if (!head || heads.includes(head)) { continue; }
+    const d = policy.decide({ allow, deny }, { kind: 'execute', rawInput: { command } }, folder || os.homedir());
+    if (d.verdict === 'unlisted') { heads.push(head); }
+  }
+  if (!allow.includes('execute')) { out.push(...heads.slice(0, 5).map((h) => cut(h, 40))); }
+  if (!allow.includes('execute') && !deny.includes('execute') && !heads.length) { out.push('başka komutlar'); }
+  if (!has(allow, 'fetch') && !has(deny, 'fetch')) { out.push("web'e bakar"); }
+  return out;
+}
+
+/**
+ * A failed run's reason (English, from jobs/runner.js and the agents) as a few Turkish words; the
+ * reason itself stays under "ayrıntı". Specific reasons first, then the agents' usual wordings.
+ */
+const FAILS = [
+  [/^(model|mode|effort): (.+?) is not offered/i, (m) => `${cut(m[2], 40)} ${{ model: 'modeli', mode: 'modu', effort: 'düşünme düzeyi' }[m[1].toLowerCase()]} bu ajanda yok`],
+  [/^timeout: ([\d.]+) min/, (m) => `Süre doldu (${m[1]} dk)`],
+  [/^quota: (\d+)% used/, (m) => `Hesap sınırına geldi (%${m[1]} kullanıldı)`],
+  [/^maxTokens:/, () => 'Token sınırını aştı'],
+  [/^maxCost:/, () => 'Maliyet sınırını aştı'],
+  [/^maxTurns: (\d+)/, (m) => `Tur sınırı doldu (${m[1]} tur)`],
+  [/^account: /, () => 'İşin hesabı bulunamadı'],
+  [/^promptFile:/, () => 'Görev dosyası okunamadı'],
+  [/^permission not listed/, () => 'Listede olmayan bir izin istedi, durduruldu'],
+  [/^nobody answered/, () => 'İzin sorusu cevapsız kaldı'],
+  [/^the agent: (.+)/, (m) => `Ajan başaramadı: ${cut(m[1], 100)}`],
+  [/not (signed|logged) in|\blog ?in\b|\bsign ?in\b|unauthori[sz]ed|authenticat|\b401\b|api key|credential|oauth|expired token|token (has )?expired/i, () => 'Hesaba giriş yapılmamış'],
+  [/usage limit|rate.?limit|limit reached|reached (your|the) limit|hit (your|the) limit|\bquota\b|\b429\b|too many requests|out of credits|insufficient (credit|balance|funds)/i, () => 'Hesabın kullanım sınırı doldu'],
+  [/timed? ?out|\btimeout\b/i, () => 'Zaman aşımı'],
+  [/^the agent exited \((-?\d+)\)/, (m) => `Ajan beklenmedik şekilde kapandı (kod ${m[1]})`],
+  [/^the agent exited/, () => 'Ajan beklenmedik şekilde kapandı'],
+  [/^the agent could not start/, () => 'Ajan başlatılamadı'],
+  [/^the agent could not open a chat/, () => 'Ajan sohbet açamadı'],
+  [/^the runner /, () => 'Çalışma yarıda kaldı: Faustian onu bitiremedi'],
+  [/^(refusal|max_tokens|max_turn_requests|the turn ended in an error)$/, () => 'Ajan hata ile durdu'],
+];
+function failWords(reason) {
+  const raw = String(reason || '').trim();
+  if (!raw) { return { text: 'Hata ile bitti', raw: '' }; }
+  for (const [re, words] of FAILS) { const m = re.exec(raw); if (m) { return { text: words(m), raw }; } }
+  return { text: 'Hata ile bitti', raw };
+}
+
+/** The branch a folder is on, from its .git (no git run): '' detached or unreadable, null without git. */
+function branchOf(dir) {
+  try {
+    let git = path.join(dir, '.git');
+    if (fs.statSync(git).isFile()) { const m = /^gitdir: (.*)$/m.exec(fs.readFileSync(git, 'utf8')); if (!m) { return ''; } git = path.resolve(dir, m[1].trim()); }
+    const m = /^ref: refs\/heads\/(.+)$/m.exec(fs.readFileSync(path.join(git, 'HEAD'), 'utf8'));
+    return m ? m[1].trim().slice(0, 80) : '';
+  } catch { return null; }
+}
+/** The folder chip's words: the branch, and that a job works in the folder itself (jobs have no worktrees). */
+function folderWords(branch) {
+  if (branch === null || branch === undefined) { return 'git yok'; }
+  const b = !branch ? 'dal belirsiz' : /^(main|master|trunk)$/.test(branch) ? 'ana dal' : cut(branch, 30);
+  return `${b}, worktree yok`;
 }
 
 const OTHERWISE = { ask: 'sorar', reject: 'reddeder', fail: 'çalışmayı bitirir' };
@@ -127,7 +294,7 @@ function markOf(line, selected) {
   const base = { at, run: line.run };
   switch (line.outcome) {
     case 'running': return { ...base, k: 'live', t: 'çalışıyor' };
-    case 'needsYou': return { ...base, k: 'you', t: 'seni bekliyor' };
+    case 'needsYou': return { ...base, k: 'you', t: selected ? hhmm(at) : '' };
     case 'queued': return { ...base, k: 'next', t: 'sırada' };
     case 'done': return { ...base, k: line.attended ? 'you' : 'ok', t: selected ? hhmm(at) : '' };
     case 'failed': return { ...base, k: 'bad', t: selected ? hhmm(at) : '' };
@@ -147,7 +314,7 @@ function accountInfo(accounts, toolName, id) {
 
 /**
  * Shapes what the hub said into what the page draws.
- * @param {{overview: object, history: object[], defs: Map<string, object>, records: Map<string, object>, permission: object|null, selected: string|null, now: number, accounts: object[], toolName: (t: string) => string, host?: string}} input
+ * @param {{overview: object, history: object[], defs: Map<string, object>, records: Map<string, object>, permission: object|null, selected: string|null, now: number, accounts: object[], toolName: (t: string) => string, host?: string, branches?: Map<string, string|null>}} input
  */
 function shape(input) {
   const { overview, now } = input;
@@ -224,7 +391,9 @@ function shape(input) {
         return { marks: shown, more: Math.max(0, c.length - MARKS), t: c.length === 1 ? c[0].t || '' : '' };
       }),
     };
-  });
+  // As drawn, a job with nothing in the week (a launched one that did not run, a paused one) has no
+  // row; the chosen one keeps its row.
+  }).filter((r) => r.sel || r.cells.some((c) => c.marks.length));
 
   // The chosen job.
   let job = null;
@@ -247,29 +416,36 @@ function shape(input) {
       let tag = ['idle', 'DURDURULDU'];
       let text = '';
       const reply = cut(String(rec.reply || '').split('\n').find((x) => x.trim()) || '', 140);
-      if (l.outcome === 'needsYou') { tag = ['wait', 'SENİ BEKLİYOR']; text = input.permission && input.permission.run === l.run ? 'İzin listesinde olmayan bir şey istedi' : 'Bir izin bekliyor'; }
+      if (l.outcome === 'needsYou') { tag = ['wait', 'SENİ BEKLİYOR']; text = input.permission && input.permission.run === l.run ? `İzin listesinde olmayan bir ${input.permission.toolKind === 'execute' ? 'komut' : 'şey'} istedi` : 'Bir izin bekliyor'; }
       else if (l.outcome === 'running') { tag = ['run', 'ÇALIŞIYOR']; text = 'Şu an çalışıyor'; }
       else if (l.outcome === 'queued') { tag = ['idle', 'SIRADA']; text = 'Boş yer bekliyor'; }
       else if (l.outcome === 'done' && fallback) { tag = ['ember', 'YEDEK HESAP']; text = `${accountInfo(accounts, toolName, j.account).label} doluydu · ${accountInfo(accounts, toolName, l.account).label} ile çalıştı`; }
       else if (l.outcome === 'done' && lateRun(l)) { tag = ['idle', 'UYANINCA']; text = `Bilgisayar uykudaydı · ${hhmm(l.start)}'de uyanınca bir kez çalıştı`; }
       else if (l.outcome === 'done') { tag = ['run', 'SORUNSUZ']; text = reply || 'Bitti'; }
-      else if (l.outcome === 'failed') { tag = ['err', 'HATA']; text = cut(l.reason, 140) || 'Hata ile bitti'; }
+      let raw = '';
+      if (l.outcome === 'failed') { const f = failWords(l.reason); tag = ['err', 'HATA']; text = f.text; raw = cut(f.raw, 500); }
       else if (l.outcome === 'skipped') { tag = ['idle', 'ATLANDI']; text = `Çalışmadı: ${skipWord(l.reason)}`; }
       else if (l.outcome === 'cancelled') { tag = ['idle', 'DURDURULDU']; text = cut(l.reason ? `Durduruldu (${String(l.reason).replace(/^by /, '')})` : 'Durduruldu', 140); }
       const took = l.outcome === 'skipped' ? '–' : live ? `${duration(now - (l.start || now)) || '1 sn'} · ${l.outcome === 'needsYou' ? 'durdu' : 'sürüyor'}` : duration((l.end || 0) - (l.start || 0)) || '–';
       return {
-        run: l.run, when: whenText(start, now), tag, text, took, tokens: l.outcome === 'skipped' ? '–' : tokensText(l.tokens || rec.tokens || 0), cost: money(l.cost || rec.cost), live, you: l.outcome === 'needsYou',
+        run: l.run, when: whenText(start, now), tag, text, raw, took, tokens: l.outcome === 'skipped' ? '–' : tokensText(l.tokens || rec.tokens || 0), cost: money(l.cost || rec.cost), live, you: l.outcome === 'needsYou',
         canOpen: l.outcome !== 'skipped' && l.outcome !== 'queued',
       };
     });
     const permission = input.permission && mine.some((l) => l.run === input.permission.run && l.outcome === 'needsYou') ? input.permission : null;
+    const always = permission && permission.options.some((o) => o.kind === 'allow_once') ? alwaysRule(permission, j.folder) : null;
+    // What its runs asked for: the waiting card's command, then the recent runs' cards.
+    const asked = [];
+    if (permission && permission.toolKind === 'execute' && permission.detail) { asked.push(String(permission.detail)); }
+    for (const l of mine.slice(0, RUNS_SHOWN)) { asked.push(...((records.get(l.run) || {}).asked || [])); }
+    const branches = input.branches || new Map();
     job = {
       id: j.id, name: cut(j.name, 80), paused: !!(j.paused || !j.enabled), enabled: j.enabled, invalid: j.problems.length > 0, problems: j.problems.slice(0, 3).map((p) => cut(p, 200)),
       running: j.running.map((r) => r.run), needsYou: j.needsYou,
       chips: {
         when: { b: words.short, s: words.zone },
         account: { b: acc.label, s: cut(def.model || '', 30), tool: acc.tool },
-        folder: { b: j.folder ? path.basename(j.folder) : '', s: (perms.allow || []).some((r) => /^(edit|delete|move|execute)/.test(r)) || (perms.otherwise || 'ask') === 'ask' ? 'dosya yazabilir' : 'yalnız okur', full: cut(j.folder, 200) },
+        folder: { b: j.folder ? path.basename(j.folder) : '', s: j.folder ? folderWords(branches.get(j.folder)) : '', full: cut(j.folder, 200) },
         count: { b: String(counted.length), s: counted.length ? `çalışma · %${Math.round((okCount * 100) / counted.length)} sorunsuz` : 'çalışma' },
       },
       prompt: def.prompt ? cut(def.prompt, 1200) : def.promptFile ? `Dosyadan: ${cut(def.promptFile, 200)}` : '',
@@ -277,24 +453,32 @@ function shape(input) {
         long: words.long, zone: words.zone,
         nexts: (got.nextRuns || []).slice(0, 3).map(dayTime),
         missed: !def.schedule ? '' : def.missed === 'skip' ? 'atlar' : `${def.missedWithinHours ?? 12} sa içinde uyanınca 1 kez`,
-        closed: j.whenClosed ? 'çalışır' : 'çalışmaz',
+        // Said only when it differs from the list's note (jobs run while Faustian is closed).
+        closed: j.whenClosed ? '' : 'çalışmaz',
         machine: cut(input.host || os.hostname().replace(/\.local$/, ''), 40),
       },
-      allow: (perms.allow || []).slice(0, 12).map((r) => cut(ruleWords(r), 40)),
+      allow: allowWords(perms.allow || []).slice(0, 12).map((r) => cut(r, 40)),
       deny: (perms.deny || []).slice(0, 12).map((r) => cut(ruleWords(r), 40)),
       otherwise: OTHERWISE[perms.otherwise || 'ask'] || 'sorar',
+      asks: (perms.otherwise || 'ask') === 'ask' && !j.autoApprove ? asksAbout(perms, asked, j.folder).slice(0, 10) : [],
       auto: !!j.autoApprove, autoConfirmed: !!j.autoConfirmed,
       limits: [
         ['Süre', `${limits.timeoutMinutes ?? 30} dk`],
         ['Tur', String(limits.maxTurns ?? 3)],
-        ['Token', limits.maxTokens === null ? 'sınırsız' : tokensText(limits.maxTokens ?? 3000000)],
-        ['Maliyet', typeof limits.maxCost === 'number' ? money({ amount: limits.maxCost, currency: 'USD' }) : 'sınırsız'],
+        // Tokens only when the job sets them: the default is high and rarely the limit that bites.
+        ...(limits.maxTokens !== undefined ? [['Token', limits.maxTokens === null ? 'sınırsız' : tokensText(limits.maxTokens)]] : []),
+        ['Maliyet', typeof limits.maxCost === 'number' ? (Number.isInteger(limits.maxCost) ? `$${limits.maxCost}` : money({ amount: limits.maxCost, currency: 'USD' })) : 'sınırsız'],
         ['Günde en çok', `${limits.runsPerDay ?? 4} çalışma`],
         ['Hesapta en az kalmalı', `%${limits.minQuotaLeft ?? settings.minQuotaLeft ?? 25}`],
       ],
       fallbacks: [acc, ...(def.fallbackAccounts || []).slice(0, 5).map((id) => accountInfo(accounts, toolName, id))].map((a) => ({ label: a.label, tool: a.tool })),
       runs,
-      permission: permission ? { run: permission.run, title: cut(permission.title, 200), options: permission.options.filter((o) => o.kind === 'allow_once' || o.kind === 'reject_once').map((o) => ({ id: o.id, kind: o.kind })) } : null,
+      permission: permission ? {
+        run: permission.run, title: cut(permission.title, 200), wants: WANTS[permission.toolKind] || 'İzin istiyor',
+        options: permission.options.filter((o) => o.kind === 'allow_once' || o.kind === 'reject_once').map((o) => ({ id: o.id, kind: o.kind })),
+        // "Hep izin ver": the rule it adds to the job, in words for the button's hint.
+        always: always ? { words: cut(ruleWords(always).replace(/\s+\*$/, ''), 80) } : null,
+      } : null,
     };
   }
 
@@ -324,6 +508,13 @@ function check(msg, known) {
       if (!run || !p || p.run !== run || typeof msg.option !== 'string') { return null; }
       const option = p.options.find((o) => o.id === msg.option && (o.kind === 'allow_once' || o.kind === 'reject_once'));
       return option ? { op: 'decide', run, item: p.id, option: option.id } : null;
+    }
+    case 'always': {
+      // "Hep izin ver": the rule is the extension's own (alwaysRule), never the page's.
+      const p = known.permission;
+      if (!run || !p || p.run !== run || !p.job || !p.rule) { return null; }
+      const option = p.options.find((o) => o.kind === 'allow_once');
+      return option ? { op: 'always', run, job: p.job, item: p.id, option: option.id, rule: p.rule } : null;
     }
     default: return null;
   }
@@ -363,13 +554,19 @@ function register(shell, deps) {
       const r = await deps.request('runs.get', { run: l.run, ...(l.outcome === 'needsYou' ? { transcript: true, limit: 1 } : {}) }, 15000);
       if (!r.ok) { return; }
       const { transcript, ...rec } = r.data;
-      if (!live) { records.set(l.run, { reply: rec.reply || '', fallback: !!rec.fallback, tokens: rec.tokens, cost: rec.cost }); }
+      // The commands its cards asked a person about (not the ones its rules answered).
+      const asked = (Array.isArray(rec.decisions) ? rec.decisions : []).filter((x) => x && x.by !== 'policy' && typeof x.what === 'string' && x.what.startsWith('execute: ')).map((x) => x.what.slice(9, 309));
+      if (!live) { records.set(l.run, { reply: rec.reply || '', fallback: !!rec.fallback, tokens: rec.tokens, cost: rec.cost, asked }); }
       if (transcript && transcript.permission && Array.isArray(transcript.permission.options)) { permission = { run: l.run, ...transcript.permission }; }
     }));
+    const summary = overview.data.jobs.find((j) => j.id === pick);
+    if (permission && summary) { permission.job = pick; permission.rule = alwaysRule(permission, summary.folder); }
+    const branches = new Map();
+    if (summary && summary.folder) { branches.set(summary.folder, branchOf(summary.folder)); }
     known.jobs = new Set(ids);
     known.runs = new Set(lines.map((l) => l.run));
     known.permission = permission;
-    cache = shape({ overview: overview.data, history: lines, defs, records, permission, selected: pick, now: Date.now(), accounts: deps.accounts(), toolName: deps.toolName });
+    cache = shape({ overview: overview.data, history: lines, defs, records, permission, selected: pick, now: Date.now(), accounts: deps.accounts(), toolName: deps.toolName, branches });
     selected = cache.selected;
   }
 
@@ -413,6 +610,21 @@ function register(shell, deps) {
         if (!r.ok) { deps.warn(r.error || 'İzin cevabı gitmedi'); }
         break;
       }
+      case 'always': {
+        // The job's own allow list gets the rule (later runs do this without asking); this card is
+        // answered "allow once", as a job's cards always are: never the agent's own "always".
+        const got = await deps.request('jobs.get', { job: m.job }, 15000);
+        if (!got.ok) { deps.warn(got.error || 'İş okunamadı'); break; }
+        const allow = ((got.data.definition || {}).permissions || {}).allow || [];
+        if (!allow.includes(m.rule)) {
+          const saved = await deps.request('jobs.update', { job: m.job, changes: { permissions: { allow: [...allow, m.rule] } } }, 15000);
+          if (!saved.ok) { deps.warn(saved.error || 'İzin işe yazılamadı'); break; }
+          deps.log('isler always allowed', { job: m.job, rule: m.rule });
+        }
+        const r = await deps.answer(m.run, m.item, m.option);
+        if (!r.ok) { deps.warn(r.error || 'İzin cevabı gitmedi'); }
+        break;
+      }
       default: return;
     }
     fetchedAt = 0;
@@ -429,4 +641,4 @@ function register(shell, deps) {
   return { load, onMessage, state: () => ({ cache, selected, known }) };
 }
 
-module.exports = { register, shape, check, scheduleWords, ruleWords, whenText, weekStart };
+module.exports = { register, shape, check, scheduleWords, ruleWords, allowWords, asksAbout, alwaysRule, failWords, folderWords, whenText, weekStart };

@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "Báo lỗi"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Quyền riêng tư"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Faustian là trình soạn thảo mã miễn phí, mã nguồn mở, chạy Claude Code, Codex, Gemini CLI, OpenCode, Antigravity và Grok song song trong các tab, với tài khoản bạn chọn."
@@ -701,13 +705,13 @@
     "en": "3291e173",
     "text": "Trình soạn thảo sau khi agent chỉnh sửa: các dòng thay đổi mang màu và tên của agent, và chữ viết tắt tên agent trên tệp"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "Tab thống kê: số token tuần này và tháng này, và biểu đồ theo tuần cho từng tài khoản"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Thẻ tài khoản với gói, hạn mức sử dụng và các nút"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "Tab thống kê: số token tuần này và tháng này, và biểu đồ theo tuần cho từng tài khoản"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -720,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Một yêu cầu cấp quyền trên điện thoại, với nút Allow và Reject"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Video: một yêu cầu cấp quyền được trả lời trên điện thoại, và cùng lúc đó thẻ ấy thay đổi trong cửa sổ Faustian"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -748,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Một dự án dạng cây đầu việc, kèm trạng thái và tiến độ"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Video: bấm Start trên một đầu việc, cuộc trò chuyện của nó mở ra, agent làm xong, rồi Review và Accept, và đầu việc cha chuyển sang màu xanh"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "Khung xem trước với thẻ của một lần chạy và một ứng dụng iOS đang chạy trên trình giả lập"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Video: một cú nhấp vào Run, quá trình build, ứng dụng chạy trên trình giả lập iOS trong khung xem trước bên cạnh cuộc trò chuyện, và hai lần chạm vào màn hình của nó"
   },
   "docker.alt": {
     "en": "299f0abf",

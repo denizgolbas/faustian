@@ -1,0 +1,17 @@
+# The camera refused: the screen says why it is asked for, and pasting a link still works.
+appId: dev.faustian.mobile
+name: 06-camera-refused
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    permissions:
+      camera: deny
+- tapOn:
+    id: welcome-scan
+- extendedWaitUntil:
+    visible:
+      id: "camera-why|camera-denied"
+    timeout: 10000
+- assertVisible:
+    id: pair-paste

@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "問題を報告"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "プライバシー"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Faustianは無料のオープンソースのコードエディタです。Claude Code、Codex、Gemini CLI、OpenCode、Antigravity、Grokをタブで並べて実行でき、エージェントごとにアカウントを選んで、1つのチャット画面で使えます。"
@@ -701,13 +705,13 @@
     "en": "3291e173",
     "text": "エージェントが編集した後のエディタ。変更された行がエージェントの色と名前で示され、ファイルにはそのイニシャルが付いている"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "統計タブ：今週と今月のトークン数と、アカウント別の週次グラフ"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "プラン、使用量の上限、ボタンが並ぶアカウントカード"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "統計タブ：今週と今月のトークン数と、アカウント別の週次グラフ"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -720,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "スマートフォンに表示された許可の確認。AllowとRejectのボタンがある"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "動画：スマートフォンで許可の確認に答えると、同じ瞬間にFaustianのウィンドウの同じカードが変わる"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -748,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "作業項目のツリーとして表示されたプロジェクト。各項目の状態と進捗が表示されている"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "動画：作業項目でStartを押すとそのチャットが開き、エージェントが作業を終え、ReviewとAcceptのあと親の項目が緑になる"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "実行のカードと、シミュレーターで動作中のiOSアプリが表示されたプレビュー"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "動画：Runをワンクリックするとビルドが走り、チャットの横のプレビューでiOSシミュレーターにアプリが表示され、その画面を2回タップする"
   },
   "docker.alt": {
     "en": "299f0abf",
