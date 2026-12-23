@@ -4,7 +4,7 @@ export { Bar } from './Bar';
 export { Button, type ButtonKind, type ButtonSize } from './Button';
 export { Card, type CardTone } from './Card';
 export { Group } from './Group';
-export { Icon, type IconName } from './Icon';
+export { computerIcon, Icon, type IconName } from './Icon';
 export { Banner, Cmd, Dot, EmptyMark, Glass, GlassButton, Kind, Pill, Spin, type KindTone } from './parts';
 export { Row } from './Row';
 export { Section } from './Section';

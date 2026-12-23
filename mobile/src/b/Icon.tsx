@@ -71,3 +71,8 @@ export const Icon = memo(function Icon({ name, size = 24, color, weight = 1.8 }:
   const xml = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${weight}" stroke-linecap="round" stroke-linejoin="round">${P[name]}</svg>`;
   return <SvgXml xml={xml} width={size} height={size} color={color} />;
 });
+
+/** A Mac mini, a laptop or another computer, by its name. */
+export function computerIcon(name: string): IconName {
+  return /mini|studio/i.test(name) ? 'mini' : /book|laptop|dizüstü/i.test(name) ? 'laptop' : 'desktop';
+}
