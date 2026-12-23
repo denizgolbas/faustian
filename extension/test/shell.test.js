@@ -164,16 +164,19 @@ async function main() {
       const levels = fits.map((f) => f.level);
       check(`${name}: the bar gives up more the narrower the window`, levels.every((l, i) => i === 0 || l >= levels[i - 1]) && levels[0] === 0 && levels[levels.length - 1] === 3, levels);
       check(`${name}: with its text the command bar is never under 240 px`, fits.every((f) => f.level >= 2 || f.cmd >= 240), fits);
-      // The command bar sits in the middle of the window: it must clear both sides.
+      // The command bar sits in the middle of the window moved by `shift`: it must clear both sides.
       const over = widths.filter((w, i) => {
         const f = fits[i];
         const l = left - (f.level >= 3 ? 100 : 0);
         const r = right - (f.level >= 1 ? 64 : 0) - Math.max(0, 4 - frame.RINGS_SHOWN[f.level]) * 28;
-        return w >= 900 && (w - f.cmd) / 2 < Math.max(l, r);
+        const start = w / 2 + f.shift - f.cmd / 2;
+        return w >= 900 && (start < l + 8 || start + f.cmd > w - r - 8);
       });
+      check(`${name}: the command bar is in the middle of the space between the two parts`, fits.every((f, i) => f.level >= 3 || Math.abs((widths[i] / 2 + f.shift) - (left + (widths[i] - left - right + (f.level >= 1 ? 64 : 0) + Math.max(0, 4 - frame.RINGS_SHOWN[f.level]) * 28) / 2)) <= 1), fits);
       check(`${name}: from 900 px on the command bar clears both sides`, over.length === 0, over);
     }
-    check('macOS, 1600 px as drawn: the command bar is 560 px and everything shows', JSON.stringify(frame.fitBar(1600, 465, 364, 4)) === JSON.stringify({ level: 0, cmd: 560 }), frame.fitBar(1600, 465, 364, 4));
+    check('macOS, 1600 px as drawn: the command bar is 560 px and everything shows', JSON.stringify(frame.fitBar(1600, 465, 364, 4)) === JSON.stringify({ level: 0, cmd: 560, shift: 51 }), frame.fitBar(1600, 465, 364, 4));
+    check('macOS, 1200 px: the command bar keeps its text (three quarters of the space between)', frame.fitBar(1200, 465, 364, 4).level === 0 && frame.fitBar(1200, 465, 364, 4).cmd === 278, frame.fitBar(1200, 465, 364, 4));
     check('rings shown: all, all, two, one', frame.RINGS_SHOWN.join() === '8,8,2,1');
     const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.css'), 'utf8');
     const media = (w) => { const m = new RegExp(`@media \\(max-width: ${w}px\\) \\{([\\s\\S]*?)\\n\\}`).exec(css) || new RegExp(`@media \\(max-width: ${w}px\\) \\{(.*)\\}`).exec(css); return m ? m[1] : ''; };

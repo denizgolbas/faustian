@@ -227,4 +227,22 @@ async function onPanel(m) {
   }
 }
 
-module.exports = { activate };
+/**
+ * Pano's memory card: bytes used by the agents, Docker and the simulators (from the last grouping),
+ * the rest of what is used, and the total. Null until the first sample.
+ */
+function breakdown() {
+  const s = last && last.sample;
+  if (!s) { return null; }
+  const groups = last.groups ? last.groups.groups : [];
+  const used = Number(s.used) || 0;
+  // A group's size is what it holds resident (Docker's: its VM's); together they never pass what is used.
+  let left = used;
+  const of = (kind) => { const v = Math.min(left, groups.filter((g) => g.kind === kind).reduce((sum, g) => sum + (Number(g.mem) || 0), 0)); left -= v; return v; };
+  const agents = of('agent');
+  const docker = of('docker');
+  const simulators = of('simulator');
+  return { agents, docker, simulators, other: Math.max(0, used - agents - docker - simulators), used, total: Number(s.total) || 0 };
+}
+
+module.exports = { activate, breakdown };

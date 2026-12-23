@@ -65,7 +65,7 @@
 .monaco-workbench.faustian-shell-on .part.titlebar .titlebar-right .action-toolbar-container { display: none !important; }
 .faustian-cmd { display: none; }
 .monaco-workbench.faustian-shell-on .faustian-cmd {
-  all: unset; display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 34px; width: var(--faustian-cmd-w, 560px); max-width: 100%; padding: 0 12px;
+  all: unset; display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 34px; width: var(--faustian-cmd-w, 560px); max-width: 100%; transform: translateX(var(--faustian-cmd-shift, 0px)); padding: 0 12px;
   background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line2); border-radius: 10px; color: var(--vscode-faustian-tx3); cursor: default;
   font: 13px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; -webkit-app-region: no-drag; position: relative; z-index: 2500;
 }

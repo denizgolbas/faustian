@@ -40,19 +40,25 @@
    * right part (with the window's own controls) reaches in from the right edge, both as drawn in
    * full. In a narrow window the bar gives up, in this order: the "Hesaplar" label (1), the command
    * bar's text and all but two rings (2), the name next to the logo and all but one ring (3).
-   * @returns {{ level: number, cmd: number }}
+   * As drawn, the command bar takes three quarters of the space between the two parts (at most
+   * 560 px) and sits in the middle of that space, not of the window: `shift` moves it there from
+   * the window's middle, where the editor places it.
+   * @returns {{ level: number, cmd: number, shift: number }}
    */
   function fitBar(width, left, right, rings) {
     const GAP = 16;
     for (let level = 0; level <= 3; level++) {
       const l = left - (level >= 3 ? 100 : 0);
       const r = right - (level >= 1 ? 64 : 0) - Math.max(0, rings - RINGS_SHOWN[level]) * 28;
-      const room = width - 2 * (Math.max(l, r) + GAP);
-      if (level <= 1 && room >= 240) { return { level, cmd: Math.min(560, room) }; }
-      if (level === 2 && room >= 96) { return { level, cmd: 96 }; }
-      if (level === 3) { return { level, cmd: Math.max(0, Math.min(40, room)) }; }
+      const free = width - l - r;
+      const room = free - 2 * GAP;
+      const shift = Math.round((l - r) / 2);
+      const wide = Math.min(560, room, Math.round(free * 0.75));
+      if (level <= 1 && wide >= 240) { return { level, cmd: wide, shift }; }
+      if (level === 2 && room >= 96) { return { level, cmd: 96, shift }; }
+      if (level === 3) { return { level, cmd: Math.max(0, Math.min(40, room)), shift }; }
     }
-    return { level: 3, cmd: 0 };
+    return { level: 3, cmd: 0, shift: 0 };
   }
 
   // Tests (test/shell.test.js) load this file in Node, where there is no page: they get the pure parts.
@@ -268,7 +274,8 @@
     for (const r of rings) { r.hidden = false; }
     const left = parts.nav.getBoundingClientRect().right;
     const right = window.innerWidth - parts.rings.getBoundingClientRect().left;
-    const { level, cmd } = fitBar(window.innerWidth, left, right, rings.length);
+    const { level, cmd, shift } = fitBar(window.innerWidth, left, right, rings.length);
+    root.style.setProperty('--faustian-cmd-shift', `${shift}px`);
     for (let i = 1; i <= 3; i++) { root.classList.toggle(`faustian-compact-${i}`, level >= i); }
     root.style.setProperty('--faustian-cmd-w', `${cmd}px`);
     rings.forEach((r, i) => { r.hidden = i >= RINGS_SHOWN[level]; });
