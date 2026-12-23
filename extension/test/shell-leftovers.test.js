@@ -12,7 +12,8 @@ let passed = 0;
 let failed = 0;
 const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra === undefined ? '' : JSON.stringify(extra))); };
 const ROOT = path.join(__dirname, '..');
-const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+// Line ends as on Unix: a Windows checkout has CRLF, which the patterns below do not expect.
+const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8').replace(/\r\n/g, '\n');
 
 const { ProjectsService } = require('../workitems/service');
 

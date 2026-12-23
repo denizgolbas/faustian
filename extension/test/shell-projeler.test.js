@@ -406,7 +406,7 @@ async function main() {
     await sleep(5);
     check('remove: a refusal is said in Turkish', warnings.length === 1 && warnings[0] === 'Buna izin yok.', warnings);
     // The page: a button on each project row, asked in the page first.
-    const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
+    const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8').replace(/\r\n/g, '\n');
     check('remove: both project lists have the button', (page.match(/d\('s', [^\n]*\), removeBtn\(p0\)\);/g) || []).length === 2);
     const body = /async function askRemove\(p0\) \{[\s\S]*?\n  \}\n/.exec(page)[0];
     const asked = [];
@@ -421,7 +421,7 @@ async function main() {
     // The service's English refusals, in Turkish.
     check('refusal: known ones are worded', refusal('these dependencies would make a cycle') === 'Bu bağlantı bir döngü kurar: öğeler birbirini bekler.' && refusal('the item is blocked by A, B') === 'Bu öğe bekliyor: önce beklediği öğeler bitmeli.' && refusal('no project x9') === 'Proje bulunamadı; listeden kaldırılmış olabilir.');
     check('refusal: an unknown one keeps its text after a Turkish word', refusal('disk full') === 'Olmadı: disk full' && refusal('') === 'Olmadı.');
-    const ext = fs.readFileSync(path.join(__dirname, '..', 'shell', 'areas', 'projeler.js'), 'utf8');
+    const ext = fs.readFileSync(path.join(__dirname, '..', 'shell', 'areas', 'projeler.js'), 'utf8').replace(/\r\n/g, '\n');
     check('refusal: no English error is shown as it is any more', !/showWarningMessage\(r\.error\)/.test(ext));
   }
 
