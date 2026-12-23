@@ -270,7 +270,7 @@
   const SCROLLED = ['.i-jobs', '.i-cen', '.i-rp'];
   S.register('isler', (d) => {
     const kept = SCROLLED.map((q) => { const e = document.querySelector(q); return e ? e.scrollTop : 0; });
-    const main = el('div', 'i-main');
+    const main = el('div', 'i-main isler');
     main.append(list(d), center(d), right(d));
     requestAnimationFrame(() => SCROLLED.forEach((q, i) => { const e = main.querySelector(q); if (e && kept[i]) { e.scrollTop = kept[i]; } }));
     return main;
