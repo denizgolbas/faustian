@@ -420,7 +420,11 @@ class Ajanlar {
       byChat.set(r.chat, c);
     }
     const notes = this.deps.chatNotes ? this.deps.chatNotes() : new Map();
-    const openIds = new Set(this.deps.entries().map((o) => o.session.sessionId).filter(Boolean));
+    // Open chats: their topic (the first thing asked) when the log has no title yet.
+    const openOnes = this.deps.entries().filter((o) => o.session.sessionId);
+    const openTopics = new Map(openOnes.map((o) => [o.session.sessionId, this.deps.topicOf(o.session)]));
+    const openNames = new Map(openOnes.map((o) => [o.session.sessionId, o.session.nickname]));
+    const openIds = new Set(openTopics.keys());
     const known = this.deps.pastChats(accounts.map((a) => a.id));
     const seen = new Set();
     const list = [];
@@ -429,19 +433,19 @@ class Ajanlar {
       seen.add(k.sessionId);
       const used = byChat.get(k.sessionId);
       const note = notes.get(k.sessionId);
-      const title = k.title || (note && note.title) || (used && used.tab) || '';
+      const title = k.title || (note && note.title) || openTopics.get(k.sessionId) || (used && used.tab) || '';
       list.push({ id: String(k.sessionId).slice(0, 200), account: k.account, cwd: k.cwd || '', title: String(title).slice(0, 120), at: Math.max(k.updatedAt || 0, used ? used.last : 0), used, open: openIds.has(k.sessionId) });
     }
     for (const [id, used] of byChat) {
       if (seen.has(id) || !accName.has(used.account)) { continue; }
       const note = notes.get(id);
-      list.push({ id: String(id).slice(0, 200), account: used.account, cwd: used.cwd || '', title: String((note && note.title) || used.tab || '').slice(0, 120), at: used.last, used, open: openIds.has(id) });
+      list.push({ id: String(id).slice(0, 200), account: used.account, cwd: used.cwd || '', title: String((note && note.title) || openTopics.get(id) || used.tab || '').slice(0, 120), at: used.last, used, open: openIds.has(id) });
     }
     list.sort((a, b) => b.at - a.at);
     const chats = list.slice(0, 300).map((c) => ({
       id: c.id, account: c.account, color: accColor.get(c.account) || '', tool: accTool.get(c.account) || '', accountName: accName.get(c.account) || c.account,
       cwd: c.cwd.replace(HOME, '~').slice(-120), project: c.cwd && c.cwd !== HOME ? path.basename(c.cwd) : '', title: c.title || 'Adsız sohbet', at: c.at, open: c.open,
-      name: c.used && c.used.nickname ? String(c.used.nickname).slice(0, 40) : '', ms: c.used ? c.used.ms : 0,
+      name: String((c.used && c.used.nickname) || openNames.get(c.id) || '').slice(0, 40), ms: c.used ? c.used.ms : 0,
       cost: c.used ? Math.round(c.used.cost * 100) / 100 : 0, tokens: c.used ? c.used.tokens : 0, turns: c.used ? c.used.turns : 0,
       models: c.used ? [...c.used.models].slice(0, 3) : [], stop: c.used ? String(c.used.stop).slice(0, 20) : '',
     }));
@@ -507,6 +511,8 @@ class Ajanlar {
     if (!h.first || h.first.id !== c.id) {
       let text = '';
       try { text = this.deps.firstMessage(c.account, c.id) || ''; } catch { /* unreadable */ }
+      // The tool's own chat file may be gone: the note kept next to the token log has it too.
+      if (!text && this.deps.chatNotes) { const note = this.deps.chatNotes().get(c.id); text = (note && note.first) || ''; }
       h.first = { id: c.id, text: String(text).replace(/\s+/g, ' ').trim().slice(0, 600) };
     }
     return { ...c, first: h.first.text };

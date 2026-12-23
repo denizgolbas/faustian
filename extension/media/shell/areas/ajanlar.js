@@ -52,7 +52,7 @@
   /** id -> { frame, used }: a frame per chat seen lately; the shown one lies over the middle column. */
   const frames = new Map();
   const box = el('div', 'a-chatbox');
-  box.hidden = true;
+  box.classList.add('off');
   document.body.append(box);
   const SCRIPT_END = /<\/script/gi;
   const STYLE_END = /<\/style/gi;
@@ -105,11 +105,11 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
   function placeChat() {
     const id = shownChat();
     const slot = id && state.area === 'ajanlar' && !document.body.classList.contains('na-open') ? document.querySelector('#root .ajan .slot') : null;
-    for (const [fid, f] of frames) { f.frame.hidden = fid !== id; }
-    if (!slot || !frames.has(id)) { box.hidden = true; return; }
+    for (const [fid, f] of frames) { f.frame.classList.toggle('off', fid !== id); }
+    if (!slot || !frames.has(id)) { box.classList.add('off'); return; }
     frames.get(id).used = Date.now();
     const r = slot.getBoundingClientRect();
-    box.hidden = false;
+    box.classList.remove('off');
     Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   }
   window.addEventListener('resize', placeChat);
@@ -638,6 +638,13 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     return diff <= 0 ? 'Bugün' : diff === 1 ? 'Dün' : diff < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
   }
 
+  /** An account's name, short: the tool alone when it has one account here, else tool and label. */
+  function shortName(h, name) {
+    const tool = String(name).split(' · ')[0];
+    const same = new Set([...h.accounts, ...h.legend].filter((x) => String(x.name).split(' · ')[0] === tool).map((x) => x.name));
+    return same.size > 1 ? name : tool;
+  }
+
   function historyList(h) {
     const col = el('aside', 'panel hs-list');
     const srch = el('label', 'srch');
@@ -649,7 +656,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     const flt = el('div', 'flt');
     const fchip = (label, on, color, onClick) => { const s = el('span', on ? 'on' : ''); if (color) { const i = el('i'); i.style.background = color; s.append(i); } s.append(document.createTextNode(label)); s.addEventListener('click', onClick); return s; };
     flt.append(fchip(`Hepsi · ${h.chats.length}`, !histAccount, '', () => { histAccount = ''; redraw(); }));
-    for (const a of h.accounts.sort((x, y) => y.n - x.n).slice(0, 4)) { flt.append(fchip(a.name.replace(/^.*? · /, (m) => (h.accounts.filter((x) => x.name.split(' · ')[0] === a.name.split(' · ')[0]).length > 1 ? m : '')), histAccount === a.id, a.color, () => { histAccount = histAccount === a.id ? '' : a.id; redraw(); })); }
+    for (const a of h.accounts.sort((x, y) => y.n - x.n).slice(0, 4)) { flt.append(fchip(shortName(h, a.name), histAccount === a.id, a.color, () => { histAccount = histAccount === a.id ? '' : a.id; redraw(); })); }
     const projects = [...new Set(h.chats.map((c) => c.project).filter(Boolean))].slice(0, 30);
     if (projects.length) {
       const sel = el('select', 'proj');
@@ -706,7 +713,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     const chart = el('div', 'chart');
     const hd = el('div', 'hd');
     const lgd = el('span', 'lgd');
-    for (const a of h.legend) { const s = el('span'); const i = el('i'); if (a.color) { i.style.background = a.color; } s.append(i, document.createTextNode(a.name)); lgd.append(s); }
+    for (const a of h.legend) { const s = el('span'); const i = el('i'); if (a.color) { i.style.background = a.color; } s.append(i, document.createTextNode(shortName(h, a.name))); lgd.append(s); }
     const now = new Date();
     hd.append(b(h.days === 1 ? (h.money ? 'Bugünkü harcama, hesaba göre' : 'Bugünkü token, hesaba göre') : (h.money ? 'Günlük harcama, hesaba göre' : 'Günlük token, hesaba göre')), el('span', 'faint', `· ${h.money ? '$' : 'token'} · bugün ${hhmm(now)}'e kadar`), lgd);
     chart.append(hd);
@@ -738,7 +745,8 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
       let acc = 0;
       for (const id of Object.keys(lastBar.byAccount).sort((p, q) => order.indexOf(p) - order.indexOf(q))) {
         const v = lastBar.byAccount[id];
-        const s = el('span', null, `${(h.legend.find((a) => a.id === id) || { name: id }).name} · ${val(v)}`);
+        const s = el('span');
+        s.append(el('em', 'nm', shortName(h, (h.legend.find((a) => a.id === id) || { name: id }).name)), el('b', null, val(v)));
         s.style.top = `${100 - ((acc + v / 2) / top) * 100}%`;
         acc += v;
         if ((v / top) > 0.06) { dl.append(s); }

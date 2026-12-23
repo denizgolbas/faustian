@@ -11,10 +11,11 @@
 .btn .k { opacity: .6; font-weight: 500; }
 
 /* The chat's frame lies over the middle column (shell/areas/ajanlar.js placeChat). */
-.a-chatbox { position: fixed; z-index: 5; border-radius: 0 0 var(--r3) var(--r3); overflow: hidden; }
-.a-chatbox[hidden] { display: none; }
-.a-chatframe { width: 100%; height: 100%; border: 0; display: block; background: var(--bg1); }
-.a-chatframe[hidden] { display: none; }
+/* Frames not shown keep their size (hidden, not undisplayed): a chat that grows meanwhile stays at its end. */
+.a-chatbox { position: fixed; z-index: 5; border-radius: 0 0 var(--r3) var(--r3); overflow: hidden; left: 0; top: 0; width: 800px; height: 600px; }
+.a-chatbox.off { visibility: hidden; pointer-events: none; }
+.a-chatframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg1); }
+.a-chatframe.off { visibility: hidden; pointer-events: none; }
 
 /* ---------- 2-ajan: the inbox, the chat, what the agent made ---------- */
 .ajan { display: grid; grid-template-columns: 296px minmax(0, 1fr) 448px; gap: 10px; padding: 10px; height: 100vh; }
@@ -238,6 +239,8 @@
 .hs .xax .tod { color: var(--ember); }
 .hs .dl { position: relative; font-size: 11.5px; color: var(--tx2); }
 .hs .dl span { position: absolute; left: 10px; transform: translateY(-50%); white-space: nowrap; display: flex; align-items: center; gap: 6px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.hs .dl span .nm { font-style: normal; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hs .dl span b { font-weight: 500; flex: none; }
 .hs .dl span::before { content: ""; width: 10px; height: 1px; background: var(--tx3); flex: none; }
 .hs .tip { position: absolute; z-index: 3; width: 186px; padding: 8px 11px; border-radius: 11px; background: var(--bg3); border: 1px solid var(--line2); box-shadow: 0 18px 40px -10px var(--shadow); font-size: 12px; pointer-events: none; }
 .hs .tip .h { font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
@@ -268,7 +271,8 @@
 .hs .first { padding: 10px 12px; border-radius: 12px; background: var(--bg3); border: 1px solid var(--line2); font-size: 13px; line-height: 1.5; max-height: 180px; overflow: hidden; }
 .hs .used { display: flex; flex-wrap: wrap; gap: 5px; }
 .hs .used span { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line); color: var(--tx2); }
-.hs .acts { gap: 8px; }
+.hs .acts { gap: 8px; align-items: stretch; margin-top: 0; }
+.hs .acts .btn { justify-content: center; }
 .hs .btn.wide { justify-content: center; height: 34px; }
 .hs .btn.ghost.wide { height: 28px; }
 .hs .note { font-size: 11.5px; margin-top: 10px; line-height: 1.45; }
