@@ -88,6 +88,7 @@
   "cfg.mcp.reach.linked": "Yalnızca bağlı sohbetler; diğerleri sormadan reddedilir",
   "cfg.mcp.reach.all": "Açık her sohbet, sormadan",
   "cfg.mcp.agentsMayStart": "Ajanların faustian MCP sunucusuyla kendi klasörlerinde ya da bilinen bir projede başka ajanlar başlatmasına izin ver (bir ajan 3 ajan başlattıktan sonra ve bir ajanın başlattığı ajan ilk kez başlatmadan önce sana sorulur).",
+  "cfg.browser.agents": "Ajanların faustian MCP sunucusuyla sohbetlerinin önizlemesinde web sayfası açmasına, onları okumasına, ekran görüntüsünü almasına ve kullanmasına izin ver. Sayfaları her sohbet için kendi tarayıcı oturumunu kullanır (yalnızca bellekte), asla seninkini; senin oturum açmaların ve çerezlerin onlara hiç görünmez. Yalnızca http ve https adresleri; ajanın kullandığı kart bunu gösterir ve kontrolünü durdurabilirsin.",
   "cfg.cli.unattendedAutoApprove": "Bir betiğin faustian ... --yes ile otomatik onayı ya da otomatik bir modu, pencere önce sana sormadan açmasına izin ver. Kapalıyken bir pencere sorar; bilgisayar başındaki biri yanıtlamalı.",
   "cmd.wi.newProject": "Yeni Proje",
   "cmd.wi.plan": "Bir Ajanla Planla",

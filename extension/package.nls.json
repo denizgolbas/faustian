@@ -88,6 +88,7 @@
   "cfg.mcp.reach.linked": "Only linked chats; others are refused without asking",
   "cfg.mcp.reach.all": "Every open chat, without asking",
   "cfg.mcp.agentsMayStart": "Let agents start other agents through the faustian MCP server, in their own folder or a known project (after 3 by one agent, and before an agent started by an agent starts one, you are asked).",
+  "cfg.browser.agents": "Let agents open web pages in their chat's preview and read, photograph and use them through the faustian MCP server. Their pages use a browser session of their own for each chat (in memory only), never yours, so your sign-ins and cookies are never visible to them; only http and https addresses; a card an agent uses says so, and you can stop its control.",
   "cfg.cli.unattendedAutoApprove": "Let a script turn on automatic approval or an automatic mode with faustian ... --yes without the window asking you first. Off: a dialog asks, which someone must answer at the computer.",
   "cmd.wi.newProject": "New Project",
   "cmd.wi.plan": "Plan With An Agent",

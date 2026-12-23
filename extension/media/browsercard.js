@@ -30,8 +30,10 @@
   const live = new Map();
   /** What each card last told the extension (its address and title), so it is told only changes. */
   const told = new Map();
-  /** The card shown: { id, key, url, main, ro, frame }. */
+  /** The card shown: { id, key, url, main, ro, frame, agent, stopped }. */
   let shown = null;
+  /** The agents' cards (agentbrowser.js): id → { agent: its session, stopped }. */
+  const marks = new Map();
 
   const toTop = (m) => { try { window.top.postMessage({ ...m, t: Date.now() }, TOP); } catch { /* no editor around */ } };
 
@@ -43,7 +45,23 @@
   function answer(ok) {
     if (bridge !== null) { return; }
     bridge = !!ok;
+    // The extension hands agents' steps through this page only once it knows the browser is there.
+    if (api) { api.postMessage({ type: 'browserReady', ok: bridge }); }
     for (const f of waiting.splice(0)) { f(); }
+  }
+  /** The page's way to the extension, from the start (an agent's step may come before any card is shown). */
+  function init(vscodeApi) {
+    api = vscodeApi;
+    if (bridge !== null) { api.postMessage({ type: 'browserReady', ok: bridge }); }
+  }
+  /** An agent's step (agentbrowser.js), handed on to the editor's browser; its answer comes back as 'agent'. */
+  function agent(m) {
+    const fail = (error) => { if (api) { api.postMessage({ type: 'browserAgentDone', rid: m.rid, ok: false, error }); } };
+    if (typeof m.rid !== 'string' || !/^[A-Za-z0-9-]{4,60}$/.test(m.rid)) { return; }
+    if (bridge !== true) { fail('the editor\'s browser is not there'); return; }
+    if (m.agent || m.op === 'open') { marks.set(String(m.id), { agent: String(m.session || ''), stopped: false }); }
+    toTop({ faustianBrowser: 'agent', rid: m.rid, op: String(m.op), id: String(m.id), session: String(m.session || ''),
+      ...(m.url !== undefined ? { url: String(m.url) } : {}), ...(m.args !== undefined ? { args: m.args } : {}), ...(m.released ? { released: true } : {}) });
   }
   const whenKnown = (f) => { if (bridge === null) { waiting.push(f); } else { f(); } };
 
@@ -53,9 +71,11 @@
 
   /** The strip card of a browser card: the page's last picture (or its icon and host) and title. */
   function card(b) {
+    if (b.agent) { marks.set(b.id, { agent: b.agent, stopped: !!b.stopped }); }
+    const mark = marks.get(b.id);
     const st = stateOf(b);
     const pic = st.still ? `<img src="${esc(st.still)}" alt="">` : `<span class="bhost">${st.favicon ? `<img class="bfav" src="${esc(st.favicon)}" alt="">` : ICON.globe}<small>${esc(hostOf(st.url) || T('browserBlank'))}</small></span>`;
-    return `<div class="card bcard" data-file="${esc(b.key)}"><button class="dkx bx" data-bclose="${esc(b.key)}" title="${esc(T('browserClose'))}">×</button><div class="thumb bthumb">${pic}${st.loading ? '<i class="bspin"></i>' : ''}</div><div class="cap">${esc(captionOf(st))}</div></div>`;
+    return `<div class="card bcard" data-file="${esc(b.key)}"><button class="dkx bx" data-bclose="${esc(b.key)}" title="${esc(T('browserClose'))}">×</button><div class="thumb bthumb">${pic}${st.loading ? '<i class="bspin"></i>' : ''}</div><div class="cap">${mark ? `<span class="bbadge${mark.stopped ? ' off' : ''}" title="${esc(T(mark.stopped ? 'browserAgentStopped' : 'browserAgentUsing'))}">${esc(T('browserAgentBadge'))}</span>` : ''}${esc(captionOf(st))}</div></div>`;
   }
   /** The strip's "+": a new browser card. */
   const plus = () => `<button class="bplus" data-act="newBrowser" title="${esc(T('browserNewTip'))}">+ ${esc(T('browserTitle'))}</button>`;
@@ -82,14 +102,16 @@
     const st = live.get(shown.id) || {};
     // A page that failed is hidden, so the reason shows in its place.
     if (st.error) { toTop({ faustianBrowser: 'hide', id: shown.id }); return; }
-    toTop({ faustianBrowser: 'show', id: shown.id, rect: rectOf(view), ...(isWeb(shown.url) ? { url: shown.url } : {}) });
+    // An agent's card is made again (after a window reload) in the agent's session, never the user's.
+    toTop({ faustianBrowser: 'show', id: shown.id, rect: rectOf(view), ...(isWeb(shown.url) ? { url: shown.url } : {}), ...(shown.agent ? { agent: shown.agent, ...(shown.stopped ? { released: true } : {}) } : {}) });
   }
 
   /** The bar and the area of a card, drawn in the preview's main area. */
   function show(c, main, vscodeApi) {
     api = vscodeApi;
     // The card shown already (the strip was drawn again): its bar stays, with what is being typed.
-    if (shown && shown.id === c.id && shown.main === main && main.className === 'browser' && main.querySelector('.bbar')) { place(); paint(); return; }
+    if (c.agent) { marks.set(c.id, { agent: c.agent, stopped: !!c.stopped }); }
+    if (shown && shown.id === c.id && shown.main === main && main.className === 'browser' && main.querySelector('.bbar')) { shown.stopped = !!c.stopped; place(); paint(); return; }
     if (shown && shown.id !== c.id) { leave(); }
     if (shown) { shown.ro.disconnect(); }
     main.className = 'browser';
@@ -98,15 +120,19 @@
     main.innerHTML = `<div class="bbar">${btn('back', 'back', 'browserBack')}${btn('forward', 'forward', 'browserForward')}${btn('reload', 'reload', 'browserReload')}`
       + `<form class="baddr"><input type="text" spellcheck="false" autocomplete="off" placeholder="${esc(T('browserAddress'))}"></form>`
       + `${btn('copy', 'copy', 'browserCopy')}${btn('shot', 'shot', 'browserShot')}${btn('external', 'external', 'browserExternal')}</div>`
+      + '<div class="bagent" hidden><span class="bagentdot"></span><span class="bagenttext"></span>'
+      + `<button class="bagentstop" data-b="agentStop" title="${esc(T('browserAgentStopTip'))}">${esc(T('browserAgentStop'))}</button></div>`
       + '<div class="bload"></div><div class="bview"><div class="bnote"></div></div>';
     const ro = new ResizeObserver(() => place());
-    shown = { id: c.id, key: c.file, url: (live.get(c.id) || {}).url || c.url || '', main, ro, frame: null };
+    const mark = marks.get(c.id);
+    shown = { id: c.id, key: c.file, url: (live.get(c.id) || {}).url || c.url || '', main, ro, frame: null, agent: mark ? mark.agent : '', stopped: !!(mark && mark.stopped) };
     const view = main.querySelector('.bview');
     ro.observe(view);
     const input = main.querySelector('input');
     main.querySelector('form').onsubmit = (e) => { e.preventDefault(); const v = input.value.trim(); if (v) { api.postMessage({ type: 'browserGo', key: c.file, input: v }); input.blur(); } };
     input.onfocus = () => input.select();
     input.onkeydown = (e) => { if (e.key === 'Escape') { input.value = (live.get(c.id) || {}).url || shown.url || ''; input.blur(); } };
+    main.querySelector('.bagentstop').onclick = () => { if (shown && shown.agent && !shown.stopped) { api.postMessage({ type: 'browserAgentStop', key: shown.key }); } };
     main.querySelector('.bbar').onclick = (e) => {
       const b = e.target.closest('[data-b]');
       if (!b || !shown) { return; }
@@ -156,6 +182,14 @@
     set('external', isWeb(st.url || shown.url));
     const small = document.querySelector('#head small');
     if (small) { small.textContent = `${T('browserTitle')} · ${hostOf(st.url || shown.url) || T('browserBlank')}`; }
+    // An agent's card says so, and offers to take it back while the agent has it.
+    const ag = m.querySelector('.bagent');
+    if (ag) {
+      ag.hidden = !shown.agent;
+      ag.classList.toggle('off', !!shown.stopped);
+      ag.querySelector('.bagenttext').textContent = T(shown.stopped ? 'browserAgentStopped' : 'browserAgentUsing');
+      ag.querySelector('.bagentstop').hidden = !!shown.stopped;
+    }
     const load = m.querySelector('.bload');
     if (load) { load.classList.toggle('on', !!st.loading); }
     const view = m.querySelector('.bview');
@@ -199,6 +233,10 @@
     const d = e.data;
     if (e.source !== window.top || !d || typeof d !== 'object' || typeof d.faustianBrowserEvent !== 'string') { return; }
     if (d.faustianBrowserEvent === 'hello') { answer(d.ok === true); return; }
+    if (d.faustianBrowserEvent === 'agent') {
+      if (api && typeof d.rid === 'string') { api.postMessage({ type: 'browserAgentDone', rid: d.rid, ok: d.ok === true, data: d.data && typeof d.data === 'object' ? d.data : {}, error: String(d.error || '') }); }
+      return;
+    }
     const id = String(d.id || '');
     if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) { return; }
     if (d.faustianBrowserEvent === 'state') {
@@ -219,7 +257,7 @@
       redrawCard(id);
       if (shown && shown.id === id) { paint(); }
     } else if (d.faustianBrowserEvent === 'popup' && api) {
-      api.postMessage({ type: 'browserPopup', id, url: String(d.url || '') });
+      api.postMessage({ type: 'browserPopup', id, url: String(d.url || ''), parent: String(d.parent || '') });
     } else if (d.faustianBrowserEvent === 'closed' && api) {
       api.postMessage({ type: 'browserClose', key: `web:${id}` });
     } else if (d.faustianBrowserEvent === 'shot' && api && typeof d.data === 'string') {
@@ -238,5 +276,5 @@
   window.addEventListener('resize', () => place());
   hello();
 
-  window.FaustianBrowser = { card, plus, show, leave, nav, drop, close, urlOf: (key) => { const id = String(key).slice(4); return (live.get(id) || {}).url || ''; }, ready: () => bridge };
+  window.FaustianBrowser = { init, agent, card, plus, show, leave, nav, drop, close, urlOf: (key) => { const id = String(key).slice(4); return (live.get(id) || {}).url || ''; }, ready: () => bridge };
 })();
