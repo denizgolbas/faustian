@@ -7,6 +7,7 @@
 //   node scripts/fake-computer.js --link-port 8719   (for scripts/e2e.js)
 //   node scripts/fake-computer.js --name 'Demo Mac'  (a neutral name for screenshots)
 //   node scripts/fake-computer.js --projects  (also four demo projects, their agents and a review)
+//   node scripts/fake-computer.js --states   (also a question with choices and an agent stopped by an error)
 //   node scripts/fake-computer.js --demo     (also account groups, jobs with runs, a week of spending:
 //                                             scripts/demo-data.js; the jobs run with the stub agent)
 //   node scripts/fake-computer.js --lan --port 47403   (the hub's port on the network; any free one by default)
@@ -50,6 +51,20 @@ const chats = [
   { id: 'c2', title: 'Tests' },
   { id: 'c3', title: 'Release notes' },
 ];
+// `--states`: also a question with choices (not allow or deny) and an agent stopped by an error,
+// for the phone's Şimdi cards and its question sheet.
+if (process.argv.includes('--states')) {
+  state.c3.meta.state = 'error';
+  state.c3.items.push({ id: 'e1', kind: 'notice', text: 'The agent stopped: the process exited with code 1.' });
+  state.c4 = { meta: { ...baseMeta('Kalfa Nuri', 'codex', 'Home', '#2fbf9b', 'permission'), options: [] }, items: [
+    { id: 'q0', kind: 'user', text: 'Add the cart totals.', label: null, time: Date.now() - 300000 },
+    { id: 'q1', kind: 'permission', title: 'How should cents be rounded?', detail: 'The cart has three products. Rounding each line can move the total by a cent.', options: [
+      { id: 'line', label: 'On every line', kind: 'choice' },
+      { id: 'total', label: 'Only on the total', kind: 'choice' },
+    ], decision: null },
+  ] };
+  chats.push({ id: 'c4', title: 'Cart totals' });
+}
 const summary = (c) => {
   const m = state[c.id].meta;
   return { ...(demoProjects ? { sessionId: `s-${c.id}` } : {}), id: c.id, nickname: m.nickname, tool: m.account.tool, toolName: { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }[m.account.tool], accountLabel: m.account.label, color: m.account.color, cwd: '/Users/me/shop', project: 'shop', title: c.title, state: m.state, autoApprove: !!m.autoApprove, options: m.options };

@@ -45,6 +45,9 @@ test('a waiting permission becomes a command with Deny and Allow, or a question 
   expect(question.code).toBe(false);
   expect(question.pair).toBeNull();
   expect(question.choices.map((c) => c.label)).toEqual(['Keep it', 'Move it']);
+  const asked = questionOf({ id: 'r', kind: 'permission', title: 'How should cents be rounded?', detail: 'Rounding each line can move the total.', options: [{ id: 'a', label: 'Each line', kind: 'choice' }, { id: 'b', label: 'The total', kind: 'choice' }] })!;
+  expect(asked.code).toBe(false);
+  expect(asked.text).toBe('How should cents be rounded?');
   expect(questionOf(null)).toBeNull();
 });
 

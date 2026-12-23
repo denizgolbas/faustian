@@ -139,6 +139,8 @@ export default function Now() {
 
         {!shown.length && online ? <Empty /> : null}
       </ScrollView>
+      {/* What scrolls up fades under the status bar instead of running into it. */}
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top + 12, backgroundImage: `linear-gradient(to bottom, ${p.bg} 55%, ${p.bg}00)` }} />
       <UndoToast bottom={bottom - 24} pending={decisions.pending} onUndo={decisions.undo} />
     </View>
   );

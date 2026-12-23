@@ -102,7 +102,9 @@ export function questionOf(item: Item | null): Question | null {
   const deny = options.find((o) => o.kind === 'reject_once') || options.find((o) => /^reject/.test(String(o.kind)));
   const detail = String(item.detail || '').trim();
   const title = String(item.title || '').trim();
-  const command = detail && !detail.includes('\n') && detail.length <= 200 ? detail : '';
+  // A one-line detail is the command only when there is something to allow: a question's detail
+  // is what the agent adds under it.
+  const command = allow && detail && !detail.includes('\n') && detail.length <= 200 ? detail : '';
   return {
     item,
     text: command || title || detail.split('\n')[0],
