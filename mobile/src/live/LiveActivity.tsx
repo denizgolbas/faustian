@@ -6,7 +6,7 @@
 //
 // As in every 'widget' function, colours and helpers are declared inside it.
 import { Capsule, Gauge, HStack, Image, RoundedRectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui';
-import { activityBackgroundTint, font, foregroundStyle, frame, gaugeStyle, lineLimit, opacity, padding, tint, widgetURL } from '@expo/ui/swift-ui/modifiers';
+import { activityBackgroundTint, fixedSize, font, foregroundStyle, frame, gaugeStyle, lineLimit, opacity, padding, tint, widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets';
 
 export interface LiveProps {
@@ -84,8 +84,8 @@ const FaustianLive = (props: LiveProps, env: LiveActivityEnvironment) => {
 
   const number = (size: number) => (
     <HStack spacing={3} alignment="firstTextBaseline">
-      <Text modifiers={[font({ size, weight: 'bold', design: 'rounded' }), foregroundStyle(props.mode === 'wait' ? ember : tx)]}>{props.big}</Text>
-      {props.small ? <Text modifiers={[font({ size: size * 0.62, weight: 'semibold', design: 'rounded' }), foregroundStyle(tx2)]}>{props.small}</Text> : null}
+      <Text modifiers={[font({ size, weight: 'bold', design: 'rounded' }), foregroundStyle(props.mode === 'wait' ? ember : tx), lineLimit(1), fixedSize()]}>{props.big}</Text>
+      {props.small ? <Text modifiers={[font({ size: size * 0.62, weight: 'semibold', design: 'rounded' }), foregroundStyle(tx2), lineLimit(1), fixedSize()]}>{props.small}</Text> : null}
     </HStack>
   );
 
