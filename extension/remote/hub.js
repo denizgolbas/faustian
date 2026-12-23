@@ -28,6 +28,7 @@ const ios = require('../devices/ios');
 const files = require('./files');
 const jobsService = require('../jobs/service');
 const peersModule = require('./peers');
+const phoneHistory = require('./phonehistory');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
@@ -67,7 +68,12 @@ const PHONE_API = 2;
  * (mobile/src/chat/model.ts KNOWN_UI) says when the computer is ahead of what it draws.
  */
 const PHONE_UI = 1;
-const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects'];
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history'];
+/**
+ * The job operations a phone may ask for (`job`), as docs/plans/jobs.md's "Who may do what" table
+ * has it: list, read, history, run now, cancel, pause and resume; never create, change or delete.
+ */
+const PHONE_JOB_OPS = new Set(['jobs.list', 'jobs.get', 'jobs.history', 'jobs.run', 'jobs.pause', 'jobs.resume', 'runs.get', 'runs.cancel']);
 /** "Allow?" questions of the windows that are open now, for the phones: id -> { win, text, allow, deny, at }. */
 const asks = new Map();
 /** A question nobody answered is forgotten after this (the window gives up after two minutes). */
@@ -639,6 +645,19 @@ async function onPhoneMessage(phone, m) {
       reply(answer);
       return;
     }
+    // Jobs (jobs/service.js) from the phone's İşler screen: only the operations it may use, and a
+    // run is never waited for here (the phone follows the run's chat instead).
+    case 'job': {
+      const op = String(m.op || '');
+      if (!PHONE_JOB_OPS.has(op)) { reply({ ok: false, error: 'not allowed from a phone' }); return; }
+      const args = m.args && typeof m.args === 'object' && !Array.isArray(m.args) ? { ...m.args } : {};
+      delete args.wait;
+      if (!['jobs.list', 'jobs.get', 'jobs.history', 'runs.get'].includes(op)) { log('phone job', { device: phone.device.id, op }); }
+      reply(await jobs.call({ kind: 'phone', label: String(phone.device.name || 'phone').slice(0, 60) }, op, args));
+      return;
+    }
+    // What each account spent per day (remote/phonehistory.js), for the phone's Geçmiş screen.
+    case 'history': reply({ ok: true, data: phoneHistory.history(path.join(os.homedir(), '.faustian', 'usage'), m.days) }); return;
     default: reply({ ok: false, error: 'unknown request' });
   }
 }

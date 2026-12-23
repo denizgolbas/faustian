@@ -1,0 +1,182 @@
+// What the jobs, accounts, history and code screens work out from the computer's answers.
+import {
+  accountName, accountsFrom, askText, bars, byGroup, clock, emptiest, fileChanges, fillsAt, firstToFill, historyFrom,
+  jobsFrom, markOf, money, numbered, okShare, ruleText, runsFrom, todayRows, untilText, weekStrip,
+} from '../model';
+
+const H = 3600000;
+const DAY = 24 * H;
+// Wednesday 23 December 2026, 10:00 local time.
+const NOW = new Date(2026, 11, 23, 10, 0).getTime();
+
+const acc = (id: string, extra: Record<string, unknown> = {}) => ({ id, tool: 'claude', toolName: 'Claude Code', label: id, color: '#a78bfa', signedIn: true, usage: [], ...extra });
+
+describe('accounts', () => {
+  it('reads the answer, with groups, and drops what is not an account', () => {
+    const list = accountsFrom([acc('a', { group: '  İş  ', usage: [{ name: 'winWeek', percent: 64, resetsAt: NOW + DAY }, { bad: 1 }] }), null, { id: '' }, 'x']);
+    expect(list).toHaveLength(1);
+    expect(list[0].group).toBe('İş');
+    expect(list[0].usage).toEqual([{ name: 'winWeek', percent: 64, resetsAt: NOW + DAY }]);
+    expect(accountsFrom('nope')).toEqual([]);
+  });
+
+  it('names an account by its tool and label, as the drawings do', () => {
+    expect(accountName({ tool: 'codex', toolName: 'Codex', label: 'İş' })).toBe('Codex İş');
+    expect(accountName({ tool: 'other', toolName: 'Other Tool', label: 'Home' })).toBe('Other Tool Home');
+  });
+
+  it('finds the emptiest account only when there is a choice, never a full or signed-out one', () => {
+    const a = accountsFrom([acc('a', { usage: [{ name: 'winWeek', percent: 64 }] }), acc('b', { usage: [{ name: 'winWeek', percent: 22 }] }), acc('c', { usage: [{ name: 'winWeek', percent: 100 }] }), acc('d', { signedIn: false })]);
+    expect(emptiest(a)).toBe('b');
+    expect(emptiest(a.slice(0, 1))).toBeNull();
+  });
+
+  it('says when the weekly window fills at this pace, as the desktop panel does', () => {
+    // Half a week gone, 64% used: it fills before the window starts again.
+    const [fast] = accountsFrom([acc('a', { usage: [{ name: 'winWeek', percent: 64, resetsAt: NOW + 3.5 * DAY }] })]);
+    const at = fillsAt(fast, NOW)!;
+    expect(at).toBeGreaterThan(NOW);
+    expect(at).toBeLessThan(NOW + 3.5 * DAY);
+    expect(Math.round((at - NOW) / H)).toBe(47);
+    const [slow] = accountsFrom([acc('b', { usage: [{ name: 'winWeek', percent: 22, resetsAt: NOW + 3.5 * DAY }] })]);
+    expect(fillsAt(slow, NOW)).toBeNull();
+    const [full] = accountsFrom([acc('c', { usage: [{ name: 'winWeek', percent: 100, resetsAt: NOW + DAY }] })]);
+    expect(fillsAt(full, NOW)).toBeNull();
+    const [model] = accountsFrom([acc('d', { usage: [{ name: 'winWeek', group: 'Opus', percent: 90, resetsAt: NOW + 3.5 * DAY }] })]);
+    expect(fillsAt(model, NOW)).toBeNull();
+  });
+
+  it('names the account that fills first and the emptiest other one of its group', () => {
+    const list = accountsFrom([
+      acc('work', { group: 'İş', usage: [{ name: 'winWeek', percent: 64, resetsAt: NOW + 3.5 * DAY }] }),
+      acc('codex', { group: 'iş', usage: [{ name: 'winWeek', percent: 22, resetsAt: NOW + 4 * DAY }] }),
+      acc('home', { group: 'Kişisel', usage: [{ name: 'winWeek', percent: 30, resetsAt: NOW + 4 * DAY }] }),
+    ]);
+    const f = firstToFill(list, NOW)!;
+    expect(f.account.id).toBe('work');
+    expect(f.other && f.other.id).toBe('codex');
+  });
+
+  it('puts the accounts in their groups, with their agents counted from the chats', () => {
+    const list = accountsFrom([acc('Work', { group: 'İş' }), acc('Home', { group: 'Kişisel' }), acc('Loose'), acc('Codex', { group: 'iş', tool: 'codex', toolName: 'Codex' })]);
+    const chats = [
+      { toolName: 'Claude Code', accountLabel: 'Work', state: 'running' },
+      { toolName: 'Claude Code', accountLabel: 'Work', state: 'permission' },
+      { toolName: 'Codex', accountLabel: 'Work', state: 'idle' },
+      { toolName: 'Claude Code', accountLabel: 'Home', state: 'permission' },
+    ];
+    const g = byGroup(list, chats);
+    expect(g.map((x) => x.name)).toEqual(['İş', 'Kişisel', '']);
+    expect(g[0].accounts.map((r) => r.account.id)).toEqual(['Work', 'Codex']);
+    expect(g[0].agents).toBe(2);
+    expect(g[0].waiting).toBe(1);
+    expect(g[1].waiting).toBe(1);
+  });
+});
+
+describe('jobs', () => {
+  const jobs = jobsFrom([
+    { id: 'pr', name: 'Sabah PR özeti', account: 'acc-work', next: NOW + 23 * H, running: [{ run: 'r1', needsYou: true, chat: 'w:c1' }], needsYou: true },
+    { id: 'tests', name: 'Gece testleri', running: [{ run: 'r2', needsYou: false, chat: 'w:' }] },
+    { id: 'deps', name: 'Bağımlılık güncelle', next: NOW + 4 * H },
+    { id: 'mail', name: 'Destek kutusu', next: NOW + 2 * DAY, paused: false },
+    { nope: true },
+  ]);
+  const runs = runsFrom([
+    { run: 'r1', job: 'pr', outcome: 'needsYou', start: NOW - 60000 },
+    { run: 'r2', job: 'tests', outcome: 'running', start: NOW - 12 * 60000 },
+    { run: 'a', job: 'tests', outcome: 'done', start: NOW - DAY, cost: { amount: 0.22, currency: 'USD' } },
+    { run: 'b', job: 'tests', outcome: 'failed', start: NOW - 2 * DAY },
+    { run: 'c', job: 'pr', outcome: 'skipped', start: NOW - 2 * DAY },
+    { run: 'd', job: 'pr', outcome: 'done', start: NOW - 9 * DAY },
+  ]);
+
+  it('reads the job list and its runs, and drops a runner chat that has no chat yet', () => {
+    expect(jobs.map((j) => j.id)).toEqual(['pr', 'tests', 'deps', 'mail']);
+    expect(jobs[0].running[0].chat).toBe('w:c1');
+    expect(jobs[1].running[0].chat).toBeNull();
+    expect(runs[2].cost).toBe(0.22);
+    expect(runs[3].cost).toBeNull();
+  });
+
+  it('draws the week from Monday: past runs as squares, runs to come as outlines', () => {
+    const week = weekStrip(NOW, runs, [NOW + 4 * H, NOW + 23 * H, NOW + 2 * DAY, NOW + 9 * DAY]);
+    expect(week).toHaveLength(7);
+    expect(week[0].weekday).toBe(1);
+    expect(week[2].today).toBe(true);
+    expect(week[0].marks).toEqual(['bad']); // Monday: the failed run; the skipped one is not drawn
+    expect(week[1].marks).toEqual(['ok']);
+    expect(week[2].marks).toEqual(['run', 'you', 'next']);
+    expect(week[3].marks).toEqual(['next']);
+    expect(week[4].marks).toEqual(['next']);
+    expect(week.flatMap((c) => c.marks)).toHaveLength(7); // next week's run is not this week's
+  });
+
+  it('lists today: waiting and working first, then what is still to come today', () => {
+    const rows = todayRows(jobs, runs, new Map([['deps', [NOW + 4 * H, NOW + DAY + 4 * H]]]), NOW);
+    expect(rows.map((r) => [r.job.id, r.kind])).toEqual([['pr', 'waiting'], ['tests', 'running'], ['deps', 'next']]);
+    expect(rows[1].at).toBe(NOW - 12 * 60000);
+  });
+
+  it('marks runs and counts how many went well', () => {
+    expect(markOf('done')).toBe('ok');
+    expect(markOf('cancelled')).toBe('bad');
+    expect(markOf('skipped')).toBeNull();
+    expect(okShare(runs)).toBe(67);
+    expect(okShare([])).toBeNull();
+  });
+
+  it('says a permission rule as the drawing\'s chips do', () => {
+    const w = { readsFiles: 'dosya okur', editsFiles: 'dosya yazar', runsCommands: 'komut çalıştırır' };
+    expect(ruleText('read', w)).toBe('dosya okur');
+    expect(ruleText('execute:git log *', w)).toBe('git log');
+    expect(ruleText('execute:gh pr list *', w)).toBe('gh pr list');
+    expect(ruleText('fetch:example.com', w)).toBe('fetch example.com');
+  });
+
+  it('writes times and money as the drawings do', () => {
+    expect(clock(new Date(2026, 0, 1, 9, 5).getTime())).toBe('09:05');
+    expect(untilText(NOW + 5 * H, NOW, { inMin: '{0} dk sonra', inHours: '{0} sa sonra' })).toBe('5 sa sonra');
+    expect(untilText(NOW + 12 * 60000, NOW, { inMin: '{0} dk sonra', inHours: '{0} sa sonra' })).toBe('12 dk sonra');
+    expect(money(0.41, true)).toBe('$0,41');
+    expect(money(0.41, false)).toBe('$0.41');
+    expect(money(209.4, true)).toBe('$209');
+  });
+});
+
+describe('history', () => {
+  it('reads the answer and stacks each day\'s spending in the accounts\' order', () => {
+    const h = historyFrom({ span: 2, days: [{ day: '2026-12-22', accounts: [{ account: 'b', cost: 2 }, { account: 'a', cost: 1 }] }, { day: '2026-12-23', accounts: [] }], accounts: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], total: { cost: 3, chats: 2 } })!;
+    expect(h.total.cost).toBe(3);
+    const b = bars(h);
+    expect(b[0].parts.map((p) => p.account)).toEqual(['a', 'b']);
+    expect(b[0].total).toBe(3);
+    expect(b[1].parts).toEqual([]);
+    expect(historyFrom({ nope: 1 })).toBeNull();
+  });
+});
+
+describe('code', () => {
+  const items = [
+    { kind: 'user' },
+    { kind: 'tool', diffs: [{ path: '/p/a.ts', oldText: 'one\ntwo\nthree\n', newText: 'one\n2\nthree\n' }] },
+    { kind: 'tool', diffs: [{ path: '/p/b.ts', oldText: null, newText: 'new file\n' }] },
+    { kind: 'tool', diffs: [{ path: '/p/a.ts', oldText: 'one\n2\nthree\n', newText: 'one\n2\nthree\nfour\n' }] },
+  ];
+
+  it('gathers each changed file once, newest change first, from its first old text to its last new one', () => {
+    const files = fileChanges(items);
+    expect(files.map((f) => f.name)).toEqual(['a.ts', 'b.ts']);
+    expect(files[0].oldText).toBe('one\ntwo\nthree\n');
+    expect(files[0].newText).toBe('one\n2\nthree\nfour\n');
+  });
+
+  it('numbers the lines of a change, and asks about chosen lines with where they are', () => {
+    const lines = numbered(fileChanges(items)[0])!;
+    expect(lines.map((l) => `${l.mark}${l.no}`)).toEqual([' 1', '-2', '+2', ' 3', '+4', ' 5']);
+    const text = askText('src/a.ts', lines.slice(2, 5), 'Why four?');
+    expect(text.split('\n')[0]).toBe('src/a.ts:2-4');
+    expect(text).toContain('+ four');
+    expect(text.endsWith('Why four?')).toBe(true);
+  });
+});

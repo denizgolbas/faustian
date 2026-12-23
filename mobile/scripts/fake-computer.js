@@ -7,6 +7,9 @@
 //   node scripts/fake-computer.js --link-port 8719   (for scripts/e2e.js)
 //   node scripts/fake-computer.js --name 'Demo Mac'  (a neutral name for screenshots)
 //   node scripts/fake-computer.js --projects  (also four demo projects, their agents and a review)
+//   node scripts/fake-computer.js --demo     (also account groups, jobs with runs, a week of spending:
+//                                             scripts/demo-data.js; the jobs run with the stub agent)
+//   node scripts/fake-computer.js --lan --port 47403   (the hub's port on the network; any free one by default)
 // Press Ctrl-C to stop; the scratch home is removed.
 const fs = require('fs');
 const os = require('os');
@@ -25,6 +28,8 @@ const name = process.argv.includes('--name') ? String(process.argv[process.argv.
 const demoProjects = process.argv.includes('--projects');
 /** `--port 47402`: the hub listens on the local network on this port (and the link carries it). */
 const lanPortArg = Number(process.argv[process.argv.indexOf('--port') + 1]) || 0;
+const demo = process.argv.includes('--demo') ? require('./demo-data') : null;
+const hubPort = lanPortArg;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The chats' contents. Deli Recep's has every item kind (src/chat/fixtures/all-kinds.json) and
@@ -54,7 +59,7 @@ let nextId = 100;
 async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-fake-computer-'));
   const sock = platform.hubSocket(home);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000', ...(demo ? demo.prepare(home) : {}) };
   // A given name replaces os.hostname() in the hub, through a preload in the scratch home.
   const preload = path.join(home, 'name.js');
   if (name) { fs.writeFileSync(preload, `require('os').hostname = () => ${JSON.stringify(name)};\n`); }
@@ -146,10 +151,10 @@ async function main() {
         if (m.kind === 'full' && c) { reply = { ok: true, data: { type: 'update', full: true, meta: c.meta, order: c.items.map((x) => x.id), items: c.items } }; }
         if (m.kind === 'post' && c) { console.log('Phone posted', JSON.stringify(m.msg)); act(m.chat, m.msg || {}); reply = { ok: true, data: {} }; }
         if (m.kind === 'upload') { console.log(`Phone sent a file: ${m.name} (${Math.round(String(m.data || '').length * 0.75 / 1024)} KB)`); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
-        if (m.kind === 'accounts') { reply = { ok: true, data: accounts() }; }
+        if (m.kind === 'accounts') { reply = { ok: true, data: demo ? demo.accounts() : accounts() }; }
         if (m.kind === 'folders') { reply = { ok: true, data: folders(m.path) }; }
         if (m.kind === 'start') {
-          const account = accounts().find((a) => a.id === m.account);
+          const account = (demo ? demo.accounts() : accounts()).find((a) => a.id === m.account);
           const id = `c${chats.length + 1}`;
           const name = path.basename(String(m.folder || 'shop'));
           state[id] = { meta: baseMeta('Yeni Osman', account ? account.tool : 'claude', account ? account.label : 'Work', account ? account.color : '#d97757', 'idle'), items: [] };
@@ -185,6 +190,8 @@ async function main() {
   s.on('connect', () => {
     send({ t: 'hello', role: 'window', label: 'shop' });
     send({ t: 'config', config: { methods: lan || lanPortArg ? ['lan'] : [], lanPort: lanPortArg, expiresAt: Date.now() + 12 * 3600000 } });
+    // The demo's runs: one asks permission for a command, one works for a long while.
+    if (demo) { setTimeout(() => { for (const job of demo.START) { send({ t: 'jobs', id: `demo-${job}`, op: 'jobs.run', args: { job } }); } }, 1000); }
     send({ t: 'chats', list: chats.map(summary) });
     if (demoProjects) { seedProjects(op, home, () => send({ t: 'chats', list: chats.map(summary) })).catch((err) => console.log('Demo projects failed:', err.message)); }
     setTimeout(() => send({ t: 'pairStart' }), lan ? 1500 : 300);
