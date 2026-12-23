@@ -116,6 +116,8 @@ export function jobsFrom(data: unknown): JobSummary[] {
 export interface RunLine {
   run: string; job: string; name: string; account: string; outcome: string; reason: string;
   start: number; end: number; queued: number; cost: number | null;
+  /** The run's last words, when the computer keeps them. */
+  reply: string;
 }
 
 /** The computer's `jobs.history` answer, checked; newest first as it comes. */
@@ -123,7 +125,7 @@ export function runsFrom(data: unknown): RunLine[] {
   if (!Array.isArray(data)) { return []; }
   return data.filter((r) => r && typeof r === 'object' && str(r.run)).slice(0, 300).map((r) => ({
     run: str(r.run), job: str(r.job, 80), name: str(r.name, 80), account: str(r.account), outcome: str(r.outcome, 30), reason: str(r.reason, 300),
-    start: num(r.start), end: num(r.end), queued: num(r.queued),
+    start: num(r.start), end: num(r.end), queued: num(r.queued), reply: str(r.reply, 400),
     cost: r.cost && typeof r.cost === 'object' && r.cost.currency === 'USD' && Number.isFinite(r.cost.amount) ? r.cost.amount : typeof r.cost === 'number' ? r.cost : null,
   }));
 }
@@ -318,4 +320,120 @@ export function askText(path: string, lines: CodeLine[], question: string): stri
   const where = nos.length ? `${path}:${Math.min(...nos)}${nos.length > 1 ? `-${Math.max(...nos)}` : ''}` : path;
   const body = lines.filter((l) => l.mark !== '⋯').map((l) => `${l.mark === ' ' ? ' ' : l.mark} ${l.text}`).join('\n');
   return `${where}\n\`\`\`\n${body}\n\`\`\`\n${question.trim()}`;
+}
+
+// ---- Direction B: schedules, the next runs, Turkish endings ----
+
+export interface ScheduleWords {
+  everyDay: string; weekdays: string; everyMinutes: string; everyHours: string; everyDayAt: string; weekdaysAt: string;
+  onDaysAt: string; once: string; daysLong: string[];
+}
+
+const pad2 = (n: number | string) => String(n).padStart(2, '0');
+
+/**
+ * A job's schedule from its cron line (jobs.get `definition.schedule.cron`): a short form for the
+ * lists ("Hafta içi", "Cuma") and a long one with the time ("Hafta içi her gün 09:00"). Lines the
+ * phone does not word fall back to the computer's own words.
+ */
+export function describeCron(cron: string, w: ScheduleWords, fallback = ''): { short: string; long: string } {
+  const f = String(cron || '').trim().split(/\s+/);
+  if (f.length !== 5) { return { short: fallback, long: fallback }; }
+  const [mi, h, d, mo, wd] = f;
+  const fill = (t: string, ...a: string[]) => t.replace(/\{(\d)\}/g, (_, i) => a[Number(i)] ?? '');
+  if (/^\*\/\d+$/.test(mi) && h === '*' && d === '*' && mo === '*' && wd === '*') { const t = fill(w.everyMinutes, mi.slice(2)); return { short: t, long: t }; }
+  if (/^\d+$/.test(mi) && /^\*\/\d+$/.test(h) && d === '*' && mo === '*' && wd === '*') { const t = fill(w.everyHours, h.slice(2)); return { short: t, long: t }; }
+  if (/^\d+$/.test(mi) && /^\d+$/.test(h) && d === '*' && mo === '*') {
+    const time = `${pad2(h)}:${pad2(mi)}`;
+    if (wd === '*' || wd === '0-6' || wd === '1-7') { return { short: w.everyDay, long: fill(w.everyDayAt, time) }; }
+    if (wd === '1-5' || wd === 'MON-FRI') { return { short: w.weekdays, long: fill(w.weekdaysAt, time) }; }
+    const days = daysOf(wd);
+    if (days) {
+      const names = days.map((x) => w.daysLong[x]);
+      const short = names.join(', ');
+      return { short, long: fill(w.onDaysAt, short, time) };
+    }
+  }
+  return { short: fallback, long: fallback };
+}
+
+/** The weekdays of a cron field ("5", "1,3", "1-3"), Sunday 0; null when it is something else. */
+function daysOf(field: string): number[] | null {
+  const out: number[] = [];
+  for (const part of field.split(',')) {
+    const m = /^(\d)(?:-(\d))?$/.exec(part);
+    if (!m) { return null; }
+    const a = Number(m[1]) % 7;
+    const b = m[2] === undefined ? a : Number(m[2]) % 7;
+    for (let x = a; ; x = (x + 1) % 7) { if (!out.includes(x)) { out.push(x); } if (x === b) { break; } }
+  }
+  return out.length ? out : null;
+}
+
+/** The short schedule of a job in the list, from the words the computer sends with it. */
+export function shortSchedule(j: { schedule: string; scheduleTr: string }, tr: boolean, w: ScheduleWords): string {
+  if (tr) {
+    const s = j.scheduleTr.trim();
+    if (s === 'her gün') { return w.everyDay; }
+    if (s === 'Pzt-Cum') { return w.weekdays; }
+    if (s === 'bir kez') { return w.once; }
+    const short = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+    const days = s.split(', ').map((x) => short.indexOf(x));
+    if (s && days.every((x) => x >= 0)) { return days.map((x) => w.daysLong[x]).join(', '); }
+    return s ? s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1) : '';
+  }
+  const s = j.schedule.replace(/\s*\(.*\)$/, '').trim();
+  if (/^every day at /.test(s)) { return w.everyDay; }
+  if (/^every weekday at /.test(s)) { return w.weekdays; }
+  const on = /^at \d\d:\d\d on (.+)$/.exec(s);
+  if (on) { return on[1]; }
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
+export interface NextRow { job: JobSummary; at: number }
+
+/** The runs to come, the soonest first: each job's next time (from jobs.get when read, else jobs.list's). */
+export function nextRows(jobs: JobSummary[], upcoming: Map<string, number[]>, now: number): NextRow[] {
+  const rows: NextRow[] = [];
+  for (const j of jobs) {
+    if (j.paused || !j.enabled) { continue; }
+    const at = (upcoming.get(j.id) || []).find((t) => t > now) || (j.next && j.next > now ? j.next : 0);
+    if (at) { rows.push({ job: j, at }); }
+  }
+  return rows.sort((a, b) => a.at - b.at);
+}
+
+/** "bugün", "yarın", or the weekday, for the small line under a run's time. */
+export function dayLabel(t: number, now: number, w: { todayLower: string; tomorrowLower: string; daysLower: string[] }): string {
+  const days = Math.round((dayStart(t) - dayStart(now)) / DAY);
+  if (days === 0) { return w.todayLower; }
+  if (days === 1) { return w.tomorrowLower; }
+  return w.daysLower[new Date(t).getDay()];
+}
+
+const FRONT = /[eiöüEİÖÜ]/;
+const VOWEL = /[aeıioöuüAEIİOÖUÜ]/;
+const HARD = /[çfhkpsştÇFHKPSŞT]$/;
+
+/** The Turkish locative ending of a name after an apostrophe: Mac mini’de, MacBook’ta. */
+export function trLocative(name: string): string {
+  const letters = String(name || '').replace(/[^A-Za-zÇĞİÖŞÜçğıöşü]/g, '');
+  const vowels = letters.split('').filter((c) => VOWEL.test(c));
+  const last = vowels[vowels.length - 1] || 'e';
+  return `’${HARD.test(letters) ? 't' : 'd'}${FRONT.test(last) ? 'e' : 'a'}`;
+}
+
+/** The Turkish locative ending of a clock time as it is read aloud: 15:00’te, 09:00’da, 08:02’de. */
+export function trAtTime(clockText: string): string {
+  const [h, m] = clockText.split(':').map(Number);
+  const n = m || h;
+  const ones = ['da', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da'];
+  const tens = ['', 'da', 'de', 'da', 'ta', 'de'];
+  const end = n % 10 ? ones[n % 10] : n ? tens[Math.floor(n / 10)] : 'da';
+  return `${clockText}’${end}`;
+}
+
+/** The order to try a group's accounts in when one fills up: the most free first, full ones left out. */
+export function freeOrder(list: Account[]): Account[] {
+  return list.filter((a) => a.signedIn && !isFull(a)).sort((x, y) => usedOf(x) - usedOf(y));
 }
