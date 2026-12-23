@@ -2197,9 +2197,9 @@
         "description": "Faustian shell: Text of chat messages.",
         "defaults": {
           "dark": "#d9d9e0",
-          "light": "#2b2a31",
+          "light": "#585763",
           "highContrast": "#d9d9e0",
-          "highContrastLight": "#2b2a31"
+          "highContrastLight": "#585763"
         }
       },
       {
@@ -2220,6 +2220,46 @@
           "light": "#14141e40",
           "highContrast": "#00000099",
           "highContrastLight": "#14141e40"
+        }
+      },
+      {
+        "id": "faustian.tabOn",
+        "description": "Faustian top bar: the background of the area tab shown.",
+        "defaults": {
+          "dark": "#23232a",
+          "light": "#ffffff",
+          "highContrast": "#23232a",
+          "highContrastLight": "#ffffff"
+        }
+      },
+      {
+        "id": "faustian.tabInset",
+        "description": "Faustian top bar: the light line along the top of the area tab shown.",
+        "defaults": {
+          "dark": "#ffffff0d",
+          "light": "#ffffff00",
+          "highContrast": "#ffffff0d",
+          "highContrastLight": "#ffffff00"
+        }
+      },
+      {
+        "id": "faustian.tabShadow",
+        "description": "Faustian top bar: the shadow under the area tab shown.",
+        "defaults": {
+          "dark": "#00000066",
+          "light": "#14141e1f",
+          "highContrast": "#00000066",
+          "highContrastLight": "#14141e1f"
+        }
+      },
+      {
+        "id": "faustian.tabRing",
+        "description": "Faustian top bar: the ring around the area tab shown.",
+        "defaults": {
+          "dark": "#00000000",
+          "light": "#18161e14",
+          "highContrast": "#00000000",
+          "highContrastLight": "#18161e14"
         }
       }
     ],

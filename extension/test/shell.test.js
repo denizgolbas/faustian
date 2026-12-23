@@ -145,7 +145,7 @@ async function main() {
     check('--ember-ink is there, #c8461c in light (README open item 9)', ink && colors.get(ink.id).light === '#c8461c', ink);
     // Colours written by hand: hex colours and rgb()/rgba() outside tokens.css. An account's own
     // colour comes as data and is checked by the frame's schema, not written here.
-    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js'];
+    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'extension/media/shell/states.css', 'extension/media/shell/states.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js'];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);
@@ -252,6 +252,14 @@ async function main() {
     check('Kod and Pano cannot be registered', !shell.registerArea('kod', { data: () => ({}) }) && !shell.registerArea('pano', { data: () => ({}) }));
     check('an area is registered once', shell.registerArea('projeler', { data: () => ({ n: 7 }), onMessage: (m) => { got = m; } }) && !shell.registerArea('projeler', { data: () => ({}) }));
     check('a registered area is drawn', shell.drawn().join() === 'pano,projeler', shell.drawn());
+    {
+      const html = ed.panels[0].webview.html;
+      check('the shared states load before the shell page, which uses them', html.indexOf('states.js') > 0 && html.indexOf('states.js') < html.indexOf('shell.js') && /states\.css/.test(html));
+      const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'states.js'), 'utf8');
+      check('the states never build markup from text', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(page));
+      const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
+      check('Pano draws its empty places with the shared states', !/el\('div', 'empty'/.test(shellPage) && /S\.line\(/.test(shellPage) && /S\.tile\(/.test(shellPage) && /S\.loading\(/.test(shellPage));
+    }
     check('the page loads the area file only when it exists', !/areas\/projeler\.js/.test(ed.panels[0].webview.html) === !fs.existsSync(path.join(ROOT, 'media', 'shell', 'areas', 'projeler.js')));
     ed.ran.length = 0;
     await shell.setArea('projeler');

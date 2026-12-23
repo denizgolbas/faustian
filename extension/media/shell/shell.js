@@ -33,6 +33,16 @@
   const since = (ms) => { if (!ms) { return ''; } const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`; };
   const tokensText = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : n >= 1e3 ? `${Math.round(n / 1e3)} B` : String(n);
   const gb = (b) => (b / 1073741824).toFixed(1).replace('.', ',');
+  /** The shared states (media/shell/states.js): empty, error, offline, limit, loading. */
+  const S = window.FaustianStates;
+  /** A time as Pano says it: "14:20" today, "dün 14:20", else the day and the time. */
+  const when = (ms) => {
+    if (!ms) { return ''; }
+    const d = new Date(ms); const today = new Date(); today.setHours(0, 0, 0, 0);
+    const day = Math.floor((d.getTime() - today.getTime()) / 86400000);
+    return day === 0 ? hhmm(ms) : day === -1 ? `dün ${hhmm(ms)}` : day === 1 ? `yarın ${hhmm(ms)}` : `${DAYS[d.getDay()].slice(0, 3)} ${hhmm(ms)}`;
+  };
+  const openPart = (what) => vscode.postMessage({ type: 'openPart', what });
 
   function av(c) {
     const a = el('div', 'av', initials(c.name));
@@ -110,7 +120,9 @@
     g.append(el('div', 'nm', c.name), el('div', 'sub', [c.model, c.account].filter(Boolean).join(' · ')));
     const [tone, text] = STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
     hd.append(av(c), g, el('span', `tag ${tone}`, text));
-    card.append(hd, el('div', `t${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'));
+    const t = c.title ? el('div', 't', c.title) : S.none('Henüz mesaj yok', 'div');
+    t.classList.add('t');
+    card.append(hd, t);
     const live = el('div', 'live');
     const busy = c.state === 'running' || c.state === 'permission';
     live.append(el('span', `dot ${c.state === 'permission' ? 'wait' : busy ? 'run' : 'idle'}`));
@@ -130,6 +142,69 @@
     card.append(ft);
     card.addEventListener('dblclick', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
     return card;
+  }
+
+  /** A small avatar for a state's list. */
+  const avXs = (c) => { const a = av(c); a.classList.add('xs'); return a; };
+
+  /**
+   * Pano with no agent at work (13-durumlar, "Boş · Pano"): how full the accounts are, a box to give
+   * an agent work, and where to go on: the chats that stopped last and the next job.
+   */
+  function nobodyWorking(s) {
+    const free = s.accounts.filter((a) => a.signedIn && !a.opens);
+    const text = free.length ? `Hesapların boş: ${free.slice(0, 3).map((a) => `${a.label} %${a.used}`).join(', ')}. Bir iş ver, ya da kaldığın yerden sürdür.` : 'Bir iş ver, ya da kaldığın yerden sürdür.';
+    const list = [];
+    const stopped = s.chats.filter((c) => c.title && c.state !== 'running' && c.state !== 'permission').sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 2);
+    for (const c of stopped) { list.push({ lead: '↻', text: c.title, faint: c.name, right: when(c.last), onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }); }
+    const job = s.jobs.find((j) => j.next);
+    if (job) { list.push({ lead: '⏱', text: `Sıradaki iş: ${job.name}`, right: when(job.next) }); }
+    return S.tile({ tone: 'n', icon: '✦', title: 'Şu an çalışan ajan yok', text, input: { text: 'Bir ajana iş ver…', kbd: MAC ? '⌘J' : 'Ctrl+J', onClick: () => vscode.postMessage({ type: 'newChat' }) }, list });
+  }
+
+  /**
+   * What went wrong, each as its state (13-durumlar): an account signed out, an agent whose process
+   * ended, a computer not seen, every account full. Only what Faustian knows is said.
+   */
+  function troubles(s) {
+    const out = [];
+    for (const a of s.accounts.filter((x) => x.expired)) {
+      const users = s.chats.filter((c) => c.accountId && c.accountId === a.id);
+      out.push(S.tile({
+        tone: 'e', icon: '!', title: `${a.label} oturumu sona erdi`,
+        text: users.length ? `${users.length} ajan bu hesapla çalışıyor. Sohbetleri ve sıradaki mesajları saklı; giriş yapınca aynı yerden sürer.` : 'Bu hesapla yeni ajan başlamaz. Giriş yapınca yeniden kullanılır.',
+        list: users.slice(0, 3).map((c) => ({ lead: avXs(c), text: c.name, right: (STATE_TAG[c.state] || ['', ''])[1].toLocaleLowerCase('tr') })),
+        actions: [{ text: 'Yeniden giriş yap', primary: true, onClick: () => openPart('accounts') }],
+      }));
+    }
+    for (const c of s.chats.filter((x) => x.state === 'failed')) {
+      out.push(S.tile({
+        tone: 'e', icon: '✕', title: `${c.name} beklenmedik şekilde kapandı`,
+        text: 'Sohbet geçmişi tam; yazdığı dosyalar duruyor.',
+        log: c.failure ? [[c.failure.split(':')[0], c.failure.includes(':') ? `· ${c.failure.slice(c.failure.indexOf(':') + 1).trim()}` : '']] : null,
+        actions: [{ text: 'Sohbete git', primary: true, onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }],
+        note: [c.toolName, c.account, c.project].filter(Boolean).join(' · '),
+      }));
+    }
+    for (const m of s.machines.others.filter((x) => !x.online)) {
+      out.push(S.tile({
+        tone: 'v', icon: '⇄', title: `${m.name} görünmüyor`, ghosted: true,
+        text: m.chats ? `Son görüldüğünde orada ${m.chats} ajan vardı; büyük ihtimalle çalışmayı sürdürüyorlar.` : 'Bağlanınca kendiliğinden yeniden görünür.',
+        actions: [{ text: 'Bilgisayarlar', onClick: () => openPart('computers') }],
+        note: 'sohbetler salt okunur olmaz', noteRight: true,
+      }));
+    }
+    const signed = s.accounts.filter((a) => a.signedIn);
+    if (signed.length && signed.every((a) => a.opens)) {
+      const first = signed.slice().sort((a, b) => a.opens - b.opens)[0];
+      out.push(S.tile({
+        tone: 'w', icon: '◔', title: 'Boş hesap kalmadı',
+        text: `Bütün hesapların dolu. İlk açılan: ${first.label}, ${when(first.opens)}.`,
+        bars: signed.map((a) => ({ logo: logo(a.tool), label: a.label, pct: 100, right: when(a.opens) })),
+        actions: [{ text: 'Hesaplar', onClick: () => openPart('accounts') }],
+      }));
+    }
+    return out;
   }
 
   let projectFilter = '';
@@ -163,11 +238,13 @@
       stat(tokensText(st.tokens), `token · ${st.accountsUsed} hesap`, null, line(st.tokenHours || st.hours, '--a-violet')),
     );
     left.append(stats);
+    const alerts = troubles(s);
+    if (alerts.length) { const box = el('div', 'st-grid'); if (alerts.length === 1) { box.style.gridTemplateColumns = '1fr'; } box.append(...alerts); left.append(box); }
 
     const w = el('div');
     w.append(sec('Seni bekliyor', waiting.length, 'wait', el('span', 'faint', s.phones ? 'Telefona da gönderildi' : '')));
     const waits = el('div', 'waits');
-    if (!waiting.length) { waits.classList.add('one'); waits.append(el('div', 'empty', 'Şu an seni bekleyen bir ajan yok.')); }
+    if (!waiting.length) { waits.classList.add('one'); waits.append(S.line('Şu an seni bekleyen bir ajan yok.')); }
     for (const c of waiting) { waits.append(waitCard(c)); }
     w.append(waits);
     left.append(w);
@@ -185,7 +262,7 @@
     const inProject = (c) => !projectFilter || c.project === projectFilter;
     const grid = el('div', 'grid');
     const working = busy.filter(inProject);
-    if (!working.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(el('div', 'empty', s.chats.length ? 'Şu an çalışan ajan yok.' : 'Açık sohbet yok. Yeni bir ajan başlat.')); }
+    if (!working.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(projectFilter ? S.line('Bu projede şu an çalışan ajan yok.') : nobodyWorking(s)); }
     for (const c of working) { grid.append(agentCard(c)); }
     r.append(grid);
     left.append(r);
@@ -293,7 +370,9 @@
     },
     /** A message to the area's provider in the extension (onMessage). */
     post(area, msg) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'areaMsg', area, msg }); } },
-    el, svg, logo, initials, hhmm, since, tokensText,
+    el, svg, logo, initials, hhmm, since, tokensText, when,
+    /** The shared states: tile, line, none, loading, failed (media/shell/states.js). */
+    states: S,
   };
 
   function draw() {
@@ -324,6 +403,9 @@
     if (e.source === window.top) { return; }
     if (d.type === 'state') { state = d; draw(); tellFrame(); }
   });
+
+  // Until the first state comes: grey blocks in Pano's shape.
+  if (!root.firstChild) { root.replaceChildren(S.loading()); }
 
   // The frame may not be listening yet: say hello until it answers (a few seconds at most).
   let tries = 0;

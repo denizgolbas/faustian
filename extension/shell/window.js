@@ -250,10 +250,12 @@ class Shell {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};">
   <link rel="stylesheet" href="${asset(shared, 'tokens.css')}">
   <link rel="stylesheet" href="${asset(root, 'shell.css')}">
+  <link rel="stylesheet" href="${asset(root, 'states.css')}">
 ${areas.filter((a) => has(`areas/${a}.css`)).map((a) => `  <link rel="stylesheet" href="${asset(root, `areas/${a}.css`)}">`).join('\n')}
 </head>
 <body>
   <main id="root" aria-live="polite"></main>
+  <script nonce="${nonce}" src="${asset(root, 'states.js')}"></script>
   <script nonce="${nonce}" src="${asset(root, 'shell.js')}"></script>
 ${areas.filter((a) => has(`areas/${a}.js`)).map((a) => `  <script nonce="${nonce}" src="${asset(root, `areas/${a}.js`)}"></script>`).join('\n')}
 </body>

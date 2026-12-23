@@ -2115,7 +2115,9 @@ function shellSummary() {
     const lastTool = [...ss.items].reverse().find((i) => i.kind === 'tool');
     const first = ss.items[0];
     return {
-      id: ss.id, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state,
+      id: ss.id, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state, accountId: String(ss.account.id || ''),
+      // Why a chat stopped (the agent's process ended or could not start): its last notice.
+      failure: ss.state === 'failed' ? String(([...ss.items].reverse().find((i) => i.kind === 'notice') || {}).text || '').slice(0, 200) : null,
       tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
@@ -2140,7 +2142,7 @@ function shellSummary() {
     return {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
       used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
-      opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok',
+      opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok', expired: status.auth === 'expired', id: String(a.id || ''),
     };
   }).slice(0, 8);
   // Today's turns and tokens, and turns per hour over the last eight hours (Pano's small charts).
