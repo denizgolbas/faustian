@@ -542,13 +542,15 @@ async function main() {
 
   // ---- the chat's subagents pill (media/chat.js, the same in a shell chat and a classic tab)
   {
-    const chat = fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8');
+    // Read as lines end on any system (a Windows checkout has CRLF).
+    const chat = fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8').replace(/\r\n/g, '\n');
     const src = /\n {2}function subsPill\(subs\) \{[\s\S]*?\n {2}\}\n/.exec(chat);
     const STR = require('../i18n').tables().tr;
     const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
     // eslint-disable-next-line no-new-func
     const pill = src ? new Function('T', 'esc', `${src[0]}; return subsPill;`)(T, (s) => String(s)) : () => '';
     const text = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    check('the pill is found in the chat page', !!src);
     check('no subagents: no pill', pill([]) === '');
     const live = pill([{ state: 'running' }, { state: 'completed' }]);
     check('a subagent running: a live dot and how many run', /class="dot live"/.test(live) && /1 çalışıyor/.test(text(live)), live);

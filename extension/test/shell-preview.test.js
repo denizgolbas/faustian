@@ -182,7 +182,7 @@ async function main() {
     const page = fs.readFileSync(path.join(ROOT, 'media', 'previewview.js'), 'utf8');
     const tr = require('../i18n').tables().tr;
     check('with no chat the page says so, not "Bu sohbet henüz dosya üretmedi"', /T\(state\.chat \? 'previewEmpty' : 'previewNoChat'\)/.test(page) && /T\(state\.chat \? 'previewEmptySims' : 'previewNoChatSims'\)/.test(page) && /^Açık sohbet yok\./.test(tr.previewNoChat) && /^Açık sohbet yok\./.test(tr.previewNoChatSims) && !/sohbet henüz/.test(tr.previewNoChat + tr.previewNoChatSims));
-    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8').replace(/\r\n/g, '\n'); // CRLF in a Windows checkout
     check('a chat closing tells the preview', /open\.delete\(session\.id\);\n[^\n]*\n\s*if \(preview\) \{ preview\.forgetChat\(session\.id\); syncPreview\(\); \}/.test(ext));
   }
 
