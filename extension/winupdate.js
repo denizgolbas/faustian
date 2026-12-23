@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
+const { fetchAsset, Cancelled } = require('./download');
 
 /** The install folder: the one holding Faustian.exe (appRoot is <folder>\resources\app). */
 const installDir = (appRoot) => path.resolve(appRoot, '..', '..');
@@ -21,12 +22,6 @@ function assetFor(release, dir, arch = process.arch) {
   const setup = assets.find((a) => a.name.endsWith(`-win32-${arch}-setup.exe`));
   const zip = assets.find((a) => a.name.endsWith(`-win32-${arch}.zip`));
   return (fromSetup(dir) && setup) || zip || setup || null;
-}
-
-async function download(url, file) {
-  const response = await fetch(url, { headers: { 'User-Agent': 'Faustian' }, signal: AbortSignal.timeout(15 * 60 * 1000) });
-  if (!response.ok) { throw new Error(`download failed: ${response.status}`); }
-  fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));
 }
 
 /**
@@ -52,19 +47,21 @@ function script({ dir, exe, source, setup }) {
 }
 
 /**
- * Downloads and unpacks `release` for this install, then starts the script that waits for the quit.
- * The caller quits Faustian after this resolves.
+ * Downloads (download.js: streamed, resumed, checked) and unpacks `release` for this install, then
+ * starts the script that waits for the quit. The caller quits Faustian after this resolves.
+ * `onProgress`, `onPhase` and `signal` as in macupdate.js's prepare.
+ * @param {{signal?: AbortSignal, onProgress?: (p: object) => void, onPhase?: (phase: string) => void, dir?: string, fetch?: typeof fetch}} [options]
  * @returns {Promise<{asset: string}>}
  */
-async function prepare(release, appRoot, log) {
+async function prepare(release, appRoot, log, options = {}) {
   const dir = installDir(appRoot);
   const exe = path.join(dir, 'Faustian.exe');
   const asset = assetFor(release, dir);
   if (!asset) { throw new Error('this release has no Windows build'); }
+  log('update downloading', { asset: asset.name, size: asset.size });
+  const file = await fetchAsset(release, asset, { signal: options.signal, onProgress: options.onProgress, log, dir: options.dir, fetch: options.fetch });
+  if (options.onPhase) { options.onPhase('installing'); }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-update-'));
-  const file = path.join(work, asset.name);
-  log('update downloading', { asset: asset.name });
-  await download(asset.browser_download_url, file);
   let source = file;
   const setup = asset.name.endsWith('.exe');
   if (!setup) {
@@ -75,7 +72,9 @@ async function prepare(release, appRoot, log) {
     const top = fs.readdirSync(out);
     source = top.length === 1 && fs.statSync(path.join(out, top[0])).isDirectory() ? path.join(out, top[0]) : out;
     if (!fs.existsSync(path.join(source, 'Faustian.exe'))) { throw new Error('the download holds no Faustian.exe'); }
+    fs.rmSync(file, { force: true });
   }
+  if (options.signal && options.signal.aborted) { throw new Cancelled(); }
   const ps1 = path.join(work, 'update.ps1');
   fs.writeFileSync(ps1, script({ dir, exe, source, setup }));
   const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ps1], { detached: true, stdio: 'ignore', windowsHide: true });
