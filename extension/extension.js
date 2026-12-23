@@ -2211,6 +2211,27 @@ function shellOpenChat(chatId) {
   if (entry && entry.panel && entry.panel.reveal) { entry.panel.reveal(entry.panel.viewColumn, false); }
 }
 
+/** The shell's pages over its areas: notes and memory (16-notlar). */
+function registerShellPages() {
+  const { NotesPage } = require('./shell/notes');
+  const notes = new NotesPage({
+    accounts: () => loadAccounts(),
+    chats: () => [...open.values()].map(({ session: ss }) => ({
+      id: ss.id, name: ss.nickname, tool: ss.account.tool, toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
+      account: String(ss.account.label || '').slice(0, 30), color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
+      cwd: ss.cwd, startedAt: ss.items.length ? ss.items[0].time || null : null,
+      edits: ss.items.filter((i) => i.kind === 'tool' && i.toolKind === 'edit' && i.diffs && i.diffs.length).slice(-40)
+        .flatMap((i) => i.diffs.map((d) => ({ path: d.path, time: i.time || 0, added: String(d.newText).split('\n').length - (d.oldText ? String(d.oldText).split('\n').length : 0) }))),
+    })),
+    folders: () => workspacePaths(),
+    ask: (prompt) => vscode.window.showInputBox({ prompt, ignoreFocusOut: true }),
+    openChat: (id) => shellOpenChat(id),
+    refresh: () => { if (shell) { shell.refresh(); } },
+    log,
+  });
+  shell.registerPage('notlar', { label: 'Notlar ve hafıza', area: 'projeler', data: () => notes.data(), onMessage: (m) => notes.onMessage(m) });
+}
+
 function activate(context) {
   // In the snap, what the agents and tools start with is the user's environment, not the snap's.
   require('./snap').restoreEnv();
@@ -2251,6 +2272,7 @@ function activate(context) {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
   });
+  registerShellPages();
   shell.activate();
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();

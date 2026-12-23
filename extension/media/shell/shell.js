@@ -361,6 +361,8 @@
   // --- areas drawn by their own files (media/shell/areas/<area>.js) ------------------------------
   /** area -> draw(areaData, state): Element */
   const areas = {};
+  /** page -> draw(pageData, state): Element (shell/window.js registerPage) */
+  const pages = {};
   window.FaustianShell = {
     /** An area's page code: `draw(data, state)` returns the area's page; data is the extension's provider data(). */
     register(area, drawArea) {
@@ -368,6 +370,18 @@
       areas[area] = drawArea;
       if (state && state.area === area) { draw(); }
     },
+    /** A page drawn over the areas (notes, first start); `draw` may return the same element each time to keep it as it is. */
+    registerPage(page, drawPage) {
+      if (!/^[a-z][a-z-]{1,19}$/.test(page) || pages[page] || typeof drawPage !== 'function') { return; }
+      pages[page] = drawPage;
+      if (state && state.page === page) { draw(); }
+    },
+    /** A message to the page's provider in the extension. */
+    postPage(page, msg) { if (pages[page]) { vscode.postMessage({ type: 'pageMsg', page, msg }); } },
+    /** Opens a page (e.g. 'notlar' from a project). */
+    openPage(page) { if (typeof page === 'string') { vscode.postMessage({ type: 'openPage', page }); } },
+    /** Leaves the page, back to the area under it. */
+    closePage() { vscode.postMessage({ type: 'closePage' }); },
     /** A message to the area's provider in the extension (onMessage). */
     post(area, msg) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'areaMsg', area, msg }); } },
     el, svg, logo, initials, hhmm, since, tokensText, when,
@@ -380,10 +394,14 @@
     // Pano, or an area drawn by its own file; the last shell area stays drawn while the editor's views are shown.
     const drawArea = areas[s.area] && (s.drawn || []).includes(s.area) ? areas[s.area] : null;
     let page = null;
-    if (drawArea) { try { page = drawArea(s.areaData || {}, s); } catch (err) { console.error(err); } }
+    const drawPage = s.page && pages[s.page];
+    if (drawPage) {
+      try { page = drawPage(s.pageData || {}, s); } catch (err) { console.error(err); page = S.failed({ title: 'Bu sayfa çizilemedi', actions: [{ text: 'Geri dön', onClick: () => window.FaustianShell.closePage() }] }); }
+    } else if (drawArea) { try { page = drawArea(s.areaData || {}, s); } catch (err) { console.error(err); } }
     if (!page && drawArea && root.firstChild) { return; }
     if (!page) { page = pano(s); }
-    root.replaceChildren(page);
+    // A page that keeps its element (an editor with the cursor in it) is not put in again.
+    if (root.firstChild !== page || root.childNodes.length !== 1) { root.replaceChildren(page); }
     if (!painted) { painted = performance.now() - T0; vscode.postMessage({ type: 'timing', painted: Math.round(painted) }); }
   }
 

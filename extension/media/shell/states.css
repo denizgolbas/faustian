@@ -79,3 +79,4 @@
   .st-op { grid-template-columns: 16px 90px 1fr 80px; }
 }
 .st-li .av.xs .tool { display: none; }
+.st-grid { align-items: start; }
