@@ -102,6 +102,8 @@ jobs:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER }}
           MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
+          # targeted (unset) or full: plan B, with no restricted capability besides runFullTrust (STORE.md).
+          MSIX_VIRTUALIZATION: ${{ vars.MSIX_VIRTUALIZATION }}
         run: |
           $target = '${{ matrix.target }}'
           & build/windows/msix.ps1 ".work/$target/Faustian-$target" $env:GITHUB_REF_NAME ($target -replace '^win32-', '') dist-store
@@ -161,6 +163,7 @@ jobs:
     runs-on: windows-latest
     env:
       HAS_IDENTITY: ${{ (vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME) != '' && (vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER) != '' }}
+      MSIX_VIRTUALIZATION: ${{ vars.MSIX_VIRTUALIZATION }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -182,10 +185,11 @@ jobs:
           $packages = (Get-ChildItem dist-store -Filter *.msix).Name -join ', '
           $packageVersion = node build/windows/msix-version.js $version
           $identity = if ($env:HAS_IDENTITY -eq 'true') { 'the Partner Center identity' } else { 'placeholder identity: set the MSIX_* variables before uploading (STORE.md)' }
+          $virtualization = if ($env:MSIX_VIRTUALIZATION -eq 'full') { 'full write virtualization, no unvirtualizedResources (plan B)' } else { 'targeted exclusions, with unvirtualizedResources' }
           @(
             '### Microsoft Store',
             '',
-            "``Faustian-$version.msixbundle`` (package version $packageVersion, $identity), from $packages.",
+            "``Faustian-$version.msixbundle`` (package version $packageVersion, $identity, $virtualization), from $packages.",
             '',
             'Download the **microsoft-store** artifact of this run and upload the .msixbundle in Partner Center (build/windows/STORE.md).'
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY

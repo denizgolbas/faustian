@@ -206,25 +206,50 @@ jobs:
       - name: Smoke launch through the alias
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          # The scratch folder is under %APPDATA% on purpose: the package turns write virtualization
-          # off, so what the editor writes there must land in the real folder, not the package's copy.
-          $scratch = Join-Path $env:APPDATA 'faustian-msix-smoke'
+          # Not under %APPDATA%: the package virtualizes writes there (except a few folders, checked
+          # below), and smoke.js reads what the editor and the hub write in the scratch folder.
+          $scratch = Join-Path $env:RUNNER_TEMP 'faustian-msix-smoke'
           "SMOKE=$scratch" >> $env:GITHUB_ENV
           node build/windows/smoke.js --command $env:FAUSTIAN_ALIAS $scratch
           if ($LASTEXITCODE -ne 0) { throw 'the smoke launch failed' }
 
-      - name: Writes under AppData are not virtualized
+      # The manifest's targeted exclusions (build/windows/STORE.md): a command run in the package
+      # writes into npm's global prefix and HKCU\Environment, which must reach the real ones, and
+      # into another AppData folder and HKCU\Software, which must stay in the package's private copy.
+      # Invoke-CommandInDesktopPackage is Windows PowerShell's (the Appx module), and -PreventBreakaway
+      # keeps reg.exe in the package too. It is a debugging tool without guarantees, so a command
+      # that does not run at all, or a write that is not virtualized, only warns; a write to an
+      # excluded place that does not reach the real one fails.
+      - name: Write virtualization is narrow
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
         run: |
-          # smoke.js made only ud\User before the start; the editor makes the rest (logs, caches).
-          $ud = Join-Path $env:SMOKE 'ud'
-          $made = @(Get-ChildItem $ud -Name | Where-Object { $_ -ne 'User' })
-          Write-Host "in ${ud}: $((Get-ChildItem $ud -Name) -join ', ')"
-          $copy = Join-Path $env:LOCALAPPDATA "Packages\$env:PFN\LocalCache\Roaming"
-          if (Test-Path $copy) { Write-Host "the package's private Roaming: $((Get-ChildItem $copy -Recurse -Name | Select-Object -First 20) -join ', ')" }
-          if (-not $made.Count) { throw "the editor wrote nothing to the real $ud" }
-          if (Test-Path (Join-Path $copy 'faustian-msix-smoke')) { throw "the package kept a private copy in $copy" }
-          Write-Host "PASS the editor wrote $($made -join ', ') to the real $ud, and the package has no private copy"
+          $ErrorActionPreference = 'Stop'
+          $tag = "faustian-msix-$env:GITHUB_RUN_ID"
+          $done = Join-Path $env:RUNNER_TEMP "$tag.done"
+          $private = Join-Path $env:LOCALAPPDATA "Packages\$env:PFN\LocalCache"
+          $npm = Join-Path $env:APPDATA "npm\$tag.txt"
+          $other = Join-Path $env:APPDATA "$tag\check.txt"
+          $q = '"'
+          $line = "/d /c (if not exist $q%APPDATA%\npm$q mkdir $q%APPDATA%\npm$q) & echo x> $q%APPDATA%\npm\$tag.txt$q & mkdir $q%APPDATA%\$tag$q & echo x> $q%APPDATA%\$tag\check.txt$q & reg add HKCU\Environment /v $tag /d x /f & reg add HKCU\Software\$tag /v check /d x /f & echo done> $q$done$q"
+          try { Invoke-CommandInDesktopPackage -PackageFamilyName $env:PFN -AppId Faustian -Command cmd.exe -Args $line -PreventBreakaway }
+          catch { Write-Host "::warning::Invoke-CommandInDesktopPackage failed, virtualization not checked: $($_.Exception.Message)"; exit 0 }
+          foreach ($i in 1..60) { if (Test-Path $done) { break }; Start-Sleep -Seconds 1 }
+          if (-not (Test-Path $done)) { Write-Host '::warning::the command in the package did not run (Invoke-CommandInDesktopPackage): virtualization not checked'; exit 0 }
+          if (-not (Test-Path $npm)) {
+            $copy = @(Get-ChildItem $private -Recurse -Filter "$tag.txt" -ErrorAction SilentlyContinue).FullName -join ', '
+            throw "a write to %APPDATA%\npm in the package did not reach the real folder (the package's copy: $copy)"
+          }
+          Write-Host 'PASS a write to %APPDATA%\npm in the package reaches the real folder'
+          if ($null -eq (Get-ItemProperty -Path HKCU:\Environment -Name $tag -ErrorAction SilentlyContinue)) { throw 'a write to HKCU\Environment in the package did not reach the real key' }
+          Write-Host 'PASS a write to HKCU\Environment in the package reaches the real key'
+          if (Test-Path $other) { Write-Host "::warning::a write to another AppData folder was not virtualized: $other" } else { Write-Host "PASS a write to another AppData folder stays in the package's copy" }
+          if (Test-Path "HKCU:\Software\$tag") { Write-Host '::warning::a write to HKCU\Software was not virtualized' } else { Write-Host 'PASS a write to HKCU\Software stays in the package' }
+          Remove-Item -Force -ErrorAction SilentlyContinue $npm, $done
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Split-Path $other)
+          Remove-ItemProperty -Path HKCU:\Environment -Name $tag -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "HKCU:\Software\$tag"
+          exit 0
 
       - name: A job's alarm goes through the alias
         id: alarm

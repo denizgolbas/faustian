@@ -17,6 +17,12 @@
 #   MSIX_PUBLISHER                Package/Identity/Publisher, CN=…      (CN=Faustian Local Build)
 #   MSIX_PUBLISHER_DISPLAY_NAME   Package/Properties/PublisherDisplayName (Faustian)
 #
+# Write virtualization (see the manifest and STORE.md):
+#   MSIX_VIRTUALIZATION   targeted (or empty): on, except npm's global prefix, pip's install folders,
+#                         gh's settings and HKCU\Environment; needs unvirtualizedResources.
+#                         full: on everywhere, with no restricted capability besides runFullTrust
+#                         (plan B, if the Store refuses the exclusions: what then breaks is in STORE.md).
+#
 # Usage: msix.ps1 <built folder> <version> <x64|arm64> <out folder> [package version] [file name]
 #   The package version is msix-version.js's mapping of <version> unless given (a.b.c.0).
 #   The file is Faustian-<version>-win32-<arch>.msix unless named (without .msix).
@@ -38,6 +44,8 @@ if (-not $Name) { $Name = "Faustian-$Version-win32-$Arch" }
 $identity = if ($env:MSIX_IDENTITY_NAME) { $env:MSIX_IDENTITY_NAME } else { 'Faustian.Local' }
 $publisher = if ($env:MSIX_PUBLISHER) { $env:MSIX_PUBLISHER } else { 'CN=Faustian Local Build' }
 $publisherName = if ($env:MSIX_PUBLISHER_DISPLAY_NAME) { $env:MSIX_PUBLISHER_DISPLAY_NAME } else { 'Faustian' }
+$virtualization = if ($env:MSIX_VIRTUALIZATION) { $env:MSIX_VIRTUALIZATION } else { 'targeted' }
+if ($virtualization -ne 'targeted' -and $virtualization -ne 'full') { throw "msix: MSIX_VIRTUALIZATION must be targeted or full, not $virtualization" }
 if (-not $env:MSIX_IDENTITY_NAME -or -not $env:MSIX_PUBLISHER) { Write-Warning 'msix: no Partner Center identity (MSIX_IDENTITY_NAME, MSIX_PUBLISHER): placeholders, fine to test, refused by the Store' }
 
 # ---------------------------------------------------------------- tools
@@ -121,6 +129,10 @@ $xml = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'msix\AppxManifest.xml'))
 $esc = { param($s) [Security.SecurityElement]::Escape($s) }
 $xml = $xml.Replace('@NAME@', (& $esc $identity)).Replace('@PUBLISHER@', (& $esc $publisher)).Replace('@PUBLISHER_DISPLAY_NAME@', (& $esc $publisherName))
 $xml = $xml.Replace('@VERSION@', $PackageVersion).Replace('@ARCH@', $Arch)
+# Plan B: no exclusions and no unvirtualizedResources (the marked parts go; the same pattern as in
+# extension/test/msstore.test.js).
+if ($virtualization -eq 'full') { $xml = [regex]::Replace($xml, '<!--@unvirtualized-->[\s\S]*?<!--@/unvirtualized-->', '') }
+if ($virtualization -eq 'full' -and $xml -match '<virtualization:|Name="unvirtualizedResources"') { throw 'msix: MSIX_VIRTUALIZATION=full left virtualization settings in the manifest' }
 if ($xml -match '@[A-Z_]+@') { throw "msix: the manifest still holds $($Matches[0])" }
 [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $xml, (New-Object System.Text.UTF8Encoding $false))
 
@@ -144,4 +156,4 @@ $package = Join-Path (Resolve-Path $Out).Path "$Name.msix"
 $log = Join-Path (Split-Path -Parent $App) "msix-$Arch.log"
 & $makeappx pack /d $stage /p $package /o | Out-File -Encoding utf8 $log
 if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 40 | Write-Host; throw 'msix: MakeAppx failed' }
-Write-Host "msix: $package ($identity $PackageVersion $Arch)"
+Write-Host "msix: $package ($identity $PackageVersion $Arch, $virtualization virtualization)"

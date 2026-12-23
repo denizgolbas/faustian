@@ -99,6 +99,11 @@ const rel = (tag, days, extra = {}) => ({ tag_name: tag, prerelease: /-/.test(ta
     const privacy = fs.existsSync(path.join(plain.out, 'privacy', 'index.html')) ? fs.readFileSync(path.join(plain.out, 'privacy', 'index.html'), 'utf8') : '';
     check('the privacy page is written, styled, with the repository filled in', /no telemetry/.test(privacy) && /<style>/.test(privacy) && !/\{\{repo\}\}|<!--style-->/.test(privacy));
     check('the sitemap lists the privacy page', /privacy\/<\/loc>/.test(fs.readFileSync(path.join(plain.out, 'sitemap.xml'), 'utf8')));
+    const page = (name) => (fs.existsSync(path.join(plain.out, name, 'index.html')) ? fs.readFileSync(path.join(plain.out, name, 'index.html'), 'utf8') : '');
+    check('the terms and support pages are written, styled, with the repository filled in', /MIT License/.test(page('terms')) && /issues\/new/.test(page('support'))
+      && ['terms', 'support'].every((n) => /<style>/.test(page(n)) && !/\{\{repo\}\}|<!--style-->/.test(page(n))));
+    check('the sitemap lists the terms and support pages', ['terms', 'support'].every((n) => fs.readFileSync(path.join(plain.out, 'sitemap.xml'), 'utf8').includes(`${n}/</loc>`)));
+    check('the home page links support, privacy and terms', ['support/', 'privacy/', 'terms/'].every((h) => plain.en.includes(`href="${h}"`) || plain.en.includes(`/${h}"`)));
   }
   try {
     const signed = run('signed', [...mac, ...win], { macos: 'notarized' });
