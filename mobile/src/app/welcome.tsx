@@ -17,11 +17,14 @@ export default function Welcome() {
   if (link.loaded && link.computers.length) { return <Redirect href="/" />; }
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, backgroundImage: 'radial-gradient(420px 380px at 50% 22%, rgba(255,106,61,0.22), transparent 70%)' }}>
-      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 70, paddingBottom: Math.max(insets.bottom, 20) + 20 }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top + 85, paddingBottom: Math.max(insets.bottom, 20) + 20 }}>
         <View style={{ alignItems: 'center' }}>
-          <Image source={require('../../assets/icon.png')} style={{ width: 150, height: 150, boxShadow: '0 24px 40px -10px rgba(255,106,61,0.45)', borderRadius: 40 }} accessibilityIgnoresInvertColors />
+          {/* icon.png has a transparent 100/1024 margin: crop it so the glow follows the icon's own shape */}
+          <View style={{ width: 120, height: 120, borderRadius: 27, boxShadow: '0 20px 50px -6px rgba(255,106,61,0.5)' }}>
+            <Image source={require('../../assets/icon.png')} style={{ width: 149, height: 149, margin: -14.5 }} accessibilityIgnoresInvertColors />
+          </View>
         </View>
-        <View style={{ paddingHorizontal: 32, marginTop: 40 }}>
+        <View style={{ paddingHorizontal: 32, marginTop: 52 }}>
           <Txt v="d1" accessibilityRole="header" style={{ fontSize: 38, lineHeight: 44, textAlign: 'center' }}>{B.welcome.title}</Txt>
           <Txt v="bd" color={p.tx2} style={{ marginTop: 14, textAlign: 'center' }}>{B.welcome.text}</Txt>
         </View>
