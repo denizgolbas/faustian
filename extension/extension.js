@@ -2202,7 +2202,8 @@ function activate(context) {
   // Faustian's folder keeps sign-ins and keys: owner-only, also on Windows, where modes do nothing.
   platform.protectDir(DATA_DIR);
   // The chats open last time come back; the editor gets a few seconds to bring back its own tabs first.
-  setTimeout(() => restoreOpenChats(context), 4000);
+  // With the shell on, they come back without taking the window away from Pano (shell/window.js quietly).
+  setTimeout(() => { const run = () => restoreOpenChats(context); if (shell) { shell.quietly(run); } else { run(); } }, 4000);
   // Components are brought up to date before any agent starts on them.
   const adapterUpdate = updateAdapters().catch(() => {});
   AgentSession.beforeStart = () => adapterUpdate;

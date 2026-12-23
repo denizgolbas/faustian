@@ -111,6 +111,22 @@ async function main() {
     ed.addTab('Chat', 'faustianChat');
     check('a chat tab coming to the front is Ajanlar', shell.area === 'ajanlar', shell.area);
   }
+  // ---- the chats of last time come back at start without moving the window off Pano
+  {
+    const { ed, shell } = await started();
+    check('before: Pano is shown', shell.area === 'pano' && ed.group.activeTab.panel === ed.panels[0]);
+    shell.quietly(() => { ed.addTab('Lucky Jack', 'faustianChat'); ed.addTab('Grumpy Fred', 'faustianChat'); });
+    check('while they come back the area stays Pano', shell.area === 'pano', shell.area);
+    await sleep(400);
+    check('afterwards the shell is in front again and the area is still Pano', shell.area === 'pano' && ed.group.activeTab.panel === ed.panels[0], [shell.area, ed.group.activeTab.label]);
+    await shell.setArea('kod');
+    await sleep(250);
+    shell.quietly(() => ed.addTab('Captain Pete', 'faustianChat'));
+    await sleep(400);
+    check('in Kod the shell does not come to the front', shell.area === 'kod' && ed.group.activeTab.label === 'Captain Pete', [shell.area, ed.group.activeTab.label]);
+    ed.addTab('Busy Bertie', 'faustianChat');
+    check('a chat tab opened afterwards moves the area as before', shell.area === 'ajanlar', shell.area);
+  }
   {
     const { ed, shell } = await started({ 'faustian.shell.enabled': false });
     check('with the setting off no shell opens', ed.panels.length === 0 && shell.panel === null);

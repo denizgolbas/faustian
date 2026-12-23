@@ -26,6 +26,8 @@ class Shell {
     /** The shell area shown last, to come back to from the editor's views. */
     this.lastShellArea = 'pano';
     this.switching = false;
+    /** More than 0 while chats are brought back at start: the tabs they open do not move the area. */
+    this.quiet = 0;
   }
 
   activate() {
@@ -151,11 +153,28 @@ class Shell {
   }
 
   /**
+   * Runs `fn` (the chats of last time brought back at start) without the tabs it opens taking the
+   * window away from the area shown: afterwards the shell is in front again if one of its areas was.
+   * The editor reports the new tabs a moment later, so the quiet ends a moment after `fn`.
+   */
+  quietly(fn) {
+    this.quiet++;
+    const done = () => setTimeout(() => {
+      this.quiet--;
+      if (!this.quiet && this.panel && DRAWN.includes(this.area)) { this.panel.reveal(this.panel.viewColumn, false); }
+    }, 300);
+    let out;
+    try { out = fn(); } catch (err) { done(); throw err; }
+    Promise.resolve(out).finally(done);
+    return out;
+  }
+
+  /**
    * A tab other than the shell's came to the front: a chat tab is Ajanlar, another tab is Kod. In
    * Projeler and İşler a file opened from their views keeps the area.
    */
   followTabs() {
-    if (!this.panel || this.switching) { return; }
+    if (!this.panel || this.switching || this.quiet) { return; }
     const active = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (!active || this.isShell(active)) { return; }
     const next = this.isChat(active) ? 'ajanlar' : ['projeler', 'isler', 'kod'].includes(this.area) ? this.area : 'kod';
