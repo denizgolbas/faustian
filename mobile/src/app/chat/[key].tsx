@@ -9,9 +9,10 @@ import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { usePalette } from '../../b/tokens';
-import { Icon } from '../../chat/b/Icon';
-import { Avatar, Button, GlassButton, Txt } from '../../chat/b/parts';
+import { Avatar, Button, GlassButton, Icon, Txt, usePalette } from '../../b';
+import { confirmOwner } from '../../b/faceid';
+import { currentPrefs } from '../../b/prefs';
+import { B } from '../../b/words';
 import { Composer } from '../../chat/Composer';
 import { handoverTargets, transcriptOf } from '../../chat/handover';
 import { ahead, apply, EMPTY, isAutomatic, itemsOf, modeOption, running, settingOptions, TOOL_NAMES, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
@@ -98,7 +99,14 @@ export default function Chat() {
     );
   }
 
-  const decide = (item: string, option: string) => { post({ type: 'decide', item, option }); };
+  /** An answer to a permission: Always asks for Face ID, Allow too when Ayarlar asks for it on every permission (as the permission sheet does). */
+  const decide = async (item: string, option: string) => {
+    const asked = items.find((i) => i.id === item);
+    const kind = (Array.isArray(asked?.options) ? asked.options : []).find((o: { id: string; kind?: string }) => o.id === option)?.kind;
+    const reason = kind === 'allow_always' ? B.perm.faceIdAlways : kind === 'allow_once' && currentPrefs().lockEach ? B.perm.faceIdAllow : null;
+    if (reason && !(await confirmOwner(reason))) { return; }
+    post({ type: 'decide', item, option });
+  };
   const openFile = (path: string) => router.push({ pathname: '/file', params: { chat: chatKey, path } });
   const isRunning = running(meta);
   const stop = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); };
@@ -275,7 +283,7 @@ function PermissionSheetBody({ item, name, color, tool, where, onDecide, onLater
       <View style={{ gap: 10, marginTop: 24 }}>
         {allow ? <Button testID={`sheet-option-${allow.id}`} title={optionWord(allow)} kind="primary" size="wide" onPress={() => decide(allow)} /> : null}
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          {always ? <Button testID={`sheet-option-${always.id}`} title={optionWord(always)} kind="plain" onPress={() => decide(always)} style={{ flex: 1 }} /> : null}
+          {always ? <Button testID={`sheet-option-${always.id}`} title={optionWord(always)} kind="plain" icon="faceid" onPress={() => decide(always)} style={{ flex: 1 }} /> : null}
           {deny ? <Button testID={`sheet-option-${deny.id}`} title={optionWord(deny)} kind="danger" onPress={() => decide(deny)} style={{ flex: 1 }} /> : null}
         </View>
         {rest.map((o) => <Button key={o.id} testID={`sheet-option-${o.id}`} title={o.label} kind={/reject/.test(o.kind) ? 'danger' : 'plain'} onPress={() => decide(o)} />)}

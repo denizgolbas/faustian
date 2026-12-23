@@ -7,11 +7,11 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { TYPE, usePalette } from '../../../../b/tokens';
+import { Avatar, Button, GlassButton, Group, Icon, ItemRow, Section, TYPE, usePalette } from '../../../../b';
+import { confirmOwner } from '../../../../b/faceid';
 import { accountName, agentLook, useNow, useProject, useRead } from '../../../../projects/data';
-import { Icon } from '../../../../projects/icons';
 import { lastChat, since } from '../../../../projects/model';
-import { ActionBar, Avatar, Button, Empty, Fade, GlassButton, Group, ItemRow, menu, Nav, openChat, Section } from '../../../../projects/parts';
+import { ActionBar, Empty, Fade, menu, Nav, openChat } from '../../../../projects/parts';
 import { afterAccept, canStart, criteriaOf, diffOf, reviewNoteOf, stepNumber, workerOf } from '../../../../projects/view';
 import { fillP, PW } from '../../../../projects/words';
 
@@ -76,6 +76,8 @@ export default function ItemScreen() {
   })), PW.cancel);
 
   const run = async (what: 'accept' | 'reopen') => {
+    // Accepting starts what waits for it: the owner confirms it with Face ID (README, review).
+    if (what === 'accept' && !(await confirmOwner(PW.faceIdAccept))) { return; }
     setBusy(what);
     setFailed('');
     const r = await op(what === 'accept' ? 'item.accept' : 'item.reopen', { project: P.id, item: it.id, ...(what === 'reopen' ? { comment: comment.trim() } : {}) });

@@ -7,9 +7,11 @@ import { Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { SPACE, TYPE, usePalette } from '../../b/tokens';
-import { Icon } from '../../chat/b/Icon';
-import { Button, Card, DOCK_ROOM, Group, LargeTitle, Note, Pulse, Row, Section, Txt } from '../../chat/b/parts';
+import { Button, Card, Group, Icon, LargeTitle, Note, Pulse, Row, Section, SPACE, Txt, TYPE, usePalette } from '../../b';
+import { useDockInset } from '../../b/Dock';
+import { confirmOwner } from '../../b/faceid';
+import { currentPrefs } from '../../b/prefs';
+import { B } from '../../b/words';
 import { waitingPermission } from '../../chat/model';
 import { CW } from '../../chat/text';
 import { CommandBlock, questionOf } from '../../chat/Timeline';
@@ -22,6 +24,7 @@ import { useLink } from '../../state';
 export default function Isler() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const dock = useDockInset();
   const { jobs, runs, upcoming, old, error, refresh } = useJobs();
   const { accounts } = useAccounts();
   const { status, current } = useLink();
@@ -45,7 +48,7 @@ export default function Isler() {
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top }}>
       <ScrollView
-        contentContainerStyle={{ paddingBottom: DOCK_ROOM + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: dock }}
         refreshControl={<RefreshControl tintColor={p.tx3} refreshing={pulling} onRefresh={() => { setPulling(true); setNow(Date.now()); refresh(); setTimeout(() => setPulling(false), 600); }} />}
       >
         <LargeTitle kicker={kicker} title={J.jobs} />
@@ -60,13 +63,13 @@ export default function Isler() {
           {working.length ? (
             <>
               <Section title={J.workingNow} style={sections++ ? undefined : { marginTop: 0 }} />
-              <Group>
-                {working.map((j, i) => {
+              <Group flat>
+                {working.map((j) => {
                   const run = runs.find((r) => r.run === j.running[0]?.run);
                   const what = j.running.length ? (run && run.start ? say(J.working, sinceText(run.start, now, J)) : J.workingNow.toLocaleLowerCase(IS_TR ? 'tr-TR' : 'en-US')) : J.queued;
                   return (
-                    <Row key={j.id} testID="job-row" first={i === 0} inset={16} minHeight={72} onPress={() => open(j)} chevron
-                      left={<View style={{ width: 64, paddingLeft: 6 }}><Pulse /></View>}
+                    <Row key={j.id} testID="job-row" bold minHeight={72} onPress={() => open(j)} chevron
+                      leading={<View style={{ width: 64, paddingLeft: 6 }}><Pulse /></View>}
                       title={j.name}
                       sub={[what, nameOf(j.account)].filter(Boolean).join(' · ')} />
                   );
@@ -77,10 +80,10 @@ export default function Isler() {
           {next.length ? (
             <>
               <Section title={J.upNext} style={sections++ ? undefined : { marginTop: 0 }} />
-              <Group>
-                {next.map((r, i) => (
-                  <Row key={r.job.id} testID="job-row" first={i === 0} inset={16} minHeight={72} onPress={() => open(r.job)} chevron
-                    left={<When at={r.at} now={now} />}
+              <Group flat>
+                {next.map((r) => (
+                  <Row key={r.job.id} testID="job-row" bold minHeight={72} onPress={() => open(r.job)} chevron
+                    leading={<When at={r.at} now={now} />}
                     title={r.job.name}
                     sub={[shortSchedule(r.job, IS_TR, J), nameOf(r.job.account)].filter(Boolean).join(' · ')} />
                 ))}
@@ -90,9 +93,9 @@ export default function Isler() {
           {rest.length ? (
             <>
               <Section title={J.noSchedule} style={sections++ ? undefined : { marginTop: 0 }} />
-              <Group>
-                {rest.map((j, i) => (
-                  <Row key={j.id} testID="job-row" first={i === 0} inset={16} minHeight={64} onPress={() => open(j)} chevron
+              <Group flat>
+                {rest.map((j) => (
+                  <Row key={j.id} testID="job-row" bold minHeight={64} onPress={() => open(j)} chevron
                     title={j.name}
                     sub={[j.paused ? J.paused : !j.enabled ? J.off : J.manual, nameOf(j.account)].filter(Boolean).join(' · ')} />
                 ))}
@@ -134,6 +137,7 @@ function WaitCard({ job, runs, again, onDone }: { job: JobSummary; runs: RunLine
   const pick = (kind: string) => options.find((o) => o.kind === kind);
   const decide = async (option?: { id: string }) => {
     if (!connection || !item || !option || !live?.chat || busy) { return; }
+    if (option === pick('allow_once') && currentPrefs().lockEach && !(await confirmOwner(B.perm.faceIdAllow))) { return; }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setBusy(true);
     const r = await connection.request({ t: 'post', chat: live.chat, msg: { type: 'decide', item: item.id, option: option.id } }, 15000);

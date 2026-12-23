@@ -79,6 +79,8 @@ const en = {
   reviewed: '{0} reviewed it',
   reopen: 'Reopen',
   accept: 'Accept',
+  /** Face ID's prompt before accepting an item. */
+  faceIdAccept: 'Accept this work',
   acceptStarts: 'If you accept, {0} starts.',
   acceptStartsMany: 'If you accept, {0} start.',
   acceptStep: 'If you accept, step {0}, {1}, starts.',
@@ -185,6 +187,7 @@ const tr: typeof en = {
   reviewed: '{0} inceledi',
   reopen: 'Yeniden aç',
   accept: 'Kabul et',
+  faceIdAccept: 'Bu işi kabul et',
   acceptStarts: 'Kabul edersen {0} başlar.',
   acceptStartsMany: 'Kabul edersen {0} başlar.',
   acceptStep: 'Kabul edersen {0}. adım, {1}, başlar.',
