@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "Faustian với dữ liệu mẫu, trong giao diện tối của riêng nó."
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "Cửa sổ mới của Faustian, với dữ liệu mẫu. Cửa sổ này tắt theo mặc định và hiện chỉ có tiếng Thổ Nhĩ Kỳ: <a href=\"#shell\">cách bật</a>."
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "Tính năng"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustian là VSCodium có sẵn không gian làm việc cho agent, nên tệp, tìm kiếm, git và hỗ trợ ngôn ngữ vẫn hoạt động như bạn vẫn quen."
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "Cửa sổ dành cho agent"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano cho thấy việc gì đang chạy, việc gì đang chờ bạn và mỗi tài khoản còn lại bao nhiêu. Agent, dự án, tác vụ và mã chỉ cách một cú nhấp."
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "Dự án compose, log và đồng hồ RAM cho biết cái gì đang dùng bộ nhớ."
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "Trình duyệt cạnh cuộc trò chuyện"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "Bất kỳ trang web nào hay máy chủ dev cục bộ của bạn, ngay cạnh agent, vẫn giữ nguyên các đăng nhập của bạn."
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "Xem trước cạnh cuộc trò chuyện"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "Hình ảnh, Markdown, PDF, bảng tính và mã mà agent viết ra hoặc trỏ tới."
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "Cửa sổ xoay quanh các agent của bạn"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Cửa sổ mới của Faustian đặt agent lên hàng đầu. Thanh trên cùng chuyển qua lại giữa Pano, bảng tổng quan về việc đang chạy, việc đang chờ bạn và việc đã xong, và những nơi bạn làm việc: Ajanlar cho các cuộc trò chuyện, Projeler cho dự án, İşler cho tác vụ, và Kod cho trình soạn thảo."
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>Mức sử dụng bằng con số:</b> mức sử dụng trong 5 giờ và trong tuần của từng tài khoản, dưới dạng phần trăm trên Pano và khi bạn chọn tài khoản cho agent mới."
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b> tìm một agent, cuộc trò chuyện, tệp hay lệnh, hoặc giao việc cho một agent mới."
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b> giữ agent ngay cạnh trình soạn thảo, kèm các tệp agent đã sửa và ai đã sửa từng dòng."
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>Chuông</b> gom các yêu cầu cấp quyền, tác vụ đã xong và thông báo của chính trình soạn thảo."
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "Cửa sổ mới tắt theo mặc định, và các màn hình của nó hiện chỉ có tiếng Thổ Nhĩ Kỳ. Để bật, hãy thêm <code>\"faustian.shell.enabled\": true</code> vào cài đặt rồi khởi động lại Faustian."
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar: mọi agent và cuộc trò chuyện của nó."
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler: một dự án, chia thành các đầu việc."
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler: các tác vụ và những lần chạy của chúng."
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod: trình soạn thảo, với agent ngay bên cạnh."
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar: mức sử dụng của từng tài khoản, và khi nào chạm hạn mức."
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K: tìm bất cứ thứ gì, hoặc giao việc cho một agent mới."
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "Chuông: những gì đã xảy ra khi bạn vắng mặt."
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "Lần khởi động đầu tiên, trong ba bước."
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>Cả phần xem trước:</b> hình ảnh, PDF và tài liệu mà cuộc trò chuyện hiện bên cạnh trên máy tính."
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "App trên điện thoại"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "App Faustian ghép nối theo cách tương tự và đưa những gì đang chờ bạn lên đầu. Màn hình Now liệt kê câu hỏi và yêu cầu cấp quyền của mọi agent, Projects theo dõi từng bước của mỗi dự án, còn Jobs và Accounts hiện phần còn lại. App theo chế độ sáng hoặc tối của điện thoại, bằng tiếng Anh hoặc tiếng Thổ Nhĩ Kỳ."
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>Trả lời bằng một cú vuốt:</b> vuốt phải để cho phép, vuốt trái để từ chối, kèm vài giây để hoàn tác."
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>Face ID ở những chỗ quan trọng:</b> chấp nhận một đầu việc đã duyệt, hoặc cho phép một lệnh vĩnh viễn, đều cần Face ID trước."
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>Khởi động agent ngay từ điện thoại,</b> và xem mức sử dụng 5 giờ và trong tuần của từng tài khoản khi chọn."
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustian tự tìm ra cách dự án của bạn chạy (Xcode, Expo, React Native hoặc Gradle) và chạy nó trên trình giả lập iOS chỉ với một cú nhấp. Màn hình hiện trực tiếp trong khung xem trước cạnh cuộc trò chuyện, nơi bạn có thể chạm và gõ. Trình giả lập Android cũng chạy được, tuy hiện có ít công cụ hơn."
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>Không có cửa sổ riêng:</b> trình giả lập iOS hay Android do agent, terminal hoặc Run khởi động chỉ hiện trong khung xem trước cạnh cuộc trò chuyện đã khởi động nó. Cài đặt <code>faustian.devices.inPreview</code> mang các cửa sổ cũ trở lại."
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "Container và bộ nhớ, trong tầm mắt"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "Xem các dự án compose và container của chúng, khởi động, dừng, khởi động lại và đọc log ngay cạnh cuộc trò chuyện. Mọi thao tác xóa dữ liệu đều hỏi trước. Đồng hồ trên thanh trạng thái cho biết bộ nhớ đang dùng bao nhiêu, và khung Resources cho biết nó đi đâu: agent, container, trình giả lập, trình soạn thảo."
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "Trình duyệt cạnh cuộc trò chuyện"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "Mở bất kỳ trang web nào trong khung xem trước cạnh cuộc trò chuyện: máy chủ dev cục bộ, tài liệu, trang web bạn đang xây dựng. Trình duyệt của chính trình soạn thảo hiển thị trang, nên cả những trang từ chối được nhúng trong khung cũng chạy được, và đăng nhập vẫn còn sau khi khởi động lại."
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>Như một tab trình duyệt:</b> thanh địa chỉ, lùi và tiến, Open In Browser, và ảnh chụp màn hình gửi vào cuộc trò chuyện."
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>Agent cũng dùng trang web.</b> Agent có thể mở trang trong khung xem trước của cuộc trò chuyện của nó, đọc, chụp màn hình, nhấp và gõ, trong một phiên riêng không bao giờ thấy các đăng nhập của bạn."
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>Bạn vẫn nắm quyền:</b> trang mà agent đang dùng được đánh dấu <i>Agent is using this</i>, và <i>Stop Agent</i> lấy lại trang đó. Cài đặt <code>faustian.browser.agents</code> tắt trang web cho agent."
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "Một trình soạn thảo hoàn chỉnh: Faustian là VSCodium có sẵn tiện ích mở rộng Faustian, nên tệp, tab, tìm kiếm, git và hỗ trợ ngôn ngữ hoạt động như trong VS Code, và thay đổi của agent mở trong chế độ xem diff của nó."
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "Làm sao để bật cửa sổ mới?"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "Thêm <code>\"faustian.shell.enabled\": true</code> vào cài đặt người dùng (<i>Preferences: Open User Settings (JSON)</i>) rồi khởi động lại Faustian. Cửa sổ mới tắt theo mặc định trong lúc đang được hoàn thiện, và các màn hình của nó hiện chỉ có tiếng Thổ Nhĩ Kỳ. Xóa dòng đó để quay lại cửa sổ như cũ."
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Faustian có thấy mật khẩu của tôi không?"
@@ -701,9 +833,45 @@
     "en": "69241fbd",
     "text": "Faustian với ba agent trong các tab: tài khoản bên trái, một cuộc trò chuyện có diff và thẻ cấp quyền ở giữa, phần xem trước của cuộc trò chuyện bên phải"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Cửa sổ mới của Faustian trên Pano: các agent đang chờ bạn và đang làm việc, các tác vụ sắp tới, và mức đã dùng trong hạn mức của từng tài khoản"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "Mới:"
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar: các agent đang chờ bạn, đang làm việc hoặc đã xong, và cuộc trò chuyện của một agent kèm chỉnh sửa của nó"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler: các đầu việc của một dự án, mỗi đầu việc kèm trạng thái và tiến độ"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler: một tuần của một tác vụ, các lần chạy, lịch chạy và những gì nó được làm mà không cần hỏi"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod: trình soạn thảo với một tệp Swift, và agent đã sửa tệp đó ở bên phải"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar: từng tài khoản với gói của nó, mức sử dụng 5 giờ và trong tuần, và khi nào chạm hạn mức với tốc độ này"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "Thanh lệnh ⌘K: một từ trở thành việc giao cho agent mới, hoặc tìm agent và dự án"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "Chuông: một agent đang chờ cấp quyền, một đầu việc đang chờ duyệt, và những gì đã xong hôm nay"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "Lần khởi động đầu tiên: những gì Faustian tìm thấy trên máy tính này, các tài khoản theo nhóm, và một việc cho agent đầu tiên"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -736,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "Video: một yêu cầu cấp quyền được trả lời trên điện thoại, và cùng lúc đó thẻ ấy thay đổi trong cửa sổ Faustian"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "Màn hình Now trên điện thoại: hai agent xin chạy một lệnh, với Deny và Allow, và các agent đang làm việc bên dưới"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "Bảng cấp quyền trên điện thoại: lệnh, thư mục nơi lệnh chạy, và Allow, Always và Deny"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "Một cuộc trò chuyện trên điện thoại ở chế độ tối: một chỉnh sửa kèm diff, một agent con và một tin nhắn đang xếp hàng"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "Màn hình Projects trên điện thoại: từng dự án với tiến độ và những gì đang chờ duyệt"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "Một đầu việc đang chờ duyệt trên điện thoại, với Reopen, và Accept cần Face ID"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "Agent mới trên điện thoại: việc cần làm, tài khoản kèm mức sử dụng, dự án và máy tính"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "Màn hình Jobs trên điện thoại: một lần chạy đang xin cấp quyền, một tác vụ đang chạy và các tác vụ sắp tới"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "Màn hình Accounts trên điện thoại, theo nhóm, với mức sử dụng 5 giờ và trong tuần của từng tài khoản dưới dạng phần trăm"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "Màn hình Now trên điện thoại ở chế độ tối"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -780,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Khung Docker với một dự án compose và các container của nó"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "Khung xem trước cạnh một cuộc trò chuyện: máy chủ dev cục bộ trong một thẻ trình duyệt, được đánh dấu là agent đang dùng, kèm nút để dừng, và các trình giả lập bên dưới"
   },
   "previews.alt": {
     "en": "502f69bf",
