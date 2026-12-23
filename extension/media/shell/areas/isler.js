@@ -22,7 +22,7 @@
   }
   function chip(pre, b, s, tool) {
     const c = el('span', 'chip');
-    if (tool) { c.append(logo(tool)); } else if (pre) { c.append(document.createTextNode(`${pre} `)); }
+    if (tool) { c.append(logo(tool)); } else if (pre) { const i = typeof pre === 'string' && window.FaustianStates ? window.FaustianStates.icon(pre, 12) : null; c.append(...(i ? [i, document.createTextNode(' ')] : [document.createTextNode(`${pre} `)])); }
     c.append(el('b', null, b));
     if (s) { c.append(document.createTextNode(` · ${s}`)); }
     return c;
@@ -52,7 +52,7 @@
   function list(d) {
     const a = el('aside', 'panel i-list');
     const head = el('div', 'row i-lhead');
-    head.append(el('span', 'h-label grow', 'İşler'), btn('＋ Yeni iş', 'primary', () => post({ op: 'new' })));
+    head.append(el('span', 'h-label grow', 'İşler'), btn('+ Yeni iş', 'primary', () => post({ op: 'new' })));
     a.append(head);
     const box = el('div', 'i-jobs');
     for (const g of d.groups || []) {
@@ -171,7 +171,7 @@
     const job = d.job;
     if (!job) {
       const e = el('div', 'i-blank');
-      e.append(el('h1', null, 'İşler'), el('p', 'faint', 'Bir iş, bir ajana verilen ve zamanında ya da elle çalışan bir görevdir. Faustian kapalıyken de çalışır.'), btn('＋ Yeni iş', 'primary', () => post({ op: 'new' })));
+      e.append(el('h1', null, 'İşler'), el('p', 'faint', 'Bir iş, bir ajana verilen ve zamanında ya da elle çalışan bir görevdir. Faustian kapalıyken de çalışır.'), btn('+ Yeni iş', 'primary', () => post({ op: 'new' })));
       c.append(e);
       return c;
     }
@@ -186,8 +186,8 @@
     ph.append(top);
     const meta = el('div', 'meta');
     const ch = job.chips;
-    meta.append(chip('⏱', ch.when.b, ch.when.s), chip('', ch.account.b, ch.account.s, ch.account.tool));
-    if (ch.folder.b) { const f = chip('📁', ch.folder.b, ch.folder.s); f.title = ch.folder.full; meta.append(f); }
+    meta.append(chip('timer', ch.when.b, ch.when.s), chip('', ch.account.b, ch.account.s, ch.account.tool));
+    if (ch.folder.b) { const f = chip('folder', ch.folder.b, ch.folder.s); f.title = ch.folder.full; meta.append(f); }
     meta.append(chip('', ch.count.b, ch.count.s));
     ph.append(meta);
     if (job.invalid) { for (const p of job.problems) { ph.append(el('div', 'i-problem', p)); } }
@@ -219,7 +219,8 @@
     if (!job) { return a; }
     a.append(blk('Ne yapacak', el('div', 'prompt', job.prompt || 'Görev yazılmamış.')));
     const when = el('div', 'when');
-    when.append(el('span', 'ember', '⏱'), el('b', 'grow', job.when.long), el('span', 'faint', job.when.zone));
+    const clock = el('span', 'ember'); if (window.FaustianStates) { clock.append(window.FaustianStates.icon('timer', 13)); }
+    when.append(clock, el('b', 'grow', job.when.long), el('span', 'faint', job.when.zone));
     const nexts = el('div', 'nexts');
     for (const n of job.when.nexts) { nexts.append(el('span', null, n)); }
     const pairs = [];
