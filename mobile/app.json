@@ -106,7 +106,14 @@
             "usesCleartextTraffic": true
           }
         }
-      ]
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Faustian uses Face ID to open the app and to confirm permissions, when you turn that on in its settings."
+        }
+      ],
+      "expo-notifications"
     ],
     "experiments": {
       "typedRoutes": false
