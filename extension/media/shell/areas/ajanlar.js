@@ -88,6 +88,9 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
     }
     placeChat();
   }
+  // The editor's copy, cut, paste and select all, and its right-click menu, for the chat or the review's
+  // document with the focus (shell/clip.js). A document's frame has no way to the editor: its copy comes here.
+  if (window.FaustianClip) { window.FaustianClip(() => [...[...frames.values()].map((f) => f.frame), ...document.querySelectorAll('iframe.a-docframe')], (text) => post({ op: 'copy', text })); }
   const asked = new Set();
   const shownChat = () => (state && data && data.route === 'chat' ? data.chat : null);
 
@@ -361,17 +364,25 @@ pre{background:${v('--bg1')};border:1px solid ${v('--line')};border-radius:10px;
 ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 12px;border-left:2px solid ${v('--ember')};color:${v('--tx2')}}hr{border:0;border-top:1px solid ${v('--line')}}`;
   }
 
+  /** The review's document frame: its selection for the editor's copy and select all, and the right-click menu (shell/clip.js). */
+  const DOC_CLIP = `addEventListener('message', (e) => { const c = e.data && e.data.faustianClip; if (e.source !== parent || !c) { return; }
+  if (c.op === 'copy' || c.op === 'cut') { const text = String(getSelection()); if (text) { parent.postMessage({ faustianClip: { op: 'copied', text } }, '*'); } }
+  else if (c.op === 'selectAll') { getSelection().selectAllChildren(document.body); } });
+addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage({ faustianClip: { op: 'menu', x: e.clientX, y: e.clientY } }, '*'); });`;
+
   function previewBody(chatId, f) {
     const body = el('div', 'body');
     const p = askPreview(chatId, f.path, rawPreview);
     if (!p) { return body; }
     if (p.kind === 'image') { const i = document.createElement('img'); i.src = p.data; i.alt = ''; body.append(i); }
     else if (p.kind === 'md') {
-      // What the agent wrote: in a frame without scripts and without this page's reach.
+      // What the agent wrote: in a frame without this page's reach. Its only script is this page's
+      // (DOC_CLIP: the clipboard, shell/clip.js); the page's policy, which the frame keeps, runs no other.
       const fr = document.createElement('iframe');
-      fr.setAttribute('sandbox', '');
+      fr.setAttribute('sandbox', 'allow-scripts');
+      fr.className = 'a-docframe';
       fr.title = f.name;
-      fr.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${docCss()}</style></head><body>${String(p.html)}</body></html>`;
+      fr.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${docCss()}</style></head><body>${String(p.html)}<script nonce="${NONCE}">${DOC_CLIP}<\/script></body></html>`;
       body.append(fr);
     }
     else if (p.kind === 'csv' || p.kind === 'tsv') { body.append(csvTable(p.text, p.kind === 'tsv')); }

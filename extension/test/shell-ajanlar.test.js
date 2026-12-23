@@ -20,7 +20,7 @@ class TabInputWebview { constructor(viewType) { this.viewType = viewType; } }
 class TabInputText { constructor(uri) { this.uri = uri; } }
 
 function fakeEditor() {
-  const ed = { ran: [], panels: [], tabListeners: [], settings: { 'faustian.shell.enabled': true }, dialogs: [] };
+  const ed = { ran: [], panels: [], tabListeners: [], settings: { 'faustian.shell.enabled': true }, dialogs: [], copied: [] };
   const group = { tabs: [], activeTab: null, isActive: true, viewColumn: 1 };
   ed.group = group;
   ed.addTab = (label, viewType, active = true) => {
@@ -33,6 +33,7 @@ function fakeEditor() {
   ed.vscode = {
     ViewColumn: { One: 1, Active: -1, Beside: -2 },
     TabInputWebview, TabInputText,
+    env: { clipboard: { writeText: async (t) => { ed.copied.push(t); } } },
     Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath || '', ...parts), path: [base.path || '', ...parts].join('/') }), file: (p) => ({ fsPath: p, path: p }) },
     commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async (id, ...args) => { ed.ran.push(args.length ? `${id} ${args.join(' ')}` : id); } },
     workspace: { getConfiguration: (section) => ({ get: (key) => ed.settings[`${section}.${key}`] }) },
@@ -196,7 +197,13 @@ async function main() {
     check('no frame for a chat the shell does not hold', !posted().some((m) => m.op === 'chatOpen'));
     area.onMessage({ op: 'frame', chat: 'c2' });
     const open = posted().find((m) => m.op === 'chatOpen');
-    check('a held chat\'s frame comes with the chat page\'s css and scripts', open && open.id === 'c2' && open.css.length === 4 && open.js.length === 4 && open.js[2] === fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8'));
+    check('a held chat\'s frame comes with the chat page\'s css and scripts', open && open.id === 'c2' && open.css.length === 4 && open.js.length === 5 && open.js[2] === fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8'));
+    check('… the clipboard\'s part last (shell/chat-clip.js)', open.js[4] === fs.readFileSync(path.join(ROOT, 'media', 'shell', 'chat-clip.js'), 'utf8'));
+    // Text copied in the review's document frame, which has no way to the editor but the page's.
+    area.onMessage({ op: 'copy', text: 'Satır toplamları' });
+    area.onMessage({ op: 'copy', text: 42 });
+    area.onMessage({ op: 'copy', text: 'x'.repeat(300000) });
+    check('the page\'s copy puts text on the clipboard, nothing else', ed.copied.length === 1 && ed.copied[0] === 'Satır toplamları', ed.copied.length);
     check('… and its agent\'s name and tool mark', open.agent.name === 'Grumpy Fred' && /<svg/.test(open.agent.logo));
     // Messages from the frame: checked, then to the chat.
     const got = [];

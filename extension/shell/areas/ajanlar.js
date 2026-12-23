@@ -309,7 +309,7 @@ class Ajanlar {
       // A subagent's tool calls are its steps, as 2-ajan.html counts them.
       op: 'chatOpen', id, strings: { ...this.deps.strings(), ...(this.deps.strings().lang === 'tr' ? { subTool1: '1 adım', subTools: '{0} adım' } : {}) }, agent: this.agentOf(id),
       css: [read('shared/tokens.css'), read('steps.css'), read('chat.css'), read('shell/chat-skin.css')],
-      js: [read('md.js'), read('steps.js'), read('chat.js'), read('shell/chat-skin.js')],
+      js: [read('md.js'), read('steps.js'), read('chat.js'), read('shell/chat-skin.js'), read('shell/chat-clip.js')],
     };
   }
 
@@ -850,6 +850,8 @@ class Ajanlar {
         if (p) { this.shell.postArea('ajanlar', { op: 'preview', chat: host.id, ...p }); }
         return;
       }
+      // Text copied in a frame of the page that has no way to the editor (the review's document).
+      case 'copy': if (str(m.text, MAX.text) && m.text) { vscode.env.clipboard.writeText(m.text); } return;
       case 'openFile': this.openFile(m.chat, m.path); return;
       case 'reviewSend': {
         const entry = held(m.chat) && this.entry(m.chat);
