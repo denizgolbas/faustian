@@ -1,16 +1,31 @@
-# A new agent: the account, a folder, and its chat opens.
+# A new agent: the account, a folder, a first message, and its chat opens.
 appId: dev.faustian.mobile
 name: 04-new-agent
 ---
 - launchApp
 - tapOn:
-    id: computer-row
-- tapOn:
     id: new-agent
-- tapOn: ".*Claude Code · Work.*"
+- extendedWaitUntil:
+    visible:
+      id: new-account
+    timeout: 15000
+- tapOn:
+    id: new-account
+- tapOn: ".*Claude Work.*"
+- waitForAnimationToEnd
+- tapOn:
+    id: new-project
 - assertVisible: ".*shop.*"
 - tapOn: ".*Documents.*"
 - assertVisible: ".*notes.*"
+- tapOn: ".*notes.*"
+# Inside notes: the button that picks the folder that is open ("This folder: notes").
+- tapOn: ".*: notes"
+- waitForAnimationToEnd
+- assertVisible: ".*notes.*"
+- tapOn:
+    id: new-task
+- inputText: "Write the release notes"
 - tapOn:
     id: start-here
 - extendedWaitUntil:
@@ -18,3 +33,6 @@ name: 04-new-agent
       id: composer-input
     timeout: 15000
 - assertVisible: ".*Yeni Osman.*"
+- extendedWaitUntil:
+    visible: ".*Write the release notes.*"
+    timeout: 15000

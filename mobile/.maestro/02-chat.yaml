@@ -1,11 +1,21 @@
-# A message typed with the keyboard up, sent, and the reply streaming in.
+# A message typed with the keyboard up, sent, and the reply streaming in: in a new agent's chat,
+# with the account and folder the app fills in.
 appId: dev.faustian.mobile
 name: 02-chat
 ---
 - launchApp
 - tapOn:
-    id: computer-row
-- tapOn: ".*Varyemez Temel.*"
+    id: new-agent
+- extendedWaitUntil:
+    visible:
+      id: start-here
+    timeout: 15000
+- tapOn:
+    id: start-here
+- extendedWaitUntil:
+    visible:
+      id: composer-input
+    timeout: 15000
 - tapOn:
     id: composer-input
 - inputText: "Hello from Maestro"
