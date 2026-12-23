@@ -569,7 +569,7 @@ async function act(name, node) {
       if (title && title.trim()) { show(await call('items.create', { project: p.id, parent: it.id, ...(node.draft === true ? { draft: true } : {}), items: [{ title: title.trim() }] })); }
       return;
     }
-    case 'breakDown': plan({ p, it }); return;
+    case 'breakDown': await plan({ p, it }); return;
     case 'setStatus': {
       const pick = await vscode.window.showQuickPick(model.STATUSES.filter((s) => s !== it.status).map((s) => ({ label: t(`wiStatus.${s}`), s })), { placeHolder: t('wiSetStatus') });
       if (!pick) { return; }

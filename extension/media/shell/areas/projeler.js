@@ -109,6 +109,8 @@
   /** The bar of 4a: accepted, to review, running, needs you, todo, as shares of the leaves. */
   function shares(it) {
     const pr = it.progress || { bar: { accepted: 0, review: 0, running: 0, todo: 0 }, leaves: 0, needYou: 0 };
+    // The goal is no work of its own: a project without items counts none, not "1 yapılacak".
+    if (!pr.leaves && it.id === P.rootId) { return { n: 0, ok: 0, rv: 0, rn: 0, yu: 0, td: 0 }; }
     const n = pr.leaves || (isLeaf(it) ? 1 : 0);
     const bar = pr.leaves ? pr.bar : { accepted: it.status === 'accepted' ? 1 : 0, review: ['done', 'toReview'].includes(it.status) ? 1 : 0, running: ['running', 'reopened'].includes(it.status) ? 1 : 0, todo: it.status === 'todo' ? 1 : 0 };
     const you = Math.min(pr.needYou || (it.needsYou ? 1 : 0), bar.running + bar.todo);
@@ -238,12 +240,12 @@
     }
     return e;
   }
-  function crumb(it, withSelf) {
+  function crumb(it, withSelf, patch) {
     const e = d('crumb');
     const chain = it.id === P.rootId ? [] : [P.root, ...P.ancestors(it.id).filter((x) => x.id !== P.rootId)];
     if (withSelf) { chain.push(it); }
     chain.forEach((x, i) => {
-      const a = h('a', { onclick: () => ui({ node: x.id }) }, x.id === P.rootId ? P.title : (i === chain.length - 1 && withSelf ? numText(x) || x.title : x.title));
+      const a = h('a', { onclick: () => ui({ node: x.id, ...(patch || {}) }) }, x.id === P.rootId ? P.title : (i === chain.length - 1 && withSelf ? numText(x) || x.title : x.title));
       e.append(a, ' › ');
     });
     if (!chain.length) { e.append(`${P.title} ›`); }
@@ -1593,7 +1595,8 @@
     if (it.branch) { meta.append(s('chip', icon('branch'), b(it.branch), ` → ${R.base}`)); }
     if (R.files.length) { meta.append(s('chip', s('plus', `+${R.add}`), s('minus', `−${R.del}`), ` · ${R.files.length} dosya`)); }
     if (R.since) { const mins = Math.max(1, Math.round((D.now - R.since) / 60000)); meta.append(s('chip', mins < 60 ? `${mins} dk` : `${Math.round(mins / 60)} sa`)); }
-    cen.append(d('ph', crumb(it), d('row', h('h1', { class: 'grow' }, `${numText(it) ? `${numText(it)} ` : ''}${it.title}`), s(`tag ${tone}`, word)), meta));
+    // The way back to the project: its views (none lit), and the path, which opens the view left last.
+    cen.append(d('ph', d('row', crumb(it, false, { item: '', view: backView }), s('grow'), views('')), d('row', h('h1', { class: 'grow' }, `${numText(it) ? `${numText(it)} ` : ''}${it.title}`), s(`tag ${tone}`, word)), meta));
     const crit = it.criteria || [];
     const metN = crit.filter((c, n) => (R.review && R.review.criteria[n] ? R.review.criteria[n].met : c.done || (R.claims[n] && R.claims[n].met))).length;
     const tabs = d('tabs');
@@ -1694,6 +1697,8 @@
   }
 
   const VIEWS = { agac, pano, harita, akis, kadro, planla, sohbet, inceleme };
+  /** The view the review page was opened from: its path leads back there. */
+  let backView = 'agac';
   let lastState = null;
   function draw() { if (lastState) { lastState.redraw(); } }
 
@@ -1728,6 +1733,7 @@
     if (!lastState) { lastState = {}; }
     lastState.redraw = () => { const e = F_draw(); if (e) { const root = document.getElementById('root'); root.replaceChildren(e); restore(); } };
     hideDrafts = view === 'akis' || view === 'harita';
+    if (view !== 'inceleme') { backView = view; }
     page.append(...VIEWS[view]());
     restore(active, caret);
     return page;

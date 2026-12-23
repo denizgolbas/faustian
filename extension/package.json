@@ -2755,6 +2755,16 @@
       {
         "view": "faustian.computers",
         "contents": "%views.computersWelcome%"
+      },
+      {
+        "view": "faustian.kodFiles",
+        "contents": "%views.kodFilesNoFolder%",
+        "when": "workbenchState == empty"
+      },
+      {
+        "view": "faustian.kodFiles",
+        "contents": "%views.kodFilesAgentsWelcome%",
+        "when": "workbenchState != empty && faustian.kodFilter != all"
       }
     ]
   },
