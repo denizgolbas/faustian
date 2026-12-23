@@ -186,7 +186,7 @@ function Offline({ name }: { name: string }) {
   if (link.status === 'connecting') {
     return <Banner icon="cloudoff" title={fill(N.connecting, ek(name, 'dat'))} />;
   }
-  const lines = [seen ? fill(N.offlineSince, ago(seen, B.ago)) : N.offlineNow];
+  const lines = [seen ? fill(N.offlineSince, ago(seen, B.since)) : N.offlineNow];
   if (waiting) { lines.push(waiting === 1 ? N.queued1 : fill(N.queued, String(waiting))); }
   return <Banner testID="now-offline" icon="cloudoff" title={fill(N.offlineTitle, ek(name, 'dat'))} text={lines.join('\n')} onPress={link.retry} />;
 }

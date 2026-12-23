@@ -45,7 +45,7 @@ function ComputerCard({ computer }: { computer: Computer }) {
   const sub = !here ? K.notLooking
     : online ? fill(K.online, K.routes[route || 'lan'] || '')
       : link.status === 'connecting' ? K.connecting
-        : seen ? fill(K.offlineSince, ago(seen, B.ago)) : K.offline;
+        : seen ? fill(K.offlineSince, ago(seen, B.since)) : K.offline;
   const name = computer.name || computer.addresses[0] || '';
   return (
     <Card

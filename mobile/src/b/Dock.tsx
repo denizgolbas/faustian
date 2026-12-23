@@ -37,7 +37,9 @@ function barBottom(insetBottom: number) {
 
 /** The agents at work on the computer being looked at, the latest first. */
 export function useRunning(): ChatSummary[] {
-  return nowGroups(useLink().chats).running;
+  const link = useLink();
+  // Out of reach, the last list is old news: nobody is known to be at work.
+  return link.status === 'online' ? nowGroups(link.chats).running : [];
 }
 
 /**

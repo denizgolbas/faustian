@@ -38,7 +38,7 @@ const en = {
     otherAccount: 'Start with another account',
     whenOpens: 'When it opens',
     offlineTitle: '{0} cannot be reached',
-    offlineSince: 'Trying again · last seen {0} ago',
+    offlineSince: 'Trying again · last seen {0}',
     offlineNow: 'Trying again',
     queued1: '1 message waits; it goes when connected.',
     queued: '{0} messages wait; they go when connected.',
@@ -120,7 +120,7 @@ const en = {
     online: 'Connected · {0}',
     connecting: 'Connecting…',
     offline: 'Cannot be reached',
-    offlineSince: 'Cannot be reached · {0} ago',
+    offlineSince: 'Cannot be reached · {0}',
     notLooking: 'Tap to look at this one',
     agents1: '1 agent', agents: '{0} agents',
     queued1: '1 message of yours waits; it goes when connected.',
@@ -149,6 +149,8 @@ const en = {
     unlock: 'Unlock',
   },
   ago: { justNow: 'now', min: '{0} min', hour: '{0} h', day: '{0} d', yesterday: 'yesterday' },
+  /** How long ago, as a whole phrase ("last seen …"). */
+  since: { justNow: 'just now', min: '{0} min ago', hour: '{0} h ago', day: '{0} d ago', yesterday: 'yesterday' },
 };
 
 const tr: typeof en = {
@@ -186,7 +188,7 @@ const tr: typeof en = {
     otherAccount: 'Başka hesapla başlat',
     whenOpens: 'Ne zaman açılır',
     offlineTitle: '{0} ulaşılamıyor',
-    offlineSince: 'Yeniden deniyor · {0} önce görüldü',
+    offlineSince: 'Yeniden deniyor · son görülme {0}',
     offlineNow: 'Yeniden deniyor',
     queued1: '1 mesajın sırada; bağlanınca gider.',
     queued: '{0} mesajın sırada; bağlanınca gider.',
@@ -268,7 +270,7 @@ const tr: typeof en = {
     online: 'Bağlı · {0}',
     connecting: 'Bağlanıyor…',
     offline: 'Ulaşılamıyor',
-    offlineSince: 'Ulaşılamıyor · {0} önce',
+    offlineSince: 'Ulaşılamıyor · {0}',
     notLooking: 'Buna bakmak için dokun',
     agents1: '1 ajan', agents: '{0} ajan',
     queued1: '1 mesajın sırada; bağlanınca gider.',
@@ -297,6 +299,7 @@ const tr: typeof en = {
     unlock: 'Kilidi aç',
   },
   ago: { justNow: 'şimdi', min: '{0} dk', hour: '{0} sa', day: '{0} gün', yesterday: 'dün' },
+  since: { justNow: 'az önce', min: '{0} dk önce', hour: '{0} sa önce', day: '{0} gün önce', yesterday: 'dün' },
 };
 
 export const B = /^tr\b/i.test(LOCALE) ? tr : en;
