@@ -319,6 +319,36 @@ async function main() {
     check('an unknown tool is dropped', !valid({ ...ok, accounts: [{ ...ok.accounts[0], tool: '../../x' }] }));
     check('a badge out of range is dropped', !valid({ ...ok, badges: { ajanlar: 5000 } }));
     check('more than eight accounts are dropped', !valid({ ...ok, accounts: Array(9).fill(ok.accounts[0]) }));
+    // A ring's usage: the two windows' percentages, whether usage was read, signed out.
+    const acc = ok.accounts[0];
+    check('a ring may carry its 5-hour and weekly percentages', valid({ ...ok, accounts: [{ ...acc, h5: 12, week: 40, read: true, out: false }] }) && valid({ ...ok, accounts: [{ ...acc, h5: null, week: null, read: false }] }));
+    check('a percentage out of range or not a number is dropped', !valid({ ...ok, accounts: [{ ...acc, h5: 140 }] }) && !valid({ ...ok, accounts: [{ ...acc, week: '40' }] }) && !valid({ ...ok, accounts: [{ ...acc, read: 'yes' }] }));
+  }
+
+  // ---- the rings' tooltips: each window's percentage, or why there is none
+  {
+    const { ringTitle } = require('../../build/frame/faustian-frame.js');
+    check('a ring says both windows\' percentages', ringTitle({ label: 'Codex · İş', used: 22, h5: 10, week: 22, read: true }) === 'Codex · İş · 5 saat %10 · hafta %22');
+    check('a ring with one window read says that one', ringTitle({ label: 'Gemini · Google', used: 30, h5: null, week: 30, read: true }) === 'Gemini · Google · hafta %30');
+    check('a ring whose usage cannot be read says so, with "—"', ringTitle({ label: 'OpenCode · Ev', used: 0, h5: null, week: null, read: false }) === 'OpenCode · Ev · — · kullanımı okunamıyor');
+    check('a signed-out ring says it, not %0', ringTitle({ label: 'Claude · İş', used: 0, h5: null, week: null, read: false, out: true }) === 'Claude · İş · oturum yok');
+    check('an older state without the windows keeps its one percentage', ringTitle({ label: 'Claude · İş', used: 40 }) === 'Claude · İş · %40');
+  }
+
+  // ---- usage percentages beside the bars: Pano's Hesaplar card, the new agent dialog, ⌘K
+  {
+    const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
+    const ajanlar = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    const command = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'command.js'), 'utf8');
+    const pct = /el\('span', `pc\$\{v == null \? ' none' : v >= 100 \? ' full' : ''\}`, v == null \? '—' : `%\$\{v\}`\)/;
+    check('Pano: each Hesaplar bar has its percentage, "—" when not read', pct.test(shellPage) && /for \(const v of \[a\.h5, a\.week\]\)/.test(shellPage));
+    check('Pano: an account whose usage cannot be read says so', /unread \? \[a\.plan, 'kullanımı okunamıyor'\]\.filter\(Boolean\)\.join\(' · '\)/.test(shellPage));
+    check('the bar gets each ring\'s windows', /h5: a\.h5 == null \? null : a\.h5, week: a\.week == null \? null : a\.week/.test(shellPage));
+    check('new agent: each account bar has its percentage, "—" when not read', pct.test(ajanlar));
+    check('⌘K: an account whose usage cannot be read shows "—", not %0', /a\.read === false \? '—'/.test(command));
+    const shellCss = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.css'), 'utf8');
+    const ajCss = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.css'), 'utf8');
+    check('the percentages are in tabular numerals, right-aligned', [shellCss.match(/^\.bars \.pc \{([^}]*)\}/m), ajCss.match(/^\.ajanlar \.na-modal \.nacc \.pc \{([^}]*)\}/m)].every((m) => m && /tabular-nums/.test(m[1]) && /text-align: right/.test(m[1])));
   }
 
   // ---- Pano's SORU card: the answer goes to the work item, checked first
