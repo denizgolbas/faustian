@@ -221,9 +221,18 @@ async function main() {
     check('history periods are 1, 7 and 30 days only', area.history.days === 7);
     area.onMessage({ op: 'historyDays', days: 30 });
     check('… 30 days', area.history.days === 30);
-    // Closing a chat.
+    // Closing a chat. The extension forgets it in its own listener, after Ajanlar's (attachPanel's):
+    // the lists are drawn again only after that, else the closed chat stays in them.
+    let forgotten = false;
+    const drawnAfter = [];
+    quietHost.onDidDispose(() => { forgotten = true; });
+    const refresh = shell.refresh.bind(shell);
+    shell.refresh = () => { drawnAfter.push(forgotten); refresh(); };
     area.onMessage({ op: 'close', chat: 'c1' });
     check('closing a chat lets it go and the page drops its frame', !area.hosts.has('c1') && posted().some((m) => m.op === 'chatGone' && m.id === 'c1'));
+    await sleep(10);
+    shell.refresh = refresh;
+    check('a closed chat leaves the lists: they are drawn after the extension forgot it', drawnAfter.length > 0 && drawnAfter[drawnAfter.length - 1] === true && !drawnAfter.includes(false), drawnAfter);
     check('the chat shown next is the one left', area.shown === host, area.shown && area.shown.id);
     // The shell's tab hidden: the chat is not visible.
     ed.panels[0].visible = false;

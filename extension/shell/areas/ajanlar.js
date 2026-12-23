@@ -260,8 +260,11 @@ class Ajanlar {
       this.hosts.delete(sessionId);
       this.framesAsked.delete(sessionId);
       this.shell.postArea('ajanlar', { op: 'chatGone', id: sessionId });
-      if (this.shown === host) { this.shown = null; const next = [...this.hosts.values()].pop(); if (next) { this.show(next, false); return; } }
-      this.shell.refresh();
+      const next = this.shown === host ? [...this.hosts.values()].pop() || null : undefined;
+      if (next !== undefined) { this.shown = null; }
+      // The extension forgets the chat in its own listener (attachPanel's), which runs after this one:
+      // drawn now, the closed chat would stay in the lists (Ajanlar's, Pano's) until something else changed.
+      setTimeout(() => { if (next && this.hosts.has(next.id) && !this.shown) { this.show(next, false); } else { this.shell.refresh(); } }, 0);
     });
     const focus = !this.shell.quiet;
     if (focus || !this.shown) { this.shown = host; }
