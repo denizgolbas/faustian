@@ -139,3 +139,26 @@ export function useRead<T>(read: (() => Promise<Reply>) | null, key: string, pic
   }, [key, !!read]);
   return got.key === key ? got : { data: got.data, failed: '' };
 }
+
+/** How an item's agent is drawn: its name, its account's colour and its tool, from the open chat or the account. */
+export function agentLook(c: { sessionId: string; nickname: string; account: string } | null, chats: ChatSummary[], accounts: Account[]): { name: string; color: string; tool: string; chat: ChatSummary | null; account: Account | null } {
+  const chat = c ? chatOf(chats, c.sessionId) : null;
+  const account = c ? accounts.find((a) => a.id === c.account) || null : null;
+  return {
+    name: c?.nickname || chat?.nickname || '?',
+    color: String(chat?.color || account?.color || ''),
+    tool: String(chat?.tool || account?.tool || ''),
+    chat,
+    account,
+  };
+}
+
+/** "Claude Kişisel": an account's tool and label, as the accounts list names it. */
+export const accountName = (a: Account | null, chat: ChatSummary | null) => [a?.toolName || chat?.toolName || '', a?.label || chat?.accountLabel || ''].filter(Boolean).join(' ');
+
+/** The time now, for "12 dk önce", moved on once a minute. */
+export function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t); }, []);
+  return now;
+}
