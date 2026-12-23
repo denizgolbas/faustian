@@ -52,6 +52,8 @@
   --theme-light-1: var(--vscode-faustian-themeLight1, #f6f5f2);
   --theme-light-2: var(--vscode-faustian-themeLight2, #e7e5df);
   --theme-light-3: var(--vscode-faustian-themeLight3, #dedbd3);
+  --mode-seq: var(--vscode-faustian-modeSeq, #8fb8ff);
+  --mode-par: var(--vscode-faustian-modePar, #f0c27b);
   --mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
   --sans: -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
   --r1: 6px;

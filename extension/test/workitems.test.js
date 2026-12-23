@@ -349,6 +349,8 @@ async function service() {
   check('planner: cannot create outside the item it plans', !plannerOutside.ok);
   const plannerEdit = await run(planner, 'items.update', { items: [{ item: ids.Deploy, title: 'Renamed' }] });
   check('planner: changes drafts only', !plannerEdit.ok);
+  const ps = await must(user, 'plan.start', { item: ids.Ops, account: 'claude-work' });
+  check('plan: the start says the account, so a window can open the chat (CLI, Link)', ps.account === 'claude-work' && ps.role === 'planner');
   await must(user, 'plan.accept', { item: ids.Ops });
   check('plan: accepting turns drafts into todo', snap().items.filter((x) => x.draft).length === 0 && snap().items.find((x) => x.title === 'Monitoring').status === 'todo' && item('Ops').progress.total === 4);
   await must(planner, 'items.create', { items: [{ title: 'Throwaway', children: [{ title: 'Child' }] }] });

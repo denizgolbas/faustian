@@ -669,7 +669,7 @@ class ProjectsService {
         const ancestors = model.ancestors(p.items, it.id, rootId).reverse().map((id) => p.items.get(id)).filter(Boolean);
         const prompt = prompts.plannerPrompt({ project: { title: p.config.title }, item: it, isRoot: it.id === rootId, number: numbers.get(it.id) || '', ancestors, children: childrenOf(it.id).map((c) => ({ ...c, number: numbers.get(c.id) })), limit: this.settings().contextChars });
         this.appendLog(p, it.id, { by: caller.by, kind: 'plan', account: str(args.account, 200) });
-        return { cwd: p.folder, prompt, label: `▣ ${numbers.get(it.id) ? `${numbers.get(it.id)} ` : ''}${it.title}`, project: p.id, item: it.id, role: 'planner' };
+        return { cwd: p.folder, prompt, label: `▣ ${numbers.get(it.id) ? `${numbers.get(it.id)} ` : ''}${it.title}`, project: p.id, item: it.id, account: str(args.account, 200), role: 'planner' };
       }
       case 'plan.accept': case 'plan.discard': {
         const it = item(args.item);
@@ -699,7 +699,7 @@ class ProjectsService {
         if (it.status === 'done') { this.setStatus(p, caller, it, 'toReview'); }
         this.appendLog(p, it.id, { by: caller.by, kind: 'review started', account: str(args.account, 200), mayAccept: !!args.mayAccept });
         const cwd = r.worktree && fs.existsSync(r.worktree) ? r.worktree : p.folder;
-        return { cwd, prompt, label: `▣ Review ${numbers.get(it.id) || ''} ${it.title}`.replace(/\s+/g, ' '), project: p.id, item: it.id, role: 'reviewer', mayAccept: !!args.mayAccept };
+        return { cwd, prompt, label: `▣ Review ${numbers.get(it.id) || ''} ${it.title}`.replace(/\s+/g, ' '), project: p.id, item: it.id, account: str(args.account, 200), role: 'reviewer', mayAccept: !!args.mayAccept };
       }
       case 'project.commit': return this.commit(p, caller);
       default: return fail(`not built yet: ${op}`);
