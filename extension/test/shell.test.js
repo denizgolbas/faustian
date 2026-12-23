@@ -197,6 +197,26 @@ async function main() {
     check('more than eight accounts are dropped', !valid({ ...ok, accounts: Array(9).fill(ok.accounts[0]) }));
   }
 
+  // ---- areas drawn by their own files: registerArea
+  {
+    const { ed, shell } = await started();
+    let got = null;
+    check('Kod and Pano cannot be registered', !shell.registerArea('kod', { data: () => ({}) }) && !shell.registerArea('pano', { data: () => ({}) }));
+    check('an area is registered once', shell.registerArea('projeler', { data: () => ({ n: 7 }), onMessage: (m) => { got = m; } }) && !shell.registerArea('projeler', { data: () => ({}) }));
+    check('a registered area is drawn', shell.drawn().join() === 'pano,projeler', shell.drawn());
+    check('the page loads the area file only when it exists', !/areas\/projeler\.js/.test(ed.panels[0].webview.html) === !fs.existsSync(path.join(ROOT, 'media', 'shell', 'areas', 'projeler.js')));
+    ed.ran.length = 0;
+    await shell.setArea('projeler');
+    const st = ed.panels[0].posted.filter((m) => m.type === 'state').pop();
+    check('a drawn area shows the shell, not the old view', !ed.ran.includes('workbench.view.extension.faustian-projects') && ed.group.activeTab.panel === ed.panels[0], ed.ran);
+    check('the state carries the area data', st && st.area === 'projeler' && st.areaData && st.areaData.n === 7 && st.drawn.includes('projeler'), st);
+    shell.onMessage({ type: 'areaMsg', area: 'projeler', msg: { op: 'x' } });
+    check('the page\'s area messages reach the provider', got && got.op === 'x', got);
+    got = null;
+    shell.onMessage({ type: 'areaMsg', area: 'isler', msg: { op: 'y' } });
+    check('messages for an area not registered are dropped', got === null);
+  }
+
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

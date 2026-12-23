@@ -4,10 +4,14 @@
 // Step 1 of the migration (§7): the shell draws Pano. Ajanlar, Projeler and İşler open today's views
 // (the Chats view and chat tabs, the Projects container, the Jobs view), Kod is the plain workbench.
 const vscode = require('vscode');
+const fs = require('fs');
+const path = require('path');
 
 const AREAS = ['pano', 'ajanlar', 'projeler', 'isler', 'kod'];
-/** The areas this page draws; the others are the editor's own views. */
+/** The areas this page always draws; areas registered with registerArea are drawn too, the others are the editor's own views. */
 const DRAWN = ['pano'];
+/** Areas that may be registered (Kod is the editor's workbench). */
+const REGISTRABLE = ['ajanlar', 'projeler', 'isler'];
 const VIEW_TYPE = 'faustian.shell';
 const CHAT_VIEW_TYPE = 'faustianChat';
 const TITLE = 'Faustian';
@@ -28,7 +32,25 @@ class Shell {
     this.switching = false;
     /** More than 0 while chats are brought back at start: the tabs they open do not move the area. */
     this.quiet = 0;
+    /** area -> { data(): object, onMessage?(msg): void }, see registerArea. */
+    this.areas = new Map();
   }
+
+  /**
+   * An area drawn by the page: its page code is media/shell/areas/<area>.js (and .css when there is
+   * one), which calls FaustianShell.register(area, draw). `data()` is sent with the state while the
+   * area is shown; the page's FaustianShell.post(area, msg) arrives at `onMessage(msg)`.
+   * Call before the panel is created (activate); call refresh() when the area's data changed.
+   */
+  registerArea(area, provider) {
+    if (!REGISTRABLE.includes(area) || this.areas.has(area) || !provider || typeof provider.data !== 'function') { return false; }
+    this.areas.set(area, provider);
+    if (this.panel) { this.panel.webview.html = this.html(this.panel.webview); }
+    return true;
+  }
+
+  /** The areas the page draws now. */
+  drawn() { return [...DRAWN, ...this.areas.keys()]; }
 
   activate() {
     const { context } = this;
@@ -74,16 +96,15 @@ class Shell {
     if (this.panel && this.panel !== panel) { panel.dispose(); return; }
     this.panel = panel;
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'activity.svg');
-    const root = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'shell');
-    const shared = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'shared');
-    panel.webview.options = { enableScripts: true, localResourceRoots: [root, shared, vscode.Uri.joinPath(this.context.extensionUri, 'media', 'tools')] };
-    panel.webview.html = this.html(panel.webview, root, shared);
+    const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
+    panel.webview.options = { enableScripts: true, localResourceRoots: ['shell', 'shared', 'tools'].map((d) => vscode.Uri.joinPath(media, d)) };
+    panel.webview.html = this.html(panel.webview);
     vscode.commands.executeCommand('setContext', 'faustian.shellOn', true);
     panel.webview.onDidReceiveMessage((m) => this.onMessage(m));
     if (this.pendingStart) { this.pendingStart = false; this.setArea('pano'); }
     panel.onDidChangeViewState(() => {
       // The shell's tab came to the front while the editor's views were shown: back to the shell.
-      if (panel.active && !DRAWN.includes(this.area) && !this.switching) { this.setArea(this.lastShellArea); }
+      if (panel.active && !this.drawn().includes(this.area) && !this.switching) { this.setArea(this.lastShellArea); }
     });
     panel.onDidDispose(() => {
       this.panel = null;
@@ -103,6 +124,11 @@ class Shell {
       return;
     }
     if (m.type === 'commandBar') { this.commandBar(); return; }
+    if (m.type === 'areaMsg' && this.areas.has(m.area)) {
+      const provider = this.areas.get(m.area);
+      try { if (provider.onMessage) { provider.onMessage(m.msg); } } catch (err) { this.deps.log('shell area message failed', { area: m.area, error: String(err && err.message || err) }); }
+      return;
+    }
     // The bar's buttons open today's views until the shell has its own (shell-architecture.md §7).
     const PARTS = { accounts: ['faustian.accounts.focus'], computers: ['faustian.machines.openPage'], phone: ['faustian.remote.pair'], bell: ['notifications.toggleList'], settings: ['workbench.action.openSettings', '@ext:faustian.faustian'] };
     if (m.type === 'openPart' && PARTS[m.what]) { const [cmd, ...args] = PARTS[m.what]; vscode.commands.executeCommand(cmd, ...args); return; }
@@ -121,7 +147,7 @@ class Shell {
       this.area = area;
       await vscode.commands.executeCommand('setContext', 'faustian.area', area);
       this.refresh();
-      if (DRAWN.includes(area)) {
+      if (this.drawn().includes(area)) {
         this.lastShellArea = area;
         await Promise.all(['workbench.action.closeSidebar', 'workbench.action.closePanel', 'workbench.action.closeAuxiliaryBar'].map((c) => vscode.commands.executeCommand(c)));
         this.panel.reveal(this.panel.viewColumn, false);
@@ -161,7 +187,7 @@ class Shell {
     this.quiet++;
     const done = () => setTimeout(() => {
       this.quiet--;
-      if (!this.quiet && this.panel && DRAWN.includes(this.area)) { this.panel.reveal(this.panel.viewColumn, false); }
+      if (!this.quiet && this.panel && this.drawn().includes(this.area)) { this.panel.reveal(this.panel.viewColumn, false); }
     }, 300);
     let out;
     try { out = fn(); } catch (err) { done(); throw err; }
@@ -204,11 +230,18 @@ class Shell {
   refresh() {
     if (!this.panel) { return; }
     const logoBase = `${this.panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'tools'))}/`;
-    this.panel.webview.postMessage({ type: 'state', area: this.area, drawn: DRAWN, logoBase, ...this.deps.summary() });
+    let areaData = null;
+    const provider = this.areas.get(this.area);
+    if (provider) { try { areaData = provider.data(); } catch (err) { this.deps.log('shell area data failed', { area: this.area, error: String(err && err.message || err) }); } }
+    this.panel.webview.postMessage({ type: 'state', area: this.area, drawn: this.drawn(), logoBase, areaData, ...this.deps.summary() });
   }
 
-  html(webview, root, shared) {
+  html(webview) {
+    const root = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'shell');
+    const shared = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'shared');
     const asset = (base, f) => webview.asWebviewUri(vscode.Uri.joinPath(base, f));
+    const has = (f) => fs.existsSync(path.join(root.fsPath, f));
+    const areas = [...this.areas.keys()];
     const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
     return `<!DOCTYPE html>
 <html lang="tr">
@@ -217,13 +250,15 @@ class Shell {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};">
   <link rel="stylesheet" href="${asset(shared, 'tokens.css')}">
   <link rel="stylesheet" href="${asset(root, 'shell.css')}">
+${areas.filter((a) => has(`areas/${a}.css`)).map((a) => `  <link rel="stylesheet" href="${asset(root, `areas/${a}.css`)}">`).join('\n')}
 </head>
 <body>
   <main id="root" aria-live="polite"></main>
   <script nonce="${nonce}" src="${asset(root, 'shell.js')}"></script>
+${areas.filter((a) => has(`areas/${a}.js`)).map((a) => `  <script nonce="${nonce}" src="${asset(root, `areas/${a}.js`)}"></script>`).join('\n')}
 </body>
 </html>`;
   }
 }
 
-module.exports = { Shell, AREAS, DRAWN };
+module.exports = { Shell, AREAS, DRAWN, REGISTRABLE };

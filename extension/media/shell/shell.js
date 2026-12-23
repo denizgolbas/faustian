@@ -256,10 +256,29 @@
     return main;
   }
 
+  // --- areas drawn by their own files (media/shell/areas/<area>.js) ------------------------------
+  /** area -> draw(areaData, state): Element */
+  const areas = {};
+  window.FaustianShell = {
+    /** An area's page code: `draw(data, state)` returns the area's page; data is the extension's provider data(). */
+    register(area, drawArea) {
+      if (!AREAS.includes(area) || area === 'pano' || area === 'kod' || areas[area] || typeof drawArea !== 'function') { return; }
+      areas[area] = drawArea;
+      if (state && state.area === area) { draw(); }
+    },
+    /** A message to the area's provider in the extension (onMessage). */
+    post(area, msg) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'areaMsg', area, msg }); } },
+    el, svg, logo, initials, hhmm, since, tokensText,
+  };
+
   function draw() {
     const s = state;
-    // Pano is the only area drawn here (§7 step 1); it stays drawn while the editor's views are shown.
-    const page = pano(s);
+    // Pano, or an area drawn by its own file; the last shell area stays drawn while the editor's views are shown.
+    const drawArea = areas[s.area] && (s.drawn || []).includes(s.area) ? areas[s.area] : null;
+    let page = null;
+    if (drawArea) { try { page = drawArea(s.areaData || {}, s); } catch (err) { console.error(err); } }
+    if (!page && drawArea && root.firstChild) { return; }
+    if (!page) { page = pano(s); }
     root.replaceChildren(page);
     if (!painted) { painted = performance.now() - T0; vscode.postMessage({ type: 'timing', painted: Math.round(painted) }); }
   }
