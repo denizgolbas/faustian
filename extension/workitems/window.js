@@ -689,6 +689,8 @@ async function turnEnded(session, reply) {
       const block = protocol.itemsBlock(reply);
       if (!block) { return; }
       if (block.items.length) {
+        // The planner answers a change with the whole block again: it replaces the draft, not adds to it.
+        if (b.p.items.some((i) => i.draft && i.parent === b.it.id)) { await call('plan.discard', base); }
         const r = await call('items.create', { ...base, parent: b.it.id, items: block.items }, as);
         notice(r.ok ? t('wiDraftsMade', countItems(block.items)) : t('wiProtocolRefused', r.error));
       }
