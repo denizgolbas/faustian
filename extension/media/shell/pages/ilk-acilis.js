@@ -12,15 +12,16 @@
   let root = null;
   let cols = null;
   let data = null;
-  let task = { text: '', account: null, folder: null, pair: false };
+  let task = { text: '', account: null, folder: null, pair: false, prJob: false };
   /** The shell's state (for the logo's address). */
   let shellState = null;
 
-  const ICONS = { tailscale: '⬡', projects: '▦' };
+  /** Drawn icons (states.js): the characters had no glyph in Linux's usual fonts. */
+  const ICONS = { tailscale: 'net', projects: 'repos', vscode: 'code' };
   function foundRow(r) {
     const row = el('div', 'w-fd');
     const ic = el('div', 'ic');
-    if (r.kind === 'tool') { ic.append(logo(r.tool)); } else { ic.textContent = ICONS[r.kind] || '•'; ic.classList.add(r.kind); }
+    if (r.kind === 'tool') { ic.append(logo(r.tool)); } else { ic.append(S.icon(ICONS[r.kind] || 'repos', 14)); ic.classList.add(r.kind); }
     const tx = el('div');
     tx.append(el('div', null, r.name), el('div', 's', r.sub));
     row.append(ic, tx);
@@ -28,8 +29,9 @@
       const b = el('button', `btn sm${r.action.op === 'get' ? ' ghost' : ''}`, r.action.text);
       b.type = 'button';
       b.addEventListener('click', () => post({ op: r.action.op, account: r.action.account, tool: r.action.tool }));
+      if (r.action.op === 'importVsCode') { b.title = 'Kısayollarını ve ayarlarını Faustian\'a al; önce sorulur'; }
       row.append(b);
-    } else { row.append(el('span', r.ok ? 'ok' : 'faint', r.ok ? '✓' : '')); }
+    } else { const mark = el('span', r.ok ? 'ok' : 'faint'); if (r.ok) { mark.append(S.icon('check', 13)); } row.append(mark); }
     return row;
   }
 
@@ -91,7 +93,8 @@
       if (!a.signedIn) { chip.title = 'Giriş yap'; chip.addEventListener('click', () => post({ op: 'signIn', account: a.id })); }
       acs.append(chip);
     }
-    const add = el('button', 'w-ac add', '+ Hesap ekle');
+    const add = el('button', 'w-ac add');
+    add.append(S.icon('plus', 12), document.createTextNode('Hesap ekle'));
     add.type = 'button';
     add.addEventListener('click', () => post({ op: 'add' }));
     acs.append(add);
@@ -143,27 +146,39 @@
       const sp = el('span');
       if (b) { sp.append(el('b', null, b)); }
       sp.append(document.createTextNode(rest));
-      a.append(document.createTextNode('✦ '), sp);
+      const ic = S.icon('spark', 11);
+      ic.classList.add('w-spark');
+      a.append(ic, sp);
       a.addEventListener('click', () => { task.text = `${b || ''}${rest}`.trim(); ta.value = task.text; startBtn.disabled = !can(); ta.focus(); });
       sug.append(a);
     }
     c.append(sug);
-    const opt = el('label', 'w-opt');
-    const tog = el('input', 'w-tog');
-    tog.type = 'checkbox';
-    tog.checked = task.pair;
-    tog.addEventListener('change', () => { task.pair = tog.checked; });
-    const d = el('div');
-    d.append(document.createTextNode('Telefonu eşleştir'), el('span', 'd', 'QR kodu · izinleri telefondan cevapla'));
-    opt.append(tog, d);
-    c.append(opt);
+    // The switches: each is done when Başlat is pressed.
+    const option = (title, sub, on, set, off) => {
+      const opt = el('label', `w-opt${off ? ' off' : ''}`);
+      const tog = el('input', 'w-tog');
+      tog.type = 'checkbox';
+      tog.checked = on;
+      tog.disabled = !!off;
+      if (off) { opt.title = off; }
+      tog.addEventListener('change', () => set(tog.checked));
+      const d = el('div');
+      d.append(document.createTextNode(title), el('span', 'd', sub));
+      opt.append(tog, d);
+      return opt;
+    };
+    // Another computer to connect: not offered from here yet (Bilgisayarlar pairs them).
+    c.append(option('Başka bilgisayarı bağla', 'Yakında burada · şimdilik Bilgisayarlar’dan eşleştir', false, () => {}, 'Henüz buradan bağlanmıyor; üst çubuktaki Bilgisayarlar’dan eşleştir.'));
+    c.append(option('Telefonu eşleştir', 'QR kodu · izinleri telefondan cevapla', task.pair, (v) => { task.pair = v; }));
+    const repo = !!fold;
+    c.append(option('Her sabah PR özeti işi kur', repo ? `Hafta içi 09:00 · ${fold.name} · İşler’den değişir` : 'Bir klasör seçince kurulur', task.prJob && repo, (v) => { task.prJob = v; }, !data.jobs ? 'İşler bu pencerede yok.' : !repo ? 'Önce bir klasör seç.' : ''));
     const f = el('div', 'w-foot');
     f.append(el('span', 'grow'));
     if (data.step === 3) { const skip = el('button', 'btn ghost', 'Atla'); skip.type = 'button'; skip.addEventListener('click', () => post({ op: 'skip' })); f.append(skip); }
     startBtn.type = 'button';
     startBtn.append(document.createTextNode('Başlat '), el('span', 'kbd on-ember', MAC ? '⌘↵' : 'Ctrl+↵'));
     startBtn.disabled = !can();
-    function start() { if (!can()) { return; } startBtn.disabled = true; post({ op: 'start', account: task.account, folder: task.folder, text: task.text, pair: task.pair }); }
+    function start() { if (!can()) { return; } startBtn.disabled = true; post({ op: 'start', account: task.account, folder: task.folder, text: task.text, pair: task.pair, prJob: task.prJob && !!fold }); }
     startBtn.addEventListener('click', start);
     f.append(startBtn);
     c.append(f);
