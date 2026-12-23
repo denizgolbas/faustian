@@ -65,6 +65,8 @@ const isModelOpt = (o) => o.category === 'model' || (!o.category && /model/i.tes
 const isLevelOpt = (o) => o.category === 'thought_level' || /thought|effort|reason/i.test(`${o.category} ${o.id}`);
 
 const ROUTES = ['chat', 'review', 'history'];
+/** A chat's states while its agent is at work (closing it stops the work, so it is asked first). */
+const AT_WORK = ['running', 'starting', 'permission'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan' };
 const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 const TEST_CMD = /\b(test|tests|jest|vitest|pytest|mocha|phpunit|rspec|ctest)\b|go test|cargo test|artisan test|npm t\b/i;
@@ -837,7 +839,22 @@ class Ajanlar {
         return;
       }
       case 'show': { const host = held(m.chat); if (host) { this.show(host, true); } return; }
-      case 'close': { const host = held(m.chat); if (host) { host.dispose(); } return; }
+      case 'close': {
+        // A chat whose agent is at work closes only once the user said "Durdur ve kapat" (stop):
+        // the page asks, and asks again here when the chat started working after it was drawn.
+        const host = held(m.chat);
+        if (!host) { return; }
+        const e = this.entry(host.id);
+        if (e && AT_WORK.includes(e.session.state) && m.stop !== true) {
+          this.shell.postArea('ajanlar', { op: 'askClose', id: host.id, name: String(e.session.nickname || '').slice(0, 60) });
+          return;
+        }
+        if (e && m.stop === true) { this.log('shell chat stopped and closed', { state: e.session.state }); }
+        host.dispose();
+        return;
+      }
+      // Text copied in a frame of the page that has no way to the editor (the review's document); said in the status bar.
+      case 'copy': if (str(m.text, MAX.text) && m.text) { vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage('Panoya kopyalandı', 2000); } return;
       case 'route': {
         if (!ROUTES.includes(m.route)) { return; }
         if (m.route === 'review') { if (!held(m.chat)) { return; } this.reviewId = m.chat; }
@@ -856,8 +873,6 @@ class Ajanlar {
         if (p) { this.shell.postArea('ajanlar', { op: 'preview', chat: host.id, ...p }); }
         return;
       }
-      // Text copied in a frame of the page that has no way to the editor (the review's document).
-      case 'copy': if (str(m.text, MAX.text) && m.text) { vscode.env.clipboard.writeText(m.text); } return;
       case 'openFile': this.openFile(m.chat, m.path); return;
       case 'reviewSend': {
         const entry = held(m.chat) && this.entry(m.chat);

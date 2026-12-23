@@ -42,6 +42,7 @@ function fakeEditor() {
       showQuickPick: async () => undefined,
       showOpenDialog: async (o) => { ed.dialogs.push(o); return ed.nextDialog || undefined; },
       showTextDocument: async (uri) => { ed.ran.push(`show ${uri.path}`); },
+      setStatusBarMessage: (text) => { ed.status = (ed.status || []).concat(text); return { dispose() {} }; },
       showWarningMessage: async (text, ...rest) => { ed.warned = (ed.warned || []).concat(text); return typeof ed.nextWarning === 'function' ? ed.nextWarning(text, rest) : ed.nextWarning; },
       tabGroups: {
         get all() { return [group]; },
@@ -538,6 +539,31 @@ async function main() {
     const skin = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'chat-skin.js'), 'utf8');
     check('Esc with a chat menu open closes the menu, never rejects the question', /e\.key === 'Escape' && menu && !menu\.hidden\) \{[^}]*menu\.hidden = true; return; \}/.test(skin) && skin.indexOf('menu.hidden = true; return;') < skin.indexOf("e.key === 'Escape' ? 'reject_once'"));
     check('Enter on a button of the chat is the button\'s, not "allow once"', /at\.id !== 'input'\) \{ return; \}/.test(skin));
+  }
+
+  // ---- X on a chat whose agent is at work: asked first ("Durdur ve kapat" / "Vazgeç"); an idle one closes at once
+  {
+    const { area, deps, posted } = await started();
+    const busy = hold(area, deps, fakeSession('w1', { nickname: 'Meşgul Mert', state: 'running' }));
+    const asking = hold(area, deps, fakeSession('w2', { nickname: 'İzinci İpek', state: 'permission' }));
+    const idle = hold(area, deps, fakeSession('w3', { nickname: 'Boşta Bora', state: 'idle' }));
+    area.onMessage({ op: 'close', chat: 'w1' });
+    check('X on a running chat does not close it', area.hosts.has('w1') && !busy.host.gone);
+    check('… the page is told to ask, with the agent\'s name', posted().some((m) => m.op === 'askClose' && m.id === 'w1' && m.name === 'Meşgul Mert'), posted().filter((m) => m.op === 'askClose'));
+    area.onMessage({ op: 'close', chat: 'w2' });
+    check('a chat waiting on a permission mid-turn is asked about too', area.hosts.has('w2') && posted().some((m) => m.op === 'askClose' && m.id === 'w2'));
+    area.onMessage({ op: 'close', chat: 'w1', stop: 'yes' });
+    check('only stop: true counts as the user\'s "Durdur ve kapat"', area.hosts.has('w1'));
+    area.onMessage({ op: 'close', chat: 'w1', stop: true });
+    check('"Durdur ve kapat" closes it (closing stops the agent)', !area.hosts.has('w1') && busy.host.gone && posted().some((m) => m.op === 'chatGone' && m.id === 'w1'));
+    check('… and the log says it was stopped', deps.logged.some(([w, d]) => w === 'shell chat stopped and closed' && d.state === 'running'));
+    const askedBefore = posted().filter((m) => m.op === 'askClose').length;
+    area.onMessage({ op: 'close', chat: 'w3' });
+    check('an idle chat closes without asking', !area.hosts.has('w3') && idle.host.gone && posted().filter((m) => m.op === 'askClose').length === askedBefore);
+    asking.host.dispose();
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    check('the inbox X goes through closeChat, never straight to close', /close\.addEventListener\('click', \(e\) => \{ e\.stopPropagation\(\); closeChat\(c\); \}\)/.test(page) && !/close\.addEventListener[^\n]*post\(\{ op: 'close'/.test(page));
+    check('the page asks again when the extension says the chat is at work', /m\.op === 'askClose'[^\n]*closeChat\(/.test(page));
   }
 
   // ---- the chat's subagents pill (media/chat.js, the same in a shell chat and a classic tab)

@@ -229,6 +229,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (m.op === 'pvMount') { mountPreview(m); return; }
     if (m.op === 'pv') { if (pvView) { pvView.receive(m.msg); } else if (pvWaiting.length < 100) { pvWaiting.push(m.msg); } return; }
     if (m.op === 'chatMsg' && typeof m.id === 'string') { const f = frames.get(m.id); if (f) { f.frame.contentWindow.postMessage(m.msg, '*'); } return; }
+    // The extension found the chat at work when asked to close it: the user is asked first.
+    if (m.op === 'askClose' && typeof m.id === 'string') { closeChat({ id: m.id, name: typeof m.name === 'string' ? m.name : '', state: 'running' }); return; }
     if (m.op === 'chatGone' && typeof m.id === 'string') { const f = frames.get(m.id); if (f) { f.frame.remove(); frames.delete(m.id); } asked.delete(m.id); placeChat(); if (state && state.area === 'ajanlar') { redraw(); } return; }
     if (m.op === 'preview' && typeof m.path === 'string') { previews.set(`${m.raw ? 'raw:' : ''}${m.path}`, { at: Date.now(), p: m }); if (state && state.area === 'ajanlar') { redraw(); } return; }
     if (m.op === 'rightTab' && ['preview', 'changes', 'subs', 'term'].includes(m.tab)) { rightTab = m.tab; redraw(); return; }
@@ -242,6 +244,20 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
 
   // ---------------------------------------------------------------- Ajanlar: the chat (2-ajan.html)
   let inboxQuery = '';
+
+  /** A chat whose agent is at work: running, starting, or waiting on a permission in its turn. */
+  const atWork = (c) => ['running', 'starting', 'permission'].includes(c.state);
+  /** X on a chat: one at work is asked first ("Durdur ve kapat" or "Vazgeç"); an idle one closes at once. */
+  async function closeChat(c) {
+    if (!atWork(c)) { post({ op: 'close', chat: c.id }); return; }
+    const got = await FS.states.confirm({
+      title: 'Ajan çalışıyor, kapatılsın mı?',
+      text: `${c.name || 'Bu ajan'} şu an çalışıyor. Kapatırsan durur ve yaptığı iş yarıda kalır.`,
+      yes: { text: 'Durdur ve kapat', danger: true },
+      no: 'Vazgeç',
+    });
+    if (got) { post({ op: 'close', chat: c.id, stop: true }); }
+  }
 
   function inboxItem(c, on) {
     const it = el('div', `it${on ? ' on' : ''}`);
@@ -260,7 +276,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     close.type = 'button';
     close.title = 'Sohbeti kapat';
     close.append(icon('x', 11));
-    close.addEventListener('click', (e) => { e.stopPropagation(); post({ op: 'close', chat: c.id }); });
+    close.addEventListener('click', (e) => { e.stopPropagation(); closeChat(c); });
     it.append(avatar(c.name, c.color, c.tool), g, close);
     it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
     return it;
@@ -1138,7 +1154,15 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
       card.addEventListener('click', () => { if (nw.account !== a.id) { nw.model = null; nw.level = null; } nw.account = a.id; nw.resume = null; drawNew(); });
       accs.append(card);
     }
-    if (!D.accounts.length) { accs.append(el('div', 'empty', 'Hesap yok. Önce bir hesap ekle.')); }
+    if (!D.accounts.length) {
+      // The way to add one, not only the words: Hesaplar opens over the area.
+      const none = el('div', 'empty');
+      const add = el('button', 'linkbtn', 'Hesaplar’ı aç');
+      add.type = 'button';
+      add.addEventListener('click', () => { closeNew(); FS.openPanel('accounts'); });
+      none.append(document.createTextNode('Henüz hesap yok — ekle. '), add);
+      accs.append(none);
+    }
     s1.append(h1, accs);
     modal.append(s1);
     // Where
