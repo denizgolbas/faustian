@@ -14,11 +14,12 @@
     gauge: () => [svg('path', { d: 'M4 17a8 8 0 1 1 16 0' }), svg('path', { d: 'M12 17l4-5' })],
     check: () => [svg('polyline', { points: '5 12 10 17 19 7' })],
     clock: () => [svg('circle', { cx: 12, cy: 12, r: 9 }), svg('polyline', { points: '12 7 12 12 15 14' })],
+    info: () => [svg('circle', { cx: 12, cy: 12, r: 9 }), svg('line', { x1: 12, y1: 11, x2: 12, y2: 16 }), svg('line', { x1: 12, y1: 8, x2: 12.01, y2: 8 })],
   };
   const icon = (name) => svg('svg', stroke, ICONS[name]());
 
   const TABS = [['all', 'Hepsi'], ['wait', 'Seni bekleyen'], ['done', 'Bitti'], ['error', 'Hata'], ['limit', 'Limit']];
-  const inTab = (it, tab) => tab === 'all' || (tab === 'wait' ? it.group === 'wait' : tab === 'done' ? it.kind === 'done' : it.kind === tab);
+  const inTab = (it, tab) => tab === 'all' || (tab === 'wait' ? it.group === 'wait' : tab === 'done' ? it.kind === 'done' : tab === 'error' ? it.kind === 'error' || (it.kind === 'notice' && it.level === 'error') : it.kind === tab);
   let tab = 'all';
   let menu = false;
   let showAllDone = false;
@@ -40,17 +41,18 @@
     return box;
   }
 
-  const LT = { perm: 'p', review: 'r', limit: 'l', error: 'e', job: 'p', done: 'd' };
-  const LEFT = { perm: 'perm', review: 'rev', error: 'errr', limit: 'lim', job: 'perm' };
+  const LT = { perm: 'p', review: 'r', limit: 'l', error: 'e', job: 'p', done: 'd', notice: 'p' };
+  const LEFT = { perm: 'perm', review: 'rev', error: 'errr', limit: 'lim', job: 'perm', notice: 'perm' };
 
   function row(it) {
     const r = el('div', `n-it ${LEFT[it.kind] || ''}${it.unread ? ' unread' : ''}`);
     let lead;
     if (it.av) { lead = S.av(it.av); lead.classList.add('sm'); }
-    else { lead = el('div', `n-ic ${it.kind === 'review' ? 'rv' : it.kind === 'limit' ? 'lim' : it.kind === 'job' ? 'jb' : 'er'}`); lead.append(icon(it.kind === 'review' ? 'eye' : it.kind === 'limit' ? 'gauge' : 'clock')); }
+    else if (it.kind === 'notice') { lead = el('div', `n-ic ${it.level === 'error' ? 'n-er' : it.level === 'warning' ? 'n-jb' : 'n-vi'}`); lead.append(icon('info')); }
+    else { lead = el('div', `n-ic ${it.kind === 'review' ? 'n-vi' : it.kind === 'limit' ? 'n-lim' : it.kind === 'job' ? 'n-jb' : 'n-er'}`); lead.append(icon(it.kind === 'review' ? 'eye' : it.kind === 'limit' ? 'gauge' : 'clock')); }
     const body = el('div', 'n-main');
     const h = el('div', 'h');
-    h.append(el('b', null, it.title), el('span', `n-lt ${LT[it.kind] || 'p'}`, it.tag || ''));
+    h.append(el('b', null, it.title), el('span', `n-lt ${it.kind === 'notice' && it.level === 'error' ? 'e' : LT[it.kind] || 'p'}`, it.tag || ''));
     if (it.meta) { h.append(el('span', 'ell', it.meta)); }
     h.append(el('span', 'tm', ago(it.time)));
     body.append(h, el('div', 'w', it.what || ''));
@@ -77,7 +79,7 @@
     const shown = showAllDone ? list : list.slice(0, 4);
     for (const it of shown) {
       const r = el('div', 'n-srow');
-      const ic = el('div', 'n-ic ok sm');
+      const ic = el('div', 'n-ic n-ok sm');
       ic.append(icon('check'));
       const mid = el('div', 'n-sm');
       const t = el('div');
@@ -164,7 +166,7 @@
     if (!shown.length) { body.append(el('div', 'n-empty', tab === 'all' ? 'Bildirim yok. Bir ajan izin isteyince, bir hesap dolunca ya da bir iş bitince burada görünür.' : 'Bu başlıkta bildirim yok.')); }
     // Footer
     const ft = el('div', 'n-ft');
-    ft.append(el('span', 'grow', 'Bu bilgisayardaki ajanlardan, işlerden ve hesaplardan'));
+    ft.append(el('span', 'grow', 'Ajanlardan, işlerden, hesaplardan ve düzenleyiciden'));
     const set = el('button', 'n-link', 'Ayarlar →');
     set.type = 'button';
     set.addEventListener('click', () => post({ op: 'settings' }));

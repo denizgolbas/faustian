@@ -4,7 +4,8 @@
 // - it listens only to the Faustian shell webview: the first valid "hello" from a Faustian webview
 //   pins that frame, and nothing else is heard until that webview leaves the page;
 // - every message is checked against a fixed schema; anything else is dropped;
-// - it only shows things and sends back navigation intents. It holds no secret and acts on nothing.
+// - it only shows things and sends back navigation intents, and the plain text of the editor's toasts
+//   it hides over the shell's drawn areas (for the bell). It holds no secret and acts on nothing.
 (function () {
   'use strict';
   const T0 = performance.now();
@@ -35,6 +36,20 @@
     if (!Array.isArray(d.accounts) || d.accounts.length > 8) { return false; }
     return d.accounts.every((a) => only(a, ['label', 'used', 'color', 'tool']) && (a.tool === undefined || TOOLS.includes(a.tool)) && isStr(a.label, 40) && isInt(a.used, 0, 100) && isStr(a.color, 7) && HEX.test(a.color));
   }
+
+
+  /**
+   * A toast passed on to the shell page (for the bell) while a drawn area hides the editor's toasts:
+   * plain text, cut, one of three levels. The frame builds it and checks it before it goes.
+   */
+  const TOAST_LEVELS = ['info', 'warning', 'error'];
+  function validToast(d) {
+    if (!only(d, ['faustianFrame', 'text', 'source', 'level', 't'])) { return false; }
+    return d.faustianFrame === 'toast' && isStr(d.text, 300) && d.text.trim().length > 0 && isStr(d.source, 80)
+      && TOAST_LEVELS.includes(d.level) && isInt(d.t, 0, 1e14);
+  }
+  /** A toast's text as the frame reads it from the editor's page: on one line, cut. */
+  const toastText = (s, max) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 
   // --- how much of the bar fits --------------------------------------------------------------
@@ -69,7 +84,7 @@
 
   // Tests (test/shell.test.js) load this file in Node, where there is no page: they get the pure parts.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') { module.exports = { valid, fitBar, RINGS_SHOWN, PANEL_IDS }; }
+    if (typeof module !== 'undefined') { module.exports = { valid, validToast, toastText, fitBar, RINGS_SHOWN, PANEL_IDS }; }
     return;
   }
 
@@ -190,6 +205,7 @@
       wb.classList.toggle('faustian-area-shell', drawn.includes(area));
       wb.classList.add('faustian-shell-on');
       fill();
+      toasts();
     }
   }
 
@@ -301,6 +317,34 @@
     rings.forEach((r, i) => { r.hidden = i >= RINGS_SHOWN[level]; });
   }
   window.addEventListener('resize', () => { fit(); fill(); });
+
+  // --- toasts -------------------------------------------------------------------------------
+  /**
+   * In the shell's drawn areas the editor's toasts are hidden (faustian-frame.css) and their text
+   * goes to the shell page, which puts it in the bell. Each toast is passed on once; in Kod they
+   * stay as the editor shows them. Only text is read (textContent), never markup.
+   */
+  const passed = new WeakSet();
+  let toastsLater = 0;
+  function toasts() {
+    toastsLater = 0;
+    const wb = document.querySelector('.monaco-workbench');
+    if (!pinned || !wb || !wb.classList.contains('faustian-area-shell')) { return; }
+    for (const item of document.querySelectorAll('.notifications-toasts .notification-list-item')) {
+      if (passed.has(item)) { continue; }
+      const text = toastText(item.querySelector('.notification-list-item-message') && item.querySelector('.notification-list-item-message').textContent, 300);
+      if (!text) { continue; }
+      passed.add(item);
+      const icon = item.querySelector('.notification-list-item-icon');
+      const cls = icon ? icon.className : '';
+      const level = /codicon-error|severity-error/.test(cls) ? 'error' : /codicon-warning|severity-warning/.test(cls) ? 'warning' : 'info';
+      const source = toastText(item.querySelector('.notification-list-item-source') && item.querySelector('.notification-list-item-source').textContent, 80);
+      const msg = { faustianFrame: 'toast', text, source, level, t: Date.now() };
+      if (validToast(msg)) { pinned.postMessage(msg, '*'); }
+    }
+  }
+  new MutationObserver(() => { if (!toastsLater && pinned) { toastsLater = requestAnimationFrame(toasts); } })
+    .observe(document.documentElement, { childList: true, subtree: true });
 
   // --- mount ----------------------------------------------------------------------------------
   const parts = build();

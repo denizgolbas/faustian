@@ -63,7 +63,7 @@ function register(shell, deps) {
 
   function data() {
     readClients();
-    const lang = (vscode.env && vscode.env.language) || 'en';
+    const lang = require('../../i18n').language() === 'tr' ? 'tr' : (vscode.env && vscode.env.language) || 'en';
     const theme = get('window.autoDetectColorScheme') ? 'system' : /light/i.test(String(get('workbench.colorTheme') || '')) ? 'light' : 'dark';
     if (!commands) { commands = commandList(context ? context.extensionPath || (context.extensionUri && context.extensionUri.fsPath) : '', lang); }
     const keys = commands.filter((x) => x.key).map((x) => ({ title: x.title, key: keyText(x.key) }));

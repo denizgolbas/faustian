@@ -393,6 +393,91 @@ async function main() {
   }
 
   // ---- the panels' messages are validated by the frame's patch too (REPO sanity: the frame file exists)
+  // ---- toasts over a drawn area go to the bell; in Kod they stay
+  {
+    const notices = require('../shell/notices');
+    const toast = { faustianFrame: 'toast', text: 'Cards no longer use the tools’ shared sign-ins', source: 'Faustian', level: 'info', t: Date.now() };
+    check('the frame passes on a toast as plain text with a level', frame.validToast(toast));
+    check('the frame drops a toast with more keys', !frame.validToast({ ...toast, html: '<b>x</b>' }));
+    check('the frame drops a long, empty or unknown toast', !frame.validToast({ ...toast, text: 'x'.repeat(301) }) && !frame.validToast({ ...toast, text: '  ' }) && !frame.validToast({ ...toast, level: 'fatal' }) && !frame.validToast({ ...toast, source: 'y'.repeat(81) }) && !frame.validToast({ ...toast, t: -1 }));
+    check('a toast is read on one line and cut', frame.toastText('  a\n  b\tc ', 300) === 'a b c' && frame.toastText('x'.repeat(400), 300).length === 300);
+    check('in a drawn area a message goes to the bell', notices.routeToBell({ open: true, area: 'pano', drawn: ['pano', 'ajanlar'] }) && notices.routeToBell({ open: true, area: 'ajanlar', drawn: ['pano', 'ajanlar'] }));
+    check('in Kod it stays a toast', !notices.routeToBell({ open: true, area: 'kod', drawn: ['pano', 'ajanlar', 'kod'] }));
+    check('in an area the editor shows, or without the shell, it stays a toast', !notices.routeToBell({ open: true, area: 'projeler', drawn: ['pano'] }) && !notices.routeToBell({ open: false, area: 'pano', drawn: ['pano'] }));
+    check('the extension checks the toast again', notices.toastOf({ text: ' a  b ', source: 'Git', level: 'warning' }).text === 'a b' && notices.toastOf({ text: 'a', level: 'debug' }) === null && notices.toastOf({ text: 5, level: 'info' }) === null && notices.toastOf({ text: 'a'.repeat(301), level: 'info' }) === null);
+
+    // Faustian's own messages: wrapped, answered from the bell.
+    let route = true;
+    const shown = [];
+    const win = {
+      showInformationMessage: async (...a) => { shown.push(a); return 'toast'; },
+      showWarningMessage: async (...a) => { shown.push(a); return 'toast'; },
+      showErrorMessage: async (...a) => { shown.push(a); return 'toast'; },
+    };
+    let changes = 0;
+    const store = new notices.Notices(() => { changes++; });
+    const unwrap = notices.wrapMessages(win, store, () => route);
+    check('the window’s messages are wrapped', typeof unwrap === 'function');
+    const later = { title: 'Giriş yap' };
+    const asked = win.showWarningMessage('Oturum düştü', { detail: 'Codex · İş' }, later, 'Sonra');
+    check('in a drawn area an own message is no toast', shown.length === 0 && store.list.length === 1 && store.list[0].own && store.list[0].level === 'warning' && store.list[0].detail === 'Codex · İş' && changes === 1);
+    const modal = await win.showWarningMessage('Silinsin mi?', { modal: true }, 'Sil');
+    check('a modal question is never moved', modal === 'toast' && shown.length === 1);
+    route = false;
+    const inKod = await win.showInformationMessage('Kod’da');
+    check('in Kod an own message is a toast', inKod === 'toast' && shown.length === 2);
+    route = true;
+
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: (a) => { fake.area = a; } };
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], notices: store }));
+    store.add({ text: 'Extensions have been modified on disk', source: 'Kaynak: Düzenleyici', level: 'error' });
+    store.add({ text: 'Extensions have been modified on disk', source: 'Kaynak: Düzenleyici', level: 'error' });
+    let d = provider.data();
+    const own = d.items.find((x) => x.kind === 'notice' && x.title === 'Faustian');
+    const editor = d.items.filter((x) => x.kind === 'notice' && x.title !== 'Faustian');
+    check('the bell lists the own message with its buttons and Kapat', own && own.acts.map((a) => a.label).join(',') === 'Giriş yap,Sonra,Kapat' && own.tag === 'UYARI' && own.group === 'wait', own && own.acts);
+    check('the same editor toast is listed once, as a problem when it is an error', editor.length === 1 && editor[0].group === 'problem' && editor[0].tag === 'HATA');
+    check('an editor toast offers the notification centre and Kod', editor[0].acts.map((a) => a.label).join(',') === 'Bildirim merkezini aç,Kod’a geç,Kapat');
+    check('the badge counts what the bell lists', provider.badge() === d.items.filter((x) => x.group !== 'done').length && provider.badge() === 2, [provider.badge(), d.items.length]);
+    provider.onMessage({ op: 'act', ref: own.acts[0].ref });
+    check('a button in the bell answers the call with its item', (await asked) === later && !store.list.some((x) => x.own));
+    d = provider.data();
+    const ed = d.items.find((x) => x.kind === 'notice');
+    provider.onMessage({ op: 'act', ref: ed.acts[1].ref });
+    await sleep(10);
+    check('Kod’a geç switches to Kod and takes the notice off', fake.area === 'kod' && store.list.length === 0 && provider.badge() === 0);
+    const closed = win.showErrorMessage('Hata oldu', 'Tekrar dene');
+    d = provider.data();
+    provider.onMessage({ op: 'act', ref: d.items.find((x) => x.kind === 'notice').acts.find((a) => a.label === 'Kapat').ref });
+    check('Kapat answers the call with nothing, as a closed toast', (await closed) === undefined && store.list.length === 0);
+    for (let i = 0; i < 40; i++) { store.add({ text: `t${i}`, level: 'info' }); }
+    check('the bell keeps the newest thirty', store.list.length === 30 && store.list[0].text === 't10');
+    unwrap();
+    check('unwrapped, the window’s own functions are back', (await win.showInformationMessage('x')) === 'toast');
+
+    // The shell hands the page's toast to its handler; nothing else does.
+    const { shell, page } = await started();
+    const got = [];
+    shell.onToast = (m) => got.push(m);
+    page.fromPage({ type: 'toast', text: 'Merhaba', source: 'Git', level: 'info' });
+    check('the page’s toast reaches the handler', got.length === 1 && got[0].text === 'Merhaba');
+  }
+
+  // ---- the moved-cards notice speaks Turkish, also without a language pack
+  {
+    const i18n = require('../i18n');
+    i18n.setLanguage('tr');
+    const tr = i18n.t('movedCards', 'Codex · İş');
+    i18n.setLanguage('en');
+    const en = i18n.t('movedCards', 'Codex · İş');
+    check('the moved-cards notice has its Turkish text', tr !== en && /Kartlar artık/.test(tr) && tr.includes('Codex · İş'));
+    check('Turkish asked for without a language pack is Turkish', i18n.pickLanguage('en', JSON.stringify({ userLocale: 'tr', osLocale: 'tr-tr', resolvedLanguage: 'en' })) === 'tr' && i18n.pickLanguage('en', JSON.stringify({ locale: 'tr' })) === 'tr');
+    check('English asked for stays English', i18n.pickLanguage('en', JSON.stringify({ userLocale: 'en', osLocale: 'tr-tr' })) === 'en' && i18n.pickLanguage('en', 'not json') === 'en' && i18n.pickLanguage('tr-TR', '') === 'tr');
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    check('the language is set before the notice is shown', ext.indexOf('i18n.setLanguage(i18n.pickLanguage(') > 0 && ext.indexOf('i18n.setLanguage(i18n.pickLanguage(') < ext.indexOf("t('movedCards'"));
+  }
+
   check('the frame script is in the repo', fs.existsSync(path.join(REPO, 'build', 'frame', 'faustian-frame.js')));
 
   console.log(`\nshell panels: ${passed} passed, ${failed} failed`);

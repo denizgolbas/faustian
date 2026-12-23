@@ -2358,9 +2358,9 @@ function activate(context) {
     log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name), missingCommand: skipped });
     return servers;
   };
-  i18n.setLanguage(vscode.env.language);
+  i18n.setLanguage(i18n.pickLanguage(vscode.env.language, process.env.VSCODE_NLS_CONFIG));
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
-  log('activated', { version: context.extension.packageJSON.version });
+  log('activated', { version: context.extension.packageJSON.version, language: i18n.language(), editorLanguage: vscode.env.language });
   registerViewers(context, log);
   shell = new (require('./shell/window').Shell)(context, {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => (ajanlar && ajanlar.openNew()) || newChat(context), decide: shellDecide, openChat: shellOpenChat,

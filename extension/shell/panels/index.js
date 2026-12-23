@@ -20,6 +20,18 @@ function register(shell, deps) {
   const usageTimer = setInterval(() => { if (shell.panel) { usage(false); } }, 5 * 60000);
   if (usageTimer.unref) { usageTimer.unref(); }
   if (deps.context && deps.context.subscriptions) { deps.context.subscriptions.push({ dispose: () => clearInterval(usageTimer) }); }
+  // Toasts go to the bell while a drawn area is shown (shell/notices.js): Faustian's own messages
+  // from here, the editor's from the frame through the page.
+  const vscode = require('vscode');
+  const { Notices, routeToBell, toastOf, wrapMessages } = require('../notices');
+  const notices = new Notices(() => shell.refresh());
+  deps.notices = notices;
+  const unwrap = wrapMessages(vscode.window, notices, () => routeToBell({ open: !!shell.panel, area: shell.area, drawn: shell.drawn() }));
+  if (!unwrap) { deps.log('shell notices: messages stay toasts'); } else if (deps.context && deps.context.subscriptions) { deps.context.subscriptions.push({ dispose: unwrap }); }
+  shell.onToast = (m) => {
+    const toast = toastOf(m);
+    if (toast && routeToBell({ open: !!shell.panel, area: shell.area, drawn: shell.drawn() })) { notices.add(toast); }
+  };
   for (const name of PANELS) {
     try { require(`./${name}`).register(shell, deps); } catch (err) { deps.log('shell panel not registered', { panel: name, error: String(err && err.message || err) }); }
   }

@@ -4,6 +4,7 @@
 // accounts, and the turns finished today (the token log). "Okundu" and "sessize al" are kept here.
 const os = require('os');
 const c = require('./common');
+const { itemTitle } = require('../notices');
 
 const HOME = os.homedir();
 const SEEN = 'faustian.shell.bellSeen';
@@ -64,6 +65,21 @@ function register(shell, deps) {
         what: waiting.length ? `${opens} Bu hesapta ${waiting.length} ajan var: ${waiting.slice(0, 3).map((s) => s.nickname).join(', ')}` : opens,
         bars: a.windows.slice(0, 2).map((w) => ({ name: w.name, percent: w.percent })),
         acts: [{ label: 'Hesaplar', run: () => shell.openLayer('accounts') }],
+      });
+    }
+    // Notices that would have been toasts over a drawn area (shell/notices.js).
+    for (const n of deps.notices ? deps.notices.list : []) {
+      const acts = n.own
+        ? n.items.map((item, i) => ({ label: itemTitle(item), primary: i === 0, run: () => deps.notices.answer(n.id, i) }))
+        : [
+          { label: 'Bildirim merkezini aç', run: () => { deps.notices.dismiss(n.id); shell.closeLayer(); return require('vscode').commands.executeCommand('notifications.showList'); } },
+          { label: 'Kod’a geç', ghost: true, run: () => { deps.notices.dismiss(n.id); shell.closeLayer(); shell.setArea('kod'); } },
+        ];
+      acts.push({ label: 'Kapat', ghost: true, run: () => deps.notices.dismiss(n.id) });
+      out.push({
+        id: `note:${n.id}`, group: n.level === 'error' ? 'problem' : 'wait', kind: 'notice', level: n.level, time: n.time,
+        title: n.source.replace(/^[^:]{1,20}:\s*/, '') || 'Düzenleyici', tag: n.level === 'error' ? 'HATA' : n.level === 'warning' ? 'UYARI' : 'BİLDİRİM',
+        meta: n.own ? '' : 'düzenleyiciden', what: [n.text, n.detail].filter(Boolean).join(' — '), acts,
       });
     }
     // Finished today: the turns in the token log, one row per chat.

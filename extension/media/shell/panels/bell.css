@@ -39,11 +39,11 @@
 .n-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
 .n-ic svg { width: 15px; height: 15px; }
 .n-ic.sm { width: 26px; height: 26px; }
-.n-ic.lim { background: color-mix(in srgb, var(--a-pink) 13%, transparent); color: var(--a-pink); }
-.n-ic.rv { background: color-mix(in srgb, var(--a-violet) 14%, transparent); color: var(--a-violet); }
-.n-ic.ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--ok); }
-.n-ic.er { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
-.n-ic.jb { background: color-mix(in srgb, var(--wait) 12%, transparent); color: var(--wait); }
+.n-ic.n-lim { background: color-mix(in srgb, var(--a-pink) 13%, transparent); color: var(--a-pink); }
+.n-ic.n-vi { background: color-mix(in srgb, var(--a-violet) 14%, transparent); color: var(--a-violet); }
+.n-ic.n-ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--ok); }
+.n-ic.n-er { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.n-ic.n-jb { background: color-mix(in srgb, var(--wait) 12%, transparent); color: var(--wait); }
 .n-lt { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; letter-spacing: .03em; padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
 .n-lt:empty { display: none; }
 .n-lt.p { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
