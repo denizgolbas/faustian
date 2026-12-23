@@ -11,7 +11,9 @@
 //   node scripts/fake-computer.js --demo     (also account groups, jobs with runs, a week of spending:
 //                                             scripts/demo-data.js; the jobs run with the stub agent)
 //   node scripts/fake-computer.js --lan --port 47403   (the hub's port on the network; any free one by default)
-// Press Ctrl-C to stop; the scratch home is removed.
+//   node scripts/fake-computer.js --state-dir /tmp/fake-mac   (keeps its home there: the same keys, pairings
+//                                             and demo data after a restart, so a phone reconnects by itself)
+// Press Ctrl-C to stop; the scratch home is removed (a --state-dir is kept).
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
@@ -30,6 +32,8 @@ const demoProjects = process.argv.includes('--projects');
 /** `--port 47402`: the hub listens on the local network on this port (and the link carries it). */
 const lanPortArg = Number(process.argv[process.argv.indexOf('--port') + 1]) || 0;
 const demo = process.argv.includes('--demo') ? require('./demo-data') : null;
+/** `--state-dir <dir>`: the home to keep between runs (made when missing); the demo is seeded once. */
+const stateDir = process.argv.includes('--state-dir') ? path.resolve(String(process.argv[process.argv.indexOf('--state-dir') + 1] || '')) : '';
 const hubPort = lanPortArg;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -72,14 +76,27 @@ const summary = (c) => {
 let nextId = 100;
 
 async function main() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-fake-computer-'));
+  if (stateDir) { fs.mkdirSync(stateDir, { recursive: true }); }
+  const home = stateDir || fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-fake-computer-'));
+  // A kept home is seeded once: its demo data, jobs and projects are already there the next time.
+  const seededMark = path.join(home, '.fake-computer-seeded');
+  const fresh = !fs.existsSync(seededMark);
   const sock = platform.hubSocket(home);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000', ...(demo ? demo.prepare(home) : {}) };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000', ...(demo ? (fresh ? demo.prepare(home) : demo.envOf(home)) : {}) };
   // A given name replaces os.hostname() in the hub, through a preload in the scratch home.
   const preload = path.join(home, 'name.js');
   if (name) { fs.writeFileSync(preload, `require('os').hostname = () => ${JSON.stringify(name)};\n`); }
+  // Also for what the hub starts (a job's runner) and what starts a hub again (a runner that
+  // outlived it, with a --state-dir): never this Mac's own name.
+  if (name) { env.NODE_OPTIONS = `${env.NODE_OPTIONS ? `${env.NODE_OPTIONS} ` : ''}--require ${JSON.stringify(preload)}`; }
   const hub = spawn(process.execPath, [...(name ? ['-r', preload] : []), path.join(__dirname, '..', '..', 'extension', 'remote', 'hub.js')], { env, stdio: 'inherit' });
-  const stop = () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* busy */ } process.exit(0); };
+  const stop = () => {
+    try { hub.kill(); } catch { /* gone */ }
+    // A job's runner outlives the hub and would start it again: its command line names this home.
+    if (process.platform !== 'win32') { try { require('child_process').execFileSync('pkill', ['-f', path.join(home, '.faustian', 'jobs')], { stdio: 'ignore' }); } catch { /* none */ } }
+    if (!stateDir) { try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* busy */ } }
+    process.exit(0);
+  };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   for (let i = 0; i < 50 && !platform.hubUp(sock); i++) { await sleep(100); }
@@ -206,13 +223,30 @@ async function main() {
     send({ t: 'hello', role: 'window', label: 'shop' });
     send({ t: 'config', config: { methods: lan || lanPortArg ? ['lan'] : [], lanPort: lanPortArg, expiresAt: Date.now() + 12 * 3600000 } });
     // The demo's runs: one asks permission for a command, one works for a long while.
-    if (demo) { setTimeout(() => { for (const job of demo.START) { send({ t: 'jobs', id: `demo-${job}`, op: 'jobs.run', args: { job } }); } }, 1000); }
+    if (demo && fresh) { setTimeout(() => { for (const job of demo.START) { send({ t: 'jobs', id: `demo-${job}`, op: 'jobs.run', args: { job } }); } }, 1000); }
     send({ t: 'chats', list: chats.map(summary) });
-    if (demoProjects) { seedProjects(op, home, () => send({ t: 'chats', list: chats.map(summary) })).catch((err) => console.log('Demo projects failed:', err.message)); }
+    if (demoProjects && fresh) { seedProjects(op, home, () => send({ t: 'chats', list: chats.map(summary) })).catch((err) => console.log('Demo projects failed:', err.message)); }
+    if (demoProjects && !fresh) { seedAgents(); send({ t: 'chats', list: chats.map(summary) }); }
+    if (stateDir && fresh) { fs.writeFileSync(seededMark, new Date().toISOString() + '\n'); }
     setTimeout(() => send({ t: 'pairStart' }), lan ? 1500 : 300);
     // A new pairing code every 2 minutes, as the editor's QR code would be opened again.
     setInterval(() => send({ t: 'pairStart' }), 110000);
   });
+}
+
+/** The demo projects' agents: chats of this fake window (their session ids are `s-<chat id>`). */
+function seedAgents() {
+  const agent = (id, nickname, tool, label, color, st, title, items = []) => {
+    state[id] = { meta: baseMeta(nickname, tool, label, color, st), items };
+    chats.push({ id, title });
+  };
+  agent('c11', 'Lucky Jack', 'codex', 'Home', '#7ea7ff', 'idle', 'Makbuz PDF');
+  agent('c12', 'Kara Murat', 'claude', 'Work', '#d97757', 'running', 'Rapor filtreleri');
+  agent('c13', 'Gözcü Nazlı', 'gemini', 'Work', '#4f8ef7', 'idle', 'İnceleme: Makbuz PDF');
+  agent('c14', 'Kalfa Nuri', 'claude', 'Work', '#d97757', 'idle', 'Planla: Bağlantı iyileştirmesi', [
+    { id: 'k1', kind: 'user', text: 'Bağlantı iyileştirmesini planla. Tailscale öncelikli, bugünkü sürüme girsin.', label: null, time: Date.now() - 600000 },
+    { id: 'k2', kind: 'agent', text: 'Ağacı kurdum: 3 başlık, 6 öğe. Algılama ve Tailscale **birlikte**, kuyruk onlardan **sonra**.' },
+  ]);
 }
 
 /**
@@ -236,18 +270,7 @@ async function seedProjects(op, home, chatsChanged) {
     }
     return dir;
   };
-  // The agents: chats of this window (their session ids are `s-<chat id>`).
-  const agent = (id, nickname, tool, label, color, st, title, items = []) => {
-    state[id] = { meta: baseMeta(nickname, tool, label, color, st), items };
-    chats.push({ id, title });
-  };
-  agent('c11', 'Lucky Jack', 'codex', 'Home', '#7ea7ff', 'idle', 'Makbuz PDF');
-  agent('c12', 'Kara Murat', 'claude', 'Work', '#d97757', 'running', 'Rapor filtreleri');
-  agent('c13', 'Gözcü Nazlı', 'gemini', 'Work', '#4f8ef7', 'idle', 'İnceleme: Makbuz PDF');
-  agent('c14', 'Kalfa Nuri', 'claude', 'Work', '#d97757', 'idle', 'Planla: Bağlantı iyileştirmesi', [
-    { id: 'k1', kind: 'user', text: 'Bağlantı iyileştirmesini planla. Tailscale öncelikli, bugünkü sürüme girsin.', label: null, time: Date.now() - 600000 },
-    { id: 'k2', kind: 'agent', text: 'Ağacı kurdum: 3 başlık, 6 öğe. Algılama ve Tailscale **birlikte**, kuyruk onlardan **sonra**.' },
-  ]);
+  seedAgents();
   chatsChanged();
   const bind = (project, item, chat, nickname, account, role, tool) => must('item.bind', { project, item, sessionId: `s-${chat}`, nickname, account, role, tool });
   const ids = (made) => { const out = {}; const walk = (list) => { for (const x of list) { out[x.number] = x.id; walk(x.children || []); } }; walk(made.items); return out; };

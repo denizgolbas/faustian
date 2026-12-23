@@ -13,6 +13,7 @@ import type { ChatSummary } from '../../link/connection';
 import { resetText } from '../../link/usage';
 import { ago } from '../../now/model';
 import { useLastSeen } from '../../now/hooks';
+import { headlineOf } from '../../now/headline';
 import { commandOf, useInbox, type InboxCard } from '../../now/inbox';
 import { post, useDecisions } from '../../now/decide';
 import { Swipe } from '../../now/Swipe';
@@ -164,12 +165,14 @@ function Who({ name, color, tool, where, kind }: { name: string; color?: string;
 function PermCard({ card, computer, hero, onAllow, onDeny }: { card: Extract<InboxCard, { kind: 'perm' }>; computer: string; hero: boolean; onAllow: () => void; onDeny: () => void }) {
   const { chat, q } = card;
   const open = () => router.push({ pathname: '/permission', params: { key: chat.key } });
+  const p = usePalette();
   const command = commandOf(q);
+  const h = q ? headlineOf(q.item, command, B.headline) : null;
   return (
     <Card tone={hero ? 'hero' : undefined} testID="now-waiting" onPress={open}>
       <Who name={chat.nickname} color={chat.color} tool={chat.tool} where={[chat.project, computer]} kind={{ icon: 'term', text: N.kindPerm, tone: 'wait' }} />
-      <Txt v="t2" style={{ marginTop: 16 }} numberOfLines={3}>{!q ? N.wantsThis : command ? N.wantsCommand : q.text}</Txt>
-      {command ? <View style={{ marginTop: 12 }}><Cmd text={command} lines={2} /></View> : null}
+      <Txt v="t2" style={{ marginTop: 16 }} numberOfLines={3}>{!q ? N.wantsThis : h ? h.wants : command ? N.wantsCommand : q.text}</Txt>
+      {command ? <View style={{ marginTop: 12 }}><Cmd text={command} lines={2} /></View> : h && q?.text ? <Txt v="co" color={p.tx2} style={{ marginTop: 6 }} numberOfLines={2}>{q.text}</Txt> : null}
       {q?.pair ? (
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
           <Button testID="now-deny" title={N.deny} onPress={onDeny} style={{ flex: 1 }} />

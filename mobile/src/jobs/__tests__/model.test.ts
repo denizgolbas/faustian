@@ -1,9 +1,10 @@
 // What the jobs, accounts, history and code screens work out from the computer's answers.
 import {
   accountName, accountsFrom, askText, bars, byGroup, clock, dayLabel, describeCron, emptiest, fileChanges, fillsAt, firstToFill,
-  freeOrder, historyFrom, readingsOf, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
+  freeOrder, historyFrom, localSchedule, shiftCron, zoneGap, zoneOffset, readingsOf, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
   trAtTime, trLocative, untilText, weekStrip,
 } from '../model';
+import { percent, percentIn, W } from '../../i18n';
 
 const H = 3600000;
 const DAY = 24 * H;
@@ -224,4 +225,64 @@ test('the usage a row shows: the 5-hour and the weekly window, else the fullest,
   expect(readingsOf([week])).toEqual([{ name: 'winWeek', percent: 31 }]);
   expect(readingsOf([{ name: 'winDay', percent: 12 }, { name: 'winMonth', percent: 40 }])).toEqual([{ name: 'winMonth', percent: 40 }]);
   expect(readingsOf([])).toEqual([]);
+});
+
+// ---- A job's time on the phone's clock ----
+
+const TRZ = { ...TR, zoneAt: '{0} saatiyle {1}' };
+const utc = () => 0;
+// 1 June 2026, 11:00 UTC: Tokyo is 9 hours ahead, New York 4 hours behind (summer time).
+const JUNE = Date.UTC(2026, 5, 1, 11, 0);
+
+test('a named zone\'s offset comes from Intl; an unknown one gives nothing', () => {
+  expect(zoneOffset('Asia/Tokyo', JUNE)).toBe(540);
+  expect(zoneOffset('America/New_York', JUNE)).toBe(-240);
+  expect(zoneOffset('America/New_York', Date.UTC(2026, 0, 15, 12))).toBe(-300);
+  expect(zoneOffset('Nowhere/City', JUNE)).toBeNull();
+});
+
+test('the gap between the phone\'s clock and a schedule\'s zone', () => {
+  expect(zoneGap('0 14 * * *', 'Asia/Tokyo', JUNE, JUNE, utc)).toBe(-540);
+  expect(zoneGap('0 14 * * *', 'Asia/Tokyo', JUNE, JUNE, () => 540)).toBe(0);
+  // The computer's own clock: read off a run it worked out (14:00 there is 13:00 here).
+  expect(zoneGap('0 14 * * *', 'local', Date.UTC(2026, 5, 1, 13, 0), JUNE, utc)).toBe(-60);
+  expect(zoneGap('0 23 * * *', 'local', Date.UTC(2026, 5, 2, 1, 30), JUNE, utc)).toBe(150);
+  expect(zoneGap('0 14 * * *', 'local', null, JUNE, utc)).toBe(0);
+  expect(zoneGap('*/15 * * * *', 'local', JUNE, JUNE, utc)).toBe(0);
+  // An unknown zone falls back to the run time.
+  expect(zoneGap('0 14 * * *', 'Nowhere/City', Date.UTC(2026, 5, 1, 12, 0), JUNE, utc)).toBe(-120);
+});
+
+test('a cron line moved onto the phone\'s clock, its days too when it crosses midnight', () => {
+  expect(shiftCron('0 14 * * *', -60)).toBe('0 13 * * *');
+  expect(shiftCron('30 9 * * 1-5', 0)).toBe('30 9 * * 1-5');
+  expect(shiftCron('30 9 * * 1-5', 150)).toBe('0 12 * * 1-5');
+  expect(shiftCron('0 2 * * 1-5', -180)).toBe('0 23 * * 0,1,2,3,4');
+  expect(shiftCron('0 22 * * 5', 180)).toBe('0 1 * * 6');
+  expect(shiftCron('0 22 * * 6', 180)).toBe('0 1 * * 0');
+  expect(shiftCron('*/15 * * * *', 60)).toBe('*/15 * * * *');
+  expect(shiftCron('0 9 1 * *', 60)).toBe('0 9 1 * *');
+});
+
+test('a job\'s schedule shows the phone\'s time, and its own zone only when that differs', () => {
+  // Same zone: just the time.
+  expect(localSchedule('0 14 * * *', 'Asia/Tokyo', JUNE, TRZ, { local: () => 540, now: JUNE })).toBe('Her gün 14:00');
+  // Another zone: the phone's time first, then the zone's own.
+  expect(localSchedule('0 14 * * *', 'Asia/Tokyo', JUNE, TRZ, { local: () => 480, now: JUNE })).toBe('Her gün 13:00 · Tokyo saatiyle 14:00');
+  expect(localSchedule('0 9 * * 1-5', 'America/New_York', JUNE, TRZ, { local: utc, now: JUNE })).toBe('Hafta içi her gün 13:00 · New York saatiyle 09:00');
+  expect(localSchedule('0 22 * * 5', 'America/New_York', JUNE, TRZ, { local: utc, now: JUNE })).toBe('Cumartesi 02:00 · New York saatiyle 22:00');
+  // The computer's own clock, told apart by a run time: named by the computer.
+  expect(localSchedule('0 14 * * *', 'local', Date.UTC(2026, 5, 1, 13, 0), TRZ, { local: utc, computer: 'Mac mini', now: JUNE })).toBe('Her gün 13:00 · Mac mini saatiyle 14:00');
+  expect(localSchedule('0 14 * * *', 'local', Date.UTC(2026, 5, 1, 14, 0), TRZ, { local: utc, computer: 'Mac mini', now: JUNE })).toBe('Her gün 14:00');
+  // What the phone does not word keeps the computer's words.
+  expect(localSchedule('0 9 1 * *', 'Asia/Tokyo', JUNE, TRZ, { local: utc, fallback: 'ayın 1’i 09:00', now: JUNE })).toBe('ayın 1’i 09:00');
+});
+
+test('a percent in either language, the sign where each writes it', () => {
+  expect(percentIn('tr', 39)).toBe('%39');
+  expect(percentIn('en', 39)).toBe('39%');
+  expect(percentIn('tr', 82.6)).toBe('%83');
+  expect(percentIn('en', null)).toBe('—');
+  expect(percentIn('tr', NaN)).toBe('—');
+  expect(percent(39)).toBe(W.cancel === 'Vazgeç' ? '%39' : '39%');
 });

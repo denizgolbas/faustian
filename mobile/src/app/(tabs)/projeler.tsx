@@ -14,6 +14,7 @@ import type { Indexed } from '../../projects/model';
 import { useDockInset } from '../../b/Dock';
 import { Empty, Segs } from '../../projects/parts';
 import { cardOf, rankOf } from '../../projects/view';
+import { percent } from '../../i18n';
 import { fillP, PW } from '../../projects/words';
 
 export default function Projects() {
@@ -105,7 +106,7 @@ function ProjectCard({ P, computer, chats, accounts, onPress }: { P: Indexed; co
         </View>
       ) : w.kind !== 'empty' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 18 }}>
-          <Text style={{ fontFamily: TYPE.d1.fontFamily, fontSize: 28, lineHeight: 30, fontWeight: '700', color: c.quiet ? pal.tx2 : pal.tx, fontVariant: ['tabular-nums'] }}>%{c.percent}</Text>
+          <Text style={{ fontFamily: TYPE.d1.fontFamily, fontSize: 28, lineHeight: 30, fontWeight: '700', color: c.quiet ? pal.tx2 : pal.tx, fontVariant: ['tabular-nums'] }}>{percent(c.percent)}</Text>
           {c.segs.length ? <Segs parts={c.segs} dim={c.quiet} /> : <View style={{ flex: 1 }}><Bar thin value={c.percent / 100} /></View>}
         </View>
       ) : null}

@@ -56,6 +56,12 @@ const en = {
     faceIdAlways: 'Allow it always',
     faceIdAllow: 'Allow it',
   },
+  /** A permission's headline from what it does (now/headline.ts). */
+  headline: {
+    wants: { tests: 'Wants to run the tests', install: 'Wants to install packages', read: 'Wants to look at files', gitRead: 'Wants to look at the repository', commit: 'Wants to commit', push: 'Wants to push changes', network: 'Wants to go online', edit: 'Wants to change a file', delete: 'Wants to delete a file' },
+    ask: { tests: 'Run the tests?', install: 'Install packages?', read: 'Look at the files?', gitRead: 'Look at the repository?', commit: 'Commit?', push: 'Push to the remote?', network: 'Go online?', edit: 'Change the file?', delete: 'Delete the file?' },
+    note: { readOnly: 'Only reads. Changes no files.', install: 'Downloads packages and changes the project\'s files.', push: 'Sends the changes to the remote; hard to take back.', network: 'Connects to the internet from this computer.', delete: 'A deleted file may not come back.' },
+  },
   question: {
     asks: '{0} asks',
     other: 'Write something else',
@@ -205,6 +211,11 @@ const tr: typeof en = {
     gone: 'Bu soru cevaplandı ya da artık yok.',
     faceIdAlways: 'Her zaman izin ver',
     faceIdAllow: 'İzin ver',
+  },
+  headline: {
+    wants: { tests: 'Testleri çalıştırmak istiyor', install: 'Paket kurmak istiyor', read: 'Dosyalara bakmak istiyor', gitRead: 'Depoya bakmak istiyor', commit: 'Commit atmak istiyor', push: 'Değişiklikleri göndermek istiyor', network: 'İnternete bağlanmak istiyor', edit: 'Bir dosyayı değiştirmek istiyor', delete: 'Bir dosyayı silmek istiyor' },
+    ask: { tests: 'Testleri çalıştırsın mı?', install: 'Paket kursun mu?', read: 'Dosyalara baksın mı?', gitRead: 'Depoya baksın mı?', commit: 'Commit atsın mı?', push: 'Uzak depoya göndersin mi?', network: 'İnternete bağlansın mı?', edit: 'Dosyayı değiştirsin mi?', delete: 'Dosyayı silsin mi?' },
+    note: { readOnly: 'Yalnızca okur. Dosya değiştirmez.', install: 'Paketleri internetten indirir, proje dosyalarını değiştirir.', push: 'Değişiklikleri uzak depoya gönderir; geri almak zordur.', network: 'Bu bilgisayardan internete bağlanır.', delete: 'Silinen dosya geri gelmeyebilir.' },
   },
   question: {
     asks: '{0} soruyor',
