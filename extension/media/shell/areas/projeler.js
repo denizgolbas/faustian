@@ -341,7 +341,7 @@
     const q = d('q');
     const head = d('t clk', s('num', numText(it)), h('b', { class: 'grow', style: 'font-weight:500' }, it.title));
     if (it.pr) { head.append(s('faint', prNum(it.pr))); }
-    head.addEventListener('click', () => act('review', it));
+    head.addEventListener('click', () => openReview(it));
     q.append(head);
     if (it.criteria && it.criteria.length) {
       const c = d('crit');
@@ -353,9 +353,9 @@
     const row = d('row');
     if (!it.criteria || !it.criteria.length) { row.style.marginTop = '8px'; }
     if (reviewer) {
-      row.append(h('span', { class: 'faint grow', style: 'font-size:11.5px' }, `İnceleyen: ${reviewer.nickname || 'ajan'}`), btn('Yeniden aç', 'sm ghost', () => act('reopen', it)), btn('Kabul et', 'sm primary', (e) => { e.disabled = true; act('accept', it); }));
+      row.append(h('span', { class: 'faint grow', style: 'font-size:11.5px' }, `İnceleyen: ${reviewer.nickname || 'ajan'}`), btn('İncele', 'sm', () => openReview(it)), btn('Kabul et', 'sm primary', (e) => { e.disabled = true; act('accept', it); }));
     } else {
-      row.append(h('span', { class: 'faint grow', style: 'font-size:11.5px' }, 'Henüz incelenmedi'), btn('İnceleyen ajan başlat', 'sm', () => act('askReviewer', it)));
+      row.append(h('span', { class: 'faint grow', style: 'font-size:11.5px' }, 'Henüz incelenmedi'), btn('İncele', 'sm ghost', () => openReview(it)), btn('İnceleyen ajan başlat', 'sm', () => act('askReviewer', it)));
     }
     q.append(row);
     return q;
@@ -451,7 +451,7 @@
     const hov = d('hov');
     if (ready(it)) { hov.append(btn('Başlat', 'sm', () => act('start', it))); }
     if (!par && ['running', 'reopened'].includes(it.status) && chat) { hov.append(btn('Sohbet', 'sm', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' }))); }
-    if (!par && ['done', 'toReview'].includes(it.status)) { hov.append(btn('İncele', 'sm', () => act('review', it))); }
+    if (!par && ['done', 'toReview'].includes(it.status)) { hov.append(btn('İncele', 'sm', () => openReview(it))); }
     if (par) { hov.append(btn('Aç', 'sm', () => ui({ node: it.id, item: '' }))); }
     hov.append(btn('…', 'sm ghost', () => act('open', it), 'Öğenin sayfası'));
     row.append(hov);
@@ -563,7 +563,7 @@
       const f = d('f', chat ? av(chat, 'sm', true) : null);
       if (it.pr) { f.append(s('chip', icon('pr'), `${prNum(it.pr)}`)); }
       if (it.criteria && it.criteria.length) { f.append(s('faint', `${it.criteria.filter((c) => c.done).length}/${it.criteria.length} ölçüt`)); }
-      card.append(f, d('f', s('grow'), btn('İncele', 'sm', () => act('review', it))));
+      card.append(f, d('f', s('grow'), btn('İncele', 'sm', (e) => { e.stopPropagation && e.stopPropagation(); openReview(it); })));
     } else {
       card.append(d('f', s('faint', `✓ kabul${it.pr ? ` · ${prNum(it.pr)}` : ''}`)));
     }
@@ -1298,7 +1298,227 @@
 
   // ------------------------------------------------------------------ the page
 
-  const VIEWS = { agac, pano, harita, akis, kadro, planla, sohbet };
+
+  // ------------------------------------------------------------------ İnceleme (9-inceleme), a work item's review
+
+  const openReview = (it) => ui({ project: P.id, item: it.id, view: 'inceleme' });
+  let reviewTab = 'olcut';
+  const since = (iso) => { const t = typeof iso === 'number' ? iso : Date.parse(iso); if (!t) { return ''; } const m = Math.max(0, Math.round((D.now - t) / 60000)); return m < 1 ? 'şimdi' : m < 60 ? `${m} dk önce` : m < 1440 ? `${Math.round(m / 60)} sa önce` : `${Math.round(m / 1440)} gün önce`; };
+  /** Comments written on diff lines, per item: `item -> [{ file, line, text }]`; they go out with Yeniden aç. */
+  const lineNotes = new Map();
+  let noteAt = null; // { item, file, line } where a comment is being written
+
+  function reviewQueueColumn() {
+    const col = h('aside', 'panel rq');
+    col.append(d('row rqh', s('h-label grow', 'İnceleme kuyruğu'), s('faint', D.queue.length)));
+    const list = keepScroll(d('rql'), 'review-queue');
+    if (!D.queue.length) { list.append(d('none', 'İncelenecek öğe yok.')); }
+    for (const q of D.queue) {
+      const p0 = q.project === P.id ? P : indexProject(D.projects.find((x) => x.id === q.project) || { items: [] });
+      const it = p0.byId && p0.byId.get(q.item);
+      if (!it) { continue; }
+      const saved = P; P = p0;
+      const chat = lastChat(it);
+      const crit = it.criteria || [];
+      const met = q.met;
+      const row = d(`qi clk${D.sel.item === it.id ? ' on' : ''}`, chat ? av(chat, 'sm', true) : d('av sm', '·'), d(null, d('n', `${numText(it) ? `${numText(it)} ` : ''}${it.title}`), d('s', crit.length ? s(`cr ${met === crit.length ? 'ok' : 'part'}`, `${met}/${crit.length} ölçüt`) : null, [q.files !== null ? `${q.files} dosya` : '', q.project === saved.id ? since(it.updated) : q.projectTitle].filter(Boolean).join(' · '))));
+      P = saved;
+      row.addEventListener('click', () => ui({ project: q.project, item: it.id, view: 'inceleme' }));
+      list.append(row);
+    }
+    col.append(list, d('rqf', 'Kabul edilen öğe kuyruktan çıkar; yeniden açılan, ajanına geri gider.'));
+    return col;
+  }
+
+  /** "Ölçütler": each criterion with what the worker claimed and what the reviewer found. */
+  function criteriaList(it, R) {
+    const box = d('crit2');
+    const crit = it.criteria || [];
+    if (!crit.length) { box.append(d('pj-empty', 'Bu öğenin kabul ölçütü yok. Öğenin sayfasından ekleyebilirsin.')); }
+    const rv = R.review && R.review.criteria || [];
+    crit.forEach((c, n) => {
+      const claim = R.claims[n];
+      const seen = rv[n];
+      const bad = seen ? !seen.met : !c.done && claim && !claim.met;
+      const ok = seen ? seen.met : c.done || (claim && claim.met);
+      const row = d(`ci${bad ? ' warn' : ''}`, s(`ck ${ok ? 'ok' : bad ? 'no' : 'open'}`, ok ? '✓' : bad ? '!' : '○'));
+      const body = d(null, c.text);
+      if (claim && claim.evidence) { body.append(d('e', b('Ajan: '), claim.evidence)); }
+      if (seen && seen.evidence) { body.append(d('e', b('İnceleyici: '), seen.evidence)); }
+      if (!claim && !seen) { body.append(d('e', ok ? 'İşaretli' : 'Henüz kanıt yok')); }
+      row.append(body, d('ev', claim ? s(null, claim.met ? 'ajan: tamam' : 'ajan: eksik') : null, seen ? s(null, seen.met ? 'inceleyici: tamam' : 'inceleyici: eksik') : null));
+      box.append(row);
+    });
+    for (const f of (R.review && R.review.findings) || []) {
+      box.append(d('ci warn', s('ck no', '!'), d(null, f.text, d('e', b('İnceleyici: '), `${f.severity === 'high' ? 'önemli' : f.severity === 'low' ? 'küçük' : 'orta'} bulgu`)), d('ev', f.file ? s(null, `${f.file.split('/').pop()}${f.line ? `:${f.line}` : ''}`) : null)));
+    }
+    return box;
+  }
+
+  /** One file of the branch's diff, with the reviewer's findings and the user's comments on their lines. */
+  function diffFile(it, R, f, focus) {
+    const notes = (lineNotes.get(it.id) || []).filter((x) => x.file === f.path);
+    const finds = ((R.review && R.review.findings) || []).filter((x) => x.file && (f.path === x.file || f.path.endsWith(`/${x.file}`) || x.file.endsWith(f.path)));
+    const box = d('diff');
+    box.append(d('dfh', s('f grow', f.from ? `${f.from} → ${f.path}` : f.path), f.status === 'A' ? s('faint', 'yeni') : f.status === 'D' ? s('faint', 'silindi') : null, s('plus', `+${f.add}`), s('minus', `−${f.del}`), notes.length + finds.length ? s('faint', `· ${notes.length + finds.length} yorum`) : null));
+    const code = d('code');
+    const thread = (line) => {
+      const here = [...finds.filter((x) => x.line === line).map((x) => ({ who: 'İnceleyici', text: x.text, rv: true })), ...notes.filter((x) => x.line === line).map((x) => ({ who: 'Sen', text: x.text }))];
+      const writing = noteAt && noteAt.item === it.id && noteAt.file === f.path && noteAt.line === line;
+      if (!here.length && !writing) { return null; }
+      const t = d('thread');
+      here.forEach((x, i) => { const w = d('who3', h('div', { class: 'av xs', style: `--c:var(${x.rv ? '--a-blue' : '--ember'})` }, x.rv ? 'İN' : 'S'), b(x.who)); t.append(d(i ? 'rep' : null, w, d(null, x.text))); });
+      if (writing) {
+        const key = `note-${it.id}`;
+        const ta = field('textarea', key, { rows: 2, placeholder: `${line}. satıra yorum… (Enter ile ekle)` });
+        const save = () => { const v = (texts.get(key) || '').trim(); if (!v) { return; } texts.delete(key); lineNotes.set(it.id, [...(lineNotes.get(it.id) || []), { file: f.path, line, text: v }]); noteAt = null; draw(); };
+        ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === 'Escape') { noteAt = null; draw(); } });
+        t.append(d(here.length ? 'rep' : null, ta, d('row', s('grow'), btn('Vazgeç', 'sm ghost', () => { noteAt = null; draw(); }), btn('Ekle', 'sm primary', save))));
+      }
+      return t;
+    };
+    // With focus, only the lines around the comments are shown (the Ölçütler tab), as the mockup does.
+    const marks = [...finds.map((x) => x.line), ...notes.map((x) => x.line)].filter(Boolean);
+    const near = (n) => !focus || !marks.length || marks.some((m) => Math.abs(m - n) <= 3);
+    let gap = false;
+    for (const l of f.lines) {
+      if (focus && marks.length) {
+        if (l.m === '@' || !l.n || !near(l.n)) { gap = true; continue; }
+        if (gap && code.childNodes.length) { code.append(d('hunk', '⋯')); }
+        gap = false;
+      }
+      if (l.m === '@') { code.append(d('hunk', l.t ? `@@ ${l.t}` : '@@')); continue; }
+      const row = d(`${l.m === '+' ? 'add' : l.m === '-' ? 'del' : ''}${l.n ? ' clk' : ''}`, s('ln', l.n || ''), s('mk', l.m === ' ' ? '' : l.m), document.createTextNode(l.t));
+      if (l.n) { row.title = 'Bu satıra yorum yaz'; row.addEventListener('click', () => { noteAt = { item: it.id, file: f.path, line: l.n }; draw(); }); }
+      code.append(row);
+      const t = l.n ? thread(l.n) : null;
+      if (t) { code.append(t); }
+    }
+    if (f.more && !focus) { code.append(d('hunk', `… ${f.more} satır daha`)); }
+    box.append(code);
+    return box;
+  }
+
+  function inceleme() {
+    const R = D.review;
+    const it = R && P.byId.get(R.item);
+    if (!it) {
+      const cen = h('section', 'panel cen rvc');
+      cen.append(d('pj-empty', 'İncelenecek öğe yok. Bir ajan işini bitirince burada görünür.'));
+      return [reviewQueueColumn(), cen, h('aside', 'panel rp4')];
+    }
+    const cen = h('section', 'panel cen rvc');
+    const worker = R.worker;
+    const acc = worker && accountOf(worker.account);
+    const live = worker && liveOf(worker);
+    const [tone, word] = it.status === 'accepted' ? ['run', 'KABUL'] : it.status === 'reopened' ? ['ember', 'YENİDEN AÇILDI'] : ['wait', 'İNCELEMEDE'];
+    const meta = d('meta');
+    if (worker) { meta.append(av(worker, 'xs'), h('span', { style: 'font-size:12.5px' }, worker.nickname || 'Ajan')); }
+    if (acc) { meta.append(s('chip', logo(acc.tool), b(`${acc.toolName} ${acc.label}`), live && live.model ? ` · ${live.model}` : '')); }
+    if (it.branch) { meta.append(s('chip', icon('branch'), b(it.branch), ` → ${R.base}`)); }
+    if (R.files.length) { meta.append(s('chip', s('plus', `+${R.add}`), s('minus', `−${R.del}`), ` · ${R.files.length} dosya`)); }
+    if (R.since) { const mins = Math.max(1, Math.round((D.now - R.since) / 60000)); meta.append(s('chip', mins < 60 ? `${mins} dk` : `${Math.round(mins / 60)} sa`)); }
+    cen.append(d('ph', crumb(it), d('row', h('h1', { class: 'grow' }, `${numText(it) ? `${numText(it)} ` : ''}${it.title}`), s(`tag ${tone}`, word)), meta));
+    const crit = it.criteria || [];
+    const metN = crit.filter((c, n) => (R.review && R.review.criteria[n] ? R.review.criteria[n].met : c.done || (R.claims[n] && R.claims[n].met))).length;
+    const tabs = d('tabs');
+    const TABS = [['olcut', 'Ölçütler', crit.length ? `${metN}/${crit.length}` : ''], ['degisiklik', 'Değişiklikler', R.files.length || ''], ['test', 'Testler', R.tests.length || ''], ['sohbet', 'Sohbet', '']];
+    if (!TABS.some((t) => t[0] === reviewTab)) { reviewTab = 'olcut'; }
+    for (const [k, label, n] of TABS) { tabs.append(h('a', { class: reviewTab === k ? 'on' : '', onclick: () => { reviewTab = k; draw(); } }, label, n !== '' ? h('small', null, String(n)) : null)); }
+    cen.append(tabs);
+    const body = keepScroll(d('rvb'), `review-${it.id}-${reviewTab}`);
+    if (reviewTab === 'olcut') {
+      body.append(criteriaList(it, R));
+      // The files the reviewer pointed at, so the finding and its code are seen together.
+      const pointed = R.files.filter((f) => ((R.review && R.review.findings) || []).some((x) => x.file && (f.path === x.file || f.path.endsWith(`/${x.file}`))) || (lineNotes.get(it.id) || []).some((x) => x.file === f.path));
+      const mine = (f) => ((lineNotes.get(it.id) || []).some((x) => x.file === f.path) ? 0 : 1);
+      pointed.sort((x, y) => mine(x) - mine(y));
+      for (const f of pointed.slice(0, 3)) { body.append(diffFile(it, R, f, true)); }
+    } else if (reviewTab === 'degisiklik') {
+      if (R.loading) { body.append(d('pj-empty', 'Değişiklikler okunuyor…')); }
+      else if (!R.files.length) { body.append(d('pj-empty', R.diffError || `${R.base} dalına göre değişiklik yok.`)); }
+      for (const f of R.files) { body.append(diffFile(it, R, f)); }
+    } else if (reviewTab === 'test') {
+      if (!R.tests.length) { body.append(d('pj-empty', 'Ajanın sohbetinde test çalıştırılmamış (ya da sohbet kapalı).')); }
+      for (const t of R.tests) { body.append(d('trow', s(`dot ${t.status === 'completed' ? 'ok' : t.status === 'failed' ? 'err' : 'run'}`), h('code', { class: 'grow' }, t.cmd), s('faint', t.status === 'completed' ? 'geçti' : t.status === 'failed' ? 'kaldı' : 'sürüyor'))); }
+    } else {
+      if (!R.messages.length) { body.append(d('pj-empty', worker ? 'Ajanın sohbeti kapalı.' : 'Bu öğenin sohbeti yok.')); }
+      for (const m of R.messages) {
+        if (m.kind === 'user') { body.append(d('me2', m.text)); } else if (m.kind === 'agent' && m.text) { body.append(d('ag3', worker ? av(worker, 'xs') : null, d('body', m.text))); }
+      }
+      if (worker) { body.append(d('row', btn('Sohbete dön', 'sm', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' })))); }
+    }
+    cen.append(body);
+    // Kabul et / Yeniden aç: what happens next, said plainly.
+    const notes = lineNotes.get(it.id) || [];
+    const key = `reopen-${it.id}`;
+    const nx = d('nx grow');
+    if (R.waiting.length) { nx.append('Kabul edilince sırada bekleyen ', b(R.waiting.map((x) => `${x.number} ${x.title}`.trim()).join(', ')), ' başlayabilir.'); } else { nx.append('Kabul edilince öğe biter; dalı birleştirmek sana kalır.'); }
+    nx.append(h('br'), s('faint', `Yeniden açılırsa yorumlar ${worker ? worker.nickname || 'ajana' : 'ajana'}${worker ? '\'e' : ''} gider.`));
+    const can = ['done', 'toReview'].includes(it.status);
+    const reopenText = () => [...notes.map((x) => `- ${x.file}:${x.line} ${x.text}`), (texts.get(key) || '').trim()].filter(Boolean).join('\n');
+    const reopen = btn(notes.length ? `Yeniden aç · ${notes.length} yorumla` : 'Yeniden aç', '', (e) => {
+      const text = reopenText();
+      if (!text) { const ta = document.querySelector(`[data-keep="${key}"]`); if (ta) { ta.focus(); } return; }
+      e.disabled = true; texts.delete(key); lineNotes.delete(it.id); act('reopen', it, { text });
+    });
+    const accept = btn('Kabul et', 'primary', (e) => { e.disabled = true; act('accept', it); });
+    reopen.disabled = !can; accept.disabled = !can;
+    const say = field('textarea', key, { rows: 1, placeholder: 'Ajana not… (Yeniden aç ile gider)' });
+    cen.append(d('decide', nx, say, reopen, accept));
+    return [reviewQueueColumn(), cen, reviewRight(it, R)];
+  }
+
+  function reviewRight(it, R) {
+    const col = keepScroll(h('aside', 'panel rp4'), 'review-right');
+    const blk = d('blk', h('h3', null, 'İnceleyici ajan'));
+    const rv = R.reviewer;
+    if (rv) {
+      const acc = accountOf(rv.account);
+      const live = liveOf(rv);
+      const box = d('rvbox', d('row', av(rv, 'sm', true), b(rv.nickname || 'İnceleyici'), s('faint', ` · ${[live && live.model, acc ? `${acc.toolName} ${acc.label}` : rv.account].filter(Boolean).join(' · ')}`)));
+      const r = R.review;
+      if (r) {
+        const cm = r.criteria.filter((c) => c.met).length;
+        const sum = d('sum');
+        if (r.criteria.length) { sum.append('Ölçütleri tek tek denedi: ', b(`${cm}'i tamam`), r.criteria.length - cm ? [', ', b(`${r.criteria.length - cm}'i eksik`)] : '', '. '); }
+        if (r.findings.length) { sum.append(b(`${r.findings.length} bulgu`), ' yazdı. '); }
+        if (r.verdict) { sum.append(r.verdict === 'accept' ? 'Kabul öneriyor' : 'Yeniden açılmasını öneriyor', r.applied ? ' (uyguladı).' : '; karar senin.'); }
+        if (r.comment) { sum.append(d('cm', r.comment)); }
+        if (!sum.childNodes.length) { sum.append('İncelemesini yazdı.'); }
+        box.append(sum);
+      } else {
+        box.append(d('sum', live && live.state === 'running' ? 'İnceliyor…' : 'Henüz bir sonuç yazmadı.'));
+      }
+      box.append(d('row', s('grow'), btn('Sohbeti aç', 'sm ghost', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'reviewer' }))));
+      blk.append(box);
+    } else {
+      blk.append(d('rvbox', d('sum', 'Başka bir ajan bu öğeyi ölçütlerine göre inceleyebilir; bulduklarını burada ve satırların altında görürsün.'), d('row', s('grow'), btn('İnceleyen ajan başlat', 'sm primary', () => act('askReviewer', it)))));
+    }
+    col.append(blk);
+    if (R.tests.length) {
+      const tb = d('blk', h('h3', null, 'Testler'));
+      const g = d('tst');
+      for (const t of R.tests.slice(-5)) { g.append(h('span', { class: 'mono ell' }, t.cmd), s(t.status === 'completed' ? 'okc' : t.status === 'failed' ? 'errc' : 'wc', t.status === 'completed' ? 'geçti' : t.status === 'failed' ? 'kaldı' : 'sürüyor')); }
+      tb.append(g);
+      col.append(tb);
+    }
+    const fb = d('blk', h('h3', null, 'Değişen dosyalar'));
+    if (!R.files.length) { fb.append(d('faint', R.loading ? 'Okunuyor…' : R.diffError || 'Değişiklik yok.')); }
+    const g = d('tst');
+    for (const f of R.files.slice(0, 8)) {
+      const name = h('span', { class: 'mono ell clk' }, f.path.split('/').slice(-2).join('/'));
+      name.title = f.path;
+      name.addEventListener('click', () => { reviewTab = 'degisiklik'; draw(); });
+      g.append(name, h('span', { class: 'mono' }, s('plus', `+${f.add}`), f.del ? s('minus', ` −${f.del}`) : ''));
+    }
+    fb.append(g);
+    if (R.files.length > 8) { fb.append(d('faint', `ve ${R.files.length - 8} dosya daha`)); }
+    col.append(fb);
+    return col;
+  }
+
+  const VIEWS = { agac, pano, harita, akis, kadro, planla, sohbet, inceleme };
   let lastState = null;
   function draw() { if (lastState) { lastState.redraw(); } }
 
