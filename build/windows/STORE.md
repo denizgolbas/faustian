@@ -6,7 +6,8 @@ for an individual in Turkey needs a cloud HSM, and Azure Artifact Signing is ope
 only in the US and Canada.
 
 This guide covers what the package is, the one-time setup in Partner Center, the first submission,
-and how updates work afterwards.
+and how updates work afterwards. To send the package again after the denial of
+`unvirtualizedResources`, follow [`STORE-resubmit.md`](STORE-resubmit.md), step by step.
 
 ## The package
 
@@ -220,15 +221,9 @@ Add **English (United States)** and **Turkish (Turkey)**. The package declares b
   For Turkish, translate it, or start from the Turkish strings in `site/i18n/tr.json`.
 - **What's new in this version:** the release notes of the tag.
 - **Product features:** the bold lead-ins of the README's feature list, one per line.
-- **Screenshots** (desktop, PNG, at least 1366 × 768): convert the site's pictures. On a Mac:
-
-  ```sh
-  mkdir -p store-shots
-  for n in overview chat docker mcp stats preview; do sips -s format png "site/images/$n.webp" --out "store-shots/$n.png"; done
-  ```
-
-  `overview` is the best first screenshot. Add a caption for each, taken from the alt text on the
-  site.
+- **Screenshots** (desktop, PNG, 1366 × 768 to 3840 × 2160, up to 10): Microsoft's rules, the new
+  window's screenshots in `store-screenshots/` with their order and captions, and when to use the
+  site's pictures instead are in [`STORE-resubmit.md`](STORE-resubmit.md#screenshots).
 - **Store logos:** optional. The Store uses the package's own logo.
 - **Search terms:** coding agent, Claude Code, Codex, Gemini CLI, AI editor, VSCodium, MCP.
 - **Copyright:** © Faustian contributors, MIT License.
