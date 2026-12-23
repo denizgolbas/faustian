@@ -32,6 +32,8 @@ function start(home, args, extra) {
   return r;
 }
 const run = (home, args, extra) => start(home, args, extra).done;
+/** The pairing link a terminal printed, once its whole line is there (output comes in pieces). */
+const linkIn = (out) => { const m = /(faustian-pair:\S+)\r?\n/.exec(out); return m ? m[1] : ''; };
 const jsonLines = (out) => out.split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
 
 async function main() {
@@ -45,7 +47,8 @@ async function main() {
     const pid = serverHubPid();
     if (pid) { try { process.kill(pid); } catch { /* gone */ } }
     A.clean(); D.clean();
-    try { fs.rmSync(S.home, { recursive: true, force: true }); } catch { /* still writing */ }
+    // Windows keeps a folder busy for a moment after the process that wrote in it is ended.
+    try { fs.rmSync(S.home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* still writing */ }
   });
   process.env.HOME = A.home; process.env.USERPROFILE = A.home;
   const { check, counts, fakeWindow } = require('./fakes');
@@ -56,7 +59,7 @@ async function main() {
 
   // ---- a build server without a screen, paired from its terminal
   const accept = start(S.home, ['machine', 'accept', '--name', 'Build Server', '--yes', '--json']);
-  await until(() => /"event":"link"/.test(accept.out), 10000);
+  await until(() => /"event":"link"[^\n]*\n/.test(accept.out), 10000);
   const linkLine = jsonLines(accept.out).find((x) => x.event === 'link');
   check('machine accept starts the hub on a computer without one and prints a pairing link', !!linkLine && /^faustian-pair:/.test(linkLine.link) && platform.hubUp(platform.hubSocket(S.home)), accept.err);
   const fromLaptop = await wa.machines.request('add', { link: linkLine.link }, 30000);
@@ -69,15 +72,15 @@ async function main() {
 
   // ---- a script without --yes is never paired
   const noYes = start(D.home, ['machine', 'accept']);
-  await until(() => /faustian-pair:/.test(noYes.out), 10000);
-  const refusedAdd = await wa.machines.request('add', { link: noYes.out.trim().split('\n').pop() }, 30000);
+  await until(() => linkIn(noYes.out), 10000);
+  const refusedAdd = await wa.machines.request('add', { link: linkIn(noYes.out) }, 30000);
   const noYesDone = await noYes.done;
   check('machine accept in a script without --yes refuses: exit 5, nothing paired', noYesDone.code === 5 && !refusedAdd.ok && !wa.machines.list().some((m) => m.name === 'Desktop'), [noYesDone.code, noYesDone.err, refusedAdd]);
 
   // ---- both sides from terminals: accept on the desktop, add on the laptop
   const accept2 = start(D.home, ['machine', 'accept', '--yes']);
-  await until(() => /faustian-pair:/.test(accept2.out), 10000);
-  const added = await run(A.home, ['machine', 'add', accept2.out.trim().split('\n').pop(), '--yes']);
+  await until(() => linkIn(accept2.out), 10000);
+  const added = await run(A.home, ['machine', 'add', linkIn(accept2.out), '--yes']);
   const accept2Done = await accept2.done;
   check('machine add on the laptop and machine accept on the desktop pair them', added.code === 0 && /Paired with Desktop/.test(added.out) && accept2Done.code === 0 && /Paired with Laptop/.test(accept2Done.err), [added, accept2Done.err]);
   check('the desktop\'s window was not asked: its terminal was', ![...wd.questions, ...wd.warnings].some((q) => /connect to this computer|mcPairAsk/.test(q)), wd.warnings);
@@ -158,7 +161,9 @@ async function main() {
   check('machine revoke in a script needs --yes: exit 5', noConfirm.code === 5, noConfirm.err);
   const revoked = await run(A.home, ['machine', 'revoke', 'Builder', '--yes']);
   await until(() => !wa.machines.list().some((m) => m.name === 'Builder'));
-  const serverSide = await run(S.home, ['machines', '--json']);
+  // The build server hears of it over the link: its list is empty once it has.
+  let serverSide = {};
+  await until(async () => { serverSide = await run(S.home, ['machines', '--json']); return ((jsonLines(serverSide.out)[0] || {}).machines || []).length === 0; });
   check('machine revoke unpairs on both sides', revoked.code === 0 && ((jsonLines(serverSide.out)[0] || {}).machines || []).length === 0, serverSide.out);
 
   // ---- logs: no message text
