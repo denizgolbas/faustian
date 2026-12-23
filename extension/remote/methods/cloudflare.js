@@ -122,7 +122,7 @@ async function published(host) {
  * tunnel); 'unknown' when nothing could be asked for `blindFor` ms (the address may well work);
  * null when the tunnel ended meanwhile.
  */
-async function whenResolvable(url, alive, { within = 10 * 60 * 1000, every = 2000, blindFor = 90000, sayAfter = 30000, lookup = published, waiting = null } = {}) {
+async function whenResolvable(url, alive, { within = 2 * 60 * 1000, every = 2000, blindFor = 90000, sayAfter = 30000, lookup = published, waiting = null } = {}) {
   const host = new URL(url).hostname;
   const started = Date.now();
   let heard = started;
@@ -166,12 +166,12 @@ const REFUSED = 'Cloudflare refuses new quick tunnels from this network for now 
  * connection, and the address answers nothing. So its connections are asked every `checkEvery` ms,
  * and after `deadAfter` readings in a row with none it is ended, which starts a new one (a quick
  * tunnel then has a new address). A quick tunnel whose address Cloudflare never publishes is ended
- * the same way (`resolve`: whenResolvable's options), and the next one is tried after `slowPause` ms
- * (doubling up to `slowMax`), as it is when Cloudflare refuses to make one (429).
+ * the same way (`resolve`: whenResolvable's options), and the next one is tried after `retryPause` ms;
+ * when Cloudflare refuses to make one (429) the next try waits `slowPause` ms (doubling up to `slowMax`).
  * `kind` is 'quick' (address read from its output) or 'named' (token and hostname from the user).
  * Calls `update({ state, url, error })` as it goes; returns `{ stop }`.
  */
-function tunnel(kind, { port, token, hostname, update, log, allowInstall = true, checkEvery = 30000, deadAfter = 4, resolve = {}, slowPause = 5 * 60 * 1000, slowMax = 30 * 60 * 1000 }) {
+function tunnel(kind, { port, token, hostname, update, log, allowInstall = true, checkEvery = 30000, deadAfter = 4, resolve = {}, retryPause = 10000, slowPause = 5 * 60 * 1000, slowMax = 30 * 60 * 1000 }) {
   let child = null;
   let stopped = false;
   let pause = 2000;
@@ -181,8 +181,10 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true,
   let unpublished = false;
   /** Set when Cloudflare refused to make the quick tunnel (429: too many from this network). */
   let refused = false;
-  // After either, the next try waits minutes, not seconds: Cloudflare counts the quick tunnels a
-  // network asks for, and asking again at once keeps it refusing.
+  // After a refusal the next try waits minutes, not seconds: Cloudflare counts the quick tunnels a
+  // network asks for, and asking again at once keeps it refusing. An address that was never
+  // published is not a refusal: a new tunnel is asked for after `retryPause` ms (a refusal then
+  // still brings the long pause).
   let slow = slowPause;
 
   const run = async () => {
@@ -252,10 +254,11 @@ function tunnel(kind, { port, token, hostname, update, log, allowInstall = true,
       if (refused || unpublished) {
         if (refused) { log('cloudflare refused a quick tunnel (429)', { nextTryIn: slow }); }
         update({ state: 'starting', error: refused ? REFUSED : NOT_PUBLISHED });
+        const wait = refused ? slow : retryPause;
+        if (refused) { slow = Math.min(slow * 2, slowMax); }
         refused = false;
         unpublished = false;
-        timer = setTimeout(run, slow);
-        slow = Math.min(slow * 2, slowMax);
+        timer = setTimeout(run, wait);
         return;
       }
       update({ state: 'starting', error: `cloudflared exited (${code}); restarting` });

@@ -59,13 +59,13 @@ const count = () => { try { return fs.readFileSync(starts, 'utf8').length; } cat
   const logs = [];
   const lookups = [];
   const lookup = async (host) => { lookups.push(host); return host === 'tunnel-number-2.trycloudflare.com'; };
-  const handle = cf.tunnel('quick', { port: 1, update: (u) => updates.push(u), log: (m) => logs.push(m), allowInstall: false, checkEvery: 60000, resolve: { within: 300, every: 30, lookup }, slowPause: 400, slowMax: 800 });
+  const handle = cf.tunnel('quick', { port: 1, update: (u) => updates.push(u), log: (m) => logs.push(m), allowInstall: false, checkEvery: 60000, resolve: { within: 300, every: 30, lookup }, retryPause: 150, slowPause: 60000, slowMax: 60000 });
   check('the tunnel whose name never resolves is ended', await until(() => logs.includes('tunnel address was not published; starting a new one')), JSON.stringify(logs));
   check('its address was never given out', !updates.some((u) => u.state === 'ready'), JSON.stringify(updates));
   check('the panel is told why', await until(() => updates.some((u) => u.state === 'starting' && u.error === cf.NOT_PUBLISHED)), JSON.stringify(updates));
   const endedAt = Date.now();
   check('a new tunnel is started', await until(() => count() === 2), `starts ${count()}`);
-  check('...after the slow pause, not at once', Date.now() - endedAt >= 300, `${Date.now() - endedAt} ms`);
+  check('...after a short pause, not at once and not the refusal\'s long one', Date.now() - endedAt >= 100, `${Date.now() - endedAt} ms`);
   check('the one that resolves is given out', await until(() => updates.some((u) => u.state === 'ready' && u.url === 'https://tunnel-number-2.trycloudflare.com')), JSON.stringify(updates));
   await sleep(700);
   check('and left running', count() === 2, `starts ${count()}`);
@@ -90,7 +90,7 @@ const count = () => { try { return fs.readFileSync(starts, 'utf8').length; } cat
   check('a refusal is told to the panel in its own words', await until(() => updates2.some((u) => u.state === 'starting' && u.error === cf.REFUSED)), JSON.stringify(updates2));
   check('and logged', logs2.includes('cloudflare refused a quick tunnel (429)'), JSON.stringify(logs2));
   await sleep(300);
-  check('the next try waits: one start in the first 300 ms', count() === 1, `starts ${count()}`);
+  check('a refusal waits longer than an unpublished address: one start in the first 300 ms', count() === 1, `starts ${count()}`);
   check('then it is tried again', await until(() => count() === 2, 3000), `starts ${count()}`);
   await sleep(700);
   check('and the wait grows: no third start 700 ms later', count() === 2, `starts ${count()}`);
