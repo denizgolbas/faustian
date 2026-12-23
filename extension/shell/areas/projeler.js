@@ -20,7 +20,7 @@ function itemOut(it) {
   const rt = it.runtime;
   return {
     id: it.id, parent: it.parent || null, order: it.order, title: clip(it.title, 200), status: STATUSES.includes(it.status) ? it.status : 'todo',
-    number: it.number || '', draft: !!it.draft, flags: (it.flags || []).slice(0, 8).map((f) => clip(f, 40)),
+    number: it.number || '', draft: !!it.draft, size: ['S', 'M', 'L'].includes(it.size) ? it.size : '', flags: (it.flags || []).slice(0, 8).map((f) => clip(f, 40)),
     branch: clip(it.branch, 200), pr: /^https?:\/\//.test(it.pr || '') ? clip(it.pr, 500) : '',
     blockedBy: (it.blockedBy || []).slice(0, 50), blocked: (it.blocked || []).slice(0, 50), needsYou: !!it.needsYou,
     progress: it.progress || null, description: clip(it.description, 800), result: clip(it.result, 300),
@@ -55,7 +55,26 @@ function chatOut(s, toolName) {
     account: clip(s.account.label, 60), model: s.modelName ? clip(s.modelName() || '', 40) : '', color,
     ask: ask ? { id: ask.id, title: clip(ask.title, 160), detail: clip(ask.detail, 240) } : null,
     live: lastTool && lastTool.status !== 'completed' && lastTool.status !== 'failed' ? { what: clip(lastTool.title, 120), kind: lastTool.toolKind || 'other' } : null,
+    last: lastTool ? { what: clip(lastTool.title, 120), kind: lastTool.toolKind || 'other', status: lastTool.status || '' } : null,
+    // The agent's last steps (tool calls), oldest first, for the small bars on the board's cards.
+    steps: s.items.filter((i) => i.kind === 'tool').slice(-6).map((i) => (i.status === 'completed' ? 'ok' : i.status === 'failed' ? 'err' : 'run')),
   };
+}
+
+/**
+ * The planner's questions with options (a `faustian-choices` block, see workitems/prompts.js):
+ * `[{ q, options }]`, or null. A line is `1. Question? | Option | Option`.
+ */
+function choicesOf(text) {
+  const m = /```faustian-choices[^\n]*\n([\s\S]*?)```/.exec(String(text || ''));
+  if (!m) { return null; }
+  const out = [];
+  for (const line of m[1].split('\n')) {
+    const parts = line.split('|').map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 3) { continue; }
+    out.push({ q: clip(parts[0].replace(/^\d+[.)]\s*/, ''), 300), options: parts.slice(1, 7).map((x) => clip(x, 80)) });
+  }
+  return out.length ? out.slice(0, 6) : null;
 }
 
 /** A chat's messages for the planner column (4c, 4f): what was said, and the tools in between. */
@@ -63,14 +82,14 @@ function messagesOut(s) {
   const out = [];
   for (const i of s.items.slice(-80)) {
     if (i.kind === 'user') { out.push({ kind: 'user', text: clip(i.label || i.text, 2000), time: i.time || 0 }); }
-    else if (i.kind === 'agent') { out.push({ kind: 'agent', text: clip(String(i.text || '').replace(/```faustian-items[\s\S]*?(```|$)/g, '').trim(), 3000), time: i.time || 0, items: /```faustian-items/.test(i.text || '') }); }
-    else if (i.kind === 'tool') { out.push({ kind: 'tool', title: clip(i.title, 120), status: i.status || '', toolKind: i.toolKind || 'other' }); }
+    else if (i.kind === 'agent') { out.push({ kind: 'agent', text: clip(String(i.text || '').replace(/```faustian-(items|choices)[\s\S]*?(```|$)/g, '').trim(), 3000), time: i.time || 0, items: /```faustian-items/.test(i.text || ''), choices: choicesOf(i.text) }); }
+    else if (i.kind === 'tool') { out.push({ kind: 'tool', title: clip(i.title, 120), status: i.status || '', toolKind: i.toolKind || 'other', out: clip(String(i.output || '').trim().split('\n')[0], 160) }); }
   }
   // Agent text arrives in chunks of one message: neighbours are joined.
   const joined = [];
   for (const m of out) {
     const last = joined[joined.length - 1];
-    if (last && m.kind === 'agent' && last.kind === 'agent') { last.text = `${last.text}${last.text && m.text ? '\n\n' : ''}${m.text}`.slice(0, 3000); last.items = last.items || m.items; continue; }
+    if (last && m.kind === 'agent' && last.kind === 'agent') { last.text = `${last.text}${last.text && m.text ? '\n\n' : ''}${m.text}`.slice(0, 3000); last.items = last.items || m.items; last.choices = last.choices || m.choices; continue; }
     joined.push(m);
   }
   return joined.slice(-24);
@@ -116,6 +135,98 @@ function parseDiff(text, maxFiles = 30, maxLines = 300) {
   return files.slice(0, maxFiles).map((x) => ({ ...x, path: clip(x.path, 300), from: clip(x.from, 300) }));
 }
 
+/** "Kişisel hesabına devredildi (Uyanık Rıza)." as Faustian notes a handover in the old chat (i18n handoverDone). */
+const HANDOVER = [/^(.+) hesabına devredildi \((.+)\)\./, /^Handed over to (.+) \((.+)\)\./];
+
+/**
+ * Kadro's history (4e, 4f): who took which item with which account (the chats bound to items, newest
+ * first), and the last handover written in an item's chat (the account was full, the work went on).
+ */
+function staffingOut(p, sessions, toolName) {
+  const numberOf = (it) => it.number || '';
+  const changes = [];
+  let handover = null;
+  for (const it of p.items) {
+    if (it.error || !it.runtime) { continue; }
+    for (const c of it.runtime.chats || []) {
+      changes.push({ at: c.started || 0, item: it.id, number: numberOf(it), title: clip(it.title, 120), nickname: clip(c.nickname, 60), account: clip(c.account, 200), role: c.role || 'worker' });
+      const s = sessions.find((x) => x.sessionId === c.sessionId);
+      if (!s) { continue; }
+      for (const n of s.items) {
+        if (n.kind !== 'notice') { continue; }
+        const m = HANDOVER.map((r) => r.exec(String(n.text || ''))).find(Boolean);
+        if (m && (!handover || (n.time || 0) > handover.at)) {
+          handover = { at: n.time || 0, item: it.id, number: numberOf(it), title: clip(it.title, 120), from: clip(c.nickname, 60), fromAccount: clip(`${toolName(s.account.tool)} · ${s.account.label}`, 80), to: clip(m[1], 80), toNickname: clip(m[2], 60) };
+        }
+      }
+    }
+  }
+  changes.sort((a, b) => b.at - a.at);
+  return { changes: changes.slice(0, 10), handover };
+}
+
+/** The drafts under `id` as a version stores them: nested, in order, dependencies by title. */
+function draftTree(p, id) {
+  const byId = new Map(p.items.filter((i) => !i.error).map((i) => [i.id, i]));
+  const walk = (pid) => p.items.filter((i) => !i.error && i.draft && i.parent === pid).sort(byOrder).map((i) => ({
+    key: i.id, title: clip(i.title, 200), description: clip(i.description, 4000), size: i.size || '',
+    criteria: (i.criteria || []).map((c) => clip(c.text, 1000)),
+    after: (i.blockedBy || []).map((b) => byId.get(b)).filter(Boolean).map((b) => clip(b.title, 200)),
+    children: walk(i.id),
+  }));
+  return walk(id);
+}
+
+/** A version's items flat, by their title (lowercase): `{ item, parent (title), index (among siblings) }`. */
+function flatVersion(items) {
+  const out = new Map();
+  const walk = (list, parent) => list.forEach((x, index) => { out.set(x.title.trim().toLowerCase(), { item: x, parent, index }); walk(x.children || [], x.title.trim().toLowerCase()); });
+  walk(items || [], '');
+  return out;
+}
+
+/**
+ * What changed from version `prev` to `cur` (4c): per title a mark, `new`, `moved`, `changed` or
+ * `+N` (only criteria added), the criteria taken out, and the items taken out.
+ */
+function planDiff(prev, cur) {
+  if (!prev) { return { marks: {}, dropped: {}, removed: [] }; }
+  const a = flatVersion(prev);
+  const b = flatVersion(cur);
+  const marks = {};
+  const dropped = {};
+  // Among siblings kept under the same parent, the ones outside the longest run still in the old
+  // order moved: an item put above another is the one marked, not both.
+  const stayed = new Set();
+  for (const parent of new Set([...b.values()].map((y) => y.parent))) {
+    const kids = [...b].filter(([k, y]) => y.parent === parent && a.has(k) && a.get(k).parent === parent).map(([k]) => k);
+    const seq = kids.map((k) => a.get(k).index);
+    const tails = [];
+    const prevOf = [];
+    seq.forEach((v, i) => {
+      let lo = 0, hi = tails.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (seq[tails[mid]] < v) { lo = mid + 1; } else { hi = mid; } }
+      prevOf[i] = lo ? tails[lo - 1] : -1;
+      tails[lo] = i;
+    });
+    for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prevOf[i]) { stayed.add(kids[i]); }
+  }
+  for (const [t, x] of b) {
+    const old = a.get(t);
+    if (!old) { marks[t] = 'new'; continue; }
+    const moved = old.parent !== x.parent || !stayed.has(t);
+    const ca = old.item.criteria || [];
+    const cb = x.item.criteria || [];
+    const gone = ca.filter((c) => !cb.includes(c));
+    const added = cb.filter((c) => !ca.includes(c));
+    if (gone.length) { dropped[t] = gone; }
+    const other = old.item.description !== x.item.description || (old.item.size || '') !== (x.item.size || '') || (old.item.after || []).join('\n') !== (x.item.after || []).join('\n');
+    if (moved) { marks[t] = 'moved'; } else if (gone.length || other) { marks[t] = 'changed'; } else if (added.length) { marks[t] = `+${added.length}`; }
+  }
+  const removed = [...a].filter(([t]) => !b.has(t)).map(([, x]) => ({ title: x.item.title, parent: x.parent }));
+  return { marks, dropped, removed };
+}
+
 /** The item the board shows first when none is picked: the first running leaf under the node. */
 function boardPick(p, node) {
   const kids = new Map();
@@ -146,6 +257,10 @@ class ProjelerArea {
     this.followed = -1;
     /** item id -> what its review page needs from the hub and git (claims, the reviewer's findings, the diff). */
     this.reviews = new Map();
+    /** item id -> { key, add, del, files }: its worktree (or branch) against its base, for Pano's detail. */
+    this.changes = new Map();
+    /** planned item id -> { versions, key }: its draft versions (plan.versions). */
+    this.plans = new Map();
   }
 
   projects() { return this.deps.workitems.projects; }
@@ -187,9 +302,18 @@ class ProjelerArea {
         this.follow = setTimeout(() => { this.follow = null; if (this.shell.area === 'projeler') { this.shell.refresh(); } }, 700);
       }
     }
+    let plan = null;
+    if (p && this.sel.view === 'planla') {
+      const node = p.items.find((i) => i.id === this.sel.node && !i.error);
+      if (node) { plan = this.planOut(p, node, planner && sessions.find((x) => x.sessionId === planner.sessionId)); }
+    }
+    const staffing = p && (this.sel.view === 'kadro' || this.sel.view === 'sohbet') ? staffingOut(p, sessions, toolName) : null;
     const shown = this.sel.item || (p && this.sel.view === 'pano' ? boardPick(p, this.sel.node) : '') || this.sel.node;
     if (p && shown && (this.sel.view === 'pano' || this.sel.view === 'sohbet')) { this.fetchLog(p, this.sel.view === 'sohbet' ? p.rootId : shown); }
     const logId = this.sel.view === 'sohbet' && p ? p.rootId : shown;
+    const shownIt = p && this.sel.view === 'pano' && shown ? p.items.find((i) => i.id === shown && !i.error) : null;
+    if (shownIt) { this.fetchChange(p, shownIt); }
+    const change = shownIt && this.changes.get(shownIt.id);
     let review = null;
     if (p && this.sel.view === 'inceleme') {
       const it = p.items.find((i) => i.id === this.sel.item && !i.error) || reviewQueue(this.projects()).map((q) => q.p.id === p.id && q.it).find(Boolean);
@@ -208,6 +332,9 @@ class ProjelerArea {
       log: logId && this.logs.has(logId) ? { item: logId, lines: this.logs.get(logId) } : null,
       tools: this.sel.view === 'sohbet' ? mcpTools() : [],
       review,
+      plan,
+      staffing,
+      change: change && change.files !== null ? { item: shownIt.id, add: change.add, del: change.del, files: change.files } : null,
       queue: this.sel.view === 'inceleme' ? this.queueOut() : [],
       now: Date.now(),
     };
@@ -222,7 +349,7 @@ class ProjelerArea {
     try {
       const r = await this.deps.workitems.call('item.get', { project: p.id, item: id });
       if (r && r.ok && r.data) {
-        this.logs.set(id, (r.data.log || []).slice(-30).map((e) => ({ at: Date.parse(e.at || '') || e.at || 0, by: clip(e.by, 80), kind: clip(e.kind, 40), text: clip(e.text || e.summary || e.comment || e.note || e.title || (e.to ? `${e.from || ''}→${e.to}` : ''), 200) })));
+        this.logs.set(id, (r.data.log || []).slice(-30).map((e) => ({ at: Date.parse(e.at || '') || e.at || 0, by: clip(e.by, 80), kind: clip(e.kind, 40), text: clip(e.kind === 'status' && e.to ? `${e.from || ''}→${e.to}` : e.text || e.summary || e.comment || e.note || e.title || (e.to ? `${e.from || ''}→${e.to}` : ''), 200) })));
         this.logs.set(`${id}#key`, key);
         this.shell.refresh();
       }
@@ -280,6 +407,99 @@ class ProjelerArea {
       const crit = it.criteria || [];
       return { project: qp.id, projectTitle: clip(qp.title, 80), item: it.id, total: crit.length, met: metCount(crit, got), files: got && got.files ? got.files.length : null };
     });
+  }
+
+  /**
+   * Planla's versions: read them once per item; keep the draft as a new version when it differs
+   * from the last one and the planner is not in the middle of a turn. Marks compare the draft with
+   * the version before it.
+   */
+  planOut(p, node, plannerSession) {
+    const cur = draftTree(p, node.id);
+    const got = this.plans.get(node.id);
+    if (!got) { this.fetchVersions(p, node); return { versions: 0, marks: {}, dropped: {}, removed: [] }; }
+    const versions = got.versions;
+    const last = versions[versions.length - 1];
+    const same = last && JSON.stringify(last.items) === JSON.stringify(cur);
+    const busy = plannerSession && plannerSession.state !== 'idle';
+    if (!same && cur.length && !busy && !got.saving) { this.saveVersion(p, node, cur); }
+    const prev = same ? versions[versions.length - 2] : last;
+    return { versions: same ? versions.length : versions.length + (cur.length ? 1 : 0), canUndo: !!prev, ...planDiff(prev && prev.items, cur) };
+  }
+
+  async fetchVersions(p, node) {
+    const key = `v:${node.id}`;
+    if (this.loading.has(key)) { return; }
+    this.loading.add(key);
+    try {
+      const r = await this.deps.workitems.call('plan.versions', { project: p.id, item: node.id });
+      this.plans.set(node.id, { versions: r && r.ok ? r.data.versions : [] });
+      if (this.shell.area === 'projeler') { this.shell.refresh(); }
+    } finally { this.loading.delete(key); }
+  }
+
+  async saveVersion(p, node, items) {
+    const got = this.plans.get(node.id);
+    got.saving = true;
+    try {
+      const r = await this.deps.workitems.call('plan.saveVersion', { project: p.id, item: node.id, items });
+      if (r && r.ok) { got.versions = r.data.versions; }
+    } finally { got.saving = false; }
+    if (this.shell.area === 'projeler') { this.shell.refresh(); }
+  }
+
+  /** Geri al: the draft goes back to the version before the last, and the last is forgotten. */
+  async undoPlan(p, node) {
+    const got = this.plans.get(node.id);
+    if (!got || got.saving) { return; }
+    const cur = draftTree(p, node.id);
+    const versions = got.versions;
+    const last = versions[versions.length - 1];
+    const same = last && JSON.stringify(last.items) === JSON.stringify(cur);
+    const prev = same ? versions[versions.length - 2] : last;
+    if (!prev) { return; }
+    got.saving = true;
+    const wi = this.deps.workitems;
+    try {
+      const spec = (list) => list.map((x) => ({ title: x.title, description: x.description || undefined, criteria: x.criteria, size: x.size || undefined, after: x.after.length ? x.after : undefined, children: x.children.length ? spec(x.children) : undefined }));
+      let r = await wi.call('plan.discard', { project: p.id, item: node.id });
+      if (r.ok && prev.items.length) { r = await wi.call('items.create', { project: p.id, parent: node.id, draft: true, items: spec(prev.items) }); }
+      if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+      if (same) { const d = await wi.call('plan.dropVersion', { project: p.id, item: node.id }); if (d.ok) { got.versions = d.data.versions; } }
+    } finally { got.saving = false; }
+    if (this.shell.area === 'projeler') { this.shell.refresh(); }
+  }
+
+  /**
+   * What an item changed: its worktree (with what is not committed yet) against where it left its
+   * base, or else its branch against the base. Read again when the item changes, and every 15 s.
+   */
+  async fetchChange(p, it) {
+    const rt = it.runtime || {};
+    const tree = rt.worktree && fs.existsSync(rt.worktree) ? rt.worktree : '';
+    if (!tree && !(it.branch && p.folder && fs.existsSync(p.folder))) { return; }
+    const key = `c:${it.id}:${it.updated}:${Math.floor(Date.now() / 15000)}`;
+    const had = this.changes.get(it.id);
+    if (this.loading.has(key) || (had && had.key === key)) { return; }
+    this.loading.add(key);
+    try {
+      const base = rt.base || (p.config && p.config.baseBranch) || 'main';
+      let r;
+      if (tree) {
+        const mb = (await gitm.git(tree, ['merge-base', base, 'HEAD'])).stdout.trim();
+        r = mb ? await gitm.git(tree, ['diff', '--numstat', mb]) : { code: 1 };
+      } else {
+        r = await gitm.git(p.folder, ['diff', '--numstat', `${base}...${it.branch}`]);
+      }
+      const out = { key, ...numstat(r.code ? '' : r.stdout), files: r.code ? null : 0 };
+      if (!r.code) { out.files = r.stdout.split('\n').filter(Boolean).length; }
+      this.changes.set(it.id, out);
+      if (this.shell.area === 'projeler') { this.shell.refresh(); }
+    } catch (err) {
+      this.deps.log('shell projeler change failed', { error: String(err && err.message || err) });
+    } finally {
+      this.loading.delete(key);
+    }
   }
 
   /** The review page of a work item (9-inceleme): criteria with claims, the reviewer, tests and the diff. */
@@ -443,6 +663,51 @@ class ProjelerArea {
         if (tg && tg.it && /^https:\/\//.test(tg.it.pr || '')) { vscode.env.openExternal(vscode.Uri.parse(tg.it.pr)); }
         return;
       }
+      case 'undoPlan': {
+        const tg = this.target(m);
+        if (tg && tg.it) { run(() => this.undoPlan(tg.p, tg.it)); }
+        return;
+      }
+      case 'crit': {
+        // A criterion's box ticked or cleared in Planla's criteria editor.
+        const tg = this.target(m);
+        const list = tg && tg.it ? tg.it.criteria || [] : [];
+        if (!Number.isInteger(m.index) || m.index < 0 || m.index >= list.length) { return; }
+        const criteria = list.map((c, n) => ({ text: c.text, done: n === m.index ? !c.done : !!c.done }));
+        run(async () => { const r = await wi.call('item.edit', { project: tg.p.id, item: tg.it.id, criteria }); if (!r.ok) { vscode.window.showWarningMessage(r.error); } });
+        return;
+      }
+      case 'mergeUp': {
+        // Üstüne birleştir: a draft goes into the draft above it (its text, criteria and children).
+        const tg = this.target(m);
+        if (!tg || !tg.it || !tg.it.draft) { return; }
+        const sibs = siblings(tg.p, tg.it);
+        const above = sibs[sibs.findIndex((x) => x.id === tg.it.id) - 1];
+        if (!above || !above.draft) { return; }
+        run(async () => {
+          const desc = [above.description, tg.it.description].filter((x) => x && x.trim()).join('\n\n');
+          let r = await wi.call('item.edit', { project: tg.p.id, item: above.id, description: desc, criteria: [...(above.criteria || []), ...(tg.it.criteria || [])] });
+          for (const k of tg.p.items.filter((i) => !i.error && i.parent === tg.it.id).sort(byOrder)) { if (r.ok) { r = await wi.call('item.move', { project: tg.p.id, item: k.id, parent: above.id }); } }
+          if (r.ok) { r = await wi.call('item.delete', { project: tg.p.id, item: tg.it.id }); }
+          if (!r.ok) { vscode.window.showWarningMessage(r.error); }
+        });
+        return;
+      }
+      case 'copy': {
+        // Markdown olarak kopyala: the staff table as the page wrote it.
+        if (typeof m.text === 'string' && m.text.length <= 20000) { vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage('Kadro panoya kopyalandı', 2500); }
+        return;
+      }
+      case 'tell': {
+        // Testleri çalıştır / PR aç: a fixed message to the item's own agent (its chat opened if closed).
+        const tg = this.target(m);
+        if (!tg || !tg.it || !Object.prototype.hasOwnProperty.call(TELL, m.what)) { return; }
+        const chat = [...((tg.it.runtime && tg.it.runtime.chats) || [])].reverse().find((c) => c.role === 'worker');
+        if (!chat) { return; }
+        const s = this.deps.sessions().find((x) => x.sessionId === chat.sessionId);
+        if (s) { s.send(TELL[m.what]); } else { run(async () => { const opened = await wi.openRoleChat(tg.p, tg.it, 'worker'); if (opened) { opened.send(TELL[m.what]); } }); }
+        return;
+      }
       case 'newProject': run(() => wi.newProject()); return;
       default:
     }
@@ -467,6 +732,22 @@ class ProjelerArea {
 }
 
 const byOrder = (a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1);
+/** Lines added and removed in `git diff --numstat` output (binary files count as files only). */
+function numstat(text) {
+  let add = 0, del = 0;
+  for (const line of String(text || '').split('\n')) {
+    const m = /^(\d+|-)\t(\d+|-)\t/.exec(line);
+    if (m) { add += m[1] === '-' ? 0 : Number(m[1]); del += m[2] === '-' ? 0 : Number(m[2]); }
+  }
+  return { add, del };
+}
+
+/** What Pano's buttons ask the item's agent to do, in the user's words. */
+const TELL = {
+  tests: 'Testleri çalıştır ve sonucu kısaca yaz: kaç test geçti, hangileri kaldı.',
+  pr: 'Bu dalı gönder ve bir PR aç. Açınca adresini öğeye ekle (attach_result, pr alanı).',
+};
+
 /** How many criteria count as met: the reviewer's word first, then the box, then the worker's claim. */
 function metCount(crit, got) {
   const rv = got && got.review ? got.review.criteria : [];
@@ -489,4 +770,4 @@ function register(shell, deps) {
   return area;
 }
 
-module.exports = { register, ProjelerArea, itemOut, projectOut, chatOut, messagesOut, parseDiff, reviewQueue, ACTS, VIEWS };
+module.exports = { register, ProjelerArea, itemOut, projectOut, chatOut, messagesOut, parseDiff, reviewQueue, numstat, choicesOf, draftTree, planDiff, TELL, ACTS, VIEWS };

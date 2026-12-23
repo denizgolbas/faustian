@@ -10,9 +10,11 @@ const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } co
 
 const warnings = [];
 const opened = [];
+const copied = [];
 const vscode = {
-  window: { showWarningMessage: (m) => { warnings.push(m); } },
-  env: { openExternal: (u) => { opened.push(u); } },
+  window: { showWarningMessage: (m) => { warnings.push(m); }, setStatusBarMessage: () => {} },
+  env: { openExternal: (u) => { opened.push(u); }, clipboard: { writeText: (t) => { copied.push(t); } } },
+  window2: null,
   Uri: { parse: (s) => s },
 };
 const resolve = Module._resolveFilename;
@@ -20,7 +22,7 @@ const FAKE = path.join(__dirname, '__vscode_projeler__.js');
 Module._resolveFilename = function (request, ...rest) { return request === 'vscode' ? FAKE : resolve.call(this, request, ...rest); };
 require.cache[FAKE] = { id: FAKE, filename: FAKE, loaded: true, exports: vscode };
 
-const { register, ProjelerArea, itemOut, projectOut, messagesOut, parseDiff, ACTS, VIEWS } = require('../shell/areas/projeler');
+const { register, ProjelerArea, itemOut, projectOut, messagesOut, parseDiff, numstat, choicesOf, planDiff, draftTree, TELL, ACTS, VIEWS } = require('../shell/areas/projeler');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------ a project and the work items
@@ -228,6 +230,50 @@ async function main() {
     await sleep(10);
     const re = t.calls.filter((c) => c[0] === 'act' && c[1] === 'reopen');
     check('inceleme: Yeniden aç carries the comments; a non-text comment is not passed', re.length === 2 && re[0][5] === 'src/a.js:12 z gereksiz' && re[1][5] === undefined, re);
+  }
+
+  // ---------------------------------------------------------- Pano, Planla, Kadro (reviewer notes)
+  {
+    check('numstat: lines added and removed; binary files count nothing', JSON.stringify(numstat('3\t1\ta.js\n-\t-\timg.png\n10\t0\tb.js\n')) === JSON.stringify({ add: 13, del: 1 }));
+    const ch = choicesOf('Önce iki şey:\n```faustian-choices\n1. Kart nasıl? | POS cihazı | Ödeme linki | İkisi de\n2. Tek seçenek | yok\n```');
+    check('choices: a question with its options; a line with one option is not a question', ch && ch.length === 1 && ch[0].q === 'Kart nasıl?' && ch[0].options.join() === 'POS cihazı,Ödeme linki,İkisi de');
+    const msgs = messagesOut({ items: [{ kind: 'agent', text: 'Soru:\n```faustian-choices\n1. A mı B mi? | A | B\n```' }] });
+    check('choices: the block is hidden from the text and comes as choices', !msgs[0].text.includes('faustian-choices') && msgs[0].choices.length === 1);
+    const prev = [{ key: 'x', title: 'Kasa', criteria: ['a'], after: [], children: [{ key: 'y', title: 'Fiş', criteria: ['b', 'c'], after: [], children: [] }, { key: 'z', title: 'Rapor', criteria: [], after: [], children: [] }] }, { key: 'w', title: 'Eski', criteria: [], after: [], children: [] }];
+    const cur = [{ key: 'x', title: 'Kasa', criteria: ['a', 'n'], after: [], children: [{ key: 'z', title: 'Rapor', criteria: [], after: [], children: [] }, { key: 'y', title: 'Fiş', criteria: ['b'], after: [], children: [] }] }, { key: 'q', title: 'Yeni', criteria: [], after: [], children: [] }];
+    const df = planDiff(prev, cur);
+    check('plan diff: added criteria, the item put above marked as moved, a change, a new item and a removed one', df.marks.kasa === '+1' && df.marks.rapor === 'moved' && df.marks['fiş'] === 'changed' && df.dropped['fiş'][0] === 'c' && df.marks.yeni === 'new' && df.removed.length === 1 && df.removed[0].title === 'Eski', df);
+    check('plan diff: nothing to compare with, no marks', Object.keys(planDiff(null, cur).marks).length === 0);
+
+    const t = setup();
+    const send = (m) => t.shell.areas.get('projeler').onMessage(m);
+    const a = t.p.items.find((i) => i.id === 'a');
+    a.draft = true; a.criteria = [{ text: 'Bir', done: false }, { text: 'İki', done: false }];
+    t.p.items.find((i) => i.id === 'b').draft = true;
+    t.p.items.find((i) => i.id === 'b').criteria = [{ text: 'Üç', done: false }];
+    send({ op: 'crit', project: 'p1', item: 'a', index: 1 });
+    send({ op: 'crit', project: 'p1', item: 'a', index: 7 });
+    send({ op: 'tell', project: 'p1', item: 'a1', what: 'tests' });
+    send({ op: 'tell', project: 'p1', item: 'a1', what: 'rm -rf' });
+    send({ op: 'mergeUp', project: 'p1', item: 'b' });
+    send({ op: 'copy', text: '| a |' });
+    send({ op: 'copy', text: 42 });
+    await sleep(20);
+    const edits = t.calls.filter((c) => c[0] === 'call' && c[1] === 'item.edit');
+    check('crit: a tick flips that criterion only; a wrong index is dropped', edits[0] && edits[0][2].item === 'a' && edits[0][2].criteria[1].done === true && edits[0][2].criteria[0].done === false, edits);
+    check('tell: Testleri çalıştır sends the fixed words to the item\'s own agent; unknown asks are dropped', t.calls.filter((c) => c[0] === 'send').length === 1 && t.calls.find((c) => c[0] === 'send')[1] === TELL.tests);
+    const merge = edits.find((c) => c[2].item === 'a' && c[2].criteria.length === 3);
+    check('mergeUp: the draft goes into the one above, then is deleted', merge && t.calls.some((c) => c[1] === 'item.delete' && c[2].item === 'b'), t.calls);
+    check('copy: only text goes to the clipboard', copied.length === 1 && copied[0] === '| a |');
+    check('draft tree: drafts nested with their criteria', draftTree(t.p, 'r').length === 2 && draftTree(t.p, 'r')[0].criteria.length === 2);
+
+    // A handover noted in an item's chat shows in Kadro.
+    const t2 = setup();
+    t2.deps.sessions()[0].items.push({ kind: 'notice', time: 5, text: 'Claude Code · Kişisel hesabına devredildi (Uyanık Rıza). Bu sohbet olduğu gibi kalır.' });
+    t2.shell.areas.get('projeler').onMessage({ op: 'ui', view: 'kadro' });
+    const d2 = t2.shell.areas.get('projeler').data();
+    check('kadro: the handover and the assignments', d2.staffing.handover && d2.staffing.handover.to === 'Claude Code · Kişisel' && d2.staffing.handover.toNickname === 'Uyanık Rıza' && d2.staffing.changes[0].item === 'a1', d2.staffing);
+    check('chats: the last steps for the board\'s bars', Array.isArray(d2.chats.s1.steps));
   }
 
   console.log(`\nshell-projeler: ${passed} passed, ${failed} failed`);

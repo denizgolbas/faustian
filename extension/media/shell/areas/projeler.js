@@ -539,6 +539,14 @@
     for (const c of parts.slice(0, 8)) { e.append(h('i', c ? { class: c } : null)); }
     return e;
   }
+  /** The agent's last steps as small bars: done green, running ember, failed red (4: ÇALIŞIYOR cards). */
+  function stepBar(live) {
+    const steps = (live && live.steps) || [];
+    if (!steps.length) { return null; }
+    const e = s('mini steps');
+    for (const x of steps) { e.append(h('i', { class: x === 'ok' ? 'd' : x === 'err' ? 'x' : 'w' })); }
+    return e;
+  }
   function boardCard(it, kind, pick) {
     const parent = it.parent && it.parent !== P.rootId ? P.byId.get(it.parent) : null;
     const card = d(`it clk${pick === it.id ? ' on' : ''}${kind === 'ok' ? ' done' : ''}`);
@@ -553,7 +561,7 @@
       if (ready(it)) { f.append(btn('Başlat', 'sm', () => act('start', it))); }
       card.append(f);
     } else if (kind === 'run') {
-      const f = d('f', chat ? av(chat, 'sm', true) : null, miniBar(it), s('grow'));
+      const f = d('f', chat ? av(chat, 'sm', true) : null, stepBar(live) || miniBar(it), s('grow'));
       const ask = live && live.ask ? 'İZİN' : it.needsYou ? 'SORU' : '';
       f.append(s(`tag ${ask ? 'wait' : 'run'}`, ask || (it.status === 'reopened' ? 'YENİDEN' : 'ÇALIŞIYOR')));
       card.append(f);
@@ -633,7 +641,11 @@
       const live = liveOf(chat);
       const acc = accountOf(chat.account);
       const card = d('agentcard', d('row', av(chat, 'sm', true), d('grow', h('div', { style: 'font-weight:600;font-size:12.5px' }, chat.nickname || 'Ajan'), h('div', { class: 'faint', style: 'font-size:11.5px' }, [live && live.model, acc ? acc.label : chat.account].filter(Boolean).join(' · '))), btn('Sohbeti aç', 'sm', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' }))));
-      const state = live ? (live.ask ? ['wait', 'İzin istiyor', live.ask.title] : live.live ? ['run', 'Çalışıyor', live.live.what] : live.state === 'running' ? ['run', 'Düşünüyor', ''] : ['idle', 'Mesajını bekliyor', '']) : ['idle', chat.ended ? 'Sohbet bitti' : 'Sohbet kapalı', ''];
+      // What the agent is doing now, in words: "Düzenliyor DayPlanScreen.tsx"; idle, its last step.
+      const NOW = { edit: 'Düzenliyor', read: 'Okuyor', execute: 'Çalıştırıyor', search: 'Arıyor', fetch: 'İndiriyor', delete: 'Siliyor', move: 'Taşıyor' };
+      const short = (t) => String(t || '').replace(/^(Read|Grep|Search|Find|Glob|List|Edit|Write|Run|Fetch|Bash)\s+/i, '').split('/').pop();
+      const lastStep = live && live.last && VERBS[live.last.kind] ? `son: ${VERBS[live.last.kind].toLowerCase()} ${short(live.last.what)}` : '';
+      const state = live ? (live.ask ? ['wait', 'İzin istiyor', live.ask.title] : live.live ? ['run', NOW[live.live.kind] || 'Çalışıyor', NOW[live.live.kind] ? short(live.live.what) : live.live.what] : live.state === 'running' ? ['run', 'Düşünüyor', ''] : ['idle', 'Mesajını bekliyor', lastStep]) : ['idle', chat.ended ? 'Sohbet bitti' : 'Sohbet kapalı', ''];
       card.append(d('lv', s(`dot ${state[0]}`), state[1], state[2] ? h('span', { class: 'mono ell', style: 'color:var(--tx)' }, state[2]) : null));
       bd.append(card);
     }
@@ -642,6 +654,8 @@
     if (rt.worktree) { kv.append(s(null, 'Worktree'), s('mono', rt.worktree.replace(P.folder, '.'))); }
     if (it.branch) { kv.append(s(null, 'Dal'), s('mono', `${it.branch}${rt.base ? ` ← ${rt.base}` : ''}`)); }
     if (it.pr) { kv.append(s(null, 'PR'), s(null, prNum(it.pr))); }
+    const ch = D.change && D.change.item === it.id ? D.change : null;
+    if (ch) { kv.append(s(null, 'Değişiklik'), ch.files ? s(null, s('plus', `+${ch.add.toLocaleString('tr-TR')}`), ' ', s('minus', `−${ch.del.toLocaleString('tr-TR')}`), ` · ${ch.files} dosya`) : s('faint', 'henüz yok')); }
     const deps = (it.blockedBy || []).map((id) => P.byId.get(id)).filter(Boolean);
     if (deps.length) { kv.append(s(null, 'Bağımlı'), s(null, deps.map((x) => `${numText(x)} ${x.title}${(it.blocked || []).includes(x.id) ? ' (bekleniyor)' : ''}`).join(', '))); }
     if (it.result) { kv.append(s(null, 'Sonuç'), s(null, it.result)); }
@@ -654,14 +668,23 @@
       bd.append(sec);
     }
     col.append(bd);
+    // While the agent works: look at its diff, have it run the tests, open (or have it open) the PR.
+    // Otherwise: its chat, and the next step (start, continue, or the review).
     const ft = d('ft');
-    if (['done', 'toReview'].includes(it.status)) { ft.append(btn('Farkı incele', '', () => act('review', it)), btn('Yeniden aç', '', () => act('reopen', it))); }
-    else if (chat) { ft.append(btn('Sohbeti aç', '', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' }))); }
-    ft.append(btn('Sayfası', 'ghost', () => act('open', it)), s('grow'));
-    if (it.pr) { ft.append(btn('PR aç', 'primary', () => post({ op: 'openPr', project: P.id, item: it.id }))); }
-    else if (['done', 'toReview'].includes(it.status)) { ft.append(btn('Kabul et', 'primary', () => act('accept', it))); }
-    else if (ready(it)) { ft.append(btn('Başlat', 'primary', () => act('start', it))); }
-    else if (it.status === 'running' && chat) { ft.append(btn('Devam et', 'primary', () => act('continue', it))); }
+    const tell = (what) => post({ op: 'tell', project: P.id, item: it.id, what });
+    const openChat = () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' });
+    if (['running', 'reopened'].includes(it.status) && chat) {
+      ft.append(btn('Farkı incele', '', () => openReview(it)), btn('Testleri çalıştır', '', (e) => { e.disabled = true; tell('tests'); }), s('grow'));
+      ft.append(it.pr ? btn('PR aç', 'primary', () => post({ op: 'openPr', project: P.id, item: it.id })) : btn('PR aç', 'primary', (e) => { e.disabled = true; tell('pr'); }, 'Ajan dalı gönderip PR açar'));
+    } else if (['done', 'toReview'].includes(it.status)) {
+      ft.append(btn('İncele', '', () => openReview(it)));
+      if (chat) { ft.append(btn('Sohbeti aç', 'ghost', openChat)); }
+      ft.append(s('grow'), btn('Kabul et', 'primary', () => act('accept', it)));
+    } else {
+      if (chat) { ft.append(btn('Sohbeti aç', '', openChat)); }
+      ft.append(s('grow'));
+      if (ready(it)) { ft.append(btn('Başlat', 'primary', () => act('start', it))); } else if (chat && it.status !== 'accepted') { ft.append(btn('Devam et', 'primary', () => act('continue', it))); }
+    }
     col.append(ft);
     return col;
   }
@@ -849,7 +872,7 @@
     const fakeChat = pl ? { nickname: pl.nickname, account: pl.account, sessionId: pl.sessionId } : null;
     const live = pl && D.chats[pl.sessionId];
     const head = d('chead', fakeChat ? av(fakeChat, 'sm', true) : null, d('grow', h('div', { style: 'font-weight:600;font-size:13px' }, pl ? `${pl.nickname || 'Planlayıcı'} · planlayıcı` : 'Planlayıcı'), h('div', { class: 'faint', style: 'font-size:11.5px' }, pl ? [live && live.model, acc ? acc.label : pl.account, 'yalnız taslağı değiştirebilir'].filter(Boolean).join(' · ') : 'Henüz bir planlayıcı ajan yok')));
-    head.append(s('chip', `${P.title}${it.id === P.rootId ? '' : ' › '}`, it.id === P.rootId ? null : b(numText(it))));
+    if (wide) { head.append(s('chip', 'Proje: ', b(P.title)), s('chip', s('ember', '✦'), 'Faustian MCP')); } else { head.append(s('chip', `${P.title}${it.id === P.rootId ? '' : ' › '}`, it.id === P.rootId ? null : b(numText(it)))); }
     col.append(head);
     const tl = keepScroll(d(wide ? 'tl2' : 'tl'), `plan-${it.id}-${wide ? 'w' : 'n'}`);
     if (!pl) {
@@ -858,23 +881,24 @@
       tl.append(d('pj-empty', 'Planlayıcının sohbeti kapalı. Açınca konuşmaya buradan devam edebilirsin.'), d('row', btn('Sohbeti aç', '', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'planner' }))));
     } else {
       let steps = [];
-      const flush = (into) => { if (!steps.length) { return; } const e = d('steps'); for (const t of steps.slice(-4)) { e.append(s('step', t.title || 'Araç')); } if (steps.length > 4) { e.append(s('step', `+${steps.length - 4}`)); } into.append(e); steps = []; };
-      for (const m of pl.messages) {
-        if (m.kind === 'tool') { steps.push(m); continue; }
+      const flush = (into) => { if (!steps.length) { return; } const e = d('steps'); for (const c of stepChips(steps).slice(-4)) { e.append(c); } into.append(e); steps = []; };
+      pl.messages.forEach((m, n) => {
+        if (m.kind === 'tool') { steps.push(m); return; }
         if (m.kind === 'user') {
           if (wide) { tl.append(d('msg mine', d('av xs', 'SN'), d(null, d('who3', 'Sen', s(null, m.time ? hhmm(m.time) : '')), d('body', m.text)))); }
           else { tl.append(d('me', m.text)); }
-          continue;
+          return;
         }
         const bodyBox = d(null);
         if (wide) { bodyBox.append(d('who3', pl.nickname || 'Planlayıcı', s(null, m.time ? hhmm(m.time) : ''))); }
-        if (steps.length && wide) { const tc = d('tcalls'); for (const t of steps.slice(-6)) { tc.append(d('tc', s('okk', t.status === 'completed' ? '✓' : '·'), s('nm2', t.title || 'Araç'))); } bodyBox.append(tc); steps = []; } else { flush(bodyBox); }
+        if (steps.length && wide) { const tc = d('tcalls'); for (const t of steps.slice(-6)) { tc.append(d('tc', s(t.status === 'failed' ? 'errk' : 'okk', t.status === 'completed' ? '✓' : t.status === 'failed' ? '✕' : '·'), s('nm2', t.title || 'Araç'), t.out ? s('res', `→ ${t.out}`) : s('res'))); } bodyBox.append(tc); steps = []; } else { flush(bodyBox); }
         if (m.text) { bodyBox.append(d('body', m.text)); }
+        if (m.choices) { bodyBox.append(choiceCard(it, m, n)); }
         if (m.items) { bodyBox.append(h('div', { class: 'body faint', style: 'margin-top:6px;font-size:12px' }, 'Taslak öğeler sağda. Onaylarsan projeye yazılır.')); }
         if (wide && staffTableFor) { /* the staff card follows the last reply */ }
         const avEl = av(fakeChat, 'sm');
         tl.append(d(wide ? 'msg' : 'ag2', avEl, bodyBox));
-      }
+      });
       if (steps.length) { const bx = d(null); flush(bx); tl.append(d(wide ? 'msg' : 'ag2', av(fakeChat, 'sm'), bx)); }
       if (live && live.ask) { tl.append(d('q you', d('d', `İzin istiyor: ${live.ask.title}`), d('row', btn('İzin ver', 'sm primary', () => post({ op: 'decide', project: P.id, item: it.id, kind: 'allow_once' })), btn('Sohbet →', 'sm ghost', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'planner' }))))); }
       if (wide) { tl.append(staffCard()); }
@@ -892,6 +916,86 @@
   }
   let staffTableFor = null;
 
+  /** Tool steps as short chips in words: "Okudu modules/payments +12", one per run of the same kind. */
+  const VERBS = { read: 'Okudu', search: 'Aradı', edit: 'Düzenledi', delete: 'Sildi', move: 'Taşıdı', execute: 'Çalıştırdı', fetch: 'İndirdi', think: 'Düşündü' };
+  function stepChips(steps) {
+    const groups = [];
+    for (const t of steps) {
+      const last = groups[groups.length - 1];
+      if (last && last.kind === t.toolKind && VERBS[t.toolKind]) { last.n++; continue; }
+      groups.push({ kind: t.toolKind, title: t.title || '', n: 1, failed: t.status === 'failed' });
+    }
+    return groups.map((g) => {
+      const what = g.title.replace(/^(Read|Grep|Search|Find|Glob|List|Edit|Write|Run|Fetch|Bash)\s+/i, '').replace(/^.*\/([^/]+\/[^/]+)$/, '$1');
+      const e = s(`step${g.failed ? ' fail' : ''}`);
+      if (VERBS[g.kind]) { e.append(VERBS[g.kind], ' ', h('span', { class: 'mono' }, what)); } else { e.append(what || 'Araç'); }
+      if (g.n > 1) { e.append(s('faint', `+${g.n - 1}`)); }
+      e.title = g.title;
+      return e;
+    });
+  }
+  /** The planner's questions with options (4c): pick one per question, then send the answers. */
+  const picks = new Map();
+  function choiceCard(it, m, n) {
+    const key = `${it.id}:${n}`;
+    const got = picks.get(key) || {};
+    const card = d('choice');
+    m.choices.forEach((c, qi) => {
+      card.append(d('cq', `${qi + 1}. ${c.q}`));
+      const row = d('copts');
+      for (const o of c.options) {
+        const b2 = h('button', { class: `copt${got[qi] === o ? ' on' : ''}`, type: 'button' }, o);
+        b2.addEventListener('click', () => { picks.set(key, { ...got, [qi]: o }); draw(); });
+        row.append(b2);
+      }
+      card.append(row);
+    });
+    const done = m.choices.every((c, qi) => got[qi]);
+    const send = btn('Cevapla', 'sm primary', () => { post({ op: 'send', project: P.id, item: it.id, text: m.choices.map((c, qi) => `${qi + 1}. ${c.q} ${got[qi]}`).join('\n') }); picks.set(key, { ...got, sent: true }); draw(); });
+    send.disabled = !done || got.sent;
+    card.append(d('row', s('grow'), got.sent ? s('faint', 'Cevaplandı') : send));
+    return card;
+  }
+
+  /** DEĞİŞTİ, TAŞINDI, YENİ or +N ÖLÇÜT: what the planner's last turn did to this draft (by its title). */
+  function planMark(c) {
+    const m = D.plan && D.plan.marks[c.title.trim().toLowerCase()];
+    if (!m) { return null; }
+    const [cls, word] = m === 'new' ? ['nw', 'YENİ'] : m === 'moved' ? ['mv', 'TAŞINDI'] : m === 'changed' ? ['ch', 'DEĞİŞTİ'] : ['ad', `${m} ÖLÇÜT`];
+    return s(`pmark ${cls}`, word);
+  }
+  /** BOYUT: the size the planner gave (S, M, L) as one to three bars. */
+  function sizeCell(c, parent) {
+    if (parent || !c.size) { return s('sz faint', parent ? '' : '—'); }
+    const n = { S: 1, M: 2, L: 3 }[c.size];
+    const e = s('sz');
+    e.title = { S: 'Küçük', M: 'Orta', L: 'Büyük' }[c.size];
+    for (let i = 0; i < 3; i++) { e.append(h('i', i < n ? { class: 'on' } : null)); }
+    return e;
+  }
+  /** The criteria editor under a draft row (4c): tick criteria, split, merge into the one above, ask the planner. */
+  function critEditor(c) {
+    const sibs = P.children(c.parent || P.rootId);
+    const above = sibs[sibs.findIndex((x) => x.id === c.id) - 1];
+    const tools = d('row', s('h-label grow', 'Kabul ölçütleri'), btn('Böl', 'sm ghost', () => act('breakDown', c)));
+    if (above && above.draft) { tools.append(btn('Üstüne birleştir', 'sm ghost', (e) => { e.disabled = true; post({ op: 'mergeUp', project: P.id, item: c.id }); }, `${numText(above)} ${above.title} ile birleşir`)); }
+    const ask = btn('', 'sm', () => { texts.set(`plan-${focus().id}`, `${numText(c)} ${c.title}: `); draw(); const ta = document.querySelector(`[data-keep="plan-${focus().id}"]`); if (ta) { ta.focus(); } });
+    ask.append(s('ember', '✦ '), 'Planlayıcıya sor');
+    tools.append(ask);
+    const exp = d('exp', tools);
+    tools.style.marginBottom = '6px';
+    if (c.description) { exp.append(d('desc', c.description)); }
+    (c.criteria || []).forEach((k, index) => {
+      const row = d(`crit2 clk${k.done ? ' done' : ''}`, s(`box${k.done ? ' d' : ''}`, k.done ? '✓' : ''), s(null, k.text));
+      row.addEventListener('click', () => post({ op: 'crit', project: P.id, item: c.id, index }));
+      exp.append(row);
+    });
+    // What the planner took out in its last turn, struck through.
+    for (const t of (D.plan && D.plan.dropped[c.title.trim().toLowerCase()]) || []) { exp.append(d('crit2 gone', s('box'), s(null, t))); }
+    if (!(c.criteria || []).length && !c.description) { exp.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Ölçüt yok. Planlayıcıya sorabilirsin.')); }
+    return exp;
+  }
+  let comparePlan = false;
   function draftRows(it, body, depth) {
     for (const c of P.children(it.id)) {
       if (!c.draft) { continue; }
@@ -902,19 +1006,13 @@
       for (let n = 1; n < depth; n++) { ti.append(s('gd')); }
       const tw = s('tw', kids.length || (c.criteria || []).length || c.description ? (open || D.sel.item === c.id ? '▾' : '▸') : '');
       ti.append(tw, s('num', numText(c)), s('tx', c.title), modeChip(modeOf(c)));
+      const mark = planMark(c);
+      if (mark) { ti.append(mark); }
       const deps = (c.blockedBy || []).map((id) => P.byId.get(id)).filter(Boolean);
-      row.append(ti, s('m', kids.length ? `${kids.length} öğe` : `${(c.criteria || []).length} ölçüt`), s('dep', deps.length ? `← ${deps.map((x) => numText(x)).join(', ')}` : '—'), !kids.length && !deps.length ? h('span', { class: 'tag ember', style: 'justify-self:start' }, 'HAZIR') : s(''));
+      row.append(ti, s('m', kids.length ? `${kids.length} öğe` : `${(c.criteria || []).length} ölçüt`), sizeCell(c, kids.length), s('dep', deps.length ? `← ${deps.map((x) => numText(x)).join(', ')}` : '—'), !kids.length && !deps.length ? h('span', { class: 'tag ember', style: 'justify-self:start' }, 'HAZIR') : s(''));
       row.addEventListener('click', () => { if (kids.length) { toggled.set(`d-${c.id}`, !open); } ui({ item: D.sel.item === c.id ? '' : c.id }); });
       body.append(row);
-      if (D.sel.item === c.id && !kids.length) {
-        const exp = d('exp', d('row', s('h-label grow', 'Kabul ölçütleri'), btn('Böl', 'sm ghost', () => act('breakDown', c)), btn('', 'sm', () => { texts.set(`plan-${focus().id}`, `${numText(c)} ${c.title}: `); draw(); })));
-        exp.firstChild.style.marginBottom = '6px';
-        exp.firstChild.lastChild.append(s('ember', '✦'), 'Planlayıcıya sor');
-        if (c.description) { exp.append(d('desc', c.description)); }
-        for (const k of c.criteria || []) { exp.append(d('crit2', s('box'), s(null, k.text))); }
-        if (!(c.criteria || []).length && !c.description) { exp.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Ölçüt yok.')); }
-        body.append(exp);
-      }
+      if (D.sel.item === c.id && !kids.length) { body.append(critEditor(c)); }
       if (kids.length && open) { draftRows(c, body, depth + 1); }
     }
   }
@@ -926,8 +1024,13 @@
     const panel = h('section', 'panel draft');
     const heads = P.children(f.id).filter((x) => x.draft);
     const crit = list.reduce((n, x) => n + (x.criteria || []).length, 0);
-    const firstReady = list.find((x) => !P.children(x.id).some((k) => k.draft) && !(x.blockedBy || []).length);
-    const top = d('row', h('span', { class: 'faint', style: 'font-size:12px' }, f.id === P.rootId ? `${P.title} ›` : `${P.title} › ${numText(f)}`), h('span', { class: 'st draft', style: 'margin-left:6px' }, list.length ? 'Taslak' : 'Taslak yok'), s('grow'), views('agac'));
+    const firstReady = P.under(f.id).filter((x) => x.draft).find((x) => !P.children(x.id).some((k) => k.draft) && !(x.blockedBy || []).length);
+    const pv = D.plan || { versions: 0 };
+    const top = d('row', h('span', { class: 'faint', style: 'font-size:12px' }, f.id === P.rootId ? `${P.title} ›` : `${P.title} › ${numText(f)}`), h('span', { class: 'st draft', style: 'margin-left:6px' }, list.length ? `Taslak${pv.versions ? ` · ${pv.versions}. sürüm` : ''}` : 'Taslak yok'), s('grow'));
+    if (pv.canUndo) {
+      top.append(h('a', { class: 'plink', title: 'Taslak bir önceki sürümüne döner', onclick: () => post({ op: 'undoPlan', project: P.id, item: f.id }) }, 'Geri al ', h('span', { class: 'kbd' }, '⌘Z')), s('faint', ' · '), h('a', { class: `plink${comparePlan ? ' on' : ''}`, onclick: () => { comparePlan = !comparePlan; draw(); } }, comparePlan ? 'karşılaştırmayı kapat' : 'önceki sürümle karşılaştır'));
+    }
+    top.append(views('agac'));
     top.lastChild.querySelector('a.on').classList.remove('on');
     const dh = d('dh', top, d('row', h('h1', { class: 'grow' }, f.id === P.rootId ? P.title : f.title)));
     dh.children[1].style.marginTop = '4px';
@@ -936,7 +1039,7 @@
     const headIds = new Set(heads.map((x) => x.id));
     const m = heads.some((x) => (x.blockedBy || []).some((id) => headIds.has(id))) ? 'seq' : heads.length > 1 ? 'par' : null;
     dh.append(d('row', s('chip', icon('branch'), b(f.branch || P.baseBranch), f.branch ? ` ← ${(f.runtime && f.runtime.base) || P.baseBranch}` : ''), s('chip', b(list.length), ` öğe · ${heads.length} başlık`), m ? s('chip', 'Başlıklar ', modeChip(m)) : null, list.length ? s('chip', b(list.filter((x) => !(x.blockedBy || []).length && !P.children(x.id).some((k) => k.draft)).length), ' öğe hemen başlar, gerisi sırayla açılır') : null, s('chip', 'Ölçütler ', b(crit))));
-    panel.append(dh, d('dr-head', s(null, 'Öğe'), s(null, 'Ölçüt'), s(null, 'Bekler'), s(null, '')));
+    panel.append(dh, d('dr-head', s(null, 'Öğe'), s(null, 'Ölçüt'), s(null, 'Boyut'), s(null, 'Bekler'), s(null, '')));
     const body = keepScroll(d('pj-scroll'), `draft-${f.id}`);
     body.style.flex = '1';
     draftRows(f, body, 1);
@@ -944,7 +1047,11 @@
       const pl = D.planner;
       body.append(d('pj-empty', pl ? 'Planlayıcı henüz taslak yazmadı. Soldan ona ne istediğini anlat; taslak öğeler burada görünür.' : 'Taslak yok. Bir planlayıcı ajan başlat; bu öğeyi alt öğelere böler, taslak burada görünür.'));
     }
-    const addRow = d('dr', d('ti', s('grip'), s('tw'), s('num'), h('span', { class: 'tx faint' }, '＋ Öğe ekle')), s(''), s(''), s(''));
+    if (comparePlan && pv.removed && pv.removed.length) {
+      body.append(d('h-label rmh', 'Önceki sürümde vardı'));
+      for (const x of pv.removed) { body.append(d('dr gone', d('ti', s('grip'), s('tw'), s('num'), s('tx', x.title), s('pmark rm', 'ÇIKARILDI')), s(''), s(''), s(''), s(''))); }
+    }
+    const addRow = d('dr', d('ti', s('grip'), s('tw'), s('num'), h('span', { class: 'tx faint' }, '＋ Öğe ekle')), s(''), s(''), s(''), s(''));
     addRow.classList.add('clk');
     addRow.addEventListener('click', () => act('addChild', f));
     body.append(addRow);
@@ -1181,10 +1288,21 @@
     const DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
     return d('lim', d('bar', h('i', { style: `width:${Math.max(2, acc.used || 0)}%;background:${full ? 'var(--err)' : acc.color}` })), h('span', { style: full ? 'color:var(--err)' : null }, full ? `dolu${when ? ` · ${DAYS[when.getDay()]} ${hhmm(acc.opens)}` : ''}` : `%${acc.used || 0}${acc.h5 != null ? ' · 5 saat' : ''}`));
   }
+  /** Limit dolarsa: Faustian does not switch by itself; the emptiest other account is where you hand over to. */
+  function fallbackCell(acc) {
+    if (!acc) { return d('iflim'); }
+    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100).sort((x, y) => (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
+    const to = others[0];
+    const e = d('iflim', to ? s('faint', 'devret → ') : s('faint', 'bekle; boş hesap yok'));
+    if (to) { e.append(logo(to.tool), to.tool === acc.tool ? to.label : `${to.toolName} ${to.label}`); }
+    e.title = 'Limit dolunca ajan durur; sohbeti bu hesaba sen devredersin (Özetle ya da Dökümle).';
+    return e;
+  }
+  const toolDefault = () => h('span', { class: 'inh' }, 'aracın varsayılanı');
   function kadroRows(body) {
     const tool = P.defaults.tool;
     const defAcc = D.accounts.find((a) => a.tool === tool);
-    body.append(d('kr par root', d('ti', s('num', '·'), s('tx', 'Proje varsayılanı'), s('by', 'yeni sohbet')), d('who2 inh', 'her öğede yeni ajan'), d('acc3', tool ? logo(tool) : null, defAcc ? defAcc.toolName : tool || '—'), d('mdl', h('span', null, P.defaults.mode ? `kip: ${P.defaults.mode}` : '')), limitCell(defAcc)));
+    body.append(d('kr par root', d('ti', s('num', '·'), s('tx', 'Proje varsayılanı'), s('by', 'yeni sohbet')), d('who2 inh', 'her öğede yeni ajan'), d('acc3', tool ? logo(tool) : null, defAcc ? defAcc.toolName : tool || '—'), d('mdl', toolDefault()), limitCell(defAcc), fallbackCell(defAcc)));
     const walk = (id, depth) => {
       for (const it of P.children(id)) {
         const st = staffOf(it);
@@ -1194,11 +1312,11 @@
         for (let n = 1; n < depth; n++) { ti.append(s('gd')); }
         ti.append(s('num', numText(it)), s('tx', it.title), modeChip(modeOf(it)));
         const row = d(`kr clk${P.children(it.id).length ? ' par' : ''}${D.sel.item === it.id ? ' sel' : ''}`, ti);
-        if (!st) { row.append(d('who2 inh', 'proje varsayılanı'), d('acc3 inh', defAcc ? defAcc.toolName : '—'), d('mdl'), d('lim')); }
+        if (!st) { row.append(d('who2 inh', 'proje varsayılanı'), d('acc3 inh', defAcc ? defAcc.toolName : '—'), d('mdl'), d('lim'), d('iflim')); }
         else if (st.own) {
-          row.append(d('who2', st.chat ? av(st.chat, 'xs') : null, st.chat ? st.chat.nickname : '—'), d('acc3', acc ? logo(acc.tool) : null, acc ? `${acc.toolName} ${acc.label}` : st.account), d('mdl', live && live.model ? b(live.model) : h('span', null, live ? '' : 'sohbet kapalı')), limitCell(acc));
+          row.append(d('who2', st.chat ? av(st.chat, 'xs') : null, st.chat ? st.chat.nickname : '—'), d('acc3', acc ? logo(acc.tool) : null, acc ? `${acc.toolName} ${acc.label}` : st.account), d('mdl', live && live.model ? b(live.model) : toolDefault()), limitCell(acc), fallbackCell(acc));
         } else {
-          row.append(d('who2 inh', st.chat ? st.chat.nickname : 'üstündeki'), d('acc3 inh', acc ? `${acc.toolName} ${acc.label}` : st.account), d('mdl inh', live && live.model ? live.model : '—'), d('lim'));
+          row.append(d('who2 inh', st.chat ? st.chat.nickname : 'üstündeki'), d('acc3 inh', acc ? `${acc.toolName} ${acc.label}` : st.account), d('mdl inh', live && live.model ? live.model : ''), d('lim'), d('iflim inh', ''));
         }
         row.addEventListener('click', () => ui({ item: D.sel.item === it.id ? '' : it.id }));
         row.addEventListener('dblclick', () => act('open', it));
@@ -1218,26 +1336,42 @@
     const talk = btn('', '', () => ui({ view: 'sohbet' }));
     talk.append(s('ember', '✦'), 'Planlayıcıyla konuş');
     cen.append(d('ph', f.id === P.rootId ? d('crumb', `${P.title} ›`) : crumb(f), d('row', h('h1', null, f.id === P.rootId ? P.title : f.title), modeOf(f) ? h('span', { style: 'margin-left:6px;display:inline-flex' }, modeChip(modeOf(f))) : null, s('grow'), views('kadro'), talk), d('sum', s('chip', b(agents.size), ' ajan'), s('chip', b(accs.size), ' hesap'), s('chip', b(models.size), ' model'), s('chip', 'Ayarlayan: ', b('sen'), ' (öğeyi başlatırken)'), s('grow'), h('span', { class: 'faint', style: 'font-size:11.5px' }, s('inh'), 'üstünden geliyor · kalın: burada ayarlandı'))));
-    cen.append(d('kr-head', s(null, 'Öğe'), s(null, 'Ajan'), s(null, 'Hesap'), s(null, 'Model'), s(null, 'Hesap limiti')));
+    cen.append(d('kr-head', s(null, 'Öğe'), s(null, 'Ajan'), s(null, 'Hesap'), s(null, 'Model'), s(null, 'Hesap limiti'), s(null, 'Limit dolarsa')));
     const body = keepScroll(d('pj-scroll'), `kadro-${f.id}`);
     body.style.flex = '1';
     kadroRows(body);
     cen.append(body);
     return [cen, accountsColumn()];
   }
+  /** After a handover: which item's agent went to which account, at the top of Kadro (4e). */
+  function handoverCard() {
+    const ho = D.staffing && D.staffing.handover;
+    if (!ho) { return null; }
+    return d('hocard', b(`Devir · ${hhmm(ho.at)}`), ' — ', `${ho.number ? `${ho.number} ` : ''}${ho.title}'ın ajanı `, b(ho.from), ` (${ho.fromAccount}) işi `, b(ho.to), ' hesabına devretti; ', b(ho.toNickname), ' devir notuyla devam ediyor. Öğenin sohbeti eskisi olarak kalır.');
+  }
   function accountsColumn() {
     const col = keepScroll(h('aside', 'panel rp3'), 'accounts');
-    const blk = d('blk', h('h3', null, 'Hesaplar ve limitler', h('span', { class: 'faint', style: 'font-weight:400;font-size:11.5px;margin-left:auto' }, '5 saat · hafta')));
-    for (const a of D.accounts) {
-      const full = a.used >= 100;
-      blk.append(d(`ga${full ? ' full' : ''}`, logo(a.tool), d(null, `${a.toolName} ${a.label}`, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`)));
+    const ho = handoverCard();
+    if (ho) { col.append(d('blk', ho)); }
+    // Faustian has no account groups: the accounts go by their tool, as Hesaplar shows them (8).
+    const blk = d('blk', h('h3', null, 'Gruplar ve limitler', h('span', { class: 'faint', style: 'font-weight:400;font-size:11.5px;margin-left:auto' }, '5 saat · hafta')));
+    const tools = [...new Set(D.accounts.map((a) => a.tool))];
+    for (const t of tools) {
+      const list = D.accounts.filter((a) => a.tool === t);
+      blk.append(d('grp', list[0].toolName));
+      for (const a of list) {
+        const full = a.used >= 100;
+        blk.append(d(`ga${full ? ' full' : ''}`, logo(a.tool), d(null, a.label, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`)));
+      }
     }
     if (!D.accounts.length) { blk.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Hesap yok.')); }
     col.append(blk);
-    const how = d('blk', h('h3', null, 'Hesap nasıl seçilir'), d('note', 'Bir öğe başlarken hesabını sen seçersin; bir dahaki sefere öğenin son kullandığı hesap önce gelir. Alt öğeler, kendi sohbeti olana kadar üstündekinin hesabını gösterir (↑).'));
-    how.lastChild.style.marginTop = '0';
-    how.style.borderBottom = '0';
-    col.append(how);
+    const rules = d('blk', h('h3', null, 'Limit dolunca'));
+    [['Ajan durur', '; sohbet ve öğesi olduğu gibi kalır.'], ['Sohbeti başka hesaba devredersin', ': Özetle (ajan devir notu yazar, bu hesaptan düşer) ya da Dökümle (kullanım harcamaz, limitteyken de çalışır).'], ['Yeni ajan devir notuyla devam eder', '; Kadro\'da Limit dolarsa sütunu en boş hesabı gösterir.']].forEach(([x, y], n) => rules.append(d('rule', s('rn', String(n + 1)), d(null, b(x), y))));
+    col.append(rules);
+    const who = d('blk', h('h3', null, 'Kim ayarlayabilir'), d('kv2', s(null, 'Sen'), s('faint', 'hesabı, modeli, devri'), s(null, 'Planlayıcı ajan'), s('faint', 'yalnız taslağı; hesap atayamaz'), s(null, 'Ajanlar (MCP)'), s('faint', 'hesapları okur, izinle ajan başlatır')));
+    who.style.borderBottom = '0';
+    col.append(who);
     return col;
   }
 
@@ -1246,7 +1380,8 @@
   function staffCard() {
     const card = d('staff', d('sh', h('b', { style: 'font-weight:600' }, 'Kim ne kullanacak'), h('span', { class: 'faint' }, ` · ${P.title}`), s('grow')));
     const table = h('table');
-    table.append(h('tr', null, ...['Öğe', 'Ajan', 'Hesap', 'Model'].map((x) => h('th', null, x))));
+    table.append(h('tr', null, ...['Öğe', 'Ajan', 'Hesap', 'Model', 'Limit dolarsa'].map((x) => h('th', null, x))));
+    const md = ['| Öğe | Ajan | Hesap | Model | Limit dolarsa |', '|---|---|---|---|---|'];
     // Each sub-project, then the items under it that have their own agent; the rest is in Kadro.
     let n = 0;
     let hidden = 0;
@@ -1259,14 +1394,35 @@
       const live = own && st.chat && liveOf(st.chat);
       const under = own ? [] : [...new Set(P.under(it.id).map((x) => lastChat(x)).filter(Boolean).map((c) => c.nickname).filter(Boolean))];
       const who = own ? (st.chat ? st.chat.nickname : '—') : under.length ? `${under.slice(0, 2).join(', ')}${under.length > 2 ? ` +${under.length - 2}` : ''}` : '—';
-      table.append(h('tr', sub ? 'sub' : null, h('td', null, s('num', numText(it)), it.title), h('td', own ? null : 'inh3', who), h('td', own ? null : 'inh3', acc ? logo(acc.tool) : null, acc ? `${acc.toolName} ${acc.label}` : own ? st.account : '—'), h('td', own ? null : 'inh3', live && live.model ? live.model : '—')));
+      const fb = own && acc ? fallbackCell(acc) : null;
+      table.append(h('tr', sub ? 'sub' : null, h('td', null, s('num', numText(it)), it.title), h('td', own ? null : 'inh3', who), h('td', own ? null : 'inh3', acc ? logo(acc.tool) : null, acc ? `${acc.toolName} ${acc.label}` : own ? st.account : '—'), h('td', own ? null : 'inh3', live && live.model ? live.model : own ? '↑ aracın varsayılanı' : '—'), h('td', own ? null : 'inh3', fb || '—')));
+      md.push(`| ${`${numText(it)} ${it.title}`.trim()} | ${who} | ${acc ? `${acc.toolName} ${acc.label}` : own ? st.account : '—'} | ${live && live.model ? live.model : '—'} | ${fb ? fb.textContent : '—'} |`);
     };
     for (const top of P.children(P.rootId)) {
       row(top, false);
       for (const x of P.under(top.id)) { if (lastChat(x)) { row(x, true); } }
     }
-    card.append(table, d('sf', btn('Projede aç · Kadro', 'sm', () => ui({ view: 'kadro' })), s('grow'), h('span', { class: 'faint', style: 'font-size:11.5px' }, `Gri olanlar altındaki ajanlar${hidden ? ` · ${hidden} satır daha gizli` : ''}`)));
+    card.append(table, d('sf', btn('Projede aç · Kadro', 'sm', () => ui({ view: 'kadro' })), btn('Markdown olarak kopyala', 'sm ghost', () => post({ op: 'copy', text: md.join('\n').replace(/\|/g, '|') })), s('grow'), h('span', { class: 'faint', style: 'font-size:11.5px' }, `Gri olanlar altındaki ajanlar${hidden ? ` · ${hidden} satır daha gizli` : ''}`)));
     return card;
+  }
+  /**
+   * Bu sohbetin proje araçları (4f): the MCP tools a chat really has for a project, with their right;
+   * what the drawing asks for but Faustian has no tool for is a grey row, said in words, "henüz yok".
+   */
+  function projectTools() {
+    const blk = d('blk', h('h3', null, 'Bu sohbetin proje araçları'));
+    const LV = { read: ['read', 'okur'], start: ['ask', 'başlatır'], projects: ['write', 'proje kurar'], message: ['write', 'mesaj'] };
+    const ABOUT = { list_accounts: 'Hesaplar, araçları ve kullanımları', list_projects: 'Projeler ve sohbet klasörleri', list_chats: 'Açık sohbetler: kim hangi öğede', start_agent: 'Bir hesapla yeni ajan başlatır', create_project: 'Bir klasörde yeni proje kurar' };
+    for (const t of D.tools.filter((x) => ABOUT[x.tool])) { const [cls, word] = LV[t.grant] || ['write', t.grant]; blk.append(d('mt', h('code', null, t.tool), s(`lv ${cls}`, word), d('d', ABOUT[t.tool]))); }
+    blk.append(d('mt', h('code', null, 'faustian-items'), s('lv ask', 'taslakta'), d('d', 'Taslak öğeleri yazar (metin bloğuyla; onayı sen verirsin)')));
+    for (const x of ['Kadroyu okur ve yazar (öğeye ajan, hesap, model)', 'Başlama sırasını ayarlar', 'Öğeyi atandığı ajanla başlatır', 'Hesabı başka gruba taşır']) { blk.append(d('mt none', s('d0', x), s('lv off', 'henüz yok'))); }
+    return blk;
+  }
+  /** Atama kuralları (4f): how Faustian really picks an item's account. */
+  function assignRules() {
+    const blk = d('blk', h('h3', null, 'Atama kuralları'));
+    for (const x of ['Bir öğe başlarken hesabını sen seçersin; öğenin son kullandığı hesap önce gelir.', 'Alt öğeler, kendi sohbeti olana kadar üstündekinin ajanını ve hesabını gösterir (↑).', 'Model, hesabın aracındaki seçimdir; seçilmediyse aracın varsayılanı.', 'Planlayıcı hesap atamaz; kadroyu okur, taslağı yazar.']) { blk.append(d('rule', s('rn', '·'), d(null, x))); }
+    return blk;
   }
   function sohbet() {
     const root = P.root;
@@ -1275,6 +1431,8 @@
     for (const [k, label] of [['proje', 'Proje'], ['mcp', 'MCP']]) { tabs.append(h('a', { class: rightTab === k ? 'on' : '', onclick: () => { rightTab = k; draw(); } }, label)); }
     right.append(tabs);
     if (rightTab === 'mcp') {
+      right.append(projectTools(), assignRules());
+    } else if (rightTab === 'tum') {
       const blk = d('blk', h('h3', null, 'Bu sohbetin araçları'));
       const LV = { read: ['read', 'okur'], message: ['write', 'mesaj'], start: ['ask', 'başlatır'], permissions: ['ask', 'izin'], control: ['write', 'ayar'], projects: ['write', 'proje'], items: ['write', 'öğe'], jobs: ['ask', 'işler'], jobsAdmin: ['write', 'iş ayarı'] };
       // The tools' own descriptions are written for agents, in English; the page says them in Turkish.
@@ -1287,11 +1445,15 @@
       const pr = root.progress || { done: 0, total: 0 };
       right.append(d('blk', h('h3', null, P.title), d('kv', s(null, 'Klasör'), s('mono', P.folder), s(null, 'Ana dal'), s('mono', P.baseBranch), s(null, 'İlerleme'), s(null, `${pr.done} / ${pr.total}`), s(null, 'Bekler'), s(null, P.depsNeed === 'done' ? 'önceki bitince' : 'önceki kabul edilince'))));
     }
-    const lines = D.log && D.log.item === P.rootId ? D.log.lines : [];
+    // Son değişiklikler: the assignments, newest first (who took which item with which account).
     const ch = d('blk', h('h3', null, 'Son değişiklikler'));
     ch.style.borderBottom = '0';
-    for (const l of lines.slice(-8).reverse()) { ch.append(d('chg2', s('tm', l.at ? hhmm(l.at) : ''), s(null, logLine(l)))); }
-    if (!lines.length) { ch.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Henüz bir şey yok.')); }
+    const ROLE = { worker: 'aldı', planner: 'planlıyor', reviewer: 'inceliyor' };
+    for (const c of ((D.staffing && D.staffing.changes) || []).slice(0, 8)) {
+      const acc = accountOf(c.account);
+      ch.append(d('chg2', s('tm', c.at ? hhmm(c.at) : ''), s(null, b(c.nickname || 'Ajan'), ` ${c.number ? `${c.number} ` : ''}${c.title} · ${ROLE[c.role] || c.role}`, s('faint', ` · ${acc ? `${acc.toolName} ${acc.label}` : c.account}`))));
+    }
+    if (!((D.staffing && D.staffing.changes) || []).length) { ch.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Henüz atama yok.')); }
     right.append(ch);
     return [plannerColumn(root, true), right];
   }
@@ -1332,7 +1494,7 @@
 
   /** "Ölçütler": each criterion with what the worker claimed and what the reviewer found. */
   function criteriaList(it, R) {
-    const box = d('crit2');
+    const box = d('critlist');
     const crit = it.criteria || [];
     if (!crit.length) { box.append(d('pj-empty', 'Bu öğenin kabul ölçütü yok. Öğenin sayfasından ekleyebilirsin.')); }
     const rv = R.review && R.review.criteria || [];
@@ -1481,7 +1643,7 @@
       if (r) {
         const cm = r.criteria.filter((c) => c.met).length;
         const sum = d('sum');
-        if (r.criteria.length) { sum.append('Ölçütleri tek tek denedi: ', b(`${cm}'i tamam`), r.criteria.length - cm ? [', ', b(`${r.criteria.length - cm}'i eksik`)] : '', '. '); }
+        if (r.criteria.length) { sum.append('Ölçütleri tek tek denedi: ', b(`${cm}'i tamam`), ...(r.criteria.length - cm ? [', ', b(`${r.criteria.length - cm}'i eksik`)] : []), '. '); }
         if (r.findings.length) { sum.append(b(`${r.findings.length} bulgu`), ' yazdı. '); }
         if (r.verdict) { sum.append(r.verdict === 'accept' ? 'Kabul öneriyor' : 'Yeniden açılmasını öneriyor', r.applied ? ' (uyguladı).' : '; karar senin.'); }
         if (r.comment) { sum.append(d('cm', r.comment)); }
@@ -1521,6 +1683,16 @@
   const VIEWS = { agac, pano, harita, akis, kadro, planla, sohbet, inceleme };
   let lastState = null;
   function draw() { if (lastState) { lastState.redraw(); } }
+
+  // ⌘Z in Planla, outside a text box: the draft goes back a version.
+  document.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== 'z') { return; }
+    if (!D || !P || D.sel.view !== 'planla' || !D.plan || !D.plan.canUndo || !document.querySelector('.pj.v-planla')) { return; }
+    const t = e.target;
+    if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable)) { return; }
+    e.preventDefault();
+    post({ op: 'undoPlan', project: P.id, item: focus().id });
+  });
 
   F.register('projeler', (data, state) => {
     const active = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.keep : '';
