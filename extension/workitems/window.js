@@ -54,7 +54,7 @@ function init(h) {
     reg('refresh', () => list()),
     reg('workItems', searchItems),
     reg('reviewQueue', () => vscode.commands.executeCommand('faustian.review.focus')),
-    ...['start', 'continue', 'review', 'askReviewer', 'accept', 'reopen', 'addChild', 'breakDown', 'open', 'setStatus', 'flags', 'blockedBy', 'drop', 'delete', 'acceptPlan', 'discardPlan', 'openWorktree', 'copyId', 'moveInto']
+    ...['start', 'continue', 'openChat', 'review', 'askReviewer', 'accept', 'reopen', 'addChild', 'breakDown', 'open', 'setStatus', 'flags', 'blockedBy', 'drop', 'delete', 'acceptPlan', 'discardPlan', 'openWorktree', 'copyId', 'moveInto']
       .map((name) => reg(name, (node, more) => act(name, nodeOf(node, more)))),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.projects')) { sendSettings(); } }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => list()),
@@ -85,6 +85,7 @@ function changed(snapshot) {
   const before = projects.get(snapshot.id);
   projects.set(snapshot.id, snapshot);
   redraw();
+  noteFinished(before, snapshot);
   if (!before || !vscode.window.state.focused) { return; }
   const was = new Map(before.items.map((i) => [i.id, i]));
   for (const it of snapshot.items) {
@@ -156,6 +157,8 @@ function redraw() {
 const projectOf = (id) => projects.get(id);
 const childrenOf = (p, id) => p.items.filter((i) => !i.error && i.id !== p.rootId && (i.parent === id || (id === p.rootId && !p.items.some((x) => x.id === i.parent && !x.error)))).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1));
 const lastChat = (it) => { const chats = (it.runtime && it.runtime.chats || []).filter((c) => c.role === 'worker'); return chats.length ? chats[chats.length - 1] : null; };
+/** The item's worker chat was closed when its work was finished, and is not open again anywhere. */
+const chatClosed = (it) => { const c = lastChat(it); return !!(c && c.closed && !c.live); };
 
 function matches(p, it) {
   switch (filter) {
@@ -215,6 +218,7 @@ function tooltip(p, it, isParent) {
   }
   if (it.blocked && it.blocked.length) { md.appendMarkdown(`$(lock) ${t('wiBlockedBy', it.blocked.map((id) => (p.items.find((x) => x.id === id) || {}).title || id).join(', '))}  \n`); }
   if (it.runtime && it.runtime.question) { md.appendMarkdown(`$(bell-dot) ${esc(it.runtime.question.text)}  \n`); }
+  if (chatClosed(it)) { md.appendMarkdown(`$(comment-discussion) ${esc(t('wiChatClosedTip'))}  \n`); }
   if (it.branch) { md.appendMarkdown(`$(git-branch) \`${it.branch}\`  \n`); }
   if (it.flags.length) { md.appendMarkdown(it.flags.map((f) => `\`${f}\``).join(' ')); }
   return md;
@@ -288,6 +292,7 @@ class WorkTree {
     } else {
       const chat = lastChat(it);
       if (chat && ['running', 'reopened'].includes(it.status)) { parts.push([chat.nickname, chat.account].filter(Boolean).join(' · ')); }
+      if (chatClosed(it)) { parts.push(t('wiChatClosed')); }
     }
     if (it.flags.length) { parts.push(it.flags.map((f) => `#${f}`).join(' ')); }
     item.description = parts.join(' · ');
@@ -299,6 +304,7 @@ class WorkTree {
     if (!it.draft && !blocked && it.status === 'todo' && !(it.progress && it.progress.complete)) { tokens.push('start'); }
     if (!it.draft && lastChat(it) && ['running', 'reopened', 'todo'].includes(it.status)) { tokens.push('continue'); }
     if (['done', 'toReview'].includes(it.status)) { tokens.push('review'); }
+    if (chatClosed(it)) { tokens.push('openChat'); }
     if (kids.some((k) => k.draft)) { tokens.push('drafts'); }
     if (it.draft) { tokens.push('draft'); }
     if (it.runtime && it.runtime.worktree) { tokens.push('worktree'); }
@@ -534,6 +540,8 @@ async function act(name, node) {
       if (r.ok) { openItemChat(account, r.data); }
       return;
     }
+    // Sohbeti aç: the chat closed when the item's work was finished, resumed as Continue does.
+    case 'openChat':
     case 'continue': {
       const r = show(await call('item.continue', base));
       if (!r.ok) { return; }
@@ -679,6 +687,7 @@ function bindingOf(sessionId) {
  * checked by the hub as that agent.
  */
 async function turnEnded(session, reply) {
+  if (closing.has(session.sessionId)) { closeSoon(session); }
   const b = bindingOf(session.sessionId);
   if (!b) { return; }
   const as = session.sessionId;
@@ -726,6 +735,92 @@ async function turnEnded(session, reply) {
   } catch (err) {
     log('work item protocol failed', { error: err.message });
   }
+}
+
+// ---------------------------------------------------------------- closing finished chats
+
+/**
+ * sessionId -> `{ project, item }`: worker chats open here whose item just went from running to
+ * done or to review (the agent said its work is finished). Each is closed (its tab or frame, and
+ * its agent's process) once its last turn has ended and nothing waits for the user; its transcript
+ * stays with the agent, and Sohbeti aç resumes it.
+ */
+const closing = new Map();
+/** Kept a moment after the last turn, so its last words are seen before the chat goes. */
+const CLOSE_AFTER_MS = 1500;
+const closeTimers = new Map();
+const WORKING = ['running', 'reopened'];
+const FINISHED = ['done', 'toReview'];
+/**
+ * The user wrote to the chat themselves since Faustian's last message to it (the item's prompt, a
+ * review sent back, an answer: those carry a label), or has a message waiting: the chat is theirs.
+ */
+function userWrote(session) {
+  if ((session.queued || []).some((q) => !q.label)) { return true; }
+  for (let i = session.items.length - 1; i >= 0; i--) {
+    const x = session.items[i];
+    if (x.kind === 'user') { if (x.label) { return false; } return true; }
+  }
+  return false;
+}
+const closeFinished = () => vscode.workspace.getConfiguration('faustian.projects').get('closeFinishedChats', true);
+
+/** A project changed: items that just finished have their worker chat closed here when it may be. */
+function noteFinished(before, snapshot) {
+  if (!before || !host) { return; }
+  const was = new Map(before.items.map((i) => [i.id, i]));
+  for (const it of snapshot.items) {
+    const old = was.get(it.id);
+    const chat = !it.error && lastChat(it);
+    if (!old || old.error || !chat) { continue; }
+    // Sent back to work (reopened by a review): its chat is working again.
+    if (WORKING.includes(it.status)) { closing.delete(chat.sessionId); continue; }
+    if (!FINISHED.includes(it.status) || !WORKING.includes(old.status) || !closeFinished()) { continue; }
+    const session = host.sessions().find((s) => s.sessionId === chat.sessionId);
+    if (!session) { continue; }
+    closing.set(chat.sessionId, { project: snapshot.id, item: it.id });
+    log('finished item chat to close', { project: snapshot.id, item: it.id, chat: session.nickname });
+    closeSoon(session);
+  }
+}
+
+function closeSoon(session) {
+  clearTimeout(closeTimers.get(session.id));
+  closeTimers.set(session.id, setTimeout(() => { closeTimers.delete(session.id); closeIfDone(session); }, CLOSE_AFTER_MS));
+}
+
+/**
+ * What keeps a finished item's chat open now: '' when nothing does. Mid-turn (running, a permission
+ * card, starting), a failed or closed agent, a message waiting to be sent, an open permission or
+ * sign-in card, or a question or choices for the user.
+ */
+function keepsOpen(session, it) {
+  if (session.state !== 'idle') { return session.state; }
+  if ((session.queued || []).length) { return 'queued'; }
+  if (session.items.some((i) => (i.kind === 'permission' && !i.decision) || (i.kind === 'signin' && i.state === 'ask'))) { return 'asks'; }
+  if (it.needsYou || (it.runtime && it.runtime.question)) { return 'question'; }
+  const last = [...session.items].reverse().find((i) => i.kind === 'agent');
+  if (last && /```faustian-choices/.test(last.text || '')) { return 'choices'; }
+  return '';
+}
+
+function closeIfDone(session) {
+  const want = closing.get(session.sessionId);
+  if (!want) { return; }
+  const p = projectOf(want.project);
+  const it = p && p.items.find((x) => x.id === want.item);
+  const open = host.sessions().includes(session);
+  // The item is not finished any more, the setting was turned off, the chat is gone, or the user wrote to it.
+  if (!it || !FINISHED.includes(it.status) || !closeFinished() || !open || userWrote(session)) {
+    closing.delete(session.sessionId);
+    return;
+  }
+  // Waits for the end of its turn, or for the user: tried again when a turn ends (turnEnded).
+  if (keepsOpen(session, it)) { return; }
+  closing.delete(session.sessionId);
+  log('finished item chat closed', { project: p.id, item: it.id, chat: session.nickname, account: session.account && session.account.id });
+  call('item.chatClosed', { project: p.id, item: it.id, sessionId: session.sessionId }).then((r) => { if (!r.ok) { log('closed chat not marked', { error: r.error }); } });
+  host.closeChat(session);
 }
 
 const countItems = (list) => list.reduce((n, x) => n + 1 + countItems(x.children || []), 0);

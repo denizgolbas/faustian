@@ -3067,6 +3067,8 @@ function activate(context) {
     canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     sessions: () => [...open.values()].map((o) => o.session),
+    // A finished item's chat (faustian.projects.closeFinishedChats): closed as the user closes it, its tab or frame and its agent.
+    closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
     knownFolders: () => projects.list().map((p) => p.path),
   });
 }
