@@ -96,6 +96,8 @@ New window replies and events:
 
 `extension/mcp-server/server.js`: a stdio MCP server, run with the editor's Node like the hub. JSON-RPC 2.0, one message per line, written by hand like `acp.js` and `remote/ws.js` (no SDK, nothing to install). It speaks the current MCP version and accepts 2025-06-18, with structured results (`structuredContent` and `outputSchema`) and a text copy for clients that only read text.
 
+Every chat starts one, so the process is kept thin: `server.js` only forwards its lines over the hub's socket (`{t: 'mcp', m}` on a Link connection that says hello with its token), and the hub runs the protocol (`mcp-server/protocol.js`) as that caller, its tool calls going through the same rules, limits and log as any Link call. The ops table and the protocol are then loaded once in the hub, not once per chat. With a hub of an older build (no `mcpServe` feature), or none, `server.js` runs `protocol.js` itself over its own Link connection, as before; a call on its way when the hub goes is answered here, and the next line tries the hub again, telling it the version spoken at initialize. Most of each process's memory is the editor's Node runtime itself (about 45 MB resident, most of it pages shared with the other processes, about 13 MB its own), which this does not change.
+
 On start it connects through Link. When the hub is not there (Faustian is not running), the server still starts and every tool answers "Faustian is not running", so a client's server list does not show a failure.
 
 ### Tools
