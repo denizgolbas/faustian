@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "Faustian 使用自己的深色主題，畫面中為示範資料。"
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "Faustian 的新視窗，畫面中為示範資料。預設為關閉，目前介面只有土耳其文：<a href=\"#shell\">如何開啟</a>。"
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "功能"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustian 就是內建代理工作區的 VSCodium，所以檔案、搜尋、git 和語言支援都跟以前一樣。"
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "為代理打造的視窗"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano（儀表板）會顯示正在執行的、等你處理的，以及每個帳號還剩多少額度。代理、專案、任務和程式碼都只要按一下。"
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "compose 專案、記錄，以及顯示記憶體被誰佔用的 RAM 量表。"
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "對話旁的瀏覽器"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "任何網站或你的本機開發伺服器都能放在代理旁邊，登入狀態也會保留。"
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "對話旁的預覽"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "代理寫出或指向的圖片、Markdown、PDF、試算表和程式碼。"
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "以代理為中心打造的視窗"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Faustian 的新視窗把代理放在第一位。頂端的列可在 Pano 和各個工作區之間切換：Pano 是儀表板，顯示正在執行的、等你處理的和已完成的；Ajanlar 是對話，Projeler 是專案，İşler 是任務，Kod 是編輯器。"
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>用量一目了然：</b>每個帳號的 5 小時和每週用量會以百分比顯示在 Pano 上，為新代理選擇帳號時也看得到。"
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b> 可以尋找代理、對話、檔案或指令，也可以直接交代新代理要做的任務。"
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b> 讓代理待在編輯器旁邊，還能看到代理改過的檔案，以及每一行是誰改的。"
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>鈴鐺</b>會集中顯示權限請求、已完成的任務，以及編輯器本身的通知。"
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "新視窗預設為關閉，目前介面只有土耳其文。若要開啟，請在設定中加入 <code>\"faustian.shell.enabled\": true</code>，然後重新啟動 Faustian。"
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar：所有代理及其對話。"
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler：拆分成工作項目的專案。"
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler：任務及其執行紀錄。"
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod：編輯器，代理就在旁邊。"
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar：每個帳號的用量，以及何時會用完。"
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K：尋找任何東西，或交代新代理任務。"
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "鈴鐺：你不在時發生的事。"
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "首次啟動，只要三個步驟。"
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>預覽也看得到：</b>電腦上對話旁顯示的圖片、PDF 和文件。"
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "手機 App"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "Faustian App 用同樣的方式配對，並把等你處理的事放在最前面。Now 列出所有代理的提問和權限請求，Projects 追蹤每個專案的各個步驟，Jobs 和 Accounts 則顯示其餘內容。它會跟隨手機的淺色或深色設定，介面為英文或土耳其文。"
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>滑一下就能回答：</b>向右滑允許，向左滑拒絕，幾秒內還能復原。"
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>重要操作才用 Face ID：</b>接受已審查的工作項目，或永久允許某個指令時，會先要求 Face ID。"
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>從手機啟動代理，</b>選擇帳號時就能看到每個帳號的 5 小時和每週用量。"
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustian 會找出你的專案的執行方式（Xcode、Expo、React Native 或 Gradle），一鍵在 iOS 模擬器上執行。畫面會即時顯示在對話旁的預覽中，你可以直接在裡面點按和輸入。Android 模擬器也能用，只是目前工具比較少。"
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>不再另開視窗：</b>由代理、終端機或 Run 啟動的模擬器，只會顯示在啟動它的對話旁的預覽中。設定 <code>faustian.devices.inPreview</code> 可以恢復原本的視窗。"
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "容器與記憶體，一目了然"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "查看 compose 專案及其容器，啟動、停止、重新啟動它們，並在對話旁閱讀記錄。任何會刪除資料的操作都會先詢問。狀態列中的量表顯示記憶體用量，Resources 檢視則顯示記憶體用在哪裡：代理、容器、模擬器、編輯器。"
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "對話旁的瀏覽器"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "在對話旁的預覽中開啟任何網頁：你的本機開發伺服器、文件，或你正在打造的網站。網頁由編輯器本身的瀏覽器繪製，所以拒絕被嵌入的網站也能正常顯示，重新啟動後登入狀態依然保留。"
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>就像瀏覽器分頁：</b>網址列、上一頁和下一頁、Open In Browser，還能把螢幕截圖傳送到對話中。"
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>代理也能使用網頁。</b>代理可以在自己對話的預覽中開啟網頁、閱讀內容、截圖、點按和輸入；它使用獨立的工作階段，永遠看不到你的登入資訊。"
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>主導權在你手上：</b>代理正在使用的網頁會標示 <i>Agent is using this</i>，按 <i>Stop Agent</i> 即可收回。設定 <code>faustian.browser.agents</code> 可以關閉代理使用網頁的功能。"
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "完整的編輯器：Faustian 是內建 Faustian 擴充功能的 VSCodium，所以檔案、分頁、搜尋、git 和語言支援都跟 VS Code 一樣，代理的變更也會在它的 diff 檢視中開啟。"
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "如何開啟新視窗？"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "把 <code>\"faustian.shell.enabled\": true</code> 加入使用者設定（<i>Preferences: Open User Settings (JSON)</i>），然後重新啟動 Faustian。新視窗仍在完善中，所以預設為關閉，目前介面只有土耳其文。刪除這一行即可回到原本的視窗。"
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Faustian 看得到我的密碼嗎？"
@@ -701,9 +833,45 @@
     "en": "69241fbd",
     "text": "Faustian 的分頁中有三個代理：左邊是帳號，中間是含 diff 和權限卡片的對話，右邊是該對話的預覽"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Faustian 新視窗中的 Pano：等你處理的代理和正在工作的代理、即將執行的任務，以及每個帳號的限額用了多少"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "新功能："
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar：等你處理、正在工作或已完成的代理，以及一個代理的對話和其中的編輯"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler：一個專案的工作項目，每一項都顯示狀態和進度"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler：一個任務的一週、執行紀錄、排程，以及不必詢問就能做的事"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod：開啟了一個 Swift 檔案的編輯器，右側是修改它的代理"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar：每個帳號的方案、5 小時和每週用量，以及照目前速度何時會用完"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "⌘K 指令列：輸入的文字可以成為新代理的任務，也可以用來尋找代理和專案"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "鈴鐺：一個等待權限的代理、一個等待審查的工作項目，以及今天完成的內容"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "首次啟動：Faustian 在這台電腦上找到的內容、分組顯示的帳號，以及給第一個代理的任務"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -736,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "影片：在手機上回應一個權限請求，Faustian 視窗中的同一張卡片同時跟著改變"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "手機上的 Now：兩個請求執行指令的代理，附有 Deny 和 Allow，下方是正在工作的代理"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "手機上的權限面板：指令、執行它的資料夾，以及 Allow、Always 和 Deny"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "深色模式下手機上的對話：附 diff 的編輯、一個子代理和一則排隊中的訊息"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "手機上的 Projects：每個專案的進度和等待審查的內容"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "手機上一個等待審查的工作項目，附有 Reopen，以及需要 Face ID 的 Accept"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "在手機上新增代理：任務、顯示用量的帳號、專案和電腦"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "手機上的 Jobs：一次請求權限的執行、一個正在執行的任務，以及即將執行的任務"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "手機上的 Accounts：依群組顯示帳號，每個帳號的 5 小時和每週用量以百分比表示"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "深色模式下手機上的 Now"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -780,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Docker 檢視，顯示一個 compose 專案及其容器"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "對話旁的預覽：瀏覽器卡片中的本機開發伺服器，標示為代理正在使用並附有停止按鈕，下方是模擬器"
   },
   "previews.alt": {
     "en": "502f69bf",

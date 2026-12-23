@@ -3,20 +3,19 @@
 // what may be read (extension/remote/files.js); the app only asks and shows.
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { Pressable, RefreshControl, SectionList, Text, View } from 'react-native';
-import { MONO } from '../../chat/Markdown';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { Group, Row, Spin, Txt, usePalette } from '../../b';
 import { cardsOf, type FileCard } from '../../files/model';
 import type { Reply } from '../../link/connection';
 import { W } from '../../i18n';
 import { useLink } from '../../state';
-import { T } from '../../theme';
-import { Center, s, Spinner } from '../../ui';
 
 export default function Previews() {
   const { key } = useLocalSearchParams<{ key: string }>();
   const chatKey = String(key);
   const { connection, status } = useLink();
   const navigation = useNavigation();
+  const p = usePalette();
   const [cards, setCards] = useState<FileCard[] | null>(null);
   const [failed, setFailed] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -34,30 +33,32 @@ export default function Previews() {
   }, [status, ask, take]);
   useLayoutEffect(() => { navigation.setOptions({ title: W.files }); }, [navigation]);
 
-  if (failed && !cards) { return <Center><Text style={s.note}>{failed}</Text></Center>; }
-  if (!cards) { return <Spinner label={status === 'online' ? W.loading : W.connecting} />; }
+  const center = (text: string, busy?: boolean) => (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12, backgroundColor: p.bg }}>
+      {busy ? <Spin /> : null}
+      <Txt v="sub" style={{ textAlign: 'center' }}>{text}</Txt>
+    </View>
+  );
+  if (failed && !cards) { return center(failed); }
+  if (!cards) { return center(status === 'online' ? W.loading : W.connecting, true); }
 
   const sections = ['chat', 'recent']
     .map((source) => ({ title: W.fileSources[source], data: cards.filter((c) => (c.source === 'recent' ? 'recent' : 'chat') === source) }))
     .filter((x) => x.data.length);
   return (
-    <View style={s.screen}>
-      <SectionList
-        sections={sections}
-        keyExtractor={(c) => c.path}
-        refreshControl={<RefreshControl tintColor={T.muted} refreshing={refreshing} onRefresh={async () => { setRefreshing(true); take(await ask()); setRefreshing(false); }} />}
-        ListEmptyComponent={<Text style={[s.note, { padding: 24 }]}>{W.noFiles}</Text>}
-        renderSectionHeader={({ section }) => <Text style={{ color: T.dim, fontSize: 12, fontWeight: '600', letterSpacing: 0.6, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4, backgroundColor: T.bg }}>{section.title}</Text>}
-        renderItem={({ item }) => (
-          <Pressable accessibilityRole="button" style={s.row} onPress={() => router.push({ pathname: '/file', params: { chat: chatKey, path: item.path, name: item.name } })}>
-            <View style={{ flex: 1 }}>
-              <Text style={[s.body, { fontFamily: MONO, fontSize: 15 }]} numberOfLines={1}>{item.name}</Text>
-              <Text style={[s.note, { textAlign: 'left' }]} numberOfLines={1}>{item.where}</Text>
-            </View>
-            <Text style={{ color: T.dim, fontSize: 18 }}>›</Text>
-          </Pressable>
-        )}
-      />
-    </View>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: p.bg }}
+      contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40 }}
+      refreshControl={<RefreshControl tintColor={p.tx3} refreshing={refreshing} onRefresh={async () => { setRefreshing(true); take(await ask()); setRefreshing(false); }} />}
+    >
+      {!sections.length ? <Txt v="sub" style={{ padding: 24, textAlign: 'center' }}>{W.noFiles}</Txt> : null}
+      {sections.map((section) => (
+        <Group key={section.title} header={section.title}>
+          {section.data.map((item) => (
+            <Row key={item.path} icon="file" title={item.name} sub={item.where} chevron onPress={() => router.push({ pathname: '/file', params: { chat: chatKey, path: item.path, name: item.name } })} />
+          ))}
+        </Group>
+      ))}
+    </ScrollView>
   );
 }

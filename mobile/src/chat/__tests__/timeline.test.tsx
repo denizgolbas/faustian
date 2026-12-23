@@ -65,15 +65,18 @@ test('a thought, the plan, a subagent, MCP, sign-in and compaction', async () =>
   expect(screen.getByText('Conversation compacted')).toBeTruthy();
 });
 
-test('the waiting permission: its buttons send the option chosen; a decided one shows its decision', async () => {
+test('the waiting permission: the question, the command, its buttons send the option chosen; a decided one shows its decision', async () => {
   expect(waitingPermission(chat)!.id).toBe('i13');
   const decided: [string, string][] = [];
   await render(<PermissionCard big item={item('i13')} w={w} onDecide={(i, o) => decided.push([i, o])} />);
-  await fireEvent.press(screen.getByText('Always allow npm install'));
+  // The device's language here is English: the known kinds of options take the app's words.
+  expect(screen.getByText('Run this command?')).toBeTruthy();
+  expect(screen.getByText('npm install --save zustand')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Always'));
   await fireEvent.press(screen.getByText('Deny'));
   expect(decided).toEqual([['i13', 'always'], ['i13', 'deny']]);
   await render(<PermissionCard item={{ ...item('i13'), decision: 'Allow' }} w={w} />);
-  expect(screen.getByText('Decision: Allow')).toBeTruthy();
+  expect(screen.getByText('· Decision: Allow')).toBeTruthy();
   expect(screen.queryByText('Deny')).toBeNull();
 });
 

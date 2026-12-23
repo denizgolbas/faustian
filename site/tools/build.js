@@ -14,6 +14,8 @@
 // - site/index.html is the English page. Every element with data-t="key" is translated from
 //   site/i18n/<code>.json, which also keeps a hash of the English it was translated from: a missing
 //   or stale key fails the build, so no language falls behind.
+// - A release whose notes have no "What's new" section of their own (GitHub's own list) gets
+//   site/notes/<tag>.md put before them, for the changelog and the hero's strip.
 // - It also writes /changelog/ (from the release notes), /privacy/, /terms/ and /support/ (site/<name>.html), llms.txt, sitemap.xml and the JSON-LD,
 //   and checks links, images and budgets.
 //
@@ -261,6 +263,20 @@ function whatsNew(body) {
   const m = /^##+\s*What['’]s new[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(String(body || '').replace(/\r\n/g, '\n'));
   if (!m) { return []; }
   return [...m[1].matchAll(/^[-*]\s+\*\*(.+?)\*\*/gm)].map((x) => x[1].replace(/[.:]\s*$/, '')).slice(0, 3);
+}
+
+/**
+ * Releases with the repository's own notes (site/notes/<tag>.md) put before a body that has no
+ * "What's new" section of its own, such as the list GitHub writes by itself. A release's notes
+ * show only once the release is published: a file for a tag with no release does nothing.
+ */
+function withNotes(releases, dir) {
+  return (releases || []).map((r) => {
+    const file = path.join(dir, `${r.tag_name}.md`);
+    if (!r.tag_name || /^##+\s*What['’]s new/im.test(String(r.body || '')) || !fs.existsSync(file)) { return r; }
+    const own = fs.readFileSync(file, 'utf8').trim();
+    return { ...r, body: r.body ? `${own}\n\n${r.body}` : own };
+  });
 }
 
 // ---------------------------------------------------------------- images
@@ -607,9 +623,10 @@ function build(out, data, options = {}) {
   problems.push(...budgetProblems(imagesDir));
   if (problems.length) { throw new Error(`the site was not built:\n- ${problems.join('\n- ')}`); }
 
-  const offered = offeredRelease(data.releases);
+  const releases = withNotes(data.releases, path.join(site, 'notes'));
+  const offered = offeredRelease(releases);
   const now = data.now || Date.now();
-  const states = featureStates(config, { releases: data.releases, offered, prs: data.prs, isAncestor: data.isAncestor, now });
+  const states = featureStates(config, { releases, offered, prs: data.prs, isAncestor: data.isAncestor, now });
   const notes = offered ? whatsNew(offered.body) : [];
   const facts = releaseFacts(offered, data.buildInfo, notes, config.macosNotarizedSince);
   const assets = releaseAssets(offered);
@@ -624,7 +641,7 @@ function build(out, data, options = {}) {
   }
   const style = /<style>[\s\S]*?<\/style>/.exec(template)[0];
   fs.mkdirSync(path.join(out, 'changelog'), { recursive: true });
-  fs.writeFileSync(path.join(out, 'changelog', 'index.html'), renderChangelog(fs.readFileSync(path.join(site, 'changelog.html'), 'utf8'), style, data.releases, config.repo));
+  fs.writeFileSync(path.join(out, 'changelog', 'index.html'), renderChangelog(fs.readFileSync(path.join(site, 'changelog.html'), 'utf8'), style, releases, config.repo));
   for (const page of PAGES) {
     fs.mkdirSync(path.join(out, page), { recursive: true });
     fs.writeFileSync(path.join(out, page, 'index.html'), fs.readFileSync(path.join(site, `${page}.html`), 'utf8').replace('<!--style-->', style).replace(/\{\{repo\}\}/g, config.repo));
@@ -721,7 +738,7 @@ async function main(argv) {
 
 module.exports = {
   parseVersion, compareVersions, offeredRelease, featureStates, sourceStrings, checkStrings, hash, skeleton,
-  cleanNotes, whatsNew, markdown, imageSize, budgetProblems, releaseAssets, releaseFacts, applyConditions, build, checkSite,
+  cleanNotes, whatsNew, withNotes, markdown, imageSize, budgetProblems, releaseAssets, releaseFacts, applyConditions, build, checkSite,
 };
 
 if (require.main === module) {
