@@ -233,7 +233,8 @@ function onWindowMessage(win, m) {
       break;
     }
     case 'approveAnswer': { const a = approvals.get(m.id); if (a) { approvals.delete(m.id); a.resolve(!!m.ok); } break; }
-    case 'devices': toWindow(win, { t: 'devices', list: devices.map(({ id, name, created, lastSeen, client }) => ({ id, name, created, lastSeen, client: client || null, online: [...phones].some((p) => p.authed && p.device && p.device.id === id) })) }); break;
+    // `id` is echoed so the window matches the answer to the question it asked (remote/client.js devices).
+    case 'devices': toWindow(win, { t: 'devices', id: typeof m.id === 'string' ? m.id.slice(0, 40) : undefined, list: devices.map(({ id, name, created, lastSeen, client }) => ({ id, name, created, lastSeen, client: client || null, online: [...phones].some((p) => p.authed && p.device && p.device.id === id) })) }); break;
     case 'revoke': revoke(m.device); break;
     case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;

@@ -20,6 +20,10 @@ let page = null;
 let tree = null;
 let phones = [];
 let phonesTimer = null;
+/** Bumped by each reading and each removal: a reading that started before a newer one (or a removal) is dropped. */
+let phonesRound = 0;
+/** Told when the phone list changes (the shell's Computers page). */
+const phonesListeners = new Set();
 /** The pairing link made last, while it lasts, for the Computers page. */
 let pairing = null;
 /** Open tabs of other computers' chats, by key (`<computer id>:<their window>:<their chat>`). */
@@ -87,7 +91,7 @@ function init(context, h) {
     vscode.commands.registerCommand('faustian.machines.unpair', (n) => onAction({ type: 'unpair', id: idOf(n) })),
     vscode.commands.registerCommand('faustian.machines.startThere', (n) => startThere(idOf(n))),
     vscode.commands.registerCommand('faustian.machines.openChat', (key) => openRemote(typeof key === 'string' ? key : key && key.key)),
-    vscode.commands.registerCommand('faustian.remote.removePhone', async (n) => { if (n && n.phone && await h.remote().removePhone(n.phone, n.label)) { phonesLater(500); } }),
+    vscode.commands.registerCommand('faustian.remote.removePhone', async (n) => { if (n && n.phone && await h.remote().removePhone(n.phone, n.label)) { dropPhone(n.phone); } }),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, { provideTextDocumentContent: (uri) => texts.get(uri.path) ?? '' }),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.machines') || e.affectsConfiguration('faustian.remote.whenExpired')) { machines.request('settings', { settings: settings() }, 5000); } }),
   );
@@ -172,11 +176,33 @@ function treeState() {
 function phonesLater(ms) {
   clearTimeout(phonesTimer);
   phonesTimer = setTimeout(async () => {
+    const round = ++phonesRound;
     const remote = host.remote();
     const next = remote && remote.phones ? await remote.phones() : [];
-    if (JSON.stringify(next) !== JSON.stringify(phones)) { phones = next; tree.refresh(); }
+    if (round !== phonesRound) { return; }
+    if (JSON.stringify(next) !== JSON.stringify(phones)) { setPhones(next); }
   }, ms);
 }
+
+function setPhones(next) {
+  phones = next;
+  if (tree) { tree.refresh(); }
+  for (const fn of phonesListeners) { try { fn(phones); } catch { /* the listener's own problem */ } }
+}
+
+/**
+ * A phone the user has just removed leaves the lists at once (the sidebar, the shell's Computers
+ * page), and the list is read again from the hub a moment later to confirm. A reading under way
+ * from before the removal is dropped: it may still have the phone.
+ */
+function dropPhone(id, ms = 500) {
+  phonesRound++;
+  if (phones.some((p) => p.id === id)) { setPhones(phones.filter((p) => p.id !== id)); }
+  phonesLater(ms);
+}
+
+/** Calls `fn` when the phone list changes; gives something to dispose. */
+function onPhones(fn) { phonesListeners.add(fn); return { dispose: () => phonesListeners.delete(fn) }; }
 
 /** Computers: the sidebar comes forward (the Chats panel's monitor icon, the status bar item). */
 function show() { return vscode.commands.executeCommand('faustian.computers.focus'); }
@@ -494,4 +520,4 @@ async function startThere(id) {
 /** The window's part (remote/machines-window.js), for the shell's Computers page and pairing dialog. */
 const machinesPart = () => machines;
 
-module.exports = { state, onAction, grants: (id) => { const m = byId(id); return m ? grants(m) : undefined; }, machinesPart, phonesNow: () => phones, refreshPhones: () => phonesLater(0), init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, openPage, settings, treeState, tree: () => tree };
+module.exports = { state, onAction, grants: (id) => { const m = byId(id); return m ? grants(m) : undefined; }, machinesPart, phonesNow: () => phones, refreshPhones: () => phonesLater(0), dropPhone, onPhones, init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, openPage, settings, treeState, tree: () => tree };
