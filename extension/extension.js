@@ -2139,7 +2139,7 @@ function shellSummary() {
     const full = wins.find((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt);
     return {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
-      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('win7d') ?? pct('weekly') ?? null,
+      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
       opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok',
     };
   }).slice(0, 8);
