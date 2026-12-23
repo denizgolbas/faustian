@@ -78,8 +78,8 @@
     "text": "Demo verileriyle, kendi koyu temasında Faustian."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Demo verileriyle Faustian'ın yeni penceresi. Şimdilik varsayılan olarak kapalı ve yalnızca Türkçe: <a href=\"#shell\">nasıl açılır</a>."
+    "en": "f5372d73",
+    "text": "Demo verileriyle Faustian'ın yeni penceresi. Faustian artık bu pencereyle açılıyor, ekranları şimdilik yalnızca Türkçe; <a href=\"#shell\">klasik pencere</a> tek bir ayar uzağınızda."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>Zil</b> izin sorularını, biten işleri ve editörün kendi bildirimlerini bir araya toplar."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "Yeni pencere varsayılan olarak kapalıdır ve ekranları şimdilik yalnızca Türkçedir. Açmak için ayarlarınıza <code>\"faustian.shell.enabled\": true</code> ekleyin ve Faustian'ı yeniden başlatın."
+    "en": "747ac87a",
+    "text": "Faustian yeni pencereyle açılır ve ekranları şimdilik yalnızca Türkçedir. Klasik pencereye dönmek için Ayarlar'da <i>Yeni Faustian penceresi</i>'ni kapatın ya da <code>\"faustian.shell.enabled\": false</code> ayarlayıp Faustian'ı yeniden başlatın."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Aynı Wi-Fi'da ya da her yerde.</b> Evde telefon bilgisayarla doğrudan konuşur; dışarıdayken Faustian'ın kurduğu bir Cloudflare tüneli üzerinden."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Yolu siz seçin.</b> Eşleştirirken Aynı Wi-Fi, hızlı tünel, adlı tünel ya da hepsinden birini seçin. QR kodu yalnızca seçtiğiniz yola götürür; hazır olmayan bir yol nedenini söyler."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Uçtan uca şifreli.</b> Ağ da tünel de yalnızca okunamaz veri görür."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>MCP sunucularınız, her ajan için.</b> Claude, Codex ve Gemini ayarlarındaki sunucular bulunur ve paylaşılır; istediğinizi kapatın ya da yalnızca seçtiğiniz hesaplara verin."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Aynı işteki ajanlar sormaz.</b> Aynı klasördeki ya da projedeki, ya da biri ötekini başlatmış sohbetler soru sormadan birbirine mesaj atar, cevap bekler ve ajan başlatır; döngüye giren bir ajanı bir koruma durdurur. Diğer sorular her sohbet çifti için bir kez, <i>Her zaman izin ver</i> seçeneğiyle gelir. <code>faustian.mcp.sameWorkFree</code> ayarı bunu kapatır."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Siz yokken çalışan görevler"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Gözetimsiz ama denetimsiz değil.</b> Görev yalnızca izin listesindekileri yapar; başka bir şey gerekirse çalışma durur ve <i>seni bekliyor</i> diye size haber verir. Çalışmaların süre, tur, token ve maliyet sınırları vardır; ajanlar da hiçbir zaman görev oluşturamaz ya da değiştiremez."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Bir çalışmayı sonradan okuyun.</b> Biten bir çalışma salt okunur bir sayfa olarak açılır: nasıl başladığı, hangi hesapla çalıştığı, tur ve token sayısı, her izin kararı da sözcüklerle."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Bir projeyi bir iş ağacı olarak kurun ya da planı bir ajana bırakın. Her işi seçtiğiniz ajan ve hesapla, kendi git çalışma ağacında ve branch'inde başlatın; <i>Devam Et</i> o işin son sohbetini kaldığı yerden sürdürür. Ajan işin bittiğini söylediğinde değişiklikleri inceler, işi kabul eder ya da geri gönderirsiniz. Üst iş ilerlemesini 3/5 gibi gösterir ve altındaki her şey kabul edilince yeşile döner."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Biten işler sohbetini kapatır.</b> Bir işin ajanı işi bitirdiğinde ve sizden bir şey beklemediğinde sohbeti kapanır, ajanı durur. <i>Sohbeti Aç</i> aynı konuşmayı kaldığı yerden sürdürür; kendi sohbetleriniz hiç kapanmaz."
   },
   "simulators.title": {
     "en": "60345901",

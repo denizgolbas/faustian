@@ -78,8 +78,8 @@
     "text": "Faustian với dữ liệu mẫu, trong giao diện tối của riêng nó."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Cửa sổ mới của Faustian, với dữ liệu mẫu. Cửa sổ này tắt theo mặc định và hiện chỉ có tiếng Thổ Nhĩ Kỳ: <a href=\"#shell\">cách bật</a>."
+    "en": "f5372d73",
+    "text": "Cửa sổ mới của Faustian, với dữ liệu mẫu. Faustian mở trong cửa sổ này, hiện chỉ có tiếng Thổ Nhĩ Kỳ; <a href=\"#shell\">cửa sổ cổ điển</a> chỉ cách một thiết lập."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>Chuông</b> gom các yêu cầu cấp quyền, tác vụ đã xong và thông báo của chính trình soạn thảo."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "Cửa sổ mới tắt theo mặc định, và các màn hình của nó hiện chỉ có tiếng Thổ Nhĩ Kỳ. Để bật, hãy thêm <code>\"faustian.shell.enabled\": true</code> vào cài đặt rồi khởi động lại Faustian."
+    "en": "747ac87a",
+    "text": "Faustian mở trong cửa sổ mới, và các màn hình của nó hiện chỉ có tiếng Thổ Nhĩ Kỳ. Để quay lại cửa sổ cổ điển, hãy tắt <i>Yeni Faustian penceresi</i> trong Ayarlar, hoặc đặt <code>\"faustian.shell.enabled\": false</code> rồi khởi động lại Faustian."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Cùng Wi-Fi hay ở bất cứ đâu.</b> Ở nhà, điện thoại kết nối thẳng với máy tính; khi ra ngoài, qua một tunnel Cloudflare do Faustian thiết lập."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Chọn đường kết nối.</b> Khi ghép nối, hãy chọn Same Wi-Fi, quick tunnel, named tunnel hoặc bất kỳ đường nào. Mã QR chỉ dẫn tới đường bạn đã chọn, và đường nào chưa sẵn sàng sẽ cho biết lý do."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Mã hóa đầu cuối.</b> Mạng và tunnel chỉ thấy dữ liệu đã bị xáo trộn."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Máy chủ MCP của bạn, cho mọi agent.</b> Máy chủ trong cài đặt của Claude, Codex và Gemini được tự động tìm thấy và dùng chung; tắt bất kỳ máy chủ nào hoặc chỉ cấp cho những tài khoản bạn chọn."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Agent cùng một việc không hỏi.</b> Các cuộc trò chuyện trong cùng thư mục hoặc dự án, hoặc do nhau khởi động, nhắn tin, chờ trả lời và khởi động nhau mà không cần hỏi; một cơ chế bảo vệ giữ lại agent bị lặp vòng. Các câu hỏi khác đến một lần cho mỗi cặp cuộc trò chuyện, kèm <i>Always allow</i>. Thiết lập <code>faustian.mcp.sameWorkFree</code> tắt tính năng này."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Tác vụ tự chạy không cần bạn"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Không cần trông, nhưng không thả nổi.</b> Tác vụ chỉ làm những gì có trong danh sách cho phép của nó; mọi việc khác sẽ dừng lần chạy và báo cho bạn rằng nó <i>needs you</i>. Mỗi lần chạy đều có giới hạn về thời gian, số lượt, token và chi phí, và agent không bao giờ được tạo hay sửa tác vụ."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Đọc lại một lần chạy.</b> Lần chạy đã kết thúc mở ra thành một trang chỉ đọc: nó bắt đầu thế nào, với tài khoản nào, số lượt và token, và từng quyết định cấp quyền bằng lời."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Sắp xếp dự án thành một cây đầu việc, hoặc để agent lên kế hoạch. Khởi động bất kỳ đầu việc nào với agent và tài khoản bạn chọn, trong git worktree và branch riêng; <i>Continue</i> tiếp tục cuộc trò chuyện gần nhất của nó. Khi agent báo đã xong, bạn xem lại thay đổi rồi chấp nhận hoặc trả lại. Đầu việc cha hiện tiến độ, như 3/5, và chuyển sang màu xanh khi mọi đầu việc bên dưới đã được chấp nhận."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Đầu việc đã xong tự đóng cuộc trò chuyện.</b> Khi agent của một đầu việc đã làm xong và không có gì chờ bạn, cuộc trò chuyện sẽ đóng và agent dừng lại. <i>Open Chat</i> tiếp tục đúng cuộc trò chuyện đó, và các cuộc trò chuyện của riêng bạn không bao giờ bị đóng."
   },
   "simulators.title": {
     "en": "60345901",

@@ -78,8 +78,8 @@
     "text": "Faustian 自带的深色主题，界面中为演示数据。"
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Faustian 的新窗口，界面中为演示数据。它默认关闭，目前界面只有土耳其语：<a href=\"#shell\">如何开启</a>。"
+    "en": "f5372d73",
+    "text": "Faustian 的新窗口，界面中为演示数据。Faustian 现在默认在这个窗口中打开，目前界面只有土耳其语；只需一个设置即可回到<a href=\"#shell\">经典窗口</a>。"
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>铃铛</b>汇集权限请求、已完成的任务和编辑器自己的通知。"
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "新窗口默认关闭，目前界面只有土耳其语。要开启它，请在设置中添加 <code>\"faustian.shell.enabled\": true</code>，然后重启 Faustian。"
+    "en": "747ac87a",
+    "text": "Faustian 默认在新窗口中打开，目前界面只有土耳其语。要回到经典窗口，请在 Ayarlar 中关闭 <i>Yeni Faustian penceresi</i>，或设置 <code>\"faustian.shell.enabled\": false</code> 后重启 Faustian。"
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>同一 Wi-Fi 下或任何地方。</b>在家时手机直接连接电脑；在外时通过 Faustian 搭建的 Cloudflare 隧道连接。"
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>自己选择连接方式。</b>配对时可以选择 Same Wi-Fi、快速隧道、命名隧道，或其中任意一种。二维码只通向你选的方式；尚未就绪的方式会说明原因。"
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>端到端加密。</b>网络和隧道只能看到加密后的数据。"
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>你的 MCP 服务器，所有智能体共享。</b>Claude、Codex 和 Gemini 设置中的服务器会被自动发现并共享；你可以关闭其中任意一个，或只分配给指定账号。"
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>同一项工作的智能体不再询问。</b>同一文件夹或项目中的对话，或由对方启动的对话，可以不经询问互相发消息、等待回复和启动智能体；陷入循环的智能体会被保护机制拦下。其他询问每对对话只出现一次，并带有 <i>Always allow</i>。设置 <code>faustian.mcp.sameWorkFree</code> 可以关闭此功能。"
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "无需值守的任务"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>无人值守，但并非不受约束。</b>任务只做允许列表中允许的事；其他任何操作都会让运行停下，并通知你它 <i>needs you</i>。每次运行都有时间、回合数、token 数和费用的上限，而且智能体永远无法创建或修改任务。"
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>事后查看一次运行。</b>结束的运行会以只读页面打开：它是怎么开始的、用的哪个账号、回合数和 token 数，以及每个权限决定的文字说明。"
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "把项目拆成一棵工作项树，或让智能体来规划。用你选择的智能体和账号启动任意一项，它会在自己的 git worktree 和分支中进行；<i>Continue</i> 会接着它上次的对话继续。智能体说完成后，由你审查改动，接受或退回。父项会显示进度（如 3/5），其下所有项都被接受后变成绿色。"
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>完成的工作项会关闭它的对话。</b>当工作项的智能体完成工作、且没有等你处理的事情时，它的对话会关闭，智能体也会停止。<i>Open Chat</i> 可以继续同一段对话，而你自己的对话永远不会被关闭。"
   },
   "simulators.title": {
     "en": "60345901",

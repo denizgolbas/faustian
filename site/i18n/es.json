@@ -78,8 +78,8 @@
     "text": "Faustian con datos de demostración, en su propio tema oscuro."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "La nueva ventana de Faustian, con datos de demostración. Está desactivada de forma predeterminada y, por ahora, en turco: <a href=\"#shell\">cómo activarla</a>."
+    "en": "f5372d73",
+    "text": "La nueva ventana de Faustian, con datos de demostración. Faustian se abre en ella, por ahora en turco; <a href=\"#shell\">la ventana clásica</a> está a un ajuste de distancia."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>La campana</b> reúne las solicitudes de permiso, los trabajos terminados y los avisos del propio editor."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "La nueva ventana está desactivada de forma predeterminada y, por ahora, sus pantallas están en turco. Para activarla, agrega <code>\"faustian.shell.enabled\": true</code> a tu configuración y reinicia Faustian."
+    "en": "747ac87a",
+    "text": "Faustian se abre en la nueva ventana y, por ahora, sus pantallas están en turco. Para volver a la ventana clásica, desactiva <i>Yeni Faustian penceresi</i> en Ayarlar, o pon <code>\"faustian.shell.enabled\": false</code> y reinicia Faustian."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>En la misma Wi-Fi o desde cualquier lugar.</b> En casa, el teléfono se comunica directamente con el equipo; fuera, a través de un túnel de Cloudflare que Faustian configura."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Elige el camino.</b> Al vincular, elige Same Wi-Fi, un túnel rápido, un túnel con nombre o cualquiera de ellos. El código QR lleva solo al camino que elegiste, y un camino que no está listo dice por qué."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Cifrado de extremo a extremo.</b> La red y el túnel solo ven datos ilegibles."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Tus servidores MCP, para todos los agentes.</b> Los servidores configurados en Claude, Codex y Gemini se detectan y se comparten; desactiva el que quieras o asígnalo solo a ciertas cuentas."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Los agentes en el mismo trabajo no preguntan.</b> Los chats de la misma carpeta o proyecto, o iniciados uno por el otro, se escriben, esperan respuestas y se inician entre sí sin preguntar; una protección detiene a un agente que entra en bucle. Las demás preguntas llegan una vez por par de chats, con <i>Always allow</i>. El ajuste <code>faustian.mcp.sameWorkFree</code> lo desactiva."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Trabajos que se ejecutan sin ti"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Sin supervisión, pero no sin control.</b> Un trabajo solo hace lo que permite su lista de acciones permitidas; cualquier otra cosa detiene la ejecución y te avisa con <i>needs you</i>. Las ejecuciones tienen límites de tiempo, turnos, tokens y costo, y los agentes nunca pueden crear ni modificar un trabajo."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Lee una ejecución después.</b> Una ejecución terminada se abre como una página de solo lectura: cómo empezó, con qué cuenta, sus turnos y tokens, y cada decisión de permiso en palabras."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Organiza un proyecto como un árbol de tareas o deja que un agente lo planifique. Inicia cualquier tarea con el agente y la cuenta que elijas, en su propio worktree y rama de git; <i>Continue</i> retoma su último chat. Cuando un agente dice que terminó, revisas los cambios y aceptas la tarea o la devuelves. Una tarea superior muestra su avance, como 3/5, y se pone en verde cuando todo lo que contiene está aceptado."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Las tareas terminadas cierran su chat.</b> Cuando el agente de una tarea ha terminado y nada te espera, su chat se cierra y el agente se detiene. <i>Open Chat</i> continúa la misma conversación, y tus propios chats nunca se cierran."
   },
   "simulators.title": {
     "en": "60345901",

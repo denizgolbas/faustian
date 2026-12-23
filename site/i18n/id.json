@@ -78,8 +78,8 @@
     "text": "Faustian dengan data demo, dalam tema gelapnya sendiri."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Jendela baru Faustian, dengan data demo. Jendela ini mati secara bawaan dan untuk saat ini masih berbahasa Turki: <a href=\"#shell\">cara menyalakannya</a>."
+    "en": "f5372d73",
+    "text": "Jendela baru Faustian, dengan data demo. Faustian terbuka di jendela ini, untuk saat ini berbahasa Turki; <a href=\"#shell\">jendela klasik</a> hanya sejauh satu pengaturan."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>Lonceng</b> mengumpulkan permintaan izin, tugas yang sudah selesai, dan notifikasi dari editor sendiri."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "Jendela baru ini mati secara bawaan, dan untuk saat ini layarnya masih berbahasa Turki. Untuk menyalakannya, tambahkan <code>\"faustian.shell.enabled\": true</code> ke pengaturan Anda lalu mulai ulang Faustian."
+    "en": "747ac87a",
+    "text": "Faustian terbuka di jendela baru, dan untuk saat ini layarnya masih berbahasa Turki. Untuk kembali ke jendela klasik, matikan <i>Yeni Faustian penceresi</i> di Ayarlar, atau atur <code>\"faustian.shell.enabled\": false</code> lalu mulai ulang Faustian."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Wi-Fi yang sama atau di mana saja.</b> Di rumah, ponsel terhubung langsung ke komputer; saat di luar, lewat tunnel Cloudflare yang disiapkan Faustian."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Pilih jalurnya.</b> Saat menautkan, pilih Same Wi-Fi, quick tunnel, named tunnel, atau mana saja. Kode QR hanya mengarah ke jalur yang Anda pilih, dan jalur yang belum siap memberi tahu alasannya."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Terenkripsi end-to-end.</b> Jaringan dan tunnel hanya melihat data acak."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Server MCP Anda, untuk semua agen.</b> Server dari pengaturan Claude, Codex, dan Gemini ditemukan dan dibagikan; matikan yang mana saja atau berikan hanya ke akun tertentu."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Agen pada pekerjaan yang sama tidak bertanya.</b> Chat di folder atau proyek yang sama, atau yang dimulai satu oleh yang lain, saling mengirim pesan, menunggu balasan, dan saling memulai tanpa pertanyaan; sebuah pengaman menahan agen yang berputar-putar. Pertanyaan lain datang sekali per pasangan chat, dengan <i>Always allow</i>. Pengaturan <code>faustian.mcp.sameWorkFree</code> mematikannya."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Tugas yang berjalan tanpa Anda"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Tanpa diawasi, bukan tanpa kendali.</b> Tugas hanya melakukan apa yang ada di daftar izinnya; hal lain akan menghentikan eksekusi dan Anda mendapat notifikasi bahwa tugas itu <i>needs you</i>. Setiap eksekusi punya batas waktu, giliran, token, dan biaya, dan agen tidak pernah bisa membuat atau mengubah tugas."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Baca eksekusi setelahnya.</b> Eksekusi yang sudah berakhir terbuka sebagai halaman hanya-baca: bagaimana ia dimulai, dengan akun apa, giliran dan token-nya, serta setiap keputusan izin dalam kata-kata."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Susun proyek sebagai pohon item pekerjaan, atau biarkan agen yang merencanakannya. Mulai item mana pun dengan agen dan akun pilihan Anda, di git worktree dan branch-nya sendiri; <i>Continue</i> melanjutkan chat terakhirnya. Saat agen bilang sudah selesai, Anda meninjau perubahannya lalu menerimanya atau mengembalikannya. Item induk menunjukkan progresnya, misalnya 3/5, dan berubah hijau saat semua yang ada di bawahnya sudah diterima."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Item pekerjaan yang selesai menutup chat-nya.</b> Saat agen sebuah item sudah selesai dan tidak ada yang menunggu Anda, chat-nya tertutup dan agennya berhenti. <i>Open Chat</i> melanjutkan percakapan yang sama, dan chat milik Anda sendiri tidak pernah ditutup."
   },
   "simulators.title": {
     "en": "60345901",
