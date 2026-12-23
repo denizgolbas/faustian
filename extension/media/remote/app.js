@@ -76,6 +76,12 @@
   let sock = null, channel = null, computer = null, strings = null, chats = [], following = null, waiting = new Map(), nextId = 1;
   /** Parts of a large file the hub sends ahead of its reply, by request. */
   const chunks = new Map();
+  /** What the computer said it can do (`features` in `ready`). */
+  let features = [];
+  /** The chats opened on this page, in memory (chatcache.js): opening one again shows it at once. */
+  const cache = window.FaustianChatCache.create();
+  /** A chat's key in the cache: the computer's too, as the same key may come from two computers. */
+  const cacheKey = (key) => `${(computer && computer.fp) || ''}|${key}`;
   /** The Previews tab of the chat open (previews.js). */
   const previews = window.FaustianPhonePreviews({
     request: (m, timeout) => request(m, timeout),
@@ -239,7 +245,8 @@
     };
     s.onclose = () => { if (sock !== s) { return; } drop(); status(W.offline, ''); again(fp, 3000); };
     // The chat's strings come from the computer; saying the page's language gets them in it.
-    send({ t: 'auth', lang: tr ? 'tr' : 'en', z: CAN_UNPACK, tail: true });
+    // `page`: a chat comes as its end only, and its earlier items in pages as the chat is scrolled up to them.
+    send({ t: 'auth', lang: tr ? 'tr' : 'en', z: CAN_UNPACK, tail: true, page: true });
   }
 
   /** The chat that was open is followed again on a new connection: the computer sends all of it, into the same frame. */
@@ -289,6 +296,7 @@
     switch (m.t) {
       case 'ready': {
         strings = m.strings || {};
+        features = Array.isArray(m.features) ? m.features : [];
         fails = 0;
         if ((m.features || []).includes('trouble') && trail.some((t) => t.how !== 'page-ok')) { send({ t: 'trouble', log: trail }); }
         trail = []; try { localStorage.removeItem(TRAIL); } catch { /* nothing kept */ }
@@ -308,7 +316,7 @@
         if (!following) { showChats(); } else { updateHeader(); }
         break;
       }
-      case 'update': if (following && m.chat === following.key && following.frame) { following.frame.contentWindow.postMessage(m.msg, '*'); previews.update(m.msg || {}); } break;
+      case 'update': if (following && m.chat === following.key && following.frame) { following.frame.contentWindow.postMessage(m.msg, '*'); previews.update(m.msg || {}); cache.take(cacheKey(m.chat), m.msg); } break;
       case 'chunk': { if (!waiting.has(m.id)) { break; } const list = chunks.get(m.id) || []; list[m.n] = m.data; chunks.set(m.id, list); break; }
       case 'reply': {
         const done = waiting.get(m.id);
@@ -713,7 +721,24 @@
     screen('', true);
     view.appendChild(frame);
     following.frame = frame;
-    frame.onload = () => { foot(); request({ t: 'follow', chat: key }); };
+    frame.onload = () => {
+      foot();
+      // A chat opened before on this page is shown as it was at once; what the computer sends goes on top.
+      const kept = cache.update(cacheKey(key));
+      if (kept) { frame.contentWindow.postMessage(kept, '*'); previews.update(kept); }
+      request({ t: 'follow', chat: key });
+    };
+  }
+
+  /** A page of the open chat's earlier items, to the chat screen (chat.js); `ok: false` when it did not come. */
+  async function loadEarlier(msg) {
+    const f = following;
+    if (!f || !f.key || !f.frame) { return; }
+    const r = features.includes('earlier') ? await request({ t: 'earlier', chat: f.key, before: String(msg.before || ''), n: Number(msg.n) || 0 }) : { ok: false };
+    if (following !== f || !f.frame) { return; }
+    const items = r.ok && r.data && Array.isArray(r.data.items) ? r.data.items : [];
+    if (items.length) { cache.take(cacheKey(f.key), { items }); previews.update({ items }); }
+    f.frame.contentWindow.postMessage({ type: 'earlier', ok: !!r.ok, items, before: r.ok && r.data ? r.data.before : undefined }, '*');
   }
 
   /** What the chat screen asks for: some things are done here on the phone, the rest goes to the computer. */
@@ -728,6 +753,8 @@
     if (msg.type === 'showSubagent') { previews.showSub(msg.item); return; }
     // What only the editor's own tab keeps (where it was scrolled, its draft, how long drawing took) stays on the phone.
     if (msg.type === 'ready' || msg.type === 'view' || msg.type === 'rendered') { return; }
+    // The chat was scrolled up to items it does not have yet: the next page of them, from the computer.
+    if (msg.type === 'earlier') { loadEarlier(msg); return; }
     if (msg.type === 'copy') { try { await navigator.clipboard.writeText(String(msg.text || '')); } catch { /* not allowed here */ } return; }
     // Moving a chat to another account and dropping files are the computer's.
     if (msg.type === 'handover' || msg.type === 'dropFile' || msg.type === 'dropFailed') { return; }

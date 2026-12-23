@@ -224,7 +224,8 @@
       hideTab() { stopWatch(); },
       /** A round of the chat's changes: its items, and the subagent shown when it changed. */
       update(msg) {
-        if (msg.full) { items.clear(); }
+        // A chat's end (`before`) keeps the earlier items already here; a whole chat replaces them.
+        if (msg.full && typeof msg.before !== 'number') { items.clear(); }
         for (const item of msg.items || []) {
           items.set(item.id, item);
           if (state && state.sub && state.sub.id === item.id) { state.sub = item; post({ type: 'sub', sub: item }); }
