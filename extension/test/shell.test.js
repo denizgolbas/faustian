@@ -217,9 +217,17 @@ async function main() {
     check('without an innerWidth to hold, one plain resize', n === 1);
     // The menu button stands before the tabs: the left part ends further in, and the bar gives up sooner.
     const MENU = 46;
-    const without = frame.fitBar(1100, 400, 500, 4);
-    const withMenu = frame.fitBar(1100, 400 + MENU, 500, 4);
-    check('fitBar: the left part measured with the menu button leaves the command bar less room', withMenu.level > without.level || withMenu.cmd <= without.cmd, [without, withMenu]);
+    const without = frame.fitBar(1400, 400, 500, 4);
+    const withMenu = frame.fitBar(1400, 400 + MENU, 500, 4);
+    check('fitBar: with the menu button the command bar moves right by half of it', withMenu.level === without.level && withMenu.shift - without.shift === MENU / 2, [without, withMenu]);
+    const clash = [1600, 1400, 1200, 1100, 1000, 900].filter((w) => {
+      const f = frame.fitBar(w, 400 + MENU, 500, 4);
+      const l = 400 + MENU - (f.level >= 3 ? 100 : 0);
+      const r = 500 - (f.level >= 1 ? 64 : 0) - Math.max(0, 4 - frame.RINGS_SHOWN[f.level]) * 28;
+      const at = w / 2 + f.shift - f.cmd / 2;
+      return at < l || at + f.cmd > w - r;
+    });
+    check('fitBar: from 900 px on the command bar clears the menu button, the tabs and the right part', clash.length === 0, clash);
   }
 
   // ---- the bar's schema (the review's criteria): only the shell's own state is drawn
