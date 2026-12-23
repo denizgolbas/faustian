@@ -1,0 +1,387 @@
+/* Ajanlar in the shell: 2-ajan.html (the chat), 3-yeni-ajan.html (new agent), 9-inceleme.html (review)
+   and 12-gecmis.html (history), copied as drawn. Every rule starts with .ajanlar, the class on
+   all the area draws (its pages .ajan, .rv, .hs, the chat frames' box and the new agent dialog), so no
+   other area's names reach it and its own reach no other area. Colours only through tokens. */
+
+.ajanlar .kbd { white-space: nowrap; }
+.ajanlar .iconbtn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--tx2); border: 1px solid transparent; background: transparent; flex: none; }
+.ajanlar .iconbtn:hover { background: var(--bg3); border-color: var(--line); color: var(--tx); }
+.ajanlar .plus { color: var(--ok); font: 11.5px var(--mono); } .ajanlar .minus { color: var(--err); font: 11.5px var(--mono); }
+.ajanlar .h-label.wait { color: var(--wait); }
+.ajanlar .btn:disabled { opacity: .5; }
+.ajanlar .btn .k { opacity: .6; font-weight: 500; }
+
+/* The chat's frame lies over the middle column (shell/areas/ajanlar.js placeChat). */
+/* Frames not shown keep their size (hidden, not undisplayed): a chat that grows meanwhile stays at its end. */
+.ajanlar.a-chatbox { position: fixed; z-index: 5; border-radius: 0 0 var(--r3) var(--r3); overflow: hidden; left: 0; top: 0; width: 800px; height: 600px; }
+.ajanlar.a-chatbox.off { visibility: hidden; pointer-events: none; }
+.ajanlar .a-chatframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg1); }
+.ajanlar .a-chatframe.off { visibility: hidden; pointer-events: none; }
+
+/* ---------- 2-ajan: the inbox, the chat, what the agent made ---------- */
+.ajanlar.ajan { display: grid; grid-template-columns: 296px minmax(0, 1fr) 448px; gap: 10px; padding: 10px; height: 100vh; }
+.ajanlar.ajan > .panel { min-height: 0; }
+
+.ajanlar.ajan .inbox { display: flex; flex-direction: column; overflow: hidden; }
+.ajanlar.ajan .inbox .list { flex: 1; overflow-y: auto; scrollbar-width: none; padding-bottom: 8px; }
+.ajanlar.ajan .searchrow { display: flex; align-items: center; gap: 4px; margin: 12px 12px 12px 12px; flex: none; }
+.ajanlar.ajan .search { flex: 1; min-width: 0; height: 32px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--tx3); }
+.ajanlar.ajan .search svg { width: 14px; height: 14px; flex: none; }
+.ajanlar.ajan .search input { all: unset; flex: 1; min-width: 0; color: var(--tx); font-size: 13px; }
+.ajanlar.ajan .search input::placeholder { color: var(--tx3); }
+.ajanlar.ajan .grp { padding: 6px 14px 4px; display: flex; justify-content: space-between; }
+.ajanlar.ajan .grp + .it { margin-top: 1px; }
+.ajanlar.ajan .it + .grp { margin-top: 8px; }
+.ajanlar.ajan .it { margin: 1px 8px; padding: 9px 10px; border-radius: 10px; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; position: relative; }
+.ajanlar.ajan .it:hover { background: var(--bg2); }
+.ajanlar.ajan .it.on { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--line2); }
+.ajanlar.ajan .it.on::before { content: ""; position: absolute; left: -8px; top: 12px; bottom: 12px; width: 3px; border-radius: 2px; background: var(--ember); }
+.ajanlar.ajan .it .l1 { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; }
+.ajanlar.ajan .it .l1 .tm { color: var(--tx3); font-weight: 400; font-size: 11px; flex: none; }
+.ajanlar.ajan .it .l2 { font-size: 12.5px; color: var(--tx2); }
+.ajanlar.ajan .it .l2.faint { color: var(--tx3); }
+.ajanlar.ajan .it .l3 { font-size: 11.5px; color: var(--tx3); display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+.ajanlar.ajan .it .l3.ok { color: var(--ok); }
+.ajanlar.ajan .it .x { position: absolute; right: 6px; bottom: 8px; width: 20px; height: 20px; border-radius: 6px; border: 0; background: var(--bg4); color: var(--tx2); display: none; place-items: center; }
+.ajanlar.ajan .it:hover .x { display: grid; }
+.ajanlar.ajan .it .x:hover { color: var(--tx); }
+.ajanlar.ajan .inbox .empty { margin: 6px 12px; }
+.ajanlar.ajan .inbox .foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); flex: none; }
+.ajanlar.ajan .inbox .foot .btn { width: 100%; justify-content: center; height: 34px; }
+
+.ajanlar.ajan .chat { display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.ajanlar.ajan .chead { display: block; padding: 14px 20px 12px; border-bottom: 1px solid var(--line); flex: none; }
+.ajanlar.ajan .chead h1 { font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
+.ajanlar.ajan .chead h1.faint { color: var(--tx3); font-weight: 500; }
+.ajanlar.ajan .chead .chips { margin-top: 9px; flex-wrap: wrap; row-gap: 6px; }
+.ajanlar.ajan .chead .btn svg { width: 14px; height: 14px; }
+.ajanlar.ajan .chead .chip svg { width: 12px; height: 12px; }
+.ajanlar.ajan .slot { flex: 1; min-height: 0; display: grid; place-items: center; }
+.ajanlar.ajan .slot .loading { color: var(--tx3); font-size: 12.5px; }
+.ajanlar.ajan .none { margin: auto; text-align: center; color: var(--tx2); display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px; }
+.ajanlar.ajan .none h1 { font-size: 17px; color: var(--tx); }
+
+.ajanlar.ajan .ctxp { display: flex; flex-direction: column; overflow: hidden; }
+.ajanlar.ajan .aj-tabs, .ajanlar.rv .aj-tabs { display: flex; gap: 2px; padding: 10px 10px 0; border-bottom: 1px solid var(--line); flex: none; overflow-x: auto; scrollbar-width: none; }
+.ajanlar.ajan .aj-tabs a { padding: 7px 11px 9px; font-size: 12.5px; color: var(--tx2); display: flex; gap: 6px; align-items: center; border-bottom: 2px solid transparent; cursor: default; white-space: nowrap; }
+.ajanlar.ajan .aj-tabs a:hover { color: var(--tx); }
+.ajanlar.ajan .aj-tabs a.on { color: var(--tx); border-color: var(--ember); }
+.ajanlar.ajan .aj-tabs a .c { font-size: 10.5px; color: var(--tx3); background: var(--bg3); padding: 0 5px; border-radius: 5px; }
+.ajanlar.ajan .thumbs, .ajanlar.rv .thumbs { display: flex; gap: 8px; padding: 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.ajanlar.ajan .th, .ajanlar.rv .th { width: 84px; flex: none; border-radius: 9px; border: 1px solid var(--line); background: var(--bg2); overflow: hidden; }
+.ajanlar.ajan .th .img, .ajanlar.rv .th .img { height: 58px; display: grid; place-items: center; font: 600 13px var(--sans); color: var(--tx3); background: var(--bg0); overflow: hidden; }
+.ajanlar.ajan .th .img.txt, .ajanlar.rv .th .img.txt { display: block; padding: 6px; font: 9px/1.4 var(--mono); color: var(--tx2); word-break: break-word; }
+.ajanlar.ajan .th .img img, .ajanlar.rv .th .img img { width: 100%; height: 100%; object-fit: cover; }
+.ajanlar.ajan .th .nm, .ajanlar.rv .th .nm { font-size: 10.5px; padding: 4px 6px; color: var(--tx2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.ajan .th.on, .ajanlar.rv .th.on { border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember); }
+.ajanlar.ajan .doc, .ajanlar.rv .doc { margin: 0 12px; flex: 1; min-height: 0; border-radius: 12px; background: var(--bg0); border: 1px solid var(--line); padding: 18px 20px; overflow: hidden; display: flex; flex-direction: column; }
+.ajanlar.ajan .doc.none { flex: 0 0 auto; margin-top: 12px; }
+.ajanlar.ajan .doc .bar2 { display: flex; align-items: center; gap: 8px; margin: -6px -8px 14px; flex: none; }
+.ajanlar.ajan .doc .body, .ajanlar.rv .doc .body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+.ajanlar.ajan .doc .body.center, .ajanlar.rv .doc .body.center { display: flex; }
+.ajanlar.ajan .doc .body > img, .ajanlar.rv .doc .body > img { max-width: 100%; border-radius: 8px; }
+.ajanlar.ajan .doc iframe, .ajanlar.rv .doc iframe { width: 100%; height: 100%; border: 0; display: block; }
+.ajanlar.ajan .doc pre, .ajanlar.rv .doc pre { font: 12px/1.6 var(--mono); color: var(--bubble-text); white-space: pre-wrap; word-break: break-word; }
+.ajanlar.ajan .doc table, .ajanlar.rv .doc table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.ajanlar.ajan .doc th, .ajanlar.ajan .doc td, .ajanlar.rv .doc th, .ajanlar.rv .doc td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ajanlar.ajan .doc th, .ajanlar.rv .doc th { color: var(--tx3); font-weight: 500; }
+.ajanlar.ajan .doc .big, .ajanlar.rv .doc .big { margin: auto; text-align: center; color: var(--tx3); font: 600 28px var(--sans); }
+.ajanlar.ajan .doc .big p, .ajanlar.rv .doc .big p { font: 400 12.5px var(--sans); margin-top: 8px; }
+.ajanlar.ajan .doc .empty { border: 0; padding: 0; }
+.ajanlar.ajan .files { padding: 12px; flex: none; max-height: 40%; overflow-y: auto; scrollbar-width: none; }
+.ajanlar.ajan .files .hd { margin-bottom: 6px; padding: 0 0 0 0; }
+.ajanlar.ajan .files .nofiles { padding: 4px 8px; font-size: 12.5px; }
+.ajanlar.ajan .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.ajanlar.ajan .file { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 8px; font-size: 12.5px; }
+.ajanlar.ajan .file > svg { width: 14px; height: 14px; color: var(--tx3); flex: none; }
+.ajanlar.ajan .file:hover, .ajanlar.ajan .file.on { background: var(--bg2); }
+.ajanlar.ajan .file .p { color: var(--tx3); }
+.ajanlar.ajan .file .cmd { font: 12px var(--mono); color: var(--tx); }
+.ajanlar.ajan .file b { font-weight: 500; }
+.ajanlar.ajan .pane .empty { margin: 0; }
+
+/* ---------- 9-inceleme: the review of an agent's changes ---------- */
+.ajanlar.rv { display: grid; grid-template-columns: 268px minmax(0, 1fr) 400px; gap: 10px; padding: 10px; height: 100vh; }
+.ajanlar.rv > .panel { min-height: 0; }
+.ajanlar.rv .rv-list { padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+.ajanlar.rv .rv-list .hd { padding: 2px 10px 8px; }
+.ajanlar.rv .rv-list .items { flex: 1; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
+.ajanlar.rv .qi { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 9px; padding: 9px 10px; border-radius: 11px; }
+.ajanlar.rv .qi:hover { background: var(--bg2); }
+.ajanlar.rv .qi.on { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--line2); }
+.ajanlar.rv .qi .n { font-weight: 550; font-size: 12.5px; }
+.ajanlar.rv .qi .s { font-size: 11.5px; color: var(--tx3); display: flex; gap: 6px; align-items: center; margin-top: 2px; white-space: nowrap; overflow: hidden; }
+.ajanlar.rv .cr { font: 10.5px var(--mono); padding: 0 5px; border-radius: 4px; }
+.ajanlar.rv .cr.ok { color: var(--ok); background: var(--tag-run); } .ajanlar.rv .cr.part { color: var(--wait); background: var(--tag-wait); }
+.ajanlar.rv .rv-list .keys { margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--tx3); line-height: 1.5; }
+.ajanlar.rv .rv-list .empty { margin: 4px 10px; }
+
+.ajanlar.rv .rv-cen { display: flex; flex-direction: column; overflow: hidden; position: relative; }
+.ajanlar.rv .aj-ph { padding: 14px 20px 12px; border-bottom: 1px solid var(--line); flex: none; }
+.ajanlar.rv .crumb { font-size: 12px; color: var(--tx3); }
+.ajanlar.rv .aj-ph h1 { font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
+.ajanlar.rv .aj-ph h1.faint { color: var(--tx3); font-weight: 500; }
+.ajanlar.rv .meta { display: flex; gap: 8px; margin-top: 10px; align-items: center; flex-wrap: wrap; row-gap: 6px; }
+.ajanlar.rv .meta .who { font-size: 12.5px; }
+.ajanlar.rv .aj-tabs { padding: 0 16px; }
+.ajanlar.rv .aj-tabs a { padding: 10px 10px; font-size: 12.5px; color: var(--tx2); border-bottom: 2px solid transparent; display: flex; gap: 6px; align-items: center; cursor: default; white-space: nowrap; }
+.ajanlar.rv .aj-tabs a:hover { color: var(--tx); }
+.ajanlar.rv .aj-tabs a.on { color: var(--tx); border-color: var(--ember); }
+.ajanlar.rv .aj-tabs a small { font: 10.5px var(--mono); color: var(--tx3); }
+.ajanlar.rv .rv-body { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 110px; display: flex; flex-direction: column; }
+.ajanlar.rv .rv-body > .doc { min-height: 360px; margin: 0 20px; }
+.ajanlar.rv .rv-body > .thumbs { padding: 12px 20px; }
+.ajanlar.rv .rv-body > .empty { margin: 14px 20px; }
+.ajanlar.rv .aj-crit { padding: 12px 20px 4px; display: flex; flex-direction: column; gap: 6px; }
+.ajanlar.rv .ci { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; align-items: start; padding: 9px 12px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line); font-size: 12.5px; }
+.ajanlar.rv .ci .ck { width: 18px; height: 18px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; margin-top: 1px; }
+.ajanlar.rv .ci .ck.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.ajanlar.rv .ci .ck.no { background: color-mix(in srgb, var(--wait) 15%, transparent); color: var(--wait); }
+.ajanlar.rv .ci.warn { border-color: color-mix(in srgb, var(--wait) 30%, transparent); }
+.ajanlar.rv .ci .mono { word-break: break-all; }
+.ajanlar.rv .diff { margin: 10px 20px 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg0); flex: none; }
+.ajanlar.rv .aj-dh { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); font-size: 12px; }
+.ajanlar.rv .aj-dh .f { font: 12px var(--mono); }
+.ajanlar.rv .aj-dh .btn { margin: -3px -4px -3px 0; }
+.ajanlar.rv .code { padding: 6px 0; font: 12px/1.75 var(--mono); }
+.ajanlar.rv .code > div:not(.thread) { padding-right: 12px; white-space: pre; overflow: hidden; text-overflow: ellipsis; cursor: default; }
+.ajanlar.rv .code > div:not(.thread):hover { background: var(--bg2); }
+.ajanlar.rv .code .ln { color: var(--line-number); width: 34px; display: inline-block; text-align: right; margin-right: 14px; user-select: none; }
+.ajanlar.rv .code .add { background: color-mix(in srgb, var(--ok) 8%, transparent); box-shadow: inset 2px 0 0 var(--ok); }
+.ajanlar.rv .code .del { background: color-mix(in srgb, var(--err) 9%, transparent); box-shadow: inset 2px 0 0 var(--err); }
+.ajanlar.rv .code .add:hover { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.ajanlar.rv .code .del:hover { background: color-mix(in srgb, var(--err) 14%, transparent); }
+.ajanlar.rv .code > .thread { margin: 4px 14px 8px 62px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--ember) 35%, transparent); background: var(--bg2); padding: 10px 12px; font-size: 12.5px; white-space: normal; font-family: var(--sans); line-height: 1.5; }
+.ajanlar.rv .thread .who { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--tx3); margin-bottom: 4px; }
+.ajanlar.rv .thread .who b { color: var(--tx); font-weight: 550; }
+.ajanlar.rv .thread .x { width: 18px; height: 18px; border: 0; border-radius: 5px; background: transparent; color: var(--tx3); display: grid; place-items: center; }
+.ajanlar.rv .thread .x:hover { background: var(--bg4); color: var(--tx); }
+.ajanlar.rv .thread textarea { width: 100%; resize: vertical; background: var(--bg0); color: var(--tx); border: 1px solid var(--line2); border-radius: 8px; padding: 8px 10px; font: 12.5px/1.5 var(--sans); margin-bottom: 8px; outline: none; }
+.ajanlar.rv .thread textarea:focus { border-color: color-mix(in srgb, var(--ember) 45%, transparent); }
+.ajanlar.rv .gap { padding: 8px 16px; color: var(--tx3); font: 12px var(--sans); }
+.ajanlar.rv .more { margin: 10px 20px 0; font-size: 12px; }
+.ajanlar.rv .decide { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 20px; border-top: 1px solid var(--line2); background: color-mix(in srgb, var(--bg1) 96%, transparent); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ajanlar.rv .decide .nx { font-size: 12px; color: var(--tx2); line-height: 1.45; min-width: 220px; }
+.ajanlar.rv .decide .nx b { color: var(--tx); font-weight: 500; }
+.ajanlar.rv .none { margin: auto; text-align: center; color: var(--tx2); display: flex; flex-direction: column; gap: 8px; padding: 20px; }
+.ajanlar.rv .none h1 { font-size: 17px; color: var(--tx); }
+
+.ajanlar.rv .rv-rp { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
+.ajanlar.rv .aj-blk { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.ajanlar.rv .aj-blk.end { border-bottom: 0; }
+.ajanlar.rv .aj-blk h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.ajanlar.rv .aj-blk h3 .faint { font-weight: 400; }
+.ajanlar.rv .aj-blk h3 a { font-size: 11.5px; font-weight: 400; cursor: default; }
+.ajanlar.rv .aj-blk h3 a:hover { color: var(--tx); }
+.ajanlar.rv .doc.small { margin: 0; height: 236px; flex: none; padding: 12px 14px; border-color: var(--line2); }
+.ajanlar.rv .tst { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; font-size: 12.5px; }
+.ajanlar.rv .tst > span:nth-child(even) { font: 11.5px var(--mono); text-align: right; }
+.ajanlar.rv .tst .link:hover { color: var(--tx); text-decoration: underline; }
+.ajanlar.rv .okc, .ajanlar.hs .okc { color: var(--ok); } .ajanlar.rv .wc, .ajanlar.hs .wc { color: var(--wait); } .ajanlar.rv .errc, .ajanlar.hs .errc { color: var(--err); }
+
+/* ---------- 12-gecmis: history and statistics ---------- */
+.ajanlar.hs { display: grid; grid-template-columns: 330px minmax(0, 1fr) 380px; gap: 10px; padding: 10px; height: 100vh; }
+.ajanlar.hs > .panel { min-height: 0; }
+.ajanlar.hs .hs-list { display: flex; flex-direction: column; overflow: hidden; }
+.ajanlar.hs .srch { margin: 12px 12px 8px; height: 34px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line2); display: flex; align-items: center; gap: 8px; padding: 0 11px; color: var(--tx3); font-size: 12.5px; flex: none; }
+.ajanlar.hs .srch input { all: unset; flex: 1; min-width: 0; color: var(--tx); font-size: 12.5px; }
+.ajanlar.hs .srch input::placeholder { color: var(--tx3); }
+.ajanlar.hs .flt { display: flex; gap: 5px; padding: 0 12px 8px; flex-wrap: wrap; flex: none; }
+.ajanlar.hs .flt > span, .ajanlar.hs .flt select { font-size: 11.5px; height: 24px; padding: 0 9px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 5px; color: var(--tx2); cursor: default; }
+.ajanlar.hs .flt select { font-family: var(--sans); outline: none; }
+.ajanlar.hs .flt > span.on { background: var(--bg4); color: var(--tx); border-color: var(--line2); }
+.ajanlar.hs .flt i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--tx3); }
+.ajanlar.hs .hs-list .items { flex: 1; overflow-y: auto; scrollbar-width: none; padding-bottom: 8px; }
+.ajanlar.hs .hs-list .empty { margin: 6px 12px; }
+.ajanlar.hs .day { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tx3); padding: 10px 18px 4px; }
+.ajanlar.hs .hc { display: grid; grid-template-columns: 3px minmax(0, 1fr) auto; gap: 10px; padding: 8px 12px 8px 10px; margin: 0 8px; border-radius: 10px; align-items: center; }
+.ajanlar.hs .hc:hover { background: var(--bg2); }
+.ajanlar.hs .hc.on { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--line2); }
+.ajanlar.hs .hc .c { align-self: stretch; border-radius: 2px; background: var(--tx3); }
+.ajanlar.hs .hc .n { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.hs .hc .s { font-size: 11.5px; color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.hs .hc .t { font: 11px var(--mono); color: var(--tx3); }
+
+.ajanlar.hs .hs-cen { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; padding-bottom: 20px; }
+.ajanlar.hs .aj-ph { padding: 16px 20px 14px; border-bottom: 1px solid var(--line); flex: none; }
+.ajanlar.hs .aj-ph .row { gap: 10px; }
+.ajanlar.hs .aj-ph .iconbtn { margin-left: -8px; }
+.ajanlar.hs .aj-ph h1 { font-size: 20px; font-weight: 650; letter-spacing: -.02em; }
+.ajanlar.hs .seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); flex: none; }
+.ajanlar.hs .seg a { padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--tx2); cursor: default; }
+.ajanlar.hs .seg a.on { background: var(--bg4); color: var(--tx); }
+.ajanlar.hs .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 14px 20px 0; }
+.ajanlar.hs .aj-tl { padding: 12px 14px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); min-width: 0; }
+.ajanlar.hs .aj-tl .v { font-size: 24px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.hs .aj-tl .l { font-size: 12px; color: var(--tx2); }
+.ajanlar.hs .aj-tl .d { font-size: 11.5px; color: var(--tx3); margin-top: 4px; }
+.ajanlar.hs .aj-tl .d b { color: var(--tx2); font-weight: 500; }
+.ajanlar.hs .chart { margin: 12px 20px 0; padding: 14px 16px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg0); position: relative; }
+.ajanlar.hs .chart .hd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ajanlar.hs .chart .hd > b { font-weight: 600; font-size: 13px; }
+.ajanlar.hs .chart .hd > .faint { font-size: 12px; }
+.ajanlar.hs .chart > .empty { margin-top: 14px; }
+.ajanlar.hs .lgd { display: flex; gap: 14px; font-size: 11.5px; color: var(--tx2); margin-left: auto; flex-wrap: wrap; }
+.ajanlar.hs .lgd i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-right: 5px; vertical-align: -1px; background: var(--tx3); }
+.ajanlar.hs .plot { position: relative; margin-top: 44px; display: grid; grid-template-columns: 38px minmax(0, 1fr) 150px; grid-template-rows: 200px auto; }
+.ajanlar.hs .yax { position: relative; font: 10.5px var(--mono); color: var(--tx3); }
+.ajanlar.hs .yax span { position: absolute; right: 8px; transform: translateY(-50%); }
+.ajanlar.hs .aj-gr { position: relative; border-bottom: 1px solid color-mix(in srgb, var(--tx) 12%, transparent); }
+.ajanlar.hs .aj-gr .aj-gl { position: absolute; left: 0; right: 0; height: 1px; background: color-mix(in srgb, var(--tx) 5%, transparent); }
+.ajanlar.hs .bcs { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-around; padding: 0 10px; }
+.ajanlar.hs .bc { width: 44px; height: 100%; display: flex; flex-direction: column-reverse; gap: 2px; position: relative; }
+.ajanlar.hs .plot.dense .bc { width: 14px; gap: 1px; }
+.ajanlar.hs .bc i { display: block; width: 100%; flex: none; background: var(--tx3); }
+.ajanlar.hs .bc i:last-child { border-radius: 4px 4px 0 0; }
+.ajanlar.hs .bc.hov { box-shadow: 0 0 0 4px color-mix(in srgb, var(--tx) 6%, transparent); border-radius: 5px 5px 0 0; }
+.ajanlar.hs .xax { display: flex; justify-content: space-around; padding: 6px 10px 0; font: 11px var(--sans); color: var(--tx3); grid-column: 2; }
+.ajanlar.hs .xax span { width: 44px; text-align: center; }
+.ajanlar.hs .plot.dense .xax span { width: 14px; overflow: visible; white-space: nowrap; }
+.ajanlar.hs .xax .tod { color: var(--ember); }
+.ajanlar.hs .dl { position: relative; font-size: 11.5px; color: var(--tx2); }
+.ajanlar.hs .dl span { position: absolute; left: 10px; transform: translateY(-50%); white-space: nowrap; display: flex; align-items: center; gap: 6px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.ajanlar.hs .dl span .nm { font-style: normal; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ajanlar.hs .dl span b { font-weight: 500; flex: none; }
+.ajanlar.hs .dl span::before { content: ""; width: 10px; height: 1px; background: var(--tx3); flex: none; }
+.ajanlar.hs .tip { position: absolute; z-index: 3; width: 186px; padding: 8px 11px; border-radius: 11px; background: var(--bg3); border: 1px solid var(--line2); box-shadow: 0 18px 40px -10px var(--shadow); font-size: 12px; pointer-events: none; }
+.ajanlar.hs .tip .h { font-weight: 600; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 8px; }
+.ajanlar.hs .tip .r { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 7px; align-items: center; padding: 1px 0; color: var(--tx2); }
+.ajanlar.hs .tip .r i { width: 9px; height: 9px; border-radius: 3px; background: var(--tx3); }
+.ajanlar.hs .tip .r b { font: 500 11.5px var(--mono); color: var(--tx); }
+.ajanlar.hs .two { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; margin: 12px 20px 0; align-items: start; }
+.ajanlar.hs .aj-box { border-radius: 14px; border: 1px solid var(--line); background: var(--bg2); padding: 12px 14px; min-width: 0; }
+.ajanlar.hs .aj-box h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 8px; }
+.ajanlar.hs .pt { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px 60px; gap: 8px; font-size: 12.5px; padding: 6px 0; border-top: 1px solid color-mix(in srgb, var(--tx) 4%, transparent); align-items: center; }
+.ajanlar.hs .pt.h { font-size: 10.5px; color: var(--tx3); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; border-top: 0; padding-top: 0; }
+.ajanlar.hs .pt span:not(:first-child) { font: 11.5px var(--mono); text-align: right; color: var(--tx2); }
+.ajanlar.hs .pt.h span:not(:first-child) { font: 600 10.5px var(--sans); }
+.ajanlar.hs .wy { display: grid; grid-template-columns: minmax(0, 1fr) 120px 48px; gap: 10px; font-size: 12.5px; padding: 5px 0; align-items: center; }
+.ajanlar.hs .wy .bar { height: 6px; }
+.ajanlar.hs .wy .bar i { background: var(--tx2); }
+.ajanlar.hs .wy span:last-child { font: 11.5px var(--mono); color: var(--tx2); text-align: right; }
+
+.ajanlar.hs .hs-rp { display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; }
+.ajanlar.hs .hs-rp > .empty { margin: 14px 16px; }
+.ajanlar.hs .aj-blk { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.ajanlar.hs .aj-blk.end { border-bottom: 0; }
+.ajanlar.hs .aj-blk h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }
+.ajanlar.hs .aj-kv { display: grid; grid-template-columns: 100px minmax(0, 1fr); gap: 7px 10px; font-size: 12.5px; align-items: center; }
+.ajanlar.hs .aj-kv > span:nth-child(odd) { color: var(--tx3); }
+.ajanlar.hs .aj-kv .row { gap: 6px; min-width: 0; }
+.ajanlar.hs .aj-kv .row img { width: 13px; height: 13px; }
+.ajanlar.hs .first { padding: 10px 12px; border-radius: 12px; background: var(--bg3); border: 1px solid var(--line2); font-size: 13px; line-height: 1.5; max-height: 180px; overflow: hidden; }
+.ajanlar.hs .used { display: flex; flex-wrap: wrap; gap: 5px; }
+.ajanlar.hs .used span { font-size: 11.5px; padding: 2px 8px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line); color: var(--tx2); }
+.ajanlar.hs .acts { gap: 8px; align-items: stretch; margin-top: 0; }
+.ajanlar.hs .acts .btn { justify-content: center; }
+.ajanlar.hs .btn.wide { justify-content: center; height: 34px; }
+.ajanlar.hs .btn.ghost.wide { height: 28px; }
+.ajanlar.hs .aj-note { font-size: 11.5px; margin-top: 10px; line-height: 1.45; }
+
+/* ---------- 3-yeni-ajan: the new agent dialog ---------- */
+.ajanlar.na-scrim { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--bg0) 62%, transparent); backdrop-filter: blur(3px) saturate(.7); overflow-y: auto; padding: 84px 20px 40px; }
+.ajanlar.na-scrim[hidden] { display: none; }
+.ajanlar .na-modal { margin: 0 auto; width: min(820px, 100%); background: color-mix(in srgb, var(--bg2) 96%, transparent); border: 1px solid var(--line2); border-radius: 18px; box-shadow: 0 40px 120px -20px var(--shadow), 0 0 0 1px color-mix(in srgb, var(--ember) 8%, transparent); overflow: visible; }
+.ajanlar .na-modal .na-task { padding: 20px 22px 14px; border-bottom: 1px solid var(--line); }
+.ajanlar .na-modal .na-task .lbl { display: flex; align-items: center; gap: 8px; color: var(--tx3); font-size: 12px; margin-bottom: 10px; }
+.ajanlar .na-modal .na-task .txt { all: unset; display: block; width: 100%; box-sizing: border-box; font-size: 18px; line-height: 1.5; letter-spacing: -.01em; min-height: 56px; color: var(--tx); caret-color: var(--ember); white-space: pre-wrap; resize: none; overflow-y: auto; }
+.ajanlar .na-modal .na-task .txt::placeholder { color: var(--tx3); }
+.ajanlar .na-modal .att { display: flex; gap: 6px; margin-top: 10px; align-items: center; flex-wrap: wrap; }
+.ajanlar .na-modal button.chip { cursor: default; font-family: var(--sans); }
+.ajanlar .na-modal button.chip:hover { background: var(--bg4); color: var(--tx); }
+.ajanlar .na-modal .chip .x { width: 16px; height: 16px; border: 0; border-radius: 4px; background: transparent; color: var(--tx3); display: grid; place-items: center; margin-right: -4px; }
+.ajanlar .na-modal .chip .x:hover { color: var(--tx); background: var(--bg4); }
+.ajanlar .na-modal .menuwrap { position: relative; }
+.ajanlar .na-modal .menu { position: absolute; right: 0; top: 30px; z-index: 3; width: 320px; max-height: 260px; overflow-y: auto; padding: 4px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line2); box-shadow: 0 18px 40px -10px var(--shadow); }
+.ajanlar .na-modal .menu .o { display: flex; gap: 8px; align-items: center; padding: 6px 9px; border-radius: 7px; font-size: 12.5px; }
+.ajanlar .na-modal .menu .o:hover, .ajanlar .na-modal .menu .o.on { background: var(--bg4); }
+.ajanlar .na-modal .menu .o .faint { font-size: 11px; }
+.ajanlar .na-modal .nsec { padding: 14px 22px; border-bottom: 1px solid var(--line); }
+.ajanlar .na-modal .nsec .hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.ajanlar .na-modal .nsec .hd > .faint { font-size: 11.5px; }
+.ajanlar .na-modal .linkbtn { all: unset; font-size: 11.5px; color: var(--tx3); display: inline-flex; align-items: center; gap: 4px; }
+.ajanlar .na-modal .linkbtn:hover { color: var(--tx); }
+.ajanlar .na-modal .accs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ajanlar .na-modal .nacc { border: 1px solid var(--line); border-radius: 11px; padding: 10px 11px; background: var(--bg2); position: relative; min-width: 0; }
+.ajanlar .na-modal .nacc:hover { border-color: var(--line2); }
+.ajanlar .na-modal .nacc .t { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 12.5px; }
+.ajanlar .na-modal .nacc .t img { width: 15px; height: 15px; flex: none; }
+.ajanlar .na-modal .nacc .t .pl { margin-left: auto; color: var(--tx3); font-weight: 400; font-size: 11px; flex: none; }
+.ajanlar .na-modal .nacc .b { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; }
+.ajanlar .na-modal .nacc .m { font-size: 11px; color: var(--tx3); margin-top: 6px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+.ajanlar .na-modal .nacc .m .err { color: var(--err); }
+.ajanlar .na-modal .nacc.on { border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember), 0 8px 24px -12px color-mix(in srgb, var(--ember) 60%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--ember) 7%, transparent), transparent), var(--bg2); }
+.ajanlar .na-modal .nacc.off { opacity: .45; }
+.ajanlar .na-modal .nacc.off.on { opacity: .7; }
+.ajanlar .na-modal .best { position: absolute; top: -8px; right: 10px; font-size: 10px; font-weight: 700; color: var(--bg0); background: var(--ok); padding: 1px 6px; border-radius: 5px; }
+.ajanlar .na-modal .where { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ajanlar .na-modal .proj { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); min-width: 0; }
+.ajanlar .na-modal .proj:hover { border-color: var(--line2); }
+.ajanlar .na-modal .proj .fi { --c: var(--a-blue); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+.ajanlar .na-modal .proj .nm { font-weight: 600; }
+.ajanlar .na-modal .proj.on { border-color: var(--line2); background: var(--bg3); box-shadow: inset 3px 0 0 var(--ember); }
+.ajanlar .na-modal .proj .s { font-size: 11.5px; color: var(--tx3); }
+.ajanlar .na-modal .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--bg1); border: 1px solid var(--line); border-radius: 9px; flex-wrap: wrap; }
+.ajanlar .na-modal .seg a { padding: 4px 10px; border-radius: 6px; color: var(--tx2); font-size: 12px; display: flex; align-items: center; gap: 6px; cursor: default; }
+.ajanlar .na-modal .seg a:hover { color: var(--tx); }
+.ajanlar .na-modal .seg a.on { background: var(--bg4); color: var(--tx); }
+.ajanlar .na-modal .opts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 16px; align-items: center; margin-top: 14px; }
+.ajanlar .na-modal .opts .k { color: var(--tx3); font-size: 12px; width: 84px; }
+.ajanlar .na-modal .opts .small { font-size: 11.5px; }
+.ajanlar .na-modal .wt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ajanlar .na-modal .wt > .faint { font-size: 11.5px; }
+.ajanlar .na-modal .wt .in { height: 28px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg1); padding: 0 10px; display: flex; align-items: center; gap: 6px; color: var(--tx3); }
+.ajanlar .na-modal .wt .in input { all: unset; font: 12px var(--mono); color: var(--tx); width: 220px; }
+.ajanlar .na-modal .foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px 12px 22px; background: var(--bg1); border-radius: 0 0 18px 18px; flex-wrap: wrap; }
+.ajanlar .na-modal .foot .nm { font-size: 11.5px; margin-right: 6px; }
+.ajanlar .na-modal .foot .nm b { color: var(--tx2); }
+.ajanlar .na-modal .foot .err { color: var(--err); font-size: 12px; margin-right: 6px; }
+.ajanlar .na-modal .foot .btn svg { width: 13px; height: 13px; }
+.ajanlar .na-modal .empty { grid-column: 1 / -1; }
+
+/* The dialog's pickers: the earlier chat, the model and level; the team switch */
+.ajanlar .na-modal .menu.na-up { left: 0; right: auto; top: auto; bottom: 34px; width: 240px; }
+.ajanlar .na-modal .menu .h { padding: 6px 9px 3px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tx3); }
+.ajanlar .na-modal .menu .none { padding: 6px 9px 7px; font-size: 11.5px; color: var(--tx3); }
+.ajanlar .na-modal .chip.still { cursor: default; }
+.ajanlar .na-modal button.chip.still:hover { background: var(--bg3); color: var(--tx2); }
+.ajanlar .na-modal .opts .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ajanlar .na-modal .nacc .bar.none { background: var(--bg3); }
+.ajanlar .na-modal .team { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--tx); }
+.ajanlar .na-modal .team .faint { font-size: 12px; }
+.ajanlar .switch { all: unset; width: 30px; height: 18px; border-radius: 10px; background: var(--bg4); box-shadow: inset 0 0 0 1px var(--line2); position: relative; flex: none; transition: background .15s; }
+.ajanlar .switch i { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--tx2); transition: left .15s, background .15s; }
+.ajanlar .switch.on { background: var(--ember); box-shadow: none; }
+.ajanlar .switch.on i { left: 15px; background: var(--ember-on); }
+.ajanlar .switch:disabled { opacity: .45; }
+/* "Konuşabilir": opens the chat's own menu of whom it talks with */
+.ajanlar.ajan .chead button.chip.link { font-family: var(--sans); cursor: default; }
+.ajanlar.ajan .chead button.chip.link:hover { background: var(--bg4); color: var(--tx); }
+
+/* A narrow window: the columns give way in steps, as Pano's do (the drawings are 1600 px wide). */
+@media (max-width: 1360px) {
+  .ajanlar.ajan { grid-template-columns: 260px minmax(0, 1fr) 360px; }
+  .ajanlar.rv { grid-template-columns: 240px minmax(0, 1fr) 320px; }
+  .ajanlar.hs { grid-template-columns: 280px minmax(0, 1fr) 320px; }
+  .ajanlar.hs .plot { grid-template-columns: 38px minmax(0, 1fr) 110px; }
+}
+@media (max-width: 1120px) {
+  .ajanlar.ajan { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px) 440px; height: auto; }
+  .ajanlar.ajan .ctxp { grid-column: 1 / -1; }
+  .ajanlar.rv { grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px) auto; height: auto; }
+  .ajanlar.rv .rv-rp { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ajanlar.hs { grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: calc(100vh - 20px) auto; height: auto; }
+  .ajanlar.hs .hs-rp { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ajanlar.hs .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ajanlar.hs .two { grid-template-columns: 1fr; }
+  .ajanlar .na-modal .accs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .ajanlar.ajan, .ajanlar.rv, .ajanlar.hs { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto calc(100vh - 20px) auto; }
+  .ajanlar.ajan .inbox, .ajanlar.rv .rv-list, .ajanlar.hs .hs-list { max-height: 260px; }
+  .ajanlar.rv .rv-rp, .ajanlar.hs .hs-rp { grid-template-columns: 1fr; }
+  .ajanlar.hs .plot { grid-template-columns: 38px minmax(0, 1fr); }
+  .ajanlar.hs .plot .dl { display: none; }
+  .ajanlar.na-scrim { padding-top: 24px; }
+  .ajanlar .na-modal .accs, .ajanlar .na-modal .where { grid-template-columns: 1fr; }
+}

@@ -17,6 +17,8 @@ class SidePanel {
     this.onAction = onAction;
     this.extraRoots = extraRoots;
     this.view = null;
+    /** The same page in other views (Kod's bottom panel, shell/kod.js). @type {Set<vscode.WebviewView>} */
+    this.others = new Set();
     /** The same page opened as an editor tab, when it is (see openTab). @type {vscode.WebviewPanel|null} */
     this.tab = null;
     /** The page's own script when it does not draw with side.js (docker.js, resources.js). @type {string|null} */
@@ -30,6 +32,14 @@ class SidePanel {
     this.setUp(view.webview, false);
     view.onDidChangeVisibility(() => { if (view.visible) { this.refresh(); this.onVisible(); } });
     view.onDidDispose(() => { this.view = null; });
+  }
+
+  /** Shows the same page in another view too (Kod's Docker tab in the bottom panel). */
+  addView(view) {
+    this.others.add(view);
+    this.setUp(view.webview, true);
+    view.onDidChangeVisibility(() => { if (view.visible) { this.refresh(); this.onVisible(); } });
+    view.onDidDispose(() => { this.others.delete(view); });
   }
 
   /**
@@ -57,7 +67,7 @@ class SidePanel {
 
   /** The pages showing this panel now: the side view and the tab. */
   shown() {
-    return [this.view, this.tab].filter((v) => v && v.visible).map((v) => v.webview);
+    return [this.view, this.tab, ...this.others].filter((v) => v && v.visible).map((v) => v.webview);
   }
 
   /** Redraws the panel with the current state. */
@@ -70,7 +80,7 @@ class SidePanel {
 
   /** Sends a message to the panel's page (an answer to something it asked for). */
   post(message) {
-    for (const v of [this.view, this.tab]) { if (v) { v.webview.postMessage(message); } }
+    for (const v of [this.view, this.tab, ...this.others]) { if (v) { v.webview.postMessage(message); } }
   }
 
   /** Address a local file can be loaded from inside this panel. */

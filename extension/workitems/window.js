@@ -134,10 +134,15 @@ async function byAgent(m) {
   }
 }
 
+/** Called after the projects changed (the shell's Pano and Projeler redraw). */
+const listeners = [];
+function onChange(fn) { listeners.push(fn); return { dispose: () => { const i = listeners.indexOf(fn); if (i >= 0) { listeners.splice(i, 1); } } }; }
+
 let redrawTimer = null;
 function redraw() {
   clearTimeout(redrawTimer);
   redrawTimer = setTimeout(() => {
+    for (const fn of listeners) { try { fn(); } catch (err) { log('projects listener failed', { error: String(err && err.message || err) }); } }
     work.refresh();
     review.refresh();
     pages.refresh();
@@ -552,7 +557,8 @@ async function act(name, node) {
       return;
     }
     case 'reopen': {
-      const comment = await vscode.window.showInputBox({ title: t('wiReopenTitle', it.title), prompt: t('wiReopenPrompt'), ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : t('wiReopenNeeded')) });
+      // The shell's review page (shell/areas/ajanlar.js) gives the comment written there.
+      const comment = (typeof node.comment === 'string' && node.comment.trim()) || await vscode.window.showInputBox({ title: t('wiReopenTitle', it.title), prompt: t('wiReopenPrompt'), ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : t('wiReopenNeeded')) });
       if (!comment) { return; }
       const r = show(await call('item.reopen', { ...base, comment }));
       if (r.ok && r.data.deliver) { const d = await deliver(r.data.deliver); if (!d.ok) { vscode.window.showWarningMessage(d.error); } }
@@ -618,6 +624,41 @@ async function act(name, node) {
 
 function openItemPage(p, it) { pages.openItem(p, it); }
 
+/**
+ * Starts several items, each in its own worktree and chat: `list` is `[{ it, account? }]` (an
+ * account id). Items without an account get the one picked once for all of them. Stops at the
+ * first that fails and says why.
+ */
+async function startMany(p, list) {
+  let picked = null;
+  let started = 0;
+  for (const { it, account: id } of list) {
+    let account = id ? host.accounts().find((a) => a.id === id) : null;
+    if (!account) {
+      if (!picked) { picked = await pickAccount(p, it, t('wiStartAccount', list.length > 1 ? `${list.length}` : it.title)); }
+      account = picked;
+    }
+    if (!account || !canStart(account)) { break; }
+    const r = await call('item.start', { project: p.id, item: it.id, account: account.id });
+    if (!r.ok) { vscode.window.showWarningMessage(r.error); break; }
+    openItemChat(account, r.data);
+    started++;
+  }
+  log('items started together', { project: p.id, asked: list.length, started });
+  return started;
+}
+
+/** Opens an item's last chat of a role (worker, planner, reviewer), resuming it when it is closed. */
+async function openRoleChat(p, it, role) {
+  const chats = ((it.runtime && it.runtime.chats) || []).filter((c) => c.role === role);
+  const chat = chats[chats.length - 1];
+  if (!chat) { return null; }
+  const cwd = role === 'worker' && it.runtime.worktree ? it.runtime.worktree : p.folder;
+  const session = await host.resumeChat(chat.account, chat.sessionId, cwd);
+  if (!session) { vscode.window.showWarningMessage(t('wiChatGone')); }
+  return session;
+}
+
 // ---------------------------------------------------------------- the end of a turn
 
 /** Where a chat is bound: `{ p, it, chat }`, or null. */
@@ -648,6 +689,8 @@ async function turnEnded(session, reply) {
       const block = protocol.itemsBlock(reply);
       if (!block) { return; }
       if (block.items.length) {
+        // The planner answers a change with the whole block again: it replaces the draft, not adds to it.
+        if (b.p.items.some((i) => i.draft && i.parent === b.it.id)) { await call('plan.discard', base); }
         const r = await call('items.create', { ...base, parent: b.it.id, items: block.items }, as);
         notice(r.ok ? t('wiDraftsMade', countItems(block.items)) : t('wiProtocolRefused', r.error));
       }
@@ -693,4 +736,4 @@ function running(sessionId) {
   return !!b && ['running', 'reopened'].includes(b.it.status);
 }
 
-module.exports = { init, turnEnded, projects, act, running };
+module.exports = { init, turnEnded, projects, act, running, onChange, startMany, openRoleChat, newProject, call: (op, args) => call(op, args) };

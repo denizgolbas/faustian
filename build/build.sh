@@ -42,6 +42,8 @@ bundle_extension() {
   node "$ROOT/build/patch-product.js" "$app/product.json" "$VERSION"
   # Faustian's own stylesheet goes over the editor's; the editor's checksum of that file is updated with it.
   node "$ROOT/build/patch-workbench.js" "$app"
+  # Faustian's top bar goes into the workbench page (docs/plans/redesign/shell-architecture.md).
+  node "$ROOT/build/patch-frame.js" "$app"
   # The base editor's name in its interface strings becomes Faustian's.
   node "$ROOT/build/patch-strings.js" "$app"
   # The watermark of an empty editor is the base editor's logo: ours goes in its place, wherever it is kept.

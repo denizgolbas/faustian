@@ -41,6 +41,12 @@ function itemsBlock(text) {
       owner.criteria.push(crit[2].trim());
       return;
     }
+    const size = /^size:\s*([sml])\s*$/i.exec(body);
+    if (size) {
+      if (!owner) { problems.push(`line ${n + 1}: size: outside an item`); return; }
+      owner.size = size[1].toUpperCase();
+      return;
+    }
     const after = /^after:\s*(.*)$/i.exec(body);
     if (after) {
       if (!owner) { problems.push(`line ${n + 1}: after: outside an item`); return; }

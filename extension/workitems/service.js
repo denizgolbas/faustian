@@ -20,7 +20,11 @@ const prompts = require('./prompts');
 // calls are not counted.
 const MAX_PER_CALL = 50;
 const MAX_PER_CHAT = 200;
-const PUBLIC_FIELDS = ['id', 'parent', 'order', 'title', 'status', 'flags', 'owner', 'folder', 'branch', 'blockedBy', 'pr', 'createdBy', 'draft', 'created', 'updated', 'rev'];
+const PUBLIC_FIELDS = ['id', 'parent', 'order', 'title', 'status', 'flags', 'owner', 'folder', 'branch', 'blockedBy', 'pr', 'size', 'createdBy', 'draft', 'created', 'updated', 'rev'];
+/** An item's size as the planner guessed it: S, M or L ('' when not given). */
+const sizeWord = (v) => (['S', 'M', 'L'].includes(String(v || '').trim().toUpperCase()) ? String(v).trim().toUpperCase() : '');
+/** Draft versions kept per planned item. */
+const MAX_VERSIONS = 30;
 
 class OpError extends Error {
   constructor(message, extra) { super(message); Object.assign(this, extra || {}); }
@@ -155,6 +159,7 @@ class ProjectsService {
         branch: data.branch ? String(data.branch) : '',
         blockedBy: list(data.blockedBy),
         pr: data.pr ? String(data.pr) : '',
+        size: sizeWord(data.size),
         createdBy: data.createdBy ? String(data.createdBy) : 'user',
         draft: data.draft === true,
         created: data.created ? String(data.created) : '',
@@ -197,7 +202,7 @@ class ProjectsService {
     const data = { ...item.extra };
     for (const k of PUBLIC_FIELDS) { data[k] = item[k]; }
     if (!data.draft) { delete data.draft; }
-    for (const k of ['owner', 'folder', 'branch', 'pr']) { if (!data[k]) { delete data[k]; } }
+    for (const k of ['owner', 'folder', 'branch', 'pr', 'size']) { if (!data[k]) { delete data[k]; } }
     const text = fm.stringify(data, fm.stringifyBody(item));
     const file = path.join(p.itemsDir, `${item.id}.md`);
     writeAtomic(file, text);
@@ -661,7 +666,7 @@ class ProjectsService {
         const ancestors = model.ancestors(p.items, it.id, rootId).reverse().map((id) => p.items.get(id)).filter(Boolean);
         const prompt = prompts.plannerPrompt({ project: { title: p.config.title }, item: it, isRoot: it.id === rootId, number: numbers.get(it.id) || '', ancestors, children: childrenOf(it.id).map((c) => ({ ...c, number: numbers.get(c.id) })), limit: this.settings().contextChars });
         this.appendLog(p, it.id, { by: caller.by, kind: 'plan', account: str(args.account, 200) });
-        return { cwd: p.folder, prompt, label: `▣ ${numbers.get(it.id) ? `${numbers.get(it.id)} ` : ''}${it.title}`, project: p.id, item: it.id, role: 'planner' };
+        return { cwd: p.folder, prompt, label: `▣ ${numbers.get(it.id) ? `${numbers.get(it.id)} ` : ''}${it.title}`, project: p.id, item: it.id, account: str(args.account, 200), role: 'planner' };
       }
       case 'plan.accept': case 'plan.discard': {
         const it = item(args.item);
@@ -691,7 +696,24 @@ class ProjectsService {
         if (it.status === 'done') { this.setStatus(p, caller, it, 'toReview'); }
         this.appendLog(p, it.id, { by: caller.by, kind: 'review started', account: str(args.account, 200), mayAccept: !!args.mayAccept });
         const cwd = r.worktree && fs.existsSync(r.worktree) ? r.worktree : p.folder;
-        return { cwd, prompt, label: `▣ Review ${numbers.get(it.id) || ''} ${it.title}`.replace(/\s+/g, ' '), project: p.id, item: it.id, role: 'reviewer', mayAccept: !!args.mayAccept };
+        return { cwd, prompt, label: `▣ Review ${numbers.get(it.id) || ''} ${it.title}`.replace(/\s+/g, ' '), project: p.id, item: it.id, account: str(args.account, 200), role: 'reviewer', mayAccept: !!args.mayAccept };
+      }
+      case 'plan.versions': case 'plan.saveVersion': case 'plan.dropVersion': {
+        // The draft under an item as it was after each of the planner's turns, kept on this
+        // computer so Planla can show what changed and go back a version (4c). Only the user's window.
+        const it = item(args.item);
+        if (caller.kind !== 'user') { fail('not allowed: only the user keeps draft versions'); }
+        const file = path.join(path.dirname(p.runtimeFile), 'plans', `${it.id}.json`);
+        const versions = (readJson(file, null) || []).filter((v) => v && Array.isArray(v.items)).slice(-MAX_VERSIONS);
+        const save = () => { fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); writeAtomic(file, JSON.stringify(versions), 0o600); };
+        if (op === 'plan.saveVersion') {
+          const items = this.versionItems(args.items, 0);
+          const last = versions[versions.length - 1];
+          if (!last || JSON.stringify(last.items) !== JSON.stringify(items)) { versions.push({ at: nowIso(), items }); if (versions.length > MAX_VERSIONS) { versions.shift(); } save(); }
+        } else if (op === 'plan.dropVersion') {
+          if (versions.length) { versions.pop(); save(); }
+        }
+        return { versions };
       }
       case 'project.commit': return this.commit(p, caller);
       default: return fail(`not built yet: ${op}`);
@@ -847,7 +869,7 @@ class ProjectsService {
       const it = {
         id, parent: parentId, order, title: str(spec.title, 200).trim(), status: 'todo',
         flags: (Array.isArray(spec.flags) ? spec.flags : []).map(flagWord).filter(Boolean).slice(0, 20),
-        owner: caller.kind === 'user' ? 'user' : '', folder: '', branch: '', blockedBy: [], pr: '', createdBy, draft,
+        owner: caller.kind === 'user' ? 'user' : '', folder: '', branch: '', blockedBy: [], pr: '', size: sizeWord(spec.size), createdBy, draft,
         created: nowIso(), updated: '', rev: 0, description: str(spec.description), result: '', extra: {},
         criteria: (Array.isArray(spec.criteria) ? spec.criteria : []).map((c) => ({ text: str(typeof c === 'object' && c ? c.text : c, 1000).trim(), done: false })).filter((c) => c.text).slice(0, 50),
       };
@@ -883,6 +905,21 @@ class ProjectsService {
     return { items: number(made), problems: problems.length ? problems : undefined };
   }
 
+  /** A draft as stored in a version: nested `{ key, title, description, size, criteria, after, children }`, checked and cut. */
+  versionItems(list, depth) {
+    if (!Array.isArray(list)) { fail('items must be a list'); }
+    if (depth > 6) { fail('a version is at most six levels deep'); }
+    return list.slice(0, 200).map((x) => {
+      if (!x || typeof x !== 'object') { fail('every item must be an object'); }
+      return {
+        key: str(x.key, 64), title: str(x.title, 200).trim(), description: str(x.description, 4000), size: sizeWord(x.size),
+        criteria: (Array.isArray(x.criteria) ? x.criteria : []).map((c) => str(c, 1000).trim()).filter(Boolean).slice(0, 50),
+        after: (Array.isArray(x.after) ? x.after : []).map((a) => str(a, 200).trim()).filter(Boolean).slice(0, 20),
+        children: this.versionItems(Array.isArray(x.children) ? x.children : [], depth + 1),
+      };
+    });
+  }
+
   updateItems(p, caller, args) {
     if (!Array.isArray(args.items)) { fail('items must be a list'); }
     const out = [];
@@ -912,6 +949,7 @@ class ProjectsService {
         this.allow(p, caller, 'flags', it);
         it.flags = (Array.isArray(spec.flags) ? spec.flags : []).map(flagWord).filter(Boolean).slice(0, 20);
       }
+      if (spec.size !== undefined) { this.allow(p, caller, 'edit', it); it.size = sizeWord(spec.size); }
       this.writeItem(p, it);
       this.appendLog(p, it.id, { by: caller.by, kind: 'edit', fields: Object.keys(spec).filter((k) => k !== 'item') });
       out.push({ ...this.brief(p, it), notes: notes.length ? notes : undefined });
@@ -947,6 +985,7 @@ class ProjectsService {
       fields.push('flags');
     }
     if (args.pr !== undefined) { this.allow(p, caller, 'edit', it); it.pr = str(args.pr, 500).trim(); fields.push('pr'); }
+    if (args.size !== undefined) { this.allow(p, caller, 'edit', it); it.size = sizeWord(args.size); fields.push('size'); }
     if (!fields.length) { return this.brief(p, it); }
     this.writeItem(p, it);
     this.appendLog(p, it.id, { by: caller.by, kind: 'edit', fields });

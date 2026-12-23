@@ -85,9 +85,12 @@ function userWrote(session) {
   session.mcpStarted = 0;
 }
 
-/** The `faustian` server for a chat's agent (see mcp.js), or null when agents do not get it. */
+/**
+ * The `faustian` server for a chat's agent (see mcp.js), or null when agents do not get it, or this
+ * agent was started with its team off (the shell's new agent dialog, `noTeam`).
+ */
 function server(session) {
-  if (!session || !session.chatToken || !settings().agents) { return null; }
+  if (!session || !session.chatToken || !settings().agents || session.noTeam) { return null; }
   return {
     name: 'faustian',
     command: process.execPath,

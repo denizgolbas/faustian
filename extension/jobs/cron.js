@@ -236,4 +236,21 @@ function describe(schedule) {
   return `cron ${s.text}${zone}`;
 }
 
-module.exports = { parse, next, between, previous, describe, PRESETS, instantOf, wallOf, offsetAt };
+const GUN = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+/** How often, in short Turkish words, without the time of day (Pano shows the next time beside it). */
+function describeTr(schedule) {
+  const s = schedule && schedule.kind ? schedule : parse(schedule);
+  if (s.kind === 'at') { return 'bir kez'; }
+  const [mi, h, d, mo, wd] = s.raw;
+  if (/^\*\/\d+$/.test(mi) && h === '*' && d === '*' && mo === '*' && wd === '*') { return `her ${mi.slice(2)} dakikada`; }
+  if (mi === '*' && h === '*' && d === '*' && mo === '*' && wd === '*') { return 'her dakika'; }
+  if (/^\d+$/.test(mi) && /^\*\/\d+$/.test(h) && d === '*' && mo === '*' && wd === '*') { return `her ${h.slice(2)} saatte`; }
+  if (/^\d+$/.test(mi) && /^\d+$/.test(h) && d === '*' && mo === '*') {
+    if (wd === '*') { return 'her gün'; }
+    if (wd === '1-5') { return 'Pzt-Cum'; }
+    return s.weekday.map((x) => GUN[x]).join(', ');
+  }
+  return 'zamanlı';
+}
+
+module.exports = { parse, next, between, previous, describe, describeTr, PRESETS, instantOf, wallOf, offsetAt };

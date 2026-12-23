@@ -1,0 +1,31 @@
+/* The chat in Kod's agent dock (docs/plans/redesign/5-kod.html .dl, .bub, .mini, .permm, .dcomp): the
+   same chat as Ajanlar's (shell/chat-skin.css), narrower. Laid last in the dock's sandboxed frame. */
+body.k-docked { font-size: 13px; }
+.k-docked #log { padding: 14px 14px 0; }
+.k-docked #log > * { margin: 12px 0 0; flex-basis: 100%; }
+/* You: the message alone, on the right */
+.k-docked #log > .user { padding-left: 0; display: flex; flex-direction: column; align-items: flex-end; margin-top: 12px; }
+.k-docked .user::before { content: none; }
+.k-docked .user time { display: none; }
+.k-docked .user .box { max-width: 85%; background: var(--bg3); border-radius: 11px; padding: 9px 12px; font-size: 13px; line-height: 1.5; }
+/* The agent's name and mark are in the dock's head: not again before each answer */
+.k-docked .user::after { content: none; }
+.k-docked .md { font-size: 13px; line-height: 1.5; }
+.k-docked #log > .step:not(:has(> .head)) > .md, .k-docked #log > .md { background: var(--bg2); border: 1px solid var(--line); border-radius: 11px; padding: 9px 12px; }
+.k-docked .md code { font-size: 11.5px; padding: 0 4px; }
+/* Steps: small lines, one under the other (.mini) */
+.k-docked #log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { margin: 4px 0 0; max-width: 100%; height: auto; padding: 0; border: 0; background: none; font-size: 12px; flex: 0 0 100%; }
+.k-docked #log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) + .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { margin-left: 0; }
+.k-docked #log > .step > .head .sum, .k-docked #log > .step > .head .path { max-width: 220px; }
+.k-docked .diff .lines { max-height: 180px; }
+.k-docked .perm { padding: 11px; border-radius: 12px; }
+.k-docked .perm .head .sum { font-size: 12.5px; }
+.k-docked .perm .io { margin: 8px 0 10px; }
+.k-docked .perm .io pre { font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+.k-docked .btn { height: 24px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+/* The composer (.dcomp) */
+.k-docked #dock { padding: 10px 12px 12px; }
+.k-docked #composer { border-radius: 13px; }
+.k-docked #input { padding: 11px 12px 4px; font-size: 13px; min-height: 40px; }
+.k-docked #bar { padding: 6px 8px; }
+.k-docked #go { width: 30px; height: 30px; border-radius: 9px; }

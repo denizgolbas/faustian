@@ -344,8 +344,7 @@
         "string.comment"
       ],
       "settings": {
-        "foreground": "#858592",
-        "fontStyle": "italic"
+        "foreground": "#5c5c68"
       }
     },
     {
@@ -357,7 +356,7 @@
         "markup.fenced_code"
       ],
       "settings": {
-        "foreground": "#e6c38f"
+        "foreground": "#b5e48c"
       }
     },
     {
@@ -380,7 +379,7 @@
         "support.constant"
       ],
       "settings": {
-        "foreground": "#f7a072"
+        "foreground": "#f0c27b"
       }
     },
     {
@@ -395,7 +394,7 @@
         "keyword.operator.logical.python"
       ],
       "settings": {
-        "foreground": "#ff7b5c"
+        "foreground": "#ff8f5e"
       }
     },
     {
