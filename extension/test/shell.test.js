@@ -383,6 +383,14 @@ async function main() {
     check('postArea reaches only a registered area\'s page code', sent.length === 1 && sent[0].area === 'isler' && sent[0].msg.op === 'hi', sent);
   }
 
+  {
+    // Pano's card grids: a long one-line summary must not widen its column past the others.
+    const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.css'), 'utf8');
+    const cols = (sel) => (css.match(new RegExp(`^\\${sel} \\{[^}]*grid-template-columns: ([^;]+);`, 'm')) || [])[1] || '';
+    const fixed = ['.grid', '.waits', '.stats'].every((s) => /minmax\(0, 1fr\)/.test(cols(s)));
+    check('Pano grid columns can shrink below their content', fixed, ['.grid', '.waits', '.stats'].map(cols));
+  }
+
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
