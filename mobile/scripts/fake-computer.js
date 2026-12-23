@@ -5,6 +5,9 @@
 //   node scripts/fake-computer.js            (loopback: simulators on this Mac)
 //   node scripts/fake-computer.js --lan      (also on the local network, for a phone)
 //   node scripts/fake-computer.js --link-port 8719   (for scripts/e2e.js)
+//   node scripts/fake-computer.js --demo     (also account groups, jobs with runs, a week of spending:
+//                                             scripts/demo-data.js; the jobs run with the stub agent)
+//   node scripts/fake-computer.js --lan --port 47403   (the hub's port on the network; any free one by default)
 // Press Ctrl-C to stop; the scratch home is removed.
 const fs = require('fs');
 const os = require('os');
@@ -17,6 +20,8 @@ const platform = require('../../extension/platform');
 const lan = process.argv.includes('--lan');
 /** `--link-port 8719`: serves a fresh pairing link at http://127.0.0.1:8719/ (the end-to-end flows ask for one). */
 const linkPort = Number(process.argv[process.argv.indexOf('--link-port') + 1]) || 0;
+const demo = process.argv.includes('--demo') ? require('./demo-data') : null;
+const hubPort = process.argv.includes('--port') ? Number(process.argv[process.argv.indexOf('--port') + 1]) || 0 : 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The chats' contents. Deli Recep's has every item kind (src/chat/fixtures/all-kinds.json) and
@@ -46,7 +51,7 @@ let nextId = 100;
 async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-fake-computer-'));
   const sock = platform.hubSocket(home);
-  const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000' };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000', ...(demo ? demo.prepare(home) : {}) };
   const hub = spawn(process.execPath, [path.join(__dirname, '..', '..', 'extension', 'remote', 'hub.js')], { env, stdio: 'inherit' });
   const stop = () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* busy */ } process.exit(0); };
   process.on('SIGINT', stop);
@@ -130,10 +135,10 @@ async function main() {
         if (m.kind === 'full' && c) { reply = { ok: true, data: { type: 'update', full: true, meta: c.meta, order: c.items.map((x) => x.id), items: c.items } }; }
         if (m.kind === 'post' && c) { console.log('Phone posted', JSON.stringify(m.msg)); act(m.chat, m.msg || {}); reply = { ok: true, data: {} }; }
         if (m.kind === 'upload') { console.log(`Phone sent a file: ${m.name} (${Math.round(String(m.data || '').length * 0.75 / 1024)} KB)`); reply = { ok: true, data: { insert: `@.faustian/dropped/${m.name} ` } }; }
-        if (m.kind === 'accounts') { reply = { ok: true, data: accounts() }; }
+        if (m.kind === 'accounts') { reply = { ok: true, data: demo ? demo.accounts() : accounts() }; }
         if (m.kind === 'folders') { reply = { ok: true, data: folders(m.path) }; }
         if (m.kind === 'start') {
-          const account = accounts().find((a) => a.id === m.account);
+          const account = (demo ? demo.accounts() : accounts()).find((a) => a.id === m.account);
           const id = `c${chats.length + 1}`;
           const name = path.basename(String(m.folder || 'shop'));
           state[id] = { meta: baseMeta('Yeni Osman', account ? account.tool : 'claude', account ? account.label : 'Work', account ? account.color : '#d97757', 'idle'), items: [] };
@@ -155,7 +160,9 @@ async function main() {
   });
   s.on('connect', () => {
     send({ t: 'hello', role: 'window', label: 'shop' });
-    send({ t: 'config', config: { methods: lan ? ['lan'] : [], lanPort: 0, expiresAt: Date.now() + 12 * 3600000 } });
+    send({ t: 'config', config: { methods: lan ? ['lan'] : [], lanPort: hubPort, expiresAt: Date.now() + 12 * 3600000 } });
+    // The demo's runs: one asks permission for a command, one works for a long while.
+    if (demo) { setTimeout(() => { for (const job of demo.START) { send({ t: 'jobs', id: `demo-${job}`, op: 'jobs.run', args: { job } }); } }, 1000); }
     send({ t: 'chats', list: chats.map(summary) });
     setTimeout(() => send({ t: 'pairStart' }), lan ? 1500 : 300);
     // A new pairing code every 2 minutes, as the editor's QR code would be opened again.
