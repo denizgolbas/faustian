@@ -109,12 +109,16 @@ function prepare(home) {
     const d = new Date(t.at);
     fs.appendFileSync(path.join(data, 'usage', `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}.jsonl`), JSON.stringify(t) + '\n');
   }
-  const scenarios = path.join(home, 'scenarios.json');
-  fs.writeFileSync(scenarios, JSON.stringify(SCENARIOS));
-  return { FAUSTIAN_TEST_AGENT: path.join(__dirname, '..', '..', 'extension', 'test', 'stub-agent.js'), STUB_AGENT_SCENARIOS: scenarios };
+  fs.writeFileSync(path.join(home, 'scenarios.json'), JSON.stringify(SCENARIOS));
+  return envOf(home);
+}
+
+/** The hub's environment for the demo in a home `prepare` has already filled (the stub agent and its scenarios). */
+function envOf(home) {
+  return { FAUSTIAN_TEST_AGENT: path.join(__dirname, '..', '..', 'extension', 'test', 'stub-agent.js'), STUB_AGENT_SCENARIOS: path.join(home, 'scenarios.json') };
 }
 
 /** The runs started when the fake window joins: one that asks, one that works for a while. */
 const START = ['sabah-pr-ozeti', 'gece-testleri'];
 
-module.exports = { prepare, accounts, jobs, runs, turns, START };
+module.exports = { prepare, envOf, accounts, jobs, runs, turns, START };
