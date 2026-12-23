@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { LinkProvider } from '../state';
-import { T } from '../theme';
+import { C, T } from '../theme';
 
 export default function Layout() {
   return (
@@ -9,14 +9,16 @@ export default function Layout() {
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: T.bg },
-          headerTintColor: T.emberHi,
+          headerStyle: { backgroundColor: C.bg0 },
+          headerTintColor: C.ember,
           headerTitleStyle: { color: T.text },
-          contentStyle: { backgroundColor: T.bg },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: C.bg0 },
           headerBackButtonDisplayMode: 'minimal',
         }}
       >
-        <Stack.Screen name="index" options={{ title: 'Faustian' }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false, animation: 'fade' }} />
         <Stack.Screen name="pair" options={{ title: '', presentation: 'modal' }} />
         <Stack.Screen name="computer/[fp]" options={{ title: '' }} />
         <Stack.Screen name="chat/[key]" options={{ title: '' }} />
