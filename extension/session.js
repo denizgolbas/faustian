@@ -256,7 +256,8 @@ class AgentSession {
         if (this.state === 'ended' || turn !== this.turn) { return; }
         this.append({ kind: 'notice', text: t('error', err.message) });
         used(null, 'error');
-        this.setState('idle');
+        // A turn cut short because the agent's process exited stays failed (exited() set it).
+        this.setState(this.state === 'failed' ? 'failed' : 'idle');
         finish();
       },
     );
