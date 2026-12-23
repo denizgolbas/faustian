@@ -340,6 +340,9 @@ async function main() {
     const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
     check('Pano: "Tümü →" of the next jobs goes to İşler', /el\('button', 'linkbtn faint', 'Tümü →'\)/.test(shellPage) && /allJobs\.addEventListener\('click', \(\) => vscode\.postMessage\(\{ type: 'area', area: 'isler' \}\)\)/.test(shellPage));
     check('Pano: a click on an agent\'s card opens its chat (not on its buttons)', /card\.addEventListener\('click', \(e\) => \{\s*if \(e\.target\.closest\('button'\)[^}]*\}\s*vscode\.postMessage\(\{ type: 'openChat', chat: c\.id \}\)/.test(shellPage));
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    const summary = ext.slice(ext.indexOf('function shellSummary()'), ext.indexOf('function shellBranch('));
+    check('Pano: "Telefona da gönderildi" has the phones it reads (the summary says whether a phone is on)', /s\.phones \? 'Telefona da gönderildi'/.test(shellPage) && /\n    phones: /.test(summary));
     check('the page can open the command bar (for keys pressed in a chat\'s frame)', /commandBar\(\) \{ vscode\.postMessage\(\{ type: 'commandBar' \}\); \}/.test(shellPage));
   }
 
