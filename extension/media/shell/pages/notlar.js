@@ -61,10 +61,10 @@
     hd.append(el('span', 'h-label grow', 'Notlar ve hafıza'));
     box.append(hd);
     const scope = el('div', 'm-scope');
-    for (const [id, text] of [['project', data.project || 'Proje'], ['general', 'Genel · bütün projeler']]) {
+    for (const [id, text] of [['project', data.home || data.project || 'Proje'], ['general', 'Genel · bütün projeler']]) {
       const a = el('button', data.scope === id ? 'on' : null, text);
       a.type = 'button';
-      if (id === 'project' && !data.project) { a.disabled = true; a.title = 'Açık bir klasör yok'; }
+      if (id === 'project' && !data.home && !data.project) { a.disabled = true; a.title = 'Açık bir klasör yok'; }
       a.addEventListener('click', () => { if (data.scope !== id) { post({ op: 'scope', scope: id }); } });
       scope.append(a);
     }
@@ -146,7 +146,14 @@
   function preview() {
     const box = el('div', 'm-prev');
     let list = null;
-    for (const line of doc.text.split('\n')) {
+    // A note's front matter (name, description, type) is shown as its fields, not as paragraphs.
+    const fm = /^---\n([\s\S]*?)\n---\n?/.exec(doc.text);
+    if (fm) {
+      const dl = el('div', 'm-fm');
+      for (const l of fm[1].split('\n')) { const m = /^(\w+):\s*(.*)$/.exec(l); if (m && m[2].trim()) { dl.append(el('div', null, `${m[1]}: ${m[2].trim()}`)); } }
+      if (dl.children.length) { box.append(dl); }
+    }
+    for (const line of (fm ? doc.text.slice(fm[0].length) : doc.text).split('\n')) {
       const h = /^(#{1,6})\s+(.*)$/.exec(line);
       const li = /^\s*[-*]\s+(.*)$/.exec(line);
       if (!li) { list = null; }
@@ -182,10 +189,24 @@
     return box;
   }
 
-  function save() {
+  function save(force) {
     if (!dirty() || !data.file || data.file.tooBig) { return; }
     saving = doc.text;
-    post({ op: 'save', id: doc.id, text: doc.text, mtime: doc.mtime });
+    post({ op: 'save', id: doc.id, text: doc.text, mtime: doc.mtime, ...(force === true ? { force: true } : {}) });
+  }
+
+  /** A save refused because the file changed on disk meanwhile: said, with both ways out. */
+  function refusedStrip(f) {
+    const strip = el('div', 'm-refused');
+    if (!f.refused || !dirty()) { strip.hidden = true; return strip; }
+    const anyway = el('button', 'btn sm', 'Yine de kaydet');
+    anyway.type = 'button';
+    anyway.addEventListener('click', () => { anyway.disabled = true; save(true); });
+    const disk = el('button', 'btn sm ghost', 'Diskteki sürümü aç');
+    disk.type = 'button';
+    disk.addEventListener('click', () => { doc = { ...doc, mtime: f.mtime, base: f.text, text: f.text }; parts.ta.value = doc.text; post({ op: 'dropRefused' }); drawDoc(); });
+    strip.append(el('span', 'grow', 'Kaydedilmedi: dosya sen düzenlerken diskte değişti.'), anyway, disk);
+    return strip;
   }
 
   function docPanel() {
@@ -209,7 +230,7 @@
     const saveBtn = el('button', 'btn sm primary');
     saveBtn.type = 'button';
     saveBtn.append(document.createTextNode('Kaydet '), el('span', 'kbd-s', MAC ? '⌘S' : 'Ctrl+S'));
-    saveBtn.addEventListener('click', save);
+    saveBtn.addEventListener('click', () => save());
     row.append(h1, tabs, saveBtn);
     const meta = el('div', 'm-meta');
     dh.append(crumb, row, meta);
@@ -293,6 +314,9 @@
       });
       d.agent.replaceChildren(a, g, keep, undo);
     }
+    const strip = refusedStrip(f);
+    if (d.refused) { d.refused.replaceWith(strip); } else { d.agent.after(strip); }
+    d.refused = strip;
     d.code.hidden = mode !== 'edit';
     d.ta.readOnly = !!f.tooBig;
     if (mode === 'edit') { d.body.replaceChildren(); paintCode(); }
@@ -361,12 +385,12 @@
       const dp = docPanel();
       parts = { nav: n.box, list: n.list, d: dp, hl: dp.hl, ta: dp.ta, lineInfo: dp.lineInfo, right: el('aside') };
       root.append(n.box, dp.sec, parts.right);
-      parts.navKey = `${d.scope}:${d.project}`;
-    } else if (parts.navKey !== `${d.scope}:${d.project}`) {
+      parts.navKey = `${d.scope}:${d.project}:${d.home}`;
+    } else if (parts.navKey !== `${d.scope}:${d.project}:${d.home}`) {
       // The search box keeps its focus across redraws; the list is drawn again below.
       const n = nav();
       root.replaceChild(n.box, parts.nav);
-      parts.nav = n.box; parts.list = n.list; parts.navKey = `${d.scope}:${d.project}`;
+      parts.nav = n.box; parts.list = n.list; parts.navKey = `${d.scope}:${d.project}:${d.home}`;
     }
     // The file in the editor changes only when another file is opened, or it changed on disk and
     // was not being edited.
@@ -376,6 +400,8 @@
       saving = null;
       doc = { id: next.id, mtime: next.mtime, base: f ? f.text : '', text: f ? f.text : '' };
       parts.ta.value = doc.text;
+    } else if (f && saving !== null && f.refused) {
+      saving = null;
     } else if (f && saving !== null && f.text === saving) {
       // Saved: the copy on disk is what was sent; typing since then stays unsaved.
       saving = null;
