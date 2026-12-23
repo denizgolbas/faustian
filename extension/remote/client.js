@@ -180,8 +180,10 @@ async function onHub(m) {
       break;
     case 'request': send({ t: 'reply', id: m.id, ...(await answer(m)) }); break;
     case 'pairing': showPairing(m.link, m.expires); break;
-    case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
+    case 'paired': closePairing(); statusChanged(); if (pairHook) { try { pairHook({ paired: String(m.name || '') }); } catch { /* the hook's own problem */ } } vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
+      // The shell's pairing dialog (shell/panels/pair.js) asks it when it is open; else a dialog of the editor.
+      if (pairHook && pairHook({ approve: { name: String(m.name || ''), compare: String(m.compare || '') }, answer: (ok) => send({ t: 'approveAnswer', id: m.id, ok: !!ok }) })) { break; }
       const yes = t('remoteApproveYes');
       const pick = await vscode.window.showWarningMessage(t('remoteApprove', m.name), { modal: true, detail: t('remoteApproveDetail', m.compare) }, yes);
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
@@ -379,7 +381,20 @@ async function pair() {
   send({ t: 'pairStart' });
 }
 
+/**
+ * The shell's pairing dialog, while it is open: it is given the link to show (as a QR code), the
+ * phone's approval with the digits to compare, and "paired". It returns true when it showed it.
+ */
+let pairHook = null;
+function onPairing(fn) { pairHook = typeof fn === 'function' ? fn : null; }
+
 function showPairing(link, expires) {
+  if (pairHook && pairHook({ link, expires })) {
+    // A code lasts two minutes; a new one is asked for before it runs out, while the dialog shows it.
+    clearTimeout(pairTimer);
+    pairTimer = setTimeout(() => { if (pairHook && conn) { send({ t: 'pairStart' }); } }, Math.max(10000, expires - Date.now() - 15000));
+    return;
+  }
   if (!pairPanel) {
     pairPanel = vscode.window.createWebviewPanel('faustian.remotePair', t('remotePairTitle'), vscode.ViewColumn.Active, { enableScripts: true });
     pairPanel.onDidDispose(() => { pairPanel = null; clearTimeout(pairTimer); });
@@ -402,6 +417,8 @@ p{max-width:520px;line-height:1.5;margin:0;color:var(--vscode-descriptionForegro
 }
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
+/** The shell's dialog closed: no new codes for it. */
+function stopPairing() { pairHook = null; clearTimeout(pairTimer); }
 
 /** The paired phones; two askers at once (the sidebar and Phone Devices) share one question. */
 let devicesAsked = null;
@@ -540,4 +557,7 @@ const devConnected = () => !!(conn && !conn.destroyed);
 const phones = () => devices();
 const onStatus = (fn) => { statusListeners.add(fn); return { dispose: () => statusListeners.delete(fn) }; };
 
-module.exports = { phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/** The hub's status as last told: phone access on, its ways in (methods), phones connected. */
+const statusNow = () => status;
+
+module.exports = { onPairing, stopPairing, statusNow, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };

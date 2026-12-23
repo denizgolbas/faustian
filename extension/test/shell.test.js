@@ -145,7 +145,8 @@ async function main() {
     check('--ember-ink is there, #c8461c in light (README open item 9)', ink && colors.get(ink.id).light === '#c8461c', ink);
     // Colours written by hand: hex colours and rgb()/rgba() outside tokens.css. An account's own
     // colour comes as data and is checked by the frame's schema, not written here.
-    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js'];
+    const panelFiles = fs.readdirSync(path.join(ROOT, 'media', 'shell', 'panels')).filter((f) => /\.(js|css)$/.test(f)).map((f) => `extension/media/shell/panels/${f}`);
+    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js', ...panelFiles];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);

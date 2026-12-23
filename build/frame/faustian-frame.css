@@ -26,14 +26,14 @@
   all: unset; display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; border-radius: 10px;
   background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line); cursor: default;
 }
-.faustian-rings:hover { background: var(--vscode-faustian-bg4); }
+.faustian-rings:hover, .faustian-rings.on { background: var(--vscode-faustian-bg4); border-color: var(--vscode-faustian-line2); }
 .faustian-ringset { display: flex; gap: 4px; }
 .faustian-ring {
   width: 24px; height: 24px; border-radius: 50%; position: relative; display: grid; place-items: center;
   background: conic-gradient(var(--ring) 0 var(--used), var(--vscode-faustian-bg4) 0);
 }
 .faustian-ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--vscode-faustian-bg2); }
-.faustian-rings:hover .faustian-ring::after { background: var(--vscode-faustian-bg4); }
+.faustian-rings:hover .faustian-ring::after, .faustian-rings.on .faustian-ring::after { background: var(--vscode-faustian-bg4); }
 .faustian-ring img { width: 11px; height: 11px; position: relative; z-index: 1; display: block; }
 /* One-colour logos (Grok, OpenCode) are black in their files: white on dark themes. */
 .monaco-workbench.vs-dark .faustian-ring img.faustian-mono, .monaco-workbench.hc-black .faustian-ring img.faustian-mono { filter: invert(1); }
@@ -44,6 +44,10 @@
 }
 .faustian-iconbtn:hover, .faustian-iconbtn.on { background: var(--vscode-faustian-bg3); border-color: var(--vscode-faustian-line); }
 .faustian-iconbtn svg { width: 16px; height: 16px; }
+/* The bell's count (15-bildirimler). */
+.faustian-iconbtn { position: relative; }
+.faustian-bell-n { position: absolute; top: -4px; right: -5px; min-width: 15px; height: 15px; box-sizing: border-box; border-radius: 8px; background: var(--vscode-faustian-ember); color: var(--vscode-faustian-emberOn); font: 700 9.5px/15px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; text-align: center; padding: 0 3px; box-shadow: 0 0 0 2px var(--vscode-faustian-top2); }
+.faustian-bell-n[hidden] { display: none; }
 .faustian-iconbtn:focus-visible, .faustian-rings:focus-visible { outline: 1px solid var(--vscode-faustian-ember); }
 
 /* Area switch, plan A: the shell is one editor tab. In the shell's areas every tab is hidden but the
@@ -95,6 +99,9 @@ html.faustian-compact-3 .faustian-brand > span { display: none; }
 html.faustian-compact-3 .faustian-top { margin-left: 10px; }
 html.faustian-compact-3 .faustian-tab { padding: 5px 8px; }
 html.faustian-compact-3 .faustian-kbd { display: none; }
+
+/* A dialog of the shell over the window (⌘K, pairing): the bar lies dimmed under it. */
+html.faustian-dim .faustian-left, html.faustian-dim .faustian-right, html.faustian-dim .monaco-workbench.faustian-shell-on .faustian-cmd { filter: blur(2px) saturate(.7); opacity: .4; transition: opacity .12s, filter .12s; }
 
 /* ---------- Kod (docs/plans/redesign/5-kod.html) ----------
    Kod is the editor's own workbench. With the shell on and Kod shown, its parts take the drawing's

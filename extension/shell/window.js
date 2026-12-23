@@ -12,6 +12,10 @@ const AREAS = ['pano', 'ajanlar', 'projeler', 'isler', 'kod'];
 const DRAWN = ['pano'];
 /** Areas that may be registered (Kod is the editor's workbench). */
 const REGISTRABLE = ['ajanlar', 'projeler', 'isler'];
+/** What the top bar's buttons and ⌘K open over the areas (registerPanel); none is an area of its own. */
+const PANELS = ['command', 'bell', 'accounts', 'computers', 'pair', 'settings'];
+/** The bar's buttons (the frame's `open` intents) and the panel each opens. */
+const PART_PANEL = { accounts: 'accounts', computers: 'computers', phone: 'pair', bell: 'bell', settings: 'settings' };
 const VIEW_TYPE = 'faustian.shell';
 const CHAT_VIEW_TYPE = 'faustianChat';
 const TITLE = 'Faustian';
@@ -34,6 +38,72 @@ class Shell {
     this.quiet = 0;
     /** area -> { data(): object, onMessage?(msg): void }, see registerArea. */
     this.areas = new Map();
+    /** name -> { data(arg): object, onMessage?(msg, arg): void, badge?(): number, opened?(arg), closed?() }, see registerPanel. */
+    this.panels = new Map();
+    /** The panel open over the area (one at a time), what it was opened with, and the area to go back to when it closes. */
+    this.layer = null;
+    this.layerArg = null;
+    this.layerFrom = null;
+  }
+
+  /**
+   * A panel opened from the top bar or ⌘K (accounts, computers, pairing, notifications, settings, the
+   * command bar): its page code is media/shell/panels/<name>.js (and .css), which calls
+   * FaustianShell.registerPanel(name, ...). It is drawn over the area shown; while it is open its
+   * `data(arg)` is sent with the state, and FaustianShell.postPanel(name, msg) arrives at `onMessage`.
+   */
+  registerPanel(name, provider) {
+    if (!PANELS.includes(name) || this.panels.has(name) || !provider || typeof provider.data !== 'function') { return false; }
+    this.panels.set(name, provider);
+    if (this.panel) { this.panel.webview.html = this.html(this.panel.webview); }
+    return true;
+  }
+
+  /**
+   * Opens a panel over the area. From Kod (or another view of the editor's) the shell comes to the
+   * front with the area it showed last, and goes back to that view when the panel closes.
+   */
+  async openLayer(name, arg) {
+    const provider = this.panels.get(name);
+    if (!provider) { return false; }
+    if (!this.panel) { this.open(); }
+    if (this.layer && this.layer !== name) { this.dropLayer(true); }
+    this.layer = name;
+    this.layerArg = arg === undefined ? null : arg;
+    if (!this.drawn().includes(this.area)) {
+      if (!this.layerFrom) { this.layerFrom = this.area; }
+      await this.setArea(this.lastShellArea, true);
+    } else {
+      this.panel.reveal(this.panel.viewColumn, false);
+      this.refresh();
+    }
+    try { if (provider.opened) { provider.opened(this.layerArg); } } catch (err) { this.deps.log('shell panel open failed', { panel: name, error: String(err && err.message || err) }); }
+    return true;
+  }
+
+  /** Forgets the open panel (its provider is told); `keepFrom` keeps the view to go back to. */
+  dropLayer(keepFrom) {
+    if (!this.layer) { return; }
+    const provider = this.panels.get(this.layer);
+    this.layer = null;
+    this.layerArg = null;
+    if (!keepFrom) { this.layerFrom = null; }
+    try { if (provider && provider.closed) { provider.closed(); } } catch { /* the provider's own problem */ }
+  }
+
+  /** Closes the open panel; back to the editor's view it was opened from, if any. */
+  closeLayer() {
+    if (!this.layer) { return; }
+    const from = this.layerFrom;
+    this.dropLayer();
+    if (from && from !== this.area) { this.setArea(from); } else { this.refresh(); }
+  }
+
+  /** A message to the open panel's page code (FaustianShell.registerPanel's onMessage), apart from the state. */
+  postPanel(name, msg) {
+    if (!this.panel || this.layer !== name) { return false; }
+    this.panel.webview.postMessage({ type: 'panelMsg', panel: name, msg });
+    return true;
   }
 
   /**
@@ -108,6 +178,7 @@ class Shell {
     });
     panel.onDidDispose(() => {
       this.panel = null;
+      this.dropLayer();
       vscode.commands.executeCommand('setContext', 'faustian.shellOn', false);
       this.area = 'kod';
       vscode.commands.executeCommand('setContext', 'faustian.area', 'kod');
@@ -120,10 +191,24 @@ class Shell {
     if (m.type === 'area' && AREAS.includes(m.area)) {
       const t = Number(m.t) || 0;
       if (t) { this.deps.log('shell area click', { area: m.area, ms: Date.now() - t }); }
+      // Picking an area closes what was open over the last one.
+      this.dropLayer();
       this.setArea(m.area);
       return;
     }
     if (m.type === 'commandBar') { this.commandBar(); return; }
+    if (m.type === 'panelMsg' && typeof m.panel === 'string' && this.panels.has(m.panel) && this.layer === m.panel) {
+      const provider = this.panels.get(m.panel);
+      try { if (provider.onMessage) { provider.onMessage(m.msg, this.layerArg); } } catch (err) { this.deps.log('shell panel message failed', { panel: m.panel, error: String(err && err.message || err) }); }
+      return;
+    }
+    if (m.type === 'openPanel' && typeof m.panel === 'string' && this.panels.has(m.panel)) { this.openLayer(m.panel, typeof m.arg === 'string' ? m.arg.slice(0, 200) : undefined); return; }
+    if (m.type === 'closePanel') { this.closeLayer(); return; }
+    // The bar's buttons open the shell's own panels; pressed again, they close them.
+    if (m.type === 'openPart' && Object.prototype.hasOwnProperty.call(PART_PANEL, m.what) && this.panels.has(PART_PANEL[m.what])) {
+      if (this.layer === PART_PANEL[m.what]) { this.closeLayer(); } else { this.openLayer(PART_PANEL[m.what]); }
+      return;
+    }
     if (m.type === 'areaMsg' && this.areas.has(m.area)) {
       const provider = this.areas.get(m.area);
       try { if (provider.onMessage) { provider.onMessage(m.msg); } } catch (err) { this.deps.log('shell area message failed', { area: m.area, error: String(err && err.message || err) }); }
@@ -131,7 +216,7 @@ class Shell {
     }
     // The bar's buttons open today's views until the shell has its own (shell-architecture.md §7).
     const PARTS = { accounts: ['faustian.accounts.focus'], computers: ['faustian.machines.openPage'], phone: ['faustian.remote.pair'], bell: ['notifications.toggleList'], settings: ['workbench.action.openSettings', '@ext:faustian.faustian'] };
-    if (m.type === 'openPart' && PARTS[m.what]) { const [cmd, ...args] = PARTS[m.what]; vscode.commands.executeCommand(cmd, ...args); return; }
+    if (m.type === 'openPart' && Object.prototype.hasOwnProperty.call(PARTS, m.what)) { const [cmd, ...args] = PARTS[m.what]; vscode.commands.executeCommand(cmd, ...args); return; }
     if (m.type === 'newChat') { this.deps.newChat(); return; }
     if (m.type === 'decide' && typeof m.chat === 'string' && typeof m.item === 'string') { this.deps.decide(m.chat, m.item, ['allow_once', 'allow_always', 'reject_once'].includes(m.kind) ? m.kind : 'allow_once'); return; }
     if (m.type === 'openChat' && typeof m.chat === 'string') { this.deps.openChat(m.chat); return; }
@@ -141,8 +226,10 @@ class Shell {
   }
 
   /** Shows an area: the shell's page for the areas it draws, the editor's own views for the rest. */
-  async setArea(area) {
+  async setArea(area, keepLayer) {
     if (!AREAS.includes(area)) { return; }
+    // An area of the editor's own views cannot have the shell's panels over it.
+    if (!keepLayer && this.layer && !this.drawn().includes(area)) { this.dropLayer(); }
     if (!this.panel) { this.open(); }
     this.switching = true;
     try {
@@ -206,7 +293,7 @@ class Shell {
     const active = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (!active || this.isShell(active)) { return; }
     const next = this.isChat(active) ? 'ajanlar' : ['projeler', 'isler', 'kod'].includes(this.area) ? this.area : 'kod';
-    if (next !== this.area) { this.area = next; vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
+    if (next !== this.area) { this.area = next; this.dropLayer(); vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
   }
 
   isShell(tab) { return tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(VIEW_TYPE); }
@@ -225,6 +312,8 @@ class Shell {
 
   async commandBar() {
     this.deps.log('shell command bar', { area: this.area });
+    // The drawn command bar (14-komut) when it is there; ⌘K again closes it.
+    if (this.panels.has('command')) { if (this.layer === 'command') { this.closeLayer(); } else { await this.openLayer('command'); } return; }
     const pick = await vscode.window.showQuickPick(['Pano', 'Ajanlar', 'Projeler', 'İşler', 'Kod'].map((label, i) => ({ label, area: AREAS[i] })), { placeHolder: 'Faustian ⌘K: bir alan seç' });
     if (pick) { this.setArea(pick.area); }
   }
@@ -235,7 +324,12 @@ class Shell {
     let areaData = null;
     const provider = this.areas.get(this.area);
     if (provider) { try { areaData = provider.data(); } catch (err) { this.deps.log('shell area data failed', { area: this.area, error: String(err && err.message || err) }); } }
-    this.panel.webview.postMessage({ type: 'state', area: this.area, drawn: this.drawn(), logoBase, areaData, ...this.deps.summary() });
+    let panelData = null;
+    const layer = this.layer && this.panels.get(this.layer);
+    if (layer) { try { panelData = layer.data(this.layerArg); } catch (err) { this.deps.log('shell panel data failed', { panel: this.layer, error: String(err && err.message || err) }); } }
+    const panelBadges = {};
+    for (const [name, p] of this.panels) { if (p.badge) { try { panelBadges[name] = Math.max(0, Math.min(999, Math.round(Number(p.badge()) || 0))); } catch { /* none */ } } }
+    this.panel.webview.postMessage({ type: 'state', area: this.area, drawn: this.drawn(), logoBase, areaData, panel: layer ? this.layer : null, panelData, panelBadges, ...this.deps.summary() });
   }
 
   html(webview) {
@@ -244,6 +338,7 @@ class Shell {
     const asset = (base, f) => webview.asWebviewUri(vscode.Uri.joinPath(base, f));
     const has = (f) => fs.existsSync(path.join(root.fsPath, f));
     const areas = [...this.areas.keys()];
+    const panels = [...this.panels.keys()];
     const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
     return `<!DOCTYPE html>
 <html lang="tr">
@@ -253,14 +348,16 @@ class Shell {
   <link rel="stylesheet" href="${asset(shared, 'tokens.css')}">
   <link rel="stylesheet" href="${asset(root, 'shell.css')}">
 ${areas.filter((a) => has(`areas/${a}.css`)).map((a) => `  <link rel="stylesheet" href="${asset(root, `areas/${a}.css`)}">`).join('\n')}
+${panels.filter((p) => has(`panels/${p}.css`)).map((p) => `  <link rel="stylesheet" href="${asset(root, `panels/${p}.css`)}">`).join('\n')}
 </head>
 <body>
   <main id="root" aria-live="polite"></main>
   <script nonce="${nonce}" src="${asset(root, 'shell.js')}"></script>
 ${areas.filter((a) => has(`areas/${a}.js`)).map((a) => `  <script nonce="${nonce}" src="${asset(root, `areas/${a}.js`)}"></script>`).join('\n')}
+${panels.filter((p) => has(`panels/${p}.js`)).map((p) => `  <script nonce="${nonce}" src="${asset(root, `panels/${p}.js`)}"></script>`).join('\n')}
 </body>
 </html>`;
   }
 }
 
-module.exports = { Shell, AREAS, DRAWN, REGISTRABLE };
+module.exports = { Shell, AREAS, DRAWN, REGISTRABLE, PANELS, PART_PANEL };

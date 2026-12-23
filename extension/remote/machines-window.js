@@ -23,6 +23,8 @@ function create(host) {
   /** Per remote chat key: the tab's handler of updates, offline, gone and outbox events. */
   const tabs = new Map();
   let next = 1;
+  /** `pair(ask, answer)`: the shell's pairing dialog, while it is open; true when it shows the ask. */
+  const hooks = { pair: null, paired: null, pairDone: null };
 
   const emit = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener's own problem */ } } };
 
@@ -56,8 +58,8 @@ function create(host) {
     switch (m.event) {
       case 'machines': list = m.list || []; access = m.access || access; emit(); break;
       case 'pairAsk': askPair(m); break;
-      case 'pairDone': break;
-      case 'paired': vscode.window.showInformationMessage(t('mcPaired', m.name)); break;
+      case 'pairDone': if (hooks.pairDone) { try { hooks.pairDone(String(m.id || '')); } catch { /* the hook's own problem */ } } break;
+      case 'paired': if (hooks.paired) { try { hooks.paired(String(m.name || ''), String(m.id || '')); } catch { /* the hook's own problem */ } } vscode.window.showInformationMessage(t('mcPaired', m.name)); break;
       case 'removed': removed(m); break;
       case 'update': case 'offline': case 'gone': case 'outboxSent': case 'outboxFailed': case 'outboxExpired': {
         const tab = tabs.get(m.key);
@@ -71,6 +73,8 @@ function create(host) {
 
   /** Both screens show the same six digits; pairing goes on only when both users say yes. */
   async function askPair(m) {
+    // The shell's pairing dialog (shell/panels/pair.js) asks it when it is open.
+    if (hooks.pair && hooks.pair({ name: String(m.name || ''), compare: String(m.compare || ''), side: m.side === 'target' ? 'target' : 'caller' }, (ok) => request('pairAnswer', { ask: m.id, ok: !!ok }, 5000))) { return; }
     const yes = t('mcPairYes');
     const question = m.side === 'target' ? t('mcPairAskTarget', m.name) : t('mcPairAskCaller', m.name);
     const detail = m.side === 'target' ? t('mcPairAskTargetDetail', m.compare) : t('mcPairAskCallerDetail', m.compare);
@@ -138,7 +142,7 @@ function create(host) {
   }
 
   return {
-    request, joined, reload, onHub, answer,
+    request, joined, reload, onHub, answer, hooks,
     list: () => list, access: () => access, name: () => name,
     onChange: (fn) => { listeners.add(fn); return { dispose: () => listeners.delete(fn) }; },
     /** A remote chat tab's handler of the hub's events for it. */

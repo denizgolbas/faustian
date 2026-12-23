@@ -2221,6 +2221,66 @@
           "highContrast": "#00000099",
           "highContrastLight": "#14141e40"
         }
+      },
+      {
+        "id": "faustian.themeDark1",
+        "description": "Faustian shell: The theme picker's small picture of the dark theme: its window.",
+        "defaults": {
+          "dark": "#0e0e11",
+          "light": "#0e0e11",
+          "highContrast": "#0e0e11",
+          "highContrastLight": "#0e0e11"
+        }
+      },
+      {
+        "id": "faustian.themeDark2",
+        "description": "Faustian shell: The theme picker's small picture of the dark theme: its side bar.",
+        "defaults": {
+          "dark": "#1b1b21",
+          "light": "#1b1b21",
+          "highContrast": "#1b1b21",
+          "highContrastLight": "#1b1b21"
+        }
+      },
+      {
+        "id": "faustian.themeDark3",
+        "description": "Faustian shell: The theme picker's small picture of the dark theme: its lines.",
+        "defaults": {
+          "dark": "#23232a",
+          "light": "#23232a",
+          "highContrast": "#23232a",
+          "highContrastLight": "#23232a"
+        }
+      },
+      {
+        "id": "faustian.themeLight1",
+        "description": "Faustian shell: The theme picker's small picture of the light theme: its window.",
+        "defaults": {
+          "dark": "#f6f5f2",
+          "light": "#f6f5f2",
+          "highContrast": "#f6f5f2",
+          "highContrastLight": "#f6f5f2"
+        }
+      },
+      {
+        "id": "faustian.themeLight2",
+        "description": "Faustian shell: The theme picker's small picture of the light theme: its side bar.",
+        "defaults": {
+          "dark": "#e7e5df",
+          "light": "#e7e5df",
+          "highContrast": "#e7e5df",
+          "highContrastLight": "#e7e5df"
+        }
+      },
+      {
+        "id": "faustian.themeLight3",
+        "description": "Faustian shell: The theme picker's small picture of the light theme: its lines.",
+        "defaults": {
+          "dark": "#dedbd3",
+          "light": "#dedbd3",
+          "highContrast": "#dedbd3",
+          "highContrastLight": "#dedbd3"
+        }
       }
     ],
     "walkthroughs": [
