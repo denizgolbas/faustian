@@ -17,7 +17,7 @@ button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .mono { font-family: var(--mono); font-size: 12px; }
 .muted { color: var(--tx2); }
 .faint { color: var(--tx3); }
-.ember { color: var(--ember); }
+.ember { color: var(--ember-ink); }
 .row { display: flex; align-items: center; gap: 8px; }
 .col { display: flex; flex-direction: column; }
 .grow { flex: 1; min-width: 0; }
@@ -74,7 +74,7 @@ button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .tag.wait { color: var(--wait); background: var(--tag-wait); }
 .tag.run { color: var(--ok); background: var(--tag-run); }
 .tag.idle { color: var(--tx3); background: var(--bg3); }
-.tag.ember { color: var(--ember); background: var(--ember-soft); }
+.tag.ember { color: var(--ember-ink); background: var(--ember-soft); }
 
 
 /* ---------- Pano (1-pano.html) ---------- */

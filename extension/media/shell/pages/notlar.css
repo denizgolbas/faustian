@@ -65,7 +65,7 @@
 .m-src, .m-ta { font: 12.5px/22.5px var(--mono); padding: 8px 12px 8px 0; tab-size: 2; }
 .m-src > div { white-space: pre; min-height: 22.5px; }
 .m-src .no { color: var(--line-number); width: 40px; display: inline-block; text-align: right; margin-right: 16px; user-select: none; }
-.m-src .hh { color: var(--ember2); font-weight: 600; }
+.m-src .hh { color: var(--syn-keyword); font-weight: 600; }
 .m-src .im { color: var(--syn-function); }
 .m-src .cm2 { color: var(--syn-comment); }
 .m-src .bt { color: var(--syn-string); }

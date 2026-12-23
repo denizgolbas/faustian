@@ -1789,6 +1789,11 @@
         "label": "Faustian Dark",
         "uiTheme": "vs-dark",
         "path": "./themes/faustian-dark.json"
+      },
+      {
+        "label": "Faustian Light",
+        "uiTheme": "vs",
+        "path": "./themes/faustian-light.json"
       }
     ],
     "colors": [
