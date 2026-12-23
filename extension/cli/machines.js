@@ -21,7 +21,9 @@ const SUBCOMMANDS = {
  * one is started (it stays while computer access is on).
  */
 async function hubOnly(ctx, h) {
-  const connect = () => link.connect({ name: 'faustian-cli', reconnect: false, timeout: 60000 });
+  // Run inside an agent's chat (FAUSTIAN_CHAT, its token), the command gets no more than the agent:
+  // pairing and grants are the user's own (`agents: false`), so an agent's `faustian machine` is refused.
+  const connect = () => link.connect({ name: 'faustian-cli', reconnect: false, timeout: 60000, ...(h.whereRun ? h.whereRun() : {}) });
   ctx.client = connect();
   if (await h.hubStatus(ctx)) { return; }
   ctx.client.close();
@@ -177,4 +179,4 @@ async function cmdMachine(ctx, h) {
   return run(ctx, h);
 }
 
-module.exports = { cmdMachines, cmdMachine, SUBCOMMANDS };
+module.exports = { cmdMachines, cmdMachine, SUBCOMMANDS, hubOnly };

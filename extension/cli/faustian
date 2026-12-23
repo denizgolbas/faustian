@@ -57,6 +57,10 @@ run_cli() {
   if [ -n "$electron" ]; then
     FAUSTIAN_EDITOR="$editor" ELECTRON_RUN_AS_NODE=1 exec "$electron" "$cli" "$@"
   fi
+  if ! command -v node >/dev/null 2>&1; then
+    echo "faustian: Faustian's app was not found next to this command, and there is no node to run it with. Install the command from Faustian (Faustian: Install 'faustian' Command)." >&2
+    exit 1
+  fi
   exec node "$cli" "$@"
 }
 
@@ -68,9 +72,10 @@ open_editor() {
 }
 
 case "$1" in
-  status|chats|show|follow|permissions|accounts|projects|send|stop|start|allow|reject|decide|mode|model|effort|auto-approve|machines|machine|jobs|job|runs|run|completion|help) # the CLI's commands
+  status|chats|show|follow|permissions|accounts|usage|projects|send|stop|start|close|reveal|allow|reject|decide|mode|model|effort|auto-approve|project|items|item|devices|device|machines|machine|jobs|job|runs|run|completion|help) # the CLI's commands
     run_cli "$@" ;;
-  __complete|--help|-h|--version|-v)
+  # Its own words, and another computer named before the command (faustian -m desktop chats).
+  __complete|--help|-h|--version|-v|-m|--machine|--machine=*)
     run_cli "$@" ;;
   open)
     shift
