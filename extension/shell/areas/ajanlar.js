@@ -874,7 +874,7 @@ class Ajanlar {
         if (m.op === 'resume') { this.deps.resumeChat(c.account, c.id, cwd); } else { this.deps.resumeWithOther(c.account, c.id, cwd); }
         return;
       }
-      case 'saveJob': vscode.commands.executeCommand('faustian.jobs.new'); return;
+      case 'saveJob': vscode.commands.executeCommand('faustian.jobs.new', this.jobDraft(m) || undefined); return;
       case 'newAgent': this.openNew(typeof m.text === 'string' ? m.text : ''); return;
       case 'newEarlier': {
         if (!str(m.account) || !str(m.cwd, 4096)) { return; }
@@ -889,6 +889,28 @@ class Ajanlar {
       case 'newStart': this.startNew(m).then((r) => this.shell.postArea('ajanlar', { op: 'newDone', ...r }), (err) => this.shell.postArea('ajanlar', { op: 'newDone', error: String(err && err.message || err).slice(0, 300) })); return;
       default:
     }
+  }
+
+  /**
+   * "İş olarak kaydet": what the job starts from, so its steps are not asked again. From the new agent
+   * dialog its task, account and folder (only a folder it offered); from the history the chosen past
+   * chat's account, folder and first message. null when there is nothing of it.
+   */
+  jobDraft(m) {
+    if (typeof m.id === 'string') {
+      const c = this.history.cache && this.history.cache.chats.find((x) => x.id === m.id);
+      if (!c) { return null; }
+      let first = '';
+      try { first = this.deps.firstMessage(c.account, c.id) || ''; } catch { /* unreadable */ }
+      if (!first && this.deps.chatNotes) { const note = this.deps.chatNotes().get(c.id); first = (note && note.first) || ''; }
+      return { nickname: c.title !== 'Adsız sohbet' ? c.title : c.name, accountId: c.account, cwd: c.cwd.replace(/^~/, HOME), prompt: String(first).slice(0, 20000) };
+    }
+    const account = str(m.account) ? this.deps.loadAccounts().find((a) => a.id === m.account) : null;
+    const offered = this.newData ? [...this.newData.places.map((p) => p.path), ...(this.pickedFolders || [])] : [];
+    const cwd = typeof m.cwd === 'string' && offered.includes(m.cwd) ? m.cwd : m.cwd == null && account ? HOME : '';
+    const prompt = typeof m.task === 'string' ? m.task.trim().slice(0, 20000) : '';
+    if (!account && !prompt) { return null; }
+    return { nickname: this.newData ? this.newData.nickname : '', accountId: account ? account.id : '', cwd, prompt };
   }
 
   async pickFiles() {
