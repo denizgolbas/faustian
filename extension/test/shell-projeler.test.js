@@ -70,6 +70,8 @@ async function main() {
     check('item: an unknown status reads as todo', out.status === 'todo');
     check('item: a PR that is not a web address is dropped', out.pr === '');
     check('item: chats keep their role', out.runtime.chats[0].role === 'worker');
+    const finished = itemOut({ id: 'z', title: 'Z', status: 'toReview', blockedBy: [], runtime: { chats: [{ sessionId: 's', role: 'worker', closed: 1700000000000 }, { sessionId: 't', role: 'worker' }] } });
+    check('item: a chat closed when its work was finished says so (Sohbeti aç)', finished.runtime.chats[0].closed === 1700000000000 && finished.runtime.chats[1].closed === null);
     const bad = itemOut({ id: 'y', error: 'broken file' });
     check('item: a broken item keeps its error and empty lists', bad.error === 'broken file' && Array.isArray(bad.blocked) && bad.blocked.length === 0);
     const po = projectOut(project());

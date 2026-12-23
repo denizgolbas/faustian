@@ -462,6 +462,12 @@
         "icon": "$(debug-continue)"
       },
       {
+        "command": "faustian.projects.openChat",
+        "title": "%cmd.wi.openChat%",
+        "category": "Faustian",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "faustian.projects.review",
         "title": "%cmd.wi.review%",
         "category": "Faustian",
@@ -1022,6 +1028,11 @@
           "group": "inline@2"
         },
         {
+          "command": "faustian.projects.openChat",
+          "when": "view == faustian.work && viewItem =~ /\\bopenChat\\b/",
+          "group": "inline@2"
+        },
+        {
           "command": "faustian.projects.review",
           "when": "(view == faustian.work || view == faustian.review) && viewItem =~ /\\breview\\b/",
           "group": "inline@3"
@@ -1034,6 +1045,11 @@
         {
           "command": "faustian.projects.continue",
           "when": "view == faustian.work && viewItem =~ /\\bcontinue\\b/",
+          "group": "1run@2"
+        },
+        {
+          "command": "faustian.projects.openChat",
+          "when": "view == faustian.work && viewItem =~ /\\bopenChat\\b/",
           "group": "1run@2"
         },
         {
@@ -1287,6 +1303,10 @@
         },
         {
           "command": "faustian.projects.continue",
+          "when": "false"
+        },
+        {
+          "command": "faustian.projects.openChat",
           "when": "false"
         },
         {
@@ -1960,6 +1980,11 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.projects.create%"
+        },
+        "faustian.projects.closeFinishedChats": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.projects.closeFinishedChats%"
         },
         "faustian.projects.contextChars": {
           "type": "number",
