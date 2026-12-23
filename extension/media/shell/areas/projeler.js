@@ -1432,7 +1432,7 @@
   /** Atama kuralları (4f): how Faustian really picks an item's account. */
   function assignRules() {
     const blk = d('blk', h('h3', null, 'Atama kuralları'));
-    for (const x of ['Bir öğe başlarken hesabını sen seçersin; öğenin son kullandığı hesap önce gelir.', 'Alt öğeler, kendi sohbeti olana kadar üstündekinin ajanını ve hesabını gösterir (↑).', 'Model, hesabın aracındaki seçimdir; seçilmediyse aracın varsayılanı.', 'Planlayıcı hesap atamaz; kadroyu okur, taslağı yazar.']) { blk.append(d('rule', s('rn', '·'), d(null, x))); }
+    for (const x of ['Bir öğe başlarken hesabını sen seçersin; öğenin son kullandığı hesap önce gelir.', 'Alt öğeler, kendi sohbeti olana kadar üstündekinin ajanını ve hesabını gösterir (↑).', 'Model, hesabın aracındaki seçimdir; seçilmediyse aracın varsayılanı.', 'Planlayıcı hesap atamaz; kadroyu okur, taslağı yazar.', 'Bir ajan yalnız kendi grubundaki hesapla ajan başlatır; grubu Hesaplar\'da sen verirsin.']) { blk.append(d('rule', s('rn', '·'), d(null, x))); }
     return blk;
   }
   function sohbet() {
@@ -1584,7 +1584,7 @@
     const worker = R.worker;
     const acc = worker && accountOf(worker.account);
     const live = worker && liveOf(worker);
-    const [tone, word] = it.status === 'accepted' ? ['run', 'KABUL'] : it.status === 'reopened' ? ['ember', 'YENİDEN AÇILDI'] : ['wait', 'İNCELEMEDE'];
+    const [tone, word] = it.status === 'accepted' ? ['run', 'KABUL'] : it.status === 'reopened' ? ['ember', 'YENİDEN AÇILDI'] : it.status === 'running' ? ['ember', 'ÇALIŞIYOR'] : it.status === 'todo' ? ['idle', 'PLANLANDI'] : it.status === 'dropped' ? ['idle', 'BIRAKILDI'] : ['wait', 'İNCELEMEDE'];
     const meta = d('meta');
     if (worker) { meta.append(av(worker, 'xs'), h('span', { style: 'font-size:12.5px' }, worker.nickname || 'Ajan')); }
     if (acc) { meta.append(s('chip', logo(acc.tool), b(`${acc.toolName} ${acc.label}`), live && live.model ? ` · ${live.model}` : '')); }

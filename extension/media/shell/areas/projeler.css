@@ -447,11 +447,11 @@
 
 /* ---------- İnceleme: a work item's review (9-inceleme) ---------- */
 .projeler.pj.v-inceleme { grid-template-columns: 268px minmax(0, 1fr) 400px; }
-.projeler .v-inceleme .rq { padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
-.projeler .v-inceleme .rqh { padding: 2px 10px 8px; }
-.projeler .v-inceleme .rql { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
-.projeler .v-inceleme .rql .none { color: var(--tx3); font-size: 12px; padding: 8px 10px; }
-.projeler .v-inceleme .rqf { margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--tx3); line-height: 1.5; }
+.projeler.v-inceleme .rq { padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+.projeler.v-inceleme .rqh { padding: 2px 10px 8px; }
+.projeler.v-inceleme .rql { overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.projeler.v-inceleme .rql .none { color: var(--tx3); font-size: 12px; padding: 8px 10px; }
+.projeler.v-inceleme .rqf { margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--tx3); line-height: 1.5; }
 .projeler .qi { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 9px; padding: 9px 10px; border-radius: 11px; }
 .projeler .qi:hover { background: var(--bg2); }
 .projeler .qi.on { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--line2); }
@@ -524,9 +524,9 @@
 .projeler .rp4 .tst > span:nth-child(even) { font: 11.5px var(--mono); text-align: right; }
 .projeler .rp4 .okc { color: var(--ok); } .projeler .rp4 .wc { color: var(--wait); } .projeler .rp4 .errc { color: var(--err); }
 .projeler .rp4 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.projeler .v-inceleme textarea { display: block; background: var(--bg1); color: var(--tx); border: 1px solid var(--line2); border-radius: 8px; outline: none; font: 12.5px/1.45 var(--sans); padding: 7px 10px; }
-.projeler .v-inceleme textarea:focus { border-color: var(--ember); }
-.projeler .v-inceleme textarea::placeholder { color: var(--tx3); }
+.projeler.v-inceleme textarea { display: block; background: var(--bg1); color: var(--tx); border: 1px solid var(--line2); border-radius: 8px; outline: none; font: 12.5px/1.45 var(--sans); padding: 7px 10px; }
+.projeler.v-inceleme textarea:focus { border-color: var(--ember); }
+.projeler.v-inceleme textarea::placeholder { color: var(--tx3); }
 .projeler .rp4 .blk { flex: none; }
 .projeler .rp4 .rvbox .av { flex: none; }
 .projeler .rp4 .rvbox .sum { display: block; }
