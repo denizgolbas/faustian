@@ -10,9 +10,9 @@
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
+  xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 desktop4 desktop6 rescap">
+  IgnorableNamespaces="uap uap5 desktop4 virtualization rescap">
 
   <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="@ARCH@" />
 
@@ -22,18 +22,46 @@
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>One editor for every coding agent.</Description>
     <!--
-      No write virtualization: Faustian is an editor with terminals, and the agents and tools it
-      starts (claude, codex, node and npm, git, pip) inherit the package. With virtualization their
-      writes under %APPDATA%, %LOCALAPPDATA% and HKCU would land in a private copy that only this
-      package sees and that is deleted with it: an `npm i -g`, a CLI's sign-in or a PATH change made
-      in Faustian's terminal would be missing in every other terminal. Needs unvirtualizedResources.
+      Write virtualization stays on, except for the few places listed here (flexible virtualization,
+      Windows 11). Faustian's terminals and agents inherit the package, and Windows would put the
+      new files they write under AppData, and their writes under HKCU, into a private copy that only
+      this package sees and that is deleted with it. That is right for most things (caches, and
+      Faustian's own settings in %APPDATA%\Faustian), but not for these, which every other terminal
+      on the computer must see:
+        Roaming\npm                  npm's global prefix: `npm install -g`, the agent CLIs and their
+                                     self-updates, and the commands npm puts on PATH
+        Roaming\Python               pip's per-user installs (its user scheme)
+        Local\Programs\Python        Python from python.org installed for one user, where plain
+                                     `pip install` writes
+        Roaming\GitHub CLI           gh's sign-in and settings (`gh auth login`)
+        HKCU\Environment             the user's environment variables, such as PATH (setx, installers)
+      Needs unvirtualizedResources. STORE.md and STORE-justification.md explain each one, and
+      extension/test/msstore.test.js keeps this list and the justification in step. msix.ps1 drops
+      the marked parts when MSIX_VIRTUALIZATION is "full" (no restricted capability, plan B).
     -->
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
+    <!--@unvirtualized-->
+    <virtualization:FileSystemWriteVirtualization>
+      <virtualization:ExcludedDirectories>
+        <virtualization:ExcludedDirectory>$(KnownFolder:RoamingAppData)\npm</virtualization:ExcludedDirectory>
+        <virtualization:ExcludedDirectory>$(KnownFolder:RoamingAppData)\Python</virtualization:ExcludedDirectory>
+        <virtualization:ExcludedDirectory>$(KnownFolder:LocalAppData)\Programs\Python</virtualization:ExcludedDirectory>
+        <virtualization:ExcludedDirectory>$(KnownFolder:RoamingAppData)\GitHub CLI</virtualization:ExcludedDirectory>
+      </virtualization:ExcludedDirectories>
+    </virtualization:FileSystemWriteVirtualization>
+    <virtualization:RegistryWriteVirtualization>
+      <virtualization:ExcludedKeys>
+        <virtualization:ExcludedKey>HKEY_CURRENT_USER\Environment</virtualization:ExcludedKey>
+      </virtualization:ExcludedKeys>
+    </virtualization:RegistryWriteVirtualization>
+    <!--@/unvirtualized-->
   </Properties>
 
+  <!--
+    Windows 11 or newer: the targeted exclusions above are a Windows 11 feature. Older versions
+    ignore them, and the package would then virtualize everything, npm's global prefix included.
+  -->
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
   <Resources>
@@ -72,6 +100,6 @@
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
+    <!--@unvirtualized--><rescap:Capability Name="unvirtualizedResources" /><!--@/unvirtualized-->
   </Capabilities>
 </Package>
