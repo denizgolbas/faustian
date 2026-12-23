@@ -3,16 +3,17 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { View } from 'react-native';
+import { Spin, Txt, usePalette } from '../b';
 import { FileBody } from '../files/FileBody';
 import { fileView, type FileView } from '../files/model';
 import { W } from '../i18n';
 import { useLink } from '../state';
-import { s, Spinner } from '../ui';
 
 export default function File() {
   const { chat, path, name } = useLocalSearchParams<{ chat: string; path: string; name?: string }>();
   const { connection, status } = useLink();
   const navigation = useNavigation();
+  const p = usePalette();
   const [view, setView] = useState<FileView | null>(null);
   const title = String(name || String(path).split('/').pop() || '');
 
@@ -25,6 +26,13 @@ export default function File() {
 
   useLayoutEffect(() => { navigation.setOptions({ title }); }, [navigation, title]);
 
-  if (!view) { return <Spinner label={status === 'online' ? W.loading : W.connecting} />; }
-  return <View style={s.screen}><FileBody view={view} /></View>;
+  if (!view) {
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, backgroundColor: p.bg }}>
+        <Spin />
+        <Txt v="sub">{status === 'online' ? W.loading : W.connecting}</Txt>
+      </View>
+    );
+  }
+  return <View style={{ flex: 1, backgroundColor: p.bg }}><FileBody view={view} /></View>;
 }

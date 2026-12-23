@@ -13,6 +13,7 @@ import { pair, PairError, type Connection } from '../link/connection';
 import { parsePairLink, type PairLink } from '../link/pairlink';
 import { fill, W } from '../i18n';
 import { CLIENT, deviceName, useLink } from '../state';
+import { StatusBar } from 'expo-status-bar';
 import { Button, computerIcon, GlassButton, Icon, PaletteScope, Spin, Txt, usePalette, DARK, TYPE } from '../b';
 import { ek } from '../b/ek';
 import { currentPrefs } from '../b/prefs';
@@ -116,6 +117,8 @@ export default function Pair() {
   return (
     <PaletteScope.Provider value={DARK}>
     <View style={{ flex: 1, backgroundColor: '#121110' }}>
+      {/* The camera's screen is dark in both themes: its status bar is light. */}
+      <StatusBar style="light" />
       {/* The camera, or its warm dark stand-in, behind every step. */}
       {scanning || step.kind === 'pairing' || step.kind === 'compare'
         ? <CameraView style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={scanning ? onScanned : undefined} />
