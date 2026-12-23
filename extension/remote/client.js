@@ -26,7 +26,7 @@ const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
 const PROTOCOL = 3;
 /** The hub's services this window uses; a hub without one of them is replaced as well. */
-const NEEDS = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
+const NEEDS = ['mcp', 'mcpServe', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 /** When this build's hub code was written to disk: a hub started from older code is replaced too. */
 const BUILT = (() => { try { return fs.statSync(path.join(__dirname, 'hub.js')).mtimeMs; } catch { return 0; } })();
 
