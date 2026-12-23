@@ -9,6 +9,14 @@
 //   UPDATE: {json}                 sends that session update as it is (a tool call with a diff, …)
 // It logs what it saw (its pid, the system note, prompts, permission answers) as JSON lines to
 // $STUB_AGENT_LOG, so a test can check it.
+//
+// A scenario file keeps the script out of the message, so a scene's chats and jobs read as a person
+// wrote them: $STUB_AGENT_SCENARIOS names a JSON file, read at each prompt, of
+//   { "<text in the message>": [<line>, …], … }   or   [{ "match": "<text>", "script": [<line>, …] }, …]
+// A message that contains a match (the longest one wins) is played as if those lines followed it.
+// A line is a string ("REPLY: Tamam", "HANG") or an object of one instruction, whose value is sent
+// as JSON when it is not a string ({ "PERMIT": { "title": "git push", "kind": "execute" } }).
+// Instructions written in the message itself still work, before the scenario's.
 const fs = require('fs');
 
 const LOG = process.env.STUB_AGENT_LOG || '';
@@ -33,6 +41,23 @@ if (OTHER_MODELS[process.env.STUB_AGENT_TOOL]) {
 const configOptions = () => Object.values(options);
 let turn = null; // { id, cancelled, hang }
 
+/** The scenario's lines for a message ($STUB_AGENT_SCENARIOS), or [] when none matches. */
+function scenarioLines(text) {
+  const file = process.env.STUB_AGENT_SCENARIOS;
+  if (!file) { return []; }
+  let table;
+  try { table = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { log('scenarios unreadable', { error: err.message }); return []; }
+  const entries = Array.isArray(table) ? table : Object.entries(table || {}).map(([match, script]) => ({ match, script }));
+  const hit = entries.filter((e) => e && typeof e.match === 'string' && e.match.trim() && text.includes(e.match.trim())).sort((a, b) => b.match.length - a.match.length)[0];
+  if (!hit) { return []; }
+  const script = Array.isArray(hit.script) ? hit.script : [hit.script];
+  return script.flatMap((l) => {
+    if (typeof l === 'string') { return [l]; }
+    if (!l || typeof l !== 'object') { return []; }
+    return Object.entries(l).map(([cmd, arg]) => (arg === true || arg === null ? cmd : `${cmd}: ${typeof arg === 'string' ? arg : JSON.stringify(arg)}`));
+  });
+}
+
 log('started', { cwd: process.cwd(), env: { FAUSTIAN_CHAT: process.env.FAUSTIAN_CHAT || '' } });
 
 async function prompt(id, params) {
@@ -43,7 +68,8 @@ async function prompt(id, params) {
   const sessionId = params.sessionId;
   let usage = 10;
   let fail = '';
-  for (const line of text.split('\n')) {
+  const lines = [...text.split('\n'), ...scenarioLines(text)];
+  for (const line of lines) {
     if (me.cancelled) { break; }
     const [, cmd, arg] = /^(\w+)(?::\s*([\s\S]*))?$/.exec(line.trim()) || [];
     if (cmd === 'REPLY') { say(sessionId, arg + '\n'); }

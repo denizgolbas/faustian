@@ -147,7 +147,7 @@ async function main() {
     // colour comes as data and is checked by the frame's schema, not written here.
     const panelFiles = fs.readdirSync(path.join(ROOT, 'media', 'shell', 'panels')).filter((f) => /\.(js|css)$/.test(f)).map((f) => `extension/media/shell/panels/${f}`);
     const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js',
-      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', 'extension/media/shell/states.css', 'extension/media/shell/states.js', 'extension/media/shell/pages/notlar.css', 'extension/media/shell/pages/notlar.js', 'extension/media/shell/pages/ilk-acilis.css', 'extension/media/shell/pages/ilk-acilis.js', ...panelFiles];
+      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', 'extension/media/shell/states.css', 'extension/media/shell/states.js', 'extension/media/shell/pages/notlar.css', 'extension/media/shell/pages/notlar.js', 'extension/media/shell/pages/ilk-acilis.css', 'extension/media/shell/pages/ilk-acilis.js', 'extension/media/shell/areas/projeler.css', 'extension/media/shell/areas/projeler.js', 'extension/shell/areas/projeler.js', ...panelFiles];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);

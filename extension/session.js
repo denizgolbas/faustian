@@ -579,6 +579,7 @@ class AgentSession {
       kind: 'permission',
       title: call.title || '',
       detail: INPUT_KEYS.map((k) => raw[k]).find((v) => typeof v === 'string') || '',
+      toolKind: typeof call.kind === 'string' ? call.kind.slice(0, 20) : '',
       options,
       decision,
     });
