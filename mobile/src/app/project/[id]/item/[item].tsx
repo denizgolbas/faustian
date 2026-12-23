@@ -5,7 +5,7 @@
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TYPE, usePalette } from '../../../../b/tokens';
 import { accountName, agentLook, useNow, useProject, useRead } from '../../../../projects/data';
@@ -90,7 +90,7 @@ export default function ItemScreen() {
   ], PW.cancel);
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: pal.bg, paddingTop: insets.top }}>
+    <View style={{ flex: 1, backgroundColor: pal.bg, paddingTop: insets.top }}>
       <Stack.Screen options={{ headerShown: false }} />
       <Nav title={it.title} sub={step ? fillP(PW.stepOf, P.title, step) : P.title} right={<GlassButton icon="more" label={PW.more} testID="item-more" onPress={more} />} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: insets.bottom + (review ? 200 : chat || startable ? 130 : 40) }} keyboardShouldPersistTaps="handled">
@@ -199,6 +199,6 @@ export default function ItemScreen() {
           <Button size="wide" kind={it.runtime?.question || it.needsYou ? 'primary' : 'plain'} title={it.runtime?.question ? PW.answer : it.needsYou ? PW.permit : PW.openChat} testID="item-chat" onPress={() => openChat(chat)} />
         </View>
       ) : null}
-    </KeyboardAvoidingView>
+    </View>
   );
 }

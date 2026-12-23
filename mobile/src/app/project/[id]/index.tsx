@@ -165,7 +165,7 @@ function Kids({ P, items, chats, accounts, style }: { P: Indexed; items: Item[];
             {i ? <View style={{ position: 'absolute', top: 0, left: 58, right: 0, height: 1, backgroundColor: pal.hair }} /> : null}
             <Pressable onPress={open} accessibilityRole="button" testID={`part-${it.id}`} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 }, pressed && { backgroundColor: pal.s3 }]}>
               {worker ? <Avatar size="s" name={look.name} color={look.color} tool={look.tool} />
-                : <View style={{ width: 32, height: 32, borderRadius: 11, backgroundColor: pal.s3, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: pal.tx3, fontSize: 13, fontWeight: '600' }}>{it.number.split('.').pop()}</Text></View>}
+                : <View style={{ width: 32, height: 32, borderRadius: 11, backgroundColor: pal.s3, alignItems: 'center', justifyContent: 'center' }}>{ps === 'ok' ? <Icon name="check" color={pal.ok} size={18} weight={2.4} /> : <Text style={{ color: pal.tx3, fontSize: 13, fontWeight: '600' }}>{it.number.split('.').pop()}</Text>}</View>}
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ fontSize: 16, lineHeight: 20, fontWeight: '500', color: pal.tx }} numberOfLines={1}>{it.title}</Text>
                 <Text style={{ fontSize: 14, lineHeight: 18, color }} numberOfLines={1}>{sub}</Text>

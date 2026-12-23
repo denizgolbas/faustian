@@ -2,8 +2,8 @@
 // Bar with the names and props the shared set in src/b/ is to have, kept here until it lands; then
 // these become re-exports. Plus the parts only these screens draw: the glass round button, the
 // pill, the progress ring, the step segments, the top bar and the action bar at the bottom.
-import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, Image, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Children, createContext, isValidElement, useContext, useEffect, useState, type ReactNode } from 'react';
+import { ActionSheetIOS, ActivityIndicator, Alert, Image, Keyboard, Platform, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EMBER, HEIGHT, RADIUS, SPACE, TYPE, usePalette, type Palette } from '../b/tokens';
@@ -279,12 +279,24 @@ export function Nav({ title, sub, right }: { title?: string; sub?: string; right
 export function ActionBar({ note, children }: { note?: string; children: ReactNode }) {
   const pal = usePalette();
   const insets = useSafeAreaInsets();
+  const kb = useKeyboardHeight();
   return (
-    <View style={[k.actbar, { bottom: Math.max(insets.bottom - 8, 12), backgroundColor: pal.dark ? 'rgba(28,28,32,0.94)' : 'rgba(255,255,255,0.95)', borderColor: pal.glassLine, shadowOpacity: pal.dark ? 0.6 : 0.2 }]}>
+    <View style={[k.actbar, { bottom: kb ? kb + 8 : Math.max(insets.bottom - 8, 12), backgroundColor: pal.dark ? 'rgba(28,28,32,0.94)' : 'rgba(255,255,255,0.95)', borderColor: pal.glassLine, shadowOpacity: pal.dark ? 0.6 : 0.2 }]}>
       {note ? <Text style={[k.actNote, { color: pal.tx2 }]}>{note}</Text> : null}
       <View style={{ flexDirection: 'row', gap: 10 }}>{children}</View>
     </View>
   );
+}
+
+/** The keyboard's height while it is up, else 0, so a bar at the bottom can sit above it. */
+function useKeyboardHeight(): number {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setH(e.endCoordinates.height));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setH(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return h;
 }
 
 /** A quiet, centred note for a screen with nothing to show, with an optional button. */
