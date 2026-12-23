@@ -19,13 +19,27 @@ function routeToBell({ open, area, drawn }) {
 /** A text for the bell: a string on one line, cut. */
 const line = (v, max) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, max);
 
+/**
+ * The editor's own warnings that come in English (Faustian ships no language pack), said in Turkish
+ * in the bell; any other text stays as the editor wrote it.
+ */
+const KNOWN = [
+  [/^It is not recommended to run (.{1,40}) as root user\.?$/i, (m) => `${m[1]}’ı root kullanıcısıyla çalıştırmak önerilmez.`],
+  [/^Extension host terminated unexpectedly/i, () => 'Eklentiler beklenmedik biçimde kapandı.'],
+  [/^Window is not responding/i, () => 'Pencere yanıt vermiyor.'],
+];
+function turkish(text) {
+  for (const [re, say] of KNOWN) { const m = re.exec(text); if (m) { return say(m); } }
+  return text;
+}
+
 /** The toast the frame passed on (through the shell page), checked; null when it is not one. */
 function toastOf(m) {
   if (!m || typeof m !== 'object') { return null; }
   if (typeof m.text !== 'string' || !m.text.trim() || m.text.length > TEXT) { return null; }
   if (m.source !== undefined && (typeof m.source !== 'string' || m.source.length > SOURCE)) { return null; }
   if (!LEVELS.includes(m.level)) { return null; }
-  return { text: line(m.text, TEXT), source: line(m.source || '', SOURCE), level: m.level };
+  return { text: turkish(line(m.text, TEXT)), source: line(m.source || '', SOURCE), level: m.level };
 }
 
 class Notices {
@@ -114,4 +128,4 @@ function wrapMessages(win, notices, route) {
   return () => { for (const [name, orig] of Object.entries(originals)) { try { win[name] = orig; } catch { /* kept */ } } };
 }
 
-module.exports = { Notices, routeToBell, toastOf, wrapMessages, itemTitle, LEVELS, TEXT, SOURCE };
+module.exports = { turkish, Notices, routeToBell, toastOf, wrapMessages, itemTitle, LEVELS, TEXT, SOURCE };

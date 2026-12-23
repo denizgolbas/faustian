@@ -94,3 +94,22 @@
 
 @media (max-width: 1100px) { .s-cols { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .s-main { grid-template-columns: 1fr; height: auto; } .s-nav { display: none; } }
+
+/* Bildirim türleri: what happens × desktop, phone, sound */
+.s-nt { display: grid; grid-template-columns: minmax(0, 1fr) 76px 76px 56px; align-items: center; margin: 4px 0 6px; }
+.s-nt > span { padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+.s-nt > .h { border-top: 0; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tx3); }
+.s-nt > .c { display: flex; justify-content: center; }
+.s-nt .n { display: flex; align-items: center; gap: 8px; }
+.s-nt .n i { width: 7px; height: 7px; border-radius: 50%; background: var(--tx3); flex: none; }
+.s-nt-perm i, .s-nt-job i, .s-nt-question i { background: var(--wait) !important; }
+.s-nt-review i { background: var(--a-violet) !important; }
+.s-nt-done i { background: var(--ok) !important; }
+.s-nt-error i { background: var(--err) !important; }
+.s-nt-limit i { background: var(--a-pink) !important; }
+.s-nt-notice i { background: var(--info) !important; }
+.s-ck { all: unset; width: 16px; height: 16px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px var(--line2); display: grid; place-items: center; cursor: default; }
+.s-ck.on { background: var(--ember); box-shadow: none; }
+.s-ck.on::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--ember-on); border-bottom: 2px solid var(--ember-on); transform: translateY(-1px) rotate(-45deg); }
+.s-ck:focus-visible { outline: 1px solid var(--ember); outline-offset: 2px; }
+.s-none { font-size: 11.5px; }

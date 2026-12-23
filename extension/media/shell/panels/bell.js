@@ -23,6 +23,11 @@
   let tab = 'all';
   let menu = false;
   let showAllDone = false;
+  /** The project the list is narrowed to ('' for all), and whether its menu is open. */
+  let project = '';
+  let projectMenu = false;
+  /** The row whose "…" menu is open (its menu ref). */
+  let rowMenu = null;
 
   function ago(ms) {
     if (!ms) { return ''; }
@@ -41,20 +46,20 @@
     return box;
   }
 
-  const LT = { perm: 'p', review: 'r', limit: 'l', error: 'e', job: 'p', done: 'd', notice: 'p' };
-  const LEFT = { perm: 'perm', review: 'rev', error: 'errr', limit: 'lim', job: 'perm', notice: 'perm' };
+  const LT = { perm: 'p', question: 'p', review: 'r', limit: 'l', error: 'e', job: 'p', done: 'd', notice: 'p' };
+  const LEFT = { perm: 'perm', question: 'perm', review: 'rev', error: 'errr', limit: 'lim', job: 'perm', notice: 'perm' };
 
   function row(it) {
     const r = el('div', `n-it ${LEFT[it.kind] || ''}${it.unread ? ' unread' : ''}`);
     let lead;
     if (it.av) { lead = S.av(it.av); lead.classList.add('sm'); }
-    else if (it.kind === 'notice') { lead = el('div', `n-ic ${it.level === 'error' ? 'n-er' : it.level === 'warning' ? 'n-jb' : 'n-vi'}`); lead.append(icon('info')); }
+    else if (it.kind === 'notice' || it.kind === 'question') { lead = el('div', `n-ic ${it.level === 'error' ? 'n-er' : it.level === 'warning' ? 'n-jb' : 'n-vi'}`); lead.append(icon('info')); }
     else { lead = el('div', `n-ic ${it.kind === 'review' ? 'n-vi' : it.kind === 'limit' ? 'n-lim' : it.kind === 'job' ? 'n-jb' : 'n-er'}`); lead.append(icon(it.kind === 'review' ? 'eye' : it.kind === 'limit' ? 'gauge' : 'clock')); }
     const body = el('div', 'n-main');
     const h = el('div', 'h');
     h.append(el('b', null, it.title), el('span', `n-lt ${it.kind === 'notice' && it.level === 'error' ? 'e' : LT[it.kind] || 'p'}`, it.tag || ''));
     if (it.meta) { h.append(el('span', 'ell', it.meta)); }
-    h.append(el('span', 'tm', ago(it.time)));
+    h.append(el('span', 'tm', ago(it.time)), dots(it));
     body.append(h, el('div', 'w', it.what || ''));
     if (it.box) { const b = el('div', 'n-box'); b.append(el('span', 'p', '$'), document.createTextNode(it.box)); body.append(b); }
     if (it.bars && it.bars.length) {
@@ -84,9 +89,11 @@
       const mid = el('div', 'n-sm');
       const t = el('div');
       t.append(el('b', null, it.title), el('span', 'faint', ` · ${it.meta}`));
+      if (rowMenu === it.menu) { r.classList.add('menu-on'); }
       mid.append(t, el('div', 's', it.what || ''));
       const right = el('div', 't');
-      right.textContent = S.hhmm(it.time);
+      if (it.count > 1) { right.append(el('span', 'n-x', `×${it.count}`)); }
+      right.append(document.createTextNode(S.hhmm(it.time)), dots(it));
       if (it.acts && it.acts.length) {
         r.classList.add('go');
         r.title = it.acts[0].label;
@@ -104,6 +111,31 @@
       box.append(more);
     }
     return box;
+  }
+
+  /** A row's "…": what can be quieted from it. */
+  function dots(it) {
+    const b = el('button', `n-dots${rowMenu === it.menu ? ' on' : ''}`, '…');
+    b.type = 'button';
+    b.title = 'Sessize al';
+    b.setAttribute('aria-label', `${it.title}: sessize al`);
+    b.addEventListener('click', (e) => { e.stopPropagation(); rowMenu = rowMenu === it.menu ? null : it.menu; menu = false; projectMenu = false; draw(last); });
+    if (rowMenu !== it.menu) { return b; }
+    const wrap = el('span', 'n-dw');
+    const m = el('div', 'n-menu n-rmenu');
+    const item = (label, k, what) => {
+      const a = el('button', 'n-mi');
+      a.type = 'button';
+      a.append(document.createTextNode(label));
+      if (k) { a.append(el('span', 'k', k)); }
+      a.addEventListener('click', (e) => { e.stopPropagation(); rowMenu = null; post({ op: 'quiet', ref: it.menu, what }); });
+      return a;
+    };
+    if (it.av) { m.append(item(`${it.av.name || it.title} ajanını sessize al`, 'bitince sorma', 'chat')); }
+    if (it.project) { m.append(item(`${it.project}'i 1 saat sessize al`, '', 'project')); }
+    m.append(item('Bitti bildirimlerini kapat', '', 'done'), item('Yalnız hata olunca haber ver', '', 'errors'));
+    wrap.append(b, m);
+    return wrap;
   }
 
   function group(title) {
@@ -129,8 +161,10 @@
     const pop = el('div', 'n-pop');
     pop.setAttribute('role', 'dialog');
     pop.setAttribute('aria-label', 'Bildirimler');
-    pop.addEventListener('click', () => { if (menu) { menu = false; draw(last); } });
-    const items = d.items || [];
+    pop.addEventListener('click', () => { if (menu || rowMenu || projectMenu) { menu = false; rowMenu = null; projectMenu = false; draw(last); } });
+    const projects = [...new Set((d.items || []).map((x) => x.project).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr'));
+    if (project && !projects.includes(project)) { project = ''; }
+    const items = (d.items || []).filter((x) => !project || x.project === project);
     // Header
     const hd = el('div', 'n-hd');
     const h2 = el('h2');
@@ -153,6 +187,25 @@
       a.addEventListener('click', () => { tab = key; draw(last); });
       tabs.append(a);
     }
+    const pf = el('button', `n-pf${project ? ' on' : ''}`);
+    pf.type = 'button';
+    pf.append(document.createTextNode(project ? `${project} ▾` : 'Projeye göre ▾'));
+    pf.disabled = !projects.length;
+    pf.title = projects.length ? 'Yalnız bir projenin bildirimleri' : 'Bildirimlerde proje yok';
+    pf.addEventListener('click', (e) => { e.stopPropagation(); projectMenu = !projectMenu; menu = false; rowMenu = null; draw(last); });
+    const pfw = el('span', 'n-pfw');
+    pfw.append(pf);
+    if (projectMenu) {
+      const m = el('div', 'n-menu n-pmenu');
+      for (const [label, value] of [['Bütün projeler', ''], ...projects.map((p) => [p, p])]) {
+        const a = el('button', `n-mi${project === value ? ' on' : ''}`, label);
+        a.type = 'button';
+        a.addEventListener('click', (e) => { e.stopPropagation(); project = value; projectMenu = false; draw(last); });
+        m.append(a);
+      }
+      pfw.append(m);
+    }
+    tabs.append(el('span', 'grow'), pfw);
     hd.append(h2, tabs);
     // Body
     const body = el('div', 'n-body');
@@ -163,11 +216,27 @@
     if (waits.length) { body.append(group('Seni bekliyor'), ...waits.map(row)); }
     if (problems.length) { body.append(group('Sorunlar'), ...problems.map(row)); }
     if (done.length) { body.append(group('Bitti · bugün'), doneStack(done)); }
-    if (!shown.length) { body.append(el('div', 'n-empty', tab === 'all' ? 'Bildirim yok. Bir ajan izin isteyince, bir hesap dolunca ya da bir iş bitince burada görünür.' : 'Bu başlıkta bildirim yok.')); }
+    if (!shown.length) { body.append(el('div', 'n-empty', tab === 'all' && !project ? 'Bildirim yok. Bir ajan izin isteyince, bir hesap dolunca ya da bir iş bitince burada görünür.' : 'Bu başlıkta bildirim yok.')); }
+    if (d.rules && d.rules.length) {
+      const q = el('div', 'n-quiet');
+      q.append(icon('moon'), el('span', 'grow ell', `${d.rules.join(' · ')}${d.hidden ? ` · ${d.hidden} bildirim gizlendi` : ''}`));
+      const undo = el('button', 'btn sm ghost', 'Geri al');
+      undo.type = 'button';
+      undo.addEventListener('click', (e) => { e.stopPropagation(); post({ op: 'unquiet' }); });
+      q.append(undo);
+      body.append(q);
+    }
     // Footer
     const ft = el('div', 'n-ft');
-    ft.append(el('span', 'grow', 'Ajanlardan, işlerden, hesaplardan ve düzenleyiciden'));
-    const set = el('button', 'n-link', 'Ayarlar →');
+    const tg = el('button', `s-tg${d.phone ? ' on' : ''}`);
+    tg.type = 'button';
+    tg.setAttribute('role', 'switch');
+    tg.setAttribute('aria-checked', d.phone ? 'true' : 'false');
+    tg.addEventListener('click', (e) => { e.stopPropagation(); post({ op: 'phone', on: !d.phone }); });
+    const lab = el('span', 'grow', 'İzin ve hatalar telefona da gitsin');
+    lab.addEventListener('click', () => tg.click());
+    ft.append(tg, lab);
+    const set = el('button', 'n-link', 'Bildirim ayarları →');
     set.type = 'button';
     set.addEventListener('click', () => post({ op: 'settings' }));
     ft.append(set);
@@ -182,7 +251,7 @@
 
   S.registerPanel(NAME, {
     kind: 'overlay',
-    draw(d) { tab = 'all'; menu = false; showAllDone = false; shownRoot = null; return draw(d); },
+    draw(d) { tab = 'all'; menu = false; showAllDone = false; project = ''; projectMenu = false; rowMenu = null; shownRoot = null; return draw(d); },
     update(d) { if (!shownRoot || !shownRoot.isConnected) { return false; } draw(d); return true; },
   });
 })();

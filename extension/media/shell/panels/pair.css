@@ -100,3 +100,4 @@ input.in::placeholder { color: var(--tx3); }
 .e-ft2 { color: var(--tx2); }
 .e-ret { opacity: .7; }
 .e-ft .btn:disabled { opacity: .45; }
+.e-lcode { margin-left: 6px; font: 600 13px var(--mono); letter-spacing: .08em; color: var(--tx); }

@@ -89,3 +89,21 @@
 .layer-computers .opt { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; font-size: 12.5px; line-height: 1.45; }
 .layer-computers .opt span.d { display: block; font-size: 11.5px; color: var(--tx3); }
 .layer-computers .opt .s-tg { margin-top: 2px; }
+
+/* what is not recorded yet, the paths of a computer, the Tailscale card, rights at the right */
+.layer-computers .m-later { margin: 0 20px 14px; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--line2); color: var(--tx3); font-size: 12px; line-height: 1.5; }
+.layer-computers .m-yol { margin: 10px 12px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg1); }
+.layer-computers .m-yol .h { font-size: 10.5px; font-weight: 600; letter-spacing: .06em; color: var(--tx3); margin-bottom: 6px; }
+.layer-computers .m-yol .r { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
+.layer-computers .m-yol .r i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--tx3); }
+.layer-computers .m-yol .r.on i { background: var(--ok); border-color: var(--ok); }
+.layer-computers .m-yol .s { font-size: 11.5px; color: var(--tx3); line-height: 1.45; }
+.layer-computers .m-ts { padding: 10px 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); font-size: 12.5px; }
+.layer-computers .m-ts .row { gap: 8px; align-items: center; }
+.layer-computers .m-ts .s { font-size: 11.5px; color: var(--tx3); margin-top: 6px; line-height: 1.45; }
+.layer-computers .m-right { all: unset; font-size: 11.5px; color: var(--tx2); padding: 2px 8px; border-radius: 6px; background: var(--bg2); border: 1px solid var(--line); cursor: default; align-self: start; }
+.layer-computers .m-right:hover { color: var(--tx); border-color: var(--line2); }
+.layer-computers .m-right:focus-visible { outline: 1px solid var(--ember); }
+.layer-computers .m-tag.warn { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
+.layer-computers .m-soon { font-size: 9.5px; font-weight: 700; letter-spacing: .02em; padding: 1px 5px; border-radius: 5px; color: var(--tx3); background: var(--bg3); flex: none; margin-top: 2px; }
+.layer-computers .m-dev .mid .btn { margin-top: 6px; }
