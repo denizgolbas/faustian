@@ -70,6 +70,35 @@ const deps = {
   await page.onMessage({ op: 'skip' });
   check('skipping also counts as seen', store.get(SEEN_KEY) === true);
 
+  // ---- step 2, Gruplar: a proposal from the e-mail's domain, kept on this computer
+  {
+    const accs = [{ id: 'w1', tool: 'claude', label: 'İş' }, { id: 'w2', tool: 'codex', label: 'İş' }, { id: 'p1', tool: 'claude', label: 'Altay' }, { id: 'g1', tool: 'grok', label: 'Ekip', group: 'Müşteri' }, { id: 'n1', tool: 'gemini', label: 'Google' }];
+    const mails = { w1: 'someone@example.com', w2: 'other@example.com', p1: 'person@gmail.com' };
+    const put = [];
+    const gstore = new Map();
+    const gp = new WelcomePage({ ...deps, state: { get: (k) => gstore.get(k), update: async (k, v) => { gstore.set(k, v); } }, accounts: () => accs, status: (id) => ({ auth: 'ok', email: mails[id] || null }), putInGroup: (id, g) => put.push([id, g]), ask: async () => 'Yan proje' });
+    const g = gp.data().groups;
+    check('İş and Kişisel are proposed from the domains; a group in use stays', g.planOf.w1 === 'İş' && g.planOf.w2 === 'İş' && g.planOf.p1 === 'Kişisel' && g.planOf.g1 === 'Müşteri' && g.planOf.n1 === '', g.planOf);
+    check('İş comes first, then Kişisel', g.names[0] === 'İş' && g.names[1] === 'Kişisel', g.names);
+    check('the reason gives counts only', /2 hesabın e-postası şirket alan adında/.test(g.why) && !/example|gmail|@/.test(JSON.stringify(gp.data())), g.why);
+    await gp.onMessage({ op: 'group', account: 'w2', group: 'Kişisel' });
+    await gp.onMessage({ op: 'group', account: 'w1', group: 'Uydurma' });
+    check('a drag moves an account to a group shown, nothing else', gp.data().groups.planOf.w2 === 'Kişisel' && gp.data().groups.planOf.w1 === 'İş');
+    await gp.onMessage({ op: 'newGroup', account: 'n1' });
+    check('a new group is named in the editor', gp.data().groups.planOf.n1 === 'Yan proje' && gp.data().groups.names.includes('Yan proje'));
+    await gp.onMessage({ op: 'switchOnFull', on: false });
+    check('the switch is the one of Hesaplar', require('../shell/groups').read({ get: (k) => gstore.get(k) }).switchOnFull === false && gp.data().groups.switchOnFull === false);
+    await gp.onMessage({ op: 'step', step: 2 });
+    check('nothing is written before Devam', put.length === 0);
+    await gp.onMessage({ op: 'step', step: 3, apply: true });
+    check('Devam puts the accounts in their groups', JSON.stringify(put) === JSON.stringify([['w1', 'İş'], ['w2', 'Kişisel'], ['p1', 'Kişisel'], ['n1', 'Yan proje']]), put);
+    put.length = 0;
+    await gp.onMessage({ op: 'oneGroup', on: true });
+    await gp.onMessage({ op: 'step', step: 2 });
+    await gp.onMessage({ op: 'step', step: 3, apply: true });
+    check('with one group nothing is written', put.length === 0 && gp.data().groups.oneGroup === true);
+  }
+
   fs.rmSync(home, { recursive: true, force: true });
   console.log(`\nshell-welcome: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
