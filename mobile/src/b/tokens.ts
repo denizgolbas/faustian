@@ -70,3 +70,53 @@ export const TYPE = {
 export const SPACE = { margin: 20, cardPad: 20, cardGap: 14, sectionTop: 30, unit: 4 } as const;
 export const RADIUS = { card: 26, sheet: 46, group: 22, button: 17, buttonSm: 15, avatar: 15 } as const;
 export const HEIGHT = { button: 52, sheetButton: 56, buttonSm: 44, touch: 44 } as const;
+
+/** Letter spacing of each type token, in points (b.css's `em` values at each size). */
+export const TRACK = { d1: -0.85, t1: -0.56, t2: -0.33, section: -0.3, body: -0.17 } as const;
+
+/** Raised surfaces: the 1 pt highlight on top and the soft shadow (b.css `--lift`, `--shadow`). */
+export function shadowOf(p: Palette): string {
+  return p.dark
+    ? 'inset 0 1px 0 rgba(255,255,255,0.045), 0 1px 2px rgba(0,0,0,0.45), 0 18px 36px -18px rgba(0,0,0,0.7)'
+    : 'inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(40,30,20,0.06), 0 14px 30px -16px rgba(40,30,20,0.22)';
+}
+
+/** The floating glass parts (tab bar, live strip, composer): highlight and drop shadow. */
+export function glassShadowOf(p: Palette): string {
+  return p.dark
+    ? 'inset 0 1px 0 rgba(255,255,255,0.045), 0 12px 30px -12px rgba(0,0,0,0.6)'
+    : 'inset 0 1px 0 rgba(255,255,255,0.9), 0 10px 30px -14px rgba(40,30,20,0.35)';
+}
+
+/** `color-mix(in srgb, a t, b)`: two #rrggbb colours mixed, `t` of the first. */
+export function mix(a: string, b: string, t: number): string {
+  const pa = rgbOf(a);
+  const pb = rgbOf(b);
+  if (!pa || !pb) { return a; }
+  const c = pa.map((v, i) => Math.round(v * t + pb[i] * (1 - t)));
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** A #rrggbb colour at an opacity. */
+export function alpha(hex: string, a: number): string {
+  const p = rgbOf(hex);
+  return p ? `rgba(${p[0]},${p[1]},${p[2]},${a})` : hex;
+}
+
+function rgbOf(hex: string): number[] | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) { return null; }
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * An account's colour in this theme: the four account colours of the drawings take their light
+ * values in the light theme; any other colour the computer gives is used as it is.
+ */
+export function accountColor(color: string | null | undefined, p: Palette): string {
+  const c = String(color || '').toLowerCase();
+  const key = (Object.keys(DARK.accounts) as (keyof Palette['accounts'])[]).find((k) => DARK.accounts[k] === c || LIGHT.accounts[k] === c);
+  if (key) { return p.accounts[key]; }
+  return /^#[0-9a-f]{6}$/.test(c) ? c : p.accounts.violet;
+}
