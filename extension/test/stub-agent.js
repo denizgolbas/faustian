@@ -13,6 +13,8 @@
 //   CRASH                          exits in the middle of the turn (an agent that dies)
 //   LATER: ms                      after the turn, works on its own (as a scheduled wakeup firing does):
 //                                  sends a few updates with no prompt of the client's open
+//   SHELL: command                 runs the command with sh, in the agent's environment (its PATH and
+//                                  FAUSTIAN_CHAT), as an agent's shell tool does; says its output
 // With STUB_AGENT_RESUME=1 it can also continue a chat (session/resume, and session/load, which
 // plays back a few messages; a chat id `stub-long-N` plays back N items of a long chat), as
 // Claude Code does when a sleeping chat wakes. With STUB_AGENT_MCP=1 it starts the stdio MCP servers
@@ -81,6 +83,18 @@ async function prompt(id, params) {
         say(sessionId, 'a scheduled wakeup fired; checking\n');
         write({ method: 'session/update', params: { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: `own${nextId++}`, title: 'check CI', kind: 'execute', status: 'completed' } } });
       }, ms);
+    }
+    if (cmd === 'SHELL') {
+      const out = await new Promise((resolve) => {
+        const child = spawn('/bin/sh', ['-c', arg || 'true'], { cwd: process.env.HOME, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+        let text = '';
+        child.stdout.on('data', (d) => { text += d; });
+        child.stderr.on('data', (d) => { text += d; });
+        child.on('error', (err) => resolve(String(err.message)));
+        child.on('exit', (code) => resolve(`${text}(exit ${code})`));
+      });
+      log('shell', { command: arg, out: out.slice(-2000) });
+      say(sessionId, '```\n' + out.slice(-4000) + '\n```\n');
     }
     if (cmd === 'CRASH') { log('crash'); process.exit(3); }
     if (cmd === 'HANG') { me.hang = true; log('hanging'); return; }
