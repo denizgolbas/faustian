@@ -40,6 +40,7 @@ export function useOutbox(filter: { chat?: string; fp?: string }): Waiting[] {
 type Poster = { request(m: { t: string; [k: string]: unknown }, timeout?: number): Promise<{ ok: boolean }> };
 type Listed = Pick<ChatSummary, 'key' | 'id'> & { sessionId?: unknown };
 let flushing = false;
+let again: { conn: Poster; fp: string; chats: Listed[] } | null = null;
 
 /**
  * The chat a waiting message goes to now. A chat's key is `<window>:<chat>`, and the window's part
@@ -61,10 +62,11 @@ export function chatNow(w: Pick<Waiting, 'chat' | 'session'>, chats: Listed[]): 
 /**
  * Sends a computer's waiting messages, oldest first, one at a time. A chat's messages stay in
  * order: when one does not go, the rest of that chat waits for the next time (other chats go on).
- * One flush runs at a time.
+ * One flush runs at a time; one asked for meanwhile (the chats came after the connection) runs
+ * when it ends, with what it was given.
  */
 export async function flush(conn: Poster, fp: string, chats: Listed[] = []): Promise<void> {
-  if (flushing) { return; }
+  if (flushing) { again = { conn, fp, chats }; return; }
   flushing = true;
   try {
     const held = new Set<string>();
@@ -78,6 +80,9 @@ export async function flush(conn: Poster, fp: string, chats: Listed[] = []): Pro
   } finally {
     flushing = false;
   }
+  const next = again;
+  again = null;
+  if (next) { await flush(next.conn, next.fp, next.chats); }
 }
 
 /** Sends the connected computer's waiting messages once it is online. Mounted once, at the app's root. */

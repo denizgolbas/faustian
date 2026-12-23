@@ -78,6 +78,27 @@ test('which chat a waiting message goes to after the window came back', () => {
   expect(chatNow({ chat: 'w1:c7' }, chats)).toBeNull();
 });
 
+test('a flush asked for while one runs goes again after it, with the newer chats', async () => {
+  const posted: string[] = [];
+  let release = () => {};
+  const conn = {
+    request: (m: { t: string; [k: string]: unknown }) => {
+      // The first try (to the old key) hangs a while and fails, as a request to a window that is gone.
+      if (m.chat === 'w1:c1') { return new Promise<{ ok: boolean }>((done) => { release = () => done({ ok: false }); }); }
+      posted.push(String(m.chat));
+      return Promise.resolve({ ok: true });
+    },
+  };
+  outbox.add('fp1', 'w1:c1', 'hello', 'sess-1');
+  const first = flush(conn, 'fp1', [{ key: 'w1:c1', id: 'c1', sessionId: 'sess-1' }]);
+  // The chats come while the first try waits.
+  const second = flush(conn, 'fp1', [{ key: 'w2:c1', id: 'c1', sessionId: 'sess-1' }]);
+  release();
+  await Promise.all([first, second]);
+  expect(posted).toEqual(['w2:c1']);
+  expect(outbox.all()).toHaveLength(0);
+});
+
 test('a message queued while the computer is away goes once it is back', async () => {
   const comp = await fakes.computer('Outbox');
   let hub = comp.hub;
