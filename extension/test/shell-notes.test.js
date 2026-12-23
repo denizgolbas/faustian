@@ -10,6 +10,8 @@ const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } co
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fs-notes-')));
 process.env.HOME = tmp;
+// os.homedir() reads USERPROFILE on Windows.
+process.env.USERPROFILE = tmp;
 const { NotesPage, claudeProjectDir } = require('../shell/notes');
 
 const P = path.join(tmp, 'proj');
