@@ -7,6 +7,7 @@
 // as empty, saying so. Errors are said in Turkish (errorText).
 const vscode = require('vscode');
 const c = require('./common');
+const pair = require('./pair');
 
 const LEVELS = { none: 'hiçbir şey', see: 'görebilirsin', steer: 'yönetebilirsin', start: 'başlatabilirsin' };
 const LEVEL_TAGS = { none: 'ERİŞİM YOK', see: 'GÖRÜR', steer: 'YÖNETİR', start: 'BAŞLATIR' };
@@ -35,25 +36,13 @@ function viaOf(address) {
 }
 const hostOf = (address) => { try { return new URL(String(address)).host; } catch { return ''; } };
 
-/** Why a computer could not be reached, in the page's words; the known errors of ws.js and Node's sockets. */
-const ERRORS = [
-  [/timed? ?out|ETIMEDOUT/i, 'yanıt vermedi'],
-  [/ECONNREFUSED|refused/i, 'bağlantıyı kabul etmedi'],
-  [/EHOSTUNREACH|ENETUNREACH|unreachable/i, 'ağdan ulaşılamıyor'],
-  [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, 'adresi bulunamadı'],
-  [/ECONNRESET|socket hang up|closed/i, 'bağlantı koptu'],
-  [/^off$|not accepting/i, 'şu an başka bilgisayar kabul etmiyor'],
-  [/unknown-machine|revoked|not paired/i, 'eşleşme orada kaldırılmış'],
-  [/no answer/i, 'yanıt vermedi'],
-  [/bad address|not a WebSocket/i, 'adresi bir Faustian değil'],
-  [/handshake|wrong key|signature|fingerprint|certificate/i, 'kimliği doğrulanamadı'],
-  [/version|protocol/i, 'sürümü uyuşmuyor'],
-];
+/**
+ * Why a computer could not be reached, in the page's words: the known errors of ws.js and Node's
+ * sockets (computerstree.js whyKey, the Computers sidebar's own table), in Turkish.
+ */
 function errorText(error) {
-  const s = String(error || '').trim();
-  if (!s) { return ''; }
-  const hit = ERRORS.find(([re]) => re.test(s));
-  return hit ? hit[1] : 'bilinmeyen bir hata';
+  const key = require('../../computerstree').whyKey(error);
+  return key ? require('../../i18n').tables().tr[key] : '';
 }
 
 /** Whether Tailscale is installed here (its app or its command in the usual places); read once a minute. */
@@ -66,6 +55,31 @@ function tailscaleInstalled() {
     : ['/Applications/Tailscale.app', '/usr/bin/tailscale', '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/usr/sbin/tailscaled', '/snap/bin/tailscale'];
   tailscaleSeen = { at: Date.now(), on: places.some((p) => { try { return fs.existsSync(p); } catch { return false; } }) };
   return tailscaleSeen.on;
+}
+
+/** The ways a phone reaches this computer, in their order (hub.js METHOD_ORDER puts the named one second). */
+const WAYS = ['lan', 'cloudflareQuick', 'cloudflareNamed'];
+/**
+ * The ways faustian.remote.methods turns on, as hub.js wantedMethods reads it: "auto" is Same
+ * Wi-Fi, plus the quick tunnel when cloudflared is installed.
+ */
+function waysOn(list) {
+  const methods = Array.isArray(list) ? list : ['auto'];
+  if (methods.includes('auto')) {
+    let quick = false;
+    try { quick = !!require('../../remote/methods/cloudflare').find(); } catch { /* not installed */ }
+    return { auto: true, on: { lan: true, cloudflareQuick: quick, cloudflareNamed: false } };
+  }
+  return { auto: false, on: Object.fromEntries(WAYS.map((w) => [w, methods.includes(w)])) };
+}
+/**
+ * A named tunnel's hostname as typed: no scheme, no path; '' to clear. null when it is not a
+ * hostname (letters, digits, dots and dashes, with a dot).
+ */
+function hostnameOf(text) {
+  const h = String(text || '').trim().replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '').replace(/\.$/, '').toLowerCase();
+  if (!h) { return ''; }
+  return h.length <= 253 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(h) ? h : null;
 }
 
 const get = (key) => { const at = key.lastIndexOf('.'); return vscode.workspace.getConfiguration(key.slice(0, at)).get(key.slice(at + 1)); };
@@ -111,8 +125,13 @@ function register(shell, deps) {
         name: c.str(st.name, 40),
         agents: sessions.length,
         running: sessions.filter((s) => s.state === 'running' || s.state === 'permission').length,
-        access: { on: !!(st.access && st.access.on), expiresAt: c.num(st.access && st.access.expiresAt), pairing: !!(st.access && st.access.pairing) },
-        phone: { on: !!status.on, expiresAt: c.num(status.expiresAt), methods: (status.methods || []).slice(0, 6).map((x) => ({ name: c.str(x.name, 30), state: c.str(x.state, 20), url: c.str((x.urls || [])[0], 120), error: c.str(x.error, 120) })) },
+        // No end time (0 hours, or whenExpired 'pairing' after the time): expiresAt null, "süresiz".
+        access: { on: !!(st.access && st.access.on), expiresAt: c.endOf(st.access && st.access.expiresAt), pairing: !!(st.access && st.access.pairing) },
+        // A way that is not up says why in Turkish, with the pairing dialog's words (pair.js methodWhy).
+        phone: { on: !!status.on, expiresAt: c.endOf(status.expiresAt), methods: (status.methods || []).slice(0, 6).map((x) => ({ name: c.str(x.name, 30), state: c.str(x.state, 20), url: c.str((x.urls || [])[0], 120), why: x.state === 'ready' ? '' : c.str(pair.methodWhy(x), 300), raw: c.str(pair.methodRaw(x), 300) })) },
+        // Bağlantı yolları: which ways are used (faustian.remote.methods) and the named tunnel's hostname.
+        // The named tunnel's token is never read here: it stays in the editor's secret storage.
+        ways: { ...waysOn(get('faustian.remote.methods')), hostname: c.str(get('faustian.remote.namedTunnelHostname'), 253) },
       },
       machines: list,
       phones: phones.slice(0, 20).map((p) => ({ id: c.str(p.id, 80), name: c.str(p.name, 40), online: !!p.online, lastSeen: c.num(p.lastSeen), created: c.num(p.created) })),
@@ -148,6 +167,35 @@ function register(shell, deps) {
       return;
     }
     if (m.op === 'pair' && ['phone', 'computer', 'add'].includes(m.tab)) { shell.openLayer('pair', m.tab); return; }
+    if (m.op === 'way' && typeof m.on === 'boolean' && (m.name === 'auto' || WAYS.includes(m.name))) {
+      const cfg = vscode.workspace.getConfiguration('faustian.remote');
+      let next;
+      if (m.name === 'auto') {
+        // Otomatik on: "auto" alone. Off: the ways auto uses now, written out, to change one by one.
+        const now = waysOn(cfg.get('methods'));
+        next = m.on ? ['auto'] : WAYS.filter((w) => now.on[w]);
+      } else {
+        const now = waysOn(cfg.get('methods')).on;
+        next = WAYS.filter((w) => (w === m.name ? m.on : now[w]));
+      }
+      if (!next.length) { vscode.window.showWarningMessage('En az bir bağlantı yolu açık kalmalı; yoksa telefon bu bilgisayara ulaşamaz.'); shell.refresh(); return; }
+      await cfg.update('methods', next, vscode.ConfigurationTarget.Global);
+      shell.refresh();
+      return;
+    }
+    if (m.op === 'hostname' && typeof m.value === 'string' && m.value.length < 600) {
+      const h = hostnameOf(m.value);
+      if (h === null) { vscode.window.showWarningMessage('Bu bir adres değil: tünel.ornek.com gibi, https:// olmadan yaz.'); shell.refresh(); return; }
+      await vscode.workspace.getConfiguration('faustian.remote').update('namedTunnelHostname', h, vscode.ConfigurationTarget.Global);
+      shell.refresh();
+      return;
+    }
+    // The token is asked in the editor's own password box and kept in its secret storage (client.js).
+    if (m.op === 'namedToken') {
+      if (remote && remote.setNamedToken) { await remote.setNamedToken(); } else { await vscode.commands.executeCommand('faustian.remote.namedTunnelToken'); }
+      setTimeout(() => shell.refresh(), 500);
+      return;
+    }
     if (m.op === 'getTailscale') { vscode.env.openExternal(vscode.Uri.parse('https://tailscale.com/download')); return; }
     if (m.op === 'set' && Object.prototype.hasOwnProperty.call(SETTINGS, m.name) && typeof m.value === 'boolean') {
       const key = SETTINGS[m.name];
@@ -164,4 +212,4 @@ function register(shell, deps) {
   });
 }
 
-module.exports = { errorText, tailscaleInstalled, register, viaOf };
+module.exports = { errorText, tailscaleInstalled, register, viaOf, waysOn, hostnameOf };

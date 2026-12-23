@@ -363,6 +363,18 @@
   // has the /mcp command for it (Claude Code and Codex).
   const canRefreshMcp = () => ['claude', 'codex'].includes(meta.account.tool) && meta.commands.some((c) => c.name === 'mcp');
 
+  /**
+   * The subagents pill, only in a chat that has subagents: how many, with a live dot and how many
+   * still run while one does, and "finished" once none does (a dot there read as still working).
+   */
+  function subsPill(subs) {
+    if (!subs.length) { return ''; }
+    const running = subs.filter((i) => i.state === 'running').length;
+    const count = esc(subs.length === 1 ? T('subPill1') : T('subPill', subs.length));
+    const tail = running ? `<span class="dim live">${esc(T('subPillRunning', running))}</span>` : `<span class="dim">${esc(T('subPillDone'))}</span>`;
+    return `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}">${running ? '<span class="dot live"></span>' : ''}${count}${tail}</button>`;
+  }
+
   function renderBar() {
     const settings = meta.options.filter((o) => o.category !== 'mode');
     const mode = meta.options.find((o) => o.category === 'mode');
@@ -372,9 +384,6 @@
     const running = meta.state === 'running' || meta.state === 'permission';
     // The chat's accent (composer border, working mark) is the account's colour, like its tab.
     document.documentElement.style.setProperty('--accent', meta.account.color || TOOL_COLORS[meta.account.tool] || '#d97757');
-    // The subagents pill shows only in a chat that has subagents: how many, and how many still run.
-    const subsAll = subagents().length;
-    const subsRunning = subagents().filter((i) => i.state === 'running').length;
     const linked = meta.peers.filter((p) => p.linked).map((p) => (p.title.length > 22 ? p.title.slice(0, 20) + '…' : p.title));
     const others = (meta.accounts || []).length;
     bar.innerHTML = `
@@ -382,7 +391,7 @@
         <button class="ic" data-act="attach" aria-label="${esc(T('aAttach'))}">+</button>
         <button class="ic slash" data-act="commands" aria-label="${esc(T('aCommands'))}">/</button>
         ${canRefreshMcp() ? `<button class="ic" data-act="mcpRefresh" aria-label="${esc(T('aMcpRefresh'))}" title="${esc(T('aMcpRefresh'))}">↻</button>` : ''}
-        ${subsAll ? `<button class="pill" data-act="subs" aria-label="${esc(T('subList'))}"><span class="dot${subsRunning ? ' live' : ''}"></span>${esc(subsAll === 1 ? T('subPill1') : T('subPill', subsAll))}${subsRunning ? `<span class="dim live">${esc(T('subPillRunning', subsRunning))}</span>` : ''}</button>` : ''}
+        ${subsPill(subagents())}
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         ${machineChip()}<span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>

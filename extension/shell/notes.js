@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 const HOME = os.homedir();
 const SKIP = new Set(['node_modules', 'vendor', '.git', '.trash', 'dist', 'build', '.work', 'out']);
 const MAX_TEXT = 512 * 1024;
+const RESCAN_MS = 5000;
 const TOOL_NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', antigravity: 'Antigravity', grok: 'Grok', opencode: 'OpenCode', deepseek: 'DeepSeek' };
 /**
  * Which tools read an instructions file by its name, on their own (their documented defaults).
@@ -150,6 +151,7 @@ class NotesPage {
     groups.push({ id: 'skills', label: "Skill'ler", note: String(skills.length), items: skills });
     groups.push({ id: 'commands', label: 'Komutlar', note: String(commands.length), items: commands });
     this.list = { project: P, groups };
+    this.scannedAt = Date.now();
     const all = groups.flatMap((g) => g.items);
     if (!this.selected || !all.some((i) => i.id === this.selected)) { this.selected = all.length ? all[0].id : null; }
     return this.list;
@@ -295,15 +297,23 @@ class NotesPage {
   }
 
   data() {
-    if (!this.list) { this.scan(); }
+    // Files come and go (an agent writes a memory note, a folder is opened): the list is read
+    // again when its project changed, or when it is a few seconds old.
+    const stale = !this.list || Date.now() - (this.scannedAt || 0) > RESCAN_MS || (this.scope === 'project' && this.project() !== this.list.project);
+    if (stale) { this.scan(); }
     const P = this.list.project;
-    return { scope: this.scope, project: P ? path.basename(P) : null, groups: this.list.groups, selected: this.selected, file: this.fileData() };
+    const file = this.fileData();
+    if (file && this.refused === file.id) { file.refused = true; }
+    // The project scope's button is named (and usable) from the general scope too.
+    const home = this.project();
+    return { scope: this.scope, project: P ? path.basename(P) : null, home: home ? path.basename(home) : null, groups: this.list.groups, selected: this.selected, file };
   }
 
   async onMessage(m) {
     if (!m || typeof m !== 'object') { return; }
     if (m.op === 'scope' && (m.scope === 'project' || m.scope === 'general')) { this.scope = m.scope; this.selected = null; this.scan(); this.deps.refresh(); return; }
-    if (m.op === 'open' && typeof m.id === 'string' && this.ids.has(m.id)) { this.selected = m.id; this.deps.refresh(); return; }
+    if (m.op === 'open' && typeof m.id === 'string' && this.ids.has(m.id)) { this.selected = m.id; this.refused = null; this.deps.refresh(); return; }
+    if (m.op === 'dropRefused') { this.refused = null; this.deps.refresh(); return; }
     if (m.op === 'rescan') { this.scan(); this.deps.refresh(); return; }
     if (m.op === 'openChat' && typeof m.chat === 'string') { this.deps.openChat(m.chat); return; }
     if (m.op === 'keep' && typeof m.chat === 'string' && typeof m.call === 'string') { this.kept.add(`${m.chat}:${m.call}`); this.deps.refresh(); return; }
@@ -312,7 +322,9 @@ class NotesPage {
       const file = this.ids.get(m.id);
       // The page may hold an older copy: a file changed meanwhile on disk is not overwritten.
       const st = stat(file);
-      if (st && Number.isFinite(m.mtime) && m.mtime && Math.abs(st.mtimeMs - m.mtime) > 1) { this.deps.log('notes save refused: changed on disk', { file: path.basename(file) }); this.deps.refresh(); return { ok: false, why: 'changed' }; }
+      // Unless the user, told so, saves anyway (force).
+      if (!m.force && st && Number.isFinite(m.mtime) && m.mtime && Math.abs(st.mtimeMs - m.mtime) > 1) { this.deps.log('notes save refused: changed on disk', { file: path.basename(file) }); this.refused = m.id; this.deps.refresh(); return { ok: false, why: 'changed' }; }
+      this.refused = null;
       try { fs.writeFileSync(file, m.text); } catch (err) { this.deps.log('notes save failed', { error: String(err.message || err) }); return { ok: false }; }
       this.scan();
       this.deps.refresh();

@@ -4,6 +4,7 @@
 'use strict';
 const vscode = require('vscode');
 const { ChatMirror, cleanView } = require('../chatview');
+const { runHtml, skipReason, reasonWords } = require('./runview');
 
 let deps = null;
 let t = (k) => k;
@@ -101,8 +102,8 @@ class JobsTree {
     if (node.run) {
       const r = node.run;
       const item = new vscode.TreeItem(`${when(r.start || r.queued || r.end)} · ${t(`jobOutcome.${r.outcome}`)}`);
-      item.description = r.reason || '';
-      item.tooltip = [r.run, r.account || '', r.reason || ''].filter(Boolean).join('\n');
+      item.description = reasonWords(r.outcome, r.reason, t);
+      item.tooltip = [r.run, item.description].filter(Boolean).join('\n');
       item.iconPath = new vscode.ThemeIcon(OUTCOME_ICON[r.outcome] || 'circle-outline');
       item.contextValue = r.outcome === 'running' || r.outcome === 'needsYou' ? 'jobRun active' : 'jobRun';
       item.command = { command: 'faustian.jobs.openRun', title: t('jobsOpenRun'), arguments: [node] };
@@ -118,7 +119,7 @@ class JobsTree {
     const tip = [`${j.name} (${j.id})`, j.folder, j.account];
     if (j.problems.length) { tip.push('', ...j.problems); }
     if (j.autoApprove && !j.autoConfirmed) { tip.push('', t('jobAutoUnconfirmed')); }
-    if (j.last) { tip.push('', `${t(`jobOutcome.${j.last.outcome}`)}${j.last.reason ? `: ${j.last.reason}` : ''}`); }
+    if (j.last) { const why = reasonWords(j.last.outcome, j.last.reason, t); tip.push('', `${t(`jobOutcome.${j.last.outcome}`)}${why ? `: ${why}` : ''}`); }
     item.tooltip = tip.join('\n');
     item.contextValue = ['job', j.paused || !j.enabled ? 'paused' : 'active', j.autoApprove && !j.autoConfirmed ? 'unconfirmed' : ''].filter(Boolean).join(' ');
     return item;
@@ -166,7 +167,7 @@ async function notice(m) {
   } else if (m.kind === 'done') {
     if (await vscode.window.showInformationMessage(t('jobDoneMsg', m.name), open) === open) { openRun(node); }
   } else if (m.kind === 'skipped') {
-    vscode.window.setStatusBarMessage(t('jobSkippedMsg', m.name, m.reason || ''), 8000);
+    vscode.window.setStatusBarMessage(t('jobSkippedMsg', m.name, skipReason(m.reason, t)), 8000);
   }
 }
 
@@ -273,24 +274,16 @@ async function answerRun(runId, item, option) {
 /** A tab that followed a run joins the hub again after a reload of the hub or of this window. */
 function rewatch() { for (const key of viewers.keys()) { deps.remote.toHub({ t: 'runWatch', chat: key, on: true }); } }
 
-/** An ended run: its record and transcript as a Markdown document. */
-async function showTranscript(rec) {
-  const lines = [`# ⏱ ${rec.name}`, '', `- ${t('jobRunLabel')}: \`${rec.run}\``, `- ${t(`jobOutcome.${rec.outcome}`)}${rec.reason ? `: ${rec.reason}` : ''}`,
-    `- ${rec.trigger || ''} · ${rec.account || ''} · ${when(rec.start)} → ${when(rec.end)}`, `- ${rec.turns || 0} turns · ${rec.tokens || 0} tokens`, ''];
-  if ((rec.decisions || []).length) {
-    lines.push(`## ${t('jobDecisions')}`, '');
-    for (const d of rec.decisions) { lines.push(`- ${d.what}: ${d.answer || '—'} (${d.by || ''}${d.rule ? `, ${d.rule}` : ''})`); }
-    lines.push('');
-  }
-  for (const i of ((rec.transcript || {}).items || [])) {
-    if (i.kind === 'user') { lines.push(`**› ${i.label || ''}**`, '', String(i.text || ''), ''); }
-    if (i.kind === 'agent') { lines.push(String(i.text || ''), ''); }
-    if (i.kind === 'tool') { lines.push(`- \`${i.title || i.toolKind || 'tool'}\` ${i.status || ''}`); }
-    if (i.kind === 'permission') { lines.push(`- ${t('jobPermissionCard')}: ${i.title || ''} → ${i.decision || '—'}`); }
-    if (i.kind === 'notice' || i.kind === 'error') { lines.push(`> ${i.text || ''}`, ''); }
-  }
-  const doc = await vscode.workspace.openTextDocument({ language: 'markdown', content: lines.join('\n') });
-  vscode.window.showTextDocument(doc, { preview: true });
+/** Ended runs open in a tab each: run id → panel. */
+const records = new Map();
+
+/** An ended run: its record and transcript on a read-only page (jobs/runview.js), not a document. */
+function showTranscript(rec) {
+  const there = records.get(rec.run);
+  const panel = there || vscode.window.createWebviewPanel('faustianRunRecord', `⏱ ${rec.name}`, vscode.ViewColumn.Active, { enableScripts: false, enableFindWidget: true });
+  if (!there) { records.set(rec.run, panel); panel.onDidDispose(() => records.delete(rec.run)); }
+  panel.webview.html = runHtml(rec, { t, when, accounts: deps.accounts(), toolName: deps.toolName, cspSource: panel.webview.cspSource });
+  panel.reveal();
 }
 
 // ---------------------------------------------------------------- the commands
@@ -317,7 +310,7 @@ async function runJob(node) {
   if (!job) { return; }
   const r = await request('jobs.run', { job: job.id });
   if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
-  if (r.data.status === 'skipped') { vscode.window.showWarningMessage(t('jobSkippedMsg', job.name, r.data.reason)); return; }
+  if (r.data.status === 'skipped') { vscode.window.showWarningMessage(t('jobSkippedMsg', job.name, skipReason(r.data.reason, t))); return; }
   vscode.window.setStatusBarMessage(t(r.data.status === 'queued' ? 'jobQueued' : 'jobStarted', job.name), 5000);
   refreshSoon();
 }

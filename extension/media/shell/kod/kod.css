@@ -38,6 +38,10 @@ body.k-head { background: var(--bg1); overflow: hidden; }
 .k-branch svg { flex: none; }
 .seg { display: flex; padding: 3px; gap: 2px; background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; margin-top: 10px; width: 100%; }
 .seg button { flex: 1; text-align: center; padding: 4px 8px; border-radius: 6px; color: var(--tx2); font-size: 12px; line-height: 1.35; }
+/* One line each: the long first label gives way (…) before the short "Tümü" does. */
+.seg button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg button:first-child { flex: 1 1 auto; }
+.seg button:last-child { flex: 0 0 auto; }
 .seg button:hover { color: var(--tx); }
 .seg button.on { background: var(--bg4); color: var(--tx); }
 

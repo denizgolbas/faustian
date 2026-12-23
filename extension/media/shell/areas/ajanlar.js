@@ -1008,9 +1008,13 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
   const slugOf = (t) => String(t).toLowerCase().replace(/[çÇ]/g, 'c').replace(/[ğĞ]/g, 'g').replace(/[ıİ]/g, 'i').replace(/[öÖ]/g, 'o').replace(/[şŞ]/g, 's').replace(/[üÜ]/g, 'u')
     .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').split('-').slice(0, 4).join('-').slice(0, 40);
 
+  /** An account whose sign-in is read and is off: no agent starts with it until it signs in again. */
+  const signedOut = (a) => !!a && a.read !== false && !a.signedIn;
+
   function startNew() {
     if (!nw || nw.busy) { return; }
     if (!nw.account) { nw.error = 'Bir hesap seç.'; drawNew(); return; }
+    if (nw.where === 'here' && signedOut(nw.data.accounts.find((a) => a.id === nw.account))) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
     nw.busy = true;
     nw.error = '';
     const chosen = nw.data.accounts.find((a) => a.id === nw.account) || {};
@@ -1106,7 +1110,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     h1.append(el('span', 'h-label', 'Hangi hesapla'), el('span', 'faint', 'çubuklar: 5 saat · hafta'));
     const accs = el('div', 'accs');
     for (const a of D.accounts) {
-      const off = (a.read !== false && !a.signedIn) || LIMIT_FULL(a);
+      const off = signedOut(a) || LIMIT_FULL(a);
       const card = el('div', `nacc${a.id === nw.account ? ' on' : ''}${off ? ' off' : ''}`);
       if (a.id === D.best) { card.append(el('span', 'best', 'EN BOŞ')); }
       const t = el('div', 't');
@@ -1129,7 +1133,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
       const opens = a.opens ? `${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}` : '';
       const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
         : a.read === false ? el('span', null, 'Okunuyor…')
-          : !a.signedIn ? el('span', null, a.expired ? 'Oturum süresi doldu' : 'Oturum yok')
+          : !a.signedIn ? el('span', 'err', a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı')
             // A zero balance is said as it is, with what still works; the card stays usable.
             : a.noCredit ? el('span', null, a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir')
             : vals[0] == null && vals[1] == null ? el('span', null, 'kullanımı okunamıyor')
@@ -1220,11 +1224,13 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     job.append(icon('clock', 13), document.createTextNode('İş olarak kaydet, zamanla…'));
     const name = el('span', 'faint nm');
     name.append(document.createTextNode('Ajanın adı: '), b(D.nickname));
-    const go = btn('', 'primary', startNew);
-    go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')]));
+    // A signed-out account starts nothing: the dialog offers its sign-in (the Accounts panel's) instead.
+    const out = nw.where === 'here' && signedOut(account);
+    const go = out ? btn('Giriş yap', 'primary', () => post({ op: 'newSignIn', account: account.id })) : btn('', 'primary', startNew);
+    if (!out) { go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')])); }
     go.disabled = nw.busy || !nw.account;
     foot.append(job, el('span', 'grow'));
-    if (nw.error) { foot.append(el('span', 'err', nw.error)); }
+    if (nw.error) { foot.append(el('span', 'err', nw.error)); } else if (out) { foot.append(el('span', 'err', 'Bu hesabın oturumu kapalı.')); }
     foot.append(name, btn('Vazgeç', '', closeNew), go);
     modal.append(foot);
     const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';

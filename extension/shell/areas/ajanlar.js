@@ -748,6 +748,9 @@ class Ajanlar {
       this.deps.startThere(m.where);
       return { ok: true };
     }
+    // A signed-out account would only fail in its chat: the dialog offers its sign-in instead.
+    const u = this.deps.usageOf(account) || {};
+    if (u.read !== false && u.signedIn === false) { return { error: 'Bu hesabın oturumu kapalı: önce giriş yap.' }; }
     const places = new Set([...offered.places.map((p) => p.path), ...(this.pickedFolders || [])]);
     let cwd = typeof m.cwd === 'string' && places.has(m.cwd) ? m.cwd : HOME;
     try { if (!fs.statSync(cwd).isDirectory()) { cwd = HOME; } } catch { cwd = HOME; }
@@ -897,6 +900,11 @@ class Ajanlar {
       case 'newClosed': this.newOpen = false; return;
       case 'newAttach': this.pickFiles(); return;
       case 'newFolder': this.pickFolder(); return;
+      case 'newSignIn': {
+        const account = str(m.account) && this.deps.loadAccounts().find((a) => a.id === m.account);
+        if (account && this.deps.signIn) { this.deps.signIn(account); }
+        return;
+      }
       case 'newStart': this.startNew(m).then((r) => this.shell.postArea('ajanlar', { op: 'newDone', ...r }), (err) => this.shell.postArea('ajanlar', { op: 'newDone', error: String(err && err.message || err).slice(0, 300) })); return;
       default:
     }

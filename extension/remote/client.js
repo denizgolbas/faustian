@@ -199,7 +199,7 @@ async function onHub(m) {
     case 'paired': closePairing(); statusChanged(); if (pairHook) { try { pairHook({ paired: String(m.name || '') }); } catch { /* the hook's own problem */ } } vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
       // The shell's pairing dialog (shell/panels/pair.js) asks it when it is open; else a dialog of the editor.
-      if (pairHook && pairHook({ approve: { name: String(m.name || ''), compare: String(m.compare || '') }, answer: (ok) => send({ t: 'approveAnswer', id: m.id, ok: !!ok }) })) { break; }
+      if (pairHook && pairHook({ approve: { id: String(m.id || ''), name: String(m.name || ''), compare: String(m.compare || '') }, answer: (ok) => send({ t: 'approveAnswer', id: m.id, ok: !!ok }) })) { break; }
       const yes = t('remoteApproveYes');
       const pick = await vscode.window.showWarningMessage(t('remoteApprove', m.name), { modal: true, detail: t('remoteApproveDetail', m.compare) }, yes);
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });

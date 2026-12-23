@@ -1057,6 +1057,10 @@ class AgentSession {
     if (this.state === 'ended') { return; }
     const reason = stderr.trim().split('\n').pop() || '';
     this.append({ kind: 'notice', text: t('exited', code) + (reason ? `: ${reason}` : '') });
+    // Its subagents died with it: none is left "running" in the composer, the Ajanlar list or for sleep.
+    for (const sub of this.items) {
+      if (sub.kind === 'subagent' && sub.state === 'running') { sub.state = 'failed'; sub.stopReason = 'exited'; this.touch(sub); }
+    }
     // An agent that quit for want of balance or credit: the same card, so the way on is offered.
     const lastUser = [...this.items].reverse().find((i) => i.kind === 'user');
     if (balance.isBalanceError(stderr)) { this.balanceFailed(reason || stderr, lastUser ? lastUser.text : '', { exited: true }); }

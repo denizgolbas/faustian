@@ -341,6 +341,28 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  // ---- the new agent dialog: a signed-out account starts nothing, its sign-in is offered
+  {
+    const signedIn = [];
+    const usage = { a1: { signedIn: false, read: true }, a2: { signedIn: true, read: true }, a3: { signedIn: false, read: false } };
+    const { area, deps } = await started({ usageOf: (a) => usage[a.id], signIn: (a) => signedIn.push(a.id) });
+    area.openNew('');
+    const r = await area.startNew({ account: 'a1', task: 'x' });
+    check('a signed-out account: refused, no chat made', /oturumu kapalı/.test(r.error || '') && !deps.made, r);
+    check('an account not read yet is not refused for it', (await area.startNew({ account: 'a3', task: 'x' })).ok);
+    check('a signed-in account starts', (await area.startNew({ account: 'a2', task: 'x' })).ok);
+    check('another computer asks there: not refused here', (await area.startNew({ account: 'a1', where: 'mac-mini' })).error === 'Bilgisayar bulunamadı.');
+    area.onMessage({ op: 'newSignIn', account: 'a1' });
+    area.onMessage({ op: 'newSignIn', account: 'zz' });
+    area.onMessage({ op: 'newSignIn', account: 5 });
+    check('"Giriş yap" in the dialog runs the account\'s sign-in, for a known account only', signedIn.join() === 'a1', signedIn);
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    check('page: a signed-out card says "Oturum kapalı"', /a\.expired \? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı'/.test(page));
+    check('page: with it picked the start button is "Giriş yap" and ⌘⏎ starts nothing', /out \? btn\('Giriş yap', 'primary', \(\) => post\(\{ op: 'newSignIn', account: account\.id \}\)\)/.test(page) && /nw\.where === 'here' && signedOut\(nw\.data\.accounts\.find[^\n]*return; \}/.test(page));
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    check('a sign-in that finishes updates an open dialog\'s cards', (ext.match(/if \(ajanlar\) \{ ajanlar\.accountsChanged\(\); \}/g) || []).length >= 3 && /signIn: \(account\) => signIn\(account\)/.test(ext));
+  }
+
   // ---- what the shell's own buttons in a chat may send
   {
     check('skin: undo and open at a line are passed', validSkinMsg({ type: 'revert', item: 't1', index: 0 }) && validSkinMsg({ type: 'openAt', path: 'src/a.js', line: 3 }) && validSkinMsg({ type: 'openAt', path: 'src/a.js', line: null }));
@@ -516,6 +538,25 @@ async function main() {
     const skin = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'chat-skin.js'), 'utf8');
     check('Esc with a chat menu open closes the menu, never rejects the question', /e\.key === 'Escape' && menu && !menu\.hidden\) \{[^}]*menu\.hidden = true; return; \}/.test(skin) && skin.indexOf('menu.hidden = true; return;') < skin.indexOf("e.key === 'Escape' ? 'reject_once'"));
     check('Enter on a button of the chat is the button\'s, not "allow once"', /at\.id !== 'input'\) \{ return; \}/.test(skin));
+  }
+
+  // ---- the chat's subagents pill (media/chat.js, the same in a shell chat and a classic tab)
+  {
+    // Read as lines end on any system (a Windows checkout has CRLF).
+    const chat = fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8').replace(/\r\n/g, '\n');
+    const src = /\n {2}function subsPill\(subs\) \{[\s\S]*?\n {2}\}\n/.exec(chat);
+    const STR = require('../i18n').tables().tr;
+    const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
+    // eslint-disable-next-line no-new-func
+    const pill = src ? new Function('T', 'esc', `${src[0]}; return subsPill;`)(T, (s) => String(s)) : () => '';
+    const text = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    check('the pill is found in the chat page', !!src);
+    check('no subagents: no pill', pill([]) === '');
+    const live = pill([{ state: 'running' }, { state: 'completed' }]);
+    check('a subagent running: a live dot and how many run', /class="dot live"/.test(live) && /1 çalışıyor/.test(text(live)), live);
+    const done = pill([{ state: 'completed' }]);
+    check('every subagent finished: no dot, the pill says so', !/class="dot/.test(done) && text(done) === '1 alt ajan bitti', done);
+    check('the composer draws the pill from it', /\$\{subsPill\(subagents\(\)\)\}/.test(chat));
   }
 
   // ---- the page's files: tokens only, columns that give way
