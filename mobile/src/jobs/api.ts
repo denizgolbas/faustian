@@ -26,11 +26,12 @@ export function useFresh(read: (conn: Connection, alive: () => boolean) => Promi
   const [again, setAgain] = useState(0);
   useEffect(() => {
     if (!connection || status !== 'online' || !focused) { return; }
-    const mine = ++tick.current;
-    const alive = () => mine === tick.current;
+    const counter = tick;
+    const mine = ++counter.current;
+    const alive = () => mine === counter.current;
     read(connection, alive);
     const timer = setInterval(() => read(connection, alive), every);
-    return () => { clearInterval(timer); tick.current++; };
+    return () => { clearInterval(timer); counter.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection, status, focused, again, every, ...deps]);
   return useCallback(() => setAgain((n) => n + 1), []);

@@ -1,7 +1,8 @@
 // What the jobs, accounts, history and code screens work out from the computer's answers.
 import {
-  accountName, accountsFrom, askText, bars, byGroup, clock, emptiest, fileChanges, fillsAt, firstToFill, historyFrom,
-  jobsFrom, markOf, money, numbered, okShare, ruleText, runsFrom, todayRows, untilText, weekStrip,
+  accountName, accountsFrom, askText, bars, byGroup, clock, dayLabel, describeCron, emptiest, fileChanges, fillsAt, firstToFill,
+  freeOrder, historyFrom, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
+  trAtTime, trLocative, untilText, weekStrip,
 } from '../model';
 
 const H = 3600000;
@@ -182,7 +183,6 @@ describe('code', () => {
 });
 
 // ---- Direction B ----
-import { dayLabel, describeCron, freeOrder, nextRows, shortSchedule, trAtTime, trLocative } from '../model';
 
 const TR = { everyDay: 'Her gün', weekdays: 'Hafta içi', everyMinutes: 'Her {0} dakikada', everyHours: 'Her {0} saatte', everyDayAt: 'Her gün {0}', weekdaysAt: 'Hafta içi her gün {0}', onDaysAt: '{0} {1}', once: 'Bir kez', daysLong: ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'] };
 

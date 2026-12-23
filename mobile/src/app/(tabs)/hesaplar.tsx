@@ -9,7 +9,7 @@ import { SPACE, TYPE, usePalette } from '../../b/tokens';
 import { Icon } from '../../chat/b/Icon';
 import { accountColor, Card, DOCK_ROOM, LargeTitle, Note, Pill, ToolLogo, Txt } from '../../chat/b/parts';
 import { useAccounts } from '../../jobs/api';
-import { accountName, byGroup, clock, freeOrder, isFull, trAtTime, type AccountRow, type Limit } from '../../jobs/model';
+import { accountName, byGroup, clock, dayLabel, freeOrder, isFull, trAtTime, type AccountRow, type Limit } from '../../jobs/model';
 import { IS_TR, J, say } from '../../jobs/words';
 import { useLink } from '../../state';
 
@@ -69,6 +69,15 @@ function Segmented({ items, on, onPick }: { items: string[]; on: number; onPick(
 }
 
 /** "2 sa 14 dk" until a time. */
+/** When a full limit opens: "15:00’te açılır", or with the day when it is not today ("yarın 08:47’de açılır"). */
+function opensText(t: number, now: number): string {
+  const at = IS_TR ? trAtTime(clock(t)) : clock(t);
+  const day = dayLabel(t, now, J);
+  if (day === J.todayLower) { return say(J.opensAt, at); }
+  const text = say(J.opensOn, at, day);
+  return text.charAt(0).toLocaleUpperCase(IS_TR ? 'tr' : 'en') + text.slice(1);
+}
+
 function untilWords(t: number, now: number): string {
   const min = Math.max(1, Math.round((t - now) / 60000));
   return min < 60 ? say(J.opensInMin, min) : say(J.opensIn, Math.floor(min / 60), min % 60);
@@ -102,7 +111,7 @@ function AccountCard({ row, computer, now }: { row: AccountRow; computer: string
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }}>
           <Icon name="clock" size={20} color={p.wait} />
           <Text style={{ fontSize: 16, lineHeight: 22, color: p.tx, flexShrink: 1 }}>
-            {say(J.opensAt, IS_TR ? trAtTime(clock(fullest.resetsAt)) : clock(fullest.resetsAt))}
+            {opensText(fullest.resetsAt, now)}
             <Text style={{ color: p.tx2 }}>{` · ${untilWords(fullest.resetsAt, now)}`}</Text>
           </Text>
         </View>
