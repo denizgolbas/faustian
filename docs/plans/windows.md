@@ -53,7 +53,10 @@ A flag in its `product.json` (`faustianStore`, `extension/msstore.js`) makes the
 - the jobs' alarm and the MCP command run through that alias, which outlives the per-version
   install folder.
 
-Write virtualization is off, so agents and terminals write the user's real `AppData` and `HKCU`.
+Write virtualization stays on except for npm's global prefix, pip's install folders, gh's settings
+and `HKCU\Environment` (flexible virtualization, Windows 11 and newer), so what agents and terminals
+install there, and PATH changes, reach every other terminal. Plan B, if the Store refuses the
+`unvirtualizedResources` capability those need: `MSIX_VIRTUALIZATION=full`, no exclusions.
 The `msix` job in `windows.yml` installs the package, smoke-tests it through the alias, updates
 it, removes it and runs the App Certification Kit. `build/windows/STORE.md` is the owner's guide:
 Partner Center, the identity variables, the first submission and updates. The README keeps

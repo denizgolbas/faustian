@@ -1,7 +1,8 @@
 // The Microsoft Store build, without Windows: msstore.js (whether this is the Store build, and the
 // batch lines that go through the app execution alias), cli/launch.js (what the alias's command
-// line is for), the jobs' alarm script and the MCP command in the Store build, and the package
-// version (build/windows/msix-version.js).
+// line is for), the jobs' alarm script and the MCP command in the Store build, the package
+// version (build/windows/msix-version.js), and the manifest's write virtualization, which must stay
+// as narrow as build/windows/STORE-justification.md tells the Store it is.
 // Run: node test/msstore.test.js
 const fs = require('fs');
 const os = require('os');
@@ -82,6 +83,37 @@ for (const bad of ['2.0.0-ci.5', '2.0.0-beta', '2.0.0-beta.0', '2.0.0-beta.300',
   try { msixVersion(bad); } catch { threw = true; }
   check(`${JSON.stringify(bad)} is refused`, threw);
 }
+
+// ---------------------------------------------------------------- the manifest's virtualization
+
+const WIN = path.join(__dirname, '..', '..', 'build', 'windows');
+const manifest = fs.readFileSync(path.join(WIN, 'msix', 'AppxManifest.xml'), 'utf8');
+const justification = fs.readFileSync(path.join(WIN, 'STORE-justification.md'), 'utf8');
+const values = (tag, xml = manifest) => [...xml.matchAll(new RegExp(`<${tag}>([^<]*)</${tag}>`, 'g'))].map((m) => m[1]);
+const dirs = values('virtualization:ExcludedDirectory');
+const keys = values('virtualization:ExcludedKey');
+check('no comment holds "--" (not allowed in XML)', [...manifest.matchAll(/<!--([\s\S]*?)-->/g)].every((m) => !m[1].includes('--')));
+check('the virtualization namespace is declared and ignorable',
+  manifest.includes('xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"') && /IgnorableNamespaces="[^"]*\bvirtualization\b[^"]*"/.test(manifest));
+check('virtualization is not turned off altogether (no desktop6 switches)', !/desktop6:(FileSystem|Registry)WriteVirtualization/.test(manifest));
+check('the excluded folders are exactly the reviewed ones', JSON.stringify(dirs) === JSON.stringify([
+  '$(KnownFolder:RoamingAppData)\\npm', '$(KnownFolder:RoamingAppData)\\Python', '$(KnownFolder:LocalAppData)\\Programs\\Python', '$(KnownFolder:RoamingAppData)\\GitHub CLI',
+]), dirs);
+check('the excluded registry keys are exactly HKCU\\Environment', JSON.stringify(keys) === JSON.stringify(['HKEY_CURRENT_USER\\Environment']), keys);
+const minVersion = (/MinVersion="([\d.]+)"/.exec(manifest) || [])[1] || '';
+const build = Number(minVersion.split('.')[2]);
+check('the package needs Windows 11 (22000), where the exclusions are honoured', build >= 22000, minVersion);
+check('the exclusions need unvirtualizedResources, and runFullTrust stays', /Name="unvirtualizedResources"/.test(manifest) && /Name="runFullTrust"/.test(manifest));
+// Plan B (MSIX_VIRTUALIZATION=full): msix.ps1 drops the marked parts with this same pattern.
+const MARKED = '<!--@unvirtualized-->[\\s\\S]*?<!--@/unvirtualized-->';
+const planB = manifest.replace(new RegExp(MARKED, 'g'), '');
+check('msix.ps1 drops the marked parts with the same pattern', fs.readFileSync(path.join(WIN, 'msix.ps1'), 'utf8').includes(`'${MARKED}'`));
+check('plan B: no exclusions and no unvirtualizedResources, runFullTrust stays', !/<virtualization:|Name="unvirtualizedResources"/.test(planB) && /Name="runFullTrust"/.test(planB));
+check('plan B: still balanced Properties and Capabilities', /<Properties>[\s\S]*<\/Properties>/.test(planB) && /<Capabilities>\s*<rescap:Capability Name="runFullTrust" \/>\s*<\/Capabilities>/.test(planB), planB.slice(planB.indexOf('<Capabilities>')));
+// What the Store is told: every excluded place by the name a person knows it by.
+const known = (d) => d.replace('$(KnownFolder:RoamingAppData)', '%APPDATA%').replace('$(KnownFolder:LocalAppData)', '%LOCALAPPDATA%');
+const unnamed = [...dirs.map(known), 'HKCU\\Environment'].filter((x) => !justification.includes(x));
+check('the justification names every excluded folder and key', !unnamed.length, unnamed);
 
 fs.rmSync(root, { recursive: true, force: true });
 console.log(`${passed} passed, ${failed} failed`);
