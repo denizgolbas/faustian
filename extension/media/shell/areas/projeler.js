@@ -50,6 +50,7 @@
     pr: [['circle', { cx: 6, cy: 6, r: 3 }], ['circle', { cx: 18, cy: 18, r: 3 }], ['line', { x1: 6, y1: 9, x2: 6, y2: 21 }], ['path', { d: 'M13 6h3a2 2 0 0 1 2 2v7' }]],
     grip: [['circle', { cx: 9, cy: 6, r: 1.2 }], ['circle', { cx: 15, cy: 6, r: 1.2 }], ['circle', { cx: 9, cy: 12, r: 1.2 }], ['circle', { cx: 15, cy: 12, r: 1.2 }], ['circle', { cx: 9, cy: 18, r: 1.2 }], ['circle', { cx: 15, cy: 18, r: 1.2 }]],
     mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
+    trash: [['path', { d: 'M4 7h16' }], ['path', { d: 'M9 7V4h6v3' }], ['path', { d: 'M6 7l1 13h10l1-13' }]],
   };
   function icon(name, cls) {
     const parts = (ICONS[name] || []).map(([tag, attrs]) => svg(tag, attrs));
@@ -254,6 +255,25 @@
     return e;
   }
 
+  /**
+   * Projeyi kaldır: asked here first. The project leaves Faustian's list and nothing is deleted,
+   * unless the user ticks "Dosyaları da sil" (its items and their logs; never the code).
+   */
+  async function askRemove(p0) {
+    const got = await F.states.confirm({
+      title: `${p0.title} projesi kaldırılsın mı?`,
+      text: 'Proje Faustian’ın listesinden çıkar. Klasör ve içindeki kod yerinde kalır; aynı klasörde yeni proje açarsan geri gelir.',
+      check: { label: 'Dosyaları da sil', hint: `Projenin öğeleri ve kayıtları ${p0.personal ? '~/.faustian/projects' : '.faustian/project'} içinden silinir. Kod dosyalarına dokunulmaz. Geri alınamaz.` },
+      yes: { text: 'Projeyi kaldır', danger: true },
+      no: 'Vazgeç',
+    });
+    if (got) { post({ op: 'removeProject', project: p0.id, files: got.checked === true }); }
+  }
+  /** The small button on a project's row that asks to remove it. */
+  function removeBtn(p0) {
+    return h('button', { class: 'rm', type: 'button', title: 'Projeyi kaldır', 'aria-label': `${p0.title}: Projeyi kaldır`, onclick: (e) => { e.stopPropagation(); askRemove(p0); } }, icon('trash'));
+  }
+
   /** Left column of 4a and 4b: projects, and the sub-projects of the selected one. */
   function pnav() {
     const nav = h('aside', 'panel pnav');
@@ -270,7 +290,7 @@
       const groups = subs.filter((x) => q.children(x.id).length).length;
       const line = groups ? `${groups} alt proje · ${count} öğe` : `${count} öğe`;
       if (n && !on && nav.lastChild && nav.lastChild.classList.contains('sp')) { nav.append(d('gap')); }
-      const row = d(`pj-p clk${on && fid === q.rootId ? ' on' : ''}`, (() => { const saved = P; P = q; const r = bigring(q.root); P = saved; return r; })(), d('grow', d('nm', p0.title), d('s', line)));
+      const row = d(`pj-p clk${on && fid === q.rootId ? ' on' : ''}`, (() => { const saved = P; P = q; const r = bigring(q.root); P = saved; return r; })(), d('grow', d('nm', p0.title), d('s', line)), removeBtn(p0));
       if (on && fid !== q.rootId) { row.classList.add('on'); row.style.background = 'transparent'; row.style.boxShadow = 'none'; }
       row.addEventListener('click', () => ui({ project: p0.id, node: on ? q.rootId : '', item: '' }));
       nav.append(row);
@@ -300,7 +320,7 @@
   /** Left column of 4-projeler: the projects, the sub-projects of the selected one as plain lines. */
   function plist() {
     const nav = h('aside', 'panel plist');
-    nav.append(d('row', s('h-label grow', 'Projeler'), h('button', { class: 'btn ghost sm', type: 'button', onclick: () => post({ op: 'newProject' }) }, plusIcon())));
+    nav.append(d('row', s('h-label grow', 'Projeler'), h('button', { class: 'btn ghost sm', type: 'button', title: 'Yeni proje', 'aria-label': 'Yeni proje', onclick: () => post({ op: 'newProject' }) }, plusIcon())));
     nav.firstChild.style.padding = '2px 10px 10px';
     const fid = focus().id;
     for (const p0 of D.projects) {
@@ -309,7 +329,7 @@
       const agents = new Set(q.items.flatMap((x) => ((x.runtime && x.runtime.chats) || []).filter((c) => c.role === 'worker' && !c.ended).map((c) => c.nickname)));
       const openCount = q.items.filter((x) => x.id !== q.rootId && !['accepted', 'dropped'].includes(x.status) && !q.children(x.id).length).length;
       const saved = P; P = q; const ring = bigring(q.root, 'bigring'); P = saved;
-      const row = d(`pj-p clk${on ? ' on' : ''}`, ring, d('grow', d('nm', p0.title), d('s', `${agents.size} ajan · ${openCount} açık`)));
+      const row = d(`pj-p clk${on ? ' on' : ''}`, ring, d('grow', d('nm', p0.title), d('s', `${agents.size} ajan · ${openCount} açık`)), removeBtn(p0));
       row.addEventListener('click', () => ui({ project: p0.id, node: on ? q.rootId : '', item: '' }));
       nav.append(row);
       if (on) {
