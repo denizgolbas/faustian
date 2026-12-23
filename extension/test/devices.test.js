@@ -21,6 +21,8 @@ let failed = 0;
 let passed = 0;
 const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra || '')); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits until `fn` gives something true, looking every 20 ms; false once `ms` have passed. */
+const waitFor = async (fn, ms = 10000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) { return v; } await sleep(20); } };
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 
 const RUNTIMES = {
@@ -94,18 +96,19 @@ async function testFrameSource() {
   const slow = [];
   src.watch('fast', (f, seq) => { fast.push(seq); setImmediate(() => src.ack('fast')); });
   src.watch('slow', (f, seq) => { slow.push(seq); });
-  await sleep(400);
-  check('frames: a viewer that acknowledges gets many', fast.length >= 3, String(fast.length));
+  // However slow the timers of a busy machine, three new frames come; the slow viewer saw only the first.
+  check('frames: a viewer that acknowledges gets many', await waitFor(() => fast.length >= 3), String(fast.length));
   check('frames: a viewer that does not gets one, never a backlog', slow.length === 1, String(slow.length));
   src.ack('slow');
   check('frames: an acknowledgement brings the newest at once', slow.length === 2 && slow[1] === src.seq, `${slow} ${src.seq}`);
   check('frames: equal frames are not sent again', src.stats.dropped > 0 || src.stats.frames === src.seq);
   src.unwatch('fast');
   src.unwatch('slow');
-  await sleep(250);
+  const stopped = await waitFor(() => !src.running);
   const n = shotN;
-  await sleep(150);
-  check('frames: the source stops after its last viewer leaves', !src.running && shotN === n);
+  // Stopped: no screenshot comes in the time of a few more (one each 150 ms while running).
+  await sleep(500);
+  check('frames: the source stops after its last viewer leaves', stopped && shotN === n, `${stopped} ${n} ${shotN}`);
 }
 
 function sampleProjects() {
@@ -341,7 +344,11 @@ async function testRuns() {
   check('tools: found on the given path', env.tools().npx === npx, env.tools().npx);
   const fake = fakeIos();
   const state = {};
-  const runs = new Runs({ state, save: () => {}, log: () => {}, ios: fake, metroLinger: 200 });
+  const metroLog = [];
+  const runs = new Runs({ state, save: () => {}, log: (what, data) => { if (/^metro/.test(what)) { metroLog.push(`${what} ${data.port}${data.code !== undefined ? ` ${data.code}` : ''}`); } }, ios: fake, metroLinger: 200 });
+  // Metro runs in a process group of its own: however this test ends, it is stopped, never left
+  // holding its port for the next run of the test.
+  process.on('exit', () => runs.close());
   const root = path.join(HOME, 'work');
   const appA = path.join(root, 'mobile');
   // A second worktree of the same app.
@@ -376,7 +383,7 @@ async function testRuns() {
   check('second run, same fingerprint: no native build', done2.state === 'running' && builds() === b1 && done2.native === false, `${done2.state} ${builds()} ${b1}`);
   check('second run: the old run of the same configuration was replaced', runs.get(r1.id).state === 'stopped');
   check('second run: quick (under 5 seconds)', Date.now() - t0 < 5000, String(Date.now() - t0));
-  check('second run: the same Metro', done2.metroPort === done1.metroPort && runs.metroList().length === 1);
+  check('second run: the same Metro', done2.metroPort === done1.metroPort && runs.metroList().length === 1, `${done1.metroPort} ${done2.metroPort} ${JSON.stringify(runs.metroList())} ${metroLog.join(', ')}`);
   fs.writeFileSync(path.join(appA, 'native.txt'), 'h2');
   const r3 = runs.start(cfg(appA), dev(0));
   const done3 = await until(r3.id, ['running', 'failed']);
@@ -386,7 +393,7 @@ async function testRuns() {
   const done4 = await until(r4.id, ['running', 'failed']);
   check('two worktrees: two Metro servers on two ports', done4.state === 'running' && done4.metroPort !== done3.metroPort && runs.metroList().length === 2, JSON.stringify(runs.metroList()));
   check('two worktrees: two derived data folders', runs.derivedData(appA) !== runs.derivedData(appB));
-  check('Metro ports are kept per folder', state.metroPorts[appA] === done1.metroPort && state.metroPorts[appB] === done4.metroPort);
+  check('Metro ports are kept per folder', state.metroPorts[appA] === done1.metroPort && state.metroPorts[appB] === done4.metroPort, `${JSON.stringify(state.metroPorts)} ${done1.metroPort} ${done4.metroPort}`);
   const reloaded = await runs.reload(r4.id);
   check('reload goes through Metro', reloaded && runs.logs(r4.id).lines.some((l) => /reload sent to Metro/.test(l.text)));
   const logs = runs.logs(r3.id, { filter: 'building' });
@@ -394,8 +401,8 @@ async function testRuns() {
   runs.stop(r3.id);
   runs.stop(r4.id);
   check('stop: the app is terminated', fake.calls.some((c) => c[0] === 'terminate' && c[2] === 'com.maki.app'));
-  await sleep(600);
-  check('Metro stops a while after the last run of its folder', runs.metroList().length === 0, JSON.stringify(runs.metroList()));
+  const metroGone = await waitFor(() => runs.metroList().length === 0);
+  check('Metro stops a while after the last run of its folder', metroGone, JSON.stringify(runs.metroList()));
   // A run that fails: the error is kept.
   fake.openUrl = async () => { throw new Error('Simulator device failed to open maki://'); };
   fs.writeFileSync(path.join(appA, 'native.txt'), 'h2');
@@ -421,3 +428,5 @@ async function main() {
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });
+// Ended from outside (test/run.js's time limit): the exit handlers still stop what was started.
+process.on('SIGTERM', () => process.exit(1));

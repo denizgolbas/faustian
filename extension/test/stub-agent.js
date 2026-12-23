@@ -3,6 +3,8 @@
 //   REPLY: text                    says the text
 //   PERMIT: {json toolCall}        asks permission for that tool call; says how it was answered
 //   SLEEP: ms                      waits
+//   AWAIT: file                    waits until the file exists (or the turn is cancelled): a test
+//                                  ends a long turn when it is ready, not after a guessed time
 //   HANG                           never ends the turn, and ignores session/cancel
 //   USAGE: n                       reports n tokens for the turn
 //   FAIL: reason                   ends its reply with OUTCOME: failed: reason
@@ -105,6 +107,7 @@ async function prompt(id, params) {
     if (cmd === 'USAGE') { usage = Number(arg) || 0; }
     if (cmd === 'FAIL') { fail = arg || 'stub failure'; }
     if (cmd === 'SLEEP') { await new Promise((r) => setTimeout(r, Number(arg) || 0)); }
+    if (cmd === 'AWAIT') { while (!me.cancelled && !fs.existsSync(String(arg || '').trim())) { await new Promise((r) => setTimeout(r, 50)); } }
     if (cmd === 'UPDATE') { write({ method: 'session/update', params: { sessionId, update: JSON.parse(arg) } }); }
     if (cmd === 'SPAWN') {
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
