@@ -33,6 +33,30 @@ function chatRow(x) {
   };
 }
 
+/**
+ * Why a computer could not be reached, as a word key (i18n-machines.js mcWhy.*): the known errors
+ * of remote/ws.js, remote/peers.js and Node's sockets, never shown as they came. '' for no error.
+ */
+const WHY = [
+  [/timed? ?out|ETIMEDOUT/i, 'timeout'],
+  [/ECONNREFUSED|refused/i, 'refused'],
+  [/EHOSTUNREACH|ENETUNREACH|unreachable/i, 'unreachable'],
+  [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, 'notFound'],
+  [/ECONNRESET|socket hang up|closed/i, 'reset'],
+  [/^off$|not accepting/i, 'off'],
+  [/unknown-machine|revoked|not paired/i, 'revoked'],
+  [/no answer/i, 'timeout'],
+  [/bad address|not a WebSocket/i, 'badAddress'],
+  [/handshake|wrong key|signature|fingerprint|certificate/i, 'identity'],
+  [/version|protocol/i, 'version'],
+];
+function whyKey(error) {
+  const s = String(error || '').trim();
+  if (!s) { return ''; }
+  const hit = WHY.find(([re]) => re.test(s));
+  return `mcWhy.${hit ? hit[1] : 'unknown'}`;
+}
+
 const ON = 'charts.green';
 const OFF = 'disabledForeground';
 
@@ -48,10 +72,12 @@ function model(s, { t, when }) {
   const phones = s.phones || [];
   if (!list.length && !phones.length) { return []; }
   const access = s.access || { on: false };
+  const until = access.expiresAt && access.expiresAt < 8.64e15 ? when(access.expiresAt) : '';
   const rows = [{
     kind: 'here', id: 'here', label: s.name,
-    description: `${t('mcThisComputer')} · ${access.on ? t('mcTreeAccessOn', when(access.expiresAt)) : t('mcTreeAccessOff')}`,
-    tooltip: `${t('mcThisComputer')}: ${s.name}\n${access.on ? t('mcAccessOnTip', when(access.expiresAt)) : t('mcAccessOffTip')}`,
+    // Access with no end time (0 hours: the latest time a Date holds) has no time to say.
+    description: `${t('mcThisComputer')} · ${access.on ? (until ? t('mcTreeAccessOn', until) : t('mcTreeAccessOnEver')) : t('mcTreeAccessOff')}`,
+    tooltip: `${t('mcThisComputer')}: ${s.name}\n${access.on ? (until ? t('mcAccessOnTip', until) : t('mcAccessOnEverTip')) : t('mcAccessOffTip')}`,
     icon: 'device-desktop', color: access.on ? ON : undefined,
     contextValue: `here ${access.on ? 'accessOn' : 'accessOff'}`,
   }];
@@ -90,7 +116,7 @@ function computer(m, { t, when }) {
     kind: 'computer', id: `computer:${m.id}`, machine: m.id, label: m.name,
     description: [status, t('mcTreeCan', t(LEVEL[canThere] || LEVEL.none)), m.online || running ? t('mcRunningAgents', running) : ''].filter(Boolean).join(' · '),
     tooltip: [m.name, status, t('mcCanThere', t(LEVEL[canThere] || LEVEL.none)), t('mcCanHere', t(LEVEL[canHere] || LEVEL.none)),
-      m.version ? t('mcVersion', m.version) : '', m.error && !m.online ? t('mcError', m.error) : ''].filter(Boolean).join('\n'),
+      m.version ? t('mcVersion', m.version) : '', m.error && !m.online ? t('mcError', t(whyKey(m.error))) : ''].filter(Boolean).join('\n'),
     icon: m.online ? 'circle-filled' : 'circle-outline', color: m.online ? ON : OFF,
     contextValue: flags.join(' '),
     expanded: true,
@@ -148,4 +174,4 @@ class ComputersTree {
   }
 }
 
-module.exports = { model, chatRow, ComputersTree };
+module.exports = { model, chatRow, whyKey, ComputersTree };

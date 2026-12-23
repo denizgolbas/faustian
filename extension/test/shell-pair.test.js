@@ -143,7 +143,7 @@ async function panelPart() {
   check('no way is chosen at first (Hepsi)', d.phone.method === '');
   check('a ready way can be chosen', byId('lan').ready === true && byId('lan').why === '', byId('lan'));
   check('the quick tunnel waiting for Cloudflare is not ready, and says why in Turkish', byId('cloudflareQuick').ready === false && byId('cloudflareQuick').state === 'başlıyor' && byId('cloudflareQuick').why === TR.remoteNotYet, byId('cloudflareQuick'));
-  check('an error without Turkish words is shown as it came', byId('cloudflareNamed').why === 'the token was refused', byId('cloudflareNamed'));
+  check('an error without Turkish words is said in Turkish, with the hub\'s words kept for the tooltip', /^Açılamadı/.test(byId('cloudflareNamed').why) && byId('cloudflareNamed').raw === 'the token was refused', byId('cloudflareNamed'));
   check('Cloudflare refusing new tunnels is said in Turkish', pair.methodWhy(way('cloudflareQuick', 'starting', cf.REFUSED)) === TR.remoteRefused && pair.methodWhy(way('cloudflareQuick', 'starting', cf.NOT_PUBLISHED)) === TR.remoteNotPublished);
   check('a way installing with no error says what it waits for', /cloudflared kuruluyor/.test(pair.methodWhy(way('cloudflareQuick', 'installing'))));
 

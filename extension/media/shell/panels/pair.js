@@ -67,12 +67,12 @@
    * One way to choose for the code: a button, pressed when it is the one chosen. A way that is not
    * ready stays in the list, not choosable, with why under its name.
    */
-  function wayRow(name, sub, state, { ready, picked, why, ic, pick }) {
+  function wayRow(name, sub, state, { ready, picked, why, raw, ic, pick }) {
     const r = el('button', `e-pr${ready ? ' on' : ''}${picked ? ' pick' : ''}`);
     r.type = 'button';
     r.setAttribute('aria-pressed', picked ? 'true' : 'false');
     r.disabled = !ready && !picked;
-    if (!ready && why) { r.title = why; }
+    if (!ready && why) { r.title = raw ? `${why}\n${raw}` : why; }
     const i = el('span', 'ic'); i.append(icon(ic));
     const mid = el('div', 'mid');
     mid.append(el('div', 'n', `${picked ? '✓ ' : ''}${name}`), el('div', 's', sub || '—'));
@@ -94,7 +94,7 @@
       list.append(wayRow('Hepsi', 'Hazır olan her yol', up ? `${up} hazır` : 'hazır yok', { ready: true, picked: !d.phone.method, ic: 'link', pick: () => post({ op: 'method', method: '' }) }));
     }
     for (const m of ways) {
-      list.append(wayRow(m.name, m.url, m.state, { ready: m.ready, picked: m.id === d.phone.method, why: m.why, ic: 'wifi', pick: () => post({ op: 'method', method: m.id }) }));
+      list.append(wayRow(m.name, m.url, m.state, { ready: m.ready, picked: m.id === d.phone.method, why: m.why, raw: m.raw, ic: 'wifi', pick: () => post({ op: 'method', method: m.id }) }));
     }
     if (!ways.length) { list.append(el('div', 'e-none', d.busy ? 'Telefon erişimi açılıyor…' : 'Telefon erişimi açılınca yollar burada görünür.')); }
     b.append(list);
@@ -166,7 +166,7 @@
       ways.append(qrBox(d), col);
       l.append(ways);
     }
-    if (d.error) { l.append(el('div', 'e-err', d.error)); }
+    if (d.error) { const e = el('div', 'e-err', d.error); if (d.errorRaw) { e.title = d.errorRaw; } l.append(e); }
     l.append(codeBox(d));
     return l;
   }
@@ -217,7 +217,8 @@
       const opts = el('div', 'e-opts');
       const o = el('div', 'e-opt');
       const tx = el('div', 'grow');
-      tx.append(document.createTextNode('Telefon erişimi'), el('span', 'd', d.phone.on ? `Açık ${until(d.phone.expiresAt)} · ${d.phone.phones} telefon bağlı` : 'Kapalı: eşleştirme açar'));
+      // No end time (0 hours, or the time is up with whenExpired 'pairing'): süresiz.
+      tx.append(document.createTextNode('Telefon erişimi'), el('span', 'd', d.phone.on ? `${d.phone.expiresAt ? `Açık ${until(d.phone.expiresAt)}` : 'Süresiz açık'} · ${d.phone.phones} telefon bağlı` : 'Kapalı: eşleştirme açar'));
       o.append(tx, el('span', `tag ${d.phone.on ? 'run' : 'idle'}`, d.phone.on ? 'AÇIK' : 'KAPALI'));
       opts.append(o);
       r.append(opts);
@@ -306,7 +307,7 @@
     const note = el('span', 'grow');
     note.append(document.createTextNode(d.tab === 'phone' ? 'Telefonları sonra Bilgisayarlar’dan kaldırabilirsin. ' : 'İzinleri sonra Bilgisayarlar’dan değiştirebilirsin. '));
     const acc = d.tab === 'phone' ? d.phone : d.access;
-    note.append(el('span', 'e-ft2', acc.on ? `· Erişim ${acc.expiresAt ? `${S.hhmm(acc.expiresAt)}’e kadar` : ''} açık · Ayarlar’dan değişir` : `· Erişim ${d.access.hours} saat açık kalır · Ayarlar’dan değişir`));
+    note.append(el('span', 'e-ft2', acc.on ? `· Erişim ${acc.expiresAt ? `${S.hhmm(acc.expiresAt)}’e kadar açık` : 'süresiz açık'} · Ayarlar’dan değişir` : `· Erişim ${d.access.hours ? `${d.access.hours} saat açık kalır` : 'süresiz açık kalır'} · Ayarlar’dan değişir`));
     ft.append(note);
     if (d.paired) {
       ft.append(btn('Kapat', '', () => S.closePanel()), btn('Bilgisayarlar’a git', 'primary', () => post({ op: 'computers' })));

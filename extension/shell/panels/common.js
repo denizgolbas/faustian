@@ -6,6 +6,11 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** A text for the page: a string, cut. */
 const str = (v, max = 120) => (typeof v === 'string' ? v : v == null ? '' : String(v)).slice(0, max);
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/**
+ * When an access ends, for the page: null when it has no end (0 hours sets the latest time a Date
+ * holds, 8.64e15, and whenExpired 'pairing' sets it once the time is up) or none was given.
+ */
+const endOf = (v) => (typeof v === 'number' && v > 0 && v < 8.64e15 ? v : null);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 /** The tools the page has logos for (media/tools/*.svg and the frame's). */
 const TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'deepseek'];
@@ -78,4 +83,4 @@ function ago(ms, now = Date.now()) {
   return days === 1 ? 'dün' : `${days} gün`;
 }
 
-module.exports = { HEX, str, num, clamp, TOOLS, toolOf, WINDOW_NAMES, WEEKLY, accountRows, folderName, DAYS, DAYS_SHORT, hhmm, whenAhead, ago };
+module.exports = { HEX, str, num, endOf, clamp, TOOLS, toolOf, WINDOW_NAMES, WEEKLY, accountRows, folderName, DAYS, DAYS_SHORT, hhmm, whenAhead, ago };
