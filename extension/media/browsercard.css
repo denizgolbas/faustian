@@ -1,0 +1,32 @@
+/* The preview's browser cards (see browsercard.js): the bar over the page and the strip's cards. */
+.bcard { position: relative; }
+.bcard .bx { position: absolute; top: 3px; right: 4px; z-index: 2; border: 0; background: color-mix(in srgb, var(--vscode-editor-background) 70%, transparent); color: var(--muted); font-size: 13px; line-height: 1; cursor: pointer; padding: 2px 4px; border-radius: 5px; opacity: 0; transition: opacity .12s; }
+.bcard:hover .bx, .bcard.on .bx { opacity: 1; }
+.bcard .bx:hover { background: var(--line); color: var(--vscode-foreground); }
+.bthumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; max-width: none; max-height: none; }
+.bthumb .bhost { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); padding: 0 6px; text-align: center; }
+.bthumb .bhost svg, .bthumb .bhost .bfav { width: 20px; height: 20px; object-fit: contain; }
+.bthumb .bhost small { font-size: 10.5px; overflow-wrap: anywhere; }
+.bthumb .bspin { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: bslide 1s linear infinite; }
+.bplus { flex: none; font: inherit; font-size: 11.5px; font-weight: 500; border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 10px; padding: 7px 6px; cursor: pointer; }
+.bplus:hover { color: var(--vscode-foreground); border-color: var(--muted); background: var(--soft); }
+
+#main.browser { display: flex; flex-direction: column; overflow: hidden; }
+#main .bbar { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+#main .bbtn { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid transparent; background: transparent; color: var(--vscode-foreground); border-radius: 7px; cursor: pointer; padding: 0; }
+#main .bbtn svg { width: 15px; height: 15px; }
+#main .bbtn:hover:not(:disabled) { background: var(--soft); border-color: var(--line); }
+#main .bbtn:disabled { opacity: .35; cursor: default; }
+#main .baddr { flex: 1; min-width: 80px; margin: 0 4px; }
+#main .baddr input { width: 100%; font: inherit; font-size: 12px; color: var(--vscode-input-foreground, var(--vscode-foreground)); background: var(--vscode-input-background, var(--soft)); border: 1px solid var(--line); border-radius: 7px; padding: 4px 10px; outline: none; }
+#main .baddr input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent); }
+#main .bload { flex: none; height: 2px; background: transparent; }
+#main .bload.on { background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: bslide 1.1s linear infinite; }
+@keyframes bslide { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+/* The page is drawn over this area by the editor; under it, the page's last picture. */
+#main .bview { flex: 1; position: relative; min-height: 0; background: var(--vscode-editor-background) center top / cover no-repeat; display: flex; flex-direction: column; }
+#main .bview .bnote { margin: auto; max-width: 420px; padding: 8px 14px; border-radius: 8px; background: color-mix(in srgb, var(--vscode-editor-background) 88%, transparent); color: var(--muted); font-size: 11.5px; text-align: center; }
+#main .bview .bnote:empty { display: none; }
+#main .bview .bnote.err { color: var(--vscode-errorForeground, #f48771); }
+#main .bview .bnote.fallback { margin: 0; max-width: none; border-radius: 0; text-align: left; padding: 4px 12px; border-bottom: 1px solid var(--line); background: none; }
+#main .bview iframe { flex: 1; width: 100%; border: 0; background: #fff; }

@@ -10,6 +10,9 @@
     "vscode": "^1.90.0"
   },
   "main": "./extension.js",
+  "scripts": {
+    "test": "node test/run.js"
+  },
   "activationEvents": [
     "onStartupFinished",
     "onWebviewPanel:faustianChat",
@@ -169,6 +172,12 @@
         "title": "%cmd.showSimulator%",
         "category": "Faustian",
         "icon": "$(device-mobile)"
+      },
+      {
+        "command": "faustian.previewBrowser",
+        "title": "%cmd.previewBrowser%",
+        "category": "Faustian",
+        "icon": "$(globe)"
       },
       {
         "command": "faustian.run",
@@ -762,6 +771,11 @@
           "command": "faustian.showSimulator",
           "when": "activeWebviewPanelId == 'faustianPreview'",
           "group": "navigation@1"
+        },
+        {
+          "command": "faustian.previewBrowser",
+          "when": "activeWebviewPanelId == 'faustianPreview'",
+          "group": "navigation@2"
         },
         {
           "command": "faustian.kod.viewCode",

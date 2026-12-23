@@ -20,6 +20,7 @@
   "views.previews": "Previews",
   "cmd.toggleAutoPreview": "Switch Auto Preview",
   "cmd.showSimulator": "Show Device In Preview",
+  "cmd.previewBrowser": "Open A Web Page In Preview",
   "cfg.auto": "Show files an agent writes beside its chat, by themselves.",
   "cfg.auto.off": "Never",
   "cfg.auto.media": "Images and Markdown",
