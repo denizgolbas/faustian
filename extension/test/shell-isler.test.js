@@ -128,14 +128,74 @@ async function main() {
     check('the waiting run has a live "Sohbeti aç" and says it stopped', j.runs[0].live && j.runs[0].you && /durdu$/.test(j.runs[0].took), j.runs[0]);
     check('its question is answered once: allow once or reject, never always', j.permission && j.permission.options.map((o) => o.kind).join() === 'allow_once,reject_once', j.permission);
     check('when: words, next three, missed, machine', j.when.nexts.length === 3 && j.when.nexts[0] === 'Per 24 09:00' && /uyanınca 1 kez/.test(j.when.missed) && j.when.machine === 'mac-mini', j.when);
-    check('rights: allowed, never, the rest asks', j.allow.join() === "dosya okur,git log *,web'e bakar" && j.deny.join() === 'dosya siler' && j.otherwise === 'sorar', [j.allow, j.deny]);
-    check('limits from the job', JSON.stringify(j.limits.map((x) => x[1])) === JSON.stringify(['15 dk', '40', '3,0 M', '$2,00', '2 çalışma', '%15']), j.limits);
+    check('rights: allowed, never, the rest asks', j.allow.join() === "dosya okur,git log,web'e bakar" && j.deny.join() === 'dosya siler' && j.otherwise === 'sorar', [j.allow, j.deny]);
+    check('limits from the job as drawn: no token row when the job sets none, whole dollars', JSON.stringify(j.limits.map((x) => x[1])) === JSON.stringify(['15 dk', '40', '$2', '2 çalışma', '%15']), j.limits);
+    const tokens = shaped({ defs: new Map([...DEFS, ['sabah', { ...DEFS.get('sabah'), definition: { ...DEFS.get('sabah').definition, limits: { maxTokens: 500000, maxCost: 1.5 } } }]]) }).job.limits;
+    check('a token limit the job sets is shown, cents too', tokens.some((x) => x[0] === 'Token' && x[1] === '500 B') && tokens.some((x) => x[0] === 'Maliyet' && x[1] === '$1,50'), tokens);
+    check('"Faustian kapalıyken" only when the job does not run then', j.when.closed === '' && shaped({ overview: { ...OVERVIEW, jobs: OVERVIEW.jobs.map((x) => (x.id === 'sabah' ? { ...x, whenClosed: false } : x)) } }).job.when.closed === 'çalışmaz');
+    check('a failed run says why in Turkish, the reason kept for "ayrıntı"', j.runs[5].text === 'Ajan başaramadı: tests failed' && j.runs[5].raw === 'the agent: tests failed', j.runs[5]);
+    check('an ok run has no "ayrıntı"', j.runs[1].raw === '', j.runs[1]);
     check('fallbacks: the account, then the spare', j.fallbacks.map((f) => f.label).join() === 'Claude İş,Codex İş', j.fallbacks);
     const other = shaped({ selected: 'gece' });
     check('another job can be chosen', other.selected === 'gece' && other.job.id === 'gece' && other.job.permission === null);
     check('a job that is gone falls back to the first', shaped({ selected: 'yok' }).selected === 'sabah');
     const empty = isler.shape({ overview: { ...OVERVIEW, jobs: [] }, history: [], defs: new Map(), now: NOW, accounts: ACCOUNTS, toolName });
     check('no jobs: no groups, no job, no rows', !empty.groups.length && empty.job === null && !empty.rows.length && empty.ready);
+  }
+
+  // ---- review notes on 7-isler: the task alone, "Hep izin ver", what it asks about, errors in Turkish
+  {
+    // Schedules as said.
+    check('"hafta içi her sabah 9\'da"', isler.scheduleWords({ cron: '0 9 * * 1-5' }).long === "hafta içi her sabah 9'da");
+    check('the Turkish ending follows the number', isler.scheduleWords({ cron: '0 14 * * *' }).long === "her gün 14'te" && isler.scheduleWords({ cron: '0 2 * * *' }).long === "her gece 2'de" && isler.scheduleWords({ cron: '30 17 * * *' }).long === "her gün 17.30'da" && isler.scheduleWords({ cron: '40 20 * * *' }).long === "her akşam 20.40'ta");
+    const twice = isler.scheduleWords({ cron: '30 9,17 * * 1-5' });
+    check('twice a day', twice.short === 'Hafta içi 09:30, 17:30' && twice.long === "hafta içi her gün 9.30 ve 17.30'da", twice);
+    check('some days', isler.scheduleWords({ cron: '0 14 * * 1,3' }).long === "her pazartesi, çarşamba 14'te");
+
+    // The folder chip.
+    check('the folder chip: main is "ana dal", jobs have no worktree', isler.folderWords('main') === 'ana dal, worktree yok' && isler.folderWords('fix/x') === 'fix/x, worktree yok' && isler.folderWords(null) === 'git yok');
+    check('the chip reads the branch it is given', shaped({ branches: new Map([['/w/makierp', 'main']]) }).job.chips.folder.s === 'ana dal, worktree yok');
+
+    // Allowed commands put together as drawn.
+    check('"git log / status", "gh pr list / view"', isler.allowWords(['read', 'execute:git log *', 'execute:git status *', 'execute:gh pr list *', 'execute:gh pr view *', 'fetch']).join() === "dosya okur,git log / status,gh pr list / view,web'e bakar");
+
+    // What it asks about.
+    const asks = isler.asksAbout({ allow: ['read', 'execute:git log *', 'fetch'], deny: [] }, ['gh pr comment 1904 --body x', 'git push origin main', 'git log -5', 'gh pr comment 7'], '/w/makierp');
+    check('it asks about writing files and the commands its runs asked for, not the allowed ones', asks.join() === 'dosya yazar,dosya siler,gh pr comment,git push', asks);
+    check('with no command asked yet, "başka komutlar"', isler.asksAbout({ allow: ['read', 'fetch'] }, [], '/w').includes('başka komutlar'));
+    check('a job that may do everything asks about nothing listed', isler.asksAbout({ allow: ['read', 'edit', 'delete', 'execute', 'fetch'] }, ['git push'], '/w').length === 0);
+    check('reading and the web are asked about when not allowed', isler.asksAbout({ allow: [] }, [], '/w').join() === "dosya okur,dosya yazar,dosya siler,başka komutlar,web'e bakar");
+    check('denied kinds are not "asked"', !isler.asksAbout({ allow: [], deny: ['edit', 'execute'] }, [], '/w').some((x) => x === 'dosya yazar' || x === 'başka komutlar'));
+    const recs = new Map([...RECORDS, ['r-tue', { reply: '7 açık PR', asked: ['git push origin main'] }]]);
+    const withAsk = shaped({ records: recs, permission: { ...PERMISSION, toolKind: 'execute', detail: 'gh pr comment 1904 --body x' } }).job;
+    check('the chosen job lists "Sorar" from its rules, its card and its runs', withAsk.asks.join() === 'dosya yazar,gh pr comment,git push', withAsk.asks);
+    const rejects = shaped({ defs: new Map([...DEFS, ['sabah', { ...DEFS.get('sabah'), definition: { ...DEFS.get('sabah').definition, permissions: { allow: ['read'], otherwise: 'reject' } } }]]) }).job;
+    check('a job that refuses the rest asks about nothing', rejects.asks.length === 0 && rejects.otherwise === 'reddeder');
+
+    // "Hep izin ver": the rule it would add.
+    check('a command: its first words', isler.alwaysRule({ toolKind: 'execute', detail: 'gh pr comment 1904 --body x' }, '/w') === 'execute:gh pr comment *' && isler.alwaysRule({ toolKind: 'execute', detail: 'git push origin main' }, '/w') === 'execute:git push *' && isler.alwaysRule({ toolKind: 'execute', detail: 'npm test -- pricing' }, '/w') === 'execute:npm test *');
+    check('a one-word command only as it is', isler.alwaysRule({ toolKind: 'execute', detail: 'rm -rf build' }, '/w') === 'execute:rm -rf build');
+    check('no rule for commands with operators or wildcards', isler.alwaysRule({ toolKind: 'execute', detail: 'git log | sh' }, '/w') === null && isler.alwaysRule({ toolKind: 'execute', detail: 'rm *' }, '/w') === null);
+    check('a web page: its host', isler.alwaysRule({ toolKind: 'fetch', detail: 'https://Example.com/a?b' }, '/w') === 'fetch:example.com');
+    check('a file in the job\'s folder: inside it only; outside: no rule', isler.alwaysRule({ toolKind: 'edit', detail: '/w/makierp/a.txt' }, '/w/makierp') === 'edit:inside' && isler.alwaysRule({ toolKind: 'edit', detail: '/etc/hosts' }, '/w/makierp') === null);
+    check('an unknown kind, no rule', isler.alwaysRule({ toolKind: 'other', detail: 'x' }, '/w') === null && isler.alwaysRule({ title: 'x' }, '/w') === null);
+    const card = shaped({ permission: { ...PERMISSION, toolKind: 'execute', detail: 'gh pr comment 1904 --body x' } }).job.permission;
+    check('the card says what it wants to do and offers "Hep izin ver"', card.wants === 'Çalıştırmak istiyor' && card.always && card.always.words === 'gh pr comment', card);
+    const noAlways = shaped().job.permission;
+    check('without a narrow rule there is no "Hep izin ver"', noAlways.always === null && noAlways.wants === 'İzin istiyor', noAlways);
+
+    // Errors in Turkish, the reason kept.
+    const f = (r) => isler.failWords(r).text;
+    check('model not offered', f('model: Opus 5.5 is not offered by this agent now') === 'Opus 5.5 modeli bu ajanda yok' && isler.failWords('model: Opus 5.5 is not offered by this agent now').raw === 'model: Opus 5.5 is not offered by this agent now');
+    check('mode and effort not offered', f('mode: plan is not offered by this agent now') === 'plan modu bu ajanda yok' && f('effort: high is not offered by this agent now') === 'high düşünme düzeyi bu ajanda yok');
+    check('not signed in', f('the agent could not start: Authentication required') === 'Hesapta oturum açık değil: yeniden giriş yap' && f('the agent exited (1): Not logged in · Please run /login') === 'Hesapta oturum açık değil: yeniden giriş yap' && f('Invalid API key') === 'Hesapta oturum açık değil: yeniden giriş yap');
+    check('limit and quota', f('quota: 96% used') === 'Hesap sınırına geldi (%96 kullanıldı)' && f("the agent exited (1): Claude AI usage limit reached|1766491200") === 'Hesabın kullanım sınırı doldu' && f('429 Too Many Requests') === 'Hesabın kullanım sınırı doldu');
+    check('timeout', f('timeout: 15 min') === 'Süre doldu (15 dk)' && f('the agent could not start: request timed out') === 'Zaman aşımı');
+    check('process exited', f('the agent exited (137)') === 'Ajan beklenmedik şekilde kapandı (kod 137)' && f('the agent exited (null): segfault') === 'Ajan beklenmedik şekilde kapandı');
+    check('the job\'s own limits', f('maxTurns: 40') === 'Tur sınırı doldu (40 tur)' && f('maxCost: 2.10 USD') === 'Maliyet sınırını aştı' && f('maxTokens: 3100000 tokens') === 'Token sınırını aştı');
+    check('the rest of the runner\'s reasons', f('account: no account x') === 'İşin hesabı bulunamadı' && f('promptFile: ENOENT') === 'Görev dosyası okunamadı' && f('permission not listed: execute: git push') === 'Listede olmayan bir izin istedi, durduruldu' && f('nobody answered: execute: x') === 'İzin sorusu cevapsız kaldı' && f('the runner ended unexpectedly') === 'Çalışma yarıda kaldı: Faustian onu bitiremedi' && f('the agent could not start: spawn ENOENT') === 'Ajan başlatılamadı' && f('refusal') === 'Ajan hata ile durdu');
+    check('the agent\'s own words are kept, not read as a login', f('the agent: login page tests failed') === 'Ajan başaramadı: login page tests failed');
+    check('an unknown reason: a plain line, the reason under "ayrıntı"', f('something odd') === 'Hata ile bitti' && isler.failWords('something odd').raw === 'something odd' && isler.failWords('').raw === '' && f('') === 'Hata ile bitti');
   }
 
   // ---- messages from the page
@@ -150,6 +210,11 @@ async function main() {
     const ok = isler.check({ op: 'decide', run: 'r-you', option: 'allow' }, known);
     check('an answer to the shown question goes with its item', ok && ok.item === 'p1' && ok.option === 'allow', ok);
     check('"allow always" is never sent for a job', isler.check({ op: 'decide', run: 'r-you', option: 'always' }, known) === null);
+    check('"Hep izin ver" needs a rule the extension made', isler.check({ op: 'always', run: 'r-you' }, known) === null);
+    const withRule = { ...known, permission: { ...PERMISSION, job: 'sabah', rule: 'execute:gh pr comment *' } };
+    const al = isler.check({ op: 'always', run: 'r-you', rule: 'execute', job: 'gece' }, withRule);
+    check('"Hep izin ver" takes the job and rule from the extension, not the page, and answers once', al && al.job === 'sabah' && al.rule === 'execute:gh pr comment *' && al.option === 'allow' && al.item === 'p1', al);
+    check('"Hep izin ver" for another run is dropped', isler.check({ op: 'always', run: 'r-tue' }, withRule) === null);
     check('an answer for another run is dropped', isler.check({ op: 'decide', run: 'r-tue', option: 'allow' }, known) === null);
     check('only the known fields are passed on', JSON.stringify(isler.check({ op: 'run', job: 'sabah', extra: 'x' }, known)) === JSON.stringify({ op: 'run', job: 'sabah' }));
   }
@@ -159,6 +224,7 @@ async function main() {
     const ran = [];
     const answered = [];
     const asked = [];
+    const updates = [];
     let listener = null;
     const shell = { area: 'isler', panel: {}, provider: null, refreshed: 0, registerArea(area, p) { this.registered = area; this.provider = p; return true; }, refresh() { this.refreshed++; }, async setArea(a) { ran.push(`area ${a}`); this.area = a; } };
     const request = async (op, args) => {
@@ -166,7 +232,8 @@ async function main() {
       if (op === 'jobs.overview') { return { ok: true, data: OVERVIEW }; }
       if (op === 'jobs.history') { return { ok: true, data: HISTORY }; }
       if (op === 'jobs.get') { return DEFS.has(args.job) ? { ok: true, data: DEFS.get(args.job) } : { ok: false, error: 'no' }; }
-      if (op === 'runs.get') { return { ok: true, data: { run: args.run, reply: 'bir satır', ...(args.transcript ? { transcript: { items: [], permission: { id: PERMISSION.id, title: PERMISSION.title, options: PERMISSION.options } } } : {}) } }; }
+      if (op === 'runs.get') { return { ok: true, data: { run: args.run, reply: 'bir satır', decisions: args.run === 'r-tue' ? [{ what: 'execute: git push origin main', verdict: 'unlisted', answer: 'allow_once', by: 'editor' }, { what: 'execute: git log -3', verdict: 'allow', by: 'policy' }] : [], ...(args.transcript ? { transcript: { items: [], permission: { id: PERMISSION.id, title: PERMISSION.title, detail: 'gh pr comment 1904 --body x', toolKind: 'execute', options: PERMISSION.options } } } : {}) } }; }
+      if (op === 'jobs.update') { updates.push(args); return { ok: true, data: { job: args.job } }; }
       return { ok: false, error: 'unknown' };
     };
     const area = isler.register(shell, { request, onChange: (fn) => { listener = fn; }, accounts: () => ACCOUNTS, toolName, command: async (...a) => { ran.push(a[0] + (a[1] ? ` ${JSON.stringify(a[1])}` : '')); }, answer: async (...a) => { answered.push(a); return { ok: true }; }, warn: () => {}, log: () => {} });
@@ -195,6 +262,11 @@ async function main() {
     shell.provider.onMessage({ op: 'decide', run: 'r-you', option: 'always' });
     await sleep(20);
     check('dropped messages do nothing', ran.length === 0 && answered.length === 1, ran);
+    check('the card offers "Hep izin ver"; "Sorar" has the command a run asked a person about', shell.provider.data().job.permission.always.words === 'gh pr comment' && shell.provider.data().job.asks.includes('git push') && !shell.provider.data().job.asks.includes('git log'), shell.provider.data().job.asks);
+    shell.provider.onMessage({ op: 'always', run: 'r-you' });
+    await sleep(20);
+    check('"Hep izin ver" adds the rule to the job\'s own allow list, keeping the others', updates.length === 1 && updates[0].job === 'sabah' && JSON.stringify(updates[0].changes) === JSON.stringify({ permissions: { allow: ['read', 'execute:git log *', 'fetch', 'execute:gh pr comment *'] } }), updates);
+    check('then answers the card once, never the agent\'s "always"', answered.length === 2 && answered[1].join() === 'r-you,p1,allow', answered);
     shell.provider.onMessage({ op: 'select', job: 'gece' });
     await sleep(20);
     check('choosing a job reads it and shows it', shell.provider.data().job.id === 'gece' && area.state().selected === 'gece');
