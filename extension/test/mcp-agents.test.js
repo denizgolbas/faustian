@@ -21,7 +21,8 @@ const userWrites = (win, session) => { session.autoRelays = 0; win.agentLink.use
 async function main() {
   fs.mkdirSync(path.join(HOME, 'proj'), { recursive: true });
   fs.mkdirSync(path.join(HOME, 'other'), { recursive: true });
-  const hub = await startHub();
+  // The hub's clock a little behind the windows', as two processes' clocks can be on Windows.
+  const hub = await startHub({ NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${path.join(__dirname, 'fixtures', 'clock-behind.js')}"`.trim() });
   const extra = [];
   process.on('exit', () => { for (const c of extra) { try { c.child.kill(); } catch { /* gone */ } } try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
 
