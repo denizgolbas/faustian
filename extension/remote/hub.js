@@ -271,6 +271,7 @@ function wantedMethods() {
   return new Set(list.filter((m) => ['lan', 'cloudflareQuick', 'cloudflareNamed'].includes(m)));
 }
 
+let expiryTimer = null;
 function applyConfig(next) {
   if (!next) { return; }
   const before = JSON.stringify([config.methods, config.lanPort, config.namedHostname, config.namedToken]);
@@ -281,6 +282,8 @@ function applyConfig(next) {
   if (config.phone && Date.now() > config.expiresAt) { timeOver(); if (!config.phone) { return; } }
   if (!config.phone) { sendStatus(); return; }
   if (!wasOn) { log('phone access on', { until: new Date(config.expiresAt).toISOString() }); }
+  // Off when the time is over, to the second; the half-minute check stays for a sleeping computer.
+  if (next.expiresAt) { clearTimeout(expiryTimer); if (config.expiresAt < NEVER) { expiryTimer = setTimeout(() => { if (config.phone && Date.now() >= config.expiresAt) { timeOver(); } }, Math.min(config.expiresAt - Date.now() + 50, 2 ** 31 - 1)); } }
   if (before !== JSON.stringify([config.methods, config.lanPort, config.namedHostname, config.namedToken])) { syncMethods(true); } else { syncMethods(false); }
   sendStatus();
 }
@@ -466,7 +469,10 @@ async function handshake(phone, f) {
       const name = String(body.name || 'Phone').slice(0, 60);
       const compare = c.compareCode(hubPub, devicePub);
       conn.send(JSON.stringify({ t: 'pairWait' }));
-      const approved = await askApproval(name, compare, asker);
+      const approved = await askApproval(name, compare, asker, conn);
+      // A phone that left while the user was asked is not kept: it never learns its device id, so
+      // it would sit in the list as a phone that can never connect.
+      if (conn.closed) { log('pairing abandoned', { name, approved }); return; }
       if (!approved) { log('pairing rejected', { name }); conn.send(JSON.stringify({ t: 'error', e: 'rejected' })); conn.close(1008); return; }
       device = { id: crypto.randomBytes(9).toString('base64url'), name, pub: c.b64(devicePub), created: Date.now(), lastSeen: Date.now(), ...(clientOf(f.client) ? { client: clientOf(f.client) } : {}) };
       devices.push(device);
@@ -493,12 +499,18 @@ function clientOf(given) {
   return { kind: 'app', os: system, version: String(given.version || '').slice(0, 20) };
 }
 
-/** Asked in the window that showed the QR code (any window if it has closed); the first answer counts. */
-function askApproval(name, compare, win) {
+/**
+ * Asked in the window that showed the QR code (any window if it has closed); the first answer
+ * counts. The phone leaving (`conn` closes) ends the question with no.
+ */
+function askApproval(name, compare, win, conn) {
   return new Promise((resolve) => {
     const id = crypto.randomBytes(8).toString('hex');
-    const timer = setTimeout(() => { approvals.delete(id); resolve(false); }, PAIR_FOR);
-    approvals.set(id, { resolve: (ok) => { clearTimeout(timer); resolve(ok); } });
+    // However it ends, the windows are told, so a dialog still showing the digits closes.
+    const done = (ok) => { clearTimeout(timer); toWindows({ t: 'approveDone', id }); resolve(ok); };
+    const timer = setTimeout(() => { approvals.delete(id); done(false); }, PAIR_FOR);
+    approvals.set(id, { resolve: done });
+    if (conn) { conn.once('close', () => { const a = approvals.get(id); if (a) { approvals.delete(id); a.resolve(false); } }); }
     if (win && windows.has(win.id)) { toWindow(win, { t: 'approve', id, name, compare }); } else { toWindows({ t: 'approve', id, name, compare }); }
   });
 }

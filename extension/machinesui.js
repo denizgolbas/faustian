@@ -241,8 +241,10 @@ async function onAction(m) {
   if (!target) { return undefined; }
   switch (m.type) {
     case 'rename': {
-      const name = await vscode.window.showInputBox({ prompt: t('mcRenameAsk', target.name), value: target.name, validateInput: (v) => (!v.trim() || v.includes(':') ? t('mcRenameBad') : '') });
-      if (name) { const r = await machines.request('rename', { machine: target.id, name: name.trim() }); if (!r.ok) { vscode.window.showWarningMessage(r.error || t('mcRenameBad')); } }
+      // What the hub refuses (remote/peers.js rename) is said here, in the user's language, as it is typed.
+      const bad = (v) => { const n = v.trim(); return !n || n.includes(':') || /^[0-9a-f]{8}$/.test(n) || list().some((x) => x.id !== target.id && x.name.toLowerCase() === n.toLowerCase()); };
+      const name = await vscode.window.showInputBox({ prompt: t('mcRenameAsk', target.name), value: target.name, validateInput: (v) => (bad(v) ? t('mcRenameBad') : '') });
+      if (name && name.trim() !== target.name) { const r = await machines.request('rename', { machine: target.id, name: name.trim() }); if (!r.ok) { vscode.window.showWarningMessage(r.error === t('mcNoHub') ? r.error : t('mcRenameBad')); } }
       return undefined;
     }
     case 'unpair': {

@@ -204,6 +204,8 @@ async function onHub(m) {
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
       break;
     }
+    // The phone left, or nobody answered in time: the shell's dialog stops showing the digits.
+    case 'approveDone': if (pairHook) { try { pairHook({ approveDone: String(m.id || '') }); } catch { /* the hook's own problem */ } } break;
     case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
     case 'project': if (projects) { projects.changed(m.project); } break;
     case 'projectGone': if (projects && projects.gone) { projects.gone(m.id); } break;
