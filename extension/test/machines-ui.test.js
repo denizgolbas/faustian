@@ -168,6 +168,14 @@ async function main() {
   check('the Computers page shows the version the other computer runs: the app\'s', lastState().list[0].version === appVersion(), lastState().list[0]);
 
   // ---- rename and unpair from the page
+  // What the hub would refuse is said while typing, in the user's words; never the hub's English.
+  wa.input = (o) => { wa.validated = ['ab:cd', 'deadbeef', '  ', 'Big Desktop'].map((v) => o.validateInput(v)); return 'deadbeef'; };
+  const renameWarned = wa.warnings.length;
+  await wa.commands.get('faustian.machines.rename')(node('Desktop'));
+  await sleep(200);
+  const bad = require('../i18n').t('mcRenameBad');
+  check('Rename says a bad name while it is typed (":", eight hex digits, empty)', wa.validated.slice(0, 3).every((x) => x === bad) && wa.validated[3] === '', JSON.stringify(wa.validated));
+  check('...and a name the hub refuses is said in the user\'s words', wa.warnings.slice(renameWarned).length === 1 && wa.warnings[renameWarned] === bad && wa.machines.list()[0].name === 'Desktop', JSON.stringify(wa.warnings.slice(renameWarned)));
   wa.input = () => 'Big Desktop';
   await wa.commands.get('faustian.machines.rename')(node('Desktop'));
   await until(() => wa.machines.list()[0].name === 'Big Desktop');
