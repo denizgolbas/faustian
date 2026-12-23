@@ -573,6 +573,8 @@ class Kod {
     thread.contextValue = 'faustianAsk';
     thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
     this.threads = [thread];
+    // The cursor is on the selection: the box under it takes the focus, to write in at once.
+    if (ed && ed.document === doc) { vscode.commands.executeCommand('workbench.action.focusCommentOnCurrentLine').then(undefined, () => {}); }
     return thread;
   }
 
