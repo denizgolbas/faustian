@@ -430,6 +430,7 @@ ${pages.filter((p) => has(`pages/${p}.css`)).map((p) => `  <link rel="stylesheet
   <main id="root" aria-live="polite"></main>
   <script nonce="${nonce}" src="${asset(root, 'states.js')}"></script>
   <script nonce="${nonce}" src="${asset(root, 'shell.js')}"></script>
+  <script nonce="${nonce}" src="${asset(root, 'clip.js')}"></script>
 ${areas.filter((a) => has(`areas/${a}.js`)).map((a) => `  <script nonce="${nonce}" src="${asset(root, `areas/${a}.js`)}"></script>`).join('\n')}
 ${panels.filter((p) => has(`panels/${p}.js`)).map((p) => `  <script nonce="${nonce}" src="${asset(root, `panels/${p}.js`)}"></script>`).join('\n')}
 ${pages.filter((p) => has(`pages/${p}.js`)).map((p) => `  <script nonce="${nonce}" src="${asset(root, `pages/${p}.js`)}"></script>`).join('\n')}

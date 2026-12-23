@@ -532,6 +532,7 @@ class Kod {
 </head>
 <body class="k-${name}" data-logos="${asset('tools')}/">
   <main id="root"></main>
+  <script nonce="${nonce}" src="${asset('shell', 'clip.js')}"></script>
   <script nonce="${nonce}" src="${asset('shell', 'kod', `${name}.js`)}"></script>
 </body>
 </html>`;
