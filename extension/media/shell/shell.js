@@ -42,6 +42,7 @@
     a.append(t);
     return a;
   }
+  /** A line from 0 (the bottom) to the highest value; a series of zeros lies flat at the bottom. */
   function line(values, color) {
     const max = Math.max(1, ...values);
     const pts = values.map((v, i) => `${Math.round((i * 84) / Math.max(1, values.length - 1))},${Math.round(27 - (v / max) * 22)}`).join(' ');
@@ -109,7 +110,7 @@
     g.append(el('div', 'nm', c.name), el('div', 'sub', [c.model, c.account].filter(Boolean).join(' · ')));
     const [tone, text] = STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
     hd.append(av(c), g, el('span', `tag ${tone}`, text));
-    card.append(hd, el('div', 't', c.title || 'Yeni sohbet'));
+    card.append(hd, el('div', `t${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'));
     const live = el('div', 'live');
     const busy = c.state === 'running' || c.state === 'permission';
     live.append(el('span', `dot ${c.state === 'permission' ? 'wait' : busy ? 'run' : 'idle'}`));
@@ -117,9 +118,11 @@
     if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else { lt.textContent = busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
     live.append(lt);
     card.append(live);
-    const trail = el('div', 'trail');
-    for (let i = 0; i < 14; i++) { trail.append(el('i', c.trail[i] || '')); }
-    card.append(trail);
+    if (c.trail.length) {
+      const trail = el('div', 'trail');
+      for (let i = 0; i < 14; i++) { trail.append(el('i', c.trail[i] || '')); }
+      card.append(trail);
+    }
     const ft = el('div', 'ft');
     if (c.project) { const ch = el('span', 'chip'); ch.append(svg('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, [svg('line', { x1: 6, y1: 3, x2: 6, y2: 15 }), svg('circle', { cx: 18, cy: 6, r: 3 }), svg('circle', { cx: 6, cy: 18, r: 3 }), svg('path', { d: 'M18 9a9 9 0 0 1-9 9' })]), document.createTextNode(c.project)); ft.append(ch); }
     if (c.subagents) { ft.append(el('span', 'chip', `${c.subagents} alt ajan`)); }
@@ -130,6 +133,7 @@
   }
 
   let projectFilter = '';
+  let idleOpen = false;
   function pano(s) {
     const main = el('div', 'main');
     const left = el('div', 'left');
@@ -153,8 +157,8 @@
     const st = s.stats;
     const stats = el('div', 'stats');
     stats.append(
-      stat(busy.length, 'çalışıyor', 'run', line(st.hours, '--ok')),
-      stat(waiting.length, 'seni bekliyor', 'wait', line(st.waitHours || st.hours.map(() => 0), '--wait')),
+      stat(busy.length, 'çalışıyor', 'run', line(st.busyHours || [0, 0, 0, 0, 0, 0, 0, busy.length], '--ok')),
+      stat(waiting.length, 'seni bekliyor', 'wait', line(st.waitHours || [0, 0, 0, 0, 0, 0, 0, waiting.length], '--wait')),
       stat(st.turns, 'tur bitti bugün', null, columns(st.hours)),
       stat(tokensText(st.tokens), `token · ${st.accountsUsed} hesap`, null, line(st.tokenHours || st.hours, '--a-violet')),
     );
@@ -177,12 +181,26 @@
       filters.append(ch);
     }
     r.append(sec('Çalışıyor', busy.length, 'run', projects.length ? filters : null));
+    // Only the agents at work here; the idle ones wait folded in their own group below.
+    const inProject = (c) => !projectFilter || c.project === projectFilter;
     const grid = el('div', 'grid');
-    const shown = s.chats.filter((c) => !projectFilter || c.project === projectFilter);
-    if (!shown.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(el('div', 'empty', 'Açık sohbet yok. Yeni bir ajan başlat.')); }
-    for (const c of shown) { grid.append(agentCard(c)); }
+    const working = busy.filter(inProject);
+    if (!working.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(el('div', 'empty', s.chats.length ? 'Şu an çalışan ajan yok.' : 'Açık sohbet yok. Yeni bir ajan başlat.')); }
+    for (const c of working) { grid.append(agentCard(c)); }
     r.append(grid);
     left.append(r);
+    const idle = s.chats.filter((c) => !busy.includes(c) && inProject(c));
+    if (idle.length) {
+      const box = el('div', `idle-group${idleOpen ? ' open' : ''}`);
+      const head = el('button', 'idle-head');
+      head.type = 'button';
+      head.setAttribute('aria-expanded', idleOpen ? 'true' : 'false');
+      head.append(el('span', 'chev', idleOpen ? '▾' : '▸'), el('span', 'dot idle'), el('b', null, 'Boşta'), el('span', 'cnt', idle.length));
+      head.addEventListener('click', () => { idleOpen = !idleOpen; draw(); });
+      box.append(head);
+      if (idleOpen) { const ig = el('div', 'grid'); for (const c of idle) { ig.append(agentCard(c)); } box.append(ig); }
+      left.append(box);
+    }
 
     const right = el('aside', 'right');
     // Hesaplar
@@ -245,11 +263,18 @@
     memp.append(sec('Bellek', '', null, el('span', 'muted mono', `${gb(used)} / ${gb(s.memory.total)} GB`)));
     memp.firstChild.querySelector('.cnt').remove();
     const mem = el('div', 'mem');
-    const u = el('i'); u.style.width = `${Math.round((used / s.memory.total) * 100)}%`; u.style.background = 'var(--ember)';
-    const rest = el('i'); rest.style.flex = '1'; rest.style.background = 'var(--bg4)';
-    mem.append(u, rest);
     const legend = el('div', 'legend');
-    const lg = el('span'); const sw = el('i'); sw.style.background = 'var(--ember)'; lg.append(sw, document.createTextNode('Kullanılan')); legend.append(lg);
+    // As drawn: agents, Docker and simulators (from the memory gauge), then the rest of what is used.
+    const p = s.memory.parts;
+    const parts = p ? [['Ajanlar', p.agents, '--ember'], ['Docker', p.docker, '--a-blue'], ['Simülatör', p.simulators, '--a-teal'], ['Diğer', p.other, '--tx3']] : [['Kullanılan', used, '--ember']];
+    for (const [label, bytes, color] of parts) {
+      if (!bytes) { continue; }
+      const seg = el('i'); seg.style.width = `${((bytes / s.memory.total) * 100).toFixed(1)}%`; seg.style.background = `var(${color})`;
+      mem.append(seg);
+      const lg = el('span'); const sw = el('i'); sw.style.background = `var(${color})`; lg.append(sw, document.createTextNode(`${label} ${gb(bytes)}`)); legend.append(lg);
+    }
+    const rest = el('i'); rest.style.flex = '1'; rest.style.background = 'var(--bg4)';
+    mem.append(rest);
     memp.append(mem, legend);
     right.append(ap, jp, mp, memp);
     main.append(left, right);
