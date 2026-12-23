@@ -71,7 +71,7 @@ class WelcomePage {
     const grouped = accounts.filter((a) => groupsOf.clean(a.group)).length;
     const why = grouped === accounts.length && accounts.length
       ? 'hesapların zaten gruplarında. Sürükleyerek değiştir ya da yeni grup ekle.'
-      : proposal.why ? `${proposal.why}. Sürükleyerek değiştir ya da yeni grup ekle.` : 'e-postası okunan bir hesap yok, bir öneri yapamadım. Hesapları sürükleyerek gruplara koy.';
+      : proposal.why ? `${grouped ? `${grouped} hesap zaten grubunda; ` : ''}${proposal.why}. Sürükleyerek değiştir ya da yeni grup ekle.` : 'e-postası okunan bir hesap yok, bir öneri yapamadım. Hesapları sürükleyerek gruplara koy.';
     return {
       names: names.slice(0, 8),
       planOf: Object.fromEntries(accounts.slice(0, 12).map((a) => [a.id, this.plan[a.id]])),
