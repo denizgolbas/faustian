@@ -16,26 +16,59 @@ const GET = {
   gemini: 'https://github.com/google-gemini/gemini-cli',
 };
 const SEEN_KEY = 'faustian.shell.welcomed';
+const VSCODE_KEY = 'faustian.shell.vscodeImported';
+const { findVsCode, importInto } = require('./vscode-import');
+/** The morning job of the first start's switch: open pull requests summed up on weekdays at 09:00. */
+const PR_JOB = {
+  cron: '0 9 * * 1-5',
+  prompt: "Bu depodaki açık pull request'leri özetle: her biri için başlığı, kimin açtığını, ne durumda olduğunu (inceleme, çakışma, testler) ve benden ne beklendiğini yaz. `gh pr list` ve `gh pr view` ile bak; hiçbir şeyi değiştirme. Kısa tut.",
+  allow: ['read', 'execute:gh pr list*', 'execute:gh pr view*', 'execute:gh pr status*', 'execute:gh pr checks*', 'execute:git log*', 'execute:git status*'],
+};
 
-/** Git repositories right under the usual folders: { root: '~/Projects', repos: [{ name, dir, mtime }] }. */
-function findRepos(home = HOME) {
-  let best = { root: null, repos: [] };
+/** How deep under a root repositories are looked for, and for how long at most, in all. */
+const REPO_DEPTH = 2;
+const REPO_MS = 400;
+const REPO_MAX = 500;
+const SKIP_DIRS = new Set(['node_modules', 'vendor', 'Library', 'dist', 'build', 'target', '.git']);
+
+/**
+ * Git repositories under the usual folders (~/Projects, ~/Developer…), up to two levels down, a
+ * repository's own sub-folders not searched; the root with the most wins. Shallow and fast: it stops
+ * after REPO_MS or REPO_MAX folders, and then says the count is at least what it found (`partial`).
+ * @returns {{ root: string|null, repos: Array<{name: string, dir: string, mtime: number}>, partial: boolean }}
+ */
+function findRepos(home = HOME, now = () => Date.now()) {
+  let best = { root: null, repos: [], partial: false };
+  const until = now() + REPO_MS;
+  let seen = 0;
+  let partial = false;
+  const isRepo = (d) => { try { return fs.statSync(path.join(d, '.git')) != null; } catch { return false; } };
   for (const name of PROJECT_ROOTS) {
     const root = path.join(home, name);
-    let entries = [];
-    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { continue; }
-    const repos = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => path.join(root, e.name))
-      .filter((d) => { try { return fs.statSync(path.join(d, '.git')) != null; } catch { return false; } })
-      .map((dir) => { let mtime = 0; try { mtime = fs.statSync(dir).mtimeMs; } catch { /* gone */ } return { name: path.basename(dir), dir, mtime }; })
-      .sort((a, b) => b.mtime - a.mtime);
+    const repos = [];
+    const walk = (dir, level) => {
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name.startsWith('.') || SKIP_DIRS.has(e.name)) { continue; }
+        if (++seen > REPO_MAX || now() > until) { partial = true; return; }
+        const d = path.join(dir, e.name);
+        if (isRepo(d)) { let mtime = 0; try { mtime = fs.statSync(d).mtimeMs; } catch { /* gone */ } repos.push({ name: e.name, dir: d, mtime }); }
+        else if (level < REPO_DEPTH) { walk(d, level + 1); }
+      }
+    };
+    walk(root, 1);
+    repos.sort((a, b) => b.mtime - a.mtime);
     if (repos.length > best.repos.length) { best = { root: `~/${name}`, repos }; }
+    if (partial) { break; }
   }
+  best.partial = partial;
   return best;
 }
 
 class WelcomePage {
   /**
-   * @param {{ state: { get: (k: string) => any, update: (k: string, v: any) => Thenable<void> }, tools: object, which: (bin: string) => string|null, binaryOf: (tool: string) => string, accounts: () => Array<{id: string, tool: string, label: string, color?: string}>, status: (id: string) => {auth?: string, plan?: string, email?: string}, machines: () => Array<{name: string, online: boolean}>, folders: () => string[], start: (accountId: string, cwd: string, prompt: string) => boolean, signIn: (accountId: string) => void, addAccount: () => void, pair: () => void, openExternal: (url: string) => void, close: () => void, refresh: () => void, log: (what: string, data?: object) => void, home?: string }} deps
+   * @param {{ state: { get: (k: string) => any, update: (k: string, v: any) => Thenable<void> }, tools: object, which: (bin: string) => string|null, binaryOf: (tool: string) => string, accounts: () => Array<{id: string, tool: string, label: string, color?: string}>, status: (id: string) => {auth?: string, plan?: string, email?: string}, machines: () => Array<{name: string, online: boolean}>, folders: () => string[], start: (accountId: string, cwd: string, prompt: string) => boolean, signIn: (accountId: string) => void, addAccount: () => void, pair: () => void, openExternal: (url: string) => void, close: () => void, refresh: () => void, log: (what: string, data?: object) => void, home?: string, userDir?: string, confirm: (text: string, yes: string) => Promise<boolean>, notify: (text: string) => void, createJob?: (job: object) => Promise<{ok: boolean, error?: string}> }} deps
    */
   constructor(deps) {
     this.deps = deps;
@@ -73,14 +106,21 @@ class WelcomePage {
     }
     // Installed tools and those with accounts first.
     rows.sort((a, b) => (b.installed - a.installed));
+    // Tailscale: whether it is here and the other Faustians seen; nothing is set up from here yet.
     const tailscale = this.deps.which('tailscale');
     const others = this.deps.machines();
-    if (tailscale || others.length) {
-      const online = others.filter((m) => m.online);
-      rows.push({ kind: 'tailscale', name: 'Tailscale', sub: [tailscale ? 'kurulu' : 'kurulu değil', online.length ? `${online.length} Faustian daha görünüyor: ${online.slice(0, 2).map((m) => m.name).join(', ')}` : ''].filter(Boolean).join(' · '), ok: !!tailscale, action: null });
-    }
+    const online = others.filter((m) => m.online);
+    rows.push({ kind: 'tailscale', name: 'Tailscale', sub: [tailscale ? 'kurulu' : 'kurulu değil', online.length ? `${online.length} Faustian daha görünüyor: ${online.slice(0, 2).map((m) => m.name).join(', ')}` : 'bilgisayarlarını bağlamak için'].join(' · '), ok: !!tailscale && online.length > 0, action: null });
     if (!this.repos) { this.repos = findRepos(this.deps.home || HOME); }
-    if (this.repos.root) { rows.push({ kind: 'projects', name: 'Projeler', sub: `${this.repos.root} altında ${this.repos.repos.length} git deposu`, ok: true, action: null }); }
+    if (this.repos.root) { rows.push({ kind: 'projects', name: 'Projeler', sub: `${this.repos.root} altında ${this.repos.partial ? 'en az ' : ''}${this.repos.repos.length} git deposu`, ok: true, action: null }); }
+    // VS Code: its shortcuts and settings can be taken over (İçe al asks first).
+    if (this.vscode === undefined) { this.vscode = findVsCode(this.deps.home || HOME); }
+    const vs = this.vscode;
+    if (vs && (vs.keys || vs.settings || vs.extensions)) {
+      const what = [vs.keys ? `${vs.keys} kısayol` : '', vs.settings ? `${vs.settings} ayar` : ''].filter(Boolean).join(', ');
+      const done = !!this.deps.state.get(VSCODE_KEY);
+      rows.push({ kind: 'vscode', name: 'VS Code', sub: done ? 'kısayolların ve ayarların alındı' : [what, vs.extensions ? `${vs.extensions} eklenti (alınmaz)` : ''].filter(Boolean).join(' · '), ok: done, action: done || !what ? null : { op: 'importVsCode', text: 'İçe al' } });
+    }
     return rows;
   }
 
@@ -93,7 +133,7 @@ class WelcomePage {
     const open = this.deps.folders();
     const folders = [...open.map((dir) => ({ name: path.basename(dir), dir })), ...this.repos.repos.filter((r) => !open.includes(r.dir)).slice(0, 6)].slice(0, 8)
       .map((f, i) => ({ id: `f${i}`, name: f.name }));
-    return { step: this.step, found: this.found(), accounts, folders, others: this.deps.machines().length };
+    return { step: this.step, found: this.found(), accounts, folders, others: this.deps.machines().length, jobs: !!this.deps.createJob };
   }
 
   folderDir(id) {
@@ -101,6 +141,32 @@ class WelcomePage {
     const all = [...open, ...this.repos.repos.map((r) => r.dir).filter((d) => !open.includes(d))].slice(0, 8);
     const i = /^f(\d)$/.exec(String(id));
     return i ? all[Number(i[1])] || null : null;
+  }
+
+  /** VS Code's shortcuts and settings into Faustian's user folder, after the user agrees. */
+  async importVsCode() {
+    const vs = this.vscode === undefined ? findVsCode(this.deps.home || HOME) : this.vscode;
+    if (!vs || !this.deps.userDir) { return; }
+    const r = await importInto(vs.dir, this.deps.userDir, (keys, settings) => this.deps.confirm(
+      `VS Code'dan ${[keys ? `${keys} kısayol` : '', settings ? `${settings} ayar` : ''].filter(Boolean).join(' ve ')} Faustian'a alınsın mı? Yalnız Faustian'da olmayanlar eklenir; Faustian'ın kendi ayarları ve görünüşü değişmez, eski dosyalar .yedek olarak kalır. Eklentiler alınmaz.`, 'İçe al'));
+    if (r.ok) {
+      await this.deps.state.update(VSCODE_KEY, true);
+      this.deps.log('vscode imported', { keys: r.addedKeys, settings: r.addedSettings });
+      this.deps.notify(r.addedKeys || r.addedSettings ? `VS Code'dan ${r.addedKeys} kısayol ve ${r.addedSettings} ayar alındı.` : "VS Code'daki her şey Faustian'da zaten var.");
+    } else if (r.why === 'unreadable') {
+      this.deps.notify("VS Code'un ya da Faustian'ın ayar dosyası okunamadı; hiçbir şey değişmedi.");
+    }
+    this.deps.refresh();
+  }
+
+  /** The switch "Her sabah PR özeti işi kur": a job of the jobs system, on weekdays at 09:00, read only. */
+  async makePrJob(accountId, cwd) {
+    if (!this.deps.createJob || cwd === HOME) { return false; }
+    const job = { name: `PR özeti · ${path.basename(cwd)}`.slice(0, 80), account: accountId, folder: cwd, prompt: PR_JOB.prompt, schedule: { cron: PR_JOB.cron }, permissions: { allow: PR_JOB.allow, otherwise: 'reject' }, limits: { runsPerDay: 1 } };
+    const r = await this.deps.createJob(job);
+    this.deps.log('first start pr job', { ok: !!(r && r.ok) });
+    if (!r || !r.ok) { this.deps.notify(`PR özeti işi kurulamadı: ${(r && r.error) || 'bilinmeyen hata'}`); return false; }
+    return true;
   }
 
   async finish() {
@@ -116,14 +182,16 @@ class WelcomePage {
     if (m.op === 'signIn' && typeof m.account === 'string' && known(m.account)) { this.deps.signIn(m.account); return; }
     if (m.op === 'add') { this.deps.addAccount(); return; }
     if (m.op === 'get' && GET[m.tool]) { this.deps.openExternal(GET[m.tool]); return; }
-    if (m.op === 'rescan') { this.repos = null; this.deps.refresh(); return; }
+    if (m.op === 'rescan') { this.repos = null; this.vscode = undefined; this.deps.refresh(); return; }
+    if (m.op === 'importVsCode') { await this.importVsCode(); return; }
     if (m.op === 'start' && typeof m.account === 'string' && known(m.account) && typeof m.text === 'string' && m.text.trim() && m.text.length <= 8000) {
       const cwd = this.folderDir(m.folder) || HOME;
       if (!this.deps.start(m.account, cwd, m.text.trim())) { return; }
       if (m.pair === true) { this.deps.pair(); }
+      if (m.prJob === true) { await this.makePrJob(m.account, cwd); }
       await this.finish();
     }
   }
 }
 
-module.exports = { WelcomePage, findRepos, SEEN_KEY };
+module.exports = { WelcomePage, findRepos, SEEN_KEY, VSCODE_KEY, PR_JOB };

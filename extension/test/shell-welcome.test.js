@@ -3,7 +3,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { WelcomePage, findRepos, SEEN_KEY } = require('../shell/welcome');
+const { WelcomePage, findRepos, SEEN_KEY, VSCODE_KEY } = require('../shell/welcome');
+const { readJsonc, userDirOf, plan } = require('../shell/vscode-import');
 
 let passed = 0;
 let failed = 0;
@@ -12,11 +13,28 @@ const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } co
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fs-welcome-')));
 for (const r of ['shop', 'site', 'notes']) { fs.mkdirSync(path.join(home, 'Projects', r, '.git'), { recursive: true }); }
 fs.mkdirSync(path.join(home, 'Projects', 'plain'), { recursive: true });
+// One level further down (a client's folder) counts; a repository's own sub-folders are not searched.
+fs.mkdirSync(path.join(home, 'Projects', 'clients', 'acme', '.git'), { recursive: true });
+fs.mkdirSync(path.join(home, 'Projects', 'shop', 'packages', 'inner', '.git'), { recursive: true });
+fs.mkdirSync(path.join(home, 'Projects', 'clients', 'deep', 'er', '.git'), { recursive: true });
+// VS Code's user folder, with comments and a trailing comma as VS Code writes them.
+const vsDir = userDirOf(home);
+const userDir = path.join(home, 'faustian-user');
+fs.mkdirSync(vsDir, { recursive: true });
+fs.mkdirSync(userDir, { recursive: true });
+fs.writeFileSync(path.join(vsDir, 'keybindings.json'), '// my keys\n[\n  { "key": "cmd+k cmd+t", "command": "workbench.action.selectTheme" },\n  { "key": "ctrl+shift+d", "command": "editor.action.copyLinesDownAction", "when": "editorTextFocus" }, // dup\n]\n');
+fs.writeFileSync(path.join(vsDir, 'settings.json'), '{\n  /* font */ "editor.fontSize": 15,\n  "editor.rulers": [100],\n  "http.proxy": "http://proxy:8080",\n  "workbench.colorTheme": "Monokai",\n  "faustian.shell.enabled": false,\n}\n');
+fs.mkdirSync(path.join(home, '.vscode', 'extensions', 'ms-python.python-1.0.0'), { recursive: true });
+fs.writeFileSync(path.join(userDir, 'settings.json'), '{ "faustian.shell.enabled": true }');
+fs.writeFileSync(path.join(userDir, 'keybindings.json'), '[{ "key": "cmd+k cmd+t", "command": "workbench.action.selectTheme" }]');
 
 const TOOLS = { claude: { name: 'Claude Code' }, codex: { name: 'Codex' }, gemini: { name: 'Gemini CLI' }, antigravity: { name: 'Antigravity', binary: 'agy' }, grok: { name: 'Grok' } };
 const store = new Map();
 const did = [];
+const jobs = [];
+let agree = true;
 const deps = {
+  userDir, confirm: async () => agree, notify: (t) => did.push(['notify', t]), createJob: async (job) => { jobs.push(job); return { ok: true }; },
   state: { get: (k) => store.get(k), update: async (k, v) => { store.set(k, v); } },
   tools: TOOLS,
   which: (bin) => (['claude', 'codex', 'agy', 'tailscale'].includes(bin) ? `/usr/bin/${bin}` : null),
@@ -32,7 +50,12 @@ const deps = {
 
 (async () => {
   const repos = findRepos(home);
-  check('git repositories under ~/Projects, not plain folders', repos.root === '~/Projects' && repos.repos.length === 3, repos);
+  check('git repositories under ~/Projects, two levels down, not plain folders nor inside a repository', repos.root === '~/Projects' && repos.repos.length === 4 && repos.repos.some((r) => r.name === 'acme') && !repos.repos.some((r) => r.name === 'inner' || r.name === 'er') && !repos.partial, repos.repos.map((r) => r.name));
+  let clock = 0;
+  const slow = findRepos(home, () => { clock += 150; return clock; });
+  check('it stops at its time limit and says the count is at least that', slow.partial === true && slow.repos.length < 4, slow);
+  check('VS Code\'s files are read with their comments, trailing commas and slashes in strings', readJsonc('{ "a": "http://x", // c\n "b": [1,], }').a === 'http://x' && readJsonc('// only\n') === undefined && readJsonc('{ bad') === null);
+  check('an import adds only what Faustian lacks, and never the look', (() => { const p = plan({ settings: { a: 1, b: 2, 'workbench.colorTheme': 'X' }, keys: [{ key: 'k', command: 'c' }] }, { settings: { a: 9 }, keys: [{ key: 'k', command: 'c' }] }); return p.settings.a === 9 && p.settings.b === 2 && !('workbench.colorTheme' in p.settings) && p.addedKeys === 0 && p.addedSettings === 1; })());
   const page = new WelcomePage(deps);
   check('not seen at first', !page.seen());
   const d = page.data();
@@ -43,8 +66,20 @@ const deps = {
   check('Gemini: not installed, a button to get it', row('Gemini CLI').action && row('Gemini CLI').action.op === 'get');
   check('Grok, neither installed nor known, is left out', !row('Grok'));
   check('Tailscale and the other Faustian it sees', /kurulu/.test(row('Tailscale').sub) && /mac-mini/.test(row('Tailscale').sub));
-  check('the projects found', row('Projeler').sub === '~/Projects altında 3 git deposu');
-  check('folders are offered by id, newest repositories', d.folders.length === 3 && d.folders.every((f) => /^f\d$/.test(f.id)));
+  check('the projects found', row('Projeler').sub === '~/Projects altında 4 git deposu', row('Projeler'));
+  check('folders are offered by id, newest repositories', d.folders.length === 4 && d.folders.every((f) => /^f\d$/.test(f.id)));
+  check('VS Code: its shortcuts and settings (not its look) and extensions, with İçe al', row('VS Code') && row('VS Code').sub === '2 kısayol, 4 ayar · 1 eklenti (alınmaz)' && row('VS Code').action.op === 'importVsCode', row('VS Code'));
+  agree = false;
+  await page.onMessage({ op: 'importVsCode' });
+  check('nothing is imported when the user says no', JSON.parse(fs.readFileSync(path.join(userDir, 'settings.json'), 'utf8'))['faustian.shell.enabled'] === true && !fs.existsSync(path.join(userDir, 'settings.json.yedek')) && !store.get(VSCODE_KEY));
+  agree = true;
+  await page.onMessage({ op: 'importVsCode' });
+  const mine = JSON.parse(fs.readFileSync(path.join(userDir, 'settings.json'), 'utf8'));
+  const keys = JSON.parse(fs.readFileSync(path.join(userDir, 'keybindings.json'), 'utf8'));
+  check('İçe al: VS Code\'s settings Faustian lacks are added, Faustian\'s own stay', mine['editor.fontSize'] === 15 && mine['http.proxy'] === 'http://proxy:8080' && mine['faustian.shell.enabled'] === true && !('workbench.colorTheme' in mine), mine);
+  check('İçe al: the shortcuts Faustian lacks are added once', keys.length === 2 && keys[1].command === 'editor.action.copyLinesDownAction', keys);
+  check('the old files are kept beside as .yedek, and the row says it is done', fs.readFileSync(path.join(userDir, 'settings.json.yedek'), 'utf8').includes('faustian.shell.enabled') && page.data().found.find((r) => r.name === 'VS Code').ok && !page.data().found.find((r) => r.name === 'VS Code').action);
+  did.length = 0;
 
   await page.onMessage({ op: 'signIn', account: 'nope' });
   await page.onMessage({ op: 'signIn', account: 'a1' });
@@ -66,6 +101,15 @@ const deps = {
   store.clear();
   await page.onMessage({ op: 'start', account: 'x1', folder: d.folders[0].id, text: 'Testleri çalıştır', pair: true });
   check('the folder by its id, and the phone pairing asked for', did[0][2] === path.join(home, 'Projects', d.folders[0].name) && did.some((x) => x[0] === 'pair'), did);
+  check('no PR job unless the switch is on', !jobs.length);
+  store.clear();
+  did.length = 0;
+  await page.onMessage({ op: 'start', account: 'x1', folder: d.folders[0].id, text: 'Testleri çalıştır', prJob: true });
+  const job = jobs[0];
+  check('the switch makes a job of the jobs system: weekdays 09:00, in the folder, with the account, read only', jobs.length === 1 && job.schedule.cron === '0 9 * * 1-5' && job.account === 'x1' && job.folder === did[0][2] && job.permissions.otherwise === 'reject' && !job.permissions.allow.some((r) => /push|merge|edit|write/.test(r)), job);
+  store.clear();
+  await page.onMessage({ op: 'start', account: 'x1', folder: 'f9', text: 'x', prJob: true });
+  check('not in the home folder', jobs.length === 1);
   store.clear();
   await page.onMessage({ op: 'skip' });
   check('skipping also counts as seen', store.get(SEEN_KEY) === true);

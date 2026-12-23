@@ -106,6 +106,31 @@ html.faustian-compact-3 .faustian-brand > span { display: none; }
 html.faustian-compact-3 .faustian-top { margin-left: 10px; }
 html.faustian-compact-3 .faustian-tab { padding: 5px 8px; }
 html.faustian-compact-3 .faustian-kbd { display: none; }
+/* As narrow as a phone (13-durumlar's narrow window): one button for the areas, with a menu that
+   also holds the computers, phone and settings buttons; the command bar is its spark. */
+.faustian-areasel, .faustian-areamenu { display: none; }
+html.faustian-compact-4 .faustian-top { display: none; }
+html.faustian-compact-4 .faustian-areasel {
+  all: unset; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; margin-left: 10px; box-sizing: border-box; border-radius: 8px; cursor: default;
+  background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line); color: var(--vscode-faustian-tx);
+  font: 500 12.5px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; white-space: nowrap;
+}
+html.faustian-compact-4 .faustian-areasel svg { color: var(--vscode-faustian-tx3); }
+html.faustian-compact-4 .faustian-areasel:focus-visible { outline: 1px solid var(--vscode-faustian-ember); }
+html.faustian-compact-4 .faustian-areamenu:not([hidden]) {
+  display: flex; flex-direction: column; position: absolute; top: calc(100% - 4px); left: 40px; min-width: 170px; padding: 5px; border-radius: 11px;
+  background: var(--vscode-faustian-bg3); border: 1px solid var(--vscode-faustian-line2); box-shadow: 0 18px 44px -12px var(--vscode-faustian-shadow);
+}
+.faustian-areaitem {
+  all: unset; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 9px; border-radius: 7px; cursor: default;
+  font: 12.5px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; color: var(--vscode-faustian-tx2);
+}
+.faustian-areaitem:hover, .faustian-areaitem:focus-visible { background: var(--vscode-faustian-bg4); color: var(--vscode-faustian-tx); }
+.faustian-areaitem.on { color: var(--vscode-faustian-tx); font-weight: 600; }
+.faustian-areasep { height: 1px; margin: 4px 2px; background: var(--vscode-faustian-line); }
+html.faustian-compact-4 .faustian-iconbtn[aria-label="Bilgisayarlar"], html.faustian-compact-4 .faustian-iconbtn[aria-label="Telefon"], html.faustian-compact-4 .faustian-iconbtn[aria-label="Ayarlar"] { display: none; }
+html.faustian-compact-4 .faustian-right { gap: 4px; margin-right: 8px; }
+html.faustian-compact-4 .monaco-workbench.faustian-shell-on .faustian-cmd { width: 32px; padding: 0; border-color: transparent; background: transparent; }
 
 /* A dialog of the shell over the window (⌘K, pairing): the bar lies dimmed under it. */
 html.faustian-dim .faustian-left, html.faustian-dim .faustian-right, html.faustian-dim .monaco-workbench.faustian-shell-on .faustian-cmd { filter: blur(2px) saturate(.7); opacity: .4; transition: opacity .12s, filter .12s; }
