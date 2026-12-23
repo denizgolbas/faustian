@@ -301,6 +301,58 @@ async function main() {
     check('chats: the last steps for the board\'s bars', Array.isArray(d2.chats.s1.steps));
   }
 
+  // ---------------------------------------------------------- audit: Planla keeps the window, counts, chat names
+  {
+    // Planla draws the planner's chat itself: starting it does not take the window to Ajanlar.
+    const t = setup();
+    const quiet = [];
+    t.shell.quietly = (fn) => { quiet.push('on'); const out = fn(); Promise.resolve(out).finally(() => quiet.push('off')); return out; };
+    const acted = [];
+    t.deps.workitems.act = async (name, node) => { acted.push([name, quiet.length, node.it && node.it.id]); };
+    const send = (m) => t.shell.areas.get('projeler').onMessage(m);
+    send({ op: 'plan', project: 'p1', item: 'b' });
+    await sleep(10);
+    check('planla: the planner starts quietly, the window stays in Projeler', acted.length === 1 && acted[0][0] === 'breakDown' && acted[0][1] === 1 && quiet.join() === 'on,off', { acted, quiet });
+    send({ op: 'act', project: 'p1', item: 'b', name: 'breakDown' });
+    await sleep(10);
+    check('planla: its own "Planlayıcı başlat" too', acted.length === 2 && acted[1][1] === 3, acted);
+    send({ op: 'ui', view: 'agac' });
+    send({ op: 'act', project: 'p1', item: 'a2', name: 'start' });
+    await sleep(10);
+    check('other acts (Başlat) are not made quiet', acted.length === 3 && acted[2][0] === 'start' && quiet.length === 4, { acted, quiet });
+    const wsrc = require('fs').readFileSync(path.join(__dirname, '..', 'workitems', 'window.js'), 'utf8');
+    check('breakDown waits for the planner to start (so the quiet lasts through the account picker)', /case 'breakDown': await plan\(/.test(wsrc));
+
+    // Pano and the review read git again on their own pace, but only when drawn: they are redrawn on a timer.
+    const tt = setup();
+    const ar = tt.shell.areas.get('projeler');
+    tt.area.sel.view = 'inceleme';
+    check('timer: no panel, no redraw', tt.area.ticks() === false);
+    tt.shell.panel = {};
+    check('timer: the review shown is redrawn on a timer', tt.area.ticks() === true && typeof tt.area.timer === 'object');
+    tt.area.sel.view = 'agac';
+    check('timer: Ağaç (no git reads) is not', tt.area.ticks() === false);
+    tt.area.sel.view = 'pano';
+    tt.shell.area = 'ajanlar';
+    check('timer: nor Pano while another area is shown', tt.area.ticks() === false && !!ar);
+    clearInterval(tt.area.timer);
+
+    // A project without items has nothing to do: its bar and legend do not count the goal as "1 yapılacak".
+    const page = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
+    check('legend: the goal of an empty project is not counted as an item', /if \(!pr\.leaves && it\.id === P\.rootId\) \{ return \{ n: 0,/.test(page));
+
+    // A work item's chat is named by its item, not "Henüz mesaj yok" (its first message is Faustian's, labelled).
+    const { AgentSession } = require('../session');
+    const ss = new AgentSession({ account: { id: 'a', tool: 'claude', label: 'İş' }, nickname: 'Ajan', cwd: process.cwd(), command: {} });
+    ss.items.push({ kind: 'user', label: '▣ 1 Giriş ekranı', text: 'You are working on item 1 "Giriş ekranı"…' });
+    check('topic: an item chat is named by its item', ss.topic() === '1 Giriş ekranı', ss.topic());
+    ss.items.push({ kind: 'user', text: 'Şunu da ekle' });
+    check('topic: and stays so after the user writes in it', ss.topic() === '1 Giriş ekranı', ss.topic());
+    const plain = new AgentSession({ account: { id: 'a', tool: 'claude', label: 'İş' }, nickname: 'Ajan', cwd: process.cwd(), command: {} });
+    plain.items.push({ kind: 'user', label: 'Hasan → Recep', text: 'relay' }, { kind: 'user', text: 'Testleri düzelt\nayrıntı' });
+    check('topic: other chats go by the first message typed, as before', plain.topic() === 'Testleri düzelt', plain.topic());
+  }
+
   console.log(`\nshell-projeler: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

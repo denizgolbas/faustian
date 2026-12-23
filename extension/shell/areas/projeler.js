@@ -239,6 +239,9 @@ class ProjelerArea {
   }
 
   projects() { return this.deps.workitems.projects; }
+
+  /** Whether what is shown reads git on its own (Pano's changes, a review's diff), so it is drawn again on a timer. */
+  ticks() { return this.shell.area === 'projeler' && !!this.shell.panel && (typeof this.shell.shown !== 'function' || this.shell.shown()) && ['pano', 'inceleme'].includes(this.sel.view); }
   project(id) { return this.projects().get(id) || null; }
 
   /** The selection, put right when a project or item went away. */
@@ -512,6 +515,9 @@ class ProjelerArea {
   onMessage(m) {
     if (!m || typeof m !== 'object' || typeof m.op !== 'string') { return; }
     const run = (fn) => Promise.resolve().then(fn).catch((err) => this.deps.log('shell projeler action failed', { op: m.op, error: String(err && err.message || err) }));
+    // A planner's chat is drawn in Planla itself: starting or opening it keeps the window here
+    // rather than taking it to Ajanlar.
+    const here = (fn) => run(() => (typeof this.shell.quietly === 'function' ? this.shell.quietly(fn) : fn()));
     const wi = this.deps.workitems;
     switch (m.op) {
       case 'ui': {
@@ -533,6 +539,7 @@ class ProjelerArea {
         if (m.name === 'addChild' && m.draft === true) { node.draft = true; }
         // Yeniden aç from the review page brings its comment; without one the window asks for it.
         if (m.name === 'reopen' && typeof m.text === 'string' && m.text.trim()) { node.comment = m.text.slice(0, 8000); }
+        if (m.name === 'breakDown' && this.sel.view === 'planla') { here(() => wi.act(m.name, node)); return; }
         run(() => wi.act(m.name, node));
         return;
       }
@@ -543,7 +550,7 @@ class ProjelerArea {
         const drafts = tg.p.items.some((i) => i.draft && i.parent === tg.it.id);
         this.sel = { ...this.sel, project: tg.p.id, node: tg.it.id, view: 'planla' };
         this.shell.refresh();
-        if (!drafts && !(tg.it.runtime && (tg.it.runtime.chats || []).some((c) => c.role === 'planner'))) { run(() => wi.act('breakDown', { p: tg.p, it: tg.it })); }
+        if (!drafts && !(tg.it.runtime && (tg.it.runtime.chats || []).some((c) => c.role === 'planner'))) { here(() => wi.act('breakDown', { p: tg.p, it: tg.it })); }
         return;
       }
       case 'startMany': {
@@ -594,7 +601,7 @@ class ProjelerArea {
         if (!tg || !tg.it || typeof m.text !== 'string' || !m.text.trim()) { return; }
         const chat = [...((tg.it.runtime && tg.it.runtime.chats) || [])].reverse().find((c) => c.role === 'planner');
         const s = chat && this.deps.sessions().find((x) => x.sessionId === chat.sessionId);
-        if (s) { s.send(m.text.slice(0, 20000)); } else if (chat) { run(async () => { const opened = await wi.openRoleChat(tg.p, tg.it, 'planner'); if (opened) { opened.send(m.text.slice(0, 20000)); } }); }
+        if (s) { s.send(m.text.slice(0, 20000)); } else if (chat) { here(async () => { const opened = await wi.openRoleChat(tg.p, tg.it, 'planner'); if (opened) { opened.send(m.text.slice(0, 20000)); } }); }
         return;
       }
       case 'mode': {
@@ -713,6 +720,8 @@ class ProjelerArea {
   }
 }
 
+/** How often Pano and the review are drawn again while shown (their git reads keep their own pace). */
+const REDRAW_MS = 10000;
 const byOrder = (a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1);
 /** Lines added and removed in `git diff --numstat` output (binary files count as files only). */
 function numstat(text) {
@@ -749,6 +758,11 @@ const siblings = (p, it) => p.items.filter((i) => !i.error && i.id !== p.rootId 
 function register(shell, deps) {
   const area = new ProjelerArea(shell, deps);
   if (!shell.registerArea('projeler', { data: () => area.data(), onMessage: (m) => area.onMessage(m) })) { return null; }
+  // Pano's change counts and the review's diff are read again every 15 and 20 s, but only when the
+  // area is drawn: while one of them is shown, it is drawn again on a timer, so a branch that moved
+  // shows without a click.
+  area.timer = setInterval(() => { if (area.ticks()) { shell.refresh(); } }, REDRAW_MS);
+  if (area.timer.unref) { area.timer.unref(); }
   return area;
 }
 
