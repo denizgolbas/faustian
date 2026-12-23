@@ -665,9 +665,17 @@
     "en": "53de38de",
     "text": "問題を報告"
   },
+  "footer.support": {
+    "en": "be91940b",
+    "text": "サポート"
+  },
   "footer.privacy": {
     "en": "54a57c31",
     "text": "プライバシー"
+  },
+  "footer.terms": {
+    "en": "ede54899",
+    "text": "利用規約"
   },
   "meta.description": {
     "en": "7f76ffd9",
