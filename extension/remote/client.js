@@ -184,7 +184,8 @@ async function onHub(m) {
       statusChanged();
       // The ways that are up changed while the code is shown (a tunnel came up, or went): a new
       // code is made, so the QR code leads to what works now.
-      if (pairPanel && m.on && readyMethods(m) !== pairShown.ready) { send({ t: 'pairStart', method: pairShown.method }); }
+      // The shell's dialog (pairHook) is given the new code the same way, for the way chosen there.
+      if ((pairPanel || pairHook) && m.on && readyMethods(m) !== pairShown.ready) { pairShown.ready = readyMethods(m); send({ t: 'pairStart', method: pairShown.method }); }
       if (!m.on) { closePairing(); }
       break;
     case 'follow':
@@ -403,6 +404,17 @@ async function pair() {
 }
 
 /**
+ * A code for one way only (the shell's pairing dialog: Aynı Wi-Fi, Hızlı tünel, Adlı tünel), or for
+ * every way that is up (''). The way is kept, so the codes made before this one runs out and when
+ * the ways that are up change are for it too.
+ */
+async function pairWith(method) {
+  pairShown.method = String(method || '');
+  if (!status.on && !(await turnOn())) { return; }
+  send({ t: 'pairStart', method: pairShown.method });
+}
+
+/**
  * The shell's pairing dialog, while it is open: it is given the link to show (as a QR code), the
  * phone's approval with the digits to compare, and "paired". It returns true when it showed it.
  */
@@ -419,7 +431,7 @@ function showPairing(link, expires, method) {
   if (pairHook && pairHook({ link, expires, method: method || '' })) {
     // A code lasts two minutes; a new one is asked for before it runs out, while the dialog shows it.
     clearTimeout(pairTimer);
-    pairTimer = setTimeout(() => { if (pairHook && conn) { send({ t: 'pairStart', ...(method ? { method } : {}) }); } }, Math.max(10000, expires - Date.now() - 15000));
+    pairTimer = setTimeout(() => { if (pairHook && conn) { send({ t: 'pairStart', method: pairShown.method }); } }, Math.max(10000, expires - Date.now() - 15000));
     return;
   }
   if (!pairPanel) {
@@ -459,7 +471,7 @@ const end=${Number(expires)};const el=document.getElementById('left');const tick
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
 /** The shell's dialog closed: no new codes for it. */
-function stopPairing() { pairHook = null; clearTimeout(pairTimer); }
+function stopPairing() { pairHook = null; clearTimeout(pairTimer); if (!pairPanel) { pairShown.method = ''; } }
 
 /** The paired phones; two askers at once (the sidebar and Phone Devices) share one question. */
 let devicesAsked = null;
@@ -604,4 +616,4 @@ function followed(chatId) { return following.has(chatId); }
 /** The hub's status as last told: phone access on, its ways in (methods), phones connected. */
 const statusNow = () => status;
 
-module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };
+module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, pairWith, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };
