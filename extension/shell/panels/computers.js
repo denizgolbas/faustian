@@ -77,7 +77,10 @@ function register(shell, deps) {
   // The page is drawn again when computers or phones change (listened to from the first opening:
   // the hub's parts start after the shell).
   let listening = false;
+  let phonesHeard = false;
   function listen() {
+    // The phone list is read a moment after it is asked for: the page is drawn again when it changes.
+    if (!phonesHeard && ui && ui.onPhones) { phonesHeard = true; ui.onPhones(() => { if (shell.layer === 'computers') { shell.refresh(); } }); }
     if (listening) { return; }
     try {
       const part = ui && ui.machinesPart && ui.machinesPart();
@@ -135,7 +138,13 @@ function register(shell, deps) {
     if (m.op === 'phoneAccess' && typeof m.on === 'boolean' && remote) { if (m.on) { await remote.turnOn(); } else { remote.turnOff(); } setTimeout(() => shell.refresh(), 500); return; }
     if (m.op === 'removePhone' && typeof m.id === 'string' && remote) {
       const phone = ((ui.phonesNow && ui.phonesNow()) || []).find((p) => p.id === m.id);
-      if (phone && await remote.removePhone(phone.id, phone.name)) { if (ui.refreshPhones) { ui.refreshPhones(); } setTimeout(() => shell.refresh(), 800); }
+      // Confirmed: the phone leaves the page at once (its own view falls back to this computer's),
+      // and the list is read again from the hub to confirm (onPhones draws the page again).
+      if (phone && await remote.removePhone(phone.id, phone.name)) {
+        if (ui.dropPhone) { ui.dropPhone(phone.id); } else if (ui.refreshPhones) { ui.refreshPhones(); }
+        shell.refresh();
+        setTimeout(() => shell.refresh(), 800);
+      }
       return;
     }
     if (m.op === 'pair' && ['phone', 'computer', 'add'].includes(m.tab)) { shell.openLayer('pair', m.tab); return; }
