@@ -218,7 +218,7 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
     if (!chats.length) { list.append(el('div', 'empty', q ? 'Aramaya uyan sohbet yok.' : 'Açık sohbet yok.')); }
     const foot = el('div', 'foot');
     const add = btn('', 'primary', () => post({ op: 'newAgent' }));
-    add.append(document.createTextNode('＋ Yeni ajan '), el('span', 'k', MAC ? '⌘J' : 'Ctrl+J'));
+    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘J' : 'Ctrl+J'));
     foot.append(add);
     col.append(top, list, foot);
     return col;
@@ -228,7 +228,7 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
     const col = el('section', 'panel chat');
     if (!c) {
       const none = el('div', 'none');
-      none.append(el('h1', null, 'Açık sohbet yok'), el('div', null, 'Bir ajan başlat; sohbeti burada açılır.'), btn('＋ Yeni ajan', 'primary', () => post({ op: 'newAgent' })));
+      none.append(el('h1', null, 'Açık sohbet yok'), el('div', null, 'Bir ajan başlat; sohbeti burada açılır.'), btn('+ Yeni ajan', 'primary', () => post({ op: 'newAgent' })));
       col.append(none);
       return col;
     }
@@ -991,7 +991,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
       c.append(x);
       att.append(c);
     }
-    const addf = el('button', 'chip'); addf.type = 'button'; addf.textContent = '＋ Dosya ya da görsel ekle'; addf.addEventListener('click', () => post({ op: 'newAttach' }));
+    const addf = el('button', 'chip'); addf.type = 'button'; addf.textContent = '+ Dosya ya da görsel ekle'; addf.addEventListener('click', () => post({ op: 'newAttach' }));
     att.append(addf, el('span', 'grow'));
     // Carry on from an earlier chat of this account in this folder, instead of a new one.
     if (account) {

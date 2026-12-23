@@ -2,8 +2,9 @@
 // 19-coklu-bilgisayar.html): one row per computer and phone, the path in use as a chip, a computer's
 // chats, what is waiting to be sent, and what is paired with this computer and may do here.
 // Data from machinesui.js (the hub's computers part) and remote/client.js (phones, phone access).
-// Today's day of paths ("Bugünkü yolculuk") and the connection's numbers are not recorded anywhere,
-// so they are not drawn.
+// Today's day of paths ("Bugünkü yolculuk"), the connection's numbers, the paths not in use, the
+// Faustians on the tailnet and who is looking are not recorded anywhere yet: their places are drawn
+// as empty, saying so. Errors are said in Turkish (errorText).
 const vscode = require('vscode');
 const c = require('./common');
 
@@ -34,6 +35,39 @@ function viaOf(address) {
 }
 const hostOf = (address) => { try { return new URL(String(address)).host; } catch { return ''; } };
 
+/** Why a computer could not be reached, in the page's words; the known errors of ws.js and Node's sockets. */
+const ERRORS = [
+  [/timed? ?out|ETIMEDOUT/i, 'yanıt vermedi'],
+  [/ECONNREFUSED|refused/i, 'bağlantıyı kabul etmedi'],
+  [/EHOSTUNREACH|ENETUNREACH|unreachable/i, 'ağdan ulaşılamıyor'],
+  [/ENOTFOUND|EAI_AGAIN|getaddrinfo/i, 'adresi bulunamadı'],
+  [/ECONNRESET|socket hang up|closed/i, 'bağlantı koptu'],
+  [/^off$|not accepting/i, 'şu an başka bilgisayar kabul etmiyor'],
+  [/unknown-machine|revoked|not paired/i, 'eşleşme orada kaldırılmış'],
+  [/no answer/i, 'yanıt vermedi'],
+  [/bad address|not a WebSocket/i, 'adresi bir Faustian değil'],
+  [/handshake|wrong key|signature|fingerprint|certificate/i, 'kimliği doğrulanamadı'],
+  [/version|protocol/i, 'sürümü uyuşmuyor'],
+];
+function errorText(error) {
+  const s = String(error || '').trim();
+  if (!s) { return ''; }
+  const hit = ERRORS.find(([re]) => re.test(s));
+  return hit ? hit[1] : 'bilinmeyen bir hata';
+}
+
+/** Whether Tailscale is installed here (its app or its command in the usual places); read once a minute. */
+let tailscaleSeen = { at: 0, on: false };
+function tailscaleInstalled() {
+  if (Date.now() - tailscaleSeen.at < 60000) { return tailscaleSeen.on; }
+  const fs = require('fs');
+  const places = process.platform === 'win32'
+    ? [`${process.env.ProgramFiles || 'C:\\Program Files'}\\Tailscale\\tailscale.exe`]
+    : ['/Applications/Tailscale.app', '/usr/bin/tailscale', '/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/usr/sbin/tailscaled', '/snap/bin/tailscale'];
+  tailscaleSeen = { at: Date.now(), on: places.some((p) => { try { return fs.existsSync(p); } catch { return false; } }) };
+  return tailscaleSeen.on;
+}
+
 const get = (key) => { const at = key.lastIndexOf('.'); return vscode.workspace.getConfiguration(key.slice(0, at)).get(key.slice(at + 1)); };
 
 function register(shell, deps) {
@@ -61,7 +95,9 @@ function register(shell, deps) {
     const phones = (ui && ui.phonesNow ? ui.phonesNow() : []) || [];
     const list = (st.list || []).slice(0, 40).map((m) => ({
       id: c.str(m.id, 80), name: c.str(m.name, 40), mine: !!m.mine, online: !!m.online, lastSeen: c.num(m.lastSeen), since: c.num(m.since),
-      version: c.str(m.version, 20), via: viaOf(m.address), host: c.str(hostOf(m.address), 80), error: c.str(m.error, 160),
+      version: c.str(m.version, 20), via: viaOf(m.address), host: c.str(hostOf(m.address), 80), error: errorText(m.error), errorRaw: c.str(m.error, 160),
+      // Every computer is paired by comparing six digits on both screens (remote/peers.js).
+      verified: m.verified !== false,
       canHere: LEVEL_TAGS[m.canHere] ? m.canHere : 'none', canThere: LEVELS[m.canThere] ? m.canThere : 'none', keepAccepting: !!m.keepAccepting,
       chats: (m.chats || []).slice(0, 30).map((x) => ({ key: c.str(x.key, 200), nickname: c.str(x.nickname, 40), title: c.str(x.title, 100), state: c.str(x.state, 20), tool: c.toolOf(x.tool), toolName: c.str(x.toolName, 30), account: c.str(x.account, 40), project: c.str(x.project, 60) })),
       outbox: (m.outbox || []).slice(0, 20).map((o) => ({ id: c.str(o.id, 80), text: c.str(o.text, 160), created: c.num(o.created) })),
@@ -77,6 +113,7 @@ function register(shell, deps) {
       },
       machines: list,
       phones: phones.slice(0, 20).map((p) => ({ id: c.str(p.id, 80), name: c.str(p.name, 40), online: !!p.online, lastSeen: c.num(p.lastSeen), created: c.num(p.created) })),
+      tailscale: tailscaleInstalled(),
       settings: Object.fromEntries(Object.entries(SETTINGS).map(([k, key]) => [k, get(key) !== false && (k !== 'tailnet' || !!get(key))])),
       levels: LEVELS, tags: LEVEL_TAGS,
     };
@@ -102,6 +139,7 @@ function register(shell, deps) {
       return;
     }
     if (m.op === 'pair' && ['phone', 'computer', 'add'].includes(m.tab)) { shell.openLayer('pair', m.tab); return; }
+    if (m.op === 'getTailscale') { vscode.env.openExternal(vscode.Uri.parse('https://tailscale.com/download')); return; }
     if (m.op === 'set' && Object.prototype.hasOwnProperty.call(SETTINGS, m.name) && typeof m.value === 'boolean') {
       const key = SETTINGS[m.name];
       const at = key.lastIndexOf('.');
@@ -117,4 +155,4 @@ function register(shell, deps) {
   });
 }
 
-module.exports = { register, viaOf };
+module.exports = { errorText, tailscaleInstalled, register, viaOf };

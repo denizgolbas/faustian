@@ -2,6 +2,9 @@
 // setting; "auto" follows the editor's language. Names end with a word of their own ("Temel",
 // "Fritz"), since one agent may address another by that last word alone.
 const vscode = require('vscode');
+const i18n = require('./i18n');
+/** The editor's language, or Turkish when it was asked for without a language pack (i18n.pickLanguage). */
+const editorLanguage = () => (i18n.language() === 'tr' ? 'tr' : vscode.env.language);
 
 const LISTS = {
   turkish: ['Varyemez Temel', 'Sidikli Cumali', 'Fıkracı Dursun', 'Hamsici İdris', 'Uyanık Rıza', 'Deli Recep', 'Kemençeci Hüsnü', 'Horoncu Şaban', 'Çaycı Yakup', 'Fındıkçı Osman', 'Kaptan Hamdi', 'Uzun Hasan', 'Karayağız Yaşar', 'Gazozcu Ramazan', 'Telaşlı Muhittin', 'Dalgacı Cemal', 'Tulumcu Hıdır', 'Kayıkçı Nuri', 'Muhtar Selami', 'Kuşçu Fikri', 'Lahanacı Kazım', 'Mısırcı Halil', 'Kuymakçı Hayri', 'Pestilci Zekeriya', 'Kel Mahmut', 'Kuru Ramiz', 'Gırgır Kadir', 'Ağzıgevşek Nurettin', 'Pehlivan İsmail', 'Saatçi Ömer', 'Yaylacı Ziya', 'Patlak Hakkı', 'Takvimci Sabri', 'Minibüsçü Necati', 'Bakkal Hilmi', 'Laf Ebesi Bayram', 'Kırk Yalan Kemal', 'Boşboğaz Nazım', 'Tekerlemeci Rüstem', 'Sinsi Tahsin', 'Uykucu Bekir', 'Zılgıtçı Ferhat', 'Mızıkçı Hamza', 'Çıtkırıldım Sadık', 'Turşucu Rahmi', 'Ayıboğan Yusuf', 'Hamsikoli Erol', 'Keşkekçi Ahmet', 'Fırtına Murat', 'Kaçamakçı Cafer', 'Kara Lastik Şükrü', 'Kirpi Selim', 'Tavşan Mehmet', 'Çakır Sefer', 'Düdüklü Vahit', 'Nazlı Mestan', 'Mangalcı Zeki', 'Yalancı Cevat', 'Hesapsız Ali', 'Maraba Faik'],
@@ -31,7 +34,7 @@ function currentNames() {
     const own = (config.get('agentNamesCustom', []) || []).map((n) => String(n).trim()).filter(Boolean);
     if (own.length) { return own; }
   }
-  return LISTS[style] || LISTS[styleForLanguage(vscode.env.language)];
+  return LISTS[style] || LISTS[styleForLanguage(editorLanguage())];
 }
 
 /** The first name of the chosen style no open chat has, or `fallback(n)` when all are taken. */
@@ -46,7 +49,7 @@ function nextName(used, fallback) {
 async function pickStyle(t) {
   const config = vscode.workspace.getConfiguration('faustian');
   const now = config.get('agentNames', 'auto');
-  const sample = (style) => (style === 'auto' ? LISTS[styleForLanguage(vscode.env.language)] : style === 'custom' ? config.get('agentNamesCustom', []) : LISTS[style]).slice(0, 4).join(', ');
+  const sample = (style) => (style === 'auto' ? LISTS[styleForLanguage(editorLanguage())] : style === 'custom' ? config.get('agentNamesCustom', []) : LISTS[style]).slice(0, 4).join(', ');
   const items = STYLES.map((style) => ({
     style,
     label: `${style === now ? '$(check) ' : ''}${t(`names.${style}`)}`,

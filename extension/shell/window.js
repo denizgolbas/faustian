@@ -48,6 +48,8 @@ class Shell {
     this.pages = new Map();
     /** The page shown over the area (notes, first start), or null. */
     this.page = null;
+    /** Set by shell/kod.js: shows Kod's own parts when Kod is picked. */
+    this.onKod = null;
   }
 
   /**
@@ -227,6 +229,8 @@ class Shell {
       return;
     }
     if (m.type === 'commandBar') { this.commandBar(); return; }
+    // A toast the frame hid in a drawn area (shell/notices.js checks it).
+    if (m.type === 'toast') { if (this.onToast) { try { this.onToast(m); } catch { /* the bell's own problem */ } } return; }
     if (m.type === 'panelMsg' && typeof m.panel === 'string' && this.panels.has(m.panel) && this.layer === m.panel) {
       const provider = this.panels.get(m.panel);
       try { if (provider.onMessage) { provider.onMessage(m.msg, this.layerArg); } } catch (err) { this.deps.log('shell panel message failed', { panel: m.panel, error: String(err && err.message || err) }); }
@@ -295,7 +299,8 @@ class Shell {
       if (area === 'isler') { await vscode.commands.executeCommand('faustian.jobs.focus'); return; }
       const tab = this.lastTab((t) => !this.isChat(t));
       if (tab) { await this.showTab(tab); }
-      await vscode.commands.executeCommand('workbench.view.explorer');
+      // Kod's own parts (shell/kod.js): its files, its agent dock and its bottom panel.
+      if (this.onKod) { await this.onKod(); } else { await vscode.commands.executeCommand('workbench.view.explorer'); }
     } finally {
       setTimeout(() => { this.switching = false; }, 200);
     }
@@ -335,7 +340,10 @@ class Shell {
     const active = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (!active || this.isShell(active)) { return; }
     const next = this.isChat(active) ? 'ajanlar' : ['projeler', 'isler', 'kod'].includes(this.area) ? this.area : 'kod';
-    if (next !== this.area) { this.area = next; this.dropLayer(); this.tellAreas('onArea', next); vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
+    if (next !== this.area) {
+      this.area = next; this.dropLayer(); this.tellAreas('onArea', next); vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh();
+      if (next === 'kod' && this.onKod) { Promise.resolve(this.onKod()).catch(() => {}); }
+    }
   }
 
   /** Calls an optional hook of every registered area (onArea when the area shown changed, onReady when the page loaded). */

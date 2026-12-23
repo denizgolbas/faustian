@@ -51,10 +51,12 @@
 
   function linkBox(d) {
     const exp = el('span', 'd e-exp');
-    if (d.link && d.link.expires) { exp.dataset.until = String(d.link.expires); exp.textContent = `${left(d.link.expires)} · tek kullanımlık`; } else { exp.textContent = 'tek kullanımlık'; }
+    if (d.link && d.link.expires) { exp.dataset.until = String(d.link.expires); exp.textContent = `${left(d.link.expires)} · tek kullanımlık · tam link Kopyala’da`; } else { exp.textContent = 'tek kullanımlık'; }
     const b = box('Link gönder', exp);
     const row = el('div', 'e-link');
-    const field = el('div', 'in', d.link ? d.link.text : (d.busy ? 'hazırlanıyor…' : '—'));
+    // A short code to read out; the link itself (long, with its secret) is only copied.
+    const field = el('div', 'in');
+    if (d.link) { field.append(el('span', 'faint', 'kod '), el('b', 'e-lcode', d.link.text)); field.title = 'Linkin kısa kodu; linkin kendisi Kopyala ile alınır'; } else { field.textContent = d.busy ? 'hazırlanıyor…' : '—'; }
     row.append(field, btn('Kopyala', 'sm', () => post({ op: 'copy' })), btn('Yenile', 'sm ghost', () => post({ op: 'renew' })));
     if (!d.link) { row.querySelectorAll('button')[0].disabled = true; }
     b.append(row);
@@ -232,9 +234,9 @@
     const opts = el('div', 'e-opts');
     const o1 = el('div', 'e-opt e-mid');
     const t1 = el('div', 'grow');
-    t1.append(document.createTextNode('Telefonlarını tanıtabilir'), el('span', 'd', 'Öbür bilgisayar kendi telefonlarını bu bilgisayara tanıtabilir; telefon onun üzerinden, uçtan uca şifreli bağlanır.'));
+    t1.append(document.createTextNode('Telefonlarını tanıtabilir'), el('span', 'd', 'Öbür bilgisayar kendi telefonlarını bu bilgisayara tanıtabilir; telefon onun üzerinden, uçtan uca şifreli bağlanır. Telefon tanıtma henüz yok: seçimin saklanır.'));
     const seg = el('span', 'e-seg');
-    for (const [v, t] of [[false, 'Kapalı'], [true, 'Açık']]) {
+    for (const [v, t] of [['off', 'Kapalı'], ['ask', 'Sor'], ['on', 'Açık']]) {
       const a = el('button', g.phones === v ? 'on' : '', t);
       a.type = 'button';
       a.disabled = !!d.paired;
@@ -246,7 +248,11 @@
     const t2 = el('div');
     t2.append(document.createTextNode('Ajanları buraya yazabilir'), el('span', 'd', 'Onun ajanları bu bilgisayarda ajan açabilir ve sohbetlere yazabilir (yalnız izin verdiğin kadar)'));
     o2.append(toggle(g.agents, 'Ajanları buraya yazabilir', () => { if (!d.paired) { post({ op: 'choice', choice: { agents: !g.agents } }); } }), t2);
-    opts.append(o1, o2);
+    const o3 = el('div', 'e-opt');
+    const t3 = el('div');
+    t3.append(document.createTextNode('Önemli işlerde sor'), el('span', 'd', 'Push, silme ve dışarıya gönderme o bilgisayardan yapılırken burada da onay ister. Henüz uygulanmıyor: seçimin saklanır.'));
+    o3.append(toggle(g.askImportant !== false, 'Önemli işlerde sor', () => { if (!d.paired) { post({ op: 'choice', choice: { askImportant: g.askImportant === false } }); } }), t3);
+    opts.append(o1, o2, o3);
     r.append(opts);
     return r;
   }
@@ -301,7 +307,7 @@
   function tick() {
     const nodes = document.querySelectorAll('.layer-pair .e-exp[data-until]');
     if (!nodes.length) { clearInterval(ticker); ticker = null; return; }
-    for (const n of nodes) { n.textContent = `${left(Number(n.dataset.until))} · tek kullanımlık`; }
+    for (const n of nodes) { n.textContent = `${left(Number(n.dataset.until))} · tek kullanımlık · tam link Kopyala’da`; }
   }
 
   let root = null;

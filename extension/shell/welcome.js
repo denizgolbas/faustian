@@ -24,6 +24,8 @@ const PR_JOB = {
   prompt: "Bu depodaki açık pull request'leri özetle: her biri için başlığı, kimin açtığını, ne durumda olduğunu (inceleme, çakışma, testler) ve benden ne beklendiğini yaz. `gh pr list` ve `gh pr view` ile bak; hiçbir şeyi değiştirme. Kısa tut.",
   allow: ['read', 'execute:gh pr list*', 'execute:gh pr view*', 'execute:gh pr status*', 'execute:gh pr checks*', 'execute:git log*', 'execute:git status*'],
 };
+const groupsOf = require('../accountgroups');
+const rulesOf = require('./groups');
 
 /** How deep under a root repositories are looked for, and for how long at most, in all. */
 const REPO_DEPTH = 2;
@@ -74,6 +76,52 @@ class WelcomePage {
     this.deps = deps;
     this.step = 1;
     this.repos = null;
+    /** The Gruplar step's plan: account id → group ('' for none), written when the step is left with Devam. */
+    this.plan = null;
+    /** Groups added on the step that no account is in yet. */
+    this.extra = [];
+  }
+
+  /**
+   * The Gruplar step (step 2): each account's group as planned (its own group, else the proposal
+   * from its e-mail's domain), the groups, why they were proposed, and the switches.
+   * The e-mails are read here only; the page gets none of them.
+   */
+  groupsData() {
+    const accounts = this.deps.accounts();
+    const proposal = rulesOf.propose(accounts, (id) => this.deps.status(id) || {});
+    if (!this.plan) {
+      this.plan = {};
+      for (const a of accounts) { this.plan[a.id] = groupsOf.clean(a.group) || proposal.groups[a.id] || ''; }
+    }
+    for (const a of accounts) { if (!(a.id in this.plan)) { this.plan[a.id] = groupsOf.clean(a.group) || proposal.groups[a.id] || ''; } }
+    const planned = accounts.map((a) => ({ group: this.plan[a.id] }));
+    const names = groupsOf.names([...planned, ...this.extra.map((g) => ({ group: g }))]);
+    // İş first, Kişisel second, the others after them.
+    const rank = (g) => (groupsOf.same(g, rulesOf.WORK) ? 0 : groupsOf.same(g, rulesOf.PERSONAL) ? 1 : 2);
+    names.sort((x, y) => rank(x) - rank(y) || x.localeCompare(y, 'tr'));
+    const rules = rulesOf.read(this.deps.state);
+    const grouped = accounts.filter((a) => groupsOf.clean(a.group)).length;
+    const why = grouped === accounts.length && accounts.length
+      ? 'hesapların zaten gruplarında. Sürükleyerek değiştir ya da yeni grup ekle.'
+      : proposal.why ? `${grouped ? `${grouped} hesap zaten grubunda; ` : ''}${proposal.why}. Sürükleyerek değiştir ya da yeni grup ekle.` : 'e-postası okunan bir hesap yok, bir öneri yapamadım. Hesapları sürükleyerek gruplara koy.';
+    return {
+      names: names.slice(0, 8),
+      planOf: Object.fromEntries(accounts.slice(0, 12).map((a) => [a.id, this.plan[a.id]])),
+      why,
+      switchOnFull: rules.switchOnFull,
+      oneGroup: rules.oneGroup,
+    };
+  }
+
+  /** Leaving the Gruplar step with Devam: the plan is written to the accounts (unless one group was chosen). */
+  applyPlan() {
+    if (!this.plan || !this.deps.putInGroup) { return; }
+    if (rulesOf.read(this.deps.state).oneGroup) { return; }
+    for (const a of this.deps.accounts()) {
+      const g = this.plan[a.id];
+      if (g !== undefined && g !== groupsOf.clean(a.group)) { this.deps.putInGroup(a.id, g); }
+    }
   }
 
   /** Whether the first start was gone through (or skipped) already. */
@@ -133,7 +181,7 @@ class WelcomePage {
     const open = this.deps.folders();
     const folders = [...open.map((dir) => ({ name: path.basename(dir), dir })), ...this.repos.repos.filter((r) => !open.includes(r.dir)).slice(0, 6)].slice(0, 8)
       .map((f, i) => ({ id: `f${i}`, name: f.name }));
-    return { step: this.step, found: this.found(), accounts, folders, others: this.deps.machines().length, jobs: !!this.deps.createJob };
+    return { step: this.step, found: this.found(), accounts, folders, others: this.deps.machines().length, groups: this.groupsData(), jobs: !!this.deps.createJob };
   }
 
   folderDir(id) {
@@ -177,7 +225,29 @@ class WelcomePage {
   async onMessage(m) {
     if (!m || typeof m !== 'object') { return; }
     const known = (id) => this.deps.accounts().some((a) => a.id === id);
-    if (m.op === 'step' && [1, 2, 3].includes(m.step)) { this.step = m.step; this.deps.refresh(); return; }
+    if (m.op === 'step' && [1, 2, 3].includes(m.step)) {
+      // Devam from Gruplar puts the accounts in their groups.
+      if (this.step === 2 && m.step === 3 && m.apply === true) { this.applyPlan(); }
+      this.step = m.step;
+      this.deps.refresh();
+      return;
+    }
+    if (m.op === 'group' && typeof m.account === 'string' && known(m.account) && typeof m.group === 'string') {
+      const g = this.groupsData();
+      if (m.group === '' || g.names.includes(m.group)) { this.plan[m.account] = m.group; this.deps.refresh(); }
+      return;
+    }
+    if (m.op === 'newGroup' && typeof m.account === 'string' && known(m.account) && this.deps.ask) {
+      const name = groupsOf.clean(await this.deps.ask('Yeni grubun adı', 'Örneğin İş, Kişisel, bir müşterinin adı'));
+      if (name) { this.extra.push(name); this.groupsData(); this.plan[m.account] = groupsOf.names([...this.extra.map((x) => ({ group: x })), ...Object.values(this.plan).map((x) => ({ group: x }))]).find((x) => groupsOf.same(x, name)) || name; this.deps.refresh(); }
+      return;
+    }
+    if ((m.op === 'switchOnFull' || m.op === 'oneGroup') && typeof m.on === 'boolean') {
+      const r = rulesOf.read(this.deps.state);
+      await rulesOf.write(this.deps.state, { ...r, [m.op]: m.on });
+      this.deps.refresh();
+      return;
+    }
     if (m.op === 'skip') { await this.finish(); return; }
     if (m.op === 'signIn' && typeof m.account === 'string' && known(m.account)) { this.deps.signIn(m.account); return; }
     if (m.op === 'add') { this.deps.addAccount(); return; }

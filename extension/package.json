@@ -651,6 +651,81 @@
         "command": "faustian.shell.commandBar",
         "title": "%cmd.shellCommandBar%",
         "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.ask",
+        "title": "%cmd.kodAsk%",
+        "category": "Faustian",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "faustian.kod.ask.sor",
+        "title": "%cmd.kodAskSor%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.ask.duzelt",
+        "title": "%cmd.kodAskDuzelt%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.ask.test",
+        "title": "%cmd.kodAskTest%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.ask.acikla",
+        "title": "%cmd.kodAskAcikla%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.ask.new",
+        "title": "%cmd.kodAskNew%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.ask.close",
+        "title": "%cmd.kodAskClose%",
+        "category": "Faustian",
+        "icon": "$(close)"
+      },
+      {
+        "command": "faustian.kod.filter",
+        "title": "%cmd.kodFilter%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.viewCode",
+        "title": "%cmd.kodViewCode%",
+        "category": "Faustian",
+        "enablement": "isInDiffEditor"
+      },
+      {
+        "command": "faustian.kod.viewDiff",
+        "title": "%cmd.kodViewDiff%",
+        "category": "Faustian",
+        "enablement": "!isInDiffEditor"
+      },
+      {
+        "command": "faustian.kod.viewHistory",
+        "title": "%cmd.kodViewHistory%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.revealInExplorer",
+        "title": "%cmd.kodReveal%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.kod.simRefresh",
+        "title": "%cmd.kodSimRefresh%",
+        "category": "Faustian",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "faustian.kod.showDevice",
+        "title": "%cmd.kodShowDevice%",
+        "category": "Faustian"
       }
     ],
     "keybindings": [
@@ -687,6 +762,21 @@
           "command": "faustian.showSimulator",
           "when": "activeWebviewPanelId == 'faustianPreview'",
           "group": "navigation@1"
+        },
+        {
+          "command": "faustian.kod.viewCode",
+          "when": "faustian.shellOn && faustian.area == 'kod' && (resourceScheme == file || isInDiffEditor)",
+          "group": "navigation@-30"
+        },
+        {
+          "command": "faustian.kod.viewDiff",
+          "when": "faustian.shellOn && faustian.area == 'kod' && (resourceScheme == file || isInDiffEditor)",
+          "group": "navigation@-29"
+        },
+        {
+          "command": "faustian.kod.viewHistory",
+          "when": "faustian.shellOn && faustian.area == 'kod' && (resourceScheme == file || isInDiffEditor)",
+          "group": "navigation@-28"
         }
       ],
       "view/title": [
@@ -889,6 +979,11 @@
           "command": "faustian.remote.pair",
           "when": "view == faustian.computers",
           "group": "more@3"
+        },
+        {
+          "command": "faustian.kod.simRefresh",
+          "when": "view == faustian.kodSim",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
@@ -1156,6 +1251,11 @@
           "command": "faustian.remote.removePhone",
           "when": "view == faustian.computers && viewItem == phone",
           "group": "1phone@1"
+        },
+        {
+          "command": "faustian.kod.revealInExplorer",
+          "when": "view == faustian.kodFiles",
+          "group": "navigation@0"
         }
       ],
       "commandPalette": [
@@ -1310,6 +1410,103 @@
         {
           "command": "faustian.remote.removePhone",
           "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask.sor",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask.duzelt",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask.test",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask.acikla",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask.new",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask.close",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.filter",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.viewCode",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.viewDiff",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.viewHistory",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.revealInExplorer",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.simRefresh",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.showDevice",
+          "when": "false"
+        },
+        {
+          "command": "faustian.kod.ask",
+          "when": "faustian.shellOn && editorHasSelection"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "faustian.kod.ask",
+          "when": "faustian.shellOn && editorHasSelection && resourceScheme == file",
+          "group": "navigation@0"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "faustian.kod.ask.sor",
+          "when": "commentController == faustian.ask",
+          "group": "inline@1"
+        },
+        {
+          "command": "faustian.kod.ask.duzelt",
+          "when": "commentController == faustian.ask",
+          "group": "inline@2"
+        },
+        {
+          "command": "faustian.kod.ask.test",
+          "when": "commentController == faustian.ask",
+          "group": "inline@3"
+        },
+        {
+          "command": "faustian.kod.ask.acikla",
+          "when": "commentController == faustian.ask",
+          "group": "inline@4"
+        },
+        {
+          "command": "faustian.kod.ask.new",
+          "when": "commentController == faustian.ask",
+          "group": "inline@5"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "faustian.kod.ask.close",
+          "when": "commentController == faustian.ask",
+          "group": "navigation"
         }
       ]
     },
@@ -1354,6 +1551,30 @@
           "id": "faustian-computers",
           "title": "%views.computersContainer%",
           "icon": "media/computers.svg"
+        },
+        {
+          "id": "faustian-kod",
+          "title": "%views.kodFiles%",
+          "icon": "media/kod-files.svg"
+        }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "faustian-kod-agent",
+          "title": "%views.kodAgent%",
+          "icon": "media/activity.svg"
+        }
+      ],
+      "panel": [
+        {
+          "id": "faustian-kod-docker",
+          "title": "%views.docker%",
+          "icon": "media/kod-docker.svg"
+        },
+        {
+          "id": "faustian-kod-sim",
+          "title": "%views.kodSim%",
+          "icon": "media/kod-sim.svg"
         }
       ]
     },
@@ -1413,6 +1634,49 @@
           "id": "faustian.computers",
           "name": "%views.computers%"
         }
+      ],
+      "faustian-kod": [
+        {
+          "type": "webview",
+          "id": "faustian.kodHead",
+          "name": "%views.kodHead%",
+          "when": "faustian.shellOn",
+          "initialSize": 1
+        },
+        {
+          "id": "faustian.kodFiles",
+          "name": "%views.kodFiles%",
+          "when": "faustian.shellOn"
+        },
+        {
+          "id": "faustian.kodBranch",
+          "name": "%views.kodBranch%",
+          "when": "faustian.shellOn && faustian.kodBranch",
+          "initialSize": 1
+        }
+      ],
+      "faustian-kod-agent": [
+        {
+          "type": "webview",
+          "id": "faustian.kodChat",
+          "name": "%views.kodAgent%",
+          "when": "faustian.shellOn"
+        }
+      ],
+      "faustian-kod-docker": [
+        {
+          "type": "webview",
+          "id": "faustian.kodDocker",
+          "name": "%views.docker%",
+          "when": "faustian.shellOn"
+        }
+      ],
+      "faustian-kod-sim": [
+        {
+          "id": "faustian.kodSim",
+          "name": "%views.kodSim%",
+          "when": "faustian.shellOn"
+        }
       ]
     },
     "configuration": {
@@ -1437,6 +1701,13 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.updates%"
+        },
+        "faustian.updateChannel": {
+          "type": "string",
+          "enum": ["build", "stable", "beta"],
+          "enumDescriptions": ["%cfg.updateChannel.build%", "%cfg.updateChannel.stable%", "%cfg.updateChannel.beta%"],
+          "default": "build",
+          "description": "%cfg.updateChannel%"
         },
         "faustian.agentNames": {
           "type": "string",
@@ -1543,9 +1814,16 @@
         "faustian.remote.expiryHours": {
           "type": "number",
           "default": 12,
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 168,
           "description": "%cfg.remote.expiryHours%"
+        },
+        "faustian.remote.whenExpired": {
+          "type": "string",
+          "enum": ["all", "pairing"],
+          "enumDescriptions": ["%cfg.remote.whenExpired.all%", "%cfg.remote.whenExpired.pairing%"],
+          "default": "pairing",
+          "description": "%cfg.remote.whenExpired%"
         },
         "faustian.remote.keepAwake": {
           "type": "boolean",
@@ -1574,8 +1852,16 @@
         },
         "faustian.mcp.agentReach": {
           "type": "string",
-          "enum": ["ask", "linked", "all"],
-          "enumDescriptions": ["%cfg.mcp.reach.ask%", "%cfg.mcp.reach.linked%", "%cfg.mcp.reach.all%"],
+          "enum": [
+            "ask",
+            "linked",
+            "all"
+          ],
+          "enumDescriptions": [
+            "%cfg.mcp.reach.ask%",
+            "%cfg.mcp.reach.linked%",
+            "%cfg.mcp.reach.all%"
+          ],
           "default": "ask",
           "description": "%cfg.mcp.agentReach%"
         },
@@ -1587,14 +1873,22 @@
         "faustian.machines.expiryHours": {
           "type": "number",
           "default": 12,
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 168,
           "description": "%cfg.machines.expiryHours%"
         },
         "faustian.machines.agentReach": {
           "type": "string",
-          "enum": ["ask", "linked", "none"],
-          "enumDescriptions": ["%cfg.machines.reach.ask%", "%cfg.machines.reach.linked%", "%cfg.machines.reach.none%"],
+          "enum": [
+            "ask",
+            "linked",
+            "none"
+          ],
+          "enumDescriptions": [
+            "%cfg.machines.reach.ask%",
+            "%cfg.machines.reach.linked%",
+            "%cfg.machines.reach.none%"
+          ],
           "default": "ask",
           "description": "%cfg.machines.agentReach%"
         },
@@ -1617,7 +1911,9 @@
         },
         "faustian.machines.denyFiles": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "description": "%cfg.machines.denyFiles%"
         },

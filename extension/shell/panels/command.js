@@ -162,7 +162,7 @@ function register(shell, deps) {
       if (!words.length) { break; }
       add('files', score(words, f.rel), { kind: 'file', id: f.path, title: c.str(f.rel, 160), sub: f.root, right: f.root, mono: true });
     }
-    if (!commands) { commands = commandList(context ? context.extensionPath || (context.extensionUri && context.extensionUri.fsPath) : path.join(__dirname, '..', '..'), vscode.env && vscode.env.language); }
+    if (!commands) { commands = commandList(context ? context.extensionPath || (context.extensionUri && context.extensionUri.fsPath) : path.join(__dirname, '..', '..'), require('../../i18n').language()); }
     for (const [area, name] of AREA_NAMES) {
       add('commands', words.length ? score(words, name, 'alan') : 1, { kind: 'area', id: area, title: `${name} alanına geç`, sub: 'alan', right: '' });
     }
