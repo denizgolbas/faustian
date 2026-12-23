@@ -557,7 +557,8 @@ async function act(name, node) {
       return;
     }
     case 'reopen': {
-      const comment = await vscode.window.showInputBox({ title: t('wiReopenTitle', it.title), prompt: t('wiReopenPrompt'), ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : t('wiReopenNeeded')) });
+      // The shell's review page (shell/areas/ajanlar.js) gives the comment written there.
+      const comment = (typeof node.comment === 'string' && node.comment.trim()) || await vscode.window.showInputBox({ title: t('wiReopenTitle', it.title), prompt: t('wiReopenPrompt'), ignoreFocusOut: true, validateInput: (v) => (v.trim() ? null : t('wiReopenNeeded')) });
       if (!comment) { return; }
       const r = show(await call('item.reopen', { ...base, comment }));
       if (r.ok && r.data.deliver) { const d = await deliver(r.data.deliver); if (!d.ok) { vscode.window.showWarningMessage(d.error); } }

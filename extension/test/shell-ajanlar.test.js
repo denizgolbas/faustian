@@ -1,0 +1,342 @@
+// Ajanlar drawn by the shell (shell/areas/ajanlar.js) over a stand-in for the editor's API: which chats
+// the shell holds and when they take the window, what a chat's frame and the page may send, what the
+// columns show (changes, review, history) and how the new agent dialog's fields are checked.
+// Run: node test/shell-ajanlar.test.js
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const Module = require('module');
+
+let passed = 0;
+let failed = 0;
+const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra === undefined ? '' : JSON.stringify(extra))); };
+const ROOT = path.join(__dirname, '..');
+const HOME = os.homedir();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ------------------------------------------------------------ the editor's API, stood in for
+
+class TabInputWebview { constructor(viewType) { this.viewType = viewType; } }
+class TabInputText { constructor(uri) { this.uri = uri; } }
+
+function fakeEditor() {
+  const ed = { ran: [], panels: [], tabListeners: [], settings: { 'faustian.shell.enabled': true }, dialogs: [] };
+  const group = { tabs: [], activeTab: null, isActive: true, viewColumn: 1 };
+  ed.group = group;
+  ed.addTab = (label, viewType, active = true) => {
+    const tab = { label, input: viewType ? new TabInputWebview(`mainThreadWebview-${viewType}`) : new TabInputText({ path: `/${label}` }), group };
+    group.tabs.push(tab);
+    if (active) { ed.activate(tab); }
+    return tab;
+  };
+  ed.activate = (tab) => { group.activeTab = tab; for (const fn of ed.tabListeners) { fn(); } };
+  ed.vscode = {
+    ViewColumn: { One: 1, Active: -1, Beside: -2 },
+    TabInputWebview, TabInputText,
+    Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath || '', ...parts), path: [base.path || '', ...parts].join('/') }), file: (p) => ({ fsPath: p, path: p }) },
+    commands: { registerCommand: () => ({ dispose() {} }), executeCommand: async (id, ...args) => { ed.ran.push(args.length ? `${id} ${args.join(' ')}` : id); } },
+    workspace: { getConfiguration: (section) => ({ get: (key) => ed.settings[`${section}.${key}`] }) },
+    window: {
+      registerWebviewPanelSerializer: () => ({ dispose() {} }),
+      showQuickPick: async () => undefined,
+      showOpenDialog: async (o) => { ed.dialogs.push(o); return ed.nextDialog || undefined; },
+      showTextDocument: async (uri) => { ed.ran.push(`show ${uri.path}`); },
+      tabGroups: {
+        get all() { return [group]; },
+        get activeTabGroup() { return group; },
+        onDidChangeTabs: (fn) => { ed.tabListeners.push(fn); return { dispose() {} }; },
+        close: async () => {},
+      },
+      createWebviewPanel: (viewType, title) => {
+        const listeners = { message: [], dispose: [], state: [] };
+        const panel = {
+          viewType, title, active: true, visible: true, viewColumn: 1, posted: [],
+          webview: { html: '', options: {}, cspSource: 'fake:', asWebviewUri: (u) => u.path, postMessage: (m) => { panel.posted.push(m); return Promise.resolve(true); }, onDidReceiveMessage: (fn) => { listeners.message.push(fn); return { dispose() {} }; } },
+          reveal: () => { const t = group.tabs.find((x) => x.panel === panel); if (t) { ed.activate(t); } },
+          onDidChangeViewState: (fn) => { listeners.state.push(fn); return { dispose() {} }; },
+          onDidDispose: (fn) => { listeners.dispose.push(fn); return { dispose() {} }; },
+          dispose: () => { for (const fn of listeners.dispose) { fn(); } },
+          fromPage: (m) => { for (const fn of listeners.message) { fn(m); } },
+        };
+        const tab = ed.addTab(title, viewType);
+        tab.panel = panel;
+        ed.panels.push(panel);
+        return panel;
+      },
+    },
+  };
+  return ed;
+}
+
+let current = null;
+const resolve = Module._resolveFilename;
+const FAKE = path.join(__dirname, '__vscode_ajanlar__.js');
+Module._resolveFilename = function (request, ...rest) { return request === 'vscode' ? FAKE : resolve.call(this, request, ...rest); };
+require.cache[FAKE] = { id: FAKE, filename: FAKE, loaded: true, exports: new Proxy({}, { get: (_, k) => current.vscode[k] }) };
+
+const { Shell } = require('../shell/window');
+const ajanlar = require('../shell/areas/ajanlar');
+const { validChatMsg, lineCounts, diffLines, branchOf } = ajanlar;
+
+// ------------------------------------------------------------ the extension's side, stood in for
+
+const ACCOUNTS = [{ id: 'a1', tool: 'claude', label: 'İş' }, { id: 'a2', tool: 'codex', label: 'Kişisel' }, { id: 'a3', tool: 'nosuchtool', label: 'Ekip' }];
+
+/** A chat session as AgentSession has it, enough for Ajanlar. */
+function fakeSession(id, opts = {}) {
+  const ss = {
+    id, sessionId: opts.sessionId || `s-${id}`, nickname: opts.nickname || `Ajan ${id}`, cwd: opts.cwd || HOME, state: opts.state || 'idle',
+    account: opts.account || ACCOUNTS[0], items: opts.items || [], sent: [], options: opts.options || [], setTo: [],
+    topic: () => opts.topic || '', modelName: () => opts.model || '',
+    send(text) { this.sent.push(text); }, start: async () => {}, setOption(idv, v) { this.setTo.push([idv, v]); }, setAutoApprove(v) { this.auto = v; },
+  };
+  return ss;
+}
+
+function fakeDeps(over = {}) {
+  const deps = {
+    logged: [], entries: () => deps.open, open: [], opened: [], started: [], remembered: [], acts: [], shown: [],
+    log: (what, data) => deps.logged.push([what, data]), strings: () => ({ lang: 'tr' }), topicOf: (ss) => ss.topic() || '',
+    toolColor: () => '#ff6a3d', accountName: (a) => `${({ claude: 'Claude Code', codex: 'Codex' }[a.tool]) || a.tool} · ${a.label}`, loadAccounts: () => ACCOUNTS,
+    usageOf: () => ({ plan: '', h5: null, week: null, opens: null, signedIn: true }), lastModel: () => '',
+    turns: () => [], chatNotes: () => new Map(), pastChats: () => [], firstMessage: () => '',
+    resumeChat: async (...a) => { deps.started.push(['resume', ...a]); return fakeSession('r'); }, resumeWithOther: (...a) => deps.started.push(['other', ...a]),
+    places: () => [], remember: (d) => deps.remembered.push(d), nextNickname: () => 'Yeni Ad',
+    newSession: (account, nickname, cwd) => { const ss = fakeSession('n', { account, nickname, cwd, options: [{ id: 'mode', category: 'mode', current: 'default', choices: [{ value: 'default' }, { value: 'acceptEdits' }, { value: 'plan' }] }] }); deps.made = ss; return ss; },
+    openPanel: (ss) => deps.opened.push(ss), machines: () => null, startThere: (id) => deps.started.push(['there', id]),
+    workitems: () => new Map(), itemAct: (name, node) => deps.acts.push([name, node]), pickHandOver: () => {}, showFile: (f) => deps.shown.push(f),
+    ...over,
+  };
+  return deps;
+}
+
+/** A shell in a fake editor with Ajanlar registered, started. */
+async function started(over) {
+  current = fakeEditor();
+  const context = { subscriptions: [], extensionUri: { fsPath: ROOT, path: ROOT } };
+  const shell = new Shell(context, { summary: () => ({ chats: [], badges: {} }), log: () => {}, newChat: () => {}, decide: () => {}, openChat: () => {}, strings: () => ({}) });
+  const deps = fakeDeps(over);
+  const area = ajanlar.register(shell, deps);
+  shell.activate();
+  await sleep(250);
+  const posted = () => current.panels[0].posted.filter((m) => m.type === 'areaMsg').map((m) => m.msg);
+  return { ed: current, shell, area, deps, posted };
+}
+
+/** Holds a session in the shell as attachPanel would: the host, then the entry. */
+function hold(area, deps, ss) {
+  const host = area.host(ss.id);
+  const entry = { session: ss, panel: host, files: [], select: null };
+  deps.open.push(entry);
+  host.webview.html = '<page>';
+  return { host, entry };
+}
+
+async function main() {
+  // ---- what a chat's frame may send
+  {
+    check('a message the chat sends is passed', validChatMsg({ type: 'send', text: 'merhaba' }) && validChatMsg({ type: 'decide', item: 'p1', option: 'allow' }) && validChatMsg({ type: 'ready' }));
+    check('an unknown kind is dropped', !validChatMsg({ type: 'eval', code: 'x' }));
+    check('a kind from the object prototype is dropped', !validChatMsg({ type: 'constructor' }) && !validChatMsg({ type: '__proto__' }) && !validChatMsg({ type: 'toString' }));
+    check('fields of the wrong type are dropped', !validChatMsg({ type: 'send', text: 5 }) && !validChatMsg({ type: 'unqueue', index: -1 }) && !validChatMsg({ type: 'unqueue', index: '1' }) && !validChatMsg({ type: 'openFile', path: '/x', line: 1.5 }));
+    check('a text over its limit is dropped', !validChatMsg({ type: 'send', text: 'x'.repeat(200001) }) && !validChatMsg({ type: 'decide', item: 'x'.repeat(401), option: 'a' }));
+    check('not an object is dropped', !validChatMsg(null) && !validChatMsg('send') && !validChatMsg([{ type: 'send', text: 'x' }]));
+  }
+
+  // ---- lines of an edit
+  {
+    check('a new file of three lines is +3 −0 (its last line end is no line)', JSON.stringify(lineCounts(null, 'a\nb\nc\n')) === '{"add":3,"del":0}', lineCounts(null, 'a\nb\nc\n'));
+    check('one line changed is +1 −1', JSON.stringify(lineCounts('a\nb\nc\n', 'a\nB\nc\n')) === '{"add":1,"del":1}');
+    const d = diffLines('a\nb\nc\n', 'a\nB\nc\n');
+    check('the diff keeps the order: same, removed, added, same, and no empty last line', d.map((x) => x[0] + x[1]).join('|') === ' a|-b|+B| c', d);
+    check('a diff too long to work out is null', diffLines('x\n'.repeat(1000), 'y\n'.repeat(1000)) === null);
+  }
+
+  // ---- the branch of a folder, read from .git
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajanlar-git-'));
+    check('no .git: null', branchOf(dir) === null);
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.writeFileSync(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/fix/rounding\n');
+    check('a checkout on a branch: its name', branchOf(dir) === 'fix/rounding', branchOf(dir));
+    fs.writeFileSync(path.join(dir, '.git', 'HEAD'), '0123456789abcdef\n');
+    check('a detached head: empty', branchOf(dir) === '');
+    const wt = fs.mkdtempSync(path.join(os.tmpdir(), 'ajanlar-wt-'));
+    fs.mkdirSync(path.join(dir, '.git', 'worktrees', 'w'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.git', 'worktrees', 'w', 'HEAD'), 'ref: refs/heads/feat/x\n');
+    fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(dir, '.git', 'worktrees', 'w')}\n`);
+    check('a worktree: the branch its gitdir names', branchOf(wt) === 'feat/x', branchOf(wt));
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(wt, { recursive: true, force: true });
+  }
+
+  // ---- chats held by the shell: when they take the window
+  {
+    const { ed, shell, area, deps, posted } = await started();
+    check('the shell draws Ajanlar once registered', shell.drawn().includes('ajanlar'));
+    check('with the shell open, Ajanlar takes the chats', area.takesChat());
+    check('before: Pano', shell.area === 'pano');
+    // At start, the chats of last time come back without moving the window off Pano.
+    let quietHost = null;
+    shell.quietly(() => { quietHost = hold(area, deps, fakeSession('c1', { nickname: 'Lucky Jack' })).host; });
+    await sleep(400);
+    check('a chat brought back at start keeps the window on Pano', shell.area === 'pano' && ed.group.activeTab.panel === ed.panels[0], shell.area);
+    check('… and is the chat Ajanlar shows when opened', area.shown === quietHost);
+    check('… and is not active while Pano is shown', quietHost.visible === true && quietHost.active === false);
+    // A chat the user opens comes to the front in the shell's Ajanlar.
+    const { host } = hold(area, deps, fakeSession('c2', { nickname: 'Grumpy Fred', topic: 'Satır toplamlarını roundMoney\'e taşı' }));
+    await sleep(50);
+    check('a chat opened afterwards shows Ajanlar in the shell', shell.area === 'ajanlar' && ed.group.activeTab.panel === ed.panels[0], shell.area);
+    check('… with that chat in front, active', area.shown === host && host.active && !quietHost.visible);
+    const st = ed.panels[0].posted.filter((m) => m.type === 'state').pop();
+    check('the state carries the chats held and the one shown', st.areaData && st.areaData.chat === 'c2' && st.areaData.held.join() === 'c1,c2', st.areaData);
+    // The frame: only for a chat held, with the chat page's own files.
+    area.onMessage({ op: 'frame', chat: 'nope' });
+    check('no frame for a chat the shell does not hold', !posted().some((m) => m.op === 'chatOpen'));
+    area.onMessage({ op: 'frame', chat: 'c2' });
+    const open = posted().find((m) => m.op === 'chatOpen');
+    check('a held chat\'s frame comes with the chat page\'s css and scripts', open && open.id === 'c2' && open.css.length === 4 && open.js.length === 4 && open.js[2] === fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8'));
+    check('… and its agent\'s name and tool mark', open.agent.name === 'Grumpy Fred' && /<svg/.test(open.agent.logo));
+    // Messages from the frame: checked, then to the chat.
+    const got = [];
+    host.webview.onDidReceiveMessage((m) => got.push(m));
+    area.onMessage({ op: 'chatMsg', id: 'c2', msg: { type: 'send', text: 'devam' } });
+    area.onMessage({ op: 'chatMsg', id: 'c2', msg: { type: 'runShell', cmd: 'rm -rf /' } });
+    area.onMessage({ op: 'chatMsg', id: 'c9', msg: { type: 'send', text: 'x' } });
+    check('a valid message reaches its chat; others are dropped', got.length === 1 && got[0].text === 'devam', got);
+    host.webview.postMessage({ type: 'state', x: 1 });
+    check('what the chat says goes to its frame through the shell page', posted().some((m) => m.op === 'chatMsg' && m.id === 'c2' && m.msg.x === 1));
+    // Switching chats and routes.
+    area.onMessage({ op: 'show', chat: 'c1' });
+    await sleep(10);
+    check('picking a chat in the list shows it', area.shown === quietHost && quietHost.active && !host.visible);
+    area.onMessage({ op: 'route', route: 'evil' });
+    check('an unknown route is ignored', area.route === 'chat');
+    area.onMessage({ op: 'route', route: 'review', chat: 'nope' });
+    check('review only for a held chat', area.route === 'chat');
+    area.onMessage({ op: 'route', route: 'history' });
+    check('history opens', area.route === 'history');
+    area.onMessage({ op: 'historyDays', days: 3 });
+    check('history periods are 1, 7 and 30 days only', area.history.days === 7);
+    area.onMessage({ op: 'historyDays', days: 30 });
+    check('… 30 days', area.history.days === 30);
+    // Closing a chat.
+    area.onMessage({ op: 'close', chat: 'c1' });
+    check('closing a chat lets it go and the page drops its frame', !area.hosts.has('c1') && posted().some((m) => m.op === 'chatGone' && m.id === 'c1'));
+    check('the chat shown next is the one left', area.shown === host, area.shown && area.shown.id);
+    // The shell's tab hidden: the chat is not visible.
+    ed.panels[0].visible = false;
+    check('with the shell\'s tab hidden no chat is visible', !host.visible && !host.active);
+    ed.panels[0].visible = true;
+    // A chat tab coming to the front still means Ajanlar.
+    await shell.setArea('pano');
+    await sleep(250);
+    ed.addTab('Old chat tab', 'faustianChat');
+    check('a chat tab coming to the front is Ajanlar', shell.area === 'ajanlar', shell.area);
+  }
+
+  // ---- the right column: changes and the preview's choice
+  {
+    const { area, deps } = await started();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajanlar-proj-'));
+    fs.writeFileSync(path.join(dir, 'a.js'), 'one\nTWO\nthree\n');
+    fs.writeFileSync(path.join(dir, 'NOTES.md'), '# Notlar\n\n**kalın**\n');
+    const items = [
+      { kind: 'tool', id: 't1', toolKind: 'edit', time: 1000, diffs: [{ path: path.join(dir, 'a.js'), oldText: 'one\ntwo\nthree\n', newText: 'one\nTWO\nthree\n' }] },
+      { kind: 'tool', id: 't2', toolKind: 'edit', time: 2000, diffs: [{ path: path.join(dir, 'NOTES.md'), oldText: null, newText: '# Notlar\n\n**kalın**\n' }] },
+      { kind: 'tool', id: 't3', toolKind: 'execute', time: 3000, input: 'npm test -- pricing', status: 'completed' },
+    ];
+    const { entry } = hold(area, deps, fakeSession('d1', { cwd: dir, items, topic: 'Notlar', state: 'permission' }));
+    entry.files = [path.join(dir, 'a.js'), path.join(dir, 'NOTES.md')];
+    const d = area.detailOf('d1');
+    check('changes: newest first, lines counted', d.changes.map((c) => `${c.name} +${c.add} -${c.del}`).join('|') === 'NOTES.md +3 -0|a.js +1 -1', d.changes);
+    check('the preview opens on the newest document, not on code', d.select === path.join(dir, 'NOTES.md'), d.select);
+    check('the terminal lists the commands run', d.terminal.length === 1 && d.terminal[0].cmd === 'npm test -- pricing');
+    const md = area.previewOf('d1', path.join(dir, 'NOTES.md'));
+    check('Markdown is shown as HTML made by the chat\'s renderer', md.kind === 'md' && /<h1>Notlar<\/h1>/.test(md.html) && /<b>kalın<\/b>/.test(md.html), md);
+    check('a file the chat never touched is not shown', area.previewOf('d1', '/etc/passwd') === null);
+    // The review page.
+    const r = area.reviewOf('d1');
+    const edit = r.files.find((f) => f.name === 'a.js').edits[0];
+    check('review: the diff has the file\'s line numbers', edit.lines.map((l) => `${l.m}${l.n === null ? '' : l.n}`).join(' ') === ' 1 - +2  3', edit.lines);
+    check('review: the test commands', r.tests.length === 1 && r.tests[0].cmd === 'npm test -- pricing');
+    check('review: totals', r.add === 4 && r.del === 1 && r.count === 2, [r.add, r.del, r.count]);
+    check('review queue: the chat with changes', area.reviewQueue().map((q) => q.id).join() === 'd1');
+    // Kodda aç: only a file of this chat.
+    await area.openFile('d1', '/etc/hosts');
+    check('opening a file the chat did not touch is refused', deps.shown.length === 0);
+    await area.openFile('d1', path.join(dir, 'a.js'));
+    check('opening a file of the chat shows it in Kod', deps.shown[0] === path.join(dir, 'a.js'));
+    // A work item's decision from the review page.
+    const it = { id: 'i1', title: 'Yuvarlama', status: 'toReview', criteria: [{ text: 'Testler geçer', done: true }], runtime: { chats: [{ sessionId: 's-d1', role: 'worker' }] } };
+    deps.workitems = () => new Map([['p1', { id: 'p1', title: 'shop', items: [it] }]]);
+    area.onMessage({ op: 'reviewDecide', chat: 'd1', decision: 'merge' });
+    area.onMessage({ op: 'reviewDecide', chat: 'd1', decision: 'reopen', text: '  satır 2 yanlış ' });
+    check('a decision is accept or reopen only, with the comment written', deps.acts.length === 1 && deps.acts[0][0] === 'reopen' && deps.acts[0][1].comment === 'satır 2 yanlış', deps.acts);
+    check('the bound item\'s criteria are on the review page', area.reviewOf('d1').item.criteria[0].done === true && area.reviewOf('d1').item.canDecide);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // ---- history: the period's spend, its bars from zero, its chats
+  {
+    const now = Date.now();
+    const iso = (msAgo) => new Date(now - msAgo).toISOString();
+    const turns = [
+      { account: 'a1', chat: 'h1', nickname: 'Lucky Jack', cwd: path.join(HOME, 'shop'), model: 'Opus', ms: 60000, tokens: { total: 1000 }, cost: { amount: 1.5, currency: 'USD' }, at: iso(1000) },
+      { account: 'a2', chat: 'h2', nickname: 'Captain Pete', cwd: path.join(HOME, 'shop'), model: 'GPT', ms: 30000, tokens: { total: 500 }, cost: { amount: 0.5, currency: 'USD' }, at: iso(20000) },
+      { account: 'a1', chat: 'h3', nickname: 'Clever Clara', cwd: HOME, ms: 1000, tokens: { total: 10 }, at: iso(40 * 86400000) },
+    ];
+    const { area } = await started({ turns: () => turns, firstMessage: (acc, id) => (id === 'h1' ? 'İlk  mesaj\nburada' : '') });
+    const h = area.historyOf();
+    check('history: the period\'s spend in money when the turns have a cost', h.money && Math.abs(h.total - 2) < 1e-9, [h.money, h.total]);
+    check('history: the chats, newest first, with their account', h.chats.map((c) => c.id).join() === 'h1,h2,h3' && h.chats[0].accountName === 'Claude Code · İş', h.chats.map((c) => c.id));
+    check('history: the top account and its share', h.top.name === 'Claude Code · İş' && h.top.share === 75, h.top);
+    check('history: the most agents at work at once', h.most === 2, h.most);
+    const sums = h.bars.map((b) => Object.values(b.byAccount).reduce((x, y) => x + y, 0));
+    check('history: seven daily bars, the last holding today\'s spend, the others zero', h.bars.length === 7 && Math.abs(sums[6] - 2) < 1e-9 && sums.slice(0, 6).every((v) => v === 0), sums);
+    check('history: the chosen chat with its first message on one line', h.pick.id === 'h1' && h.pick.first === 'İlk mesaj burada', h.pick);
+    check('history: an unknown tool still has a name', area.deps.accountName(ACCOUNTS[2]) === 'nosuchtool · Ekip');
+  }
+
+  // ---- the new agent dialog: every field checked against what it offered
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajanlar-place-'));
+    const { area, deps, posted } = await started({ places: () => [{ path: dir, lastUsed: 1 }] });
+    check('the dialog opens in the shell', area.openNew('hazır metin') === true && posted().some((m) => m.op === 'newAgent' && m.text === 'hazır metin'));
+    const offered = area.newData;
+    check('it offers the accounts and the place with no git', offered.accounts.length === 3 && offered.places[0].path === dir && offered.places[0].branch === null, offered.places);
+    check('an account with an unknown tool is offered by its own name', offered.accounts[2].label === 'nosuchtool · Ekip');
+    check('no account: refused', (await area.startNew({ account: 'zz', task: 'x' })).error);
+    check('a bad branch name: refused', (await area.startNew({ account: 'a1', cwd: dir, branch: '../evil' })).error);
+    check('a worktree in a folder with no git: refused', /git yok/.test((await area.startNew({ account: 'a1', cwd: dir, branch: 'feat/x' })).error || ''));
+    check('an unknown computer: refused', (await area.startNew({ account: 'a1', where: 'mac-mini' })).error);
+    const r = await area.startNew({ account: 'a1', cwd: '/etc', task: '  README\'ye kurulum ekle ', nickname: 'Sahte Ad', mode: 'plan', files: ['/etc/passwd'] });
+    await sleep(10);
+    check('a folder not offered becomes the home folder', r.ok && deps.made.cwd === HOME, deps.made && deps.made.cwd);
+    check('a name not offered is replaced', deps.made.nickname === 'Yeni Ad');
+    check('files not picked in the dialog are not attached', deps.made.sent.join() === 'README\'ye kurulum ekle', deps.made.sent);
+    check('the mode is set through the agent\'s own option', deps.made.setTo.join() === 'mode,plan', deps.made.setTo);
+    check('the chat opens through openPanel', deps.opened.length === 1);
+    await area.startNew({ account: 'a1', cwd: dir, task: 'x', nickname: offered.nickname, mode: 'auto' });
+    await sleep(10);
+    check('the place offered is used and remembered, the offered name kept, auto mode approves', deps.made.cwd === dir && deps.remembered.includes(dir) && deps.made.nickname === offered.nickname && deps.made.auto === true);
+    check('resuming a chat not in that folder is refused', (await area.startNew({ account: 'a1', cwd: dir, resume: 'other' })).error);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // ---- the page's files: tokens only, columns that give way
+  {
+    const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.css'), 'utf8');
+    const media = (w) => { const m = new RegExp(`@media \\(max-width: ${w}px\\) \\{([\\s\\S]*?)\\n\\}`).exec(css); return m ? m[1] : ''; };
+    check('Ajanlar: under 1120 px the right column goes under the chat', /\.ajan \{[^}]*grid-template-columns/.test(media(1120)), media(1120));
+    check('Ajanlar: under 900 px one column', /\.ajan, [^{]*\{ grid-template-columns: minmax\(0, 1fr\)/.test(media(900)), media(900));
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    check('the page never sets innerHTML', !/\.innerHTML\s*=|insertAdjacentHTML|outerHTML\s*=/.test(page));
+    check('the chat frame is sandboxed without same origin', /setAttribute\('sandbox', 'allow-scripts'\)/.test(page) && !/'[^'\n]*allow-same-origin/.test(page));
+  }
+
+  console.log(`\nshell-ajanlar: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });
