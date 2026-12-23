@@ -2236,6 +2236,7 @@ function activate(context) {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
   });
+  require('./shell/areas/isler').register(shell, { request: (...a) => jobsWindow.request(...a), onChange: jobsWindow.onChange, answer: jobsWindow.answerRun, accounts: () => loadAccounts(), toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), command: (...a) => vscode.commands.executeCommand(...a), warn: (text) => vscode.window.showWarningMessage(text), log });
   shell.activate();
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();

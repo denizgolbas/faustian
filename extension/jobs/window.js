@@ -122,7 +122,14 @@ class JobsTree {
 
 let tree = null;
 let refreshTimer = null;
-const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => tree && tree.refresh(), 400); };
+/** Who else shows the jobs (the shell's İşler): told when they changed, with the Jobs view. */
+const changeListeners = [];
+const refreshSoon = () => {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => { if (tree) { tree.refresh(); } for (const fn of changeListeners) { try { fn(); } catch { /* a listener's own problem */ } } }, 400);
+};
+/** Calls `fn` (a moment later, once for a burst) whenever the jobs or their runs changed. */
+function onChange(fn) { changeListeners.push(fn); }
 
 /** What the hub sends this window about jobs (remote/client.js passes them on). */
 function message(m) {
@@ -227,6 +234,20 @@ function viewerMessage(m) {
   // The run ended (or its runner went away): the tab keeps what it shows and says so.
   v.panel.title = `⏱ ${v.rec.name} · ${t('jobRunEnded')}`;
   refreshSoon();
+}
+
+/**
+ * Answers a running job's permission question as its viewer tab would (the runner lets only
+ * "allow once" and "reject" through): for İşler's inline card.
+ */
+async function answerRun(runId, item, option) {
+  const r = await request('runs.get', { run: runId });
+  if (!r.ok) { return r; }
+  const chatKey = await liveChat(r.data);
+  if (!chatKey) { return { ok: false, error: t('jobRunEnded') }; }
+  const answer = await postRun(chatKey, { type: 'decide', item, option });
+  refreshSoon();
+  return answer;
 }
 
 /** A tab that followed a run joins the hub again after a reload of the hub or of this window. */
@@ -428,4 +449,4 @@ function activate(context, d) {
   d.remote.useJobs({ connected: () => { sendConfig(); rewatch(); refreshSoon(); }, message });
 }
 
-module.exports = { activate, request, settings, quota, message, JobsTree, openRun };
+module.exports = { activate, request, settings, quota, message, JobsTree, openRun, onChange, answerRun };
