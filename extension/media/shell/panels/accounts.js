@@ -97,10 +97,12 @@
     if (a.plan) { part(el('b', null, a.plan)); }
     if (a.signedIn && a.models && a.models.length) { part(document.createTextNode(a.models.slice(0, 2).join(', '))); }
     if (!a.signedIn) { part(document.createTextNode('Giriş yapınca kullanımı burada görünür')); }
+    // A zero balance is said as it is, with what still works: never as a limit.
+    else if (a.noCredit && a.balance) { part(el('span', 'a-bal', a.balance)); }
     else if (!a.windows.length) { part(document.createTextNode('kullanımı okunamıyor')); }
     mid.append(n, plan);
     // Usage that cannot be read still has its row, with "—" where the percentage would be.
-    if (a.signedIn && !a.windows.length) {
+    if (a.signedIn && !a.windows.length && !a.noCredit) {
       const row = el('div', 'a-win');
       row.append(el('span', 'l', 'Kullanım'), el('span', 'bar none'), el('span', 'r none', '—'));
       mid.append(row);

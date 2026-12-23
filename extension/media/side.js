@@ -41,6 +41,12 @@
   /** 1234567 → "1.2M" / "1,2 Mn". */
   const compact = (v) => new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(v);
 
+  /** A zero balance as the language writes it: "0.00 USD", or "0,00 USD" in Turkish (balance.js amountText). */
+  const money = (s) => {
+    const parts = String(s.balance || s.plan || '').split('·').map((p) => p.trim()).filter((p) => /^-?\d+(?:\.\d+)?\s+[A-Z]{3}$/.test(p));
+    return (parts.length ? parts : ['0.00 USD']).map((p) => (STR.lang === 'tr' ? p.replace('.', ',') : p)).join(' · ');
+  };
+
   const level = (p) => (p >= 80 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
 
   function accounts(state) {
@@ -69,6 +75,7 @@
         <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
         ${a.mine ? `<div class="mine">${esc(T('sMine', compact(a.mine.h5), compact(a.mine.d7)))}</div>` : ''}
+        ${s && s.balanceEmpty ? `<small class="wrap balance" style="margin-top:5px"><b>${esc(T('balanceZeroFree', money(s)))}</b></small>` : ''}
         ${s && s.note ? `<small class="wrap" style="margin-top:5px">${esc(T(s.note))}</small>` : ''}
         ${a.sameAs ? `<small class="wrap warn" style="margin-top:5px">${esc(T('sameAs', a.sameAs))}</small>` : ''}
         <div class="foot">${main}${read}</div>

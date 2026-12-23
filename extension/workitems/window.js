@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const remote = require('../remote/client');
 const { t } = require('../i18n');
+const balance = require('../balance');
 const model = require('./model');
 const protocol = require('./protocol');
 const gitm = require('./git');
@@ -409,15 +410,24 @@ async function pickProject() {
   return pick ? pick.p : null;
 }
 
-/** An account for an item: the one it used last, then the project's others, then the rest. */
+/**
+ * An account for an item: the one it used last, then the project's others, then the rest. One with a
+ * zero balance stays on the list with its balance said (it works on free models), after the others.
+ */
 async function pickAccount(p, it, placeHolder, exclude) {
   const accounts = host.accounts().filter((a) => !exclude || !exclude.has(a.id));
   if (!accounts.length) { vscode.window.showWarningMessage(t('wiNoAccounts')); return null; }
   const used = new Map();
   for (const x of p.items) { for (const c of (x.runtime && x.runtime.chats) || []) { used.set(c.account, Math.max(used.get(c.account) || 0, c.started || 0)); } }
   const mine = it && it.runtime && it.runtime.account;
+  const statusOf = (a) => (host.statusOf ? host.statusOf(a.id) : null);
   const rank = (a) => (a.id === mine ? 2e15 : used.get(a.id) || 0);
-  const pick = await vscode.window.showQuickPick(accounts.sort((a, b) => rank(b) - rank(a)).map((a) => ({ label: `${host.toolName(a.tool)} · ${a.label}`, description: a.id === mine ? t('wiLastUsed') : used.has(a.id) ? t('wiUsedHere') : '', account: a })), { placeHolder });
+  const sorted = balance.creditFirst(accounts.sort((a, b) => rank(b) - rank(a)), (a) => a.id !== mine && balance.isEmpty(statusOf(a)));
+  const pick = await vscode.window.showQuickPick(sorted.map((a) => ({
+    label: `${host.toolName(a.tool)} · ${a.label}`,
+    description: [a.id === mine ? t('wiLastUsed') : used.has(a.id) ? t('wiUsedHere') : '', balance.line(statusOf(a), { tool: a.tool })].filter(Boolean).join(' · '),
+    account: a,
+  })), { placeHolder });
   return pick ? pick.account : null;
 }
 
@@ -831,4 +841,4 @@ function running(sessionId) {
   return !!b && ['running', 'reopened'].includes(b.it.status);
 }
 
-module.exports = { init, turnEnded, projects, act, running, onChange, startMany, openRoleChat, newProject, call: (op, args) => call(op, args) };
+module.exports = { init, turnEnded, projects, act, running, onChange, startMany, openRoleChat, newProject, bindingOf, call: (op, args) => call(op, args) };

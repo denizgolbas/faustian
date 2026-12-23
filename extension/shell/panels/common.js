@@ -1,6 +1,7 @@
 // What the shell's panels (shell/panels/*.js) share: short safe texts, the accounts with their
 // usage as the panels draw them, and the hour and day words of the drawings.
 const path = require('path');
+const balance = require('../../balance');
 
 const HEX = /^#[0-9a-f]{6}$/i;
 /** A text for the page: a string, cut. */
@@ -38,8 +39,11 @@ function accountRows(deps) {
     const used = windows.reduce((m, w) => Math.max(m, w.percent), 0);
     const full = windows.filter((w) => w.percent >= 100).sort((x, y) => (y.resetsAt || 0) - (x.resetsAt || 0))[0] || null;
     const agents = sessions.filter((s) => s.account && s.account.id === a.id);
+    // A zero balance is information, not a block: the account stays ready, ranked after those with credit.
+    const noCredit = balance.isEmpty(st);
     return {
       id: str(a.id, 80), tool: toolOf(a.tool), toolName: str(toolName(a.tool), 30), label: str(a.label, 40),
+      noCredit, balance: noCredit ? str(balance.line(st, { lang: 'tr', tool: a.tool }), 80) : '',
       name: str(`${toolName(a.tool)} · ${a.label}`, 60),
       color: HEX.test(a.color || '') ? a.color.toLowerCase() : (deps.toolColor && HEX.test(deps.toolColor(a.tool) || '') ? deps.toolColor(a.tool) : ''),
       signedIn: st.auth === 'ok', plan: str(st.plan, 40), isDefault: !!a.isDefault, statusAt: num(st.updatedAt),

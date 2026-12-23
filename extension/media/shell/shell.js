@@ -222,8 +222,11 @@
    * an agent work, and where to go on: the chats that stopped last and the next job.
    */
   function nobodyWorking(s) {
-    const free = s.accounts.filter((a) => a.signedIn && !a.opens);
-    const text = free.length ? `Hesapların boş: ${free.slice(0, 3).map((a) => `${a.label} %${a.used}`).join(', ')}. Bir iş ver, ya da kaldığın yerden sürdür.` : 'Bir iş ver, ya da kaldığın yerden sürdür.';
+    // An account with a zero balance is still free to use (on free models): it comes after those with
+    // credit and says its balance instead of a percentage it does not have.
+    const free = s.accounts.filter((a) => a.signedIn && !a.opens).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit));
+    const shown = (a) => (a.noCredit ? `${a.label} (${a.balance || 'bakiye 0 · ücretsiz modeller kullanılabilir'})` : `${a.label} %${a.used}`);
+    const text = free.length ? `Hesapların boş: ${free.slice(0, 3).map(shown).join(', ')}. Bir iş ver, ya da kaldığın yerden sürdür.` : 'Bir iş ver, ya da kaldığın yerden sürdür.';
     const list = [];
     const stopped = s.chats.filter((c) => c.title && c.state !== 'running' && c.state !== 'permission').sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 2);
     for (const c of stopped) { list.push({ lead: 'redo', text: c.title, faint: c.name, right: when(c.last), onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }); }
