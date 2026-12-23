@@ -136,6 +136,19 @@ async function byAgent(m) {
   }
 }
 
+/**
+ * Projeyi kaldır (the shell's Projeler, after the user said yes): off Faustian's list only, its files
+ * kept; with `files` (a box the user ticked) its item files are deleted too. The code in the
+ * project's folder is never touched either way.
+ */
+async function removeProject(id, files) {
+  const r = await call(files ? 'project.delete' : 'project.forget', { project: id });
+  if (!r.ok) { return r; }
+  gone(id);
+  log(files ? 'project deleted' : 'project removed from the list', { project: id });
+  return r;
+}
+
 /** Called after the projects changed (the shell's Pano and Projeler redraw). */
 const listeners = [];
 function onChange(fn) { listeners.push(fn); return { dispose: () => { const i = listeners.indexOf(fn); if (i >= 0) { listeners.splice(i, 1); } } }; }
@@ -463,6 +476,8 @@ async function newProject() {
   if (!r.ok) { vscode.window.showErrorMessage(r.error); return; }
   projects.set(r.data.id, r.data);
   redraw();
+  // The folder's project taken off the list earlier came back instead (its items were kept).
+  if (r.data.restored) { log('project brought back', { project: r.data.id }); vscode.window.showInformationMessage(t('wiRestored', r.data.title || title)); return; }
   log('project created', { project: r.data.id, personal: where.personal });
   const planNow = await vscode.window.showInformationMessage(t('wiCreated', title), t('wiPlanWithAgent'));
   if (planNow) { plan({ p: r.data, it: r.data.items.find((i) => i.id === r.data.rootId) }); }
@@ -841,4 +856,4 @@ function running(sessionId) {
   return !!b && ['running', 'reopened'].includes(b.it.status);
 }
 
-module.exports = { init, turnEnded, projects, act, running, onChange, startMany, openRoleChat, newProject, bindingOf, call: (op, args) => call(op, args) };
+module.exports = { init, turnEnded, projects, act, running, onChange, startMany, openRoleChat, newProject, removeProject, bindingOf, call: (op, args) => call(op, args) };

@@ -182,7 +182,7 @@ function fakeFetch(status, body) {
   const rules = { order: {}, switchOnFull: true };
   check('a full account\'s work goes to one with credit before the zero-balance one', groups.next(stored[0], stored, usage, rules).id === 'cl');
   check('...and to the zero-balance one when it is the only one left', groups.next(stored[0], stored.slice(0, 2), usage, rules).id === 'ds');
-  check('Pano\'s "Hesapların boş" keeps it, after the others, with its balance instead of a percentage', /sort\(\(x, y\) => Number\(!!x\.noCredit\) - Number\(!!y\.noCredit\)\)/.test(read('media/shell/shell.js')) && /a\.noCredit \? `\$\{a\.label\} \(\$\{a\.balance/.test(read('media/shell/shell.js')));
+  check('Pano\'s account line keeps it, after the others, with its balance instead of a percentage', /sort\(\(x, y\) => Number\(!!x\.noCredit\) - Number\(!!y\.noCredit\)\)/.test(read('media/shell/shell.js')) && /\$\{zero\[0\]\.balance \|\| 'bakiye 0 · ücretsiz modeller kullanılabilir'\}/.test(read('media/shell/shell.js')));
   check('the summary Pano and projects read carries the balance', /noCredit: balance\.isEmpty\(status\), balance: balance\.line\(status, \{ lang: 'tr', tool: a\.tool \}\)/.test(read('extension.js')) && /noCredit: !!u\.noCredit, balance: clip\(u\.balance, 80\)/.test(read('shell/areas/projeler.js')));
   const projeler = read('media/shell/areas/projeler.js');
   check('projects: picked after accounts with credit, never "dolu", its balance shown', /Number\(!!a\.noCredit\) - Number\(!!c\.noCredit\)/.test(projeler) && /acc\.noCredit \? `· \$\{acc\.balance/.test(projeler) && /if \(!full && acc\.noCredit\)/.test(projeler));

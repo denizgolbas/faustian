@@ -75,7 +75,8 @@ class ProjectsService {
     for (const id of ids) {
       if (this.projects.has(id)) { continue; }
       const runtime = readJson(path.join(this.base, id, 'runtime.json'), null);
-      if (!runtime || !runtime.folder) { continue; }
+      // A project the user took off the list (forget) is not found again until it is brought back.
+      if (!runtime || !runtime.folder || runtime.hidden) { continue; }
       const personal = path.join(this.base, id);
       if (fs.existsSync(path.join(personal, 'project.json'))) { this.load(personal, runtime.folder, true); }
       else { this.load(path.join(runtime.folder, '.faustian', 'project'), runtime.folder, false); }
@@ -88,12 +89,15 @@ class ProjectsService {
     return [...this.projects.values()];
   }
 
-  load(dir, folder, personal) {
+  /** @param {boolean} [unhide] bring back a project taken off the list (forget); otherwise it stays off. */
+  load(dir, folder, personal, unhide = false) {
     const config = readJson(path.join(dir, 'project.json'), null);
     if (!config || typeof config.id !== 'string' || !/^[0-9a-z]{4,32}$/.test(config.id)) { return null; }
     if (this.projects.has(config.id)) { return this.projects.get(config.id); }
     const runtimeFile = path.join(this.base, config.id, 'runtime.json');
     const runtime = readJson(runtimeFile, null) || { folder, items: {} };
+    if (runtime.hidden && !unhide) { return null; }
+    delete runtime.hidden;
     runtime.items = runtime.items && typeof runtime.items === 'object' ? runtime.items : {};
     const p = { id: config.id, dir, itemsDir: path.join(dir, 'items'), folder, personal, config, configText: '', items: new Map(), known: new Map(), runtime, runtimeFile, queue: Promise.resolve(), seq: 0, needYou: '', watchers: [] };
     if (runtime.folder !== folder) { runtime.folder = folder; }
@@ -187,11 +191,15 @@ class ProjectsService {
   }
 
   close() {
-    for (const p of this.projects.values()) {
-      for (const w of p.watchers) { try { w.close(); } catch { /* gone */ } }
-      clearInterval(p.poll);
-      clearTimeout(p.watchTimer);
-    }
+    for (const p of this.projects.values()) { this.unwatch(p); }
+  }
+
+  /** Stops watching a project's files. */
+  unwatch(p) {
+    for (const w of p.watchers) { try { w.close(); } catch { /* gone */ } }
+    clearInterval(p.poll);
+    clearTimeout(p.watchTimer);
+    p.watchers = [];
   }
 
   // -------------------------------------------------------------- writing
@@ -384,7 +392,18 @@ class ProjectsService {
       }
       if (op === 'project.create') {
         if (caller.kind !== 'user') { return { ok: true, data: this.snapshot(this.createForAgent(callerIn, caller, args)) }; }
-        return { ok: true, data: this.snapshot(this.create(args)) };
+        const p = this.create(args);
+        const data = this.snapshot(p);
+        // The folder had a project taken off the list: it came back as it was (create's args unused).
+        if (p.restored) { data.restored = true; delete p.restored; }
+        return { ok: true, data };
+      }
+      if (op === 'project.forget') {
+        // Off Faustian's list only: no file is deleted. From a window or a phone, the user's.
+        if (caller.kind !== 'user') { fail('not allowed: only the user removes projects from the list'); }
+        this.discover([]);
+        const p = this.projectOf(args.project, caller);
+        return await this.enqueue(p, async () => ({ ok: true, data: this.forget(p) }));
       }
       if (op === 'project.delete') {
         // From a window only (the notice of a project an agent made), after the user said yes.
@@ -460,10 +479,7 @@ class ProjectsService {
    * file on this computer. Worktrees and branches stay; the user removes those as usual.
    */
   remove(p) {
-    for (const w of p.watchers) { try { w.close(); } catch { /* gone */ } }
-    clearInterval(p.poll);
-    clearTimeout(p.watchTimer);
-    p.watchers = [];
+    this.unwatch(p);
     const inRepo = !p.personal && path.basename(p.dir) === 'project' && path.basename(path.dirname(p.dir)) === '.faustian';
     const personal = p.personal && require('../platform').samePath(path.dirname(p.dir), this.base);
     // A watcher just closed may hold the folder a moment longer on Windows: a few tries.
@@ -477,12 +493,55 @@ class ProjectsService {
     return { id: p.id, folder: p.folder };
   }
 
+  /**
+   * Takes a project off Faustian's list and nothing more: its items, their logs and the folder stay
+   * where they are. Its runtime file is marked hidden so it is not found again; creating a project
+   * in the same folder brings it back as it was (create).
+   */
+  forget(p) {
+    this.unwatch(p);
+    p.runtime.hidden = true;
+    writeAtomic(p.runtimeFile, JSON.stringify(p.runtime, null, 2), 0o600);
+    this.projects.delete(p.id);
+    this.log('project removed from the list', { project: p.id });
+    this.onRemove(p.id);
+    return { id: p.id, folder: p.folder, kept: true };
+  }
+
+  /** The project taken off the list (forget) in a folder: `{ dir, personal }`, or null. */
+  hiddenIn(folder) {
+    const same = require('../platform').samePath;
+    let ids = [];
+    try { ids = fs.readdirSync(this.base); } catch { return null; }
+    for (const id of ids) {
+      const runtime = readJson(path.join(this.base, id, 'runtime.json'), null);
+      if (!runtime || !runtime.hidden || typeof runtime.folder !== 'string' || !same(runtime.folder, folder)) { continue; }
+      const personal = fs.existsSync(path.join(this.base, id, 'project.json'));
+      const dir = personal ? path.join(this.base, id) : path.join(runtime.folder, '.faustian', 'project');
+      if (fs.existsSync(path.join(dir, 'project.json'))) { return { dir, personal }; }
+    }
+    return null;
+  }
+
   /** @param {{by?: string, createdBy?: string, chat?: string}} [who] an agent's project: who made it */
   create(args, who = null) {
     const folder = path.resolve(str(args.folder));
     if (!args.folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) { fail('the folder does not exist'); }
     const title = str(args.title, 200).trim();
     if (!title) { fail('a project needs a title'); }
+    // A project the user took off the list comes back as it was (its files were kept), never
+    // written over; only the user brings it back.
+    const hidden = this.hiddenIn(folder);
+    if (hidden) {
+      if (who) { fail('not allowed: this folder has a project the user removed from the list; only the user brings it back'); }
+      const back = this.load(hidden.dir, folder, hidden.personal, true);
+      if (back) {
+        back.restored = true;
+        this.log('project brought back', { project: back.id });
+        this.changed(back);
+        return back;
+      }
+    }
     this.discover([folder]);
     if ([...this.projects.values()].some((p) => require('../platform').samePath(p.folder, folder))) { fail('this folder already has a project'); }
     const id = model.newId(new Set(this.projects.keys()));

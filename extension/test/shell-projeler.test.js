@@ -1,6 +1,7 @@
 // The shell's Projeler area (shell/areas/projeler.js) over a stand-in for the editor's API and the
 // work items: what it sends the page, which messages from the page it drops, and what each button
 // asks of the work items. Run: node test/shell-projeler.test.js
+const fs = require('fs');
 const path = require('path');
 const Module = require('module');
 
@@ -9,10 +10,11 @@ let failed = 0;
 const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra === undefined ? '' : JSON.stringify(extra))); };
 
 const warnings = [];
+const infos = [];
 const opened = [];
 const copied = [];
 const vscode = {
-  window: { showWarningMessage: (m) => { warnings.push(m); }, setStatusBarMessage: () => {} },
+  window: { showWarningMessage: (m) => { warnings.push(m); }, showInformationMessage: (m) => { infos.push(m); }, setStatusBarMessage: () => {} },
   env: { openExternal: (u) => { opened.push(u); }, clipboard: { writeText: (t) => { copied.push(t); } } },
   window2: null,
   Uri: { parse: (s) => s },
@@ -22,7 +24,7 @@ const FAKE = path.join(__dirname, '__vscode_projeler__.js');
 Module._resolveFilename = function (request, ...rest) { return request === 'vscode' ? FAKE : resolve.call(this, request, ...rest); };
 require.cache[FAKE] = { id: FAKE, filename: FAKE, loaded: true, exports: vscode };
 
-const { register, ProjelerArea, itemOut, projectOut, messagesOut, parseDiff, numstat, choicesOf, planDiff, draftTree, TELL, ACTS, VIEWS } = require('../shell/areas/projeler');
+const { register, ProjelerArea, itemOut, projectOut, messagesOut, parseDiff, numstat, choicesOf, planDiff, draftTree, refusal, TELL, ACTS, VIEWS } = require('../shell/areas/projeler');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------ a project and the work items
@@ -373,6 +375,54 @@ async function main() {
     check('parent tag: all accepted shows BİTTİ, nothing started PLANLANDI', groupTag({ leaves: 2, bar: { accepted: 2 } })[1] === 'BİTTİ' && groupTag({ leaves: 2, bar: { todo: 2 } })[1] === 'PLANLANDI');
     check('parent tag: the detail column uses it for a parent', /const \[tone, word\] = kids\.length \? groupTag\(pr\)/.test(page));
     check('left nav: only children with children count as sub-projects', /const groups = subs\.filter\(\(x\) => q\.children\(x\.id\)\.length\)\.length;/.test(page) && /groups \? `\$\{groups\} alt proje/.test(page));
+  }
+
+  // ---------------------------------------------------------- Projeyi kaldır: off the list, files only when ticked
+  {
+    const t = setup();
+    const removed = [];
+    let answer = { ok: true, data: { id: 'p1', kept: true } };
+    t.deps.workitems.removeProject = async (id, files) => { removed.push([id, files]); if (answer.ok) { t.deps.workitems.projects.delete(id); } return answer; };
+    const send = (m) => t.shell.areas.get('projeler').onMessage(m);
+    send({ op: 'removeProject', project: 'nope' });
+    send({ op: 'removeProject', project: '../p1' });
+    await sleep(5);
+    check('remove: an unknown project or a bad id is dropped', removed.length === 0, removed);
+    send({ op: 'removeProject', project: 'p1', files: 'true' });
+    await sleep(5);
+    check('remove: anything but files: true keeps the files (off the list only)', JSON.stringify(removed) === '[["p1",false]]', removed);
+    check('remove: the user is told the files stay and how to bring it back', infos.some((m) => /Demo listeden kaldırıldı\. Dosyaları yerinde; aynı klasörde yeni proje açarsan geri gelir\./.test(m)), infos);
+    check('remove: the area is drawn again without the project', t.refreshed() > 0 && t.shell.areas.get('projeler').data().projects.length === 0);
+    const u = setup();
+    u.deps.workitems.removeProject = async (id, files) => { removed.push([id, files]); return { ok: true, data: { id } }; };
+    u.shell.areas.get('projeler').onMessage({ op: 'removeProject', project: 'p1', files: true });
+    await sleep(5);
+    check('remove: files: true (the ticked box) deletes the item files too', JSON.stringify(removed[removed.length - 1]) === '["p1",true]');
+    check('remove: … and says the code in the folder stays', infos.some((m) => /iş dosyaları silindi\. Klasördeki kod yerinde\./.test(m)), infos);
+    const v = setup();
+    v.deps.workitems.removeProject = async () => ({ ok: false, error: 'not allowed: only the user removes projects from the list' });
+    warnings.length = 0;
+    v.shell.areas.get('projeler').onMessage({ op: 'removeProject', project: 'p1' });
+    await sleep(5);
+    check('remove: a refusal is said in Turkish', warnings.length === 1 && warnings[0] === 'Buna izin yok.', warnings);
+    // The page: a button on each project row, asked in the page first.
+    const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8').replace(/\r\n/g, '\n');
+    check('remove: both project lists have the button', (page.match(/d\('s', [^\n]*\), removeBtn\(p0\)\);/g) || []).length === 2);
+    const body = /async function askRemove\(p0\) \{[\s\S]*?\n  \}\n/.exec(page)[0];
+    const asked = [];
+    const posts = [];
+    const run = async (reply) => { const fn = new Function('F', 'post', `${body}; return askRemove;`)({ states: { confirm: async (o) => { asked.push(o); return reply; } } }, (m) => posts.push(m)); await fn({ id: 'p1', title: 'Demo', personal: false }); };
+    await run(null);
+    check('remove page: Vazgeç sends nothing', posts.length === 0 && asked.length === 1);
+    check('remove page: the question names the project, keeps the box unticked by default and says the code stays', asked[0].title === 'Demo projesi kaldırılsın mı?' && asked[0].check.label === 'Dosyaları da sil' && /Kod dosyalarına dokunulmaz/.test(asked[0].check.hint) && /\.faustian\/project/.test(asked[0].check.hint) && asked[0].yes.text === 'Projeyi kaldır' && asked[0].no === 'Vazgeç');
+    await run({ checked: false });
+    await run({ checked: true });
+    check('remove page: yes sends files as the box was', JSON.stringify(posts) === '[{"op":"removeProject","project":"p1","files":false},{"op":"removeProject","project":"p1","files":true}]', posts);
+    // The service's English refusals, in Turkish.
+    check('refusal: known ones are worded', refusal('these dependencies would make a cycle') === 'Bu bağlantı bir döngü kurar: öğeler birbirini bekler.' && refusal('the item is blocked by A, B') === 'Bu öğe bekliyor: önce beklediği öğeler bitmeli.' && refusal('no project x9') === 'Proje bulunamadı; listeden kaldırılmış olabilir.');
+    check('refusal: an unknown one keeps its text after a Turkish word', refusal('disk full') === 'Olmadı: disk full' && refusal('') === 'Olmadı.');
+    const ext = fs.readFileSync(path.join(__dirname, '..', 'shell', 'areas', 'projeler.js'), 'utf8').replace(/\r\n/g, '\n');
+    check('refusal: no English error is shown as it is any more', !/showWarningMessage\(r\.error\)/.test(ext));
   }
 
   console.log(`\nshell-projeler: ${passed} passed, ${failed} failed`);

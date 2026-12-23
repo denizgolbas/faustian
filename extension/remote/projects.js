@@ -9,7 +9,7 @@ const { ProjectsService } = require('../workitems/service');
 const gitm = require('../workitems/git');
 
 /** The operations answered here; the others are the hub's own. */
-const OPS = new Set(['project.list', 'project.overview', 'project.snapshot', 'project.create', 'project.delete', 'project.commit', 'item.get', 'items.create', 'items.update',
+const OPS = new Set(['project.list', 'project.overview', 'project.snapshot', 'project.create', 'project.delete', 'project.forget', 'project.commit', 'item.get', 'items.create', 'items.update',
   'item.claim', 'item.setStatus', 'item.flags', 'item.attach', 'item.requestReview', 'item.ask', 'item.answer', 'review.submit', 'item.start', 'item.bind',
   'item.continue', 'item.edit', 'item.move', 'item.delete', 'item.accept', 'item.reopen', 'item.drop', 'plan.start', 'plan.accept', 'plan.discard', 'plan.versions', 'plan.saveVersion', 'plan.dropVersion', 'review.start', 'item.chatClosed']);
 const OPENS_CHAT = new Set(['item.start', 'plan.start', 'review.start']);
@@ -19,16 +19,17 @@ const OPENS_CHAT = new Set(['item.start', 'plan.start', 'review.start']);
  * `start` starts an agent. A phone acts as the user. Creating projects, deleting items, editing
  * texts and staff stay on the desktop. `item.mode` and `item.diff` are the phone's own: Sırayla /
  * Birlikte as one operation (the desktop rewrites the waits one by one), and an item's diff, which
- * the desktop reads with git itself.
+ * the desktop reads with git itself. `project.forget` takes a project off the list and deletes no
+ * file, so a phone may do it; deleting a project's files stays on the desktop.
  */
 const PHONE_OPS = {
   'project.list': 'see', 'project.snapshot': 'see', 'item.get': 'see', 'plan.versions': 'see', 'item.diff': 'see',
-  'item.accept': 'manage', 'item.reopen': 'manage', 'item.answer': 'manage', 'plan.accept': 'manage', 'plan.discard': 'manage', 'item.mode': 'manage',
+  'item.accept': 'manage', 'item.reopen': 'manage', 'project.forget': 'manage', 'item.answer': 'manage', 'plan.accept': 'manage', 'plan.discard': 'manage', 'item.mode': 'manage',
   'item.start': 'start',
 };
 /** The arguments each phone operation may carry; anything else is dropped before the service sees it. */
 const PHONE_ARGS = {
-  'project.list': [], 'project.snapshot': ['project'], 'item.get': ['project', 'item'], 'plan.versions': ['project', 'item'], 'item.diff': ['project', 'item'],
+  'project.list': [], 'project.snapshot': ['project'], 'project.forget': ['project'], 'item.get': ['project', 'item'], 'plan.versions': ['project', 'item'], 'item.diff': ['project', 'item'],
   'item.accept': ['project', 'item', 'comment'], 'item.reopen': ['project', 'item', 'comment'], 'item.answer': ['project', 'item', 'answer'],
   'plan.accept': ['project', 'item'], 'plan.discard': ['project', 'item'], 'item.mode': ['project', 'item', 'mode'], 'item.start': ['project', 'item', 'account'],
 };
@@ -66,10 +67,12 @@ const service = new ProjectsService({
 
 function init(h) { hub = h; }
 
-// project.delete is a window's only (the user's Delete on the notice of an agent's project), and so
-// is item.chatClosed (a window closed a finished item's chat): they are not in the Link table, so no
-// Link client reaches them.
-const handles = (name) => OPS.has(name) && name !== 'project.delete' && name !== 'item.chatClosed';
+// project.delete is a window's only (the user's Delete on the notice of an agent's project, or
+// Projeyi kaldır with its files), and so is item.chatClosed (a window closed a finished item's chat);
+// project.forget is a window's and a phone's. They are not in the Link table, so no Link client
+// reaches them.
+const WINDOW_ONLY = new Set(['project.delete', 'project.forget', 'item.chatClosed']);
+const handles = (name) => OPS.has(name) && !WINDOW_ONLY.has(name);
 
 /** Whether agents may create projects now (faustian.projects.agentsMayCreate), for whoami and the tool list. */
 const mayCreate = () => !!settings.agentsMayCreate;
