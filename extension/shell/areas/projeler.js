@@ -106,35 +106,8 @@ function mcpTools() {
 /** Commands that run tests, for a review's Testler (the worker's own runs). */
 const TEST_CMD = /\b(test|tests|jest|vitest|mocha|pytest|phpunit|pest|rspec|go test|cargo test|npm (run )?test|yarn test|pnpm test|node test)\b/i;
 
-/**
- * A unified diff (git diff base...branch) as files of numbered lines, cut to size:
- * `[{ path, from, status, add, del, lines: [{ m: ' '|'+'|'-'|'@', n, t }], more }]`.
- */
-function parseDiff(text, maxFiles = 30, maxLines = 300) {
-  const files = [];
-  let f = null;
-  let n = 0;
-  for (const line of String(text || '').split('\n')) {
-    if (line.startsWith('diff --git ')) {
-      const m = / b\/(.+)$/.exec(line);
-      f = { path: m ? m[1] : '', from: '', status: 'M', add: 0, del: 0, lines: [], more: 0 };
-      files.push(f);
-      continue;
-    }
-    if (!f) { continue; }
-    if (line.startsWith('new file')) { f.status = 'A'; continue; }
-    if (line.startsWith('deleted file')) { f.status = 'D'; continue; }
-    if (line.startsWith('rename from ')) { f.from = line.slice(12); f.status = 'R'; continue; }
-    if (line.startsWith('+++ ') || line.startsWith('--- ') || line.startsWith('index ') || line.startsWith('similarity') || line.startsWith('rename to') || line.startsWith('Binary')) { continue; }
-    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
-    const keep = (row) => { if (f.lines.length < maxLines) { f.lines.push(row); } else { f.more++; } };
-    if (h) { n = Number(h[1]); keep({ m: '@', n: null, t: clip(h[2].trim(), 200) }); continue; }
-    if (line.startsWith('+')) { f.add++; keep({ m: '+', n: n++, t: clip(line.slice(1), 400) }); continue; }
-    if (line.startsWith('-')) { f.del++; keep({ m: '-', n: null, t: clip(line.slice(1), 400) }); continue; }
-    if (line.startsWith(' ')) { keep({ m: ' ', n: n++, t: clip(line.slice(1), 400) }); }
-  }
-  return files.slice(0, maxFiles).map((x) => ({ ...x, path: clip(x.path, 300), from: clip(x.from, 300) }));
-}
+/** A branch's diff as files of numbered lines (workitems/git.js, which the phone's review uses too). */
+const parseDiff = gitm.parseDiff;
 
 /** "Kişisel hesabına devredildi (Uyanık Rıza)." as Faustian notes a handover in the old chat (i18n handoverDone). */
 const HANDOVER = [/^(.+) hesabına devredildi \((.+)\)\./, /^Handed over to (.+) \((.+)\)\./];
