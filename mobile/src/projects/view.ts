@@ -62,7 +62,7 @@ export function cardOf(P: Indexed): CardView {
     : w.questions.length ? { kind: 'question', n: w.questions.length }
       : w.permissions.length ? { kind: 'permission', n: w.permissions.length }
         : drafts.length ? { kind: 'draft', n: drafts.length } : null;
-  const complete = !!(P.root.progress && P.root.progress.complete) || P.root.status === 'accepted';
+  const complete = !!(P.root.progress && P.root.progress.complete) || P.root.status === 'accepted' || (kids.length > 0 && kids.every(doneOf));
   const draftOnly = !kids.length && drafts.length > 0;
   let where: Where;
   if (draftOnly) { where = { kind: 'draft', n: drafts.length }; }
