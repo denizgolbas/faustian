@@ -952,7 +952,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     } else { pick.title = 'Modeller, bu araçla bir ajan açılınca burada seçilebilir.'; }
     wrap.append(pick);
     if (nw.menu === 'model') {
-      const menu = el('div', 'menu left');
+      const menu = el('div', 'menu na-up');
       const opt = (label, on, fn) => { const o = el('div', `o${on ? ' on' : ''}`); o.append(el('span', 'grow ell', label), el('span', 'faint', on ? '✓' : '')); o.addEventListener('click', () => { fn(); nw.menu = false; drawNew(); }); return o; };
       if (models.length) { menu.append(el('div', 'h', 'Model'), ...models.map((x) => opt(x.name, model ? model.value === x.value : x.name === account.model, () => { nw.model = x.value; }))); }
       if (levels.length) { menu.append(el('div', 'h', 'Düzey'), ...levels.map((x) => opt(x.name, level && level.value === x.value, () => { nw.level = x.value; }))); }
@@ -974,7 +974,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-label', 'Yeni ajan');
     // The task
-    const ask = el('div', 'ask');
+    const ask = el('div', 'na-task');
     const lbl = el('div', 'lbl');
     lbl.append(el('span', 'ember', '✦'), document.createTextNode('Yeni ajan · ne yapılsın?'));
     const ta = el('textarea', 'txt');
