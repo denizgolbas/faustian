@@ -160,3 +160,9 @@ button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
   .grid, .right { grid-template-columns: 1fr; }
   .hello { flex-wrap: wrap; gap: 10px; }
 }
+
+/* The layer of the panels the top bar opens (drawLayer in shell.js, media/shell/panels/): an
+   overlay lies over the area, a page takes its place. */
+.layer[hidden], #root[hidden] { display: none; }
+.layer.overlay { position: fixed; inset: 0; z-index: 50; }
+.layer.page { min-height: 100vh; }

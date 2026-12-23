@@ -481,4 +481,7 @@ async function startThere(id) {
   return key ? openRemote(key, { nickname: d.nickname || '' }) : null;
 }
 
-module.exports = { init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, openPage, settings, treeState, tree: () => tree };
+/** The window's part (remote/machines-window.js), for the shell's Computers page and pairing dialog. */
+const machinesPart = () => machines;
+
+module.exports = { state, onAction, grants: (id) => { const m = byId(id); return m ? grants(m) : undefined; }, machinesPart, phonesNow: () => phones, refreshPhones: () => phonesLater(0), init, chipHere, forChats, chatRow, openRemote, pickWhere, startThere, show, openPage, settings, treeState, tree: () => tree };

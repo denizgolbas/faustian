@@ -175,8 +175,9 @@ function slug(text) {
  * Adds an account: asks for the tool and a short name, creates the account's own directory and runs
  * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
  */
-async function addAccount() {
-  const tool = await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
+async function addAccount(preset) {
+  // The shell's Accounts page names the tool (its "Hesap ekle" tiles); the list asks otherwise.
+  const tool = typeof preset === 'string' && TOOLS[preset] ? { label: TOOLS[preset].name, id: preset } : await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
   if (!which(binaryOf(tool.id))) { vscode.window.showErrorMessage(t('notInstalled', tool.label)); return; }
   const wasHidden = hiddenDefaults().includes(tool.id);
@@ -2235,6 +2236,20 @@ function activate(context) {
   shell = new (require('./shell/window').Shell)(context, {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+  });
+  // The shell's panels from the top bar: ⌘K, notifications, accounts, computers, pairing, settings (shell/panels/).
+  require('./shell/panels').register(shell, {
+    context, log, t, home: HOME,
+    accounts: () => accountsState().accounts, loadAccounts, toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), toolColor: (tool) => TOOL_COLORS[tool] || '',
+    sessions: () => [...open.values()].map((o) => o.session), titleOf, nextName: nextNickname, summary: () => shellSummary(),
+    earlierChats: () => chats.all(loadAccounts().map((a) => a.id)), folders: () => projects.list(), workProjects: () => [...workitems.projects.values()],
+    frontFolder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
+    jobs: async () => { const r = await jobsWindow.request('jobs.list', {}, 5000); return r && r.ok && Array.isArray(r.data) ? r.data : []; },
+    startChat: (account, cwd, prompt) => { if (cwd !== HOME) { projects.remember(cwd); } return startChat(context, account, cwd, prompt); },
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
+    openChat: shellOpenChat, decide: shellDecide, newChat: (account) => newChat(context, account),
+    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, refresh: () => refreshUsage(true), palette: PALETTE },
+    tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
   shell.activate();
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.

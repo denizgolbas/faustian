@@ -17,7 +17,12 @@
 
   function tellFrame() {
     if (!state) { return; }
-    toTop({ faustianShell: 'state', area: state.area, drawn: state.drawn, badges: state.badges, accounts: state.accounts.map((a) => ({ label: a.label, used: a.used, color: a.color, tool: a.tool })) });
+    const bar = { faustianShell: 'state', area: state.area, drawn: state.drawn, badges: state.badges, accounts: state.accounts.map((a) => ({ label: a.label, used: a.used, color: a.color, tool: a.tool })) };
+    // The bar's button of the panel open over the area, and the bell's count (shell/panels).
+    const part = { command: 'command', bell: 'bell', accounts: 'accounts', computers: 'computers', pair: 'phone', settings: 'settings' }[state.panel];
+    if (part) { bar.panel = part; }
+    if (state.panelBadges && Number.isInteger(state.panelBadges.bell)) { bar.bell = state.panelBadges.bell; }
+    toTop(bar);
   }
 
   // --- Pano, as drawn in docs/plans/redesign/1-pano.html ---------------------------------------
@@ -256,6 +261,40 @@
     return main;
   }
 
+  // --- panels over the areas (media/shell/panels/<name>.js): the top bar's buttons and ⌘K --------
+  const PANELS = ['command', 'bell', 'accounts', 'computers', 'pair', 'settings'];
+  /** name -> { kind: 'page'|'overlay', draw(data, state): Element, update?(data, state): boolean, onMessage?(msg) } */
+  const panels = {};
+  const layer = el('div', 'layer');
+  layer.hidden = true;
+  document.body.append(layer);
+  /** The panel drawn in the layer now, and its element. */
+  let shown = { name: null, page: null };
+  function drawLayer(s) {
+    const p = s.panel && panels[s.panel];
+    if (!p) {
+      if (shown.name) { layer.replaceChildren(); layer.hidden = true; root.hidden = false; shown = { name: null, page: null }; }
+      return;
+    }
+    // A panel that keeps its own parts (what is typed, the focus) is told the new data instead of drawn again.
+    if (shown.name === s.panel && p.update) { try { if (p.update(s.panelData || {}, s) !== false) { return; } } catch (err) { console.error(err); } }
+    let page = null;
+    try { page = p.draw(s.panelData || {}, s); } catch (err) { console.error(err); }
+    if (!page) { return; }
+    layer.className = `layer ${p.kind === 'page' ? 'page' : 'overlay'} layer-${s.panel}`;
+    layer.replaceChildren(page);
+    layer.hidden = false;
+    // A page takes the area's place; an overlay lies over it.
+    root.hidden = p.kind === 'page';
+    shown = { name: s.panel, page };
+  }
+  const closePanel = () => vscode.postMessage({ type: 'closePanel' });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !shown.name || e.defaultPrevented) { return; }
+    e.preventDefault();
+    closePanel();
+  });
+
   // --- areas drawn by their own files (media/shell/areas/<area>.js) ------------------------------
   /** area -> draw(areaData, state): Element */
   const areas = {};
@@ -268,7 +307,19 @@
     },
     /** A message to the area's provider in the extension (onMessage). */
     post(area, msg) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'areaMsg', area, msg }); } },
-    el, svg, logo, initials, hhmm, since, tokensText,
+    /** A panel's page code: `{ kind: 'page'|'overlay', draw(data, state), update?(data, state), onMessage?(msg) }`. */
+    registerPanel(name, panel) {
+      if (!PANELS.includes(name) || panels[name] || !panel || typeof panel.draw !== 'function') { return; }
+      panels[name] = panel;
+      if (state && state.panel === name) { drawLayer(state); }
+    },
+    /** A message to the panel's provider in the extension (onMessage). */
+    postPanel(name, msg) { if (PANELS.includes(name)) { vscode.postMessage({ type: 'panelMsg', panel: name, msg }); } },
+    openPanel(name, arg) { if (PANELS.includes(name)) { vscode.postMessage({ type: 'openPanel', panel: name, ...(typeof arg === 'string' ? { arg } : {}) }); } },
+    closePanel,
+    /** Picks an area (as the top bar does); closes the panel. */
+    area(area) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'area', area }); } },
+    el, svg, logo, initials, hhmm, since, tokensText, av,
   };
 
   function draw() {
@@ -277,9 +328,10 @@
     const drawArea = areas[s.area] && (s.drawn || []).includes(s.area) ? areas[s.area] : null;
     let page = null;
     if (drawArea) { try { page = drawArea(s.areaData || {}, s); } catch (err) { console.error(err); } }
-    if (!page && drawArea && root.firstChild) { return; }
+    if (!page && drawArea && root.firstChild) { drawLayer(s); return; }
     if (!page) { page = pano(s); }
     root.replaceChildren(page);
+    drawLayer(s);
     if (!painted) { painted = performance.now() - T0; vscode.postMessage({ type: 'timing', painted: Math.round(painted) }); }
   }
 
@@ -298,6 +350,7 @@
     // The extension (through the webview's host page).
     if (e.source === window.top) { return; }
     if (d.type === 'state') { state = d; draw(); tellFrame(); }
+    if (d.type === 'panelMsg' && typeof d.panel === 'string' && panels[d.panel] && panels[d.panel].onMessage && shown.name === d.panel) { try { panels[d.panel].onMessage(d.msg); } catch (err) { console.error(err); } }
   });
 
   // The frame may not be listening yet: say hello until it answers (a few seconds at most).

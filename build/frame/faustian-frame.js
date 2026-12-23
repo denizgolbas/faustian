@@ -13,15 +13,21 @@
   const HEX = /^#[0-9a-f]{6}$/i;
   const WEBVIEW = 'iframe.webview[src*="extensionId=faustian.faustian&"]';
   const TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'deepseek'];
+  /** What the shell can have open over an area; the pages among them take the area's place. */
+  const PANEL_IDS = ['command', 'bell', 'accounts', 'computers', 'phone', 'settings'];
+  const PAGE_PANELS = ['accounts', 'computers', 'settings'];
 
   // --- schema ---------------------------------------------------------------------------------
   const isStr = (v, max) => typeof v === 'string' && v.length <= max;
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const only = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((k) => keys.includes(k));
   function valid(d) {
-    if (!only(d, ['faustianShell', 'area', 'drawn', 'badges', 'accounts', 't'])) { return false; }
+    if (!only(d, ['faustianShell', 'area', 'drawn', 'badges', 'accounts', 't', 'panel', 'bell'])) { return false; }
+    // The panel open over the area (shell/panels) and the bell's count: optional.
+    if (d.panel !== undefined && !PANEL_IDS.includes(d.panel)) { return false; }
+    if (d.bell !== undefined && !isInt(d.bell, 0, 999)) { return false; }
     if (d.t !== undefined && !isInt(d.t, 0, 1e14)) { return false; }
-    if (d.faustianShell === 'hello') { return d.area === undefined && d.badges === undefined && d.accounts === undefined; }
+    if (d.faustianShell === 'hello') { return d.area === undefined && d.badges === undefined && d.accounts === undefined && d.panel === undefined && d.bell === undefined; }
     if (d.faustianShell !== 'state') { return false; }
     if (!AREA_IDS.includes(d.area)) { return false; }
     if (!Array.isArray(d.drawn) || d.drawn.length > AREA_IDS.length || !d.drawn.every((x) => AREA_IDS.includes(x) && x !== 'kod')) { return false; }
@@ -57,7 +63,7 @@
 
   // Tests (test/shell.test.js) load this file in Node, where there is no page: they get the pure parts.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') { module.exports = { valid, fitBar, RINGS_SHOWN }; }
+    if (typeof module !== 'undefined') { module.exports = { valid, fitBar, RINGS_SHOWN, PANEL_IDS }; }
     return;
   }
 
@@ -72,6 +78,10 @@
   const badges = new Map();
   let ringsBox = null;
   let cmdBox = null;
+  /** The bar's buttons by what they open, the bell's count, and the panel open now. */
+  const partButtons = new Map();
+  let bellCount = null;
+  let panel = null;
   const stats = { dropped: 0, accepted: 0, mountedAt: null };
   // The bar shows only with the shell. Whether it was there last time is remembered, so that the bar
   // is drawn at once at start (before the extension is up); without a hello it goes and is forgotten.
@@ -139,6 +149,7 @@
     rings.setAttribute('aria-label', 'Hesaplar');
     rings.append(ringsBox, el('span', 'faustian-lbl', 'Hesaplar'));
     rings.addEventListener('click', () => open('accounts'));
+    partButtons.set('accounts', rings);
     const right = el('div', 'faustian-right');
     right.append(rings);
     for (const what of Object.keys(ICONS)) {
@@ -147,7 +158,9 @@
       b.title = LABELS[what];
       b.setAttribute('aria-label', LABELS[what]);
       b.append(svg('svg', { viewBox: '0 0 24 24', ...stroke }, ICONS[what]()));
+      if (what === 'bell') { bellCount = el('span', 'faustian-bell-n'); bellCount.hidden = true; b.append(bellCount); }
       b.addEventListener('click', () => open(what));
+      partButtons.set(what, b);
       right.append(b);
     }
     const left = el('div', 'faustian-left');
@@ -158,7 +171,8 @@
   function showArea(next) {
     area = next;
     for (const [id, b] of tabs) {
-      const on = id === area;
+      // A page opened from the right of the bar (accounts, computers, settings) is no area.
+      const on = id === area && !PAGE_PANELS.includes(panel);
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
       b.tabIndex = on ? 0 : -1;
@@ -197,7 +211,13 @@
   function drawState(d) {
     const was = drawn.join();
     drawn = d.drawn.slice();
-    if (d.area !== area || was !== drawn.join()) { showArea(d.area); }
+    const panelWas = panel;
+    panel = d.panel || null;
+    for (const [what, b] of partButtons) { b.classList.toggle('on', what === panel); }
+    // A dialog over the window (⌘K, pairing) dims the bar too, as drawn (14-komut, 18-eslesme).
+    document.documentElement.classList.toggle('faustian-dim', panel === 'command' || panel === 'phone');
+    if (bellCount) { const n = d.bell || 0; bellCount.hidden = !n; bellCount.textContent = n ? String(n) : ''; }
+    if (d.area !== area || was !== drawn.join() || panelWas !== panel) { showArea(d.area); }
     for (const id of AREA_IDS) {
       const n = d.badges[id] || 0;
       const b = badges.get(id);
@@ -248,7 +268,7 @@
   function unpin() {
     pinned = null;
     pinnedFrame = null;
-    document.documentElement.classList.remove('faustian-frame-on');
+    document.documentElement.classList.remove('faustian-frame-on', 'faustian-dim');
     remember(false);
     const wb = document.querySelector('.monaco-workbench');
     if (wb) { wb.classList.remove('faustian-shell-on', 'faustian-area-shell', ...AREA_IDS.map((id) => `faustian-area-${id}`)); }
