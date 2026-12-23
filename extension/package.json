@@ -1961,6 +1961,11 @@
           "default": true,
           "description": "%cfg.mcp.agentsMayStart%"
         },
+        "faustian.mcp.sameWorkFree": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.mcp.sameWorkFree%"
+        },
         "faustian.browser.agents": {
           "type": "boolean",
           "default": true,

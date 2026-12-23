@@ -3,6 +3,13 @@
 // about its own chats: messages from agents and MCP clients, their replies, the shared hop counter
 // and caps, the question "X wants to message Y. Allow?", stopping a turn, answering a permission
 // question for an outside client, and starting an agent. Message text is never logged.
+//
+// Agents on the same work (the hub says which: the same folder or one inside the other, the same
+// work-item project, one started by the other, or linked) are free while faustian.mcp.sameWorkFree
+// is on: no question and none of the caps below, only a guard against loops (SAME_WORK_HOURLY,
+// SAME_WORK_STARTS) that holds the agent and leaves one note in the bell. For everyone else the
+// questions stay, grouped: one open question per chat pair or per starter, with "Always allow" for
+// that pair or folder, and a Deny is kept for a while instead of being asked again at each call.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -24,6 +31,21 @@ const WAITING = 4;
 const STARTS = 3;
 /** How long the user has to answer "X wants to message Y. Allow?" (the hub waits a little longer). */
 const REACH_ASK = 120 * 1000;
+/** Messages (send_message, @Name: lines) an hour from one chat to agents on the same work, past which it is held: a loop. */
+const SAME_WORK_HOURLY = 200;
+/** Agents one agent starts an hour in its own folder or project, past which it is held. */
+const SAME_WORK_STARTS = 20;
+const HOUR = 3600 * 1000;
+/** Agents started by agents an hour into one work group (a folder tree or a project), counted across its chats. */
+const GROUP_STARTS = 30;
+/** Agents busy at once in one work group, past which agents' starts into it are held. */
+const GROUP_RUNNING = 12;
+/** How long a Deny (or no answer) to a grouped question stands before the same question is asked again. */
+const DENY_FOR = 10 * 60 * 1000;
+/** How long "Allow" (not "Always allow") lets one chat reach another. */
+const ALLOW_FOR = HOUR;
+/** Where "Always allow" for agents starting agents in a folder is kept. */
+const ALWAYS_FILE = () => path.join(os.homedir(), '.faustian', 'mcp-always.json');
 /** How long the window's "act without asking?" dialog waits for a script's --yes. */
 const CONFIRM_FOR = 50 * 1000;
 /** Modes in which an agent runs without permission questions (Claude Code, Codex, Gemini). */
@@ -33,6 +55,14 @@ const AUTOMATIC_MODE = /bypass|full.?access|yolo|dont.?ask/i;
 let host = null;
 /** "Allow?" questions open now, so one question answers two calls for the same pair. */
 const asking = new Map();
+/** Grouped questions answered Deny (or not answered): key -> until when they are refused without asking. */
+const denied = new Map();
+/** Work groups whose starts are held and the user has had their one note: `key|why` -> until when. */
+const heldGroups = new Map();
+/** Work groups the user let go on past their limits ("Let it go on"): key -> until when. */
+const groupGoOn = new Map();
+/** Chat pairs the user allowed for a while ("Allow", not "Always allow"): `from>to` -> until when. */
+const allowedPairs = new Map();
 
 const t = (...a) => host.t(...a);
 const log = (...a) => host.log(...a);
@@ -42,15 +72,19 @@ function init(h) { host = h; }
 
 /** The MCP settings the hub applies across windows. */
 function settings() {
-  return { agents: cfg().get('agents', true), reach: cfg().get('agentReach', 'ask'), mayStart: cfg().get('agentsMayStart', true), browser: vscode.workspace.getConfiguration('faustian.browser').get('agents', true) };
+  return { agents: cfg().get('agents', true), reach: cfg().get('agentReach', 'ask'), mayStart: cfg().get('agentsMayStart', true), sameWorkFree: free(), browser: vscode.workspace.getConfiguration('faustian.browser').get('agents', true) };
 }
+
+/** Whether agents on the same work are free, and the questions grouped (faustian.mcp.sameWorkFree). */
+const free = () => cfg().get('sameWorkFree', true) !== false;
 
 /** True when a chat runs without permission questions: automatic approval or an automatic mode. */
 const automatic = (s) => !!s.autoApprove || (s.options || []).some((o) => o.category === 'mode' && AUTOMATIC_MODE.test(String(o.current || '')));
 
 /** What the hub needs to know of a chat beyond the phone's list: whom it is linked to. */
 function chatInfo(s) {
-  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent ? { startedByAgent: true } : {}) };
+  // `startedBy`: the chat that started it, so the hub sees chains of starts (same work).
+  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent ? { startedByAgent: true, ...(typeof s.startedByAgent === 'string' ? { startedBy: s.startedByAgent } : {}) } : {}) };
 }
 
 /**
@@ -84,6 +118,11 @@ function userWrote(session) {
   session.mcpUserAt = Date.now();
   session.mcpSent = [];
   session.mcpStarted = 0;
+  session.mcpSameSent = [];
+  session.mcpSameStarts = [];
+  session.mcpHeld = {};
+  // Questions the user said no to for this chat may be asked again.
+  for (const key of [...denied.keys()]) { if (key.includes(session.id)) { denied.delete(key); } }
 }
 
 /**
@@ -105,7 +144,7 @@ function note(session) {
   if (!session || !session.mcpGiven) { return ''; }
   return [
     'Other agents work alongside you in Faustian, each in its own chat. The tools of the `faustian` MCP server reach them:',
-    'list_chats lists them (canMessage says whom you may message; "ask" means the user is asked first), read_chat reads one, send_message sends one a message (with wait: true its reply comes back in the same call; otherwise it comes to your chat as a new message), wait_reply waits for a reply, start_agent starts a new agent in your folder, and stop stops a turn.',
+    'list_chats lists them (canMessage says whom you may message; "ask" means the user is asked first; sameWork marks agents on the same work as you, whom you reach freely), read_chat reads one, send_message sends one a message (with wait: true its reply comes back in the same call; otherwise it comes to your chat as a new message), wait_reply waits for a reply, start_agent starts a new agent in your folder, and stop stops a turn.',
     'Name a chat by its nickname. Message other agents only when it helps the task. Permission questions are answered by the user only.',
   ].join(' ');
 }
@@ -134,15 +173,18 @@ const phoneAsks = new Map();
  * counts; one question answers every call waiting on the same `key`; left unanswered for two
  * minutes it counts as Deny, so a later call asks again.
  */
-function question(key, text) {
+function question(key, text, offerAlways = false) {
   if (!asking.has(key)) {
     const allow = t('mcpReachAllow');
     const deny = t('mcpReachDeny');
+    const always = t('mcpAlwaysAllow');
     const id = crypto.randomBytes(8).toString('hex');
     const phone = new Promise((r) => phoneAsks.set(id, r));
     try { host.toHub({ t: 'ask', id, text, allow, deny }); } catch { /* no hub: the window alone asks */ }
+    // `always`: "Always allow", which the caller keeps for the pair or the folder.
+    const buttons = offerAlways ? [allow, always, deny] : [allow, deny];
     const asked = Promise.race([
-      vscode.window.showInformationMessage(text, allow, deny).then((pick) => pick === allow),
+      vscode.window.showInformationMessage(text, ...buttons).then((pick) => (pick === allow ? true : offerAlways && pick === always ? 'always' : false)),
       phone,
       new Promise((r) => setTimeout(() => r(false), REACH_ASK)),
     ]);
@@ -151,6 +193,112 @@ function question(key, text) {
     asked.then(over, over);
   }
   return asking.get(key);
+}
+
+/**
+ * A question grouped for a chat pair or a starter (faustian.mcp.sameWorkFree on): one open question
+ * answers every call waiting on `key`, as `question` does, and a Deny or no answer is kept for
+ * DENY_FOR, so the calls after it are refused without a new question. True, 'always' or false.
+ */
+async function grouped(key, text) {
+  const until = denied.get(key);
+  if (until && until > Date.now()) { return false; }
+  denied.delete(key);
+  const answer = await question(key, text, true);
+  if (!answer) { denied.set(key, Date.now() + DENY_FOR); }
+  return answer;
+}
+
+/**
+ * An agent went past a usual amount for its messages to agents not on its work: the old question
+ * (setting off), or one grouped question for the chat, whose "Always allow" frees the pair.
+ */
+async function askMore(session, what, text, toKey) {
+  if (!free()) { return more(session, what, text); }
+  const answer = await grouped(`msg:${session.id}`, text);
+  if (answer === 'always' && toKey) { (session.mcpAlways = session.mcpAlways || new Set()).add(toKey); }
+  log('mcp more', { chat: session.nickname, what, allowed: !!answer, always: answer === 'always' });
+  return !!answer;
+}
+
+/**
+ * The guard against loops between agents on the same work: past `max` in an hour the agent is held
+ * and the user gets one note (in the bell while the shell shows its pages), not one per call. The
+ * note's button, or the user writing to the chat, lets it go on.
+ */
+function held(session, what, text) {
+  session.mcpHeld = session.mcpHeld || {};
+  if (session.mcpHeld[what]) { return; }
+  session.mcpHeld[what] = true;
+  log('mcp held', { chat: session.nickname, what });
+  session.append({ kind: 'notice', text });
+  const goOn = t('mcpSameWorkGoOn');
+  Promise.resolve(vscode.window.showInformationMessage(text, goOn)).then((pick) => {
+    if (pick !== goOn) { return; }
+    if (what === 'start') { session.mcpSameStarts = []; } else { session.mcpSameSent = []; }
+    session.mcpHeld[what] = false;
+    log('mcp held: go on', { chat: session.nickname, what });
+  }, () => {});
+}
+
+/**
+ * The cap of a work group (the hub counts it across chats and windows): past GROUP_STARTS starts
+ * an hour or GROUP_RUNNING agents busy at once, an agent's start into it is held, with one note
+ * for the whole group whose "Let it go on" lifts the cap for an hour. '' when it may start.
+ */
+function groupHold(caller, group) {
+  if (!group || typeof group.key !== 'string') { return ''; }
+  const now = Date.now();
+  if ((groupGoOn.get(group.key) || 0) > now) { return ''; }
+  const recent = (Array.isArray(group.startAges) ? group.startAges : []).filter((age) => age < HOUR).length;
+  const running = Number(group.running) || 0;
+  // Back under its limits: a later hold gets a note again.
+  if (recent < GROUP_STARTS && running < GROUP_RUNNING) { heldGroups.delete(`${group.key}|starts`); heldGroups.delete(`${group.key}|running`); return ''; }
+  const why = recent >= GROUP_STARTS ? 'starts' : 'running';
+  const noteKey = `${group.key}|${why}`;
+  log('mcp refused', { from: caller.nickname, why: `work group ${why}` });
+  if (!((heldGroups.get(noteKey) || 0) > now)) {
+    heldGroups.set(noteKey, now + HOUR);
+    const text = why === 'starts' ? t('mcpGroupStartsHeld', caller.nickname, GROUP_STARTS) : t('mcpGroupRunningHeld', caller.nickname, GROUP_RUNNING);
+    caller.append({ kind: 'notice', text });
+    const goOn = t('mcpSameWorkGoOn');
+    Promise.resolve(vscode.window.showInformationMessage(text, goOn)).then((pick) => {
+      if (pick !== goOn) { return; }
+      groupGoOn.set(group.key, Date.now() + HOUR);
+      heldGroups.delete(noteKey);
+      log('mcp held: go on', { chat: caller.nickname, what: 'work group' });
+    }, () => {});
+  }
+  return why === 'starts'
+    ? `${GROUP_STARTS} agents have been started on this work in the last hour, which looks like a runaway chain; Faustian holds more starts until the user lets it go on.`
+    : `${GROUP_RUNNING} agents are already busy on this work; Faustian holds more starts until some finish or the user lets it go on.`;
+}
+
+/** Counts a message to an agent on the same work: '' when it may go, else why not (a loop, held). */
+function sameWorkCharge(session, to) {
+  const now = Date.now();
+  session.mcpSameSent = (session.mcpSameSent || []).filter((x) => now - x < HOUR);
+  if (session.mcpSameSent.length >= SAME_WORK_HOURLY) {
+    held(session, 'msg', t('mcpSameWorkHeld', session.nickname, SAME_WORK_HOURLY));
+    log('mcp refused', { from: session.nickname, to, why: 'same-work loop guard' });
+    return `You have sent ${SAME_WORK_HOURLY} messages to agents on your work in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat.`;
+  }
+  session.mcpSameSent.push(now);
+  return '';
+}
+
+/** The folders where the user said "Always allow" for agents starting agents. */
+function alwaysFolders() {
+  try { const data = JSON.parse(fs.readFileSync(ALWAYS_FILE(), 'utf8')); return Array.isArray(data.folders) ? data.folders.filter((f) => typeof f === 'string') : []; } catch { return []; }
+}
+
+function rememberFolder(folder) {
+  const list = alwaysFolders();
+  if (list.some((f) => require('../platform').samePath(f, folder))) { return; }
+  try {
+    fs.mkdirSync(path.dirname(ALWAYS_FILE()), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(ALWAYS_FILE(), JSON.stringify({ folders: [...list, folder] }, null, 2), { mode: 0o600 });
+  } catch (err) { log('mcp always: not saved', { error: String(err.message || err) }); }
 }
 
 /** A phone answered a question of this window (the hub passes it on). */
@@ -167,9 +315,12 @@ function answered(id, allow) {
  * them the user is asked, and Allow starts that count again. '' when the message may go, else why
  * not (the user said no, or did not answer).
  */
-async function charge(session, pending, to) {
+async function charge(session, pending, to, work = {}) {
+  // Agents on the same work, or a pair the user always allowed: the loop guard only, and the hop
+  // counter left as it is, so it still counts the messages to agents of other work.
+  if (free() && (work.sameWork || (work.toKey && session.mcpAlways && session.mcpAlways.has(work.toKey)))) { return sameWorkCharge(session, to); }
   if (session.autoRelays >= host.limit) {
-    if (!await more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {
+    if (!await askMore(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays), work.toKey)) {
       session.append({ kind: 'notice', text: t('lLimit', host.limit) });
       log('mcp refused', { from: session.nickname, to, why: 'hop limit' });
       return `The user did not allow more automatic messages between agents after ${host.limit}. The user has to write to your chat before you message agents again.`;
@@ -178,7 +329,7 @@ async function charge(session, pending, to) {
   }
   const hour = () => { const now = Date.now(); session.mcpSent = (session.mcpSent || []).filter((x) => now - x < 3600 * 1000); return session.mcpSent; };
   if (hour().length >= HOURLY) {
-    if (!await more(session, 'hour', t('mcpMoreHour', session.nickname, session.mcpSent.length))) {
+    if (!await askMore(session, 'hour', t('mcpMoreHour', session.nickname, session.mcpSent.length), work.toKey)) {
       log('mcp refused', { from: session.nickname, to, why: 'hourly cap' });
       return `You have sent ${HOURLY} messages to agents in the last hour, and the user did not allow more; wait for the user to write to your chat.`;
     }
@@ -186,7 +337,7 @@ async function charge(session, pending, to) {
   }
   const waiting = () => (pending || []).filter((x) => x >= (session.mcpUserAt || 0)).length;
   if (waiting() >= WAITING) {
-    if (!await more(session, 'waiting', t('mcpMoreWaiting', session.nickname, waiting()))) {
+    if (!await askMore(session, 'waiting', t('mcpMoreWaiting', session.nickname, waiting()), work.toKey)) {
       log('mcp refused', { from: session.nickname, to, why: 'waiting cap' });
       return `${WAITING} of your messages are still waiting for a reply, and the user did not allow more; wait for those first (wait_reply).`;
     }
@@ -234,7 +385,7 @@ async function answer(m) {
     case 'outgoing': {
       const session = sessionNamed(m.chat);
       if (!session) { return closed(); }
-      const no = await charge(session, pendingTimes(m), m.to);
+      const no = await charge(session, pendingTimes(m), m.to, { sameWork: !!m.sameWork, toKey: m.toKey || '' });
       if (no) { return { ok: false, error: no }; }
       log('mcp message sent', { from: session.nickname, to: m.to, count: session.autoRelays });
       return { ok: true, data: { hops: session.autoRelays, nickname: session.nickname, toolName: host.toolName(session.account.tool) } };
@@ -324,10 +475,22 @@ async function reach(m) {
   const target = sessionNamed(m.chat);
   if (!target) { return closed(); }
   const pair = `${m.from.key}>${target.id}`;
-  // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny.
-  const allowed = await question(pair, t('mcpReachAsk', m.from.nickname, target.nickname));
-  log('mcp reach', { from: m.from.nickname, to: target.nickname, allowed });
-  if (!allowed) { return { ok: false, error: `The user did not allow you to reach ${target.nickname}.` }; }
+  let allowed;
+  if (free()) {
+    // One question for the pair: "Allow" lets it for an hour, "Always allow" links the two.
+    const until = allowedPairs.get(pair);
+    if (until && until > Date.now()) { return { ok: true, data: {} }; }
+    allowedPairs.delete(pair);
+    allowed = await grouped(`reach:${pair}`, t('mcpReachAsk', m.from.nickname, target.nickname));
+    log('mcp reach', { from: m.from.nickname, to: target.nickname, allowed: !!allowed, always: allowed === 'always' });
+    if (!allowed) { return { ok: false, error: `The user did not allow you to reach ${target.nickname}.` }; }
+    if (allowed !== 'always') { allowedPairs.set(pair, Date.now() + ALLOW_FOR); return { ok: true, data: {} }; }
+  } else {
+    // The hub stops waiting after two minutes; a question left unanswered that long counts as Deny.
+    allowed = await question(pair, t('mcpReachAsk', m.from.nickname, target.nickname));
+    log('mcp reach', { from: m.from.nickname, to: target.nickname, allowed });
+    if (!allowed) { return { ok: false, error: `The user did not allow you to reach ${target.nickname}.` }; }
+  }
   const from = sessionNamed(m.from.chat);
   if (from) { host.link(from.id, target.id); return { ok: true, data: {} }; }
   // The sender is in another window: the hub keeps the link while both chats are open.
@@ -338,20 +501,12 @@ async function reach(m) {
 /** Starts an agent for an agent of this window or for an outside client. */
 async function startAgent(m) {
   const byAgent = m.from.kind === 'chat';
+  let sameStart = false;
   const caller = byAgent ? sessionNamed(m.from.chat) : null;
   if (byAgent && !caller) { return closed(); }
-  if (byAgent) {
-    if (!settings().mayStart) { return { ok: false, error: 'Faustian is set not to let agents start agents (faustian.mcp.agentsMayStart).' }; }
-    // An agent started by an agent starts one only when the user says so; asked once for the chat.
-    if (caller.startedByAgent && !caller.mayStartToo) {
-      if (!await more(caller, 'nested', t('mcpMoreNested', caller.nickname))) { return { ok: false, error: 'You were started by another agent, and the user did not allow you to start agents.' }; }
-      caller.mayStartToo = true;
-    }
-    if ((caller.mcpStarted || 0) >= STARTS) {
-      if (!await more(caller, 'starts', t('mcpMoreStarts', caller.nickname, caller.mcpStarted))) { return { ok: false, error: `You have started ${STARTS} agents, and the user did not allow more; the user has to write to your chat before you start more.` }; }
-      caller.mcpStarted = 0;
-    }
-  }
+  if (byAgent && !settings().mayStart) { return { ok: false, error: 'Faustian is set not to let agents start agents (faustian.mcp.agentsMayStart).' }; }
+  // With the setting off, the questions come first, as they always did.
+  if (byAgent && !free()) { const no = await startQuestions(caller, null); if (no) { return { ok: false, error: no }; } }
   const wanted = String(m.account || '').trim().toLowerCase();
   const account = host.accounts().find((a) => a.id === m.account || a.label.toLowerCase() === wanted || `${host.toolName(a.tool)} · ${a.label}`.toLowerCase() === wanted);
   if (!account) { return { ok: false, error: `${t('remoteNoAccount')} (list_accounts)` }; }
@@ -377,7 +532,30 @@ async function startAgent(m) {
     // Compared as the system does: on Windows case and slashes do not matter.
     const allowed = [caller.cwd, ...host.projects().map((p) => p.path)].filter(Boolean);
     if (!allowed.some((p) => require('../platform').samePath(p, folder))) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
-    if (m.prompt) { const no = await charge(caller, pendingTimes(m), 'a new agent'); if (no) { return { ok: false, error: no }; } }
+    if (free()) {
+      // In its own folder or its work-item project's (folder or worktree): the same work, free but
+      // for the loop guard. Elsewhere: one grouped question for the starter.
+      const plat = require('../platform');
+      const same = plat.sameWorkFolder(caller.cwd, folder) || (Array.isArray(m.workFolders) ? m.workFolders : []).some((f) => typeof f === 'string' && plat.isInside(folder, f));
+      if (same) {
+        const now = Date.now();
+        caller.mcpSameStarts = (caller.mcpSameStarts || []).filter((x) => now - x < HOUR);
+        if (caller.mcpSameStarts.length >= SAME_WORK_STARTS) {
+          held(caller, 'start', t('mcpSameWorkStartsHeld', caller.nickname, SAME_WORK_STARTS));
+          log('mcp refused', { from: caller.nickname, why: 'same-work start guard' });
+          return { ok: false, error: `You have started ${SAME_WORK_STARTS} agents in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat.` };
+        }
+        const groupNo = groupHold(caller, m.group);
+        if (groupNo) { return { ok: false, error: groupNo }; }
+        if (m.prompt) { const no = sameWorkCharge(caller, 'a new agent'); if (no) { return { ok: false, error: no }; } }
+        caller.mcpSameStarts.push(now);
+        sameStart = true;
+      } else {
+        const no = await startQuestions(caller, folder);
+        if (no) { return { ok: false, error: no }; }
+        if (m.prompt) { const no2 = await charge(caller, pendingTimes(m), 'a new agent'); if (no2) { return { ok: false, error: no2 }; } }
+      }
+    } else if (m.prompt) { const no = await charge(caller, pendingTimes(m), 'a new agent'); if (no) { return { ok: false, error: no }; } }
   }
   const terminal = m.from.kind === 'terminal';
   const session = host.startChat(account, folder, terminal && m.sessionId ? m.sessionId : undefined);
@@ -387,7 +565,8 @@ async function startAgent(m) {
   session.append({ kind: 'notice', text: terminal ? t('mcpStartedFromTerminal', accountName) : t('mcpStartedBy', by, accountName) });
   log('mcp agent started', { by, account: account.id, folder, prompt: !!m.prompt });
   if (byAgent) {
-    caller.mcpStarted = (caller.mcpStarted || 0) + 1;
+    // A start on its own work does not count towards the question after STARTS.
+    if (!sameStart) { caller.mcpStarted = (caller.mcpStarted || 0) + 1; }
     session.startedByAgent = caller.id;
     // The two can message each other from the start.
     host.link(caller.id, session.id);
@@ -406,6 +585,35 @@ async function startAgent(m) {
   // A zero balance never refuses a start: the agent runs on a free model, and the caller is told so.
   const broke = host.statusOf ? balance.line(host.statusOf(account.id), { lang: 'en', tool: account.tool }) : '';
   return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder, ...(broke ? { balance: `${broke}: the new agent starts on a free model when its tool offers one` } : {}) } };
+}
+
+/**
+ * The questions before an agent starts an agent not on its own work: once for an agent started by
+ * an agent, and after STARTS. With faustian.mcp.sameWorkFree on, one grouped question for the
+ * starter, whose "Always allow" is kept for the folder (`folder`; null with the setting off). ''
+ * when it may start, else why not.
+ */
+async function startQuestions(caller, folder) {
+  const grouping = folder !== null && free();
+  if (grouping && alwaysFolders().some((f) => require('../platform').samePath(f, folder))) { return ''; }
+  const ask = async (what, text) => {
+    if (!grouping) { return more(caller, what, text); }
+    const answer = await grouped(`start:${caller.id}`, text);
+    if (answer === 'always') { rememberFolder(folder); log('mcp always allow starts', { chat: caller.nickname }); }
+    return answer;
+  };
+  // An agent started by an agent starts one only when the user says so; asked once for the chat.
+  if (caller.startedByAgent && !caller.mayStartToo) {
+    const answer = await ask('nested', t('mcpMoreNested', caller.nickname));
+    if (!answer) { return 'You were started by another agent, and the user did not allow you to start agents.'; }
+    caller.mayStartToo = true;
+    if (answer === 'always') { return ''; }
+  }
+  if ((caller.mcpStarted || 0) >= STARTS) {
+    if (!await ask('starts', t('mcpMoreStarts', caller.nickname, caller.mcpStarted))) { return `You have started ${STARTS} agents, and the user did not allow more; the user has to write to your chat before you start more.`; }
+    caller.mcpStarted = 0;
+  }
+  return '';
 }
 
 /**
@@ -470,4 +678,4 @@ async function control(m) {
   return { ok: true, data: { option: option.id, current: now ? now.current : m.value } };
 }
 
-module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more, answered };
+module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more, answered, sameWorkCharge, SAME_WORK_HOURLY, SAME_WORK_STARTS, GROUP_STARTS, GROUP_RUNNING };

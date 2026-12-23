@@ -29,8 +29,10 @@ async function main() {
   const extra = [];
   process.on('exit', () => { for (const c of extra) { try { c.child.kill(); } catch { /* gone */ } } try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
 
-  const w1 = await fakeWindow('One');
-  const w2 = await fakeWindow('Two');
+  // Every chat here opens in the same folder: with faustian.mcp.sameWorkFree off, the questions
+  // and caps below are the old ones (agents on the same work: test/mcp-same-work.test.js).
+  const w1 = await fakeWindow('One', { 'faustian.mcp.sameWorkFree': false });
+  const w2 = await fakeWindow('Two', { 'faustian.mcp.sameWorkFree': false });
   const recep = w1.openChat('Deli Recep');
   const temel = w1.openChat('Varyemez Temel', { brain: async (text) => (/six times seven/.test(text) ? 'Varyemez Temel says: 42' : 'ok') });
   const hasan = w2.openChat('Uzun Hasan', { account: w2.accounts[1], brain: async () => 'Hasan here: tests pass' });

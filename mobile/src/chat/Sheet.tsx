@@ -6,7 +6,7 @@ import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from '
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, usePalette } from '../b';
 
-export interface Choice { label: string; hint?: string; checked?: boolean; danger?: boolean; pick(): void }
+export interface Choice { label: string; hint?: string; checked?: boolean; danger?: boolean; testID?: string; pick(): void }
 export interface Section { title?: string; choices: Choice[] }
 
 export function Sheet({ open, onClose, sections, children, title, testID }: { open: boolean; onClose(): void; sections?: Section[]; children?: ReactNode; title?: string; testID?: string }) {
@@ -33,6 +33,7 @@ export function Sheet({ open, onClose, sections, children, title, testID }: { op
                 {s.choices.map((c, j) => (
                   <Pressable
                     key={j}
+                    testID={c.testID}
                     accessibilityRole="button"
                     accessibilityState={{ selected: !!c.checked }}
                     onPress={() => pick(c)}

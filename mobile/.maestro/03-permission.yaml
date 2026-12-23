@@ -1,27 +1,25 @@
-# The waiting permission question: the sheet, Later, then the card in the timeline answers it.
+# The waiting permission: its card on Şimdi opens the question, Allow answers it, and the computer
+# goes on (the agent no longer waits, so the card goes).
 appId: dev.faustian.mobile
 name: 03-permission
 ---
 - launchApp
-- tapOn:
-    id: computer-row
-- tapOn: ".*Deli Recep.*"
 - extendedWaitUntil:
     visible:
-      id: permission-later
+      id: now-waiting
     timeout: 15000
-- assertVisible:
-    id: sheet-option-allow
 - tapOn:
-    id: permission-later
-- assertNotVisible:
-    id: permission-later
-- scrollUntilVisible:
-    element:
-      id: card-option-allow
-    direction: DOWN
-- tapOn:
-    id: card-option-allow
+    id: now-waiting
 - extendedWaitUntil:
-    visible: ".*the choice is kept in a store now.*"
+    visible:
+      id: sheet-option-allow
+    timeout: 15000
+- assertVisible: ".*Deli Recep.*"
+- assertVisible:
+    id: sheet-option-deny
+- tapOn:
+    id: sheet-option-allow
+- extendedWaitUntil:
+    notVisible:
+      id: now-waiting
     timeout: 15000

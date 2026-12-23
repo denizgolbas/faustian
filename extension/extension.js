@@ -1056,6 +1056,14 @@ async function autoRelay(session, reply) {
     const said = match && match[1].trim().toLocaleLowerCase('tr-TR');
     const target = match && peers.find((p) => { const name = p.nickname.toLocaleLowerCase('tr-TR'); return name === said || name.split(' ').pop() === said; });
     if (!target) { continue; }
+    // Linked agents work on the same thing: with faustian.mcp.sameWorkFree on, only the guard
+    // against loops counts their lines, and the hop counter is left for agents of other work.
+    if (agentLink.settings().sameWorkFree) {
+      if (agentLink.sameWorkCharge(session, target.nickname)) { return; }
+      log('relay sent', { from: session.nickname, to: target.nickname, toState: target.state, chars: match[2].length, sameWork: true });
+      relay(session, target.id, match[2]);
+      continue;
+    }
     if (session.autoRelays >= AUTO_RELAY_LIMIT) {
       // Not a stop: the user is asked, and Allow starts the count again.
       if (!await agentLink.more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {

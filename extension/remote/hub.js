@@ -128,7 +128,7 @@ const methods = new Map(); // name -> { handle, state, urls, error }
 let localServer = null;
 let localPort = 0;
 /** Agents and outside MCP clients: who calls, messages and their replies, client tokens (agents.js). */
-const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson });
+const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson, workOf: (sessionId) => workitems.workOf(sessionId) });
 /** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
 /** Other computers linked to this one: their connections, pairing, and requests both ways (peers.js). */
 const peers = peersModule.create({
