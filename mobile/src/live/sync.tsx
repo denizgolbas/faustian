@@ -20,6 +20,7 @@ import WaitingWidget from './WaitingWidget';
 import { accountsProps, liveProps, notifyEvents, sinceOf, urls, waitingProps, waitingTimeline, type NotifySeen } from './model';
 import { ACTION, allowed, dismissFor, postNotification, setupNotifications, type NotifyData } from './notify';
 import { L } from './words';
+import Background from '../../modules/faustian-background';
 
 const IOS = Platform.OS === 'ios';
 /** After this long without an update the activity is drawn as not up to date. */
@@ -89,7 +90,8 @@ export function LiveSync() {
   }, [accountsKey]);
 
   // Notifications: what changed in the chats, told only while the app is not on screen.
-  useEffect(() => { setupNotifications(); }, []);
+  // The native part asks iOS for its short background time, so the link outlives leaving the screen.
+  useEffect(() => { setupNotifications(); Background?.ready(); }, []);
   const seen = useRef<{ fp: string; seen: NotifySeen | null }>({ fp: '', seen: null });
   const notifyKey = online ? JSON.stringify([fp, link.chats.map((c) => [c.key, c.state]), cards.map((c) => (c.kind === 'perm' || c.kind === 'ask') && c.q ? `${c.key}:${c.q.item.id}` : c.key)]) : '';
   useEffect(() => {

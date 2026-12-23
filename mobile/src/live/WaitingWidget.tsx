@@ -11,6 +11,8 @@ import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 export interface WaitingRow {
   initial: string;
+  /** "Deli Recep" (the small widget has room for the name only). */
+  name: string;
   color: string;
   /** "Deli Recep · izin" */
   text: string;
@@ -88,13 +90,18 @@ const WaitingWidget = (props: WaitingProps, env: WidgetEnvironment) => {
 
   if (family === 'systemSmall') {
     return (
-      <VStack alignment="leading" spacing={8} modifiers={[containerBackground(bg, 'widget'), widgetURL(rows[0] ? rows[0].url : props.url), frame({ maxWidth: 400, maxHeight: 400, alignment: 'topLeading' })]}>
-        {header}
+      <VStack alignment="leading" spacing={6} modifiers={[containerBackground(bg, 'widget'), widgetURL(rows[0] ? rows[0].url : props.url), frame({ maxWidth: 400, maxHeight: 400, alignment: 'topLeading' })]}>
+        <HStack spacing={6}>
+          <Image systemName="hand.raised.fill" size={15} color={ember} />
+          <Spacer />
+          <Text modifiers={[font({ size: 30, weight: 'bold', design: 'rounded' }), foregroundStyle(count ? ember : tx2)]}>{String(count)}</Text>
+        </HStack>
+        <Text modifiers={[font({ size: 15, weight: 'semibold' }), foregroundStyle(tx), lineLimit(1)]}>{props.title}</Text>
         <Spacer />
         {rows.length ? rows.slice(0, 2).map((r, i) => (
-          <HStack key={`s${i}`} spacing={8}>
-            {avatar(r, 24)}
-            <Text modifiers={[font({ size: 14 }), foregroundStyle(tx), lineLimit(1)]}>{r.text}</Text>
+          <HStack key={`s${i}`} spacing={7}>
+            {avatar(r, 22)}
+            <Text modifiers={[font({ size: 14 }), foregroundStyle(tx), lineLimit(1)]}>{r.name}</Text>
           </HStack>
         )) : <Text modifiers={[font({ size: 14 }), foregroundStyle(tx2), lineLimit(2)]}>{props.empty}</Text>}
       </VStack>

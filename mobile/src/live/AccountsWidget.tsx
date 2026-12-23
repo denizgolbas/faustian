@@ -45,9 +45,8 @@ const AccountsWidget = (props: AccountsProps, env: WidgetEnvironment) => {
     return (
       <ZStack modifiers={[containerBackground('#00000000', 'widget'), widgetURL(props.url)]}>
         <AccessoryWidgetBackground />
-        {top ? (
-          <Gauge value={Math.min(top.percent, 100) / 100} modifiers={[gaugeStyle('circularCapacity')]} currentValueLabel={<Text modifiers={[font({ size: 13, weight: 'bold', design: 'rounded' })]}>{top.pct}</Text>} />
-        ) : <Text>–</Text>}
+        {top ? <Gauge value={Math.min(top.percent, 100) / 100} modifiers={[gaugeStyle('circularCapacity')]} /> : null}
+        <Text modifiers={[font({ size: 13, weight: 'bold', design: 'rounded' })]}>{top ? top.pct : '–'}</Text>
       </ZStack>
     );
   }
@@ -82,8 +81,9 @@ const AccountsWidget = (props: AccountsProps, env: WidgetEnvironment) => {
       <VStack alignment="leading" spacing={0} modifiers={[containerBackground(bg, 'widget'), widgetURL(props.url), frame({ maxWidth: 400, maxHeight: 400, alignment: 'topLeading' })]}>
         <Text modifiers={[font({ size: 15 }), foregroundStyle(tx2), lineLimit(1)]}>{top.name}</Text>
         <Spacer />
-        <ZStack modifiers={[frame({ width: 76, height: 76 })]}>
-          <Gauge value={Math.min(top.percent, 100) / 100} modifiers={[gaugeStyle('circularCapacity'), tint(colorOf(top)), scaleEffect(1.35)]} currentValueLabel={<Text modifiers={[font({ size: 15, weight: 'bold', design: 'rounded' }), foregroundStyle(tx)]}>{top.pct}</Text>} />
+        <ZStack modifiers={[frame({ width: 78, height: 78 })]}>
+          <Gauge value={Math.min(top.percent, 100) / 100} modifiers={[gaugeStyle('circularCapacity'), tint(colorOf(top)), scaleEffect(1.35)]} />
+          <Text modifiers={[font({ size: 18, weight: 'bold', design: 'rounded' }), foregroundStyle(tx)]}>{top.pct}</Text>
         </ZStack>
         <Spacer />
         <Text modifiers={[font({ size: 13 }), foregroundStyle(tx2), lineLimit(1)]}>{top.window}</Text>

@@ -147,3 +147,18 @@ test('notifications follow the settings: each kind can be turned off, and "show 
   const b2 = { ...a, state: 'permission' };
   expect(notifyEvents(seen, [b2], [ask(b2)], { ...off, perm: true }, '', T).events[0]).toMatchObject({ kind: 'ask', answer: null });
 });
+
+test('notifications: a question that waited before the app looked is not told when it arrives late', () => {
+  const prefs = { perm: true, done: true, error: true, now: false };
+  const a = chat('a', 'permission');
+  const b = chat('b', 'idle');
+  // The first look: a waits, but its question has not come yet.
+  const first = notifyEvents(null, [a, b], [{ kind: 'perm', key: 'perm-a', chat: a, q: null }], prefs, '', T);
+  const late = notifyEvents(first.seen, [a, b], [perm(a)], prefs, '', T);
+  expect(late.events).toEqual([]);
+  // b starts waiting after the first look: told once its question comes.
+  const b2 = { ...b, state: 'permission' };
+  const pending = notifyEvents(late.seen, [a, b2], [perm(a), { kind: 'perm', key: 'perm-b', chat: b2, q: null }], prefs, '', T);
+  expect(pending.events).toEqual([]);
+  expect(notifyEvents(pending.seen, [a, b2], [perm(a), perm(b2)], prefs, '', T).events.map((e) => e.chat)).toEqual(['b']);
+});

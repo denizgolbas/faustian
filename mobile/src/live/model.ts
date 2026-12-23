@@ -146,9 +146,9 @@ function rowOf(card: InboxCard, words: LWords, now: number): WaitingRow | null {
   const K = words.widget.kinds;
   if (card.kind === 'account') { return null; }
   if (card.kind === 'review') {
-    return { initial: initialOf(card.who.name), color: colorOf(card.who.color), text: `${card.who.name} · ${K.review}`, ago: ago(sinceOf(card), words.ago, now), url: urls.item(card.P.id, card.it.id) };
+    return { initial: initialOf(card.who.name), name: card.who.name, color: colorOf(card.who.color), text: `${card.who.name} · ${K.review}`, ago: ago(sinceOf(card), words.ago, now), url: urls.item(card.P.id, card.it.id) };
   }
-  return { initial: initialOf(card.chat.nickname), color: colorOf(card.chat.color), text: `${card.chat.nickname} · ${K[card.kind]}`, ago: ago(sinceOf(card), words.ago, now), url: urls.chat(card.chat.key) };
+  return { initial: initialOf(card.chat.nickname), name: card.chat.nickname, color: colorOf(card.chat.color), text: `${card.chat.nickname} · ${K[card.kind]}`, ago: ago(sinceOf(card), words.ago, now), url: urls.chat(card.chat.key) };
 }
 
 /** The waiting widget's content at a moment. */
@@ -186,7 +186,8 @@ export function accountsProps(accounts: AccountUsage[], words: LWords, tr: boole
     const w = fullest(a);
     if (!w) { continue; }
     rows.push({
-      name: [a.toolName, a.label].filter(Boolean).join(' '),
+      // "Claude Work": the tool's short name, as the widget has little room.
+      name: [String(a.toolName || '').replace(/\s+(Code|CLI)$/i, ''), a.label].filter(Boolean).join(' '),
       color: colorOf(a.color),
       percent: Math.max(0, w.percent),
       pct: percentText(w.percent, tr),
@@ -215,8 +216,11 @@ export interface NotifyEvent {
   url: string;
 }
 
-/** What the last look at the chats saw: each chat's state, and the questions already told. */
-export interface NotifySeen { states: Record<string, string>; told: string[] }
+/**
+ * What the last look at the chats saw: each chat's state, the questions already told, and the
+ * chats that already waited at the first look but whose question had not come yet (`quiet`).
+ */
+export interface NotifySeen { states: Record<string, string>; told: string[]; quiet: string[] }
 
 const AT_WORK = new Set(['running', 'starting']);
 const AT_REST = new Set(['idle', 'ready', 'sleeping']);
@@ -238,15 +242,19 @@ export function notifyEvents(prev: NotifySeen | null, chats: ChatSummary[], card
   // that comes late after a reconnection); one answered is forgotten, and its notification goes.
   const gone = (prev?.told || []).filter((t) => !toldNow.includes(t) && chatOfTold(t) in states);
   const told = [...new Set([...(prev?.told || []).filter((t) => !gone.includes(t)), ...toldNow])];
-  const seen = { states, told };
   const answered = [...new Set(gone.map(chatOfTold))].filter((k) => !toldNow.some((t) => chatOfTold(t) === k));
-  if (!prev) { return { events: [], seen, answered: [] }; }
+  // What waited before the first look is on Şimdi already: it is not told, even when its question
+  // comes a moment later.
+  const unknown = chats.filter((c) => c.state === 'permission' && !waits.some((w) => w.chat.key === c.key)).map((c) => c.key);
+  if (!prev) { return { events: [], seen: { states, told, quiet: unknown }, answered: [] }; }
+  const quiet = (prev.quiet || []).filter((k) => unknown.includes(k));
+  const seen = { states, told, quiet };
 
   const events: NotifyEvent[] = [];
   const where = (text: string) => [text, computer].filter(Boolean).join(' · ');
   if (prefs.perm) {
     for (const c of waits) {
-      if (prev.told.includes(`${c.chat.key}\n${c.q!.item.id}`)) { continue; }
+      if (prev.told.includes(`${c.chat.key}\n${c.q!.item.id}`) || (prev.quiet || []).includes(c.chat.key)) { continue; }
       const q = c.q!;
       const ask = c.kind === 'ask';
       events.push({

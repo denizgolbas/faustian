@@ -148,8 +148,9 @@ async function main() {
     }).listen(linkPort, '127.0.0.1');
   }
   // `--control`: changes a chat while the phone watches, as an agent at work would. Only on this
-  // computer. /ask asks a permission for a command, /question asks a question with choices, /run
-  // starts work, /done finishes it with a short reply, /fail stops it with an error.
+  // computer. /ask asks a permission for a command, /question asks a question with choices,
+  // /answer answers it on the computer, /run starts work, /done finishes it with a short reply,
+  // /fail stops it with an error.
   if (controlPort) {
     http.createServer((req, res) => {
       const u = new URL(req.url || '/', 'http://x');
@@ -171,10 +172,16 @@ async function main() {
       } else if (what === 'done') {
         c.meta.state = 'idle';
         changed(id, add(id, { kind: 'agent', text: 'Done: the tests pass.' }));
+      } else if (what === 'answer') {
+        // Answered on the computer: the waiting permission is decided and the agent goes on.
+        const open = c.items.filter((x) => x.kind === 'permission' && !x.decision);
+        for (const x of open) { x.decision = (x.options || [])[0] ? x.options[0].label : 'Allow'; }
+        c.meta.state = 'running';
+        changed(id, ...open);
       } else if (what === 'fail') {
         c.meta.state = 'error';
         changed(id, add(id, { kind: 'notice', text: 'The agent stopped: the process exited with code 1.' }));
-      } else { res.statusCode = 404; res.end('ask, question, run, done or fail\n'); return; }
+      } else { res.statusCode = 404; res.end('ask, question, answer, run, done or fail\n'); return; }
       console.log(`Control: ${what} ${id}`);
       res.end(`${what} ${id}\n`);
     }).listen(controlPort, '127.0.0.1');
