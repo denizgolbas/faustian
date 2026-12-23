@@ -147,7 +147,8 @@ async function main() {
   await cli(['allow', 'Tarık']);
   await until(() => careful.state === 'idle');
   const relayed = await cli(['send', 'Temel', 'from the shell'], asRecep);
-  check('FAUSTIAN_CHAT: a message goes as the agent\'s, labelled and counted', relayed.code === 0 && temel.items.some((i) => i.label === 'Deli Recep → Varyemez Temel') && recep.autoRelays === 1, show(relayed));
+  // The two chats share a folder (the same work): the message counts against the loop guard, not the hop counter.
+  check('FAUSTIAN_CHAT: a message goes as the agent\'s, labelled and counted', relayed.code === 0 && temel.items.some((i) => i.label === 'Deli Recep → Varyemez Temel') && (recep.mcpSameSent || []).length === 1 && !recep.autoRelays, show(relayed));
   const farAway = await cli(['start', '--account', 'acc-claude', '--folder', path.join(HOME, 'elsewhere')], asRecep);
   check('FAUSTIAN_CHAT: starting follows the agent\'s rules (own folder or a project)', farAway.code !== 0 && /own folder or a known project/.test(farAway.err), show(farAway));
   const byToken = await cli(['auto-approve', 'Temel', 'off'], { FAUSTIAN_CHAT_TOKEN: recep.chatToken });
