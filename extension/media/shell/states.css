@@ -84,7 +84,7 @@
 /* Drawn icons (states.js icon()): in the text colour, on the text's line. */
 .st-svg { flex: none; vertical-align: -2px; }
 .st-ic .st-svg { vertical-align: 0; }
-.btn .st-svg { margin-right: 5px; vertical-align: -2px; }
+.btn .st-svg { margin-right: -2px; vertical-align: -2px; }
 .st-lead { display: inline-flex; align-items: center; }
 .st-why { position: relative; margin-top: 10px; padding: 9px 11px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); font-size: 12px; line-height: 1.5; color: var(--tx2); display: grid; gap: 4px; }
 .st-why b { font-weight: 600; color: var(--tx); }

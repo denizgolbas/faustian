@@ -347,7 +347,7 @@
     add.type = 'button';
     const k = el('span', 'kbd', MAC ? '⌘J' : 'Ctrl+J');
     k.className = 'kbd on-ember';
-    add.append(S.icon('plus', 13), document.createTextNode(' Yeni ajan '), k);
+    add.append(S.icon('plus', 13), document.createTextNode('Yeni ajan '), k);
     add.addEventListener('click', () => vscode.postMessage({ type: 'newChat' }));
     hello.append(hi, add);
     left.append(hello);

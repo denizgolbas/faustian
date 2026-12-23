@@ -2380,7 +2380,7 @@ function shellEdits(ss) {
   let said = '';
   const calls = new Set(ss.items.filter((i) => i.kind === 'tool' && i.toolKind === 'edit' && i.diffs && i.diffs.length).slice(-40));
   for (const i of ss.items) {
-    if (i.kind === 'user' && !i.label && i.text) { said = String(i.text).slice(0, 200); continue; }
+    if (i.kind === 'user' && !i.label && i.text) { said = String(i.text).trim().split('\n')[0].slice(0, 200); continue; }
     if (!calls.has(i) || i.status === 'failed') { continue; }
     for (const d of i.diffs) {
       const big = String(d.newText).length > 65536 || String(d.oldText || '').length > 65536;

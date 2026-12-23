@@ -37,7 +37,7 @@
 .w-gb { border-radius: 14px; padding: 12px; min-height: 150px; border: 1.5px solid color-mix(in srgb, var(--info) 35%, transparent); background: color-mix(in srgb, var(--info) 4%, transparent); }
 .w-gb .row b { font-weight: 600; }
 .w-gb .row .faint { font-size: 11.5px; }
-.w-gb .gt { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; letter-spacing: .03em; color: var(--info); background: color-mix(in srgb, var(--info) 13%, transparent); }
+.w-gb .gt { position: static; flex: none; height: auto; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; letter-spacing: .03em; color: var(--info); background: color-mix(in srgb, var(--info) 13%, transparent); }
 .w-acs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .w-ac { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px 0 9px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line2); font-size: 12.5px; cursor: default; }
 .w-ac img { width: 14px; height: 14px; }
