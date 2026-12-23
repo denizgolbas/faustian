@@ -182,6 +182,43 @@ async function main() {
     check('Pano: one column of agents under 900 px', /\.grid, \.right \{ grid-template-columns: 1fr; \}/.test(media(900)), media(900));
   }
 
+  // ---- Windows, Linux (custom title bar): the editor's menus fold into its menu button, still reachable
+  {
+    const frame = require('../../build/frame/faustian-frame.js');
+    const css = fs.readFileSync(path.join(REPO, 'build', 'frame', 'faustian-frame.css'), 'utf8');
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+    const menuRules = rules.filter((r) => r.sel.split(',').some((s) => /\.menubar\s*$/.test(s.trim())));
+    check('the menu bar is never hidden with the shell (its menus would be out of reach)', menuRules.length > 0 && menuRules.every((r) => !/display:\s*none/.test(r.body) && !/visibility:\s*hidden/.test(r.body)), menuRules);
+    const cap = menuRules.map((r) => /max-width:\s*(\d+)px/.exec(r.body)).find(Boolean);
+    // The editor shows only its menu button when a quarter of its menus or fewer fit; one button is 34-40 px.
+    check('the menu bar is held to one button, so the editor folds its menus', cap && Number(cap[1]) >= 34 && Number(cap[1]) < 60, cap && cap[1]);
+    check('the hold is keyed on html.faustian-frame-on (there before the editor first lays out)', menuRules.some((r) => /^html\.faustian-frame-on /.test(r.sel) && /max-width/.test(r.body)));
+    const after = rules.find((r) => /\.menubar\s*~\s*\.faustian-left/.test(r.sel));
+    check('Faustian\'s logo and tabs come after the menu button', after && /order:\s*[3-9]/.test(after.body), after);
+    // relayoutTitleBar: the editor lays out only parts whose size changed, so the window is laid out
+    // once 1 px narrower, then at its width; the window's own innerWidth is given back as it was.
+    const win = new EventTarget();
+    let real = 1400;
+    const getter = () => real;
+    Object.defineProperty(win, 'innerWidth', { configurable: true, enumerable: true, get: getter, set: (v) => { real = v; } });
+    const seen = [];
+    win.addEventListener('resize', () => seen.push(win.innerWidth));
+    frame.relayoutTitleBar(win);
+    const back = Object.getOwnPropertyDescriptor(win, 'innerWidth');
+    check('the title bar is laid out at 1 px less, then at the real width', seen.join() === '1399,1400', seen);
+    check('the window\'s innerWidth is given back as it was', back.get === getter && back.configurable && win.innerWidth === 1400);
+    const plain = new EventTarget();
+    let n = 0;
+    plain.addEventListener('resize', () => n++);
+    frame.relayoutTitleBar(plain);
+    check('without an innerWidth to hold, one plain resize', n === 1);
+    // The menu button stands before the tabs: the left part ends further in, and the bar gives up sooner.
+    const MENU = 46;
+    const without = frame.fitBar(1100, 400, 500, 4);
+    const withMenu = frame.fitBar(1100, 400 + MENU, 500, 4);
+    check('fitBar: the left part measured with the menu button leaves the command bar less room', withMenu.level > without.level || withMenu.cmd <= without.cmd, [without, withMenu]);
+  }
+
   // ---- the bar's schema (the review's criteria): only the shell's own state is drawn
   {
     const { valid } = require('../../build/frame/faustian-frame.js');

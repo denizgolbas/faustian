@@ -76,8 +76,14 @@
 .faustian-kbd { font-size: 11px; color: var(--vscode-faustian-tx3); border: 1px solid var(--vscode-faustian-line2); border-radius: 5px; padding: 1px 6px; background: var(--vscode-faustian-bg1); }
 /* The editor's own title bar background, as the mockups' top bar. */
 .monaco-workbench.faustian-shell-on .part.titlebar { background: linear-gradient(var(--vscode-faustian-top1), var(--vscode-faustian-top2)) !important; border-bottom: 1px solid var(--vscode-faustian-line); }
-/* The editor's menu bar and window icon (Windows, Linux) give way to the bar; the menu stays on Alt. */
-.monaco-workbench.faustian-shell-on .part.titlebar .titlebar-left > .window-appicon, .monaco-workbench.faustian-shell-on .part.titlebar .titlebar-left > .menubar { display: none !important; }
+/* Windows, Linux (custom title bar): the window icon gives way to Faustian's, and the menu bar is held
+   to one button, so the editor folds its menus into its own menu button (relayoutTitleBar in
+   faustian-frame.js) instead of laying them out beside the tabs; the menus stay one click (or Alt,
+   F10) away. Faustian's logo and tabs come after that button. Keyed on html.faustian-frame-on, which
+   is there before the editor draws, so its first layout already folds. */
+html.faustian-frame-on .monaco-workbench .part.titlebar .titlebar-left > .window-appicon { display: none !important; }
+html.faustian-frame-on .monaco-workbench .part.titlebar .titlebar-left > .menubar { max-width: 40px !important; overflow: hidden; margin-left: 6px; }
+html.faustian-frame-on .monaco-workbench .part.titlebar .titlebar-left > .menubar ~ .faustian-left { order: 3; margin-left: 4px; }
 
 /* Nothing of the bar without the shell (faustian.shell.enabled off): the editor looks as before. */
 html:not(.faustian-frame-on) .faustian-left, html:not(.faustian-frame-on) .faustian-right { display: none !important; }
