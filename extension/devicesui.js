@@ -8,6 +8,7 @@ const vscode = require('vscode');
 const hub = require('./remote/client');
 const projects = require('./devices/projects');
 const ios = require('./devices/ios');
+const shims = require('./devices/shims');
 
 let host = null;
 let item = null;
@@ -42,8 +43,9 @@ function init(context, h) {
     cmd('faustian.editRunConfigs', () => editConfigs()),
     cmd('faustian.deviceTools', () => deviceTools()),
     cmd('faustian.recordDevice', () => recordPick()),
-    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.devices')) { sendConfig(); } }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.devices')) { sendConfig(); applyShims(context); } }),
   );
+  applyShims(context);
   hub.devEvents.on('connected', () => {
     sendConfig();
     hub.devCall('runs.list', {}, { timeout: 10000 }).then((data) => { for (const r of data.runs || []) { runs.set(r.id, r); } updateItem(); }).catch(() => {});
@@ -57,7 +59,33 @@ function init(context, h) {
 
 function sendConfig() {
   const cfg = vscode.workspace.getConfiguration('faustian.devices');
-  hub.devSend({ t: 'devConfig', config: { idleMinutes: cfg.get('idleMinutes', 20), memoryBudgetGB: cfg.get('memoryBudgetGB', 0), maxBooted: cfg.get('maxBooted', 3), keepOnExit: cfg.get('keepOnExit', false), fps: cfg.get('fps', 15), androidSdk: cfg.get('androidSdk', '') } });
+  hub.devSend({ t: 'devConfig', config: { idleMinutes: cfg.get('idleMinutes', 20), memoryBudgetGB: cfg.get('memoryBudgetGB', 0), maxBooted: cfg.get('maxBooted', 3), keepOnExit: cfg.get('keepOnExit', false), fps: cfg.get('fps', 15), androidSdk: cfg.get('androidSdk', ''), inPreview: cfg.get('inPreview', true) } });
+}
+
+/**
+ * faustian.devices.inPreview: the device shims (devices/shims.js) are written, and put first on
+ * the PATH of Faustian's terminals (FAUSTIAN_TERMINAL tells the hub's window watch that an emulator
+ * was started from one). The agents' sessions get them from core/agents.js, runs from the hub.
+ * Turned off, the shims stay (sessions running keep them on their PATH) but pass everything on.
+ */
+function applyShims(context) {
+  const cfg = vscode.workspace.getConfiguration('faustian.devices');
+  let dir = '';
+  try {
+    dir = shims.install({ on: cfg.get('inPreview', true), node: process.execPath, surface: path.join(__dirname, 'devices', 'surface.js'), emulator: shims.findEmulator(cfg.get('androidSdk', '')) });
+  } catch (err) { host.log('device shims not written', { error: String(err && err.message || err).slice(0, 200) }); }
+  const vars = context.environmentVariableCollection;
+  vars.delete('PATH');
+  vars.delete('FAUSTIAN_TERMINAL');
+  if (dir) {
+    vars.prepend('PATH', dir + path.delimiter);
+    vars.replace('FAUSTIAN_TERMINAL', '1');
+  }
+}
+
+/** "Bring Simulator To Front": through the hub, so its window watch leaves that Simulator.app alone. */
+function front(device) {
+  if (hub.devConnected()) { hub.devSend({ t: 'devFront', device: device || '' }); } else { ios.front(device); }
 }
 
 function showError(err) {
@@ -252,7 +280,7 @@ async function deviceActions(d) {
   const acts = [
     { label: `$(eye) ${t('devShow')}`, run: () => showDevice(d) },
     booted ? { label: `$(debug-stop) ${t('devShutdown')}`, run: () => hub.devCall('device.shutdown', { device: d.id }) } : { label: `$(play) ${t('devBoot')}`, run: () => boot(d) },
-    ...(d.platform === 'ios' ? [{ label: `$(window) ${t('devOpenSimulator')}`, run: async () => ios.front(d.id) }] : []),
+    ...(d.platform === 'ios' ? [{ label: `$(window) ${t('devOpenSimulator')}`, run: async () => front(d.id) }] : []),
     ...(d.platform === 'ios' && !booted ? [{ label: `$(copy) ${t('devClone')}`, run: () => cloneDevice(d) }] : []),
     { label: `$(clear-all) ${t('devErase')}`, run: () => eraseOrDelete(d, 'erase') },
     { label: `$(trash) ${t('devDelete')}`, run: () => eraseOrDelete(d, 'delete') },
@@ -390,4 +418,4 @@ async function deviceAction(device, action, run, m) {
 /** The devices for Show Device In Preview: booted and shut-down ones (picking a shut-down one boots it). */
 async function listForShow() { return (await hub.devCall('devices.list')).filter((d) => d.available !== false); }
 
-module.exports = { init, showDevice, listForShow };
+module.exports = { init, showDevice, listForShow, front };

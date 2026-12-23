@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const platform = require('../platform');
 const { t } = require('../i18n');
+const shims = require('../devices/shims');
 
 const HOME = os.homedir();
 const DATA_DIR = path.join(HOME, '.faustian');
@@ -82,10 +83,12 @@ function commandFor(account) {
   if (!tool) { throw new Error(notInstalledText(account.tool)); }
   // Tests and measurements only: every chat runs the stand-in agent (test/stub-agent.js) on the
   // editor's own Node. Ignored unless the variable is set.
-  if (process.env.FAUSTIAN_TEST_AGENT) { return { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', PATH: PATH_VALUE, ...accountEnv(account) } }; }
+  // With faustian.devices.inPreview the device shims come first on the agent's PATH (devices/shims.js).
+  const PATH = shims.prependTo(PATH_VALUE);
+  if (process.env.FAUSTIAN_TEST_AGENT) { return { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', PATH, ...accountEnv(account) } }; }
   const binary = which(binaryOf(account.tool));
   if (!binary) { throw new Error(notInstalledText(account.tool)); }
-  const env = { PATH: PATH_VALUE, ...(tool.toolEnv || {}), ...accountEnv(account) };
+  const env = { PATH, ...(tool.toolEnv || {}), ...accountEnv(account) };
   // Tools that speak ACP themselves need no adapter.
   if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
   const node = which('node');

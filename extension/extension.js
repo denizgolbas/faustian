@@ -745,6 +745,27 @@ function showDeviceCard(device) {
   showDeviceKey(`sim:${device.id}`);
 }
 
+/**
+ * A command wanted a device on screen (faustian.devices.inPreview: the shims, devices/shims.js): it
+ * shows in the preview beside the chat that ran the command, without taking the focus. A chat of
+ * another window is that window's; a terminal's command (no chat) goes to the focused window. A
+ * chat not in front keeps the device picked, so it is there when the chat comes to the front.
+ */
+function surfaceDevice(device, chatId) {
+  if (!preview) { return; }
+  const entry = chatId ? open.get(chatId) : null;
+  if (chatId && !entry) { return; }
+  if (!chatId && !vscode.window.state.focused) { return; }
+  preview.setSims([...preview.sims.filter((s) => s.udid !== device.id).map((s) => ({ ...s, id: s.udid, state: 'booted' })), device]);
+  log('device surfaced', { name: device.name, chat: entry ? entry.session.nickname : '' });
+  const key = `sim:${device.id}`;
+  // A run's card of the same device already shows its screen: it stays picked.
+  const target = entry || frontChat();
+  if (target && /^run:/.test(String(target.select || '')) && (preview.runs.get(String(target.select).slice(4)) || { device: {} }).device.id === device.id) { return; }
+  if (entry && frontChat() !== entry) { entry.select = key; return; }
+  showDeviceKey(key);
+}
+
 /** Shows a run's card in the preview, so its progress and then its screen show there. */
 function showRunCard(run) {
   if (!preview) { return; }
@@ -2487,6 +2508,7 @@ function activate(context) {
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
+  remote.devEvents.on('devEvent', (m) => { if (m.kind === 'show' && m.device) { surfaceDevice(m.device, m.chat || ''); } });
   context.subscriptions.push(
     vscode.commands.registerCommand('faustian.remote.pair', () => remote.pair()),
     vscode.commands.registerCommand('faustian.remote.menu', () => remote.menu()),
