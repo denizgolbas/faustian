@@ -86,8 +86,17 @@ async function main() {
   // A given name replaces os.hostname() in the hub, through a preload in the scratch home.
   const preload = path.join(home, 'name.js');
   if (name) { fs.writeFileSync(preload, `require('os').hostname = () => ${JSON.stringify(name)};\n`); }
+  // Also for what the hub starts (a job's runner) and what starts a hub again (a runner that
+  // outlived it, with a --state-dir): never this Mac's own name.
+  if (name) { env.NODE_OPTIONS = `${env.NODE_OPTIONS ? `${env.NODE_OPTIONS} ` : ''}--require ${JSON.stringify(preload)}`; }
   const hub = spawn(process.execPath, [...(name ? ['-r', preload] : []), path.join(__dirname, '..', '..', 'extension', 'remote', 'hub.js')], { env, stdio: 'inherit' });
-  const stop = () => { try { hub.kill(); } catch { /* gone */ } if (!stateDir) { try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* busy */ } } process.exit(0); };
+  const stop = () => {
+    try { hub.kill(); } catch { /* gone */ }
+    // A job's runner outlives the hub and would start it again: its command line names this home.
+    if (process.platform !== 'win32') { try { require('child_process').execFileSync('pkill', ['-f', path.join(home, '.faustian', 'jobs')], { stdio: 'ignore' }); } catch { /* none */ } }
+    if (!stateDir) { try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* busy */ } }
+    process.exit(0);
+  };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   for (let i = 0; i < 50 && !platform.hubUp(sock); i++) { await sleep(100); }

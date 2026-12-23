@@ -24,20 +24,23 @@ function accounts(now = Date.now()) {
   ];
 }
 
+/** The zone of the demo's schedules: this computer's own (no city in screenshots). */
+const ZONE = 'local';
+
 /** The jobs, as ~/.faustian/jobs/<id>.json (extension/jobs/schema.json). */
 function jobs(folder) {
   const base = { v: 1, folder, permissions: { allow: ['read'], otherwise: 'ask', askMinutes: 600, afterAsk: 'reject' } };
   return [
     { ...base, id: 'sabah-pr-ozeti', name: 'Sabah PR özeti', account: 'acc-work', fallbackAccounts: ['acc-home'],
       prompt: 'Açık PR\'ları gez; durumunu, kimi beklediğini ve çakışmayı tek satırda yaz. 2 günden uzun bekleyenler en üstte.',
-      schedule: { cron: '0 9 * * 1-5', tz: 'Europe/Istanbul' }, limits: { timeoutMinutes: 15, maxCost: 2 },
+      schedule: { cron: '0 9 * * 1-5', tz: ZONE }, limits: { timeoutMinutes: 15, maxCost: 2 },
       permissions: { allow: ['read', 'execute:git log *', 'execute:gh pr list *'], deny: ['execute:git push *'], otherwise: 'ask', askMinutes: 600, afterAsk: 'reject' } },
     { ...base, id: 'gece-testleri', name: 'Gece testleri', account: 'acc-home', prompt: 'Testleri çalıştır, kırılanları kısaca özetle.',
-      schedule: { cron: '0 2 * * *', tz: 'Europe/Istanbul' }, limits: { timeoutMinutes: 60 } },
+      schedule: { cron: '0 2 * * *', tz: ZONE }, limits: { timeoutMinutes: 60 } },
     { ...base, id: 'bagimlilik-guncelle', name: 'Bağımlılık güncelle', account: 'acc-work', prompt: 'Güncellenebilen paketleri listele; küçük sürümleri güncelle ve testleri çalıştır.',
-      schedule: { cron: '0 14 * * *', tz: 'Europe/Istanbul' } },
+      schedule: { cron: '0 14 * * *', tz: ZONE } },
     { ...base, id: 'destek-kutusu', name: 'Destek kutusu', account: 'acc-personal', prompt: 'Destek kutusundaki yeni mesajları oku, her birine kısa bir taslak cevap yaz.',
-      schedule: { cron: '30 17 * * 1-5', tz: 'Europe/Istanbul' } },
+      schedule: { cron: '30 17 * * 1-5', tz: ZONE } },
   ];
 }
 
@@ -52,15 +55,17 @@ const SCENARIOS = {
 /** A week of past runs (runs.jsonl), oldest first: done, one failed, one on the fallback account. */
 function runs(now = Date.now()) {
   const lines = [];
-  const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+  // On the schedules' own clock, so a run sits at its job's time wherever this computer is.
+  const cron = require('../../extension/jobs/cron');
+  const day0 = Math.floor(cron.wallOf(now, ZONE) / DAY) * DAY;
   let n = 1;
-  const at = (daysAgo, hour, min = 0) => day0.getTime() - daysAgo * DAY + hour * H + min * 60000;
+  const at = (daysAgo, hour, min = 0) => cron.instantOf(day0 - daysAgo * DAY + hour * H + min * 60000, ZONE);
   const add = (job, name, account, start, minutes, outcome, cost, reason = '') => {
     if (start > now) { return; }
     lines.push({ run: `demo-${n++}`, job, name, trigger: 'schedule', account, start, end: start + minutes * 60000, outcome, reason, turns: 2, tokens: Math.round(cost * 90000), cost: { amount: cost, currency: 'USD' } });
   };
   for (let d = 7; d >= 1; d--) {
-    const weekday = new Date(at(d, 12)).getDay();
+    const weekday = new Date(day0 - d * DAY).getUTCDay();
     add('gece-testleri', 'Gece testleri', 'acc-home', at(d, 2), 18, d === 5 ? 'failed' : 'done', 0.22, d === 5 ? '3 test kırık' : '');
     if (weekday >= 1 && weekday <= 5) {
       add('sabah-pr-ozeti', 'Sabah PR özeti', d === 3 ? 'acc-home' : 'acc-work', at(d, 9), 6, 'done', d === 3 ? 0.32 : 0.58);
