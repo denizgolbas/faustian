@@ -1701,7 +1701,7 @@
     const sel = data.sel || {};
     const p = (data.projects || []).find((x) => x.id === sel.project) || (data.projects || [])[0];
     const view = VIEWS[sel.view] ? sel.view : 'agac';
-    const page = d(`pj v-${p ? view : 'agac'}`);
+    const page = d(`projeler pj v-${p ? view : 'agac'}`);
     if (!p) {
       P = null;
       page.style.gridTemplateColumns = 'minmax(0, 1fr)';
@@ -1729,7 +1729,7 @@
     if (!p) { return null; }
     P = indexProject(p);
     const view = VIEWS[D.sel.view] ? D.sel.view : 'agac';
-    const page = d(`pj v-${view}`);
+    const page = d(`projeler pj v-${view}`);
     hideDrafts = view === 'akis' || view === 'harita';
     page.append(...VIEWS[view]());
     restore(active, caret);

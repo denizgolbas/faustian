@@ -158,7 +158,7 @@ async function main() {
   // ---- every area's CSS is loaded into the one shell page: its rules stay under the area's root
   {
     // TODO: remove each exception once that area scopes its rules (the Projeler and Ajanlar branches).
-    const UNSCOPED = new Set(['projeler.css', 'ajanlar.css']);
+    const UNSCOPED = new Set(['ajanlar.css']);
     const dir = path.join(ROOT, 'media', 'shell', 'areas');
     const loose = [];
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.css'))) {
