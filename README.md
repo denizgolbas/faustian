@@ -12,15 +12,16 @@ Run Claude Code, Codex, Gemini, OpenCode, DeepSeek, Antigravity and Grok side by
 
 ## Features
 
+- **A window built for agents.** Faustian opens in its new window: Pano shows what runs, what waits for you and how much each account has left, and Ajanlar, Projeler, İşler and Kod hold the chats, projects, jobs and editor. Its screens are in Turkish for now; turn off *Yeni Faustian penceresi* in Ayarlar (or `faustian.shell.enabled`) for the classic window.
 - **Any agent, any tab.** One chat screen for every agent: the same diffs, permission cards and composer, whatever the tool.
 - **Many accounts.** Several Claude, Codex or Gemini sign-ins side by side, with plan and usage on each card.
 - **Previews beside the chat.** Images, PDFs, Markdown, spreadsheets and code the agent writes or points at.
-- **Your phone.** Pair once with a QR code, then follow chats, answer permissions, see previews and start agents from anywhere. End-to-end encrypted, no app needed.
+- **Your phone.** Pair once with a QR code, over the same Wi-Fi or a Cloudflare tunnel (pick the way, or let Faustian use any that is up), then follow chats, answer permissions, see previews and start agents from anywhere. End-to-end encrypted, no app needed.
 - **A `faustian` command.** List, read, follow and steer your chats from any terminal or script.
-- **Agents that work together.** A built-in MCP server lets agents message and start each other, and create projects of their own (you are told, and can delete them). Outside MCP clients connect with `faustian-mcp`.
-- **Jobs.** Give an agent a task once, then run it when you like or on a schedule, even with Faustian closed. An allowlist and limits keep unattended runs in check.
+- **Agents that work together.** A built-in MCP server lets agents message and start each other, and create projects of their own (you are told, and can delete them). Agents on the same work (one folder or project, or started one by the other) do this without asking you, behind a guard against loops. Outside MCP clients connect with `faustian-mcp`.
+- **Jobs.** Give an agent a task once, then run it when you like or on a schedule, even with Faustian closed. An allowlist and limits keep unattended runs in check, and each ended run reads as a page: its account, turns, tokens and permission decisions.
 - **Across your computers.** Pair two computers, then follow, steer and start agents on one from the other, end-to-end encrypted.
-- **Projects.** Break work into a tree of items. Start each in its own worktree with an agent, review it, and watch the progress roll up.
+- **Projects.** Break work into a tree of items. Start each in its own worktree with an agent, review it, and watch the progress roll up. An item's chat closes by itself once its agent has finished; *Open Chat* continues it.
 - **Simulators.** Run iOS and Android apps from Xcode, Expo, React Native or Gradle, and watch and tap the screen in the preview.
 - **Docker and memory.** Compose projects, logs and containers in one view, and a RAM gauge that shows which agent, container or simulator is using memory.
 - **History and statistics.** Every earlier chat in one list, and token use per account with PDF and Excel reports.
@@ -43,9 +44,9 @@ Faustian tells you when a new release is out. Settings, chats and accounts are k
 
 ## Quick start
 
-1. Click **New Agent** in the status bar, or press `Cmd+Shift+J` (`Ctrl+Shift+J` on Linux and Windows).
+1. Click **Yeni ajan** in the new window (**New Agent** in the classic window's status bar), or press `Cmd+Shift+J` (`Ctrl+Shift+J` on Linux and Windows).
 2. Pick an account and a folder, type, and send.
-3. To use your phone: run **Faustian: Pair A Phone** and scan the QR code.
+3. To use your phone: click the phone in the new window's top bar (or run **Faustian: Pair A Phone**) and scan the QR code.
 
 From a terminal, after **Faustian: Install 'faustian' Command**:
 

@@ -78,8 +78,8 @@
     "text": "Faustian avec des données de démonstration, dans son propre thème sombre."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "La nouvelle fenêtre de Faustian, avec des données de démonstration. Elle est désactivée par défaut et, pour l'instant, en turc : <a href=\"#shell\">comment l'activer</a>."
+    "en": "f5372d73",
+    "text": "La nouvelle fenêtre de Faustian, avec des données de démonstration. Faustian s'ouvre dedans, en turc pour l'instant ; <a href=\"#shell\">la fenêtre classique</a> n'est qu'à un réglage."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>La cloche</b> rassemble les demandes d'autorisation, les jobs terminés et les notifications de l'éditeur lui-même."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "La nouvelle fenêtre est désactivée par défaut, et ses écrans sont en turc pour l'instant. Pour l'activer, ajoutez <code>\"faustian.shell.enabled\": true</code> à vos réglages et redémarrez Faustian."
+    "en": "747ac87a",
+    "text": "Faustian s'ouvre dans la nouvelle fenêtre, et ses écrans sont en turc pour l'instant. Pour revenir à la fenêtre classique, désactivez <i>Yeni Faustian penceresi</i> dans Ayarlar, ou réglez <code>\"faustian.shell.enabled\": false</code> et redémarrez Faustian."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Même Wi-Fi ou n'importe où.</b> À la maison, le téléphone parle directement à l'ordinateur ; ailleurs, il passe par un tunnel Cloudflare que Faustian met en place."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Choisissez la voie.</b> À l'association, choisissez Same Wi-Fi, un tunnel rapide, un tunnel nommé ou n'importe lequel. Le QR code ne mène que par la voie choisie, et une voie qui n'est pas prête dit pourquoi."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Chiffré de bout en bout.</b> Le réseau et le tunnel ne voient que des données illisibles."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Vos serveurs MCP, pour tous les agents.</b> Les serveurs configurés dans Claude, Codex et Gemini sont détectés et partagés ; désactivez-en un ou réservez-le à certains comptes."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Les agents sur le même travail ne demandent pas.</b> Les conversations dans le même dossier ou projet, ou lancées l'une par l'autre, s'écrivent, attendent les réponses et se lancent sans question ; un garde-fou retient un agent qui tourne en boucle. Les autres questions arrivent une fois par paire de conversations, avec <i>Always allow</i>. Le réglage <code>faustian.mcp.sameWorkFree</code> désactive cela."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Des jobs qui tournent sans vous"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Sans surveillance, mais pas sans contrôle.</b> Un job ne fait que ce que sa liste d'autorisations permet ; tout le reste arrête l'exécution et vous prévient avec un <i>needs you</i>. Les exécutions sont limitées en durée, en tours, en tokens et en coût, et les agents ne peuvent jamais créer ni modifier un job."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Relisez une exécution après coup.</b> Une exécution terminée s'ouvre en page en lecture seule : comment elle a démarré, avec quel compte, ses tours et ses tokens, et chaque décision d'autorisation en toutes lettres."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Organisez un projet en arbre de tâches, ou laissez un agent le planifier. Lancez n'importe quelle tâche avec l'agent et le compte de votre choix, dans son propre worktree et sa propre branche git ; <i>Continue</i> reprend sa dernière conversation. Quand un agent annonce avoir terminé, vous relisez les modifications, puis vous acceptez la tâche ou la renvoyez. Une tâche parente affiche son avancement, par exemple 3/5, et passe au vert quand tout ce qu'elle contient est accepté."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Les tâches terminées ferment leur conversation.</b> Quand l'agent d'une tâche a fini et que rien ne vous attend, sa conversation se ferme et l'agent s'arrête. <i>Open Chat</i> reprend la même conversation, et vos propres conversations ne sont jamais fermées."
   },
   "simulators.title": {
     "en": "60345901",

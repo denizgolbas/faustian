@@ -78,8 +78,8 @@
     "text": "Faustian mit Demodaten, im eigenen dunklen Theme."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Das neue Fenster von Faustian, mit Demodaten. Es ist standardmäßig aus und vorerst auf Türkisch: <a href=\"#shell\">so schaltest du es ein</a>."
+    "en": "f5372d73",
+    "text": "Das neue Fenster von Faustian, mit Demodaten. Faustian öffnet sich darin, vorerst auf Türkisch; <a href=\"#shell\">das klassische Fenster</a> ist eine Einstellung entfernt."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>Die Glocke</b> sammelt Berechtigungsanfragen, fertige Jobs und die Meldungen des Editors selbst."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "Das neue Fenster ist standardmäßig aus, und seine Ansichten sind vorerst auf Türkisch. Zum Einschalten füge <code>\"faustian.shell.enabled\": true</code> zu deinen Einstellungen hinzu und starte Faustian neu."
+    "en": "747ac87a",
+    "text": "Faustian öffnet sich im neuen Fenster, und seine Ansichten sind vorerst auf Türkisch. Zurück zum klassischen Fenster kommst du, indem du in Ayarlar <i>Yeni Faustian penceresi</i> ausschaltest, oder setze <code>\"faustian.shell.enabled\": false</code> und starte Faustian neu."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Im selben Wi-Fi oder von überall.</b> Zu Hause spricht das Handy direkt mit dem Computer, unterwegs über einen Cloudflare-Tunnel, den Faustian einrichtet."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Du wählst den Weg.</b> Beim Koppeln wählst du Same Wi-Fi, einen Quick Tunnel, einen benannten Tunnel oder einen beliebigen davon. Der QR-Code führt nur über den gewählten Weg, und ein Weg, der nicht bereit ist, sagt warum."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Ende-zu-Ende-verschlüsselt.</b> Netzwerk und Tunnel sehen nur unlesbare Daten."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Deine MCP-Server, für jeden Agenten.</b> Server aus den Einstellungen von Claude, Codex und Gemini werden gefunden und geteilt; schalte einzelne aus oder gib sie nur ausgewählten Konten."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Agenten an derselben Arbeit fragen nicht.</b> Chats im selben Ordner oder Projekt, oder vom anderen gestartet, schreiben einander, warten auf Antworten und starten einander ohne Rückfrage; ein Schutz hält einen Agenten an, der in eine Schleife gerät. Andere Fragen kommen einmal pro Chat-Paar, mit <i>Always allow</i>. Die Einstellung <code>faustian.mcp.sameWorkFree</code> schaltet das ab."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Jobs, die ohne dich laufen"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Unbeaufsichtigt, aber nicht unkontrolliert.</b> Ein Job tut nur, was seine Freigabeliste erlaubt; alles andere hält den Lauf an, und du bekommst eine Meldung: <i>needs you</i>. Läufe haben Grenzen für Zeit, Durchgänge, Tokens und Kosten, und Agenten können niemals einen Job anlegen oder ändern."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Einen Lauf später nachlesen.</b> Ein beendeter Lauf öffnet sich als schreibgeschützte Seite: wie er gestartet wurde, mit welchem Konto, seine Turns und Tokens und jede Berechtigungsentscheidung in Worten."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Lege ein Projekt als Baum aus Aufgaben an oder lass einen Agenten es planen. Starte jede Aufgabe mit dem Agenten und Konto deiner Wahl, in einem eigenen git-Worktree und Branch; <i>Continue</i> setzt ihren letzten Chat fort. Meldet ein Agent, dass er fertig ist, prüfst du die Änderungen und nimmst die Aufgabe an oder schickst sie zurück. Eine übergeordnete Aufgabe zeigt ihren Fortschritt, etwa 3/5, und wird grün, wenn alles darunter angenommen ist."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Erledigte Aufgaben schließen ihren Chat.</b> Hat der Agent einer Aufgabe seine Arbeit beendet und wartet nichts auf dich, schließt sich ihr Chat und der Agent stoppt. <i>Open Chat</i> setzt dieselbe Unterhaltung fort, und deine eigenen Chats werden nie geschlossen."
   },
   "simulators.title": {
     "en": "60345901",

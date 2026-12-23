@@ -78,8 +78,8 @@
     "text": "Faustian z przykładowymi danymi, we własnym ciemnym motywie."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Nowe okno Faustiana z przykładowymi danymi. Domyślnie jest wyłączone i na razie działa tylko po turecku: <a href=\"#shell\">jak je włączyć</a>."
+    "en": "f5372d73",
+    "text": "Nowe okno Faustiana z przykładowymi danymi. Faustian otwiera się w nim, na razie po turecku; <a href=\"#shell\">klasyczne okno</a> jest o jedno ustawienie dalej."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>Dzwonek</b> zbiera prośby o zgodę, zakończone zlecenia i powiadomienia samego edytora."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "Nowe okno jest domyślnie wyłączone, a jego ekrany są na razie tylko po turecku. Aby je włączyć, dodaj <code>\"faustian.shell.enabled\": true</code> do ustawień i uruchom Faustian ponownie."
+    "en": "747ac87a",
+    "text": "Faustian otwiera się w nowym oknie, a jego ekrany są na razie tylko po turecku. Aby wrócić do klasycznego okna, wyłącz <i>Yeni Faustian penceresi</i> w Ayarlar albo ustaw <code>\"faustian.shell.enabled\": false</code> i uruchom Faustian ponownie."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Ta sama sieć Wi-Fi albo dowolne miejsce.</b> W domu telefon łączy się z komputerem bezpośrednio, a poza domem przez tunel Cloudflare, który Faustian konfiguruje za ciebie."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Wybierz drogę.</b> Przy parowaniu wybierz Same Wi-Fi, szybki tunel, nazwany tunel albo dowolny z nich. Kod QR prowadzi tylko wybraną drogą, a droga, która nie jest gotowa, mówi dlaczego."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Szyfrowanie end-to-end.</b> Sieć i tunel widzą tylko nieczytelne dane."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Twoje serwery MCP dla każdego agenta.</b> Serwery z ustawień Claude, Codex i Gemini są wykrywane i udostępniane wszystkim; każdy możesz wyłączyć albo przydzielić tylko wybranym kontom."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Agenci przy tej samej pracy nie pytają.</b> Czaty w tym samym folderze lub projekcie albo uruchomione jeden przez drugi piszą do siebie, czekają na odpowiedzi i uruchamiają się nawzajem bez pytania; zabezpieczenie zatrzymuje agenta, który wpadł w pętlę. Pozostałe pytania przychodzą raz na parę czatów, z <i>Always allow</i>. Ustawienie <code>faustian.mcp.sameWorkFree</code> to wyłącza."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Zlecenia, które działają bez ciebie"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Bez nadzoru, ale nie bez kontroli.</b> Zlecenie robi tylko to, na co pozwala jego lista dozwolonych działań; wszystko inne zatrzymuje uruchomienie, a ty dostajesz powiadomienie ze statusem <i>needs you</i>. Uruchomienia mają limity czasu, tur, tokenów i kosztów, a agenci nigdy nie mogą tworzyć ani zmieniać zleceń."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Przeczytaj uruchomienie później.</b> Zakończone uruchomienie otwiera się jako strona tylko do odczytu: jak się zaczęło, na którym koncie, jego tury i tokeny oraz każda decyzja o zgodzie opisana słowami."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Rozpisz projekt jako drzewo zadań albo zleć to agentowi. Uruchom dowolne zadanie z wybranym agentem i kontem, we własnym worktree i branchu gita; <i>Continue</i> wznawia jego ostatni czat. Gdy agent zgłosi, że skończył, przeglądasz zmiany i akceptujesz zadanie albo odsyłasz je do poprawki. Zadanie nadrzędne pokazuje postęp, np. 3/5, i robi się zielone, gdy wszystko pod nim zostanie zaakceptowane."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Ukończone zadania zamykają swój czat.</b> Gdy agent zadania skończy, a nic na ciebie nie czeka, czat się zamyka, a agent zatrzymuje. <i>Open Chat</i> wznawia tę samą rozmowę, a twoje własne czaty nigdy nie są zamykane."
   },
   "simulators.title": {
     "en": "60345901",
