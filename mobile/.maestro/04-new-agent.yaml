@@ -1,0 +1,20 @@
+# A new agent: the account, a folder, and its chat opens.
+appId: dev.faustian.mobile
+name: 04-new-agent
+---
+- launchApp
+- tapOn:
+    id: computer-row
+- tapOn:
+    id: new-agent
+- tapOn: ".*Claude Code · Work.*"
+- assertVisible: ".*shop.*"
+- tapOn: ".*Documents.*"
+- assertVisible: ".*notes.*"
+- tapOn:
+    id: start-here
+- extendedWaitUntil:
+    visible:
+      id: composer-input
+    timeout: 15000
+- assertVisible: ".*Yeni Osman.*"

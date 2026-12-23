@@ -65,12 +65,12 @@ function prepare() {
 }
 
 /** Starts the app and waits for the shot extension; returns the child process. */
-async function launch({ ext, home, shop }) {
+async function launch({ ext, home, shop }, extra = {}) {
   const env = { ...process.env };
   // Nothing of the Faustian this runs in (its chat token above all) reaches the demo's.
   for (const k of Object.keys(env)) { if (/^(VSCODE_|ELECTRON_|FAUSTIAN_)/.test(k)) { delete env[k]; } }
   const s = hubs.scratch(S, ext);
-  Object.assign(env, hubs.envFor(s, home), { FAUSTIAN_SHOTS_DIR: ext });
+  Object.assign(env, hubs.envFor(s, home), { FAUSTIAN_SHOTS_DIR: ext }, extra);
   delete env.NODE_OPTIONS; // the window's own name is set in its settings; preload.js is for plain Node
   if (!fs.existsSync(path.join(APP, 'Contents', 'MacOS', 'Faustian'))) { throw new Error(`no Faustian at ${APP}: pass --app, or build one with build/build.sh`); }
   // A copy (a clone on APFS: instant, no space) inside the scratch folder, so the paths the window
@@ -104,7 +104,7 @@ async function scene(ext, name) {
 }
 
 /** The demo project, made through Faustian Link like any client would: items and their statuses. */
-async function makeProject(home, shop) {
+async function makeProject(home, shop, status = demo.project.status) {
   const { connect } = require(path.join(REPO, 'extension', 'link', 'client.js'));
   const link = connect({ socket: path.join(home, '.faustian', 'remote', 'hub.sock'), name: 'shots', reconnect: false });
   await link.open();
@@ -112,7 +112,8 @@ async function makeProject(home, shop) {
   const made = await link.call('project.create', { folder: shop, title: p.title, goal: p.goal });
   const project = made.project || made.id || (made.data && made.data.id);
   await link.call('items.create', { project, items: p.items });
-  for (const [title, status] of Object.entries(p.status)) {
+  for (const [title, state] of Object.entries(status)) {
+    const status = state;
     for (const step of status === 'accepted' ? ['running', 'done', 'toReview', 'accepted'] : status === 'toReview' ? ['running', 'done', 'toReview'] : [status]) {
       await link.call('item.setStatus', { project, item: title, status: step, ...(step === 'done' ? { summary: 'Done, with tests.' } : {}) }).catch((e) => console.log(`  ${title}: ${step}: ${e.message}`));
     }
@@ -272,4 +273,9 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0), (e) => { console.error(e.message || e); process.exit(1); });
+if (require.main === module) {
+  main().then(() => process.exit(0), (e) => { console.error(e.message || e); process.exit(1); });
+}
+
+// videos.js starts the same window with the same demo data.
+module.exports = { S, PORT, REPO, prepare, launch, scene, makeProject, hubUp, stopLeftovers };

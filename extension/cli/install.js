@@ -3,13 +3,16 @@
 // no administrator rights and is updated with the app. VSCodium's own "Install 'faustian' command
 // in PATH" links the same script into /usr/local/bin, for those who prefer it there.
 // On Windows there are no links to make: the folder holding faustian.cmd (the app's bin\, which the
-// installer also uses) goes on the user's own PATH, in the registry.
+// installer also uses) goes on the user's own PATH, in the registry. The Microsoft Store build
+// has its command as an app execution alias instead (faustian.exe, see msstore.js), which the
+// package declares and Windows puts on PATH: its folder changes with every update.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
 const { execFileSync } = require('child_process');
 const snap = require('../snap');
+const msstore = require('../msstore');
 
 const BIN = path.join(os.homedir(), '.local', 'bin');
 const LINK = path.join(BIN, 'faustian');
@@ -54,6 +57,7 @@ function windowsOnPath(dir) {
 }
 
 async function install(context, t) {
+  if (process.platform === 'win32' && msstore.inStore()) { vscode.window.showInformationMessage(t('cliStore')); return; }
   if (process.platform === 'win32') {
     const dir = windowsDir(context);
     try { windowsPath(dir, true); vscode.window.showInformationMessage(t('cliInstalled', path.join(dir, 'faustian.cmd'))); } catch (err) { vscode.window.showErrorMessage(t('cliInstallFailed', err.message)); }
@@ -80,6 +84,7 @@ async function install(context, t) {
 }
 
 function uninstall(t, context) {
+  if (process.platform === 'win32' && msstore.inStore()) { vscode.window.showInformationMessage(t('cliStoreRemove')); return; }
   if (process.platform === 'win32') {
     const dir = windowsDir(context);
     if (!windowsOnPath(dir)) { vscode.window.showInformationMessage(t('cliNotInstalled', dir)); return; }

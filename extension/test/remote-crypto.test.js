@@ -101,4 +101,16 @@ for (let n = 0; n < 400; n += 13) {
   const box = hs.sealPairing(k(1), P(k(2)), nA, { code: 'c0de', name: 'Laptop' });
   ok(hub.openPairing(k(2), P(k(1)), nA, box).name === 'Laptop', 'v2: pairing box opens on the target');
 }
+// The vectors the phone app checks itself against (mobile/): the hub must still make the same bytes,
+// and the page's JavaScript must agree with them.
+{
+  const saved = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'remote-vectors.json'), 'utf8'));
+  const made = require('./remote-vectors.make').make();
+  ok(JSON.stringify(saved) === JSON.stringify(made), 'remote-vectors.json is what remote/crypto.js makes (run node test/remote-vectors.make.js after a deliberate change)');
+  const H = (x) => Buffer.from(x, 'hex');
+  ok(Buffer.from(phone.x25519(H(saved.x25519.phonePriv), H(saved.x25519.hubPub))).toString('hex') === saved.x25519.shared, 'vectors: the page agrees on x25519');
+  for (const v of saved.aead) { ok(Buffer.from(phone.seal(H(v.key), H(v.nonce), H(v.plain))).toString('hex') === v.sealed, `vectors: the page agrees on seal ${v.plain.length / 2}`); }
+  const pk = phone.sessionKeys(H(saved.x25519.shared), H(saved.session.phoneNonce), H(saved.session.hubNonce));
+  ok(Buffer.from(pk.send).toString('hex') === saved.session.phoneToHub && Buffer.from(pk.receive).toString('hex') === saved.session.hubToPhone, 'vectors: the page agrees on session keys');
+}
 console.log(`remote crypto: ${checks} checks passed`);

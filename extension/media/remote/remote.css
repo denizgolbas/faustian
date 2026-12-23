@@ -8,12 +8,18 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 button { font: inherit; color: inherit; }
 
 #top {
-  display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+  display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 10px) max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px);
 }
 #top .title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 #top .title b { font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #top .title span { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The state of the open chat, first under its name, in the colours of the list. */
+#sub .st { font-style: normal; font-weight: 600; color: var(--text); }
+#sub .st.running { color: var(--ok); }
+#sub .st.permission, #sub .st.wait { color: var(--warn); }
+#sub .st.error, #sub .st.off { color: var(--bad); }
+#sub .st.sleeping, #sub .st.closed { color: var(--dim); }
 .icon { border: 0; background: transparent; font-size: 30px; line-height: 1; width: 34px; height: 34px; padding: 0; color: var(--ember-hi); }
 .link { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .link::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
@@ -25,15 +31,20 @@ button { font: inherit; color: inherit; }
 iframe { border: 0; width: 100%; height: 100%; display: block; background: #141417; }
 iframe[hidden] { display: none; }
 
-/* Chat and Previews, while a chat is open. */
-#tabs { display: flex; gap: 6px; padding: 6px 14px 8px; border-bottom: 1px solid var(--line); }
+/* Chat and Previews, while a chat is open: a small switch in the header, so the chat gets the row. */
+#tabs { display: flex; flex: none; padding: 2px; border-radius: 11px; border: 1px solid var(--line); background: var(--raise); }
 #tabs[hidden] { display: none; }
-#tabs button { flex: 1; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
-#tabs button.on { background: var(--card); color: var(--text); border-color: var(--line2); }
+#tabs button { display: flex; align-items: center; justify-content: center; width: 42px; height: 32px; padding: 0; border-radius: 9px; border: 0; background: transparent; color: var(--dim); }
+#tabs button.on { background: color-mix(in srgb, var(--text) 13%, var(--raise)); color: var(--text); }
+/* Beside the switch there is room for the connection's dot and a short word (Wi-Fi, Tunnel); a longer one is said under the chat's name. */
+#tabs:not([hidden]) ~ .link:not(.on) { font-size: 0; gap: 0; }
+@media (max-width: 359px) { #tabs:not([hidden]) ~ .link { font-size: 0; gap: 0; } }
+#view.frame { background: #141417; }
 .toast { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 18px); padding: 12px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line2); font-size: 14px; z-index: 10; }
 
 .pad { padding: 16px 14px calc(env(safe-area-inset-bottom) + 24px); }
 .note { color: var(--muted); font-size: 14px; }
+.why { color: var(--muted); font-size: 12px; opacity: .75; word-break: break-all; min-height: 1.4em; margin: 0; }
 .center { min-height: 70dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 12px; padding: 24px; }
 .center h2 { margin: 0; font-size: 20px; }
 .code { font: 700 34px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .18em; color: var(--ember-hi); padding: 14px 18px; border: 1px solid var(--line2); border-radius: 14px; background: var(--raise); }
@@ -49,10 +60,17 @@ iframe[hidden] { display: none; }
 .chat .dot { width: 10px; height: 10px; border-radius: 50%; grid-row: span 2; }
 .chat .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat .what { grid-column: 2; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat .state { grid-row: span 2; font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
+.chat .state { grid-row: 1; grid-column: 3; justify-self: end; font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
 .chat .state.running { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .chat .state.permission { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .chat .state.error { color: var(--bad); }
+.chat .state.sleeping { color: var(--dim); }
+.chat .when { grid-row: 2; grid-column: 3; justify-self: end; font-size: 12px; color: var(--dim); min-height: 1em; }
+/* A chat that waits for an answer stands out in the list. */
+.chat.permission { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: color-mix(in srgb, var(--warn) 6%, var(--raise)); }
+.chat.sleeping .name { color: var(--muted); }
+/* The list as it was last known, while the connection comes back. */
+#view.stale { opacity: .55; transition: opacity .2s; }
 
 .primary, .secondary {
   display: block; width: 100%; padding: 14px; border-radius: 13px; font-weight: 600; text-align: center; border: 1px solid var(--line2);
@@ -70,3 +88,45 @@ iframe[hidden] { display: none; }
 .machine .dot, .mchip .dot { width: 7px; height: 7px; border-radius: 50%; background: #888; display: inline-block; }
 .machine .dot.on, .mchip .dot.on { background: #3fb950; }
 .mchip { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; margin-right: 4px; border-radius: 9px; border: 1px solid var(--line, #444); font-size: 11px; }
+
+/* The accounts' limits under the chats, as the editor's accounts panel shows them. */
+.acct { padding: 12px 14px; margin-bottom: 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--raise); }
+.acct .ahead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; min-width: 0; }
+.acct .ahead b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acct .ahead small { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.acct .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.urow { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.urow span:last-child { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { height: 6px; margin-top: 5px; border-radius: 3px; background: var(--line2); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; }
+.anote { display: block; margin-top: 8px; color: var(--muted); font-size: 12.5px; }
+/* While the keyboard is up, the header is only the chat's name: the line under it gives its room to the chat. */
+body.typing #sub { display: none; }
+body.typing #top { padding-top: calc(env(safe-area-inset-top) + 5px); padding-bottom: 5px; }
+body.typing #tabs button { height: 28px; }
+
+/* Pairing by a link that is pasted (the home-screen app cannot be opened by a QR code). */
+.paste { display: flex; gap: 8px; width: 100%; max-width: 420px; }
+.paste input { flex: 1; min-width: 0; padding: 12px; border-radius: 13px; border: 1px solid var(--line2); background: var(--raise); color: var(--text); font: inherit; font-size: 16px; }
+.paste .secondary { width: auto; padding: 12px 16px; }
+.note.or { margin: 6px 0 -4px; font-size: 13px; color: var(--dim); }
+.center .warn { margin: 0; min-height: 1.4em; }
+.center > .secondary { max-width: 420px; }
+/* How to add the page to the home screen, until it is closed; and the link offered for the app made that way. */
+.hint, .offer { position: relative; padding: 12px 40px 12px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--ember) 40%, transparent); background: color-mix(in srgb, var(--ember) 7%, var(--raise)); font-size: 13.5px; }
+.hint p, .offer p { margin: 4px 0 0; color: var(--muted); }
+.hint p:last-child { font-size: 12.5px; color: var(--dim); }
+.x { position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; border: 0; background: transparent; color: var(--muted); font-size: 22px; line-height: 1; }
+.offer { position: fixed; left: 14px; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 9; background: var(--card); box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.offer p { margin: 0; color: var(--text); }
+.offer .secondary { margin-top: 10px; padding: 10px; }
+/* The connection's words lead to the pairing screen in the home-screen app while the computer is not reached. */
+.standalone .link:not(.on) { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The computer's "Allow?" question, over the list or the open chat. */
+.ask { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 56px); z-index: 30; padding: 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.ask + .ask { top: calc(env(safe-area-inset-top) + 190px); }
+.ask p { margin: 0 0 12px; font-size: 15px; line-height: 1.4; }
+.ask div { display: flex; gap: 10px; justify-content: flex-end; }
+.ask button { min-height: 40px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; }
+.ask button.pri { background: var(--accent, #d97757); border-color: transparent; color: #fff; font-weight: 600; }

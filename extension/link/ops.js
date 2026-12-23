@@ -54,7 +54,7 @@ const OPS = [
     name: 'accounts.list',
     tool: 'list_accounts',
     grant: 'read',
-    description: 'The agent accounts set up in Faustian.',
+    description: 'The agent accounts set up in Faustian, with each one\'s group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account\'s group.',
     args: {},
   },
   {
@@ -114,7 +114,7 @@ const OPS = [
     name: 'agent.start',
     tool: 'start_agent',
     grant: 'start',
-    description: 'Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects); the new agent and its starter can message each other.',
+    description: 'Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account\'s group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other.',
     args: {
       account: { type: 'string', required: true, description: 'The account\'s id or label (from list_accounts).' },
       folder: { type: 'string', required: true, description: 'The folder the agent works in.' },
@@ -208,11 +208,11 @@ const OPS = [
   {
     name: 'items.create',
     grant: 'items',
-    description: 'Create work items, nested, under an item (a planner\'s are drafts). At most 50 per call and 200 per chat.',
+    description: 'Create work items, nested, under an item (a planner\'s are drafts). Past 50 in one call or 200 in a chat the user is asked whether to allow it.',
     args: {
       project: { type: 'string', description: 'The project.' },
       parent: { type: 'string', description: 'The item to create them under (your own by default; the goal for the user).' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
+      items: { type: 'array', required: true, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
       draft: { type: 'boolean', description: 'Create them as drafts (always so for a planner).' },
     },
   },
@@ -222,7 +222,7 @@ const OPS = [
     description: 'Change items: a planner its drafts; a worker may only add to its own item\'s description, and propose criteria.',
     args: {
       project: { type: 'string', description: 'The project.' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
+      items: { type: 'array', required: true, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
     },
   },
   {
@@ -343,10 +343,10 @@ const OPS = [
     tool: 'create_project',
     grant: 'projects',
     // The agents inside Faustian, while the user lets them: only in their own folder (or one inside
-    // it) or a folder open in Faustian, at most 3 a day per chat; the user is told (workitems/service.js).
+    // it) or a folder open in Faustian; the user is told (workitems/service.js).
     agentGrant: 'items',
     agentsIf: 'mayCreateProjects',
-    description: 'Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian\'s Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects), at most 3 a day; the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.',
+    description: 'Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian\'s Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects); the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.',
     args: {
       folder: { type: 'string', required: true, description: 'The project\'s folder (normally a git repository); it must exist.' },
       title: { type: 'string', required: true, description: 'The title.' },

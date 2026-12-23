@@ -113,6 +113,29 @@
     return w;
   }
 
+  // Failed runs whose words were opened: kept while the page is drawn anew.
+  const opened = new Set();
+  function result(r) {
+    const line = el('div', 'row');
+    line.append(el('span', `tag ${r.tag[0]}`, r.tag[1]), el('span', 'ell', r.text));
+    line.lastChild.title = r.text;
+    if (!r.raw) { return [line]; }
+    const more = el('button', 'i-more', opened.has(r.run) ? 'gizle' : 'ayrıntı');
+    more.type = 'button';
+    more.setAttribute('aria-expanded', String(opened.has(r.run)));
+    line.append(more);
+    const raw = el('div', 'i-raw', r.raw);
+    raw.hidden = !opened.has(r.run);
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (opened.has(r.run)) { opened.delete(r.run); } else { opened.add(r.run); }
+      raw.hidden = !opened.has(r.run);
+      more.textContent = opened.has(r.run) ? 'gizle' : 'ayrıntı';
+      more.setAttribute('aria-expanded', String(opened.has(r.run)));
+    });
+    return [line, raw];
+  }
+
   function runs(job) {
     const box = el('div', 'i-runs');
     const head = el('div', 'thead');
@@ -121,10 +144,7 @@
     for (const r of job.runs) {
       const row = el('div', `rw${r.you ? ' you' : ''}`);
       const w = el('div', 'w');
-      const line = el('div', 'row');
-      line.append(el('span', `tag ${r.tag[0]}`, r.tag[1]), el('span', 'ell', r.text));
-      line.lastChild.title = r.text;
-      w.append(line);
+      w.append(...result(r));
       row.append(el('span', 't', r.when), w, el('span', 'num', r.took), el('span', 'num', r.tokens), el('span', 'num', r.cost));
       if (r.canOpen) { row.append(btn(r.live ? 'Sohbeti aç' : 'Sohbet', r.live ? '' : 'ghost', () => post({ op: 'openRun', run: r.run }))); } else { row.append(el('span')); }
       box.append(row);
@@ -132,12 +152,13 @@
       if (p && p.run === r.run) {
         const ask = el('div', 'ask');
         const g = el('span', 'grow');
-        g.append(document.createTextNode('İzin istiyor: '), el('code', null, p.title));
+        g.append(document.createTextNode(`${p.wants}: `), el('code', null, p.title));
         ask.append(g);
         const reject = p.options.find((o) => o.kind === 'reject_once');
         const allow = p.options.find((o) => o.kind === 'allow_once');
         if (reject) { ask.append(btn('Reddet', 'ghost', () => post({ op: 'decide', run: r.run, option: reject.id }))); }
         if (allow) { ask.append(btn('Bu sefer izin ver', '', () => post({ op: 'decide', run: r.run, option: allow.id }))); }
+        if (allow && p.always) { ask.append(btn('Hep izin ver', '', () => post({ op: 'always', run: r.run }), `Bu işe eklenir, sonraki çalışmalarda sormaz: ${p.always.words}`)); }
         box.append(ask);
       }
     }
@@ -203,7 +224,8 @@
     for (const n of job.when.nexts) { nexts.append(el('span', null, n)); }
     const pairs = [];
     if (job.when.missed) { pairs.push(['Uykuda kaçırırsa', job.when.missed]); }
-    pairs.push(['Faustian kapalıyken', job.when.closed], ['Hangi bilgisayarda', job.when.machine]);
+    if (job.when.closed) { pairs.push(['Faustian kapalıyken', job.when.closed]); }
+    pairs.push(['Hangi bilgisayarda', job.when.machine]);
     const k = kv(pairs);
     k.style.marginTop = '12px';
     a.append(blk('Ne zaman', when, ...(job.when.nexts.length ? [nexts] : []), k));
@@ -217,10 +239,18 @@
       for (const r of job.deny) { deny.append(el('span', 'x', r)); }
       perms.push(deny);
     }
-    perms.push(el('div', 'h-label i-sub', 'Geri kalanında'));
-    const other = el('div', 'al');
-    other.append(el('span', 'n', job.auto ? (job.autoConfirmed ? 'kendisi onaylar' : 'onay bekliyor') : job.otherwise));
-    perms.push(other);
+    if (job.asks.length) {
+      // What it asks about: the kinds its rules leave out, the commands its runs asked for.
+      perms.push(el('div', 'h-label i-sub', 'Sorar'));
+      const asks = el('div', 'al');
+      for (const r of job.asks) { asks.append(el('span', 'n', r)); }
+      perms.push(asks);
+    } else {
+      perms.push(el('div', 'h-label i-sub', 'Geri kalanında'));
+      const other = el('div', 'al');
+      other.append(el('span', job.auto || job.otherwise === 'sorar' ? 'n' : 'x', job.auto ? (job.autoConfirmed ? 'kendisi onaylar' : 'onay bekliyor') : job.otherwise));
+      perms.push(other);
+    }
     a.append(blk('Sormadan yapabilecekleri', ...perms));
     a.append(blk('Sınırlar', kv(job.limits)));
     const fb = el('div', 'fbk');
@@ -240,7 +270,7 @@
   const SCROLLED = ['.i-jobs', '.i-cen', '.i-rp'];
   S.register('isler', (d) => {
     const kept = SCROLLED.map((q) => { const e = document.querySelector(q); return e ? e.scrollTop : 0; });
-    const main = el('div', 'i-main');
+    const main = el('div', 'i-main isler');
     main.append(list(d), center(d), right(d));
     requestAnimationFrame(() => SCROLLED.forEach((q, i) => { const e = main.querySelector(q); if (e && kept[i]) { e.scrollTop = kept[i]; } }));
     return main;

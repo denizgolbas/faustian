@@ -27,14 +27,18 @@ class HistoryPanel {
    */
   show(view = 'chats') {
     this.view = view;
-    if (this.panel) { this.panel.reveal(); this.panel.webview.postMessage({ type: 'view', view }); return; }
-    this.panel = vscode.window.createWebviewPanel('faustianHistory', i18n.t('hTitle'), vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media')] });
+    if (this.panel) { this.panel.reveal(); this.asked = true; if (this.ready) { this.panel.webview.postMessage({ type: 'view', view }); } return; }
+    // A hidden tab keeps no page: it is made again when shown, and keeps its own picks (historyview.js).
+    this.panel = vscode.window.createWebviewPanel('faustianHistory', i18n.t('hTitle'), vscode.ViewColumn.Active, { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.root, 'media')] });
+    this.asked = true;
     this.panel.iconPath = new vscode.ThemeIcon('history');
     this.panel.webview.onDidReceiveMessage((m) => {
-      if (m.type === 'ready') { this.ready = true; this.refresh(this.view); }
+      // The part asked for goes with the first page; a page made again keeps the part it showed.
+      if (m.type === 'ready') { this.ready = true; this.refresh(this.asked ? this.view : undefined); this.asked = false; }
       else if (m.type === 'firsts') { this.panel.webview.postMessage({ type: 'firsts', firsts: this.getFirsts(m.chats || []) }); }
       else { this.onAction(m); }
     });
+    this.panel.onDidChangeViewState(() => { if (this.panel && !this.panel.visible) { this.ready = false; } });
     this.panel.onDidDispose(() => { this.panel = null; this.ready = false; });
     this.panel.webview.html = this.html(this.panel.webview);
   }
