@@ -1,0 +1,23 @@
+---
+id: kthd20
+parent: 60m8c6
+order: sm
+title: "P4 · Faustian 3.0'a geçiş (~1,5 ay)"
+status: todo
+flags: []
+blockedBy: [k6wbhb]
+createdBy: agent
+draft: true
+created: 2026-12-23T20:59:13Z
+updated: 2026-12-23T21:27:44Z
+rev: 2
+size: M
+---
+v3, v2'nin kimliklerini devralır ve olağan bir güncelleme olarak gelir. Ajanlarla ~3,5 kişi-ay (09).
+
+Kaynak: plan/00-master-plan.md §5 P4 (Türkçesi: plan/00-ana-plan-tr.md); ayrıntı: plan/08-platforms-release.md §6.2, §9. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Acceptance
+
+- [ ] Aşağıdaki teslimatların hepsi bitti
+- [ ] G4 kapısı geçti

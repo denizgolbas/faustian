@@ -1,0 +1,28 @@
+---
+id: wvzzye
+parent: kthd20
+order: uu
+title: "Kapı G4: 3.0 herkese"
+status: todo
+flags: []
+blockedBy: [tcyt4n, kzc5wk, rvha2w, c3q7ew, pv5wsn]
+createdBy: agent
+draft: true
+created: 2026-12-23T20:59:13Z
+updated: 2026-12-23T21:36:19Z
+rev: 4
+size: S
+---
+Sahibin imzaladığı karar noktası.
+
+Kaynak: plan/00-master-plan.md §5 P4, Gate G4 (Türkçesi: plan/00-ana-plan-tr.md). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Acceptance
+
+- [ ] Her dağıtım adımında çökmesiz oturum ≥ %99,5
+- [ ] v2'ye dönen kullanıcı < %2
+- [ ] Açık P0 hata yok
+- [ ] T3 raporu geçişten önce yazıldı; bütçe aşımı yok
+- [ ] T-4.4: her adımda en az örnek kuralıyla çökmesiz ≥ %99,5; T3 raporu; açık P0 hata yok
+- [ ] T-4.1: sürüm adayında "her v2 özelliği hâlâ çalışıyor" raporu yeşil
+- [ ] Gerçek mağaza/TestFlight telefon sürümüyle 15 dakikalık elle denetim yapıldı

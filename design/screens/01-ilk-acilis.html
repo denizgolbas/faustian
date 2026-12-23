@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>01 · İlk açılış</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .stage { display: grid; grid-template-columns: 560px 1fr; gap: 56px; padding: 44px 56px 0 72px; background: var(--bg-1); min-height: 0; position: relative; }
+  .left { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+  .logo { width: 40px; height: 40px; border-radius: 11px; background: var(--ember); display: grid; place-items: center; color: var(--ember-on); }
+  .promise { font-size: 15px; line-height: 22px; color: var(--tx-2); max-width: 470px; }
+  .stepper { display: flex; align-items: center; gap: 6px; }
+  .stp { display: flex; align-items: center; gap: 8px; color: var(--tx-3); font-size: var(--t-meta); font-weight: var(--w-medium); white-space: nowrap; }
+  .stp .num-c { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 600 11px/1 var(--font-ui); box-shadow: inset 0 0 0 1.5px var(--line-3); color: var(--tx-3); }
+  .stp.on { color: var(--tx-1); }
+  .stp.on .num-c { background: var(--ember); color: var(--ember-on); box-shadow: none; }
+  .stp .opt-l { color: var(--tx-4); font-weight: 400; }
+  .stp-line { flex: 0 0 18px; height: 1px; background: var(--line-3); }
+  .v2 { display: grid; grid-template-columns: 32px 1fr auto; gap: 2px 12px; align-items: center; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--line-2); background: var(--bg-2); }
+  .v2 .g { grid-row: 1 / 3; width: 32px; height: 32px; border-radius: 8px; background: var(--bg-4); display: grid; place-items: center; color: var(--tx-2); }
+  .v2 .acts { grid-row: 1 / 3; grid-column: 3; display: flex; gap: 6px; }
+  .grp { display: flex; flex-direction: column; gap: 8px; }
+  .langs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .langs .opt { height: 44px; }
+  .langs .opt .sub { color: var(--tx-3); font-size: var(--t-meta); }
+  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .th { border-radius: var(--r-lg); border: 1px solid var(--line-2); background: var(--bg-2); padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .th.on { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+  .th .cap { display: flex; align-items: center; gap: 8px; padding: 0 2px 2px; font-weight: var(--w-medium); }
+  .th .cap .radio { margin-left: auto; }
+  .prev { height: 74px; border-radius: 6px; overflow: hidden; display: grid; grid-template-columns: 26px 1fr; position: relative; }
+  .prev .r { display: flex; flex-direction: column; gap: 4px; padding: 6px 4px; }
+  .prev .r i { height: 4px; border-radius: 2px; display: block; }
+  .prev .m { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 4px; }
+  .prev .m i { border-radius: 3px; display: block; position: relative; }
+  .prev .m i::after { content: ""; position: absolute; left: 4px; top: 5px; width: 50%; height: 3px; border-radius: 2px; background: currentColor; opacity: .5; }
+  .prev.dark { background: #0a0a0c; color: #a9a9b3; } .prev.dark .r i { background: #25252b; } .prev.dark .m i { background: #151519; box-shadow: inset 0 0 0 1px #ffffff12; }
+  .prev.light { background: #e9e7e2; color: #4f4e57; } .prev.light .r i { background: #d4d1ca; } .prev.light .m i { background: #fff; box-shadow: inset 0 0 0 1px #1a18141c; }
+  .prev.sys { background: linear-gradient(105deg, #0a0a0c 50%, #e9e7e2 50%); }
+  .prev.sys .r i { background: #25252b; }
+  .prev.sys .m i:nth-child(odd) { background: #151519; color: #a9a9b3; } .prev.sys .m i:nth-child(even) { background: #fff; color: #4f4e57; }
+  .prev .m i.e { box-shadow: inset 0 0 0 1px #ff6a3d; }
+  .dens { display: flex; align-items: center; gap: 12px; }
+  .foot { margin-top: auto; padding: 16px 0 28px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line-1); }
+  .foot .hint { color: var(--tx-3); font-size: var(--t-meta); display: inline-flex; gap: 6px; align-items: center; }
+
+  /* sağ: ürünün kendisinden canlı minyatür */
+  .right { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 22px; padding-bottom: 40px; }
+  .mini { width: 660px; height: 540px; border-radius: 14px; overflow: hidden; background: var(--bg-0); box-shadow: var(--shadow-3); display: grid; grid-template-rows: 30px 1fr; transform: perspective(1600px) rotateY(-6deg) rotateX(2deg); transform-origin: left center; }
+  .mini .tb { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--line-1); font-size: 11px; color: var(--tx-3); }
+  .mini .tb .lights i { width: 9px; height: 9px; }
+  .mini .tb .lights { gap: 6px; margin-right: 6px; }
+  .mini .body { display: grid; grid-template-columns: 150px 1fr; min-height: 0; }
+  .mini .rail { padding: 8px 6px; }
+  .mini .agent { padding: 5px 6px; column-gap: 8px; grid-template-columns: 22px 1fr auto; }
+  .mini .agent .nm { font-size: 11.5px; } .mini .agent .ln { font-size: 10.5px; }
+  .mini .panes { padding: 6px; gap: 6px; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; background: var(--bg-1); }
+  .mini .pane-head { height: 28px; padding: 0 6px 0 8px; gap: 6px; font-size: 11.5px; }
+  .mini .chat.tight { font-size: 11px; line-height: 16px; padding: 8px; gap: 7px; }
+  .mini .step { font-size: 10px; min-height: 18px; }
+  .mini .step .f { font-size: 10px; }
+  .mini .m-user { padding: 5px 8px; }
+  .mini .perm { padding: 8px; gap: 6px; }
+  .mini .perm .what { font-size: 10.5px; line-height: 16px; padding: 4px 8px; }
+  .mini .btn.sm { height: 20px; font-size: 10px; padding: 0 6px; }
+  .mini .mini-diff { font-size: 10.5px; line-height: 16px; }
+  .mini .st { height: 17px; font-size: 10px; padding: 0 6px; }
+  .cap-r { display: flex; gap: 8px; padding-left: 24px; }
+</style>
+</head>
+<body>
+<div class="win" style="grid-template-rows: var(--h-titlebar) 1fr">
+  <header class="titlebar"><div class="lights"><i></i><i></i><i></i></div><span class="grow"></span><span class="tx-3 t-meta">Kurulum · 1 / 4</span></header>
+
+  <main class="stage">
+    <section class="left">
+      <div class="row" style="gap:14px"><span class="logo"><i class="ic lg ic-zap"></i></span><span class="tx-3 t-meta">Faustian 3.0 · Preview</span></div>
+      <div class="col" style="gap:10px">
+        <h1 class="t-h1">Faustian'a hoş geldin</h1>
+        <p class="promise">Birçok kod ajanını yan yana çalıştır, her değişikliği satır satır incele.</p>
+      </div>
+
+      <div class="stepper" aria-label="Kurulum adımları">
+        <span class="stp on"><span class="num-c">1</span>Dil ve tema</span><span class="stp-line"></span>
+        <span class="stp"><span class="num-c">2</span>İçe aktar</span><span class="stp-line"></span>
+        <span class="stp"><span class="num-c">3</span>Ajanlar ve hesaplar</span><span class="stp-line"></span>
+        <span class="stp"><span class="num-c">4</span>Telefon <span class="opt-l">· isteğe bağlı</span></span>
+      </div>
+
+      <div class="v2">
+        <span class="g"><i class="ic ic-download"></i></span>
+        <b>Faustian 2 bulundu</b>
+        <div class="acts"><button class="btn sm primary">Getir</button><button class="btn sm ghost">Şimdi değil</button></div>
+        <span class="tx-3 t-meta">14 sohbet, 3 hesap ve 1 telefon eşleşmesi getirilsin mi? v2 dosyalarına dokunulmaz.</span>
+      </div>
+
+      <div class="grp">
+        <span class="label">Dil</span>
+        <div class="langs">
+          <div class="opt on"><span class="radio on"></span><div class="col"><b>Türkçe</b><span class="sub">Sistem dili</span></div><span class="kbd">1</span></div>
+          <div class="opt"><span class="radio"></span><div class="col"><b>English</b><span class="sub">Sonra Ayarlar'dan değişir</span></div><span class="kbd">2</span></div>
+        </div>
+      </div>
+
+      <div class="grp">
+        <span class="label">Tema</span>
+        <div class="themes">
+          <div class="th on">
+            <div class="prev dark"><div class="r"><i></i><i></i><i></i><i></i></div><div class="m"><i class="e"></i><i></i><i></i><i></i></div></div>
+            <div class="cap"><i class="ic sm ic-moon"></i>Koyu<span class="radio on"></span></div>
+          </div>
+          <div class="th">
+            <div class="prev light"><div class="r"><i></i><i></i><i></i><i></i></div><div class="m"><i class="e"></i><i></i><i></i><i></i></div></div>
+            <div class="cap"><i class="ic sm ic-sun"></i>Açık<span class="radio"></span></div>
+          </div>
+          <div class="th">
+            <div class="prev sys"><div class="r"><i></i><i></i><i></i><i></i></div><div class="m"><i class="e"></i><i></i><i></i><i></i></div></div>
+            <div class="cap"><i class="ic sm ic-contrast"></i>Sistemle<span class="radio"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dens">
+        <span class="label" style="width:72px">Yoğunluk</span>
+        <div class="seg"><span class="on">Rahat</span><span>Sıkı</span></div>
+        <span class="tx-3 t-meta">Sıkı: bir ekranda 6 ajan.</span>
+      </div>
+
+      <div class="foot">
+        <button class="btn lg primary">Devam<span class="kbd">Enter</span></button>
+        <button class="btn lg ghost">Kurulumu atla</button>
+        <span class="grow"></span>
+        <span class="hint"><span class="kbd">Tab</span> gez · <span class="kbd">Enter</span> devam · <span class="kbd">Esc</span> atla</span>
+      </div>
+    </section>
+
+    <!-- SAĞ: canlı minyatür, ürünün gerçek parçalarıyla -->
+    <section class="right" aria-hidden="true">
+      <div class="mini">
+        <div class="tb"><div class="lights"><i></i><i></i><i></i></div><span class="ws c2" style="height:20px;font-size:11px"><span class="mark" style="width:14px;height:14px;font-size:8px">K</span>kumbara</span><span class="grow"></span><span class="badge">1</span></div>
+        <div class="body">
+          <nav class="rail">
+            <a class="nav attn" style="height:24px;font-size:11.5px"><i class="ic sm ic-inbox"></i>Bekleyenler<span class="badge">1</span></a>
+            <a class="nav on" style="height:24px;font-size:11.5px"><i class="ic sm ic-grid"></i>Ajanlar</a>
+            <div class="rail-h" style="padding-top:10px;font-size:10.5px">kumbara</div>
+            <div class="agent on c1"><div class="av sm">ÖA</div><span class="nm ell">Ödeme akışı</span><span></span><span class="ln"><span class="v">Düzenliyor</span></span></div>
+            <div class="agent c2"><div class="av sm">TO</div><span class="nm ell">Test onarımı</span><span class="dot wait"></span><span class="ln wait">İzin istiyor</span></div>
+            <div class="agent c3"><div class="av sm">ET</div><span class="nm ell">Erişilebilirlik</span><i class="ic xs ic-check ink-ok"></i><span class="ln done">Bitti</span></div>
+            <div class="agent c4"><div class="av sm">HB</div><span class="nm ell">Harita</span><span></span><span class="ln"><span class="v">Okuyor</span></span></div>
+          </nav>
+          <div class="panes">
+            <section class="pane focused c1">
+              <div class="pane-head"><div class="av xs">ÖA</div><span class="nm">Ödeme akışı</span><span class="st run" style="margin-left:auto">Düzenliyor</span></div>
+              <div class="pane-body to-bottom fade-top"><div class="chat tight">
+                <div class="m-user">İndirimde toplamı yeniden hesapla.</div>
+                <div class="m-agent">Yuvarlama üç yerde ayrı. Hepsini <code>paraYuvarla()</code> içine alıyorum.</div>
+                <div class="steps"><div class="step"><span class="v">Okudu</span>4 dosya</div><div class="step live"><span class="v">Düzenliyor</span><span class="f">sepet.ts</span><span class="plus">+6</span><span class="minus">−9</span></div></div>
+                <div class="mini-diff">
+                  <div class="l del"><span class="num-c">41</span><span class="s">−</span><span>  <span class="k">const</span> t = <span class="f">round</span>(a)</span></div>
+                  <div class="l add"><span class="num-c">41</span><span class="s">+</span><span>  <span class="k">const</span> t = <span class="f">paraYuvarla</span>(a)<span class="caret" style="height:11px;width:5px"></span></span></div>
+                </div>
+              </div></div>
+            </section>
+            <section class="pane attn c2">
+              <div class="pane-head"><div class="av xs">TO</div><span class="nm">Test onarımı</span><span class="st wait" style="margin-left:auto">İzin istiyor</span></div>
+              <div class="pane-body to-bottom fade-top"><div class="chat tight">
+                <div class="steps"><div class="step"><span class="v">Aradı</span><span class="f">zamanAşımı</span></div><div class="step"><span class="v">Düzenledi</span><span class="f">odeme.test.ts</span><span class="plus">+4</span><span class="minus">−4</span></div></div>
+                <div class="m-agent">Sahte saati düzelttim. Yalnız API testlerini çalıştırmak istiyorum.</div>
+                <div class="perm"><div class="what">pnpm test --filter api</div><div class="row" style="gap:4px"><button class="btn sm primary">İzin ver</button><button class="btn sm ghost">Reddet</button></div></div>
+              </div></div>
+            </section>
+            <section class="pane c3">
+              <div class="pane-head"><div class="av xs">ET</div><span class="nm">Erişilebilirlik</span><span class="st done" style="margin-left:auto"><i class="ic ic-check"></i>Bitti</span></div>
+              <div class="pane-body to-bottom fade-top"><div class="chat tight">
+                <div class="steps"><div class="step"><span class="v">Okudu</span>9 dosya</div><div class="step"><span class="v">Çalıştırdı</span><span class="f">pnpm test form</span><span class="ink-ok">geçti</span></div></div>
+                <div class="m-agent">6 alanın etiketini ekledim, sekme sırasını düzelttim.</div>
+                <div class="row"><button class="btn sm primary">İncele</button><span class="tx-3" style="font-size:10px">3 dosya · testler geçti</span></div>
+              </div></div>
+            </section>
+            <section class="pane c4">
+              <div class="pane-head"><div class="av xs">HB</div><span class="nm">Harita bileşeni</span><span class="st run" style="margin-left:auto">Okuyor</span></div>
+              <div class="pane-body to-bottom fade-top"><div class="chat tight">
+                <div class="m-agent">Yakınlaştırma düğmelerini sağ alta taşıdım.</div>
+                <div class="m-user">İşaretler neden titriyor?</div>
+                <div class="steps"><div class="step"><span class="v">Okudu</span><span class="f">useMarkers.ts</span></div><div class="step live"><span class="v">Okuyor</span><span class="f">MapView.tsx</span></div></div>
+              </div></div>
+            </section>
+          </div>
+        </div>
+      </div>
+      <div class="cap-r"><span class="chip"><span class="dot run c1" style="width:6px;height:6px;box-shadow:none"></span>4 ajan, her biri kendi hesabıyla</span><span class="chip"><i class="ic xs ic-diff"></i>her satırın yazarı belli</span></div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

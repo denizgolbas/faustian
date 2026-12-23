@@ -1,0 +1,25 @@
+---
+id: c1ef6v
+parent: sks0er
+order: cj
+title: "Rust çalışma alanı, lisans kuralları ve performans CI"
+status: todo
+flags: []
+createdBy: agent
+draft: true
+created: 2026-12-23T20:59:13Z
+updated: 2026-12-23T21:36:19Z
+rev: 3
+size: S
+---
+Çok sayıda küçük crate; sabitlenmiş Rust ve GPUI sürümü; cargo-deny lisans izin listesi; ilk commit'ten itibaren ajan talimatlarında "GPL/AGPL koddan kopya yok" kuralı. Performans CI: T1 (her PR'da komut sayısıyla mikro ölçüm, +%5'te düşer; kaba süre denetimi +%50'de düşer) ve T2 (her gece referans makinelerde, bütçe aşımında ya da +%10'da düşer). Kural: arayüz iş parçacığı diski, anahtar zincirini, ağı ya da alt süreci asla beklemez; debug derlemede 50 ms bekçisi.
+
+Kaynak: plan/00-master-plan.md §4, §5 P1 madde 1 ve 10 (Türkçesi: plan/00-ana-plan-tr.md); ayrıntı: plan/07-prior-art.md §7, 09-performance-budgets.md §4. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Acceptance
+
+- [ ] cargo-deny CI içinde çalışıyor
+- [ ] Kural AGENTS.md / CLAUDE.md içinde
+- [ ] T1 her PR'da, T2 her gece çalışıyor
+- [ ] Arayüz bekçisi (B17) debug derlemelerde açık
+- [ ] T-1.8: T1 ve T2 çalışıyor; B1–B3 ve B13 her gece ölçülüyor

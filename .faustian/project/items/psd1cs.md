@@ -1,0 +1,39 @@
+---
+id: psd1cs
+parent: 37fmyg
+order: hk
+title: "Deneme S3: bugünkü kabuk ve altı sohbet, bölme başına ayrı web görünümünde"
+status: todo
+flags: [p0, ui]
+blockedBy: [63sd4d]
+createdBy: agent
+draft: true
+created: 2026-12-23T20:59:13Z
+updated: 2026-12-23T23:39:37Z
+rev: 3
+size: L
+---
+Atılacak deneme kodu (ayrı, geçici bir depoda). Bugünkü media/shell sayfaları ve altı sohbet açılır. Tur 2 kararı (plan/12 §4): görünen her sohbet bölmesi kendi web görünümünde (en çok 6 canlı, iç içe çerçeve yok); tasarımın ızgarası bunu gerektiriyor ve kopyala/yapıştır sorununu çözüyor. Ölçülen: altıncı sohbet ayrı görünümde ~28 MB, ortak görünümde iframe olarak ~15 MB. Bellek (B14), ilk çizim ve donuktan canlıya geçiş v2 ile karşılaştırılır; gerçek sohbet adası R-mac'te 35 MB'ı aşarsa yedek: yerel sohbet günlüğü.
+
+Kaynak: plan/00-master-plan.md §5 P0, S3 ve S13; §4 B14 (Türkçesi: plan/00-ana-plan-tr.md); ayrıntı: plan/03-ui-stack.md, 09-performance-budgets.md R2. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+Tur 2'de bu maddeye katılan alt işler (toplam ≈ 4,2 kişi-hafta; kabul ölçütleri aşağıda, görev tablolarından olduğu gibi):
+- **UI-S3.1** v2 sohbet ve kabuk sayfalarını faustian-island:// altında paketle — M, P0; bağlı: UI-S1.6
+- **UI-S3.2** Kayıtlı sohbetleri besleyen sahte hub — S, P0; bağlı: UI-S3.1
+- **UI-S3.3** Bellek: 1/3/6 sohbet adası, ayrı görünüm ve ortak süreç, süreç atama — L, P0; bağlı: UI-S3.2
+- **UI-S3.4** İlk boyama ve geçiş süresi (donuktan canlıya) — M, P0; bağlı: UI-S3.2
+- **UI-S3.5** Adada 5.000 öğelik sohbet kaydırma — M, P0; bağlı: UI-S3.2
+- **UI-S3.6** S3 raporu: bölme başına ada mı, erken yerel sohbet mi — S, P0; bağlı: UI-S3.3…UI-S3.5
+
+Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
+
+## Acceptance
+
+- [ ] chats-5 senaryosunda editörün kendi belleği ölçüldü ve B14 (≤ 400 MB) ile karşılaştırıldı
+- [ ] İlk çizim süresi v2 ile yan yana yazıldı
+- [ ] UI-S3.1: sayfalar konsol hatası olmadan çiziliyor
+- [ ] UI-S3.2: 6 sohbet gerçekçi hızda akıyor
+- [ ] UI-S3.3: R-mac/R-win/R-linux rakamları; ada başına bellek ölçme yöntemi seçildi
+- [ ] UI-S3.4: R-mac'te donuktan B2 ≤ 500 ms
+- [ ] UI-S3.5: B8: R-mac'te 120 Hz'de düşen kare yok, ya da yazılı açık
+- [ ] UI-S3.6: G0 için karar yazıldı; sahip okudu

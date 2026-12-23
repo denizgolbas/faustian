@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>14 · Önizleme: telefon ve simülatör</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .work { flex: 1; min-height: 0; display: grid; grid-template-columns: 288px 1fr 256px; gap: var(--s2); padding: var(--s2); }
+  .stage { background: var(--bg-1); border: 1px solid var(--line-1); border-radius: var(--r-lg); display: flex; justify-content: center; align-items: center; gap: 32px; padding: 0 12px; position: relative; overflow: hidden;
+    background-image: radial-gradient(circle at 1px 1px, var(--line-2) 1px, transparent 0); background-size: 18px 18px; }
+  .dev { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .dev-h { display: flex; align-items: center; gap: 8px; height: 24px; }
+  .dev-h b { font-weight: var(--w-semi); }
+  .dtools { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-sm); background: var(--bg-2); border: 1px solid var(--line-2); }
+  .dtools .ibtn { width: 26px; height: 24px; }
+  .dtools .rec { color: var(--err); }
+  .frame { width: 280px; height: 596px; border-radius: 44px; background: #050506; padding: 10px; box-shadow: 0 0 0 1.5px #3a3a40, 0 0 0 3px #111114, var(--shadow-3); position: relative; }
+  .frame.sel { box-shadow: 0 0 0 1.5px #3a3a40, 0 0 0 3px #111114, 0 0 0 5px var(--focus), var(--shadow-3); }
+  .frame.and { border-radius: 30px; }
+  .scr { width: 100%; height: 100%; border-radius: 34px; overflow: hidden; position: relative; font: 12px/1.4 var(--font-ui); }
+  .frame.and .scr { border-radius: 22px; }
+  .island { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); width: 78px; height: 22px; border-radius: 12px; background: #000; z-index: 3; }
+  .punch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); width: 11px; height: 11px; border-radius: 50%; background: #000; z-index: 3; }
+  .sbar { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 6px 22px 0 26px; font-weight: 600; font-size: 12px; }
+  .frame.and .sbar { height: 30px; padding: 2px 16px 0; font-size: 11px; font-weight: 500; }
+  .sbar .ic { width: 12px; height: 12px; }
+
+  /* uygulama 1 (iOS benzeri): Kumbara ana ekran, açık */
+  .a1 { background: #f4f6f3; color: #16201b; height: 100%; display: flex; flex-direction: column; }
+  .a1 .hd { padding: 6px 18px 10px; }
+  .a1 .hd small { color: #6a776f; font-size: 11px; }
+  .a1 .hd h2 { font-size: 22px; letter-spacing: -.02em; }
+  .a1 .bal { margin: 0 14px; border-radius: 16px; background: #1f7a5c; color: #fff; padding: 14px; }
+  .a1 .bal .big { font-size: 26px; font-weight: 700; letter-spacing: -.02em; margin: 2px 0 8px; }
+  .a1 .bal .tr { height: 6px; border-radius: 3px; background: #ffffff3d; } .a1 .bal .tr i { display: block; height: 100%; width: 64%; border-radius: 3px; background: #c9f0dc; }
+  .a1 .bal .row2 { display: flex; justify-content: space-between; font-size: 10.5px; margin-top: 6px; opacity: .85; }
+  .a1 .cats { margin: 14px 14px 0; background: #fff; border-radius: 14px; padding: 4px 12px; }
+  .a1 .cat { display: grid; grid-template-columns: 28px 1fr auto; gap: 0 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid #edf0ee; }
+  .a1 .cat:last-child { border: 0; }
+  .a1 .cat .em { width: 28px; height: 28px; border-radius: 8px; grid-row: 1 / 3; }
+  .a1 .cat b { font-size: 12.5px; } .a1 .cat span { font-size: 11.5px; color: #6a776f; }
+  .a1 .cat .tr { grid-column: 2 / 4; height: 4px; border-radius: 2px; background: #edf0ee; margin-top: 5px; } .a1 .cat .tr i { display: block; height: 100%; border-radius: 2px; }
+  .a1 .tabbar { margin-top: auto; height: 62px; background: #ffffffe6; border-top: 1px solid #e3e7e4; display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 6px 0; font-size: 9.5px; color: #7d8983; text-align: center; }
+  .a1 .tabbar i { display: block; width: 20px; height: 20px; margin: 0 auto 3px; border-radius: 6px; background: #cfd6d2; }
+  .a1 .tabbar .on { color: #1f7a5c; font-weight: 600; } .a1 .tabbar .on i { background: #1f7a5c; }
+
+  /* uygulama 2 (Android benzeri): koyu tema, ödeme */
+  .a2 { background: #101613; color: #e6efe9; height: 100%; display: flex; flex-direction: column; }
+  .a2 .top { display: flex; align-items: center; gap: 12px; padding: 8px 16px 12px; font-size: 15px; font-weight: 600; }
+  .a2 .top i { width: 18px; height: 2px; background: #e6efe9; display: block; position: relative; }
+  .a2 .card2 { margin: 0 14px 10px; border-radius: 14px; background: #1a2420; padding: 14px; border: 1.5px solid #1a2420; }
+  .a2 .card2.on { border-color: #4cc38a; }
+  .a2 .card2 small { color: #93a69c; }
+  .a2 .pr { font-size: 21px; font-weight: 700; margin-top: 2px; }
+  .a2 .ln { display: flex; justify-content: space-between; padding: 5px 0; color: #b9c9c0; font-size: 12px; }
+  .a2 .ln.tot { color: #fff; font-weight: 700; font-size: 14px; border-top: 1px solid #2a3832; margin-top: 6px; padding-top: 9px; }
+  .a2 .ln.d { color: #4cc38a; }
+  .a2 .pay { margin: auto 14px 26px; height: 46px; border-radius: 23px; background: #4cc38a; color: #08130d; font-weight: 700; display: grid; place-items: center; font-size: 14px; position: relative; }
+  .a2 .nav3 { height: 18px; display: flex; justify-content: center; padding-bottom: 8px; } .a2 .nav3 i { width: 90px; height: 4px; border-radius: 2px; background: #e6efe980; display: block; }
+
+  /* dokunma izi (Faustian'ın katmanı) */
+  .tap { position: absolute; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--focus); background: color-mix(in srgb, var(--focus) 25%, transparent); box-shadow: 0 0 0 8px color-mix(in srgb, var(--focus) 12%, transparent); z-index: 5; }
+  .fps { position: absolute; left: 16px; bottom: 14px; display: flex; gap: 6px; }
+
+  .side { display: flex; flex-direction: column; gap: var(--s2); min-height: 0; }
+  .side .card { display: flex; flex-direction: column; min-height: 0; }
+  .drow { display: grid; grid-template-columns: 18px 1fr auto; gap: 0 10px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line-1); }
+  .drow:last-child { border-bottom: 0; }
+  .drow > .ic { grid-row: 1 / 3; color: var(--tx-3); }
+  .drow .sub { grid-column: 2; font-size: var(--t-meta); color: var(--tx-3); }
+  .drow .r { grid-row: 1 / 3; grid-column: 3; }
+  .drow.on { background: var(--bg-sel); }
+  .log { font: 11px/17px var(--font-mono); color: var(--tx-2); padding: 8px 12px; display: flex; flex-direction: column; overflow: hidden; }
+  .log .t { color: var(--tx-4); margin-right: 6px; }
+  .log .w { color: var(--ember-ink); } .log .e { color: var(--err); } .log .o { color: var(--ok); }
+  .boot { height: 3px; border-radius: 2px; background: var(--bg-4); overflow: hidden; margin-top: 4px; grid-column: 2 / 4; } .boot i { display: block; height: 100%; width: 45%; background: var(--info); }
+</style>
+</head>
+<body>
+<div class="win">
+  <!-- ÜST ÇUBUK -->
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip" title="Telefon bağlı"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">2</span></button>
+      <button class="ibtn" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+
+
+  <div class="win-body">
+    <!-- SOL RAY: FİLO -->
+    <nav class="rail" aria-label="Filo">
+      <div class="rail-new"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button></div>
+      <a class="nav attn"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">2</span></a>
+      <a class="nav"><i class="ic ic-grid"></i>Ajanlar<span class="kbd">⌘0</span></a>
+      <a class="nav"><i class="ic ic-diff"></i>İnceleme<span class="badge quiet">7</span></a>
+      <a class="nav"><i class="ic ic-code"></i>Kod</a>
+      <a class="nav"><i class="ic ic-board"></i>Projeler</a>
+      <a class="nav"><i class="ic ic-clock"></i>İşler</a>
+      <a class="nav on"><i class="ic ic-globe"></i>Önizleme</a>
+
+      <div class="rail-h">kumbara<span class="tx-4">· 6</span><button class="ibtn" aria-label="Sırala"><i class="ic xs ic-sort"></i></button></div>
+      <div class="rail-scroll">
+        <div class="agent on c1">
+          <div class="av sm run">ÖA<span class="tool">CC</span></div>
+          <span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span>
+          <span class="ln"><span class="v">Düzenliyor</span> sepet.ts</span>
+        </div>
+        <div class="agent c2">
+          <div class="av sm">TO<span class="tool">CX</span></div>
+          <span class="nm ell">Test onarımı</span><span class="right"><span class="dot wait"></span></span>
+          <span class="ln wait">İzin istiyor · 2 dk</span>
+        </div>
+        <div class="agent c3">
+          <div class="av sm">ET<span class="tool">GM</span></div>
+          <span class="nm ell">Erişilebilirlik taraması</span><span class="right"><i class="ic xs ic-check ink-ok"></i></span>
+          <span class="ln done">Bitti · 3 dosya incelenecek</span>
+        </div>
+        <div class="agent c4">
+          <div class="av sm run">HB<span class="tool">OC</span></div>
+          <span class="nm ell">Harita bileşeni</span><span class="right"><span class="kbd">⌘4</span></span>
+          <span class="ln"><span class="v">Okuyor</span> MapView.tsx</span>
+        </div>
+        <div class="agent c5">
+          <div class="av sm">BY<span class="tool">CC</span></div>
+          <span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span>
+          <span class="ln" style="color:var(--info)">Sırada · hesap 21:40'ta açılır</span>
+        </div>
+        <div class="agent c6">
+          <div class="av sm">BG<span class="tool">GR</span></div>
+          <span class="nm ell">Belge güncelleme</span><span class="right"></span>
+          <span class="ln">Boşta · 1 sa önce</span>
+        </div>
+
+        <div class="rail-h" style="padding-top:12px">harita-servisi<span class="tx-4">· 1</span><span class="chip" style="height:18px;margin-left:auto;padding:0 6px"><i class="ic xs ic-monitor"></i>ofis-linux</span></div>
+        <div class="agent c7">
+          <div class="av sm run">KÖ<span class="tool">CX</span></div>
+          <span class="nm ell">Karo önbelleği</span><span class="right"><span class="kbd">⌘7</span></span>
+          <span class="ln"><span class="v">Çalıştırıyor</span> cargo bench</span>
+        </div>
+      </div>
+
+      <div class="rail-foot">
+        <div class="usage"><i class="ic xs ic-user"></i><span>Kişisel · Claude</span><span class="num">%62</span><div class="meter"><i style="width:62%"></i><span class="tick" style="left:80%"></span></div></div>
+        <div class="usage"><i class="ic xs ic-user"></i><span>İş · Codex</span><span class="num">%91</span><div class="meter hi"><i style="width:91%"></i></div></div>
+        <div class="row t-meta tx-3"><i class="ic xs ic-wifi"></i>2 bilgisayar · hub hazır<span class="grow"></span><span class="num">212 MB</span></div>
+      </div>
+    </nav>
+
+
+    <main class="canvas">
+      <div class="canvas-bar">
+        <span class="title">Önizleme</span>
+        <span class="tx-3 t-meta">kumbara-mobil · Expo · 2 cihazda canlı</span>
+        <span class="grow"></span>
+        <span class="chip"><i class="ic xs ic-refresh"></i>Kod değişince yeniden yükle</span>
+        <div class="seg"><span><i class="ic xs ic-globe"></i>Tarayıcı</span><span class="on"><i class="ic xs ic-phone"></i>Cihazlar</span></div>
+      </div>
+
+      <div class="work">
+        <!-- ajan, dar -->
+        <section class="pane c4">
+          <div class="pane-head">
+            <div class="av sm run">HB</div><span class="nm">Harita bileşeni</span>
+            <span class="st run" style="margin-left:auto"><span class="dot run" style="width:6px;height:6px;box-shadow:none"></span>Dokunuyor</span>
+          </div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-agent tx-2">İşaret kümelemesi bitti; iPhone'da 60 kare/sn, takılma yok.</div>
+              <div class="m-user">Güzel. Bir de şunu yap:</div>
+              <div class="m-user">Ödeme ekranını iki telefonda da dene; Android'de düğme klavyenin altında kalıyor mu bak.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-phone"></i><span class="v">Açtı</span><span class="f">iPhone 16</span><span class="t">3 sn</span></div>
+                <div class="step"><i class="ic xs ic-camera"></i><span class="v">Ekran görüntüsü</span><span>2 adet</span></div>
+                <div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">OdemeEkrani.tsx</span><span class="plus">+3</span><span class="minus">−1</span></div>
+                <div class="step live"><i class="ic xs ic-pointer"></i><span class="v">Dokunuyor</span><span class="f">Pixel 9</span><span>· 205, 497</span></div>
+              </div>
+              <div class="m-agent">Klavye açıkken düğme 38 px kayıyordu; <code>KeyboardAvoidingView</code> ekledim. Şimdi Android'de deniyorum.</div>
+            </div>
+          </div>
+          <div class="composer sm"><span class="ph">Ajana yaz…</span></div>
+        </section>
+
+        <!-- cihazlar -->
+        <section class="stage" aria-label="Cihaz ekranları">
+          <div class="dev">
+            <div class="dev-h"><span class="dot done"></span><b>iPhone 16</b><span class="tx-3 t-meta">iOS 26 · simülatör</span></div>
+            <div class="dtools" role="toolbar" aria-label="iPhone 16 araçları">
+              <button class="ibtn" aria-label="Döndür"><i class="ic sm ic-rotate"></i></button>
+              <button class="ibtn" aria-label="Ana ekran"><i class="ic sm ic-home"></i></button>
+              <button class="ibtn" aria-label="Ekran görüntüsü"><i class="ic sm ic-camera"></i></button>
+              <button class="ibtn rec" aria-label="Kaydet"><i class="ic sm ic-dot"></i></button>
+              <button class="ibtn" aria-label="Konum"><i class="ic sm ic-target"></i></button>
+              <button class="ibtn" aria-label="Karanlık kip"><i class="ic sm ic-moon"></i></button>
+            </div>
+            <div class="frame sel">
+              <span class="island"></span>
+              <div class="scr">
+                <div class="a1">
+                  <div class="sbar"><span>9:41</span><span class="row" style="gap:4px"><i class="ic ic-signal"></i><i class="ic ic-wifi"></i><i class="ic ic-battery"></i></span></div>
+                  <div class="hd"><small>Aralık</small><h2>Bu ay</h2></div>
+                  <div class="bal"><span style="font-size:11px;opacity:.85">Harcanabilir</span><div class="big">6.420 ₺</div><div class="tr"><i></i></div><div class="row2"><span>11.580 ₺ harcandı</span><span>8 gün kaldı</span></div></div>
+                  <div class="cats">
+                    <div class="cat"><span class="em" style="background:#ffe5d6"></span><b>Market</b><span>3.140 ₺</span><div class="tr"><i style="width:78%;background:#e8793f"></i></div></div>
+                    <div class="cat"><span class="em" style="background:#dde9ff"></span><b>Ulaşım</b><span>960 ₺</span><div class="tr"><i style="width:40%;background:#3e74d6"></i></div></div>
+                    <div class="cat"><span class="em" style="background:#e6f6dc"></span><b>Faturalar</b><span>2.210 ₺</span><div class="tr"><i style="width:92%;background:#4b9b2a"></i></div></div>
+                    <div class="cat"><span class="em" style="background:#f6e1f0"></span><b>Eğlence</b><span>740 ₺</span><div class="tr"><i style="width:30%;background:#b84c95"></i></div></div>
+                  </div>
+                  <div class="tabbar"><span class="on"><i></i>Özet</span><span><i></i>Bütçe</span><span><i></i>Hedef</span><span><i></i>Profil</span></div>
+                </div>
+              </div>
+            </div>
+            <span class="chip"><span class="dot done" style="width:6px;height:6px"></span><span class="num">15 kare/sn · 38 ms</span></span>
+          </div>
+
+          <div class="dev">
+            <div class="dev-h"><span class="dot done"></span><b>Pixel 9</b><span class="tx-3 t-meta">Android 16 · emülatör</span></div>
+            <div class="dtools" role="toolbar" aria-label="Pixel 9 araçları">
+              <button class="ibtn"><i class="ic sm ic-rotate"></i></button>
+              <button class="ibtn"><i class="ic sm ic-home"></i></button>
+              <button class="ibtn"><i class="ic sm ic-camera"></i></button>
+              <button class="ibtn rec on"><i class="ic sm ic-dot"></i></button>
+              <button class="ibtn"><i class="ic sm ic-target"></i></button>
+              <button class="ibtn on"><i class="ic sm ic-moon"></i></button>
+            </div>
+            <div class="frame and">
+              <span class="punch"></span>
+              <div class="scr">
+                <div class="a2">
+                  <div class="sbar"><span>14:08</span><span class="row" style="gap:4px"><i class="ic ic-wifi"></i><i class="ic ic-battery"></i></span></div>
+                  <div class="top"><i></i>Kumbara Artı</div>
+                  <div class="card2"><small>Aylık</small><div class="pr">49 ₺ <small>/ ay</small></div></div>
+                  <div class="card2 on"><small>Yıllık · 2 ay bedava</small><div class="pr">470 ₺ <small>/ yıl</small></div></div>
+                  <div class="card2" style="padding:10px 14px">
+                    <div class="ln"><span>Yıllık plan</span><span>470,00 ₺</span></div>
+                    <div class="ln d"><span>YENIYIL</span><span>−47,00 ₺</span></div>
+                    <div class="ln tot"><span>Toplam</span><span>423,00 ₺</span></div>
+                  </div>
+                  <div class="pay">Ödemeyi onayla</div>
+                  <div class="nav3"><i></i></div>
+                </div>
+              </div>
+              <span class="tap" style="left:123px;top:505px"></span>
+            </div>
+            <span class="chip"><span class="dot done" style="width:6px;height:6px"></span><span class="num">15 kare/sn · 52 ms</span><span class="tx-4">·</span><span style="color:var(--err)">● Kaydediliyor 0:14</span></span>
+          </div>
+        </section>
+
+        <!-- sağ: cihaz listesi ve günlük -->
+        <aside class="side">
+          <div class="card">
+            <div class="card-h"><b>Cihazlar</b><span class="tx-3 t-meta">· 5</span><span class="grow"></span><button class="ibtn sm" aria-label="Cihaz ekle"><i class="ic sm ic-plus"></i></button></div>
+            <div class="drow on"><i class="ic ic-phone"></i><b>iPhone 16</b><span class="r st done"><i class="ic ic-check"></i>Açık</span><span class="sub">iOS 26 · studio-mac</span></div>
+            <div class="drow"><i class="ic ic-phone"></i><b>Pixel 9</b><span class="r st done"><i class="ic ic-check"></i>Açık</span><span class="sub">Android 16 · studio-mac</span></div>
+            <div class="drow"><i class="ic ic-laptop"></i><b>iPad Air</b><span class="r st queue"><i class="ic ic-clock"></i>Açılıyor</span><span class="sub">iPadOS 26 · ~20 sn</span><div class="boot"><i></i></div></div>
+            <div class="drow"><i class="ic ic-phone"></i><b>Telefonum</b><span class="r st idle"><i class="ic ic-link"></i>USB yok</span><span class="sub">gerçek cihaz</span></div>
+            <div class="drow"><i class="ic ic-phone"></i><b>Küçük Android</b><button class="r btn sm">Başlat</button><span class="sub">Android 14 · ofis-linux</span></div>
+          </div>
+          <div class="card" style="flex:1">
+            <div class="card-h"><b>Günlük</b><span class="tx-3 t-meta">· Pixel 9</span><span class="grow"></span><div class="seg"><span class="on">Hepsi</span><span>Uyarı</span></div></div>
+            <div class="log">
+              <span><span class="t">14:07:52</span>Metro: paket hazır 1.2 sn</span>
+              <span><span class="t">14:07:53</span>[odeme] ekran açıldı</span>
+              <span class="w"><span class="t">14:07:58</span>uyarı: klavye yüksekliği 291</span>
+              <span><span class="t">14:08:01</span>[odeme] plan=yillik kod=YENIYIL</span>
+              <span class="o"><span class="t">14:08:01</span>[odeme] toplam 423,00</span>
+              <span><span class="t">14:08:04</span>dokunma 205,497 (ajan)</span>
+              <span><span class="t">14:08:04</span>[odeme] istek gönderildi</span>
+              <span class="e"><span class="t">14:08:05</span>hata: sonuc tanımsız (171)</span>
+              <span><span class="t">14:08:05</span>[odeme] düğme kilitlendi</span>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+<span class="note" style="left:566px;top:98px;max-width:330px">Kareler GPU dokusu olarak çizilir; tıklama cihaz noktasına çevrilir. Ajanın dokunuşu mavi iz bırakır.</span>
+</body>
+</html>

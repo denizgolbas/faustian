@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>20 · Boş, yükleniyor ve hata durumları</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .sheet { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: 1fr 1fr; gap: 14px 12px; padding: 12px 16px 16px; }
+  .cell { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .cap { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); color: var(--tx-3); font-weight: var(--w-semi); padding: 0 2px; }
+  .cap .k { font-weight: 400; color: var(--tx-4); }
+  .cap .kind { margin-left: auto; font-weight: var(--w-medium); }
+  .pane { flex: 1; }
+  .empty { flex: 1; padding: 18px 18px; gap: 8px; }
+  .empty p { font-size: var(--t-ui); }
+  .glyph.ok { color: var(--ok); background: var(--ok-soft); box-shadow: none; }
+  .glyph.wait { color: var(--ember-ink); background: var(--ember-soft); box-shadow: none; }
+  .glyph.err { color: var(--err); background: var(--err-soft); box-shadow: none; }
+  .glyph.info { color: var(--info); background: var(--info-soft); box-shadow: none; }
+  .ex { width: 100%; display: flex; flex-direction: column; gap: 2px; margin-top: 6px; text-align: left; }
+  .ex .list-row { font-size: var(--t-ui); color: var(--tx-2); border: 1px solid var(--line-1); }
+  .ex .list-row .ic { color: var(--tx-3); }
+  .banner { display: flex; align-items: center; gap: 8px; padding: 7px 10px; font-size: var(--t-meta); border-bottom: 1px solid var(--line-1); }
+  .banner.err { background: var(--err-soft); color: var(--err); }
+  .banner.info { background: var(--info-soft); color: var(--info); }
+  .sk-row { display: flex; gap: 10px; align-items: flex-start; }
+  .q { display: flex; align-items: center; gap: 8px; font-size: var(--t-meta); color: var(--tx-2); padding: 6px 10px; border-radius: var(--r-sm); background: var(--bg-1); }
+  .q .t { margin-left: auto; color: var(--tx-3); }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right"><button class="ibtn"><i class="ic ic-bell"></i></button><button class="ibtn"><i class="ic ic-gear"></i></button></div>
+  </header>
+  <div class="win-body no-rail">
+    <main class="canvas">
+      <div class="canvas-bar">
+        <span class="title">Boş, yükleniyor ve hata durumları</span>
+        <span class="tx-3 t-meta">Her durum: ikon · tek satır başlık · tek yardımcı cümle · tek açık eylem</span>
+        <span class="grow"></span>
+        <span class="chip"><span class="dot"></span>Boş</span><span class="chip"><span class="dot queue"></span>Yükleniyor</span><span class="chip"><span class="dot err"></span>Hata</span>
+      </div>
+
+      <div class="sheet">
+        <!-- 1 -->
+        <div class="cell">
+          <div class="cap">Ajan yok<span class="k">· ilk kez</span><span class="kind">Boş</span></div>
+          <section class="pane">
+            <div class="pane-head"><i class="ic sm ic-grid tx-3"></i><span class="nm">Ajanlar</span></div>
+            <div class="empty">
+              <div class="glyph"><i class="ic lg ic-spark"></i></div>
+              <h3>Henüz ajan yok</h3>
+              <p>Bir işi anlat; Faustian boş bir hesapla ajanı başlatır.</p>
+              <button class="btn primary" style="margin-top:4px">Ajana iş ver<span class="kbd">⌘N</span></button>
+              <div class="ex">
+                <span class="label" style="padding:6px 2px 2px">Örnek görevler</span>
+                <div class="list-row"><i class="ic sm ic-search"></i><span class="ell">Bu projeyi bana anlat</span></div>
+                <div class="list-row"><i class="ic sm ic-check"></i><span class="ell">Düşen testleri bul ve düzelt</span></div>
+                <div class="list-row"><i class="ic sm ic-pencil"></i><span class="ell">README'yi güncel hâle getir</span></div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 2 -->
+        <div class="cell">
+          <div class="cap">Bekleyen yok<span class="kind">Boş</span></div>
+          <section class="pane">
+            <div class="pane-head"><i class="ic sm ic-inbox tx-3"></i><span class="nm">Bekleyenler</span><span class="badge quiet" style="margin-left:4px">0</span></div>
+            <div class="empty">
+              <div class="glyph ok"><i class="ic lg ic-check"></i></div>
+              <h3>Her şey yolunda</h3>
+              <p>Seni bekleyen izin ya da soru yok. 3 ajan çalışıyor; biri bir şey isterse burada ve bildirimde görünür.</p>
+              <button class="btn ghost" style="margin-top:4px">Ajanlara dön<span class="kbd">⌘0</span></button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 3 -->
+        <div class="cell">
+          <div class="cap">Sohbet yükleniyor<span class="k">· 0,4 sn</span><span class="kind">Yükleniyor</span></div>
+          <section class="pane c3">
+            <div class="pane-head"><div class="av sm">ET</div><span class="nm">Erişilebilirlik taraması</span><span class="st queue" style="margin-left:auto"><i class="ic ic-refresh"></i>Bağlanıyor</span></div>
+            <div class="banner info"><i class="ic xs ic-wifi"></i>Hub'a bağlanıyor… önce son kaydedilen hâli gösteriyorum</div>
+            <div class="pane-body" style="padding:16px;display:flex;flex-direction:column;gap:16px">
+              <div class="skel" style="width:62%;height:30px;align-self:flex-end;border-radius:12px"></div>
+              <div class="col" style="gap:7px"><div class="skel" style="width:92%"></div><div class="skel" style="width:84%"></div><div class="skel" style="width:46%"></div></div>
+              <div class="col" style="gap:9px;padding-left:16px;border-left:1px solid var(--line-2)"><div class="skel" style="width:54%;height:8px"></div><div class="skel" style="width:66%;height:8px"></div><div class="skel" style="width:40%;height:8px"></div></div>
+              <div class="skel" style="height:86px;border-radius:8px"></div>
+              <div class="col" style="gap:7px"><div class="skel" style="width:88%"></div><div class="skel" style="width:58%"></div></div>
+            </div>
+            <div class="composer sm"><span class="ph">Bağlanınca yazabilirsin…</span></div>
+          </section>
+        </div>
+
+        <!-- 4 -->
+        <div class="cell">
+          <div class="cap">Hub'a bağlanılamıyor<span class="kind" style="color:var(--err)">Hata</span></div>
+          <section class="pane">
+            <div class="banner err"><i class="ic xs ic-alert"></i>Çevrimdışı · 12 sn önce koptu · yeniden deniyor (3)</div>
+            <div class="empty">
+              <div class="glyph err"><i class="ic lg ic-cpu"></i></div>
+              <h3>Hub'a bağlanılamıyor</h3>
+              <p>Ajanlar işini kaybetmez; bağlantı gelince kaldıkları yerden görünür.</p>
+              <div class="row" style="margin-top:4px"><button class="btn primary">Yeniden dene<span class="kbd">Enter</span></button><button class="btn ghost">Ayrıntılar</button></div>
+              <div class="mono tx-3" style="font-size:11px;margin-top:8px;text-align:left;background:var(--bg-1);padding:8px 10px;border-radius:6px;width:100%">hub.sock: bağlantı reddedildi<br>faustiand 3.0.2 · son yanıt 14:21:07</div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 5 -->
+        <div class="cell">
+          <div class="cap">Oturum sona erdi<span class="kind" style="color:var(--ember-ink)">Senin sıran</span></div>
+          <section class="pane">
+            <div class="pane-head"><i class="ic sm ic-user tx-3"></i><span class="nm">Hesaplar</span></div>
+            <div class="empty">
+              <div class="glyph wait"><i class="ic lg ic-key"></i></div>
+              <h3>Kişisel · Claude oturumu bitti</h3>
+              <p>Bu hesaptaki 2 ajan duraklatıldı; yeniden girince kaldıkları yerden sürer.</p>
+              <button class="btn primary" style="margin-top:4px">Yeniden giriş yap</button>
+              <button class="btn ghost sm"><i class="ic xs ic-swap"></i>Ajanları İş · Codex'e devret</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 6 -->
+        <div class="cell">
+          <div class="cap">Hesap doldu, kuyrukta 3 iş<span class="kind" style="color:var(--info)">Bilgi</span></div>
+          <section class="pane">
+            <div class="pane-head"><i class="ic sm ic-gauge tx-3"></i><span class="nm">İş · Codex</span><span class="st queue" style="margin-left:auto"><i class="ic ic-clock"></i>21:40'ta açılır</span></div>
+            <div class="empty" style="justify-content:flex-start;padding-top:14px;gap:6px">
+              <div class="glyph info"><i class="ic lg ic-clock"></i></div>
+              <h3>5 saatlik sınır doldu</h3>
+              <p>Açılınca sıradakileri kendim başlatırım; başka hesaba kendiliğinden geçmem.</p>
+              <div class="usage" style="width:100%;margin-top:4px"><i class="ic xs ic-user"></i><span>İş · Codex</span><span class="num">%100</span><div class="meter full"><i style="width:100%"></i></div></div>
+              <div class="col" style="gap:4px;width:100%;margin-top:6px">
+                <div class="q"><i class="ic xs ic-clock"></i><span class="ell">Bağımlılık yükseltme</span><span class="t">21:40</span></div>
+                <div class="q"><i class="ic xs ic-clock"></i><span class="ell">Gece testleri</span><span class="t">21:41</span></div>
+                <div class="q"><i class="ic xs ic-clock"></i><span class="ell">Sürüm notları</span><span class="t">21:42</span></div>
+              </div>
+              <button class="btn" style="margin-top:4px">Bu sefer Kişisel · Claude ile yap</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 7 -->
+        <div class="cell">
+          <div class="cap">Önizleme açılamadı<span class="kind" style="color:var(--err)">Hata</span></div>
+          <section class="pane">
+            <div class="pane-head" style="gap:4px;padding-left:6px"><button class="ibtn sm"><i class="ic sm ic-arrow-l"></i></button><button class="ibtn sm"><i class="ic sm ic-refresh"></i></button><div class="field grow" style="height:24px;font-size:12px"><span>localhost:5173</span><span class="tx-3">/odeme</span></div></div>
+            <div class="empty">
+              <div class="glyph err"><i class="ic lg ic-globe"></i></div>
+              <h3>localhost:5173 yanıt vermiyor</h3>
+              <p>Bağlantı reddedildi; dev sunucusu çalışmıyor gibi.</p>
+              <button class="btn primary" style="margin-top:4px"><i class="ic sm ic-play"></i>Dev sunucusunu başlat</button>
+              <span class="mono tx-3" style="font-size:11px">pnpm dev · kumbara/package.json</span>
+            </div>
+          </section>
+        </div>
+
+        <!-- 8 -->
+        <div class="cell">
+          <div class="cap">Arama sonucu yok<span class="kind">Boş</span></div>
+          <section class="pane">
+            <div style="padding:10px"><div class="field focus"><i class="ic sm ic-search tx-3"></i><span>ödeme iptali</span><span class="grow"></span><span class="kbd">Esc</span></div></div>
+            <div class="row" style="padding:0 12px;gap:6px"><span class="chip on">Dosyalar</span><span class="chip">Semboller</span><span class="chip">Sohbetler</span></div>
+            <div class="empty">
+              <div class="glyph"><i class="ic lg ic-search"></i></div>
+              <h3>"ödeme iptali" bulunamadı</h3>
+              <p>Dosya adlarında arandı. Metnin içinde aramak için <span class="kbd">⌘⇧F</span></p>
+              <button class="btn" style="margin-top:4px"><i class="ic sm ic-spark"></i>Ajana sor: nerede yapılıyor?</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

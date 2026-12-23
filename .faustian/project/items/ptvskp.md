@@ -1,0 +1,31 @@
+---
+id: ptvskp
+parent: sks0er
+order: zw
+title: "Oturum durum makinesi, izin kartları v3, kalıcı kuyruk ve limit/bakiye"
+status: todo
+flags: [p1, hub]
+blockedBy: [b353bx, srhsf7]
+createdBy: agent
+draft: true
+created: 2026-12-23T23:39:37Z
+updated: 2026-12-23T23:39:37Z
+rev: 1
+size: L
+---
+Açık durum makinesi (başlıyor, boşta, çalışıyor, izin, iptal, uyuyor, uyanıyor, engelli, hata, kapalı); izin kartları veri olarak, ilk yanıt kazanır; kuyruk hub yeniden başlasa da korunur; hesap limiti ya da bakiye bitince "engelli" durumu, sıfırlanınca yeniden deneme (CLI çıkış 12).
+
+Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; toplam ≈ 2,7 kişi-hafta):
+- **HUB-23** Açık oturum durum makinesi ve v2 durum eşlemesi — M, P1; bağlı: HUB-14
+- **HUB-24** İzin kartları v3: ask olayı, ilk cevap kazanır, decidedBy, iptal — M, P1; bağlı: HUB-23
+- **HUB-25** Kuyruğun hub yeniden başlamasında korunması — S, P1; bağlı: HUB-16
+- **HUB-26** Limit/bakiye hataları: blocked durumu, limit öğesi, sıfırlanınca yeniden dene — M, P1; bağlı: HUB-23
+
+Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-agents-terminal-hub-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Acceptance
+
+- [ ] HUB-23: A table test per transition in §4.2 with the stub agent; wire mapping to v2 `state` strings tested
+- [ ] HUB-24: Two clients answer at once → one decision and one "already answered"; stop cancels open cards; phone `ask` still works
+- [ ] HUB-25: `kill -9` with 3 queued messages → after restart all 3 are sent in order; `onDone` senders told `restarted`
+- [ ] HUB-26: Fixtures for Claude, Codex, DeepSeek errors map to `LimitInfo`; the queue is held; fake clock passes `resetsAt` → retry; CLI exits 12

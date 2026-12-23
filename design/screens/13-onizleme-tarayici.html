@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>13 · Önizleme: tarayıcı</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .work { flex: 1; min-height: 0; display: grid; grid-template-columns: 384px 1fr; gap: var(--s2); padding: var(--s2); }
+  .ptabs { display: flex; align-items: stretch; height: 34px; background: var(--bg-1); border-bottom: 1px solid var(--line-1); flex: none; }
+  .ptab { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; border-right: 1px solid var(--line-1); color: var(--tx-3); white-space: nowrap; max-width: 240px; }
+  .ptab.on { background: var(--bg-2); color: var(--tx-1); box-shadow: inset 0 2px 0 var(--a2); }
+  .ptab .fav { width: 14px; height: 14px; border-radius: 4px; background: #1f7a5c; flex: none; }
+  .addr { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line-1); flex: none; }
+  .url { white-space: nowrap; overflow: hidden; flex: 1; height: 28px; border-radius: var(--r-sm); background: var(--bg-1); border: 1px solid var(--line-2); display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: var(--t-ui); min-width: 0; }
+  .url .host { color: var(--tx-1); } .url .path { color: var(--tx-3); }
+  .vp { flex: 1; min-height: 0; background: var(--bg-0); position: relative; overflow: hidden; display: flex; justify-content: center; }
+  .drawer { height: 32px; flex: none; border-top: 1px solid var(--line-1); display: flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; font-size: var(--t-meta); color: var(--tx-3); }
+
+  /* ---- önizlenen web sayfası: başkasının arayüzü, kendi renkleri ---- */
+  .site { width: 100%; height: 100%; background: #f7f8f6; color: #17201c; font: 14px/1.5 var(--font-ui); overflow: hidden; }
+  .site header { height: 60px; display: flex; align-items: center; gap: 28px; padding: 0 40px; background: #fff; border-bottom: 1px solid #e3e7e4; }
+  .site .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; color: #0f3d2e; letter-spacing: -.01em; }
+  .site .brand i { width: 26px; height: 26px; border-radius: 8px; background: #1f7a5c; display: block; position: relative; }
+  .site .brand i::after { content: ""; position: absolute; left: 7px; top: 6px; width: 12px; height: 9px; border-radius: 6px 6px 3px 3px; background: #c9f0dc; }
+  .site nav { display: flex; gap: 22px; color: #4c5a54; font-size: 13.5px; }
+  .site .who { margin-left: auto; width: 32px; height: 32px; border-radius: 50%; background: #dfeee6; color: #1f7a5c; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .site main { display: grid; grid-template-columns: 1fr 340px; gap: 28px; padding: 30px 40px; }
+  .site h1 { font-size: 24px; line-height: 30px; letter-spacing: -.02em; margin-bottom: 4px; }
+  .site .sub { color: #5d6b65; margin-bottom: 20px; }
+  .site .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 22px; }
+  .site .plan { background: #fff; border: 1.5px solid #e3e7e4; border-radius: 12px; padding: 14px 16px; }
+  .site .plan.on { border-color: #1f7a5c; box-shadow: 0 0 0 3px #1f7a5c1f; }
+  .site .plan .pr { font-size: 22px; font-weight: 700; margin: 4px 0 2px; }
+  .site .plan .pr small { font-size: 13px; font-weight: 500; color: #5d6b65; }
+  .site .save { display: inline-block; font-size: 11.5px; font-weight: 600; color: #1f7a5c; background: #e3f4ea; border-radius: 6px; padding: 1px 7px; }
+  .site .box { background: #fff; border: 1px solid #e3e7e4; border-radius: 12px; padding: 18px; }
+  .site label { display: block; font-size: 12.5px; font-weight: 600; color: #34413b; margin: 0 0 5px; }
+  .site .in { height: 40px; border: 1px solid #d5dbd7; border-radius: 9px; padding: 0 12px; display: flex; align-items: center; color: #17201c; background: #fff; margin-bottom: 14px; }
+  .site .in.ph { color: #8b9792; }
+  .site .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .site .sum { background: #fff; border: 1px solid #e3e7e4; border-radius: 12px; padding: 18px; align-self: start; }
+  .site .ln { display: flex; justify-content: space-between; padding: 6px 0; color: #34413b; }
+  .site .ln.disc { color: #1f7a5c; }
+  .site .ln.tot { border-top: 1px solid #e3e7e4; margin-top: 8px; padding-top: 12px; font-weight: 700; font-size: 17px; color: #17201c; }
+  .site .code { display: flex; gap: 8px; margin: 12px 0 4px; }
+  .site .code .in { flex: 1; margin: 0; height: 36px; font-family: var(--font-mono); font-size: 13px; }
+  .site .applied { font-size: 12px; color: #1f7a5c; margin-bottom: 14px; }
+  .site .pay { height: 46px; border-radius: 10px; background: #1f7a5c; color: #fff; font-weight: 700; display: grid; place-items: center; font-size: 15px; position: relative; }
+  .site .fine { font-size: 11.5px; color: #7a8781; text-align: center; margin-top: 10px; }
+
+  /* öğe seçici katmanı (Faustian'ın, sayfanın değil) */
+  .pick { position: absolute; border: 2px solid var(--focus); background: color-mix(in srgb, var(--focus) 14%, transparent); border-radius: 11px; pointer-events: none; }
+  .pick .tagl { position: absolute; left: -2px; top: -24px; height: 20px; padding: 0 7px; border-radius: 5px 5px 5px 0; background: var(--focus); color: #0b1530; font: 600 11px/20px var(--font-mono); white-space: nowrap; }
+  .pop { position: absolute; width: 330px; background: var(--bg-2); border-radius: var(--r-lg); box-shadow: var(--shadow-3); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .pop .el { font: 12px/18px var(--font-mono); color: var(--info); background: var(--info-soft); padding: 4px 8px; border-radius: var(--r-sm); }
+  .ctx { display: flex; flex-direction: column; gap: 4px; font-size: var(--t-meta); color: var(--tx-3); }
+</style>
+</head>
+<body>
+<div class="win">
+  <!-- ÜST ÇUBUK -->
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip" title="Telefon bağlı"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">2</span></button>
+      <button class="ibtn" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+
+
+  <div class="win-body">
+    <!-- SOL RAY: FİLO -->
+    <nav class="rail" aria-label="Filo">
+      <div class="rail-new"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button></div>
+      <a class="nav attn"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">2</span></a>
+      <a class="nav"><i class="ic ic-grid"></i>Ajanlar<span class="kbd">⌘0</span></a>
+      <a class="nav"><i class="ic ic-diff"></i>İnceleme<span class="badge quiet">7</span></a>
+      <a class="nav"><i class="ic ic-code"></i>Kod</a>
+      <a class="nav"><i class="ic ic-board"></i>Projeler</a>
+      <a class="nav"><i class="ic ic-clock"></i>İşler</a>
+      <a class="nav on"><i class="ic ic-globe"></i>Önizleme</a>
+
+      <div class="rail-h">kumbara<span class="tx-4">· 6</span><button class="ibtn" aria-label="Sırala"><i class="ic xs ic-sort"></i></button></div>
+      <div class="rail-scroll">
+        <div class="agent on c1">
+          <div class="av sm">ÖA<span class="tool">CC</span></div>
+          <span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span>
+          <span class="ln">Mesajını bekliyor</span>
+        </div>
+        <div class="agent c2">
+          <div class="av sm">TO<span class="tool">CX</span></div>
+          <span class="nm ell">Test onarımı</span><span class="right"><span class="dot wait"></span></span>
+          <span class="ln wait">İzin istiyor · 2 dk</span>
+        </div>
+        <div class="agent c3">
+          <div class="av sm">ET<span class="tool">GM</span></div>
+          <span class="nm ell">Erişilebilirlik taraması</span><span class="right"><i class="ic xs ic-check ink-ok"></i></span>
+          <span class="ln done">Bitti · 3 dosya incelenecek</span>
+        </div>
+        <div class="agent c4">
+          <div class="av sm run">HB<span class="tool">OC</span></div>
+          <span class="nm ell">Harita bileşeni</span><span class="right"><span class="kbd">⌘4</span></span>
+          <span class="ln"><span class="v">Okuyor</span> MapView.tsx</span>
+        </div>
+        <div class="agent c5">
+          <div class="av sm">BY<span class="tool">CC</span></div>
+          <span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span>
+          <span class="ln" style="color:var(--info)">Sırada · hesap 21:40'ta açılır</span>
+        </div>
+        <div class="agent c6">
+          <div class="av sm">BG<span class="tool">GR</span></div>
+          <span class="nm ell">Belge güncelleme</span><span class="right"></span>
+          <span class="ln">Boşta · 1 sa önce</span>
+        </div>
+
+        <div class="rail-h" style="padding-top:12px">harita-servisi<span class="tx-4">· 1</span><span class="chip" style="height:18px;margin-left:auto;padding:0 6px"><i class="ic xs ic-monitor"></i>ofis-linux</span></div>
+        <div class="agent c7">
+          <div class="av sm run">KÖ<span class="tool">CX</span></div>
+          <span class="nm ell">Karo önbelleği</span><span class="right"><span class="kbd">⌘7</span></span>
+          <span class="ln"><span class="v">Çalıştırıyor</span> cargo bench</span>
+        </div>
+      </div>
+
+      <div class="rail-foot">
+        <div class="usage"><i class="ic xs ic-user"></i><span>Kişisel · Claude</span><span class="num">%62</span><div class="meter"><i style="width:62%"></i><span class="tick" style="left:80%"></span></div></div>
+        <div class="usage"><i class="ic xs ic-user"></i><span>İş · Codex</span><span class="num">%91</span><div class="meter hi"><i style="width:91%"></i></div></div>
+        <div class="row t-meta tx-3"><i class="ic xs ic-wifi"></i>2 bilgisayar · hub hazır<span class="grow"></span><span class="num">212 MB</span></div>
+      </div>
+    </nav>
+
+
+    <main class="canvas">
+      <div class="canvas-bar">
+        <span class="title">Önizleme</span>
+        <span class="tx-3 t-meta">kumbara · dev sunucusu açık</span>
+        <span class="chip"><span class="dot done" style="width:6px;height:6px"></span><span class="mono" style="font-size:11px">pnpm dev</span> · 5173</span>
+        <span class="grow"></span>
+        <span class="chip" title="Ajanlar kendi tarayıcılarını kullanır; bu pencere yalnız senin"><i class="ic xs ic-shield"></i>Ajan tarayıcısı ayrı: ajanlar bu sayfayı sürmez</span>
+        <div class="seg"><span class="on"><i class="ic xs ic-globe"></i>Tarayıcı</span><span><i class="ic xs ic-phone"></i>Cihazlar</span></div>
+      </div>
+
+      <div class="work">
+        <!-- sohbet, dar -->
+        <section class="pane c1">
+          <div class="pane-head">
+            <div class="av sm">ÖA</div><span class="nm">Ödeme akışı</span>
+            <span class="meta">Claude Code · Kişisel</span>
+            <span class="st idle" style="margin-left:auto"><span class="dot" style="width:6px;height:6px"></span>Mesajını bekliyor</span>
+          </div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-user">Sepette indirim kodu kabul edilince toplamı yeniden hesapla, kuruş yuvarlamasını tek yere topla.</div>
+              <div class="m-agent">Yuvarlama üç yerde ayrı yapılıyor. Hepsini <code>paraYuvarla()</code> içine alıp sepeti ona bağlıyorum.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-eye"></i><span class="v">Okudu</span><span>4 dosya</span></div>
+                <div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">para/yuvarla.ts</span><span class="plus">+18</span><span class="minus">−2</span></div>
+                <div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">sepet/sepet.ts</span><span class="plus">+6</span><span class="minus">−9</span></div>
+                <div class="step"><i class="ic xs ic-terminal"></i><span class="v">Çalıştırdı</span><span class="f">pnpm test sepet</span><span class="ink-ok">· geçti</span></div>
+                <div class="step"><i class="ic xs ic-globe"></i><span class="v">Kendi tarayıcısında açtı</span><span class="f">/odeme</span></div>
+              </div>
+              <div class="m-agent">İndirim kodu artık toplamı yeniden hesaplıyor: 470,00 ₺ → 423,00 ₺. Önizlemede görebilirsin; sayfa kendiliğinden yenilendi.</div>
+              <div class="m-agent">Bir şey dikkatimi çekti: <code>Ödemeyi onayla</code> düğmesi istek sürerken iki kez basılabiliyor. Düzelteyim mi?</div>
+              <div class="m-user">Önce bakayım.</div>
+            </div>
+          </div>
+          <div class="composer sm">
+            <div class="row" style="gap:6px"><span class="chip" style="height:20px;color:var(--info)"><i class="ic xs ic-target"></i><span class="mono" style="font-size:11px">button.odeme-onay</span><i class="ic xs ic-x"></i></span><span class="chip" style="height:20px"><i class="ic xs ic-image"></i>ekran görüntüsü</span></div>
+            <span class="ph">Bu öğe için ne yapsın?</span>
+            <div class="bar"><button class="ibtn sm"><i class="ic sm ic-clip"></i></button><button class="ibtn sm"><i class="ic sm ic-at"></i></button><span class="send"><i class="ic sm ic-send"></i></span></div>
+          </div>
+        </section>
+
+        <!-- önizleme -->
+        <section class="pane c2" style="--c:var(--a2)">
+          <div class="ptabs">
+            <div class="ptab on"><span class="fav"></span>Ödeme · Kumbara<i class="ic xs ic-x tx-3"></i></div>
+            <div class="ptab"><span class="fav" style="opacity:.6"></span>Sepet<i class="ic xs ic-x tx-4"></i></div>
+            <div class="ptab"><i class="ic xs ic-globe"></i>Belgeler · localhost:6006</div>
+            <button class="ibtn" style="margin:3px 4px"><i class="ic sm ic-plus"></i></button>
+            <span class="grow"></span>
+            <button class="ibtn" style="margin:3px" aria-label="Ayrı pencere"><i class="ic sm ic-external"></i></button>
+          </div>
+          <div class="addr">
+            <button class="ibtn" aria-label="Geri"><i class="ic ic-arrow-l"></i></button>
+            <button class="ibtn" aria-label="İleri" style="color:var(--tx-4)"><i class="ic ic-arrow-r"></i></button>
+            <button class="ibtn" aria-label="Yenile"><i class="ic ic-refresh"></i></button>
+            <div class="url"><i class="ic xs ic-lock tx-3"></i><span class="host">localhost:5173</span><span class="path">/odeme?plan=yillik</span><span class="grow"></span><span class="chip" style="height:20px" title="Kod değişince yenilenir"><i class="ic xs ic-zap ink-ok"></i>Canlı</span></div>
+            <div class="seg" style="margin-left:6px"><span class="on"><i class="ic xs ic-monitor"></i>Masaüstü</span><span><i class="ic xs ic-laptop"></i>Tablet</span><span><i class="ic xs ic-phone"></i>Telefon</span></div>
+            <button class="btn sm" style="margin-left:4px;color:var(--info);border-color:color-mix(in srgb,var(--focus) 50%,transparent);background:var(--info-soft)"><i class="ic xs ic-target"></i>Öğe seç</button>
+            <button class="ibtn" aria-label="Diğer"><i class="ic ic-more"></i></button>
+          </div>
+
+          <div class="vp">
+            <div class="site">
+              <header>
+                <span class="brand"><i></i>kumbara</span>
+                <nav><span>Özet</span><span>Bütçeler</span><span>Hedefler</span><span style="color:#0f3d2e;font-weight:600">Plan</span></nav>
+                <span class="who">EK</span>
+              </header>
+              <main>
+                <div>
+                  <h1>Kumbara Artı'ya geç</h1>
+                  <p class="sub">Sınırsız bütçe, ortak hesap ve aylık rapor. İstediğin zaman iptal et.</p>
+                  <div class="plans">
+                    <div class="plan"><b>Aylık</b><div class="pr">49 ₺ <small>/ ay</small></div><span style="font-size:12.5px;color:#5d6b65">Her ay yenilenir</span></div>
+                    <div class="plan on"><b>Yıllık</b> <span class="save">2 ay bedava</span><div class="pr">470 ₺ <small>/ yıl</small></div><span style="font-size:12.5px;color:#5d6b65">Ayda 39,17 ₺</span></div>
+                  </div>
+                  <div class="box">
+                    <label>Kart üzerindeki ad</label><div class="in">Ada Yılmaz</div>
+                    <label>Kart numarası</label><div class="in">4242 4242 4242 4242</div>
+                    <div class="two"><div><label>Son kullanma</label><div class="in">08 / 29</div></div><div><label>Güvenlik kodu</label><div class="in ph">3 hane</div></div></div>
+                  </div>
+                </div>
+                <aside class="sum">
+                  <b style="font-size:15px">Sipariş özeti</b>
+                  <div class="ln" style="margin-top:8px"><span>Kumbara Artı · yıllık</span><span>470,00 ₺</span></div>
+                  <div class="ln disc"><span>İndirim · YENIYIL</span><span>−47,00 ₺</span></div>
+                  <div class="ln"><span>KDV dahil</span><span>—</span></div>
+                  <div class="ln tot"><span>Bugün ödenecek</span><span>423,00 ₺</span></div>
+                  <div class="code"><div class="in">YENIYIL</div><div class="in" style="flex:none;padding:0 12px;font-family:var(--font-ui);font-weight:600;color:#1f7a5c;margin:0">Kaldır</div></div>
+                  <div class="applied">✓ %10 indirim uygulandı</div>
+                  <div class="pay">Ödemeyi onayla</div>
+                  <div class="fine">Güvenli ödeme · Faturan e-postana gelir</div>
+                </aside>
+              </main>
+            </div>
+
+            <!-- seçici: Ödemeyi onayla düğmesi -->
+            <div class="pick" style="right:56px;top:372px;width:306px;height:50px"><span class="tagl">button.odeme-onay · 300×46</span></div>
+            <div class="pop" style="right:40px;top:432px">
+              <div class="row"><i class="ic sm ic-target ink-info"></i><b>Bu öğeyi ajana gönder</b><span class="grow"></span><span class="kbd">Esc</span></div>
+              <div class="el">&lt;button class="odeme-onay"&gt; · OdemeOzeti.tsx:58</div>
+              <div class="ctx"><span>Gidecekler: seçici, kaynak satırı, ekran görüntüsü, son 20 konsol satırı</span></div>
+              <div class="row"><div class="field grow" style="height:28px"><div class="av xs c1">ÖA</div><span>Ödeme akışı</span><span class="grow"></span><i class="ic xs ic-chev-d tx-3"></i></div><button class="btn sm primary">Sohbete ekle<span class="kbd">Enter</span></button></div>
+            </div>
+          </div>
+
+          <div class="drawer">
+            <i class="ic xs ic-chev-u"></i><b class="tx-2">Konsol</b><span>Ağ</span><span>Öğeler</span>
+            <span class="st err"><i class="ic ic-alert"></i>2 hata</span>
+            <span class="ell mono" style="font-size:11px;color:var(--tx-3)">Uncaught (in promise) TypeError: odeme.sonuc is undefined · OdemeOzeti.tsx:71</span>
+            <span class="grow"></span>
+            <span class="t-meta" style="white-space:nowrap">1366 × 652</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<span class="note" style="left:842px;top:560px;max-width:200px">Seçici katmanı Faustian'ın: mavi = odak/seçim rengi, sayfanın kendi renkleriyle karışmaz.</span>
+</body>
+</html>

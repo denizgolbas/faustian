@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "id": "v002ap",
+  "title": "Faustian v3: kendi editörümüz",
+  "root": "60m8c6",
+  "baseBranch": "main",
+  "review": "always",
+  "depsNeed": "accepted",
+  "branching": "nested",
+  "defaults": {
+    "tool": "claude",
+    "mode": "default"
+  },
+  "createdBy": {
+    "agent": "Lazy Larry",
+    "chat": "7cd7e05b:565178a9-de85-4ae7-89c7-a3af671b85d3"
+  }
+}

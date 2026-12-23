@@ -1,0 +1,29 @@
+---
+id: zzn1p8
+parent: gwwwkc
+order: "y"
+title: "CLI v2 eşliği II: izin kartları, işler ve bilgisayarlar (-m, ssh://)"
+status: todo
+flags: [p1, cli]
+blockedBy: [b5s5ej, egt6g1, vbcdsh, pekyk9]
+createdBy: agent
+draft: true
+created: 2026-12-23T23:39:37Z
+updated: 2026-12-23T23:39:37Z
+rev: 1
+size: M
+---
+İzin kartları (perm allow/reject/decide/wait/watch; ilk yanıt kazanır, çift yanıtta çıkış 11), işler ve çalıştırmalar (v2 `jobs/cli.js` uyumlu), bilgisayarlar ve uzak kullanım: eşli bilgisayarlar için `-m`, doğrudan uzak kullanım için yalnız SSH (`-H ssh://`).
+
+Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; toplam ≈ 2,4 kişi-hafta):
+- **CLI-1.7** İzin kartları: perm allow/reject/decide/wait/watch, çakışma — M, P1; bağlı: CLI-1.6, `events.subscribe` in hub
+- **CLI-1.9** İşler: job/run komutları (v2 uyumlu) — M, P1; bağlı: CLI-1.3
+- **CLI-1.10** Bilgisayarlar: computer komutları, `-m` yönlendirme, `-H ssh://` — M, P1; bağlı: CLI-1.1
+
+Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cli-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Acceptance
+
+- [ ] CLI-1.7: `perm wait` returns the first card across chats. A double answer gives exit 11 with the winner. `perm watch` answers on a TTY and never prompts without one. Golden cases for every path.
+- [ ] CLI-1.9: All `jobs/cli.js` behaviours pass in the compat corpus. `job run --wait` maps outcomes to 0/1/7. `job edit --set` works non-interactively.
+- [ ] CLI-1.10: `machines-cli.test.js` passes against the Rust bin. `-m` routes `ROUTABLE` ops and gives 8 when offline. `-H ssh://localhost` runs every command on a second test home.

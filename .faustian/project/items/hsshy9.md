@@ -1,0 +1,31 @@
+---
+id: hsshy9
+parent: gwwwkc
+order: zz
+title: "faustian diff, open --wait, proje maddesi komutları ve editör CLI sözleşme testleri"
+status: todo
+flags: [p2, cli, editor]
+blockedBy: [wvqdbr, e5c8ag, w8cq5q]
+createdBy: agent
+draft: true
+created: 2026-12-23T23:39:37Z
+updated: 2026-12-23T23:39:37Z
+rev: 1
+size: L
+---
+`faustian diff` hub olmadan çalışır (git tabanları, `--stat`, `--json`, `--exit-code`); `faustian open yol:satır:sütun --wait --diff --viewer`; proje, madde, plan ve inceleme (proje maddeleri) işlemlerinin hepsine komut; editör ve inceleme komutlarının her biri için JSON altın dosyası ve çıkış kodu testi.
+
+Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; toplam ≈ 2,7 kişi-hafta):
+- **ED-M1-40** `faustian diff` (hub gerekmez): patch, stat, JSON — M, P2; bağlı: ED-M1-28, ED-M1-39
+- **ED-M1-43** `faustian open yol:satır:sütun --wait --diff --viewer` — S, P2; bağlı: ED-M1-39
+- **ED-M1-45** CLI sözleşme testleri: JSON altın dosyaları, çıkış kodları — M, P2; bağlı: ED-M1-40…44
+- **CLI-2.2** Proje maddeleri, plan ve inceleme komutları — M, P2; bağlı: CLI-1.19
+
+Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-editor-core-deep.md, plan/11-cli-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Acceptance
+
+- [ ] ED-M1-40: Contract tests: the output applies cleanly with `git apply --check`; JSON golden; `--exit-code` semantics; runs with no hub
+- [ ] ED-M1-43: E2E: `git commit` with `core.editor="faustian open --wait"` completes when the tab closes. `--diff head` opens the diff view
+- [ ] ED-M1-45: Every editor/review command × `--json` × each exit code has a black-box test with a scratch `FAUSTIAN_HOME` (10 §7.1). It runs in the PR full lane
+- [ ] CLI-2.2: Every `project.* item.* plan.* review.*` op has a command (generated or hand-written). Golden cases cover the accept/reopen/drop flows.

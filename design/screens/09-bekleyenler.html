@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>09 · Bekleyenler (⌘I): izinler ve sorular</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .inbox { flex: 1; min-height: 0; display: grid; grid-template-columns: 408px 1fr; }
+  .ilist { border-right: 1px solid var(--line-1); display: flex; flex-direction: column; min-height: 0; padding: 8px; gap: 2px; overflow: hidden; }
+  .ig { display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px; font-size: var(--t-meta); font-weight: var(--w-semi); color: var(--tx-3); }
+  .item { display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; padding: 9px 10px; border-radius: var(--r-md); position: relative; }
+  .item:hover { background: var(--bg-2); }
+  .item.on { background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .item.on::before { content: ""; position: absolute; left: -8px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--ember); }
+  .item .av { grid-row: 1 / 4; }
+  .item .t1 { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: var(--w-medium); }
+  .item .t1 .ty { color: var(--tx-3); font-weight: 400; }
+  .item .age { font-size: var(--t-meta); color: var(--tx-3); white-space: nowrap; }
+  .item .age.old { color: var(--ember-ink); font-weight: var(--w-semi); }
+  .item .what { grid-column: 2 / 4; font: 11.5px/18px var(--font-mono); color: var(--tx-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .what.prose { font: var(--t-ui)/18px var(--font-ui); }
+  .item .mt { grid-column: 2 / 4; display: flex; align-items: center; gap: 6px; font-size: var(--t-meta); color: var(--tx-3); }
+  .item .kk { position: absolute; right: 10px; bottom: 9px; }
+  .detail { display: flex; flex-direction: column; min-height: 0; background: var(--bg-2); overflow: hidden; }
+  .d-head { display: flex; align-items: center; gap: 10px; padding: 14px 20px 12px; border-bottom: 1px solid var(--line-1); }
+  .d-body { flex: 1; min-height: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  .lbl { font-size: var(--t-meta); font-weight: var(--w-semi); color: var(--tx-3); display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .why { border-left: 2px solid var(--c); padding: 2px 0 2px 12px; color: var(--tx-1); font-size: var(--t-read); line-height: var(--lh-read); }
+  .two { display: grid; grid-template-columns: 1fr 260px; gap: 16px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: var(--t-meta); color: var(--tx-3); align-content: start; background: var(--bg-1); border: 1px solid var(--line-1); border-radius: var(--r-md); padding: 10px 12px; }
+  .facts b { color: var(--tx-1); font-weight: var(--w-medium); }
+  .d-acts { display: flex; gap: 8px; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line-1); background: var(--bg-2); }
+  .peek { border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-1); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; opacity: .92; }
+  .opt { font-size: var(--t-ui); padding: 6px 10px; }
+  .opt .n1 { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: var(--bg-4); color: var(--tx-2); font: 600 10.5px var(--font-ui); flex: none; }
+  .keys { height: 52px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 20px; border-top: 1px solid var(--line-1); background: var(--bg-0); color: var(--tx-2); font-size: var(--t-ui); }
+  .keys .k { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .keys .kbd { height: 24px; min-width: 24px; font-size: 12px; border-radius: 6px; color: var(--tx-1); background: var(--bg-3); border-color: var(--line-3); box-shadow: 0 1px 0 var(--line-3); }
+  .keys .kbd.y { background: var(--ember); color: var(--ember-on); border-color: transparent; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip" title="Telefon bağlı"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">4</span></button>
+      <button class="ibtn" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+  <div class="win-body">
+    <nav class="rail" aria-label="Filo">
+      <div class="rail-new"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button></div>
+      <a class="nav attn on"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">4</span></a>
+      <a class="nav"><i class="ic ic-grid"></i>Ajanlar<span class="kbd">⌘0</span></a>
+      <a class="nav"><i class="ic ic-diff"></i>İnceleme<span class="badge quiet">7</span></a>
+      <a class="nav"><i class="ic ic-code"></i>Kod</a>
+      <a class="nav"><i class="ic ic-board"></i>Projeler</a>
+      <a class="nav"><i class="ic ic-clock"></i>İşler</a>
+      <a class="nav"><i class="ic ic-globe"></i>Önizleme</a>
+
+      <div class="rail-h">kumbara<span class="tx-4">· 6</span><button class="ibtn" aria-label="Sırala"><i class="ic xs ic-sort"></i></button></div>
+      <div class="rail-scroll">
+        <div class="agent c1">
+          <div class="av sm run">ÖA<span class="tool">CC</span></div>
+          <span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span>
+          <span class="ln"><span class="v">Düzenliyor</span> sepet.ts</span>
+        </div>
+        <div class="agent c2">
+          <div class="av sm">TO<span class="tool">CX</span></div>
+          <span class="nm ell">Test onarımı</span><span class="right"><span class="dot wait"></span></span>
+          <span class="ln wait">İzin istiyor · 2 dk</span>
+        </div>
+        <div class="agent c3">
+          <div class="av sm">ET<span class="tool">GM</span></div>
+          <span class="nm ell">Erişilebilirlik taraması</span><span class="right"><i class="ic xs ic-check ink-ok"></i></span>
+          <span class="ln done">Bitti · 3 dosya incelenecek</span>
+        </div>
+        <div class="agent c4">
+          <div class="av sm run">HB<span class="tool">OC</span></div>
+          <span class="nm ell">Harita bileşeni</span><span class="right"><span class="kbd">⌘4</span></span>
+          <span class="ln"><span class="v">Okuyor</span> MapView.tsx</span>
+        </div>
+        <div class="agent c5">
+          <div class="av sm">BY<span class="tool">CC</span></div>
+          <span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span>
+          <span class="ln" style="color:var(--info)">Sırada · hesap 21:40'ta açılır</span>
+        </div>
+        <div class="agent c6">
+          <div class="av sm">BG<span class="tool">GR</span></div>
+          <span class="nm ell">Belge güncelleme</span><span class="right"></span>
+          <span class="ln">Boşta · 1 sa önce</span>
+        </div>
+
+        <div class="rail-h" style="padding-top:12px">harita-servisi<span class="tx-4">· 1</span><span class="chip" style="height:18px;margin-left:auto;padding:0 6px"><i class="ic xs ic-monitor"></i>ofis-linux</span></div>
+        <div class="agent c7">
+          <div class="av sm run">KÖ<span class="tool">CX</span></div>
+          <span class="nm ell">Karo önbelleği</span><span class="right"><span class="kbd">⌘7</span></span>
+          <span class="ln"><span class="v">Çalıştırıyor</span> cargo bench</span>
+        </div>
+      </div>
+
+      <div class="rail-foot">
+        <div class="usage"><i class="ic xs ic-user"></i><span>Kişisel · Claude</span><span class="num">%62</span><div class="meter"><i style="width:62%"></i><span class="tick" style="left:80%"></span></div></div>
+        <div class="usage"><i class="ic xs ic-user"></i><span>İş · Codex</span><span class="num">%91</span><div class="meter hi"><i style="width:91%"></i></div></div>
+        <div class="row t-meta tx-3"><i class="ic xs ic-wifi"></i>2 bilgisayar · hub hazır<span class="grow"></span><span class="num">212 MB</span></div>
+      </div>
+    </nav>
+    <main class="canvas">
+      <div class="canvas-bar">
+        <i class="ic ic-inbox ink-ember"></i><span class="title">Bekleyenler</span>
+        <span class="tx-3 t-meta">4 seni bekliyor · en eskisi 6 dk · 2 bilgi</span>
+        <span class="grow"></span>
+        <span class="chip on"><b>Tümü</b> 6</span><span class="chip">İzin 3</span><span class="chip">Soru 1</span><span class="chip">Hata 1</span><span class="chip">Sınır 1</span>
+        <span class="sep" style="margin:10px 4px"></span>
+        <span class="chip"><i class="ic xs ic-layers"></i>Tüm projeler</span><span class="chip"><i class="ic xs ic-monitor"></i>2 bilgisayar</span>
+      </div>
+      <div class="inbox">
+        <div class="ilist" role="listbox" aria-label="Bekleyen öğeler">
+          <div class="ig"><span class="dot wait" style="width:7px;height:7px"></span>Seni bekliyor · en uzun bekleyen üstte</div>
+          <div class="item c2">
+            <div class="av sm">TO</div>
+            <span class="t1"><span class="ell">Test onarımı</span><span class="ty">· komut</span></span><span class="age old">6 dk</span>
+            <span class="what">pnpm test --filter api -- odeme</span>
+            <span class="mt">kumbara<span class="tx-4">·</span><span class="risk low">Düşük risk</span></span>
+          </div>
+          <div class="item on c1">
+            <div class="av sm run">ÖA</div>
+            <span class="t1"><span class="ell">Ödeme akışı</span><span class="ty">· dosya yazma</span></span><span class="age old">4 dk</span>
+            <span class="what">db/goc/0042_taksit.sql <span class="ink-ok">+21</span> · db/sema.ts <span class="ink-ok">+3</span></span>
+            <span class="mt">kumbara<span class="tx-4">·</span><span class="risk mid">Orta risk</span></span>
+          </div>
+          <div class="item c4">
+            <div class="av sm">HB</div>
+            <span class="t1"><span class="ell">Harita bileşeni</span><span class="ty">· soru</span></span><span class="age">3 dk</span>
+            <span class="what prose">Küme hesabını nereye taşıyayım? 3 seçenek</span>
+            <span class="mt">kumbara</span>
+          </div>
+          <div class="item c7">
+            <div class="av sm">KÖ</div>
+            <span class="t1"><span class="ell">Karo önbelleği</span><span class="ty">· ağ</span></span><span class="age">1 dk</span>
+            <span class="what">curl -s https://api.ornek-odeme.test/v2/kurlar</span>
+            <span class="mt">harita-servisi<span class="tx-4">·</span><i class="ic xs ic-monitor"></i>ofis-linux<span class="tx-4">·</span><span class="risk high">Dış ağ</span></span>
+          </div>
+
+          <div class="ig" style="padding-top:14px"><i class="ic xs ic-info"></i>Bilgi · karar gerekmez, göz at</div>
+          <div class="item">
+            <div class="av sm c8" style="--c:var(--err)"><i class="ic sm ic-clock"></i></div>
+            <span class="t1"><span class="ell">Gece bağımlılık taraması</span><span class="ty">· iş düştü</span></span><span class="age">2 sa</span>
+            <span class="what prose"><span class="ink-err">Çıkış kodu 1</span> · pnpm audit: 2 yüksek önem</span>
+            <span class="mt">İşler · 03:00 çalışması</span>
+          </div>
+          <div class="item c5">
+            <div class="av sm">BY</div>
+            <span class="t1"><span class="ell">Bağımlılık yükseltme</span><span class="ty">· sınır</span></span><span class="age">38 dk</span>
+            <span class="what prose" style="color:var(--info)">Kişisel · Claude haftalık sınırda · 21:40'ta kendiliğinden sürer</span>
+            <span class="mt">kumbara<span class="tx-4">·</span>Başka hesapla sürdürebilirsin</span>
+          </div>
+        </div>
+
+        <section class="detail c1" aria-label="Seçili öğe">
+          <div class="d-head">
+            <div class="av run">ÖA</div>
+            <div class="col" style="gap:2px">
+              <span class="row"><b class="t-h3">Ödeme akışı dosya yazmak istiyor</b><span class="risk mid"><i class="ic xs ic-shield"></i>Orta risk · veritabanı şeması</span></span>
+              <span class="t-meta tx-3 row" style="gap:6px">Claude Code · Kişisel · <i class="ic xs ic-branch"></i><span class="mono" style="font-size:11px">ajan/odeme-akisi</span> · 4 dk'dır bekliyor · plan adımı 4 / 5</span>
+            </div>
+            <span class="grow"></span>
+            <span class="t-meta tx-3">2 / 4</span>
+            <button class="ibtn sm" aria-label="Önceki"><i class="ic sm ic-chev-u"></i></button>
+            <button class="ibtn sm" aria-label="Sonraki"><i class="ic sm ic-chev-d"></i></button>
+          </div>
+          <div class="d-body">
+            <div>
+              <div class="lbl"><i class="ic xs ic-message"></i>Neden · ajanın sözleri</div>
+              <div class="why">Taksitleri saklamak için yeni bir <code style="font:var(--t-code) var(--font-mono);color:var(--syn-kw)">taksit</code> tablosu gerekiyor. Mevcut <code style="font:var(--t-code) var(--font-mono);color:var(--syn-kw)">siparis</code> tablosuna dokunmuyorum; göç geri alınabilir.</div>
+            </div>
+            <div class="two">
+              <div>
+                <div class="lbl"><i class="ic xs ic-diff"></i>Yazacağı değişiklik · 2 dosya</div>
+                <div class="mini-diff">
+                  <div class="hd"><i class="ic xs ic-file"></i>db/goc/0042_taksit.sql<span class="tag">yeni dosya</span><div class="acts"><span class="ink-ok mono" style="font-size:11px">+21</span></div></div>
+                  <div class="l add"><span class="n">1</span><span class="s">+</span><span><span class="k">CREATE TABLE</span> taksit (</span></div>
+                  <div class="l add"><span class="n">2</span><span class="s">+</span><span>  id          <span class="ty">INTEGER</span> <span class="k">PRIMARY KEY</span>,</span></div>
+                  <div class="l add"><span class="n">3</span><span class="s">+</span><span>  siparis_id  <span class="ty">INTEGER</span> <span class="k">NOT NULL REFERENCES</span> siparis(id),</span></div>
+                  <div class="l add"><span class="n">4</span><span class="s">+</span><span>  sira        <span class="ty">SMALLINT</span> <span class="k">CHECK</span> (sira <span class="k">BETWEEN</span> <span class="n">1</span> <span class="k">AND</span> <span class="n">12</span>),</span></div>
+                  <div class="l add"><span class="n">5</span><span class="s">+</span><span>  tutar_kurus <span class="ty">BIGINT</span> <span class="k">NOT NULL</span>,</span></div>
+                  <div class="l add"><span class="n">6</span><span class="s">+</span><span>  vade        <span class="ty">DATE</span> <span class="k">NOT NULL</span></span></div>
+                  <div class="l add"><span class="n">7</span><span class="s">+</span><span>);</span></div>
+                  <div class="hd" style="border-top:1px solid var(--line-1)"><i class="ic xs ic-file"></i>db/sema.ts<span class="tx-3">satır 88</span><div class="acts"><span class="ink-ok mono" style="font-size:11px">+3</span></div></div>
+                  <div class="l"><span class="n">87</span><span class="s"> </span><span>  siparis: siparisTablosu,</span></div>
+                  <div class="l add"><span class="n">88</span><span class="s">+</span><span>  taksit: <span class="f">tablo</span>(<span class="s">'taksit'</span>, taksitKolonlari),</span></div>
+                </div>
+              </div>
+              <div class="col" style="gap:10px">
+                <div>
+                  <div class="lbl"><i class="ic xs ic-eye"></i>Ne yapıyordu</div>
+                  <div class="steps" style="margin-left:4px">
+                    <div class="step"><span class="v">Düzenledi</span><span class="f">sepet.ts</span></div>
+                    <div class="step"><span class="v">Çalıştırdı</span><span class="ink-ok">12 test geçti</span></div>
+                    <div class="step live"><span class="v">Bekliyor</span><span>izin</span></div>
+                  </div>
+                </div>
+                <div class="facts">
+                  <span>Kapsam</span><b>Yalnız ajan/odeme-akisi dalı</b>
+                  <span>Geri alma</span><b>0042_taksit.down.sql var</b>
+                  <span>Benzer izin</span><b>Bu ajana daha önce 0</b>
+                  <span>Kural önerisi</span><b>db/goc/ klasörüne hep</b>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="lbl"><i class="ic xs ic-chev-d"></i>Sıradaki · J · Harita bileşeni soruyor</div>
+              <div class="peek c4">
+                <div class="row"><div class="av xs">HB</div><b>Küme hesabını nereye taşıyayım?</b><span class="grow"></span><span class="t-meta tx-3">3 dk</span></div>
+                <div class="row" style="gap:6px;align-items:stretch">
+                  <div class="opt on grow"><span class="n1">1</span>Bileşende, useMemo ile<span class="tag" style="margin-left:auto">Önerilen</span></div>
+                  <div class="opt grow"><span class="n1">2</span>Web işçisine taşı</div>
+                  <div class="opt grow"><span class="n1">3</span>Sunucuda kümele</div>
+                </div>
+                <div class="field"><i class="ic xs ic-pencil tx-3"></i><span class="ph">Ya da kendi cevabını yaz… (R)</span></div>
+              </div>
+            </div>
+            <div class="row t-meta tx-3" style="margin-top:-4px"><i class="ic xs ic-undo"></i>Son kararın: Erişilebilirlik taraması · <span class="ink-ok">soru cevaplandı</span> · 40 sn önce<button class="btn sm ghost">Geri al<span class="kbd">⌘Z</span></button></div>
+          </div>
+          <div class="d-acts">
+            <button class="btn primary">Bir kez izin ver<span class="kbd">Y</span></button>
+            <button class="btn">db/goc/ klasörüne hep izin ver<span class="kbd">A</span></button>
+            <button class="btn ghost danger">Reddet<span class="kbd">N</span></button>
+            <button class="btn ghost">Ajana sor<span class="kbd">S</span></button>
+            <span class="grow"></span>
+            <button class="btn ghost">Sohbeti aç<span class="kbd">Enter</span></button>
+          </div>
+        </section>
+      </div>
+      <div class="keys" aria-label="Klavye">
+        <span class="k"><span class="kbd">J</span><span class="kbd">K</span>sonraki / önceki</span>
+        <span class="k"><span class="kbd y">Y</span>bir kez izin ver</span>
+        <span class="k"><span class="kbd">A</span>hep izin ver</span>
+        <span class="k"><span class="kbd">N</span>reddet</span>
+        <span class="k"><span class="kbd">R</span>cevap yaz</span>
+        <span class="k"><span class="kbd">S</span>ajana sor</span>
+        <span class="k"><span class="kbd">Enter</span>sohbeti aç</span>
+        <span class="grow"></span>
+        <span class="k tx-3"><span class="kbd">Esc</span>kapat</span>
+      </div>
+    </main>
+  </div>
+</div>
+<div class="note" style="left:264px;top:660px;max-width:370px">Karar verince sıradaki öğe kendiliğinden seçilir: Y, Y, N… ile dört izin birkaç saniyede biter. Sıra, ajanın ne kadar süredir beklediğine göre.</div>
+</body>
+</html>

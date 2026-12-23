@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>08 · İnceleme: parça parça kabul</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .nu { color: var(--syn-num); }
+  .rv { flex: 1; min-height: 0; display: grid; grid-template-columns: 296px 1fr; }
+  .chg { border-right: 1px solid var(--line-1); background: var(--bg-1); padding: 8px; display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
+  .grp { display: flex; align-items: center; gap: 8px; padding: 10px 6px 6px; }
+  .grp .nm { font-weight: var(--w-semi); }
+  .grp .pr { margin-left: auto; font-size: var(--t-meta); color: var(--tx-3); }
+  .grp .meter { width: 100%; }
+  .prog { padding: 0 6px 6px 36px; }
+  .fl { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: center; height: 28px; padding: 0 8px 0 10px; border-radius: var(--r-sm); font-size: var(--t-ui); color: var(--tx-2); }
+  .fl .p { font-family: var(--font-mono); font-size: 11px; display: inline-flex; gap: 6px; color: var(--tx-3); }
+  .fl .p .a { color: var(--ok); } .fl .p .d { color: var(--err); }
+  .fl.on { background: var(--bg-sel); color: var(--tx-1); }
+  .fl .ic { color: var(--tx-3); }
+  .fl .ic.ink-ok { color: var(--ok); }
+  .fl .nm2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fl .nm2 span { color: var(--tx-3); }
+
+  .dv { overflow: hidden; padding: 12px 16px 0; display: flex; flex-direction: column; gap: 10px; background: var(--bg-1); }
+  .file { border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg-2); overflow: hidden; flex: none; }
+  .fh { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line-1); }
+  .fh .path { font: var(--w-medium) var(--t-code) var(--font-mono); }
+  .fh .p { font-family: var(--font-mono); font-size: 11px; display: inline-flex; gap: 6px; }
+  .fh .p .a { color: var(--ok); } .fh .p .d { color: var(--err); }
+  .fh .r { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .hunk { border-top: 1px solid var(--line-1); position: relative; }
+  .hunk:first-of-type { border-top: 0; }
+  .hh { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 8px 0 12px; background: var(--bg-3); font-size: var(--t-meta); color: var(--tx-3); }
+  .hh .rng { font-family: var(--font-mono); font-size: 11px; color: var(--tx-3); }
+  .hh .why { color: var(--tx-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .hh .why a { color: var(--info); text-decoration: underline; text-underline-offset: 2px; }
+  .hh .acts { margin-left: auto; display: flex; gap: 2px; flex: none; }
+  .hh .btn { height: 24px; padding: 0 8px; font-size: var(--t-meta); }
+  .hunk.cur { box-shadow: inset 0 0 0 2px var(--focus); border-radius: 2px; }
+  .hunk.cur .hh { background: color-mix(in srgb, var(--focus) 10%, var(--bg-3)); }
+  .hunk.done .hh { background: var(--ok-soft); color: var(--ok); }
+  .hunk.rej .hh { background: var(--err-soft); color: var(--err); }
+  .hunk.rej .dl span:last-child { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--err) 70%, transparent); opacity: .55; }
+  .dl { display: grid; grid-template-columns: 42px 42px 18px 1fr; font: var(--t-code)/var(--lh-code) var(--font-mono); white-space: pre; color: var(--syn-var); }
+  .dl > span:nth-child(-n+2) { color: var(--tx-4); text-align: right; padding-right: 8px; }
+  .dl > span:nth-child(3) { color: var(--tx-4); text-align: center; }
+  .dl.add { background: var(--diff-add); } .dl.add > span:nth-child(3) { color: var(--ok); }
+  .dl.del { background: var(--diff-del); } .dl.del > span:nth-child(3) { color: var(--err); }
+  .dl .w-add { background: var(--diff-add-strong); border-radius: 2px; }
+  .dl .w-del { background: var(--diff-del-strong); border-radius: 2px; }
+  .thread { margin: 6px 12px 10px 102px; border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-1); font-size: var(--t-ui); line-height: 19px; overflow: hidden; }
+  .cm-row { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 10px 12px; }
+  .cm-row + .cm-row { border-top: 1px solid var(--line-1); }
+  .cm-row .who { font-weight: var(--w-semi); }
+  .cm-row .who span { color: var(--tx-3); font-weight: var(--w-regular); font-size: var(--t-meta); margin-left: 6px; }
+  .me { width: 22px; height: 22px; border-radius: 50%; background: var(--bg-4); display: grid; place-items: center; color: var(--tx-2); }
+  .thread .foot { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--line-1); background: var(--bg-2); align-items: center; }
+  .thread code { font: 12px var(--font-mono); color: var(--syn-kw); background: var(--bg-3); padding: 1px 4px; border-radius: 4px; }
+
+  .canvas-bar > * { flex: none; white-space: nowrap; }
+  .canvas-bar > .grow { flex: 1; }
+  .hh .rng { white-space: nowrap; flex: none; }
+  .keys { height: 32px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 14px; border-top: 1px solid var(--line-1); background: var(--bg-0); color: var(--tx-3); font-size: var(--t-meta); }
+  .keys span { display: inline-flex; align-items: center; gap: 6px; }
+</style>
+</head>
+<body>
+<div class="win">
+
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">2</span></button>
+      <button class="ibtn" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+
+  <div class="win-body">
+    <nav class="rail" aria-label="Filo">
+      <div class="rail-new"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button></div>
+      <a class="nav attn"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">2</span></a>
+      <a class="nav"><i class="ic ic-grid"></i>Ajanlar<span class="kbd">⌘0</span></a>
+      <a class="nav on"><i class="ic ic-diff"></i>İnceleme<span class="badge quiet">7</span></a>
+      <a class="nav"><i class="ic ic-code"></i>Kod</a>
+      <a class="nav"><i class="ic ic-board"></i>Projeler</a>
+      <a class="nav"><i class="ic ic-clock"></i>İşler</a>
+      <a class="nav"><i class="ic ic-globe"></i>Önizleme</a>
+
+      <div class="rail-h">kumbara<span class="tx-4">· 6</span></div>
+      <div class="rail-scroll">
+        <div class="agent c1"><div class="av sm run">ÖA</div><span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span><span class="ln"><span class="v">Düzenliyor</span> kur.ts</span></div>
+        <div class="agent c2"><div class="av sm">TO</div><span class="nm ell">Test onarımı</span><span class="right"><span class="dot wait"></span></span><span class="ln wait">İzin istiyor · 4 dk</span></div>
+        <div class="agent c3"><div class="av sm">ET</div><span class="nm ell">Erişilebilirlik taraması</span><span class="right"><i class="ic xs ic-check ink-ok"></i></span><span class="ln done">Bitti · inceleniyor</span></div>
+        <div class="agent c4"><div class="av sm run">HB</div><span class="nm ell">Harita bileşeni</span><span class="right"><span class="kbd">⌘4</span></span><span class="ln"><span class="v">Okuyor</span> MapView.tsx</span></div>
+        <div class="agent c5"><div class="av sm">BY</div><span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span><span class="ln" style="color:var(--info)">Sırada · 21:40</span></div>
+        <div class="agent c6"><div class="av sm">BG</div><span class="nm ell">Belge güncelleme</span><span class="right"></span><span class="ln">Boşta · 1 sa önce</span></div>
+      </div>
+      <div class="rail-foot">
+        <div class="usage"><i class="ic xs ic-user"></i><span>Kişisel · Claude</span><span class="num">%62</span><div class="meter"><i style="width:62%"></i><span class="tick" style="left:80%"></span></div></div>
+        <div class="usage"><i class="ic xs ic-user"></i><span>İş · Codex</span><span class="num">%91</span><div class="meter hi"><i style="width:91%"></i></div></div>
+      </div>
+    </nav>
+
+    <main class="canvas">
+      <div class="canvas-bar">
+        <span class="title">İnceleme</span>
+        <span class="tx-3 t-meta num">16 parça · 6 kabul · 1 ret</span>
+        <span class="grow"></span>
+        <div class="seg" aria-label="Görünüm"><span>Yan yana</span><span class="on">Tek sütun</span></div>
+        <span class="chip on"><i class="ic xs ic-filter"></i>Yalnız kabul edilmemiş</span>
+        <span class="chip"><i class="ic xs ic-check ink-ok"></i>Testler <b>212 geçti</b> · 1 atlandı</span>
+        <span class="sep" style="margin:10px 2px"></span>
+        <button class="btn sm"><i class="ic xs ic-branch"></i>Commit hazırla</button>
+        <button class="btn sm primary">Kabul edilenleri uygula · 6 parça<span class="kbd">⌘Enter</span></button>
+      </div>
+
+      <div class="rv">
+        <!-- DEĞİŞİKLİK LİSTESİ -->
+        <aside class="chg" aria-label="Değişen dosyalar">
+          <div class="field" style="margin:2px 2px 4px"><i class="ic sm ic-search tx-3"></i><span class="ph">Dosya ya da ajan süz</span></div>
+
+          <div class="grp c1"><div class="av sm run">ÖA</div><span class="nm">Ödeme akışı</span><span class="pr num">4/9 parça</span></div>
+          <div class="prog"><div class="meter ok"><i style="width:44%"></i></div></div>
+          <div class="fl on"><i class="ic sm ic-file"></i><span class="nm2">sepet.ts <span>sepet/</span></span><span class="p"><span class="a">+8</span><span class="d">−9</span>2/3</span></div>
+          <div class="fl"><i class="ic sm ic-x ink-err"></i><span class="nm2">yuvarla.ts <span>para/</span></span><span class="p"><span class="a">+18</span><span class="d">−2</span>1 ret</span></div>
+          <div class="fl"><i class="ic sm ic-file"></i><span class="nm2">kur.ts <span>para/</span></span><span class="p"><span class="a">+3</span><span class="d">−5</span>0/2</span></div>
+          <div class="fl"><i class="ic sm ic-check ink-ok"></i><span class="nm2">OdemeOzeti.tsx <span>ozet/</span></span><span class="p"><span class="a">+2</span><span class="d">−6</span>2/2</span></div>
+          <div class="fl"><i class="ic sm ic-file"></i><span class="nm2">sepet.test.ts <span>sepet/</span></span><span class="p"><span class="a">+41</span>0/1</span></div>
+
+          <div class="grp c3"><div class="av sm">ET</div><span class="nm">Erişilebilirlik taraması</span><span class="pr num">2/5 parça</span></div>
+          <div class="prog"><div class="meter ok"><i style="width:40%"></i></div></div>
+          <div class="fl"><i class="ic sm ic-file"></i><span class="nm2">OdemeFormu.tsx <span>form/</span></span><span class="p"><span class="a">+24</span><span class="d">−11</span>1/3</span></div>
+          <div class="fl"><i class="ic sm ic-check ink-ok"></i><span class="nm2">renkler.ts <span>tema/</span></span><span class="p"><span class="a">+2</span><span class="d">−2</span>1/1</span></div>
+          <div class="fl"><i class="ic sm ic-file"></i><span class="nm2">odak.test.tsx <span>form/</span></span><span class="p"><span class="a">+38</span>0/1</span></div>
+
+          <div class="grp c2"><div class="av sm">TO</div><span class="nm">Test onarımı</span><span class="pr num">0/2 parça</span></div>
+          <div class="prog"><div class="meter ok"><i style="width:0%"></i></div></div>
+          <div class="fl"><i class="ic sm ic-file"></i><span class="nm2">odeme.test.ts <span>api/</span></span><span class="p"><span class="a">+4</span><span class="d">−4</span>0/2</span></div>
+          <div class="grow"></div>
+          <div class="row t-meta tx-3" style="padding:8px 6px"><i class="ic xs ic-info"></i>Kabul, dosyayı diske yazar; commit ayrı adımdır.</div>
+        </aside>
+
+        <!-- FARK -->
+        <section class="col" style="min-height:0">
+          <div class="dv grow fade-bottom">
+            <div class="file c1">
+              <div class="fh">
+                <div class="av xs">ÖA</div>
+                <span class="path">src/sepet/sepet.ts</span>
+                <span class="p"><span class="a">+8</span><span class="d">−9</span></span>
+                <span class="tx-3 t-meta">· 3 parça</span>
+                <div class="r">
+                  <button class="btn sm ghost"><i class="ic xs ic-code"></i>Kodda aç</button>
+                  <button class="btn sm ghost"><i class="ic xs ic-message"></i>Sohbet</button>
+                  <button class="btn sm">Dosyanın hepsini kabul et</button>
+                </div>
+              </div>
+
+              <div class="hunk done">
+                <div class="hh"><i class="ic sm ic-check"></i><span>Kabul edildi</span><span class="rng">@@ 1,3 +1,3 @@ import</span><span class="tx-3">· sen · 2 dk önce</span><div class="acts"><button class="btn sm ghost"><i class="ic xs ic-undo"></i>Geri al</button></div></div>
+              </div>
+
+              <div class="hunk cur">
+                <div class="hh">
+                  <span class="rng" style="color:var(--tx-2)">@@ 22,9 +22,11 @@ sepetToplami</span>
+                  <span class="why"><i class="ic xs ic-message"></i>“Yuvarlama tek yere taşındı, indirim olayı eklendi.” <a>sohbette gör</a></span>
+                  <div class="acts">
+                    <button class="btn ok"><i class="ic xs ic-check"></i>Kabul<span class="kbd">Y</span></button>
+                    <button class="btn danger"><i class="ic xs ic-x"></i>Ret<span class="kbd">N</span></button>
+                    <button class="btn"><i class="ic xs ic-message"></i>Sor<span class="kbd">S</span></button>
+                  </div>
+                </div>
+                <div class="dl"><span>22</span><span>22</span><span></span><span></span></div>
+                <div class="dl del"><span>23</span><span></span><span>−</span><span><span class="k">export function</span> <span class="f">sepetToplami</span>(sepet: <span class="ty">Sepet</span>): <span class="ty">Para</span> {</span></div>
+                <div class="dl add"><span></span><span>23</span><span>+</span><span><span class="cm">// Yuvarlama tek yerde: paraYuvarla (kuruş, yarım yukarı).</span></span></div>
+                <div class="dl add"><span></span><span>24</span><span>+</span><span><span class="k">export function</span> <span class="f">sepetToplami</span>(sepet: <span class="ty">Sepet</span><span class="w-add">, simdi = <span class="k">new</span> <span class="ty">Date</span>()</span>): <span class="ty">Para</span> {</span></div>
+                <div class="dl"><span>24</span><span>25</span><span></span><span>  <span class="k">const</span> ara = <span class="f">araToplam</span>(sepet);</span></div>
+                <div class="dl del"><span>25</span><span></span><span>−</span><span>  <span class="k">const</span> oran = sepet.indirimKodu ? <span class="f">indirimOrani</span>(sepet.indirimKodu) : <span class="nu">0</span>;</span></div>
+                <div class="dl del"><span>26</span><span></span><span>−</span><span>  <span class="k">const</span> toplam = <span class="w-del"><span class="f">Math</span>.<span class="f">round</span>(</span>ara * (<span class="nu">1</span> - oran)<span class="w-del"> * <span class="nu">100</span>) / <span class="nu">100</span></span>;</span></div>
+                <div class="dl add"><span></span><span>26</span><span>+</span><span>  <span class="k">const</span> kod = sepet.indirimKodu;</span></div>
+                <div class="dl add"><span></span><span>27</span><span>+</span><span>  <span class="k">const</span> indirim = kod ? <span class="f">indirimBul</span>(kod, simdi) : <span class="k">null</span>;</span></div>
+                <div class="dl add"><span></span><span>28</span><span>+</span><span>  <span class="k">const</span> oran = indirim?.oran ?? <span class="nu">0</span>;</span></div>
+                <div class="dl add"><span></span><span>29</span><span>+</span><span>  <span class="k">const</span> toplam = <span class="w-add"><span class="f">paraYuvarla</span>(</span>ara * (<span class="nu">1</span> - oran)<span class="w-add">)</span>;</span></div>
+                <div class="dl add"><span></span><span>30</span><span>+</span><span>  <span class="k">if</span> (kod) olay.<span class="f">yay</span>(<span class="s">'indirim'</span>, { kod, toplam });</span></div>
+                <div class="dl"><span>27</span><span>31</span><span></span><span>  <span class="k">return</span> toplam;</span></div>
+              </div>
+
+              <div class="hunk">
+                <div class="hh">
+                  <span class="rng">@@ 52,6 +56,8 @@ indirimUygula</span>
+                  <span class="why"><i class="ic xs ic-message"></i>“Süresi dolan kod sessizce yok sayılmasın, uyarı dönsün.” <a>sohbette gör</a></span>
+                  <div class="acts">
+                    <span class="st wait"><i class="ic ic-message"></i>Ajana sordun · yanıtladı</span>
+                  </div>
+                </div>
+                <div class="dl"><span>52</span><span>56</span><span></span><span><span class="k">export function</span> <span class="f">indirimUygula</span>(sepet: <span class="ty">Sepet</span>, kod: <span class="ty">string</span>) {</span></div>
+                <div class="dl add"><span></span><span>57</span><span>+</span><span>  <span class="k">const</span> indirim = <span class="f">indirimBul</span>(kod, <span class="k">new</span> <span class="ty">Date</span>());</span></div>
+                <div class="dl add"><span></span><span>58</span><span>+</span><span>  <span class="k">if</span> (indirim.bitis &lt; <span class="ty">Date</span>.<span class="f">now</span>()) <span class="k">return</span> { ...sepet, uyari: <span class="s">'kod-suresi-doldu'</span> };</span></div>
+                <div class="thread">
+                  <div class="cm-row"><span class="me"><i class="ic xs ic-user"></i></span><div><div class="who">Sen<span>58. satır · 1 dk önce</span></div>Burada <code>indirimBul</code> null gelirse? Kod hiç yoksa <code>.bitis</code> patlar.</div></div>
+                  <div class="cm-row c1"><div class="av sm">ÖA</div><div><div class="who" style="color:var(--a1)">Ödeme akışı<span>şimdi</span></div>Haklısın. <code>indirim?.bitis</code> ile koruyup, kod yoksa <code>'kod-gecersiz'</code> uyarısı döndüreyim; bir de test ekliyorum.</div></div>
+                  <div class="foot"><button class="btn sm primary">Düzeltsin</button><button class="btn sm">Ben düzeltirim</button><span class="grow"></span><span class="t-meta tx-3">Yanıtla…</span><span class="kbd">R</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="file c1">
+              <div class="fh">
+                <div class="av xs">ÖA</div>
+                <span class="path">src/para/yuvarla.ts</span>
+                <span class="p"><span class="a">+18</span><span class="d">−2</span></span>
+                <div class="r"><button class="btn sm ghost"><i class="ic xs ic-code"></i>Kodda aç</button></div>
+              </div>
+              <div class="hunk rej">
+                <div class="hh"><i class="ic sm ic-x"></i><span>Reddedildi</span><span class="rng">@@ 1,4 +1,20 @@</span><span class="tx-3">· ajana bildirildi: “Bankacı yuvarlaması istemiyoruz”</span><div class="acts"><button class="btn sm ghost"><i class="ic xs ic-undo"></i>Geri al</button></div></div>
+                <div class="dl add"><span></span><span>1</span><span>+</span><span><span class="cm">/** Bankacı yuvarlaması: yarım değerleri çifte yuvarlar. */</span></span></div>
+                <div class="dl add"><span></span><span>2</span><span>+</span><span><span class="k">export function</span> <span class="f">paraYuvarla</span>(tutar: <span class="ty">number</span>): <span class="ty">Para</span> {</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="keys">
+            <span><span class="kbd">J</span><span class="kbd">K</span>sonraki / önceki parça</span>
+            <span><span class="kbd">Y</span>kabul</span>
+            <span><span class="kbd">N</span>ret</span>
+            <span><span class="kbd">S</span>sor, satıra yorum</span>
+            <span><span class="kbd">⇧J</span>sonraki dosya</span>
+            <span><span class="kbd">⌘Enter</span>kabul edilenleri uygula</span>
+            <span class="grow" style="flex:1"></span>
+            <span><span class="kbd">Esc</span>kapat</span>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<span class="note" style="left:268px;top:600px;max-width:250px">Her parçanın başında ajanın kendi “neden”i durur; tıklayınca sohbetteki mesaja gider.</span>
+</body>
+</html>

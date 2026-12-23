@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>24 · Türkçe ve İngilizce metin uzunlukları</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .sheet { display: grid; grid-template-columns: 330px 1fr; min-height: 0; background: var(--bg-1); }
+  .rules { border-right: 1px solid var(--line-1); padding: 20px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; background: var(--bg-0); }
+  .rule { display: grid; grid-template-columns: 20px 1fr; gap: 2px 10px; }
+  .rule .ic { color: var(--tx-3); margin-top: 2px; }
+  .rule b { font-weight: var(--w-semi); }
+  .rule span.d { grid-column: 2; color: var(--tx-3); font-size: var(--t-meta); line-height: var(--lh-meta); }
+  .cmp { padding: 16px 20px; display: grid; grid-template-columns: 150px 1fr 1fr; gap: 12px 20px; align-content: start; overflow: hidden; }
+  .cmp .h { font-weight: var(--w-semi); display: flex; align-items: center; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line-1); }
+  .cmp .rl { color: var(--tx-3); font-size: var(--t-meta); padding-top: 6px; }
+  .cmp .rl b { display: block; color: var(--tx-2); font-size: var(--t-ui); }
+  .len { display: inline-flex; align-items: center; gap: 4px; font-size: var(--t-micro); color: var(--tx-3); margin-top: 6px; }
+  .len i { display: inline-block; height: 4px; border-radius: 2px; background: var(--tx-4); }
+  .len.tr i { background: var(--ember); }
+  .box { background: var(--bg-2); border: 1px solid var(--line-1); border-radius: var(--r-md); padding: 8px; }
+  .w-rail { width: 232px; padding: 4px; background: var(--bg-0); }
+  .w-perm { width: 100%; max-width: 430px; }
+  .toastx { width: 100%; max-width: 380px; background: var(--bg-3); border-radius: var(--r-lg); padding: 10px 12px; display: grid; grid-template-columns: 22px 1fr; gap: 2px 8px; box-shadow: var(--shadow-2); }
+  .toastx .ic { margin-top: 2px; }
+  .toastx .acts { grid-column: 2; display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .fmt { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: var(--t-ui); }
+  .fmt span:nth-child(odd) { color: var(--tx-3); }
+  .setrow { display: flex; align-items: center; gap: 12px; padding: 8px 10px; }
+  .setrow .grow .d { color: var(--tx-3); font-size: var(--t-meta); }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <span class="crumb"><i class="ic sm ic-lang"></i><b>Dil ve metin uzunluğu</b><span class="tx-4">·</span>tasarım kuralları</span>
+    <div class="tb-right"><div class="seg"><span class="on">Yan yana</span><span>Yalnız TR</span><span>Yalnız EN</span><span>Sözde dil +40%</span></div></div>
+  </header>
+  <div class="sheet">
+    <aside class="rules">
+      <div class="t-h2">Türkçe önce tasarlanır</div>
+      <p class="tx-3" style="font-size:var(--t-meta);line-height:var(--lh-meta)">Türkçe metinler İngilizceden ortalama %20–35 uzun; ekler kelimeyi uzatır ve bölünemez. Her ekran önce Türkçeyle çizilir, sonra İngilizce ve %40 uzatılmış sözde dille denetlenir.</p>
+      <div class="rule"><i class="ic ic-expand"></i><b>Düğmeler sabit genişlikte değil</b><span class="d">Genişliği metin belirler. Sığmazsa düğme satırı alta kayar; eylem adı asla "…" ile kesilmez.</span></div>
+      <div class="rule"><i class="ic ic-more"></i><b>Kesme yalnız kullanıcı verisinde</b><span class="d">Dosya yolu, ajan adı, dal adı ortadan kısaltılabilir (<span class="mono" style="font-size:11px">src/…/sepet.ts</span>); tam hâli araç ipucunda.</span></div>
+      <div class="rule"><i class="ic ic-hash"></i><b>Büyük harf etiket yok</b><span class="d">i → İ, ı → I dönüşümü yazı tipine ve dile bağlı. Bölüm başlıkları cümle düzeninde, küçük ve kalın.</span></div>
+      <div class="rule"><i class="ic ic-swap"></i><b>Ekler kod tarafında</b><span class="d">"Kişisel'e devret", "İş'ten yap": ünlü uyumu ve kesme işareti ICU mesaj biçimiyle, birleştirilmiş dizgeyle değil.</span></div>
+      <div class="rule"><i class="ic ic-calendar"></i><b>Sayı, tarih, yüzde yerel</b><span class="d">%62 ↔ 62% · 1,5 GB ↔ 1.5 GB · 23 Ara Çar ↔ Wed, Dec 23 · 24 saat ↔ 12 saat (sistemden).</span></div>
+      <div class="rule"><i class="ic ic-keyboard"></i><b>Kısayol harfleri dile bağlı değil</b><span class="d">Y/N/A her iki dilde aynı fiziksel tuş; düğmede hep yazılı durur, böylece ezber gerekmez.</span></div>
+      <div class="rule"><i class="ic ic-check"></i><b>Denetim</b><span class="d">Her ekranın görünüm testi TR, EN ve sözde dilde koşar; taşan metin testi düşürür.</span></div>
+    </aside>
+
+    <section class="cmp">
+      <span></span>
+      <div class="h"><span class="tag">TR</span>Türkçe</div>
+      <div class="h"><span class="tag">EN</span>English</div>
+
+      <div class="rl"><b>Ray satırı</b>232 px, iki satır</div>
+      <div class="box w-rail">
+        <div class="agent c2"><div class="av sm">TO</div><span class="nm ell">Test onarımı</span><span class="right"><span class="dot wait"></span></span><span class="ln wait">İzin istiyor · 2 dk</span></div>
+        <div class="agent c5"><div class="av sm">BY</div><span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span><span class="ln" style="color:var(--info)">Sırada · hesap 21:40'ta açılır</span></div>
+        <div class="len tr"><i style="width:120px"></i>+28%</div>
+      </div>
+      <div class="box w-rail">
+        <div class="agent c2"><div class="av sm">TF</div><span class="nm ell">Test fix</span><span class="right"><span class="dot wait"></span></span><span class="ln wait">Needs permission · 2 min</span></div>
+        <div class="agent c5"><div class="av sm">DU</div><span class="nm ell">Dependency upgrade</span><span class="right"><span class="dot queue"></span></span><span class="ln" style="color:var(--info)">Queued · account opens 9:40 PM</span></div>
+        <div class="len"><i style="width:94px"></i>temel</div>
+      </div>
+
+      <div class="rl"><b>İzin kartı</b>en dar bölmede 430 px; düğmeler alta kayabilir</div>
+      <div class="perm w-perm">
+        <div class="hd"><i class="ic ic-file"></i>Dosyaya yazmak istiyor<span class="risk mid" style="margin-left:auto">Orta risk</span></div>
+        <div class="what">.env.ornek · 3 satır eklenecek</div>
+        <div class="acts"><button class="btn sm primary">Bir kez izin ver<span class="kbd">Y</span></button><button class="btn sm">Bu klasörde hep izin ver<span class="kbd">A</span></button><button class="btn sm ghost">Reddet<span class="kbd">N</span></button></div>
+      </div>
+      <div class="perm w-perm">
+        <div class="hd"><i class="ic ic-file"></i>Wants to write a file<span class="risk mid" style="margin-left:auto">Medium risk</span></div>
+        <div class="what">.env.example · 3 lines to add</div>
+        <div class="acts"><button class="btn sm primary">Allow once<span class="kbd">Y</span></button><button class="btn sm">Always in this folder<span class="kbd">A</span></button><button class="btn sm ghost">Deny<span class="kbd">N</span></button></div>
+      </div>
+
+      <div class="rl"><b>Bildirim</b>380 px, en çok iki eylem</div>
+      <div class="toastx"><i class="ic ic-alert ink-ember"></i><b>İş · Codex hesabının 5 saatlik sınırı doldu</b><span class="tx-3 t-meta" style="grid-column:2">2 iş sırada; 19:50'de yenilenince sırayla başlatırım.</span><div class="acts"><button class="btn sm primary">Kişisel'e devret</button><button class="btn sm ghost">Hesaplar</button></div></div>
+      <div class="toastx"><i class="ic ic-alert ink-ember"></i><b>Work · Codex hit its 5-hour limit</b><span class="tx-3 t-meta" style="grid-column:2">2 tasks queued; they start in order when it resets at 7:50 PM.</span><div class="acts"><button class="btn sm primary">Hand over to Personal</button><button class="btn sm ghost">Accounts</button></div></div>
+
+      <div class="rl"><b>Ayar satırı</b>açıklama iki satıra kadar</div>
+      <div class="box setrow"><div class="grow"><div>Çalışırken yazdığını sıraya al</div><div class="d">Ajan bir adımı bitirince mesajın gönderilir; araya girmek için ⌘↵.</div></div><span class="toggle on"></span></div>
+      <div class="box setrow"><div class="grow"><div>Queue messages while working</div><div class="d">Your message is sent when the agent finishes a step; ⌘↵ to interrupt.</div></div><span class="toggle on"></span></div>
+
+      <div class="rl"><b>Biçimler</b>sistem yerel ayarından</div>
+      <div class="box fmt"><span>Yüzde</span><span class="num">%62 · %91</span><span>Boyut</span><span class="num">1,5 GB · 212 MB</span><span>Tarih</span><span>23 Ara Çar, 21:40</span><span>Süre</span><span>1 sa 20 dk · 14 sn</span><span>Para</span><span class="num">12,40 $</span></div>
+      <div class="box fmt"><span>Percent</span><span class="num">62% · 91%</span><span>Size</span><span class="num">1.5 GB · 212 MB</span><span>Date</span><span>Wed, Dec 23, 9:40 PM</span><span>Duration</span><span>1 h 20 min · 14 s</span><span>Money</span><span class="num">$12.40</span></div>
+
+      <div class="rl"><b>Bölme başlığı</b>dar bölmede sırayla gizlenir</div>
+      <div class="box" style="padding:0"><div class="pane-head c1" style="border:0"><div class="av sm">ÖA</div><span class="nm ell">Ödeme akışı</span><span class="meta ell">Claude Code · Kişisel · ajan/odeme-akisi</span><span class="st run" style="margin-left:auto"><span class="dot run" style="width:6px;height:6px;box-shadow:none"></span>Düzenliyor</span></div></div>
+      <div class="box" style="padding:0"><div class="pane-head c1" style="border:0"><div class="av sm">PF</div><span class="nm ell">Payment flow</span><span class="meta ell">Claude Code · Personal · agent/payment-flow</span><span class="st run" style="margin-left:auto"><span class="dot run" style="width:6px;height:6px;box-shadow:none"></span>Editing</span></div></div>
+      <div class="rl"><b>Boş durum</b>başlık bir satır, açıklama en çok iki</div>
+      <div class="box row" style="gap:12px;padding:12px"><div class="empty" style="padding:0;flex-direction:row;text-align:left;gap:12px"><div class="glyph" style="width:36px;height:36px"><i class="ic ic-inbox"></i></div><div><h3>Bekleyen bir şey yok</h3><p class="t-meta">Bir ajan izin ya da cevap isteyince burada sıraya girer.</p></div></div></div>
+      <div class="box row" style="gap:12px;padding:12px"><div class="empty" style="padding:0;flex-direction:row;text-align:left;gap:12px"><div class="glyph" style="width:36px;height:36px"><i class="ic ic-inbox"></i></div><div><h3>Nothing is waiting</h3><p class="t-meta">When an agent asks for permission or an answer, it lines up here.</p></div></div></div>
+    </section>
+  </div>
+</div>
+<div class="note" style="left:20px;top:820px;max-width:290px">Dar bölmede gizlenme sırası: önce dal adı, sonra hesap, sonra araç adı. Ajan adı ve durum hiç gizlenmez.</div>
+</body>
+</html>

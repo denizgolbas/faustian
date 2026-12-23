@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>05 · Odak: tek ajan</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .win-body { grid-template-columns: 56px 1fr; }
+  .irail { background: var(--bg-0); border-right: 1px solid var(--line-1); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0 12px; }
+  .irail .ibtn { width: 36px; height: 34px; }
+  .irail .ibtn.on { background: var(--bg-3); color: var(--tx-1); }
+  .irail .hr { width: 28px; margin: 6px 0; }
+  .irail .ag { position: relative; padding: 3px; border-radius: 10px; }
+  .irail .ag.on { box-shadow: 0 0 0 1.5px var(--c); }
+  .irail .ag .dot { position: absolute; right: 0; bottom: 0; width: 9px; height: 9px; box-shadow: 0 0 0 2px var(--bg-0); }
+  .irail .av { width: 30px; height: 30px; border-radius: 8px; font-size: 10.5px; }
+  .focusbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 364px; }
+  .main { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line-1); background: var(--bg-2); }
+  .read { width: 100%; max-width: 760px; margin: 0 auto; }
+  .plan { border: 1px solid var(--line-2); border-radius: var(--r-md); background: var(--bg-1); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: var(--t-ui); line-height: 20px; }
+  .plan .ph { display: flex; align-items: center; gap: 8px; font-weight: var(--w-semi); }
+  .plan .it { display: flex; align-items: center; gap: 10px; color: var(--tx-2); }
+  .plan .it.done { color: var(--tx-3); text-decoration: line-through; text-decoration-color: var(--tx-4); }
+  .plan .it.now { color: var(--tx-1); font-weight: var(--w-medium); }
+  .bx { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; flex: none; box-shadow: inset 0 0 0 1.5px var(--line-3); }
+  .it.done .bx { background: var(--ok-soft); box-shadow: none; color: var(--ok); }
+  .it.now .bx { box-shadow: inset 0 0 0 1.5px var(--c); }
+  .it.now .bx::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+  .qcard { border: 1px solid var(--ember-line); background: linear-gradient(180deg, var(--ember-soft), transparent 60%), var(--bg-2); border-radius: var(--r-md); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .qcard .hd { display: flex; align-items: center; gap: 8px; font-weight: var(--w-semi); font-size: var(--t-ui); }
+  .qcard .hd .ic { color: var(--ember-ink); }
+  .qcard .opt { font-size: var(--t-ui); line-height: 18px; }
+  .opt .n1 { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; background: var(--bg-4); color: var(--tx-2); font: 600 11px var(--font-ui); flex: none; }
+  .opt .d { color: var(--tx-3); font-size: var(--t-meta); }
+  .dock { display: flex; flex-direction: column; min-height: 0; background: var(--bg-1); }
+  .dock .tabs { background: var(--bg-1); }
+  .dock .tab { padding: 0 6px; gap: 6px; flex: 1 1 auto; justify-content: center; font-size: 12.5px; }
+  .composer.read { margin: 8px auto 12px; }
+  .dock .tab.on { background: var(--bg-1); }
+  .dock .tab.on::after { background: var(--bg-1); }
+  .dsec { padding: 12px 14px; border-bottom: 1px solid var(--line-1); display: flex; flex-direction: column; gap: 6px; }
+  .dsec .sh { display: flex; align-items: center; gap: 6px; font-size: var(--t-meta); font-weight: var(--w-semi); color: var(--tx-3); margin-bottom: 2px; }
+  .dsec .sh .a { margin-left: auto; font-weight: 400; }
+  .frow { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 6px; margin: 0 -6px; border-radius: var(--r-sm); font: 12px var(--font-mono); color: var(--tx-2); }
+  .frow.on { background: var(--bg-sel); color: var(--tx-1); }
+  .frow .p { color: var(--ok); } .frow .m { color: var(--err); }
+  .frow .ic { color: var(--tx-3); }
+  .frow .live { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
+  .thumb { height: 150px; border-radius: var(--r-md); border: 1px solid var(--line-2); overflow: hidden; position: relative; background:
+     linear-gradient(0deg, transparent 49%, var(--line-2) 50%, transparent 51%) 0 0/34px 34px,
+     linear-gradient(90deg, transparent 49%, var(--line-2) 50%, transparent 51%) 0 0/34px 34px, var(--bg-3); }
+  .thumb .road { position: absolute; height: 8px; background: var(--bg-4); border-radius: 4px; }
+  .thumb .mk { position: absolute; width: 14px; height: 14px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--a4); box-shadow: 0 0 0 2px var(--bg-2); }
+  .thumb .cap { position: absolute; left: 8px; bottom: 8px; }
+  .tail { font: 11.5px/18px var(--font-mono); color: var(--tx-3); background: var(--bg-0); border: 1px solid var(--line-1); border-radius: var(--r-sm); padding: 8px 10px; white-space: pre; overflow: hidden; }
+  .tail .ok { color: var(--ok); } .tail .w { color: var(--tx-1); }
+</style>
+</head>
+<body>
+<div class="win c4">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip" title="Telefon bağlı"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">2</span></button>
+      <button class="ibtn" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+  <div class="win-body">
+    <nav class="irail" aria-label="Filo (daraltılmış)">
+      <button class="ibtn" aria-label="Yeni ajan ⌘N"><i class="ic ic-plus"></i></button>
+      <button class="ibtn" aria-label="Bekleyenler ⌘I"><i class="ic ic-inbox" style="color:var(--ember-ink)"></i><span class="badge">2</span></button>
+      <button class="ibtn on" aria-label="Ajanlar ⌘0"><i class="ic ic-grid"></i></button>
+      <button class="ibtn" aria-label="İnceleme"><i class="ic ic-diff"></i></button>
+      <button class="ibtn" aria-label="Kod"><i class="ic ic-code"></i></button>
+      <button class="ibtn" aria-label="Projeler"><i class="ic ic-board"></i></button>
+      <button class="ibtn" aria-label="İşler"><i class="ic ic-clock"></i></button>
+      <div class="hr"></div>
+      <div class="ag c1"><div class="av sm run">ÖA</div><span class="dot run"></span></div>
+      <div class="ag c2"><div class="av sm">TO</div><span class="dot wait"></span></div>
+      <div class="ag c3"><div class="av sm">ET</div><span class="dot done"></span></div>
+      <div class="ag on c4"><div class="av sm run">HB</div><span class="dot wait"></span></div>
+      <div class="ag c5"><div class="av sm">BY</div><span class="dot queue" style="background:var(--bg-0)"></span></div>
+      <div class="ag c7"><div class="av sm run">KÖ</div><span class="dot run"></span></div>
+      <span class="grow"></span>
+      <button class="ibtn" aria-label="Kenar çubuğunu aç"><i class="ic ic-sidebar"></i></button>
+    </nav>
+    <main class="canvas">
+      <div class="canvas-bar">
+        <div class="av sm">HB</div>
+        <span class="title">Harita bileşeni</span>
+        <span class="tx-3 t-meta row" style="gap:6px">OpenCode · Kişisel · <i class="ic xs ic-branch"></i><span class="mono" style="font-size:11px">ajan/harita</span> · 9 dk</span>
+        <span class="st wait"><i class="ic ic-question"></i>Sana soruyor</span>
+        <span class="grow"></span>
+        <span class="chip"><i class="ic xs ic-focus"></i>Odak · <b>Esc</b> ile ızgaraya dön</span>
+        <div class="seg" role="tablist" aria-label="Düzen">
+          <span><i class="ic xs ic-grid"></i>Izgara</span>
+          <span><i class="ic xs ic-stack"></i>Yığın</span>
+          <span class="on"><i class="ic xs ic-focus"></i>Odak</span>
+        </div>
+        <button class="ibtn" aria-label="Durdur"><i class="ic ic-stop"></i></button>
+        <button class="ibtn" aria-label="Diğer"><i class="ic ic-more"></i></button>
+      </div>
+      <div class="focusbody">
+        <section class="main">
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat read">
+              <div class="m-user">Harita yakınlaştırınca işaretler titriyor. Nedenini bul, önce bana planı göster.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-search"></i><span class="v">Aradı</span><span class="f">useMarkers</span><span>· 3 sonuç</span><span class="t">2 sn</span></div>
+                <div class="step"><i class="ic xs ic-eye"></i><span class="v">Okudu</span><span class="f">harita/useMarkers.ts</span>, <span class="f">harita/MapView.tsx</span>, <span class="f">harita/kume.ts</span><span class="t">6 sn</span></div>
+                <div class="step"><i class="ic xs ic-terminal"></i><span class="v">Çalıştırdı</span><span class="f">pnpm vitest harita --run</span><span class="ink-ok">· 18 geçti</span><span class="t">11 sn</span></div>
+              </div>
+              <div class="m-agent"><p>Nedeni buldum. <code>useMarkers</code> her yakınlaştırmada işaret dizisini yeniden kuruyor ve React anahtarı dizinin sırası: <code>key={i}</code>. Kümeleme sırası değişince her işaret başka bir öğeye bağlanıyor, bu yüzden bir kare boyunca yanlış yerde çiziliyor.</p><p>Planım:</p></div>
+              <div class="plan">
+                <div class="ph"><i class="ic sm ic-checks"></i>Plan<span class="tx-3 t-meta" style="font-weight:400">· 1 / 4 · onayını bekliyor</span></div>
+                <div class="it done"><span class="bx"><i class="ic xs ic-check"></i></span>Titremeyi yeniden üreten bir test yaz (şu an düşüyor)</div>
+                <div class="it now"><span class="bx"></span>Anahtarı işaretin kimliğine bağla: <code>key={m.id}</code></div>
+                <div class="it"><span class="bx"></span>Küme hesabını <code>useMemo</code> ile yalnız sınırlar değişince yap</div>
+                <div class="it"><span class="bx"></span>Mobilde 60 kare/sn ölçümü al, önce/sonra yaz</div>
+              </div>
+              <div class="qcard">
+                <div class="hd"><i class="ic ic-question"></i>Küme hesabını nereye taşıyayım?<span class="tx-3 t-meta" style="margin-left:auto;font-weight:400">ajan bekliyor · 1 dk</span></div>
+                <div class="opt on"><span class="n1">1</span><div class="col"><span>Bileşenin içinde kalsın, <code>useMemo</code> ile</span><span class="d">En küçük değişiklik · 1 dosya</span></div><span class="tag" style="margin-left:auto">Önerilen</span></div>
+                <div class="opt"><span class="n1">2</span><div class="col"><span>Ayrı bir web işçisine (worker) taşı</span><span class="d">Büyük haritalarda hızlı · 4 dosya, yeni derleme ayarı</span></div></div>
+                <div class="opt"><span class="n1">3</span><div class="col"><span>Sunucuda kümele, istemci yalnız çizsin</span><span class="d">harita-servisi'ne de dokunur · ayrı iş öğesi açılır</span></div></div>
+                <div class="row t-meta tx-3"><span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span>seç<span class="kbd">Enter</span>gönder<span class="kbd">R</span>kendi cevabını yaz</div>
+              </div>
+            </div>
+          </div>
+          <div class="composer read focus" style="width:calc(100% - 24px)">
+            <span class="ph">Cevabını yaz ya da 1–3 seç…</span>
+            <div class="bar">
+              <button class="ibtn sm" aria-label="Dosya ekle"><i class="ic sm ic-clip"></i></button>
+              <button class="ibtn sm" aria-label="Bağlam"><i class="ic sm ic-at"></i></button>
+              <span class="chip" style="height:20px"><i class="ic xs ic-checks"></i>Plan kipi açık</span>
+              <span class="send off"><i class="ic sm ic-send"></i></span>
+            </div>
+          </div>
+        </section>
+
+        <aside class="dock" aria-label="Bağlam">
+          <div class="tabs">
+            <span class="tab"><i class="ic sm ic-checks"></i>Plan</span>
+            <span class="tab on"><i class="ic sm ic-file"></i>Dosyalar<span class="badge quiet">5</span></span>
+            <span class="tab"><i class="ic sm ic-globe"></i>Önizleme</span>
+            <span class="tab"><i class="ic sm ic-terminal"></i>Terminal</span>
+          </div>
+          <div class="dsec">
+            <div class="sh">Değiştirdi<span class="a">2 dosya · <span class="ink-ok">+41</span> <span class="ink-err">−3</span></span></div>
+            <div class="frow on"><i class="ic sm ic-file"></i><span class="grow ell">harita/useMarkers.test.ts</span><span class="p">+38</span></div>
+            <div class="frow"><i class="ic sm ic-file"></i><span class="grow ell">harita/useMarkers.ts</span><span class="live" title="şu an"></span><span class="p">+3</span><span class="m">−3</span></div>
+            <div class="row" style="margin-top:4px"><button class="btn sm"><i class="ic xs ic-diff"></i>İncele<span class="kbd">⌘⇧R</span></button><button class="btn sm ghost">Kodda aç</button></div>
+          </div>
+          <div class="dsec">
+            <div class="sh">Okudu<span class="a">3 dosya</span></div>
+            <div class="frow"><i class="ic sm ic-eye"></i><span class="grow ell">harita/MapView.tsx</span><span class="tx-3">212 satır</span></div>
+            <div class="frow"><i class="ic sm ic-eye"></i><span class="grow ell">harita/kume.ts</span><span class="tx-3">88 satır</span></div>
+            <div class="frow"><i class="ic sm ic-eye"></i><span class="grow ell">harita/useMarkers.ts</span><span class="tx-3">64 satır</span></div>
+          </div>
+          <div class="dsec">
+            <div class="sh"><i class="ic xs ic-globe"></i>Önizleme<span class="a">localhost:5173/harita</span></div>
+            <div class="thumb">
+              <span class="road" style="left:-10px;top:48px;width:260px;transform:rotate(-8deg)"></span>
+              <span class="road" style="left:120px;top:-10px;width:8px;height:190px"></span>
+              <span class="mk" style="left:70px;top:70px"></span><span class="mk" style="left:160px;top:36px"></span><span class="mk" style="left:210px;top:96px"></span><span class="mk" style="left:96px;top:110px;background:var(--a2)"></span>
+              <span class="chip cap" style="height:20px"><i class="ic xs ic-refresh"></i>Sıcak yenilendi · 3 sn önce</span>
+            </div>
+          </div>
+          <div class="dsec">
+            <div class="sh"><i class="ic xs ic-terminal"></i>Terminal<span class="a">ajanın son komutu</span></div>
+            <div class="tail"><span class="w">$ pnpm vitest harita --run</span>
+ ✓ kume.test.ts (9)
+ ✓ MapView.test.tsx (9)
+ <span style="color:var(--err)">✗ useMarkers.test.ts › yakınlaşınca kimlik korunur</span>
+ Testler <span class="ok">18 geçti</span>, 1 düştü (beklenen)</div>
+          </div>
+          <div class="dsec" style="border-bottom:0">
+            <div class="sh">Bu oturum</div>
+            <div class="row t-meta tx-2" style="white-space:nowrap"><i class="ic xs ic-clock tx-3"></i>9 dk<span class="tx-4">·</span><i class="ic xs ic-cpu tx-3"></i>18 bin token<span class="tx-4">·</span><i class="ic xs ic-gauge tx-3"></i>Kişisel %62</div>
+          </div>
+        </aside>
+        <div class="note" style="left:64px;top:620px;max-width:116px">Odakta ray simge şeridine iner; renkli nokta durumdur. ⌘⇧Enter odağı açar/kapatır.</div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

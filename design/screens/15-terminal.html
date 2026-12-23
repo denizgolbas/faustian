@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>15 · Terminal çekmecesi</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .panes { grid-template-columns: 1.15fr 1fr; grid-template-rows: 1fr; padding-bottom: 0; }
+  .drawer { height: 452px; flex: none; display: flex; flex-direction: column; margin: 8px; border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--bg-0); overflow: hidden; box-shadow: var(--shadow-2); }
+  .resize { height: 6px; display: grid; place-items: center; margin-top: 2px; }
+  .resize i { width: 36px; height: 3px; border-radius: 2px; background: var(--line-3); }
+  .ttabs { height: 36px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--line-1); background: var(--bg-1); }
+  .tt { height: 28px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: var(--r-sm); color: var(--tx-3); white-space: nowrap; }
+  .tt.vis { color: var(--tx-1); background: var(--bg-3); }
+  .tt .ic { color: var(--tx-3); }
+  .tt .live { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  .tt.agent .ic { color: var(--c); }
+  .splits { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.1fr 1fr 1fr; }
+  .tp { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line-1); position: relative; }
+  .tp:last-child { border-right: 0; }
+  .tp.focused { box-shadow: inset 0 0 0 1px var(--focus); }
+  .th { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--line-1); font-size: var(--t-meta); color: var(--tx-2); }
+  .th b { color: var(--tx-1); font-weight: var(--w-medium); }
+  .th .r { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .tp.agent { box-shadow: inset 3px 0 0 var(--c); }
+  .tp.agent .th { background: color-mix(in srgb, var(--c) 8%, var(--bg-0)); }
+  .term { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; font: 12px/18px var(--font-mono); color: var(--tx-1); display: flex; flex-direction: column; justify-content: flex-end; }
+  .term > .tx { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .th { width: 100%; }
+  .g { color: var(--ok); } .r { color: var(--err); } .y { color: var(--a6); } .b { color: var(--info); } .m { color: var(--a1); } .cy { color: var(--a8); } .d { color: var(--tx-3); } .bo { font-weight: 700; }
+  .hl { background: color-mix(in srgb, var(--a6) 35%, transparent); color: var(--tx-1); border-radius: 2px; }
+  .hl.cur { background: var(--a6); color: var(--bg-0); }
+  .lnk { color: var(--info); text-decoration: underline; text-underline-offset: 2px; }
+  .cur-block { display: inline-block; width: 7px; height: 14px; background: var(--tx-1); vertical-align: -2px; }
+  .find { position: absolute; top: 36px; right: 10px; display: flex; align-items: center; gap: 4px; padding: 3px 3px 3px 8px; border-radius: var(--r-sm); background: var(--bg-3); border: 1px solid var(--line-2); box-shadow: var(--shadow-2); font-size: var(--t-meta); z-index: 2; }
+  .find .in { width: 110px; font-family: var(--font-mono); font-size: 11.5px; color: var(--tx-1); border-right: 1px solid var(--line-2); margin-right: 2px; }
+  .login { margin: 8px 0 4px; border: 1px solid var(--ember-line); background: var(--ember-soft); border-radius: var(--r-md); padding: 10px; font-family: var(--font-ui); font-size: var(--t-ui); line-height: 18px; white-space: normal; display: flex; flex-direction: column; gap: 8px; }
+  .login .hd { display: flex; align-items: center; gap: 8px; font-weight: var(--w-semi); }
+  .login .hd .ic { color: var(--ember-ink); }
+  .login .code { font: 600 13px var(--font-mono); letter-spacing: .08em; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 2px 8px; }
+</style>
+</head>
+<body>
+<div class="win">
+
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">2</span></button>
+      <button class="ibtn" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+
+  <div class="win-body">
+    <nav class="rail" aria-label="Filo">
+      <div class="rail-new"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button></div>
+      <a class="nav attn"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">1</span></a>
+      <a class="nav on"><i class="ic ic-grid"></i>Ajanlar<span class="kbd">⌘0</span></a>
+      <a class="nav"><i class="ic ic-diff"></i>İnceleme<span class="badge quiet">7</span></a>
+      <a class="nav"><i class="ic ic-code"></i>Kod</a>
+      <a class="nav"><i class="ic ic-board"></i>Projeler</a>
+      <a class="nav"><i class="ic ic-clock"></i>İşler</a>
+      <a class="nav"><i class="ic ic-globe"></i>Önizleme</a>
+
+      <div class="rail-h">kumbara<span class="tx-4">· 6</span></div>
+      <div class="rail-scroll">
+        <div class="agent on c1"><div class="av sm run">ÖA</div><span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span><span class="ln"><span class="v">Düzenliyor</span> kur.ts</span></div>
+        <div class="agent c2"><div class="av sm run">TO</div><span class="nm ell">Test onarımı</span><span class="right"><span class="kbd">⌘2</span></span><span class="ln"><span class="v">Çalıştırıyor</span> pnpm test</span></div>
+        <div class="agent c3"><div class="av sm">ET</div><span class="nm ell">Erişilebilirlik taraması</span><span class="right"><i class="ic xs ic-check ink-ok"></i></span><span class="ln done">Bitti · 3 dosya incelenecek</span></div>
+        <div class="agent c4"><div class="av sm run">HB</div><span class="nm ell">Harita bileşeni</span><span class="right"><span class="kbd">⌘4</span></span><span class="ln"><span class="v">Okuyor</span> MapView.tsx</span></div>
+        <div class="agent c5"><div class="av sm">BY</div><span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span><span class="ln" style="color:var(--info)">Sırada · 21:40</span></div>
+        <div class="agent c6"><div class="av sm">BG</div><span class="nm ell">Belge güncelleme</span><span class="right"><span class="dot wait"></span></span><span class="ln wait">Giriş bekliyor</span></div>
+        <div class="rail-h" style="padding-top:12px">harita-servisi<span class="tx-4">· 1</span><span class="chip" style="height:18px;margin-left:auto;padding:0 6px"><i class="ic xs ic-monitor"></i>ofis-linux</span></div>
+        <div class="agent c7"><div class="av sm run">KÖ</div><span class="nm ell">Karo önbelleği</span><span class="right"><span class="kbd">⌘7</span></span><span class="ln"><span class="v">Çalıştırıyor</span> cargo bench</span></div>
+      </div>
+      <div class="rail-foot">
+        <div class="usage"><i class="ic xs ic-user"></i><span>Kişisel · Claude</span><span class="num">%62</span><div class="meter"><i style="width:62%"></i><span class="tick" style="left:80%"></span></div></div>
+        <div class="usage"><i class="ic xs ic-user"></i><span>İş · Codex</span><span class="num">%91</span><div class="meter hi"><i style="width:91%"></i></div></div>
+      </div>
+    </nav>
+
+    <main class="canvas">
+      <div class="canvas-bar">
+        <span class="title">Ajanlar</span>
+        <span class="tx-3 t-meta">2 bölme · terminal açık</span>
+        <span class="grow"></span>
+        <div class="seg"><span class="on"><i class="ic xs ic-grid"></i>Izgara</span><span><i class="ic xs ic-stack"></i>Yığın</span><span><i class="ic xs ic-focus"></i>Odak</span></div>
+        <button class="ibtn on" aria-label="Terminal"><i class="ic ic-dock-b"></i></button>
+      </div>
+
+      <div class="panes">
+        <section class="pane c1">
+          <div class="pane-head">
+            <div class="av sm run">ÖA</div><span class="nm">Ödeme akışı</span>
+            <span class="meta"><span>Claude Code</span>·<span>Kişisel</span>·<i class="ic xs ic-branch"></i><span class="mono" style="font-size:11px">ajan/odeme-akisi</span></span>
+            <span class="st run" style="margin-left:6px"><span class="dot run" style="width:6px;height:6px;box-shadow:none"></span>Düzenliyor</span>
+            <div class="acts"><button class="ibtn sm"><i class="ic sm ic-stop"></i></button><button class="ibtn sm"><i class="ic sm ic-more"></i></button></div>
+          </div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-user">Sepet toplamında kuruş farkı çıkıyor; yuvarlamayı tek yere topla.</div>
+              <div class="m-agent">Yuvarlama üç yerde ayrı yapılıyor. <code>paraYuvarla()</code> yazıp hepsini ona bağlıyorum.</div>
+              <div class="m-agent">Sepet bağlandı. Şimdi <code>kur.ts</code>'deki çift yuvarlamayı kaldırıyorum.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">sepet/sepet.ts</span><span class="plus">+8</span><span class="minus">−9</span><span class="t">1 dk</span></div>
+                <div class="step live"><i class="ic xs ic-pencil"></i><span class="v">Düzenliyor</span><span class="f">para/kur.ts</span><span class="plus">+3</span><span class="minus">−5</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="composer sm"><span class="ph">Ajana yaz…</span></div>
+        </section>
+        <section class="pane c2">
+          <div class="pane-head">
+            <div class="av sm run">TO</div><span class="nm">Test onarımı</span>
+            <span class="meta"><span>Codex</span>·<span>İş</span></span>
+            <span class="st run" style="margin-left:6px"><i class="ic ic-terminal"></i>Komut çalışıyor</span>
+            <div class="acts"><button class="ibtn sm"><i class="ic sm ic-stop"></i></button><button class="ibtn sm"><i class="ic sm ic-more"></i></button></div>
+          </div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-user">Ödeme testleri CI'da ara ara düşüyor. Kararsız olanı bul ve düzelt.</div>
+              <div class="m-agent">Sahte saat 30 sn ilerlemiyordu; <code>odeme.test.ts</code>'i düzelttim.</div>
+              <div class="m-agent">İzin verdin, API testlerini çalıştırıyorum. Çıktıyı aşağıdaki terminalde canlı izleyebilirsin.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-shield"></i><span class="v">İzin verildi</span><span>bir kez · sen</span></div>
+                <div class="step live"><i class="ic xs ic-terminal"></i><span class="v">Çalıştırıyor</span><span class="f">pnpm test --filter api -- odeme</span><span class="t">0:14</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="composer sm"><span class="ph">Ajana yaz…</span></div>
+        </section>
+      </div>
+
+      <!-- TERMİNAL ÇEKMECESİ -->
+      <section class="drawer" aria-label="Terminal">
+        <div class="ttabs">
+          <span class="tt vis"><i class="ic sm ic-terminal"></i>dev sunucusu<span class="live" title="çalışıyor"></span></span>
+          <span class="tt vis agent c2"><i class="ic sm ic-terminal"></i>Test onarımı'nın terminali</span>
+          <span class="tt vis"><i class="ic sm ic-terminal"></i>zsh · kumbara<span class="dot wait" style="width:6px;height:6px;box-shadow:none"></span></span>
+          <span class="tt"><i class="ic sm ic-monitor"></i>ofis-linux · ssh</span>
+          <button class="ibtn sm" aria-label="Yeni terminal"><i class="ic sm ic-plus"></i></button>
+          <span class="grow"></span>
+          <span class="t-meta tx-3" style="margin-right:6px">3 bölme yan yana</span>
+          <button class="ibtn sm" aria-label="Böl"><i class="ic sm ic-split"></i></button>
+          <button class="ibtn sm" aria-label="Büyüt"><i class="ic sm ic-expand"></i></button>
+          <button class="ibtn sm" aria-label="Kapat"><i class="ic sm ic-chev-d"></i></button>
+          <span class="kbd" style="margin:0 4px">⌃`</span>
+        </div>
+        <div class="splits">
+          <!-- dev sunucusu -->
+          <div class="tp focused">
+            <div class="th"><i class="ic xs ic-play ink-ok"></i><b>pnpm dev</b><span class="tx-3">· 23 dk · port 5173</span><div class="r"><button class="ibtn sm" aria-label="Yeniden başlat"><i class="ic xs ic-refresh"></i></button><button class="ibtn sm" aria-label="Durdur"><i class="ic xs ic-stop"></i></button></div></div>
+            <div class="find"><i class="ic xs ic-search tx-3"></i><span class="in">hmr</span><span class="tx-3 num">3/12</span><button class="ibtn sm"><i class="ic xs ic-chev-u"></i></button><button class="ibtn sm"><i class="ic xs ic-chev-d"></i></button><button class="ibtn sm"><i class="ic xs ic-x"></i></button></div>
+            <div class="term"><div class="tx"><span class="d">&gt; kumbara@0.9.2 dev</span>
+<span class="d">&gt; vite --port 5173</span>
+
+  <span class="g bo">VITE</span> <span class="g">v6.2.0</span>  <span class="d">ready in</span> <span class="bo">412 ms</span>
+
+  <span class="g">➜</span>  <span class="bo">Local</span>:   <span class="lnk">http://localhost:5173/</span>
+  <span class="d">➜  Network: use --host to expose</span>
+
+<span class="d">13:58:40</span> <span class="cy">[<span class="hl">hmr</span>]</span> /src/form/OdemeFormu.tsx
+<span class="d">14:01:52</span> <span class="cy">[<span class="hl">hmr</span>]</span> /src/para/yuvarla.ts
+<span class="d">14:02:11</span> <span class="cy">[<span class="hl cur">hmr</span>]</span> /src/sepet/sepet.ts
+<span class="d">14:02:13</span> <span class="r bo">error</span> <span class="lnk">src/sepet/sepet.ts:27:41</span>
+  <span class="r">TS2531: Object is possibly 'null'.</span>
+  <span class="d">27 │</span>   const oran = indirim.oran ?? 0;
+  <span class="d">   │</span>                <span class="r">~~~~~~~</span>
+<span class="d">14:02:19</span> <span class="cy">[<span class="hl">hmr</span>]</span> /src/sepet/sepet.ts
+<span class="d">14:02:19</span> <span class="g">✓</span> <span class="d">hata giderildi</span>
+<span class="d">14:03:02</span> <span class="cy">[<span class="hl">hmr</span>]</span> /src/para/kur.ts <span class="d">(x2)</span></div></div>
+          </div>
+
+          <!-- ajanın terminali (salt okunur) -->
+          <div class="tp agent c2">
+            <div class="th"><div class="av xs">TO</div><b>Test onarımı</b><span class="chip" style="height:18px;padding:0 6px"><i class="ic xs ic-lock"></i>salt okunur · ajanın</span><div class="r"><button class="btn sm">Devral</button></div></div>
+            <div class="term"><div class="tx"><span class="m">$</span> pnpm test --filter api -- odeme
+
+<span class="d">&gt; @kumbara/api@0.9.2 test</span>
+<span class="d">&gt; vitest run odeme</span>
+
+ <span class="g">✓</span> odeme/sepet.test.ts <span class="d">(14)</span> <span class="d">212ms</span>
+ <span class="g">✓</span> odeme/indirim.test.ts <span class="d">(9)</span> <span class="d">88ms</span>
+ <span class="g">✓</span> odeme/odeme.test.ts <span class="d">(23)</span> <span class="d">1.4s</span>
+   <span class="g">✓</span> zaman aşımında yeniden dener
+   <span class="g">✓</span> 30 sn sonra iptal eder
+   <span class="y">↓</span> <span class="d">banka sandığı ile uçtan uca [atlandı]</span>
+ <span class="g">✓</span> odeme/iade.test.ts <span class="d">(11)</span> <span class="d">302ms</span>
+
+ <span class="d">Test Files</span>  <span class="g bo">4 passed</span> <span class="d">(4)</span>
+      <span class="d">Tests</span>  <span class="g bo">56 passed</span> <span class="d">|</span> <span class="y">1 skipped</span> <span class="d">(57)</span>
+   <span class="d">Duration</span>  2.31s
+
+<span class="d">ajan bu komutu bitirdi · çıkış 0 · 14:03:20</span></div></div>
+          </div>
+
+          <!-- zsh -->
+          <div class="tp">
+            <div class="th"><i class="ic xs ic-terminal tx-3"></i><b>zsh</b><span class="tx-3">· ~/kod/kumbara</span><div class="r"><button class="ibtn sm"><i class="ic xs ic-more"></i></button></div></div>
+            <div class="term"><div class="tx"><span class="b">~/kod/kumbara</span> <span class="d">on</span> <span class="m">main</span> <span class="g">❯</span> git status -s
+<span class="y"> M</span> src/sepet/sepet.ts
+<span class="y"> M</span> src/para/yuvarla.ts
+<span class="g">??</span> src/form/odak.test.tsx
+<span class="b">~/kod/kumbara</span> <span class="d">on</span> <span class="m">main</span> <span class="g">❯</span> claude login
+<span class="d">Opening browser to sign in…</span>
+<div class="login">
+  <div class="hd"><i class="ic sm ic-key"></i>Claude Code girişi bekliyor — tarayıcıda onayla</div>
+  <div class="tx-2 t-meta">Faustian girişi “Belge güncelleme” ajanının hesabına (İş · Claude) bağlayacak. Tarayıcı açılmadıysa kodu elle gir.</div>
+  <div class="row" style="flex-wrap:wrap"><span class="code">QWRT-8841</span><button class="btn sm primary"><i class="ic xs ic-external"></i>Tarayıcıyı aç</button><button class="btn sm ghost"><i class="ic xs ic-copy"></i>Kopyala</button><button class="btn sm ghost">İptal</button></div>
+</div><span class="d">Waiting for authorization…</span> <span class="cur-block"></span></div></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+<span class="note" style="left:470px;top:150px;max-width:300px">Ajanın çalıştırdığı komut kendi terminalinde, ajan renginde ve salt okunur akar. “Devral” onu senin terminaline çevirir; ajan durur.</span>
+</body>
+</html>

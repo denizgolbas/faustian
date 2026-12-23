@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>23 · Klavyeyle her şey</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .win-body { grid-template-columns: var(--w-rail) 1fr 400px; }
+  .panes { grid-template-columns: 1fr 1fr; grid-template-rows: 1.25fr 1fr; }
+  /* ipucu kipi: ⌘ basılı tutulunca 400 ms sonra görünür */
+  .hint { position: absolute; z-index: 20; height: 18px; padding: 0 6px; border-radius: 5px; background: var(--focus); color: var(--bg-0); font: 700 10.5px/18px var(--font-ui); box-shadow: 0 0 0 2px var(--bg-0), 0 4px 10px #0007; white-space: nowrap; }
+  .rel { position: relative; }
+  .dim .pane-body, .dim .rail-scroll .ln { opacity: .55; }
+  .hintbar { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-radius: var(--r-pill); background: var(--info-soft); border: 1px solid color-mix(in srgb, var(--focus) 40%, transparent); font-size: var(--t-meta); color: var(--tx-2); }
+  .hintbar b { color: var(--tx-1); }
+  /* sağ panel: kısayollar ve akışlar */
+  .side { background: var(--bg-1); border-left: 1px solid var(--line-1); display: flex; flex-direction: column; min-height: 0; }
+  .side-h { padding: 14px 16px 10px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line-1); }
+  .side-b { padding: 12px 16px; overflow: hidden; display: flex; flex-direction: column; gap: 14px; }
+  .keys { display: grid; grid-template-columns: 1fr auto; gap: 5px 10px; align-items: center; font-size: var(--t-ui); }
+  .keys .kbd { justify-self: end; }
+  .keys .g { grid-column: 1 / 3; margin-top: 6px; }
+  .flow { border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--bg-2); }
+  .flow .steps-k { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: var(--t-meta); color: var(--tx-3); }
+  .flow .steps-k .ic { color: var(--tx-4); width: 12px; height: 12px; }
+  .flow .steps-k .kbd { color: var(--tx-1); }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2 rel"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i><span class="hint" style="left:30px;top:24px">⌘O</span></button>
+    <div class="cmdfield rel"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span><span class="hint" style="right:4px;top:25px">⌘K</span></div>
+    <div class="tb-right">
+      <button class="ibtn rel"><i class="ic ic-bell"></i><span class="badge">2</span><span class="hint" style="left:-8px;top:28px">⌘⇧N</span></button>
+      <button class="ibtn rel"><i class="ic ic-gear"></i><span class="hint" style="left:4px;top:28px">⌘,</span></button>
+    </div>
+  </header>
+
+  <div class="win-body">
+    <nav class="rail dim" aria-label="Filo">
+      <div class="rail-new rel"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button></div>
+      <a class="nav attn rel"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">2</span><span class="hint" style="right:30px;top:6px">⌘I</span></a>
+      <a class="nav on"><i class="ic ic-grid"></i>Ajanlar<span class="kbd">⌘0</span></a>
+      <a class="nav rel"><i class="ic ic-diff"></i>İnceleme<span class="badge quiet">7</span><span class="hint" style="right:30px;top:6px">⌘⇧R</span></a>
+      <a class="nav rel"><i class="ic ic-code"></i>Kod<span class="hint" style="right:4px;top:6px">⌘P</span></a>
+      <a class="nav"><i class="ic ic-board"></i>Projeler</a>
+      <a class="nav"><i class="ic ic-clock"></i>İşler</a>
+      <a class="nav rel"><i class="ic ic-globe"></i>Önizleme<span class="hint" style="right:4px;top:6px">⌘⇧V</span></a>
+      <div class="rail-h">kumbara<span class="tx-4">· 6</span></div>
+      <div class="rail-scroll">
+        <div class="agent on c1 rel"><div class="av sm run">ÖA</div><span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span><span class="ln"><span class="v">Düzenliyor</span> sepet.ts</span></div>
+        <div class="agent c2 rel"><div class="av sm">TO</div><span class="nm ell">Test onarımı</span><span class="right"><span class="kbd">⌘2</span></span><span class="ln wait">İzin istiyor · 2 dk</span></div>
+        <div class="agent c3 rel"><div class="av sm">ET</div><span class="nm ell">Erişilebilirlik taraması</span><span class="right"><span class="kbd">⌘3</span></span><span class="ln done">Bitti · 3 dosya incelenecek</span></div>
+        <div class="agent c4 rel"><div class="av sm run">HB</div><span class="nm ell">Harita bileşeni</span><span class="right"><span class="kbd">⌘4</span></span><span class="ln"><span class="v">Okuyor</span> MapView.tsx</span></div>
+        <div class="agent c5 rel"><div class="av sm">BY</div><span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="kbd">⌘5</span></span><span class="ln" style="color:var(--info)">Sırada · 21:40</span></div>
+        <div class="agent c6 rel"><div class="av sm">BG</div><span class="nm ell">Belge güncelleme</span><span class="right"><span class="kbd">⌘6</span></span><span class="ln">Boşta</span></div>
+      </div>
+      <div class="rail-foot"><div class="row t-meta tx-3"><i class="ic xs ic-keyboard"></i>F6 · bölgeler arasında gez</div></div>
+    </nav>
+
+    <main class="canvas rel">
+      <div class="canvas-bar">
+        <span class="title">Ajanlar</span><span class="hintbar"><i class="ic sm ic-cmd"></i><b>⌘ basılı:</b> her hedefin kısayolu görünür · bırakınca kaybolur · <span class="kbd">?</span> tam liste</span><span class="grow"></span>
+        <div class="seg rel"><span class="on"><i class="ic xs ic-grid"></i>Izgara</span><span><i class="ic xs ic-stack"></i>Yığın</span><span><i class="ic xs ic-focus"></i>Odak</span><span class="hint" style="left:-2px;top:-12px">⌥⌘1</span><span class="hint" style="left:70px;top:-12px">⌥⌘2</span><span class="hint" style="left:136px;top:-12px">⌥⌘3</span></div>
+        <button class="ibtn rel"><i class="ic ic-split"></i><span class="hint" style="left:-4px;top:28px">⌘\</span></button>
+      </div>
+      <div class="panes">
+        <section class="pane focused c1 rel">
+          <span class="hint" style="left:10px;top:44px">⌘1</span>
+          <div class="pane-head"><div class="av sm run">ÖA</div><span class="nm">Ödeme akışı</span><span class="meta">Claude Code · Kişisel</span>
+            <div class="acts"><button class="ibtn sm rel"><i class="ic sm ic-stop"></i><span class="hint" style="left:-4px;top:26px">⌘.</span></button><button class="ibtn sm rel"><i class="ic sm ic-expand"></i><span class="hint" style="left:16px;top:26px">⌘⇧↵</span></button><button class="ibtn sm"><i class="ic sm ic-more"></i></button></div></div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-user">Önce bana sepet hesabının nerede yapıldığını göster.</div>
+              <div class="m-agent">Üç yerde: <code>sepet.ts</code>, <code>OdemeOzeti.tsx</code> ve <code>api/fatura.ts</code>. Üçü de kuruşu ayrı yuvarlıyor.</div>
+              <div class="m-user">Sepette indirim kodu kabul edilince toplamı yeniden hesapla.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-eye"></i><span class="v">Okudu</span><span>4 dosya</span></div>
+                <div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">para/yuvarla.ts</span><span class="plus">+18</span><span class="minus">−2</span></div>
+                <div class="step live"><i class="ic xs ic-pencil"></i><span class="v">Düzenliyor</span><span class="f">sepet/sepet.ts</span></div>
+              </div>
+              <div class="m-agent">Yuvarlamayı <code>paraYuvarla()</code> içinde topladım; sepet şimdi ona bağlanıyor.<span class="caret"></span></div>
+            </div>
+          </div>
+          <div class="composer sm focus rel"><span class="ph">Ajana yaz… <span class="tx-4">⌘L ile koddaki seçim buraya gelir</span></span><span class="hint" style="right:12px;top:-10px">⌘J · yazma kutusu</span></div>
+        </section>
+        <section class="pane attn c2 rel">
+          <span class="hint" style="left:10px;top:44px">⌘2</span>
+          <div class="pane-head"><div class="av sm">TO</div><span class="nm">Test onarımı</span><span class="meta">Codex · İş</span><span class="st wait" style="margin-left:6px"><i class="ic ic-shield"></i>İzin istiyor</span></div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-agent">Sahte saati düzelttim. Şimdi yalnız API testlerini çalıştırmak istiyorum.</div>
+              <div class="perm">
+                <div class="hd"><i class="ic ic-terminal"></i>Komut çalıştırmak istiyor</div>
+                <div class="what">pnpm test --filter api -- odeme</div>
+                <div class="acts rel">
+                  <button class="btn sm primary">Bir kez izin ver<span class="kbd">Y</span></button>
+                  <button class="btn sm">Bu komuta hep<span class="kbd">A</span></button>
+                  <button class="btn sm ghost">Reddet<span class="kbd">N</span></button>
+                </div>
+              </div>
+              <div class="t-meta tx-3">Tek harfli tuşlar yalnız kart odaktayken çalışır; yazma kutusundayken asla.</div>
+            </div>
+          </div>
+          <div class="composer sm"><span class="ph">Ajana yaz…</span></div>
+        </section>
+        <section class="pane c3 rel">
+          <span class="hint" style="left:10px;top:44px">⌘3</span>
+          <div class="pane-head"><div class="av sm">ET</div><span class="nm">Erişilebilirlik taraması</span><span class="meta">Gemini CLI · Kişisel</span><span class="st done" style="margin-left:6px"><i class="ic ic-check"></i>Bitti</span></div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-user">Ödeme formunu ekran okuyucu ve klavyeyle tara.</div>
+              <div class="steps"><div class="step"><i class="ic xs ic-eye"></i><span class="v">Okudu</span><span>9 dosya</span></div><div class="step"><i class="ic xs ic-terminal"></i><span class="v">Çalıştırdı</span><span class="f">pnpm test form</span><span class="ink-ok">· geçti</span></div></div>
+              <div class="m-agent">6 alanın etiketini ekledim, sekme sırasını düzelttim. 3 dosya değişti, testler geçti.</div>
+              <div class="row rel"><button class="btn sm primary"><i class="ic xs ic-diff"></i>İncele<span class="kbd">⌘⇧R</span></button><button class="btn sm">Hepsini kabul et</button><span class="grow"></span><button class="btn sm ghost rel">Arşivle<span class="hint" style="left:-8px;top:-14px">⌘⌫</span></button></div>
+            </div>
+          </div>
+        </section>
+        <section class="pane c4 rel">
+          <span class="hint" style="left:10px;top:44px">⌘4</span>
+          <div class="pane-head"><div class="av sm run">HB</div><span class="nm">Harita bileşeni</span><span class="meta">OpenCode · Kişisel</span><span class="st run" style="margin-left:6px"><span class="dot run" style="width:6px;height:6px;box-shadow:none"></span>Okuyor</span></div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat tight">
+              <div class="m-user">Yakınlaştırma düğmelerini sağ alta taşı.</div>
+              <div class="m-agent">Taşıdım; mobilde alt menünün üstünde kalıyor.</div>
+              <div class="m-user">Yakınlaştırınca işaretler titriyor. Önce planı göster.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-search"></i><span class="v">Aradı</span><span class="f">useMarkers</span><span>· 3 sonuç</span></div>
+                <div class="step live"><i class="ic xs ic-eye"></i><span class="v">Okuyor</span><span class="f">harita/MapView.tsx</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <aside class="side" aria-label="Kısayollar">
+      <div class="side-h"><i class="ic ic-keyboard"></i><span class="t-h3">Klavye</span><span class="grow"></span><span class="chip">VS Code düzeni</span></div>
+      <div class="side-b">
+        <div class="keys">
+          <span class="label g" style="margin-top:0">Her yerde</span>
+          <span>Komut paleti</span><span class="kbd">⌘K</span>
+          <span>Yeni ajan</span><span class="kbd">⌘N</span>
+          <span>Bekleyenler</span><span class="kbd">⌘I</span>
+          <span>Ajana git (sıradaki)</span><span class="row" style="gap:4px;justify-self:end"><span class="kbd">⌘1</span>…<span class="kbd">⌘9</span></span>
+          <span>Bölgeler: ray → bölmeler → yazma kutusu</span><span class="kbd">F6</span>
+          <span class="label g">Bölmeler</span>
+          <span>Izgara · Yığın · Odak</span><span class="row" style="gap:4px;justify-self:end"><span class="kbd">⌥⌘1</span><span class="kbd">2</span><span class="kbd">3</span></span>
+          <span>Bölmeye taşı (sol/sağ/üst/alt)</span><span class="kbd">⌃⌘←→↑↓</span>
+          <span>Odak kipini aç/kapat</span><span class="kbd">⌘⇧↵</span>
+          <span>Ajanı durdur</span><span class="kbd">⌘.</span>
+          <span class="label g">Karar verirken</span>
+          <span>Sonraki · önceki</span><span class="row" style="gap:4px;justify-self:end"><span class="kbd">J</span><span class="kbd">K</span></span>
+          <span>İzin ver / kabul et · hep · reddet</span><span class="row" style="gap:4px;justify-self:end"><span class="kbd">Y</span><span class="kbd">A</span><span class="kbd">N</span></span>
+          <span>Ajana sor · cevap yaz</span><span class="row" style="gap:4px;justify-self:end"><span class="kbd">S</span><span class="kbd">R</span></span>
+        </div>
+        <div class="label">Üç akış, fare olmadan</div>
+        <div class="flow">
+          <div class="row"><b>Sabah turu</b><span class="tx-3 t-meta">· 9 tuş, ~20 sn</span></div>
+          <div class="steps-k"><span class="kbd">⌘I</span>bekleyenler<i class="ic ic-chev-r"></i><span class="kbd">J</span><span class="kbd">J</span><i class="ic ic-chev-r"></i><span class="kbd">Y</span>izin<i class="ic ic-chev-r"></i><span class="kbd">⌘⇧R</span>inceleme<i class="ic ic-chev-r"></i><span class="kbd">Y</span><span class="kbd">Y</span><span class="kbd">N</span><i class="ic ic-chev-r"></i><span class="kbd">⌘↵</span>uygula</div>
+        </div>
+        <div class="flow">
+          <div class="row"><b>Aynı işi üç ajana ver</b><span class="tx-3 t-meta">· karşılaştır</span></div>
+          <div class="steps-k"><span class="kbd">⌘N</span>görevi yaz<i class="ic ic-chev-r"></i><span class="kbd">⇥</span>araç<i class="ic ic-chev-r"></i><span class="kbd">⌥3</span>×3<i class="ic ic-chev-r"></i><span class="kbd">⌘↵</span>başlat<i class="ic ic-chev-r"></i><span class="kbd">⌥⌘1</span>yan yana</div>
+        </div>
+        <div class="flow">
+          <div class="row"><b>Koddan ajana</b><span class="tx-3 t-meta">· seçimi sor</span></div>
+          <div class="steps-k"><span class="kbd">⌘P</span>sepet<i class="ic ic-chev-r"></i><span class="kbd">⇧↓</span>seç<i class="ic ic-chev-r"></i><span class="kbd">⌘L</span>ajana gönder<i class="ic ic-chev-r"></i>yaz <span class="kbd">↵</span><i class="ic ic-chev-r"></i><span class="kbd">Esc</span>koda dön</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div class="note" style="left:1056px;top:808px;max-width:360px">Tek harfli kısayollar (Y/A/N/J/K) yalnız kart ya da liste odaktayken çalışır; metin alanında hiçbir zaman.</div>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>25 · Erişilebilirlik: odak sırası ve kontrast</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+  .win-body { grid-template-columns: var(--w-rail) 1fr 460px; }
+  .rel { position: relative; }
+  .panes { grid-template-columns: 1fr; }
+  .ring { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .side { background: var(--bg-1); border-left: 1px solid var(--line-1); display: flex; flex-direction: column; gap: 14px; padding: 16px; overflow: hidden; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--t-meta); }
+  td, th { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--line-1); white-space: nowrap; }
+  th { color: var(--tx-3); font-weight: var(--w-semi); }
+  td.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: -1px; margin-right: 6px; box-shadow: inset 0 0 0 1px var(--line-3); }
+  .pass { color: var(--ok); font-weight: var(--w-semi); }
+  .grey { filter: grayscale(1); border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 4px; background: var(--bg-0); }
+  .sr { font: var(--t-meta)/var(--lh-meta) var(--font-mono); color: var(--tx-2); background: var(--bg-2); border: 1px solid var(--line-1); border-radius: var(--r-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .sr span::before { content: "› "; color: var(--tx-4); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2 rel"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i><span class="pin-n" style="left:-8px;top:-4px">1</span></button>
+    <div class="cmdfield rel" style="width:360px"><i class="ic sm ic-search"></i><span class="grow">Ara ya da komut…</span><span class="kbd">⌘K</span><span class="pin-n" style="right:-10px;top:-6px">2</span></div>
+    <div class="tb-right rel"><button class="ibtn"><i class="ic ic-bell"></i><span class="badge">2</span></button><button class="ibtn"><i class="ic ic-gear"></i></button><span class="pin-n" style="left:-24px;top:4px">3</span></div>
+  </header>
+
+  <div class="win-body">
+    <nav class="rail" aria-label="Filo">
+      <div class="rail-new rel"><button class="btn"><i class="ic sm ic-plus"></i>Yeni ajan<span class="grow"></span><span class="kbd">⌘N</span></button><span class="pin-n" style="right:-4px;top:-2px">4</span></div>
+      <a class="nav attn rel"><i class="ic ic-inbox"></i>Bekleyenler<span class="badge">2</span><span class="pin-n" style="right:30px;top:5px">5</span></a>
+      <a class="nav on"><i class="ic ic-grid"></i>Ajanlar</a>
+      <a class="nav"><i class="ic ic-diff"></i>İnceleme</a>
+      <a class="nav"><i class="ic ic-code"></i>Kod</a>
+      <div class="rail-h">kumbara</div>
+      <div class="rail-scroll">
+        <div class="agent c1 rel"><div class="av sm run">ÖA</div><span class="nm ell">Ödeme akışı</span><span class="right"><span class="kbd">⌘1</span></span><span class="ln"><span class="v">Düzenliyor</span> sepet.ts</span><span class="pin-n" style="right:40px;top:6px">6</span></div>
+        <div class="agent on c2 rel"><div class="av sm">TO</div><span class="nm ell">Test onarımı</span><span class="right"><span class="dot wait"></span></span><span class="ln wait">İzin istiyor · 2 dk</span></div>
+        <div class="agent c3"><div class="av sm">ET</div><span class="nm ell">Erişilebilirlik taraması</span><span class="right"><i class="ic xs ic-check ink-ok"></i></span><span class="ln done">Bitti · 3 dosya</span></div>
+        <div class="agent c5"><div class="av sm">BY</div><span class="nm ell">Bağımlılık yükseltme</span><span class="right"><span class="dot queue"></span></span><span class="ln" style="color:var(--info)">Sırada · 21:40</span></div>
+      </div>
+      <div class="rail-foot"><div class="row t-meta tx-3"><i class="ic xs ic-a11y"></i>Ray içinde ↑↓ · Enter açar</div></div>
+    </nav>
+
+    <main class="canvas">
+      <div class="canvas-bar"><span class="title">Test onarımı</span><span class="tx-3 t-meta">ekran okuyucu: "bölme 2 / 4"</span></div>
+      <div class="panes">
+        <section class="pane focused attn c2">
+          <div class="pane-head rel"><div class="av sm">TO</div><span class="nm">Test onarımı</span><span class="meta">Codex · İş</span><span class="st wait" style="margin-left:6px"><i class="ic ic-shield"></i>İzin istiyor</span><span class="pin-n" style="right:10px;top:8px;left:auto">7</span></div>
+          <div class="pane-body to-bottom fade-top">
+            <div class="chat">
+              <div class="m-user">Dün açtığın dalı ana dalla güncelle.</div>
+              <div class="steps"><div class="step"><i class="ic xs ic-terminal"></i><span class="v">Çalıştırdı</span><span class="f">git rebase main</span><span class="ink-ok">· çakışma yok</span></div></div>
+              <div class="m-agent">Güncelledim; 3 commit yeniden uygulandı, testler geçti.</div>
+              <div class="m-user">Ödeme testleri CI'da ara ara düşüyor. Kararsız olanı bul ve düzelt.</div>
+              <div class="steps">
+                <div class="step"><i class="ic xs ic-search"></i><span class="v">Aradı</span><span class="f">"zamanAşımı"</span><span>· 7 sonuç</span></div>
+                <div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">api/odeme.test.ts</span><span class="plus">+4</span><span class="minus">−4</span></div>
+              </div>
+              <div class="m-agent">Testteki sahte saat 30 sn ilerlemiyordu, düzelttim. Şimdi yalnız API paketinin testlerini çalıştırmak istiyorum.</div>
+              <div class="perm rel">
+                <span class="pin-n" style="left:-10px;top:-10px">8</span>
+                <div class="hd"><i class="ic ic-terminal"></i>Komut çalıştırmak istiyor<span class="risk low" style="margin-left:auto"><i class="ic xs ic-shield"></i>Düşük risk</span></div>
+                <div class="what">pnpm test --filter api -- odeme</div>
+                <div class="acts">
+                  <button class="btn sm primary ring">Bir kez izin ver<span class="kbd">Y</span></button>
+                  <button class="btn sm">Bu komuta hep<span class="kbd">A</span></button>
+                  <button class="btn sm ghost">Reddet<span class="kbd">N</span></button>
+                  <span class="hint" style="margin-left:auto;color:var(--tx-3);font-size:var(--t-meta)">⇥ sonraki düğme</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="composer rel"><span class="pin-n" style="left:-10px;top:-10px">9</span><span class="ph">Ajana yaz…</span><div class="bar"><button class="ibtn sm"><i class="ic sm ic-clip"></i></button><button class="ibtn sm"><i class="ic sm ic-at"></i></button><span class="send off"><i class="ic sm ic-send"></i></span></div></div>
+        </section>
+      </div>
+    </main>
+
+    <aside class="side">
+      <div class="row"><i class="ic ic-a11y"></i><span class="t-h3">Erişilebilirlik</span><span class="grow"></span><span class="chip">WCAG 2.2 AA</span></div>
+
+      <div class="col" style="gap:6px">
+        <span class="label">Odak sırası</span>
+        <p class="t-meta tx-2">1–3 üst çubuk · 4–6 ray · 7 bölme başlığı · 8 kart eylemleri · 9 yazma kutusu. <span class="kbd">F6</span> bölgeler arasında atlar, <span class="kbd">⇥</span> bölge içinde gezer. Yeni izin kartı gelince odak <b>çalınmaz</b>; yalnız duyurulur.</p>
+      </div>
+
+      <div class="col" style="gap:6px">
+        <span class="label">Kontrast (ölçülen, bölme zemininde)</span>
+        <table>
+          <tr><th>Simge</th><th class="r">Koyu</th><th class="r">Açık</th><th></th></tr>
+          <tr><td><span class="sw" style="background:var(--tx-1)"></span>Metin 1</td><td class="r">15,6</td><td class="r">17,3</td><td class="pass">AAA</td></tr>
+          <tr><td><span class="sw" style="background:var(--tx-2)"></span>Metin 2</td><td class="r">7,8</td><td class="r">8,2</td><td class="pass">AAA</td></tr>
+          <tr><td><span class="sw" style="background:var(--tx-3)"></span>Metin 3 (zaman, yol)</td><td class="r">5,0</td><td class="r">5,7</td><td class="pass">AA</td></tr>
+          <tr><td><span class="sw" style="background:var(--ember-ink)"></span>Kor metin</td><td class="r">7,9</td><td class="r">5,8</td><td class="pass">AA</td></tr>
+          <tr><td><span class="sw" style="background:var(--ember)"></span>Kor düğme yazısı</td><td class="r">6,7</td><td class="r">6,7</td><td class="pass">AA</td></tr>
+          <tr><td><span class="sw" style="background:var(--focus)"></span>Odak halkası</td><td class="r">8,3</td><td class="r">5,7</td><td class="pass">≥ 3</td></tr>
+          <tr><td><span class="sw" style="background:var(--a2)"></span>Ajan renkleri (8)</td><td class="r">6,7–10,9</td><td class="r">4,6–5,8</td><td class="pass">AA</td></tr>
+          <tr><td><span class="sw" style="background:var(--syn-com)"></span>Kod yorumu</td><td class="r">4,7</td><td class="r">5,5</td><td class="pass">AA</td></tr>
+        </table>
+      </div>
+
+      <div class="two">
+        <div class="col" style="gap:6px">
+          <span class="label">Renk olmadan da okunur</span>
+          <div class="grey">
+            <div class="agent c2"><div class="av sm">TO</div><span class="nm ell">Test onarımı</span><span class="right"><i class="ic xs ic-shield"></i></span><span class="ln wait">İzin istiyor</span></div>
+            <div class="agent c3"><div class="av sm">ET</div><span class="nm ell">Erişilebilirlik</span><span class="right"><i class="ic xs ic-check"></i></span><span class="ln done">Bitti</span></div>
+            <div class="agent c5"><div class="av sm">BY</div><span class="nm ell">Bağımlılık</span><span class="right"><i class="ic xs ic-clock"></i></span><span class="ln">Sırada</span></div>
+          </div>
+        </div>
+        <div class="col" style="gap:6px">
+          <span class="label">Ekran okuyucunun söylediği</span>
+          <div class="sr">
+            <span>Test onarımı, Codex, İş hesabı. İzin istiyor, 2 dakikadır.</span>
+            <span>Komut: pnpm test… Düşük risk. Y bir kez izin ver.</span>
+            <span>Ödeme akışı bitti. 2 dosya, 24 satır.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col" style="gap:4px">
+        <span class="label">Kurallar</span>
+        <div class="t-meta tx-2" style="display:grid;grid-template-columns:16px 1fr;gap:4px 8px">
+          <i class="ic xs ic-target" style="margin-top:2px"></i><span>Tıklama hedefi en az 24 × 24 px; ray satırı 44 px.</span>
+          <i class="ic xs ic-message" style="margin-top:2px"></i><span>Akan metin satır satır okunmaz; ajan bir adımı bitirince tek cümle duyurulur.</span>
+          <i class="ic xs ic-pause" style="margin-top:2px"></i><span>"Hareketi azalt": nabız noktası durur, düzen geçişleri anında olur.</span>
+          <i class="ic xs ic-contrast" style="margin-top:2px"></i><span>Yüksek kontrast kipi: kenarlar --line-3, ikincil metin --tx-2'ye çıkar.</span>
+          <i class="ic xs ic-sliders" style="margin-top:2px"></i><span>Yazı ölçeği 12–18 px; düzen em ile büyür, hiçbir metin kesilmez.</span>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

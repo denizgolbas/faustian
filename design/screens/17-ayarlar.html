@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>17 · Ayarlar</title>
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../icons.css">
+<link rel="stylesheet" href="../ui.css">
+<style>
+.set { flex: 1; min-height: 0; display: grid; grid-template-columns: 248px 1fr 380px; background: var(--bg-1); }
+.cats { background: var(--bg-0); border-right: 1px solid var(--line-1); padding: 12px 8px; display: flex; flex-direction: column; gap: 1px; }
+.cats .field { margin: 0 2px 10px; }
+.cat { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border-radius: var(--r-sm); color: var(--tx-2); }
+.cat .ic { color: var(--tx-3); }
+.cat.on { background: var(--bg-3); color: var(--tx-1); font-weight: var(--w-medium); }
+.cat.on .ic { color: var(--tx-1); }
+.cat .n { margin-left: auto; font-size: var(--t-meta); color: var(--tx-3); }
+.smain { padding: 22px 32px 0; overflow: hidden; display: flex; flex-direction: column; }
+.srow { display: grid; grid-template-columns: 1fr 300px; gap: 4px 24px; padding: 14px 0; border-bottom: 1px solid var(--line-1); align-items: center; }
+.srow .lt { display: flex; align-items: center; gap: 8px; font-weight: var(--w-medium); }
+.srow .ds { grid-column: 1; font-size: var(--t-meta); color: var(--tx-3); }
+.srow .ctl { grid-column: 2; grid-row: 1 / 3; justify-self: end; display: flex; align-items: center; gap: 8px; }
+.chg { width: 6px; height: 6px; border-radius: 50%; background: var(--info); margin-left: -14px; }
+.tag.imp { color: var(--tx-2); background: var(--bg-4); font-weight: var(--w-medium); }
+.themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding: 4px 0 16px; border-bottom: 1px solid var(--line-1); }
+.th { display: flex; flex-direction: column; gap: 8px; }
+.th .pv { height: 96px; border-radius: var(--r-md); overflow: hidden; display: grid; grid-template-columns: 34px 1fr; box-shadow: inset 0 0 0 1px var(--line-2); }
+.th.on .pv { box-shadow: 0 0 0 2px var(--bg-1), 0 0 0 4px var(--focus); }
+.th .lb { display: flex; align-items: center; gap: 8px; font-size: var(--t-ui); }
+.pv .r { padding: 8px 6px; display: flex; flex-direction: column; gap: 5px; }
+.pv .r i, .pv .m i { display: block; height: 5px; border-radius: 2px; }
+.pv .m { padding: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pv .m .p { border-radius: 4px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.slider { width: 180px; height: 4px; border-radius: 2px; background: var(--bg-4); position: relative; }
+.slider i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--tx-2); }
+.slider b { position: absolute; top: -6px; width: 16px; height: 16px; border-radius: 50%; background: var(--tx-1); box-shadow: var(--shadow-1); }
+.sw { width: 20px; height: 20px; border-radius: 6px; background: var(--c); box-shadow: inset 0 0 0 1px var(--line-2); }
+.select { height: var(--h-control); display: inline-flex; align-items: center; gap: 8px; padding: 0 8px 0 10px; border-radius: var(--r-sm); background: var(--bg-2); border: 1px solid var(--line-2); min-width: 170px; }
+.select .ic { margin-left: auto; color: var(--tx-3); }
+.sfoot { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 12px 0 14px; border-top: 1px solid var(--line-1); }
+.livepv { border-left: 1px solid var(--line-1); padding: 22px 20px; display: flex; flex-direction: column; gap: 12px; background: var(--bg-0); }
+.livepv .pane { flex: none; }
+
+</style>
+</head>
+<body>
+<div class="win">
+  <header class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <button class="ws c2"><span class="mark">K</span>kumbara<i class="ic sm ic-chev-d"></i></button>
+    <span class="crumb"><i class="ic sm ic-branch"></i><b>main</b><span class="tx-4">·</span>4 ajan dalı</span>
+    <div class="cmdfield"><i class="ic sm ic-search"></i><span class="grow">Ara, komut çalıştır ya da bir ajana iş ver…</span><span class="kbd">⌘K</span></div>
+    <div class="tb-right">
+      <span class="chip" title="Telefon bağlı"><i class="ic xs ic-phone"></i>Telefon<span class="dot done" style="width:6px;height:6px"></span></span>
+      <button class="ibtn" aria-label="Bildirimler"><i class="ic ic-bell"></i><span class="badge">2</span></button>
+      <button class="ibtn on" aria-label="Ayarlar"><i class="ic ic-gear"></i></button>
+    </div>
+  </header>
+  <div class="win-body no-rail" style="display:flex">
+    <main class="set">
+      <nav class="cats" aria-label="Ayar bölümleri">
+        <div class="field focus"><i class="ic sm ic-search tx-3"></i><span class="ph grow">Ayarlarda ara</span><span class="kbd">⌘F</span></div>
+        <a class="cat"><i class="ic ic-sliders"></i>Genel</a>
+        <a class="cat on"><i class="ic ic-sun"></i>Görünüm<span class="n">3 değişti</span></a>
+        <a class="cat"><i class="ic ic-spark"></i>Ajanlar</a>
+        <a class="cat"><i class="ic ic-user"></i>Hesaplar</a>
+        <a class="cat"><i class="ic ic-code"></i>Editör<span class="n">VS Code'dan</span></a>
+        <a class="cat"><i class="ic ic-terminal"></i>Terminal</a>
+        <a class="cat"><i class="ic ic-keyboard"></i>Tuşlar</a>
+        <a class="cat"><i class="ic ic-bell"></i>Bildirimler</a>
+        <a class="cat"><i class="ic ic-phone"></i>Telefon ve bilgisayarlar</a>
+        <a class="cat"><i class="ic ic-lock"></i>Gizlilik</a>
+        <a class="cat"><i class="ic ic-tool"></i>Gelişmiş</a>
+        <span class="grow"></span>
+        <div class="t-meta tx-3" style="padding:8px;line-height:18px">Faustian 3.0 Preview · derleme 412<br>Ayarlar bu bilgisayarda; telefonla eşitlenmez.</div>
+      </nav>
+
+      <section class="smain">
+        <div class="row" style="margin-bottom:4px"><span class="t-h2">Görünüm</span><span class="grow"></span><span class="t-meta tx-3 row" style="gap:6px"><span class="chg" style="margin:0"></span>Varsayılandan farklı</span></div>
+        <p class="tx-3" style="margin-bottom:14px">Tema, yazı ve hareket. Değişiklikler hemen uygulanır; geri almak için <span class="kbd">⌘Z</span>.</p>
+
+        <div class="label" style="margin-bottom:8px">Tema</div>
+        <div class="themes">
+          <div class="th on">
+            <div class="pv" style="background:#0f0f12">
+              <div class="r" style="background:#0a0a0c"><i style="background:#25252b"></i><i style="background:#25252b;width:70%"></i><i style="background:#a48bff;width:80%"></i><i style="background:#25252b;width:60%"></i></div>
+              <div class="m"><div class="p" style="background:#151519;box-shadow:inset 0 2px 0 #a48bff"><i style="background:#2a2a31"></i><i style="background:#2a2a31;width:70%"></i></div><div class="p" style="background:#151519"><i style="background:#2a2a31"></i><i style="background:#ff6a3d;width:50%"></i></div><div class="p" style="background:#151519"><i style="background:#2a2a31;width:60%"></i></div><div class="p" style="background:#151519"><i style="background:#2a2a31"></i></div></div>
+            </div>
+            <div class="lb"><span class="radio on"></span>Koyu</div>
+          </div>
+          <div class="th">
+            <div class="pv" style="background:#f3f2ee">
+              <div class="r" style="background:#e9e7e2"><i style="background:#d6d4ce"></i><i style="background:#d6d4ce;width:70%"></i><i style="background:#7152e0;width:80%"></i><i style="background:#d6d4ce;width:60%"></i></div>
+              <div class="m"><div class="p" style="background:#fff;box-shadow:inset 0 2px 0 #7152e0"><i style="background:#ecebe6"></i><i style="background:#ecebe6;width:70%"></i></div><div class="p" style="background:#fff"><i style="background:#ecebe6"></i><i style="background:#ff6a3d;width:50%"></i></div><div class="p" style="background:#fff"><i style="background:#ecebe6;width:60%"></i></div><div class="p" style="background:#fff"><i style="background:#ecebe6"></i></div></div>
+            </div>
+            <div class="lb"><span class="radio"></span>Açık</div>
+          </div>
+          <div class="th">
+            <div class="pv" style="background:linear-gradient(105deg,#0f0f12 50%,#f3f2ee 50%)">
+              <div class="r" style="background:#0a0a0c"><i style="background:#25252b"></i><i style="background:#25252b;width:70%"></i><i style="background:#a48bff;width:80%"></i></div>
+              <div class="m"><div class="p" style="background:#151519"><i style="background:#2a2a31"></i></div><div class="p" style="background:#fff"><i style="background:#ecebe6"></i></div><div class="p" style="background:#151519"><i style="background:#2a2a31"></i></div><div class="p" style="background:#fff"><i style="background:#ecebe6"></i></div></div>
+            </div>
+            <div class="lb"><span class="radio"></span>Sisteme uy<span class="t-meta tx-3">· gün batımında koyu</span></div>
+          </div>
+        </div>
+
+        <div class="srow"><span class="lt"><span class="chg"></span>Yoğunluk</span><span class="ds">Sıkı, satırları 24 px yapar; aynı ekrana bir bölme daha sığar.</span><div class="ctl"><div class="seg"><span>Rahat</span><span class="on">Sıkı</span></div></div></div>
+        <div class="srow"><span class="lt">Arayüz yazı boyutu</span><span class="ds">Düğme, liste ve menüler. Sohbet metni hep 1 px büyük kalır.</span><div class="ctl"><span class="t-meta tx-3">11</span><div class="slider"><i style="width:40%"></i><b style="left:calc(40% - 8px)"></b></div><span class="t-meta tx-3">16</span><span class="chip" style="min-width:52px;justify-content:center"><b>13 px</b></span></div></div>
+        <div class="srow"><span class="lt"><span class="chg"></span>Kod yazı tipi<span class="tag imp"><i class="ic xs ic-download"></i>VS Code'dan alındı</span></span><span class="ds">Editör, fark ve terminalde kullanılır. Bilgisayarda kurulu yazı tipleri.</span><div class="ctl"><span class="select"><span class="mono" style="font-size:12px">SF Mono</span><i class="ic sm ic-chev-d"></i></span><span class="select" style="min-width:76px">12,5<i class="ic sm ic-chev-d"></i></span></div></div>
+        <div class="srow"><span class="lt">Dil</span><span class="ds">Arayüz dili. Ajanlarla hangi dilde konuştuğunu değiştirmez.</span><div class="ctl"><div class="seg"><span class="on">Türkçe</span><span>English</span></div></div></div>
+        <div class="srow"><span class="lt">Hareketi azalt</span><span class="ds">Bölme geçişleri ve çalışan ajan nabzı durur. Şu an sistem ayarına uyuyor: kapalı.</span><div class="ctl"><span class="t-meta tx-3">Sistem</span><span class="toggle"></span></div></div>
+        <div class="srow"><span class="lt"><span class="chg"></span>Yüksek kontrast</span><span class="ds">Kenarlar ve ikincil metin koyulaşır; bütün metinler en az 7:1.</span><div class="ctl"><span class="toggle on"></span></div></div>
+        <div class="srow" style="border-bottom:0"><span class="lt">Ajan renkleri</span><span class="ds">Her yeni ajan sıradaki rengi alır. Renk hep adla birlikte görünür, tek başına anlam taşımaz.</span><div class="ctl"><span class="sw c1"></span><span class="sw c2"></span><span class="sw c3"></span><span class="sw c4"></span><span class="sw c5"></span><span class="sw c6"></span><span class="sw c7"></span><span class="sw c8"></span></div></div>
+
+        <div class="sfoot">
+          <button class="btn sm"><i class="ic xs ic-file"></i>Ayarlar dosyasını aç<span class="mono tx-3" style="font-size:11px">settings.json</span></button>
+          <button class="btn sm ghost"><i class="ic xs ic-download"></i>VS Code'dan yeniden al</button>
+          <span class="grow"></span>
+          <button class="btn sm ghost"><i class="ic xs ic-undo"></i>Bu bölümü varsayılana döndür</button>
+        </div>
+      </section>
+
+      <aside class="livepv">
+        <div class="row"><span class="label">Canlı önizleme</span><span class="grow"></span><span class="t-meta tx-3">Koyu · Sıkı · 13 px</span></div>
+        <section class="pane focused c1">
+          <div class="pane-head"><div class="av sm run">ÖA</div><span class="nm">Ödeme akışı</span><span class="st run"><span class="dot run" style="width:6px;height:6px;box-shadow:none"></span>Düzenliyor</span></div>
+          <div class="chat tight">
+            <div class="m-user">Kuruş yuvarlamasını tek yere topla.</div>
+            <div class="steps"><div class="step"><i class="ic xs ic-pencil"></i><span class="v">Düzenledi</span><span class="f">para/yuvarla.ts</span><span class="plus">+18</span><span class="minus">−2</span></div><div class="step live"><i class="ic xs ic-pencil"></i><span class="v">Düzenliyor</span><span class="f">sepet/sepet.ts</span></div></div>
+            <div class="mini-diff">
+              <div class="l del"><span class="n">41</span><span class="s">−</span><span>  <span class="k">const</span> t = <span class="f">Math</span>.<span class="f">round</span>(x);</span></div>
+              <div class="l add"><span class="n">41</span><span class="s">+</span><span>  <span class="k">const</span> t = <span class="f">paraYuvarla</span>(x);</span></div>
+            </div>
+          </div>
+        </section>
+        <section class="pane c2 attn">
+          <div class="pane-head"><div class="av sm">TO</div><span class="nm">Test onarımı</span><span class="st wait"><i class="ic ic-shield"></i>İzin istiyor</span></div>
+          <div style="padding:10px"><div class="perm"><div class="hd"><i class="ic ic-terminal"></i>Komut çalıştırmak istiyor</div><div class="what">pnpm test --filter api</div><div class="acts"><button class="btn sm primary">Bir kez izin ver<span class="kbd">Y</span></button><button class="btn sm ghost">Reddet<span class="kbd">N</span></button></div></div></div>
+        </section>
+        <section class="pane c1">
+          <div class="tabs" style="height:30px"><span class="tab on" style="font-size:12px"><i class="ic xs ic-file"></i>yuvarla.ts</span></div>
+          <div class="code" style="padding:6px 0">
+            <div class="l"><span class="au"></span><span class="n">1</span><span><span class="k">export function</span> <span class="f">paraYuvarla</span>(x) {</span></div>
+            <div class="l cur"><span class="au on"></span><span class="n">2</span><span>  <span class="k">return</span> <span class="f">Math</span>.<span class="f">round</span>(x * <span class="n">100</span>) / <span class="n">100</span>;</span></div>
+            <div class="l"><span class="au"></span><span class="n">3</span><span>}</span></div>
+          </div>
+        </section>
+        <div class="row t-meta tx-3" style="gap:6px"><i class="ic xs ic-contrast"></i>En düşük metin kontrastı bu ayarlarla: <b style="color:var(--tx-1)">7,4:1</b></div>
+      </aside>
+    </main>
+
+  </div>
+</div>
+</body>
+</html>
