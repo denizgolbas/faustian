@@ -391,6 +391,20 @@ async function main() {
     check('Pano grid columns can shrink below their content', fixed, ['.grid', '.waits', '.stats'].map(cols));
   }
 
+  {
+    // Pages that are the window's height scroll inside it at a laptop's size (1280×800 to 1600×900):
+    // nothing runs past the bottom edge.
+    const rule = (css, sel) => { const m = css.match(new RegExp(`^${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\{([^}]*)\\}`, 'm')); return m ? m[1] : ''; };
+    const acc = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'accounts.css'), 'utf8');
+    check('Hesaplar: the page is the window\'s height', /height: 100vh/.test(rule(acc, '.layer-accounts .a-main')), rule(acc, '.layer-accounts .a-main'));
+    check('Hesaplar: the middle column keeps to it', /overflow: hidden/.test(rule(acc, '.layer-accounts .a-cen')) && /min-height: 0/.test(rule(acc, '.layer-accounts .a-cen')));
+    const list = rule(acc, '.layer-accounts .a-groups');
+    check('Hesaplar: the account list takes what is left and scrolls', /flex: 1/.test(list) && /min-height: 0/.test(list) && /overflow-y: auto/.test(list), list);
+    check('Hesaplar: the right column scrolls', /overflow-y: auto/.test(rule(acc, '.layer-accounts .a-rp')) && /min-height: 0/.test(rule(acc, '.layer-accounts .a-rp')));
+    const cue = rule(acc, '.layer-accounts .a-groups, .layer-accounts .a-rp');
+    check('Hesaplar: the scroll shows (a bar that stays, the bottom fades instead of a cut card)', /scrollbar-color: auto/.test(cue) && /mask-image: linear-gradient\(to bottom/.test(cue) && /::-webkit-scrollbar-thumb/.test(acc), cue);
+  }
+
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
