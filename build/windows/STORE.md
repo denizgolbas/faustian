@@ -204,21 +204,50 @@ Add **English (United States)** and **Turkish (Turkey)**. The package declares b
 
 - **Description** (English):
 
-  > One editor for every coding agent. Run Claude Code, Codex, Gemini, OpenCode, Antigravity and
-  > Grok side by side, one agent per tab, each with the account you pick. Faustian is VSCodium
-  > with an agent workspace built in, so the editor itself is the one you already know.
+  > One editor for every coding agent. Run Claude Code, Codex, Gemini, OpenCode, DeepSeek,
+  > Antigravity and Grok side by side, each with the account you pick. Faustian is VSCodium with
+  > an agent workspace built in, so the editor itself is the one you already know.
+  >
+  > Faustian opens in a window built for agents: a dashboard of what runs, what waits for you
+  > and how much each account has left, with your agents, projects, jobs and code one click
+  > away. Its screens are in Turkish for now; the classic window is one setting away.
   >
   > The same chat screen for every agent, with diffs, permission cards and a composer. Several
-  > Claude, Codex or Gemini sign-ins side by side, with plan and usage on each card. Previews of
-  > the images, PDFs, Markdown, spreadsheets and code the agent writes. Follow chats and answer
-  > permissions from your phone, end-to-end encrypted. A `faustian` command for your terminal and
-  > scripts. Agents that message and start each other through a built-in MCP server. Projects,
-  > Docker, Android emulators, history and token statistics.
+  > Claude, Codex or Gemini sign-ins side by side, with plan and usage on each. Previews of the
+  > images, PDFs, Markdown, spreadsheets and code the agent writes, and a browser beside the
+  > chat. Follow chats and answer permissions from your phone, on the same Wi-Fi or through a
+  > tunnel, end-to-end encrypted. Jobs that run on a schedule, within an allowlist and limits.
+  > Projects split into work items, each in its own worktree; a finished item's chat closes by
+  > itself. Agents that message and start each other through a built-in MCP server. A
+  > `faustian` command for your terminal and scripts. Docker, Android emulators, history and
+  > token statistics.
   >
   > Faustian runs the agent CLIs you install and sign in to yourself. It is not affiliated with
   > Anthropic, OpenAI, Google or Microsoft.
 
-  For Turkish, translate it, or start from the Turkish strings in `site/i18n/tr.json`.
+- **Description** (Turkish):
+
+  > Her kodlama ajanı için tek editör. Claude Code, Codex, Gemini, OpenCode, DeepSeek,
+  > Antigravity ve Grok'u yan yana, her birini seçtiğin hesapla çalıştır. Faustian, içinde bir
+  > ajan çalışma alanı olan VSCodium'dur; editörün kendisi zaten bildiğin editör.
+  >
+  > Faustian ajanlar için yapılmış bir pencereyle açılır: neyin çalıştığını, seni neyin
+  > beklediğini ve her hesapta ne kadar kaldığını gösteren bir pano; ajanların, projelerin,
+  > işlerin ve kodun bir tık uzağında. Klasik pencereye tek bir ayarla dönebilirsin.
+  >
+  > Her ajan için aynı sohbet ekranı: farklar, izin kartları ve mesaj kutusu. Birden çok Claude,
+  > Codex ya da Gemini hesabı yan yana, her birinde plan ve kullanım. Ajanın yazdığı resimler,
+  > PDF'ler, Markdown, tablolar ve kod için önizleme, sohbetin yanında bir tarayıcı. Sohbetleri
+  > telefonundan izle ve izin sorularını yanıtla; aynı Wi-Fi'da ya da bir tünel üzerinden, uçtan
+  > uca şifreli. İzin listesi ve sınırlarla zamanında çalışan görevler. İşlere bölünmüş
+  > projeler, her iş kendi çalışma ağacında; biten bir işin sohbeti kendiliğinden kapanır.
+  > Yerleşik bir MCP sunucusuyla birbirine mesaj atan ve birbirini başlatan ajanlar. Terminalin
+  > ve betiklerin için `faustian` komutu. Docker, Android emülatörleri, geçmiş ve token
+  > istatistikleri.
+  >
+  > Faustian, senin kurup giriş yaptığın ajan CLI'larını çalıştırır. Anthropic, OpenAI, Google
+  > ya da Microsoft ile bağlantılı değildir.
+
 - **What's new in this version:** the release notes of the tag.
 - **Product features:** the bold lead-ins of the README's feature list, one per line.
 - **Screenshots** (desktop, PNG, 1366 × 768 to 3840 × 2160, up to 10): Microsoft's rules, the new
