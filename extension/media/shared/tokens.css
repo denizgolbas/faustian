@@ -46,6 +46,8 @@
   --bubble-text: var(--vscode-faustian-bubbleText, #d9d9e0);
   --inline-code: var(--vscode-faustian-inlineCode, #ffb59a);
   --shadow: var(--vscode-faustian-shadow, #00000099);
+  --mode-seq: var(--vscode-faustian-modeSeq, #8fb8ff);
+  --mode-par: var(--vscode-faustian-modePar, #f0c27b);
   --mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
   --sans: -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
   --r1: 6px;

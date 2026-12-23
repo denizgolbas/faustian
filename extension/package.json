@@ -2221,6 +2221,26 @@
           "highContrast": "#00000099",
           "highContrastLight": "#14141e40"
         }
+      },
+      {
+        "id": "faustian.modeSeq",
+        "description": "Faustian shell: An item whose children start one after another (Sırayla).",
+        "defaults": {
+          "dark": "#8fb8ff",
+          "light": "#2f6fdb",
+          "highContrast": "#8fb8ff",
+          "highContrastLight": "#2f6fdb"
+        }
+      },
+      {
+        "id": "faustian.modePar",
+        "description": "Faustian shell: An item whose children start together (Birlikte).",
+        "defaults": {
+          "dark": "#f0c27b",
+          "light": "#a8741a",
+          "highContrast": "#f0c27b",
+          "highContrastLight": "#a8741a"
+        }
       }
     ],
     "walkthroughs": [
