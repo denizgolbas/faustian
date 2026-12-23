@@ -212,7 +212,7 @@ const OPS = [
     args: {
       project: { type: 'string', description: 'The project.' },
       parent: { type: 'string', description: 'The item to create them under (your own by default; the goal for the user).' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Items: { title, description?, criteria?: [text], flags?: [word], after?: [title or id], children?: [items] }.' },
+      items: { type: 'array', required: true, maxItems: 50, description: 'Items: { title, description?, criteria?: [text], size?: S|M|L, flags?: [word], after?: [title or id], children?: [items] }.' },
       draft: { type: 'boolean', description: 'Create them as drafts (always so for a planner).' },
     },
   },
@@ -222,7 +222,7 @@ const OPS = [
     description: 'Change items: a planner its drafts; a worker may only add to its own item\'s description, and propose criteria.',
     args: {
       project: { type: 'string', description: 'The project.' },
-      items: { type: 'array', required: true, maxItems: 50, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], flags?: [word] }.' },
+      items: { type: 'array', required: true, maxItems: 50, description: 'Changes: { item, title?, description?, appendDescription?, criteria?: [text], size?: S|M|L, flags?: [word] }.' },
     },
   },
   {
@@ -369,6 +369,7 @@ const OPS = [
       blockedBy: { type: 'array', maxItems: 50, description: 'Items that must be satisfied first.' },
       flags: { type: 'array', maxItems: 20, description: 'The flags.' },
       pr: { type: 'string', description: 'The pull request link.' },
+      size: { type: 'string', description: 'The size: S, M or L (empty to clear).' },
       expectRev: { type: 'integer', min: 0, description: 'The revision the edit was made from.' },
     },
   },
@@ -451,6 +452,37 @@ const OPS = [
     args: {
       project: { type: 'string', description: 'The project.' },
       item: { type: 'string', required: true, description: 'The item.' },
+    },
+  },
+  {
+    name: 'plan.versions',
+    grant: 'projects',
+    agents: false,
+    description: 'The draft under an item as it was after each planner turn (kept on this computer).',
+    args: {
+      project: { type: 'string', description: 'The project.' },
+      item: { type: 'string', required: true, description: 'The planned item.' },
+    },
+  },
+  {
+    name: 'plan.saveVersion',
+    grant: 'projects',
+    agents: false,
+    description: 'Keep the draft under an item as a new version, unless it is the same as the last.',
+    args: {
+      project: { type: 'string', description: 'The project.' },
+      item: { type: 'string', required: true, description: 'The planned item.' },
+      items: { type: 'array', required: true, maxItems: 200, description: 'The draft: { key, title, description?, size?, criteria?: [text], after?: [title], children? }.' },
+    },
+  },
+  {
+    name: 'plan.dropVersion',
+    grant: 'projects',
+    agents: false,
+    description: 'Forget the last draft version of an item (after going back to the one before).',
+    args: {
+      project: { type: 'string', description: 'The project.' },
+      item: { type: 'string', required: true, description: 'The planned item.' },
     },
   },
   {

@@ -64,6 +64,7 @@ function plannerPrompt(c) {
       '- At most four levels under the item.',
       '- Every leaf has acceptance criteria that can be checked.',
       '- Dependencies only where order matters.',
+      '- Give each leaf a size: S (under an hour), M (an hour or two) or L (more; consider splitting it).',
     ].join('\n'),
     [
       '## How to answer',
@@ -72,6 +73,7 @@ function plannerPrompt(c) {
       '- Login page',
       '  Email and password sign-in on the web app.',
       '  - [ ] Signing in with a valid account lands on the dashboard.',
+      '  size: M',
       '  after: Auth API',
       '  - Form validation',
       '    - [ ] A wrong password shows an error under the field.',
@@ -79,6 +81,10 @@ function plannerPrompt(c) {
       '  - [ ] The API returns a session token.',
       '```',
       'Your items arrive as drafts. The user edits them and accepts the plan; when the user asks you to change the plan, answer with the whole block again.',
+      'When you must ask the user to choose before planning further, end your reply with a block like this, one question per line, its options after `|`:',
+      '```faustian-choices',
+      '1. How do customers pay by card? | POS device | Payment link | Both',
+      '```',
     ].join('\n'),
   ].filter(Boolean).join('\n\n');
   return cutMiddle(text, limit);

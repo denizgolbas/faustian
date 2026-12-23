@@ -10,7 +10,7 @@ const { ProjectsService } = require('../workitems/service');
 /** The operations answered here; the others are the hub's own. */
 const OPS = new Set(['project.list', 'project.overview', 'project.snapshot', 'project.create', 'project.delete', 'project.commit', 'item.get', 'items.create', 'items.update',
   'item.claim', 'item.setStatus', 'item.flags', 'item.attach', 'item.requestReview', 'item.ask', 'item.answer', 'review.submit', 'item.start', 'item.bind',
-  'item.continue', 'item.edit', 'item.move', 'item.delete', 'item.accept', 'item.reopen', 'item.drop', 'plan.start', 'plan.accept', 'plan.discard', 'review.start']);
+  'item.continue', 'item.edit', 'item.move', 'item.delete', 'item.accept', 'item.reopen', 'item.drop', 'plan.start', 'plan.accept', 'plan.discard', 'plan.versions', 'plan.saveVersion', 'plan.dropVersion', 'review.start']);
 const OPENS_CHAT = new Set(['item.start', 'plan.start', 'review.start']);
 
 let hub = null; // { windows(), toWindow, toWindows, ask, allChats, log }

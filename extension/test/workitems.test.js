@@ -353,6 +353,22 @@ async function service() {
   check('plan: the start says the account, so a window can open the chat (CLI, Link)', ps.account === 'claude-work' && ps.role === 'planner');
   await must(user, 'plan.accept', { item: ids.Ops });
   check('plan: accepting turns drafts into todo', snap().items.filter((x) => x.draft).length === 0 && snap().items.find((x) => x.title === 'Monitoring').status === 'todo' && item('Ops').progress.total === 4);
+  // Sizes and draft versions (Planla, 4c).
+  const sized = protocol.itemsBlock('```faustian-items\n- Sized\n  size: m\n```');
+  check('protocol: a size line gives the item its size', sized.items[0].size === 'M' && !sized.problems.length);
+  await must(planner, 'items.create', { items: [{ title: 'Small one', size: 's' }, { title: 'No size', size: 'huge' }] });
+  check('size: S, M or L is kept; anything else is no size', snap().items.find((x) => x.title === 'Small one').size === 'S' && snap().items.find((x) => x.title === 'No size').size === '');
+  await must(user, 'item.edit', { item: snap().items.find((x) => x.title === 'No size').id, size: 'L' });
+  check('size: the user can set it', snap().items.find((x) => x.title === 'No size').size === 'L');
+  const v1 = await must(user, 'plan.saveVersion', { item: ids.Ops, items: [{ key: 'a', title: 'Small one', criteria: ['x'], children: [] }] });
+  const v1again = await must(user, 'plan.saveVersion', { item: ids.Ops, items: [{ key: 'a', title: 'Small one', criteria: ['x'], children: [] }] });
+  const v2 = await must(user, 'plan.saveVersion', { item: ids.Ops, items: [{ key: 'a', title: 'Small one', criteria: ['x', 'y'], size: 'q' }] });
+  check('versions: a draft the same as the last is not kept twice', v1.versions.length === 1 && v1again.versions.length === 1 && v2.versions.length === 2 && v2.versions[1].items[0].size === '');
+  const notMine = await run(planner, 'plan.saveVersion', { item: ids.Ops, items: [] });
+  check('versions: only the user keeps them', !notMine.ok);
+  const back = await must(user, 'plan.dropVersion', { item: ids.Ops });
+  check('versions: the last can be forgotten, and they are read back', back.versions.length === 1 && (await must(user, 'plan.versions', { item: ids.Ops })).versions.length === 1);
+  check('versions: kept beside the runtime, not in the project folder', fs.existsSync(path.join(path.dirname(svc.projects.get(snap().id).runtimeFile), 'plans', `${ids.Ops}.json`)));
   await must(planner, 'items.create', { items: [{ title: 'Throwaway', children: [{ title: 'Child' }] }] });
   await must(user, 'plan.discard', { item: ids.Ops });
   check('plan: discarding removes the drafts and their files', !snap().items.some((x) => x.title === 'Throwaway' || x.title === 'Child'));
