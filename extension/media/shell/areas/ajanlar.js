@@ -64,7 +64,8 @@
     if (was) { was.frame.remove(); }
     const shim = `window.STR = ${JSON.stringify(d.strings || {}).replace(/</g, '\\u003c')};
 window.AGENT = ${JSON.stringify(d.agent || {}).replace(/</g, '\\u003c')};
-window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessage({ faustianChat: true, msg }, '*'), getState: () => null, setState: () => {} });`;
+window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessage({ faustianChat: true, msg }, '*'), getState: () => null, setState: () => {} });
+window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowerCase(); const mod = /Mac/.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey; if (!mod || e.shiftKey || (k !== 'j' && k !== 'k') || (k === 'k' && e.altKey)) { return; } e.preventDefault(); e.stopPropagation(); window.parent.postMessage({ faustianChat: true, key: (e.altKey ? 'alt+' : '') + k }, '*'); }, true);`;
     // The editor's theme variables (--vscode-*, the tokens' colours), as this page has them.
     const vars = (document.documentElement.getAttribute('style') || '').replace(/[<>"&]/g, '');
     const doc = `<!DOCTYPE html><html lang="tr" style="${vars}"><head><meta charset="utf-8"><style>${d.css.map(String).join('\n').replace(STYLE_END, '<\\/style')}</style></head><body>
@@ -98,6 +99,8 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
     for (const [id, f] of frames) {
       if (e.source !== f.frame.contentWindow) { continue; }
       const d = e.data;
+      // The shell's own keys pressed in the chat (the editor does not see a frame's keys): ⌘J, ⌘K, ⌘⌥J.
+      if (d && d.faustianChat === true && typeof d.key === 'string') { shortcut(d.key); return; }
       // The chat: its own frame only, its known kinds only, tagged here with its chat id.
       if (d && d.faustianChat === true && d.msg && typeof d.msg === 'object' && KINDS.has(d.msg.type)) {
         // A frame (made again) is ready: it gets what the shell adds to it.
@@ -107,6 +110,13 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
       return;
     }
   });
+
+  /** A shell key pressed inside a chat's frame: a new agent, the command bar, or the search of the chats. */
+  function shortcut(key) {
+    if (key === 'j') { post({ op: 'newAgent' }); return; }
+    if (key === 'k') { FS.commandBar(); return; }
+    if (key === 'alt+j') { const input = document.querySelector('#root .ajan .search input'); if (input) { input.focus(); } }
+  }
 
   /**
    * What the shell adds to a chat's frame (shell/chat-skin.js): where the agent's edits stand in their
@@ -276,15 +286,19 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
     const chats = (s.chats || []).filter((c) => !q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q))
       .sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
     const busy = (c) => c.state === 'running' || c.state === 'starting';
+    const dayStart = new Date().setHours(0, 0, 0, 0);
+    const today = (c) => !(c.last || c.since) || (c.last || c.since) >= dayStart;
     const groups = [
       ['Seni bekliyor', 'wait', chats.filter((c) => c.ask || c.asking)],
       ['Çalışıyor', '', chats.filter((c) => !c.ask && !c.asking && busy(c))],
-      ['Bugün', '', chats.filter((c) => !c.ask && !c.asking && !busy(c))],
+      // The rest by when they last did something: today, or before (a chat brought back from yesterday is not today's).
+      ['Bugün', '', chats.filter((c) => !c.ask && !c.asking && !busy(c) && today(c))],
+      ['Daha önce', '', chats.filter((c) => !c.ask && !c.asking && !busy(c) && !today(c))],
     ];
     for (const [title, tone, items] of groups) {
       if (!items.length) { continue; }
       const g = el('div', 'grp');
-      g.append(el('span', `h-label${tone ? ` ${tone}` : ''}`, title === 'Bugün' ? title : `${title} · ${items.length}`));
+      g.append(el('span', `h-label${tone ? ` ${tone}` : ''}`, tone || title === 'Çalışıyor' ? `${title} · ${items.length}` : title));
       list.append(g);
       for (const c of items) { list.append(inboxItem(c, c.id === data.chat)); }
     }
@@ -557,7 +571,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
         ta.rows = 2;
         ta.placeholder = 'Bu satır için ajana not… (⌘⏎ ekle)';
         const add = () => { const text = ta.value.trim(); if (!text) { return; } comments.set(chatId, [...(comments.get(chatId) || []), { at, file: f.path, line: l.n, code: l.t, text, time: Date.now() }]); commentAt = null; redraw(); };
-        ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); add(); } if (ev.key === 'Escape') { commentAt = null; redraw(); } });
+        ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); add(); } if (ev.key === 'Escape') { ev.preventDefault(); commentAt = null; redraw(); } });
         const row2 = el('div', 'row');
         row2.append(el('span', 'grow'), btn('Vazgeç', 'sm ghost', () => { commentAt = null; redraw(); }), btn('Yorum ekle', 'sm', add));
         th.append(ta, row2);
@@ -704,6 +718,12 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
 
   document.addEventListener('keydown', (e) => {
     if (!state || state.area !== 'ajanlar' || document.body.classList.contains('na-open')) { return; }
+    // Esc leaves the review and the history, back to the chat (not from a box being written in, nor under a panel).
+    if (e.key === 'Escape' && (data.route === 'review' || data.route === 'history') && !e.defaultPrevented && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || '') && !document.querySelector('body > .layer:not([hidden])')) {
+      e.preventDefault();
+      post({ op: 'route', route: 'chat' });
+      return;
+    }
     if (e.key.toLowerCase() === 'j' && e.altKey && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       const input = document.querySelector('#root .ajan .search input, #root .hs .srch input');
@@ -932,7 +952,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     if (used.childNodes.length) { col.append(blk(el('h3', null, 'Faustian\'da ne kullandı'), used)); }
     const acts = el('div', 'col acts');
     const go = btn(c.open ? 'Sohbete git' : 'Kaldığı yerden devam et', 'primary wide', () => post({ op: 'resume', id: c.id }));
-    acts.append(go, btn('Başka hesapla devam et ▾', 'wide', () => post({ op: 'resumeOther', id: c.id })), btn('İş olarak kaydet', 'ghost wide', () => post({ op: 'saveJob' })));
+    acts.append(go, btn('Başka hesapla devam et ▾', 'wide', () => post({ op: 'resumeOther', id: c.id })), btn('İş olarak kaydet', 'ghost wide', () => post({ op: 'saveJob', id: c.id })));
     const last = blk(acts, el('div', 'faint aj-note', 'Başka hesapla devam edince sohbet açılır ve seçtiğin hesaba devredilir; yeni ajan sohbetin özetini alır.'));
     last.classList.add('end');
     col.append(last);
@@ -1189,7 +1209,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     modal.append(s2);
     // The foot
     const foot = el('div', 'foot');
-    const job = btn('', 'ghost', () => { post({ op: 'saveJob' }); closeNew(); });
+    const job = btn('', 'ghost', () => { post({ op: 'saveJob', task: nw.task, account: nw.account, cwd: nw.cwd }); closeNew(); });
     job.append(icon('clock', 13), document.createTextNode('İş olarak kaydet, zamanla…'));
     const name = el('span', 'faint nm');
     name.append(document.createTextNode('Ajanın adı: '), b(D.nickname));
