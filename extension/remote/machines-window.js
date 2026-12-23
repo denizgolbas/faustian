@@ -24,7 +24,7 @@ function create(host) {
   const tabs = new Map();
   let next = 1;
   /** `pair(ask, answer)`: the shell's pairing dialog, while it is open; true when it shows the ask. */
-  const hooks = { pair: null };
+  const hooks = { pair: null, paired: null, pairDone: null };
 
   const emit = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener's own problem */ } } };
 
@@ -58,8 +58,8 @@ function create(host) {
     switch (m.event) {
       case 'machines': list = m.list || []; access = m.access || access; emit(); break;
       case 'pairAsk': askPair(m); break;
-      case 'pairDone': break;
-      case 'paired': vscode.window.showInformationMessage(t('mcPaired', m.name)); break;
+      case 'pairDone': if (hooks.pairDone) { try { hooks.pairDone(String(m.id || '')); } catch { /* the hook's own problem */ } } break;
+      case 'paired': if (hooks.paired) { try { hooks.paired(String(m.name || ''), String(m.id || '')); } catch { /* the hook's own problem */ } } vscode.window.showInformationMessage(t('mcPaired', m.name)); break;
       case 'removed': removed(m); break;
       case 'update': case 'offline': case 'gone': case 'outboxSent': case 'outboxFailed': case 'outboxExpired': {
         const tab = tabs.get(m.key);

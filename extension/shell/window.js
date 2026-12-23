@@ -67,6 +67,7 @@ class Shell {
     const provider = this.panels.get(name);
     if (!provider) { return false; }
     if (!this.panel) { this.open(); }
+    if (this.layer && this.layer !== name) { this.dropLayer(true); }
     this.layer = name;
     this.layerArg = arg === undefined ? null : arg;
     if (!this.drawn().includes(this.area)) {
@@ -80,15 +81,21 @@ class Shell {
     return true;
   }
 
+  /** Forgets the open panel (its provider is told); `keepFrom` keeps the view to go back to. */
+  dropLayer(keepFrom) {
+    if (!this.layer) { return; }
+    const provider = this.panels.get(this.layer);
+    this.layer = null;
+    this.layerArg = null;
+    if (!keepFrom) { this.layerFrom = null; }
+    try { if (provider && provider.closed) { provider.closed(); } } catch { /* the provider's own problem */ }
+  }
+
   /** Closes the open panel; back to the editor's view it was opened from, if any. */
   closeLayer() {
     if (!this.layer) { return; }
-    const provider = this.panels.get(this.layer);
     const from = this.layerFrom;
-    this.layer = null;
-    this.layerArg = null;
-    this.layerFrom = null;
-    try { if (provider && provider.closed) { provider.closed(); } } catch { /* the provider's own problem */ }
+    this.dropLayer();
     if (from && from !== this.area) { this.setArea(from); } else { this.refresh(); }
   }
 
@@ -171,6 +178,7 @@ class Shell {
     });
     panel.onDidDispose(() => {
       this.panel = null;
+      this.dropLayer();
       vscode.commands.executeCommand('setContext', 'faustian.shellOn', false);
       this.area = 'kod';
       vscode.commands.executeCommand('setContext', 'faustian.area', 'kod');
@@ -184,7 +192,7 @@ class Shell {
       const t = Number(m.t) || 0;
       if (t) { this.deps.log('shell area click', { area: m.area, ms: Date.now() - t }); }
       // Picking an area closes what was open over the last one.
-      if (this.layer) { this.layer = null; this.layerArg = null; this.layerFrom = null; }
+      this.dropLayer();
       this.setArea(m.area);
       return;
     }
@@ -197,7 +205,7 @@ class Shell {
     if (m.type === 'openPanel' && typeof m.panel === 'string' && this.panels.has(m.panel)) { this.openLayer(m.panel, typeof m.arg === 'string' ? m.arg.slice(0, 200) : undefined); return; }
     if (m.type === 'closePanel') { this.closeLayer(); return; }
     // The bar's buttons open the shell's own panels; pressed again, they close them.
-    if (m.type === 'openPart' && PART_PANEL[m.what] && this.panels.has(PART_PANEL[m.what])) {
+    if (m.type === 'openPart' && Object.prototype.hasOwnProperty.call(PART_PANEL, m.what) && this.panels.has(PART_PANEL[m.what])) {
       if (this.layer === PART_PANEL[m.what]) { this.closeLayer(); } else { this.openLayer(PART_PANEL[m.what]); }
       return;
     }
@@ -208,7 +216,7 @@ class Shell {
     }
     // The bar's buttons open today's views until the shell has its own (shell-architecture.md §7).
     const PARTS = { accounts: ['faustian.accounts.focus'], computers: ['faustian.machines.openPage'], phone: ['faustian.remote.pair'], bell: ['notifications.toggleList'], settings: ['workbench.action.openSettings', '@ext:faustian.faustian'] };
-    if (m.type === 'openPart' && PARTS[m.what]) { const [cmd, ...args] = PARTS[m.what]; vscode.commands.executeCommand(cmd, ...args); return; }
+    if (m.type === 'openPart' && Object.prototype.hasOwnProperty.call(PARTS, m.what)) { const [cmd, ...args] = PARTS[m.what]; vscode.commands.executeCommand(cmd, ...args); return; }
     if (m.type === 'newChat') { this.deps.newChat(); return; }
     if (m.type === 'decide' && typeof m.chat === 'string' && typeof m.item === 'string') { this.deps.decide(m.chat, m.item, ['allow_once', 'allow_always', 'reject_once'].includes(m.kind) ? m.kind : 'allow_once'); return; }
     if (m.type === 'openChat' && typeof m.chat === 'string') { this.deps.openChat(m.chat); return; }
@@ -219,7 +227,7 @@ class Shell {
   async setArea(area, keepLayer) {
     if (!AREAS.includes(area)) { return; }
     // An area of the editor's own views cannot have the shell's panels over it.
-    if (!keepLayer && this.layer && !this.drawn().includes(area)) { this.layer = null; this.layerArg = null; this.layerFrom = null; }
+    if (!keepLayer && this.layer && !this.drawn().includes(area)) { this.dropLayer(); }
     if (!this.panel) { this.open(); }
     this.switching = true;
     try {
@@ -283,7 +291,7 @@ class Shell {
     const active = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (!active || this.isShell(active)) { return; }
     const next = this.isChat(active) ? 'ajanlar' : ['projeler', 'isler', 'kod'].includes(this.area) ? this.area : 'kod';
-    if (next !== this.area) { this.area = next; if (this.layer) { this.layer = null; this.layerArg = null; this.layerFrom = null; } vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
+    if (next !== this.area) { this.area = next; this.dropLayer(); vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
   }
 
   isShell(tab) { return tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(VIEW_TYPE); }

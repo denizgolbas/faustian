@@ -42,7 +42,7 @@ function accountRows(deps) {
       id: str(a.id, 80), tool: toolOf(a.tool), toolName: str(toolName(a.tool), 30), label: str(a.label, 40),
       name: str(`${toolName(a.tool)} · ${a.label}`, 60),
       color: HEX.test(a.color || '') ? a.color.toLowerCase() : (deps.toolColor && HEX.test(deps.toolColor(a.tool) || '') ? deps.toolColor(a.tool) : ''),
-      signedIn: st.auth === 'ok', plan: str(st.plan, 40), isDefault: !!a.isDefault,
+      signedIn: st.auth === 'ok', plan: str(st.plan, 40), isDefault: !!a.isDefault, statusAt: num(st.updatedAt),
       windows, used, full: !!full, opens: full ? full.resetsAt : null,
       agents: agents.slice(0, 12).map((s) => ({ name: str(s.nickname, 40), running: s.state === 'running' || s.state === 'permission' })),
     };

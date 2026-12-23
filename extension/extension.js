@@ -2140,7 +2140,7 @@ function shellSummary() {
     const full = wins.find((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt);
     return {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
-      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('win7d') ?? pct('weekly') ?? null,
+      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('win7d') ?? pct('winWeek') ?? pct('weekly') ?? null,
       opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok',
     };
   }).slice(0, 8);
@@ -2253,7 +2253,7 @@ function activate(context) {
   // The shell's panels from the top bar: ⌘K, notifications, accounts, computers, pairing, settings (shell/panels/).
   require('./shell/panels').register(shell, {
     context, log, t, home: HOME,
-    accounts: () => accountsState().accounts, loadAccounts, toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), toolColor: (tool) => TOOL_COLORS[tool] || '',
+    accounts: () => accountsState().accounts, loadAccounts, toolName: (tool) => (TOOLS[tool] || {}).name || tool, toolColor: (tool) => TOOL_COLORS[tool] || '',
     sessions: () => [...open.values()].map((o) => o.session), titleOf, nextName: nextNickname, summary: () => shellSummary(),
     earlierChats: () => chats.all(loadAccounts().map((a) => a.id)), folders: () => projects.list(), workProjects: () => [...workitems.projects.values()],
     frontFolder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
@@ -2261,7 +2261,7 @@ function activate(context) {
     startChat: (account, cwd, prompt) => { if (cwd !== HOME) { projects.remember(cwd); } return startChat(context, account, cwd, prompt); },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     openChat: shellOpenChat, decide: shellDecide, newChat: (account) => newChat(context, account),
-    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, refresh: () => refreshUsage(true), palette: PALETTE },
+    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
   shell.activate();
@@ -2387,7 +2387,7 @@ function activate(context) {
     toHub: (msg) => remote.toHub(msg),
     chatAction: (session, m) => chatAction(context, session, m, () => {}),
     accounts: () => loadAccounts(),
-    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     projects: () => projects.list(),
     startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
   });
@@ -2397,7 +2397,7 @@ function activate(context) {
   // Other computers: their screens, and the window's part the hub's computer links talk to.
   const machines = machinesui.init(context, {
     t, log, remote: () => remote, accounts: () => loadAccounts(),
-    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     statusOf: (id) => statuses.get(id) || null,
     sessionOf: (id) => open.get(id)?.session || null,
     chatHtml: html,
@@ -2417,7 +2417,7 @@ function activate(context) {
     chatAction: (session, m) => chatAction(context, session, m, () => {}),
     saveDropped,
     accounts: () => loadAccounts(),
-    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     titleOf,
     projects: () => projects.list(),
     docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
@@ -2432,7 +2432,7 @@ function activate(context) {
     t, log, remote,
     lang: () => i18n.language(),
     accounts: () => loadAccounts(),
-    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     folder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
     frontChat: () => {
       const s = frontChat()?.session;
@@ -2458,7 +2458,7 @@ function activate(context) {
     context,
     log,
     accounts: () => loadAccounts(),
-    toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool),
+    toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     startChat: (account, cwd) => startChat(context, account, cwd),
     canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),

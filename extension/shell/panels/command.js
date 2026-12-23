@@ -24,8 +24,10 @@ const fold = (s) => Array.from(String(s || ''), foldChar).join('');
  * with its endings still finds the bare word ("yuvarlamasını" finds "yuvarlama").
  */
 function stems(q) {
-  const words = fold(q).split(/[^\p{L}\p{N}_.\-/]+/u).filter((w) => w.length >= 2);
-  const out = words.map((w) => (w.length > 5 ? w.slice(0, Math.max(5, w.length - 4)) : w)).filter((w) => w.length >= 2);
+  const parts = fold(q).split(/[^\p{L}\p{N}_.\-/]+/u).filter(Boolean);
+  // A single short word is searched as it is; in a sentence, words under three letters ("de") are left out.
+  const words = parts.length === 1 ? parts : parts.filter((w) => w.length >= 3);
+  const out = words.map((w) => (w.length > 5 ? w.slice(0, Math.max(5, w.length - 4)) : w));
   return [...new Set(out)].slice(0, 12);
 }
 
@@ -162,7 +164,7 @@ function register(shell, deps) {
     }
     if (!commands) { commands = commandList(context ? context.extensionPath || (context.extensionUri && context.extensionUri.fsPath) : path.join(__dirname, '..', '..'), vscode.env && vscode.env.language); }
     for (const [area, name] of AREA_NAMES) {
-      add('commands', words.length ? score(words, name, 'alan') : 0, { kind: 'area', id: area, title: `${name} alanına geç`, sub: 'alan', right: '' });
+      add('commands', words.length ? score(words, name, 'alan') : 1, { kind: 'area', id: area, title: `${name} alanına geç`, sub: 'alan', right: '' });
     }
     for (const cmd of commands) {
       add('commands', words.length ? score(words, cmd.title) : 0, { kind: 'command', id: cmd.id, title: cmd.title, sub: 'Faustian komutu', right: keyText(cmd.key), kbd: !!cmd.key });
@@ -239,7 +241,7 @@ function register(shell, deps) {
 
   shell.registerPanel('command', {
     data,
-    opened() { offered = new Map(); load().then(() => shell.postPanel('command', { op: 'ready' })); },
+    opened() { offered = new Map(); if (deps.readUsage) { deps.readUsage(false); } load().then(() => shell.postPanel('command', { op: 'ready' })); },
     closed() { cache = null; offered = new Map(); picked = null; },
     onMessage(m) {
       if (!m || typeof m !== 'object') { return; }

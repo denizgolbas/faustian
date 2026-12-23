@@ -46,6 +46,12 @@
   --bubble-text: var(--vscode-faustian-bubbleText, #d9d9e0);
   --inline-code: var(--vscode-faustian-inlineCode, #ffb59a);
   --shadow: var(--vscode-faustian-shadow, #00000099);
+  --theme-dark-1: var(--vscode-faustian-themeDark1, #0e0e11);
+  --theme-dark-2: var(--vscode-faustian-themeDark2, #1b1b21);
+  --theme-dark-3: var(--vscode-faustian-themeDark3, #23232a);
+  --theme-light-1: var(--vscode-faustian-themeLight1, #f6f5f2);
+  --theme-light-2: var(--vscode-faustian-themeLight2, #e7e5df);
+  --theme-light-3: var(--vscode-faustian-themeLight3, #dedbd3);
   --mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
   --sans: -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
   --r1: 6px;

@@ -8,6 +8,18 @@ const PANELS = ['command', 'bell', 'accounts', 'computers', 'pair', 'settings'];
  * @param {object} deps What the extension gives (see the call in extension.js): its data and actions.
  */
 function register(shell, deps) {
+  // Usage is read by the Accounts side bar only while it is shown, and the shell hides the side bar:
+  // the shell reads it itself (at start, every five minutes and when a panel that shows it opens).
+  // The readings keep their own limits (usage.js), so asking often costs nothing.
+  const usage = async (force) => {
+    try { if (deps.accountAction && deps.accountAction.refresh) { await deps.accountAction.refresh(force); } } catch { /* the next time */ }
+    shell.refresh();
+  };
+  deps.readUsage = usage;
+  if (shell.enabled && shell.enabled()) { const first = setTimeout(() => usage(false), 3000); if (first.unref) { first.unref(); } }
+  const usageTimer = setInterval(() => { if (shell.panel) { usage(false); } }, 5 * 60000);
+  if (usageTimer.unref) { usageTimer.unref(); }
+  if (deps.context && deps.context.subscriptions) { deps.context.subscriptions.push({ dispose: () => clearInterval(usageTimer) }); }
   for (const name of PANELS) {
     try { require(`./${name}`).register(shell, deps); } catch (err) { deps.log('shell panel not registered', { panel: name, error: String(err && err.message || err) }); }
   }
