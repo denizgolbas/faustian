@@ -978,6 +978,10 @@ class AgentSession {
     if (this.state === 'ended') { return; }
     const reason = stderr.trim().split('\n').pop() || '';
     this.append({ kind: 'notice', text: t('exited', code) + (reason ? `: ${reason}` : '') });
+    // Its subagents died with it: none is left "running" in the composer, the Ajanlar list or for sleep.
+    for (const sub of this.items) {
+      if (sub.kind === 'subagent' && sub.state === 'running') { sub.state = 'failed'; sub.stopReason = 'exited'; this.touch(sub); }
+    }
     this.setState('failed');
     // What waited for this agent will not go: handed back, never kept in silence.
     this.unsent(this.queued.splice(0), t('notSentChat'));

@@ -518,6 +518,23 @@ async function main() {
     check('Enter on a button of the chat is the button\'s, not "allow once"', /at\.id !== 'input'\) \{ return; \}/.test(skin));
   }
 
+  // ---- the chat's subagents pill (media/chat.js, the same in a shell chat and a classic tab)
+  {
+    const chat = fs.readFileSync(path.join(ROOT, 'media', 'chat.js'), 'utf8');
+    const src = /\n {2}function subsPill\(subs\) \{[\s\S]*?\n {2}\}\n/.exec(chat);
+    const STR = require('../i18n').tables().tr;
+    const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
+    // eslint-disable-next-line no-new-func
+    const pill = src ? new Function('T', 'esc', `${src[0]}; return subsPill;`)(T, (s) => String(s)) : () => '';
+    const text = (h) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    check('no subagents: no pill', pill([]) === '');
+    const live = pill([{ state: 'running' }, { state: 'completed' }]);
+    check('a subagent running: a live dot and how many run', /class="dot live"/.test(live) && /1 çalışıyor/.test(text(live)), live);
+    const done = pill([{ state: 'completed' }]);
+    check('every subagent finished: no dot, the pill says so', !/class="dot/.test(done) && text(done) === '1 alt ajan bitti', done);
+    check('the composer draws the pill from it', /\$\{subsPill\(subagents\(\)\)\}/.test(chat));
+  }
+
   // ---- the page's files: tokens only, columns that give way
   {
     const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.css'), 'utf8');
