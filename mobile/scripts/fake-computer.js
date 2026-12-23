@@ -5,6 +5,7 @@
 //   node scripts/fake-computer.js            (loopback: simulators on this Mac)
 //   node scripts/fake-computer.js --lan      (also on the local network, for a phone)
 //   node scripts/fake-computer.js --link-port 8719   (for scripts/e2e.js)
+//   node scripts/fake-computer.js --projects  (also four demo projects, their agents and a review)
 // Press Ctrl-C to stop; the scratch home is removed.
 const fs = require('fs');
 const os = require('os');
@@ -17,6 +18,10 @@ const platform = require('../../extension/platform');
 const lan = process.argv.includes('--lan');
 /** `--link-port 8719`: serves a fresh pairing link at http://127.0.0.1:8719/ (the end-to-end flows ask for one). */
 const linkPort = Number(process.argv[process.argv.indexOf('--link-port') + 1]) || 0;
+/** `--projects`: demo projects made through the hub's own operations (see seedProjects below). */
+const demoProjects = process.argv.includes('--projects');
+/** `--port 47402`: the hub listens on the local network on this port (and the link carries it). */
+const lanPortArg = Number(process.argv[process.argv.indexOf('--port') + 1]) || 0;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The chats' contents. Deli Recep's has every item kind (src/chat/fixtures/all-kinds.json) and
@@ -39,7 +44,7 @@ const chats = [
 ];
 const summary = (c) => {
   const m = state[c.id].meta;
-  return { id: c.id, nickname: m.nickname, tool: m.account.tool, toolName: { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }[m.account.tool], accountLabel: m.account.label, color: m.account.color, cwd: '/Users/me/shop', project: 'shop', title: c.title, state: m.state, autoApprove: !!m.autoApprove, options: m.options };
+  return { ...(demoProjects ? { sessionId: `s-${c.id}` } : {}), id: c.id, nickname: m.nickname, tool: m.account.tool, toolName: { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }[m.account.tool], accountLabel: m.account.label, color: m.account.color, cwd: '/Users/me/shop', project: 'shop', title: c.title, state: m.state, autoApprove: !!m.autoApprove, options: m.options };
 };
 let nextId = 100;
 
@@ -112,6 +117,10 @@ async function main() {
       send({ t: 'pairStart' });
     }).listen(linkPort, '127.0.0.1');
   }
+  // Operations this window sends to the hub's projects service, and their answers.
+  const opWaiters = new Map();
+  let opNext = 1;
+  const op = (name, args) => new Promise((done) => { const id = `op${opNext++}`; opWaiters.set(id, done); send({ t: 'op', id, op: name, args }); });
   let buf = '';
   s.on('data', (d) => {
     buf += d;
@@ -123,6 +132,7 @@ async function main() {
         for (const give of linkWaiters.splice(0)) { give(m.link); }
         console.log(`\nPairing link:\n  ${m.link}\nIn a simulator:\n  xcrun simctl openurl booted 'faustian:///pair?link=${encodeURIComponent(m.link)}'\n`);
       }
+      if (m.t === 'opResult' && opWaiters.has(m.id)) { opWaiters.get(m.id)(m); opWaiters.delete(m.id); }
       if (m.t === 'approve') { console.log(`Approving "${m.name}" (compare code ${m.compare})`); send({ t: 'approveAnswer', id: m.id, ok: true }); }
       if (m.t === 'request') {
         let reply = { ok: false, error: 'not in the fake computer' };
@@ -142,6 +152,19 @@ async function main() {
           send({ t: 'chats', list: chats.map(summary) });
           reply = { ok: true, data: { chat: id } };
         }
+        // A phone started a work item (remote/projects.js): its chat opens here, bound to the item.
+        if (m.kind === 'itemChat' && m.start) {
+          const st = m.start;
+          const account = accounts().find((a) => a.id === st.account);
+          const id = `c${chats.length + 1}`;
+          state[id] = { meta: baseMeta('Yeni Osman', account ? account.tool : 'claude', account ? account.label : 'Work', account ? account.color : '#d97757', 'running'), items: [{ id: 'p1', kind: 'user', text: String(st.label || ''), label: null, time: Date.now() }] };
+          chats.push({ id, title: String(st.label || '') });
+          send({ t: 'chats', list: chats.map(summary) });
+          op('item.bind', { project: st.project, item: st.item, sessionId: `s-${id}`, nickname: 'Yeni Osman', account: st.account, role: st.role || 'worker', tool: account ? account.tool : 'claude' });
+          console.log(`Phone started work item ${st.label}`);
+          reply = { ok: true, data: { chat: id } };
+        }
+        if (m.kind === 'itemDeliver') { console.log('Phone action sent to an item\'s chat:', m.deliver && m.deliver.kind); reply = { ok: true, data: {} }; }
         if (m.kind === 'previews' && c) { reply = { ok: true, data: { chat: { id: m.chat, title: c.meta.nickname, color: c.meta.account.color, cwd: '/Users/me/shop' }, files: FILES.map((f) => ({ path: f.path, name: path.basename(f.path), ext: path.extname(f.path), where: '~/shop' + path.dirname(f.path).slice('/Users/me/shop'.length), kind: f.data.kind, source: f.source })) } }; }
         if (m.kind === 'file' && c) {
           const asked = path.resolve('/Users/me/shop', String(m.path || ''));
@@ -155,13 +178,161 @@ async function main() {
   });
   s.on('connect', () => {
     send({ t: 'hello', role: 'window', label: 'shop' });
-    send({ t: 'config', config: { methods: lan ? ['lan'] : [], lanPort: 0, expiresAt: Date.now() + 12 * 3600000 } });
+    send({ t: 'config', config: { methods: lan || lanPortArg ? ['lan'] : [], lanPort: lanPortArg, expiresAt: Date.now() + 12 * 3600000 } });
     send({ t: 'chats', list: chats.map(summary) });
+    if (demoProjects) { seedProjects(op, home, () => send({ t: 'chats', list: chats.map(summary) })).catch((err) => console.log('Demo projects failed:', err.message)); }
     setTimeout(() => send({ t: 'pairStart' }), lan ? 1500 : 300);
     // A new pairing code every 2 minutes, as the editor's QR code would be opened again.
     setInterval(() => send({ t: 'pairStart' }), 110000);
   });
 }
+
+/**
+ * Four demo projects, made with the hub's own operations as a window makes them: one under way with
+ * a review waiting (in a git repository, so its diff is real), one nearly done, one a planner's
+ * draft waiting for approval, and one finished. Their agents are chats of this fake window.
+ */
+async function seedProjects(op, home, chatsChanged) {
+  const must = async (name, args) => { const r = await op(name, args); if (!r.ok) { throw new Error(`${name}: ${r.error}`); } return r.data; };
+  const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'Demo', GIT_AUTHOR_EMAIL: 'demo@example.invalid', GIT_COMMITTER_NAME: 'Demo', GIT_COMMITTER_EMAIL: 'demo@example.invalid' };
+  const git = (cwd, ...args) => require('child_process').execFileSync('git', args, { cwd, stdio: 'pipe', env: gitEnv });
+  const folder = (name, repo) => {
+    const dir = path.join(home, name);
+    fs.mkdirSync(dir, { recursive: true });
+    if (repo) {
+      git(dir, 'init', '-q', '-b', 'main');
+      fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'src', 'Makbuz.php'), MAKBUZ_BEFORE);
+      git(dir, 'add', '.');
+      git(dir, 'commit', '-q', '-m', 'Makbuz taslağı');
+    }
+    return dir;
+  };
+  // The agents: chats of this window (their session ids are `s-<chat id>`).
+  const agent = (id, nickname, tool, label, color, st, title, items = []) => {
+    state[id] = { meta: baseMeta(nickname, tool, label, color, st), items };
+    chats.push({ id, title });
+  };
+  agent('c11', 'Lucky Jack', 'codex', 'Home', '#7ea7ff', 'idle', 'Makbuz PDF');
+  agent('c12', 'Kara Murat', 'claude', 'Work', '#d97757', 'running', 'Rapor filtreleri');
+  agent('c13', 'Gözcü Nazlı', 'gemini', 'Work', '#4f8ef7', 'idle', 'İnceleme: Makbuz PDF');
+  agent('c14', 'Kalfa Nuri', 'claude', 'Work', '#d97757', 'idle', 'Planla: Bağlantı iyileştirmesi', [
+    { id: 'k1', kind: 'user', text: 'Bağlantı iyileştirmesini planla. Tailscale öncelikli, bugünkü sürüme girsin.', label: null, time: Date.now() - 600000 },
+    { id: 'k2', kind: 'agent', text: 'Ağacı kurdum: 3 başlık, 6 öğe. Algılama ve Tailscale **birlikte**, kuyruk onlardan **sonra**.' },
+  ]);
+  chatsChanged();
+  const bind = (project, item, chat, nickname, account, role, tool) => must('item.bind', { project, item, sessionId: `s-${chat}`, nickname, account, role, tool });
+  const ids = (made) => { const out = {}; const walk = (list) => { for (const x of list) { out[x.number] = x.id; walk(x.children || []); } }; walk(made.items); return out; };
+  const status = (project, item, to, extra = {}) => must('item.setStatus', { project, item, status: to, ...extra });
+
+  // 1. Saha satış v2: steps one after another; the second's three parts together.
+  const saha = await must('project.create', { folder: folder('makierp', true), title: 'Saha satış v2', personal: true });
+  const s1 = ids(await must('items.create', { project: saha.id, items: [
+    { title: 'Altyapı', children: [{ title: 'Veri modeli' }, { title: 'Yetkiler' }, { title: 'Senkron kuyruğu' }, { title: 'Hata kaydı' }] },
+    { title: 'Özellikler', after: ['Altyapı'], children: [
+      { title: 'Planlı rotalar', children: [{ title: 'Rota listesi' }, { title: 'Harita' }, { title: 'Ziyaret sırası' }, { title: 'Ziyaret notu' }, { title: 'Rota önbelleği' }, { title: 'Çevrimdışı rota' }] },
+      { title: 'Saha tahsilatı', children: [{ title: 'Tahsilat formu' }, { title: 'Kur farkı' },
+        { title: 'Tahsilat makbuzu PDF', criteria: ['Tahsilat kaydedilince PDF oluşur, e-postayla gider', 'Nakit, çek, kart ayrı satır; toplam yazıyla', 'Telefonda 3 sn\'den kısa açılır', 'Dövizde kur ve TL karşılığı'] },
+        { title: 'Gün sonu kapanışı' }, { title: 'Tahsilat iptali' }, { title: 'Tahsilat raporu' }] },
+      { title: 'Raporlar', children: [{ title: 'Günlük satış' }, { title: 'Rapor filtreleri' }, { title: 'Bölge özeti' }, { title: 'Dışa aktarım' }, { title: 'Grafikler' }] },
+    ] },
+    { title: 'Yayın', after: ['Özellikler'], children: [{ title: 'Mağaza sürümü' }, { title: 'Duyuru' }] },
+  ] }));
+  for (const n of ['1.1', '1.2', '1.3', '1.4', '1']) { await status(saha.id, s1[n], 'accepted'); }
+  // Sırayla under 2.1, 2.2 and 3: each waits for the one before it, as the desktop sets it.
+  for (const parent of ['2.1', '2.2', '3']) {
+    const kids = Object.keys(s1).filter((k) => k.startsWith(`${parent}.`) && k.split('.').length === parent.split('.').length + 1).sort((a, b) => Number(a.split('.').pop()) - Number(b.split('.').pop()));
+    for (let i = 1; i < kids.length; i++) { await must('item.edit', { project: saha.id, item: s1[kids[i]], blockedBy: [s1[kids[i - 1]]] }); }
+  }
+  for (const n of ['2.1.1', '2.1.2', '2.1.3', '2.2.1', '2.2.2']) { await status(saha.id, s1[n], 'accepted'); }
+  await status(saha.id, s1['2.1.4'], 'toReview');
+  await status(saha.id, s1['2.3.1'], 'running');
+  await bind(saha.id, s1['2.3.1'], 'c2', 'Uzun Hasan', 'acc-home', 'worker', 'codex');
+  await must('item.ask', { project: saha.id, item: s1['2.3.1'], question: 'Günlük satış raporu hangi saatte kesilsin?' });
+  await status(saha.id, s1['2.3.2'], 'running');
+  await bind(saha.id, s1['2.3.2'], 'c12', 'Kara Murat', 'acc-work', 'worker', 'claude');
+  // Deli Recep's chat waits for a permission answer; 2.2.3 is in review, with a real branch.
+  await status(saha.id, s1['2.3.3'], 'running');
+  await bind(saha.id, s1['2.3.3'], 'c1', 'Deli Recep', 'acc-work', 'worker', 'claude');
+  const started = await must('item.start', { project: saha.id, item: s1['2.2.3'], account: 'acc-home' }).catch(() => null);
+  await bind(saha.id, s1['2.2.3'], 'c11', 'Lucky Jack', 'acc-home', 'worker', 'codex');
+  if (started && started.cwd) {
+    fs.writeFileSync(path.join(started.cwd, 'src', 'Makbuz.php'), MAKBUZ_AFTER);
+    git(started.cwd, 'commit', '-q', '-am', 'Makbuz: ödeme türleri ayrı, toplam yazıyla');
+  }
+  await status(saha.id, s1['2.2.3'], 'done', { summary: 'Makbuz PDF oluşuyor ve e-postayla gidiyor.', criteria: [{ met: true, evidence: 'MakbuzOlusturTest 6/6' }, { met: true, evidence: '3 görüntü' }, { met: true, evidence: 'telefonda 1,8 sn' }, { met: false, evidence: 'para birimi yalnız toplamda' }] });
+  await status(saha.id, s1['2.2.3'], 'toReview');
+  await bind(saha.id, s1['2.2.3'], 'c13', 'Gözcü Nazlı', 'acc-gem', 'reviewer', 'gemini');
+  await op('review.submit', { project: saha.id, item: s1['2.2.3'], verdict: 'reopen', comment: 'JPY için kuruş 0 hane olmalı.', findings: [{ severity: 'medium', file: 'src/Makbuz.php', line: 14, text: 'Dövizli satırda TL karşılığı yok.' }], criteria: [{ met: true }, { met: true }, { met: true }, { met: false, evidence: 'para birimi yalnız toplamda' }] });
+
+  // 2. Faustian yeni kabuk: together, nearly done.
+  const kabuk = await must('project.create', { folder: folder('faustian'), title: 'Faustian yeni kabuk', personal: true });
+  const k = ids(await must('items.create', { project: kabuk.id, items: [{ title: 'Üst çubuk' }, { title: 'Pano' }, { title: 'Ajanlar' }, { title: 'Projeler' }, { title: 'Kod' }, { title: 'Komut çubuğu' }] }));
+  for (const n of ['1', '2', '3', '4', '5']) { await status(kabuk.id, k[n], 'accepted'); }
+  await status(kabuk.id, k['6'], 'toReview');
+
+  // 3. Bağlantı iyileştirmesi: only the planner's draft, waiting for approval.
+  const bag = await must('project.create', { folder: folder('baglanti'), title: 'Bağlantı iyileştirmesi', personal: true });
+  await bind(bag.id, bag.rootId, 'c14', 'Kalfa Nuri', 'acc-work', 'planner', 'claude');
+  const draft = [
+    { title: 'Algıla ve bağlan', children: [{ title: 'Adres değişince yeniden bağlan' }, { title: 'Tailscale ad ve keşif' }, { title: 'Yolları birlikte dene' }] },
+    { title: 'Kesintide kaybolmasın', after: ['Algıla ve bağlan'], criteria: ['Mesajlar 24 saat bekler', 'İzin yanıtı 2 dakika bekler'] },
+    { title: 'Telefon da', after: ['Kesintide kaybolmasın'] },
+  ];
+  // The version before the last turn, so the draft shows what changed.
+  await must('plan.saveVersion', { project: bag.id, item: bag.rootId, items: [
+    { key: 'a', title: 'Algıla ve bağlan', criteria: [], after: [], children: [] },
+    { key: 'b', title: 'Kesintide kaybolmasın', criteria: [], after: ['Algıla ve bağlan'], children: [] },
+  ] });
+  await must('items.create', { project: bag.id, draft: true, items: draft });
+
+  // 4. Vade merdiveni: finished.
+  const vade = await must('project.create', { folder: folder('vade'), title: 'Vade merdiveni', personal: true });
+  const v = ids(await must('items.create', { project: vade.id, items: [{ title: 'Vade tablosu' }, { title: 'Hatırlatma' }] }));
+  for (const n of ['1', '2']) { await status(vade.id, v[n], 'accepted'); }
+  await status(vade.id, vade.rootId, 'accepted');
+  console.log('Demo projects are ready: Saha satış v2, Faustian yeni kabuk, Bağlantı iyileştirmesi, Vade merdiveni.');
+}
+
+const MAKBUZ_BEFORE = `<?php
+// The receipt of a collection, as a PDF.
+class Makbuz
+{
+    public function satirlar(Tahsilat $t): array
+    {
+        $tablo = new Tablo();
+        foreach ($t->satirlar as $s) {
+            $tablo->satir([
+                $s->odemeTuru->etiket(),
+                tutar($s->tutar),
+            ]);
+        }
+        return $tablo->toplamlar();
+    }
+}
+`;
+const MAKBUZ_AFTER = `<?php
+// The receipt of a collection, as a PDF.
+class Makbuz
+{
+    public function satirlar(Tahsilat $t): array
+    {
+        $tablo = new Tablo();
+        foreach ($t->satirlar as $s) {
+            $tablo->satir([
+                $s->odemeTuru->etiket(),
+                $s->belgeNo ?? '-',
+                tutar($s->tutar, $s->birim),
+                $s->birim->kod(),
+            ]);
+        }
+        return $tablo->toplamlar(
+            grupla: true,
+            yaziyla: true,
+        );
+    }
+}
+`;
 
 /** The folders a new agent can start in: two projects, and a small tree under a made-up home. */
 function folders(at) {
@@ -190,7 +361,8 @@ const FILES = [
 /** Two accounts with limits, as the editor's accounts panel reads them (usage.js shownStatus). */
 function accounts() {
   const h = 3600000;
-  return [
+  const gemini = demoProjects ? [{ id: 'acc-gem', tool: 'gemini', toolName: 'Gemini CLI', label: 'Work', color: '#4f8ef7', signedIn: true, plan: '', note: '', updatedAt: Date.now(), usage: [{ name: 'winWeek', percent: 22, resetsAt: Date.now() + 50 * h }] }] : [];
+  return [...gemini,
     { id: 'acc-work', tool: 'claude', toolName: 'Claude Code', label: 'Work', color: '#d97757', signedIn: true, plan: 'Max', note: '', updatedAt: Date.now(),
       usage: [{ name: 'win5h', percent: 64, resetsAt: Date.now() + 2.5 * h }, { name: 'winWeek', percent: 31, resetsAt: Date.now() + 80 * h }, { name: 'winWeek', group: 'Fable', percent: 86, resetsAt: Date.now() + 80 * h }] },
     { id: 'acc-home', tool: 'codex', toolName: 'Codex', label: 'Home', color: '#7ea7ff', signedIn: true, plan: 'Plus', note: 'usageLimited', updatedAt: Date.now() - 10 * 60000,
