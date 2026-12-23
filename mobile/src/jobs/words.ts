@@ -2,6 +2,7 @@
 // screens, in English and Turkish (docs/plans/redesign/10c, 10d, 10e). Kept beside the screens, so
 // the shared word list (src/i18n.ts) is not touched by every screen at once.
 import { LOCALE } from '../i18n';
+import { readingsOf } from './model';
 
 const en = {
   // İşler
@@ -435,3 +436,15 @@ export const say = (text: string, ...args: (string | number)[]) => text.replace(
 
 /** Upper case in the phone's language: textTransform would not dot the Turkish i. */
 export const upper = (text: string) => text.toLocaleUpperCase(IS_TR ? 'tr-TR' : 'en-US');
+
+/** "%64" in Turkish, "64%" in English; "—" when the usage could not be read. */
+export const pct = (n: number | null | undefined) => (typeof n !== 'number' || !Number.isFinite(n) ? '—' : IS_TR ? `%${Math.round(n)}` : `${Math.round(n)}%`);
+
+/** A limit's short name: "5 saat", "Hafta". */
+export const meterName = (name: string) => J.meter[name] || J.winNames[name] || name;
+
+/** "5 saat %64 · Hafta %31": an account's usage on one line; "—" when it could not be read. */
+export function usageLine(usage: { name: string; group?: string; percent: number }[]): string {
+  const r = readingsOf(usage);
+  return r.length ? r.map((w) => `${meterName(w.name)} ${pct(w.percent)}`).join(' · ') : '—';
+}

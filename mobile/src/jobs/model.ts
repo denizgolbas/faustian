@@ -36,6 +36,19 @@ export const accountName = (a: { tool: string; toolName: string; label: string }
 const WEEKLY = ['winWeek', 'win7d', 'weekly'];
 /** The account's own weekly window (not a model's), or null. */
 export const weeklyOf = (a: Account) => a.usage.find((w) => WEEKLY.includes(w.name) && !w.group) || null;
+/**
+ * What a usage row shows of an account: its 5-hour and its weekly window when the computer reads
+ * them, else its fullest one (a tool with only a daily limit); none when there is no reading.
+ */
+export function readingsOf(usage: { name: string; group?: string; percent: number }[]): { name: string; percent: number }[] {
+  const own = usage.filter((w) => !w.group);
+  const five = own.find((w) => w.name === 'win5h');
+  const week = own.find((w) => WEEKLY.includes(w.name));
+  const both = [five, week].filter((w): w is { name: string; percent: number } => !!w);
+  if (both.length) { return both.map((w) => ({ name: w.name, percent: w.percent })); }
+  const top = usage.reduce<{ name: string; percent: number } | null>((m, w) => (!m || w.percent > m.percent ? w : m), null);
+  return top ? [{ name: top.name, percent: top.percent }] : [];
+}
 export const isFull = (a: Account) => a.usage.some((w) => w.percent >= 100);
 export const usedOf = (a: Account) => a.usage.reduce((m, w) => Math.max(m, w.percent), 0);
 

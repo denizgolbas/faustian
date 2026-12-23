@@ -9,7 +9,7 @@ import { accountColor, Card, Icon, LargeTitle, Note, Pill, SPACE, ToolLogo, Txt,
 import { useDockInset } from '../../b/Dock';
 import { useAccounts } from '../../jobs/api';
 import { accountName, byGroup, clock, dayLabel, freeOrder, isFull, trAtTime, type AccountRow, type Limit } from '../../jobs/model';
-import { IS_TR, J, say } from '../../jobs/words';
+import { IS_TR, J, meterName, pct, say } from '../../jobs/words';
 import { useLink } from '../../state';
 
 export default function Hesaplar() {
@@ -105,7 +105,10 @@ function AccountCard({ row, computer, now }: { row: AccountRow; computer: string
       </View>
       {!a.signedIn ? <Txt v="co" color={p.wait} style={{ marginTop: 14 }}>{J.signInThere}</Txt> : null}
       <View style={{ marginTop: 4 }}>
-        {a.usage.map((w, i) => <Meter key={`${w.name}${w.group || ''}${i}`} limit={w} color={color} />)}
+        {a.usage.length
+          ? a.usage.map((w, i) => <Meter key={`${w.name}${w.group || ''}${i}`} limit={w} color={color} />)
+          // No reading (signed out, or a tool that does not tell): the two limits, with "—".
+          : ['win5h', 'winWeek'].map((name) => <Meter key={name} limit={{ name, percent: NaN, resetsAt: 0 }} color={color} />)}
       </View>
       {fullest && fullest.resetsAt > now ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }}>
@@ -124,14 +127,15 @@ function AccountCard({ row, computer, now }: { row: AccountRow; computer: string
 function Meter({ limit, color }: { limit: Limit; color: string }) {
   const p = usePalette();
   const full = limit.percent >= 100;
-  const label = [limit.group, J.meter[limit.name] || J.winNames[limit.name] || limit.name].filter(Boolean).join(' · ');
+  const known = Number.isFinite(limit.percent);
+  const label = [limit.group, meterName(limit.name)].filter(Boolean).join(' · ');
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 }}>
       <Text style={{ width: 70, fontSize: 15, color: p.tx2 }} numberOfLines={1}>{label}</Text>
       <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: p.s3, overflow: 'hidden' }}>
-        <View style={{ width: `${Math.min(100, Math.round(limit.percent))}%`, height: '100%', borderRadius: 4, backgroundColor: full ? p.wait : color }} />
+        {known ? <View style={{ width: `${Math.min(100, Math.round(limit.percent))}%`, height: '100%', borderRadius: 4, backgroundColor: full ? p.wait : color }} /> : null}
       </View>
-      <Text style={{ width: 48, textAlign: 'right', fontSize: 15, fontWeight: '600', fontFamily: TYPE.d1.fontFamily, color: full ? p.wait : p.tx, fontVariant: ['tabular-nums'] }}>{`%${Math.round(limit.percent)}`.replace(/^%(\d+)$/, IS_TR ? '%$1' : '$1%')}</Text>
+      <Text style={{ width: 48, textAlign: 'right', fontSize: 15, fontWeight: '600', fontFamily: TYPE.d1.fontFamily, color: full ? p.wait : known ? p.tx : p.tx3, fontVariant: ['tabular-nums'] }}>{pct(known ? limit.percent : null)}</Text>
     </View>
   );
 }

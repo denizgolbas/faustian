@@ -13,7 +13,8 @@ import { Sheet, type Section } from '../chat/Sheet';
 import { CW, fill } from '../chat/text';
 import { foldersOf, type FolderList } from '../files/model';
 import { W } from '../i18n';
-import { accountName, accountsFrom, freeOrder, isFull, usedOf, type Account } from '../jobs/model';
+import { accountName, accountsFrom, freeOrder, isFull, readingsOf, type Account } from '../jobs/model';
+import { meterName, pct, usageLine } from '../jobs/words';
 import { useLink } from '../state';
 
 /** The page's limit for a photo sent to a chat (media/remote/app.js). */
@@ -121,13 +122,12 @@ export default function NewAgent() {
   };
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const used = account ? Math.round(usedOf(account)) : 0;
   const ready = !!account && !!folder && status === 'online' && !busy;
 
   const sections: Record<'account' | 'computer' | 'perm' | 'photo', Section[]> = {
     account: [{ title: CW.pickAccount, choices: (accounts || []).map((a) => ({
       label: accountName(a),
-      hint: [a.group, !a.signedIn ? CW.notSignedIn : isFull(a) ? CW.full : `%${Math.round(usedOf(a))}`].filter(Boolean).join(' · '),
+      hint: [a.group, !a.signedIn ? CW.notSignedIn : isFull(a) ? CW.full : '', usageLine(a.usage)].filter(Boolean).join(' · '),
       checked: account?.id === a.id,
       pick: () => setAccount(a),
     })) }],
@@ -182,12 +182,7 @@ export default function NewAgent() {
           <Row minHeight={64} testID="new-account" onPress={() => setPicker('account')} chevron
             leading={<Tile bg={p.s1}>{account ? <ToolLogo tool={account.tool} size={18} color={account.color} /> : <Icon name="person" size={19} color={p.tx} />}</Tile>}
             title={<Label label={CW.account} value={account ? accountName(account) : accounts && !accounts.length ? CW.noAccounts : '…'} />}
-            right={account && account.usage.length ? (
-              <View style={{ width: 64 }}>
-                <Bar value={used / 100} thin color={isFull(account) ? p.wait : accountColor(account.color, p)} track={p.s4} />
-                <Text style={{ color: p.tx2, fontSize: 14, textAlign: 'right', marginTop: 4, fontVariant: ['tabular-nums'] }}>{`%${used}`}</Text>
-              </View>
-            ) : null} />
+            right={account ? <Usage account={account} /> : null} />
           <Row minHeight={64} testID="new-project" onPress={() => setPicker('project')} chevron
             leading={<Tile icon="folder" bg={p.s1} />}
             title={<Label label={CW.project} value={folder ? folder.name : CW.noProject} />} />
@@ -238,6 +233,27 @@ function FolderPick({ list, onOpen, onPick }: { list: FolderList; onOpen(path: s
         {list.folders.map((f) => <Row key={f.path} title={f.name} bold chevron onPress={() => onOpen(f.path)} />)}
       </Group>
       <Button title={`${CW.here}: ${base(list.display)}`} onPress={() => onPick({ name: base(list.path), path: list.path })} />
+    </View>
+  );
+}
+
+/** The account's 5-hour and weekly use, each a thin bar and its percent; "—" when it cannot be read. */
+function Usage({ account }: { account: Account }) {
+  const p = usePalette();
+  const read = readingsOf(account.usage);
+  const rows = read.length ? read : [{ name: 'win5h', percent: NaN }, { name: 'winWeek', percent: NaN }];
+  return (
+    <View testID="new-account-usage" style={{ gap: 4 }}>
+      {rows.map((w) => {
+        const known = Number.isFinite(w.percent);
+        return (
+          <View key={w.name} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={{ color: p.tx3, fontSize: 12, width: 44, textAlign: 'right' }} numberOfLines={1}>{meterName(w.name)}</Text>
+            <Bar value={known ? Math.min(1, w.percent / 100) : 0} thin color={w.percent >= 100 ? p.wait : accountColor(account.color, p)} track={p.s4} style={{ width: 36 }} />
+            <Text style={{ color: known ? p.tx2 : p.tx3, fontSize: 13, width: 38, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{pct(known ? w.percent : null)}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }

@@ -24,6 +24,7 @@ import { CommandBlock, optionWord, questionOf, RowView, Tail } from '../../chat/
 import { CW, fill } from '../../chat/text';
 import { LOCALE, W } from '../../i18n';
 import { accountName, accountsFrom, type Account } from '../../jobs/model';
+import { usageLine } from '../../jobs/words';
 import { ago } from '../../now/model';
 import { useLastSeen } from '../../now/hooks';
 import { useLink } from '../../state';
@@ -205,7 +206,7 @@ export default function Chat() {
   const sheets: Record<'menu' | 'attach' | 'handover', Section[]> = {
     menu,
     attach: [{ choices: [{ label: CW.photo, pick: () => photo(false) }, { label: CW.camera, pick: () => photo(true) }] }],
-    handover: [{ title: CW.handOver, choices: targets.map((a) => ({ label: accountName(a), hint: a.group || undefined, pick: () => handOver(a) })) }],
+    handover: [{ title: CW.handOver, choices: targets.map((a) => ({ label: accountName(a), hint: [a.group, usageLine(a.usage)].filter(Boolean).join(' · '), pick: () => handOver(a) })) }],
   };
   const computer = link.current?.name || '';
   const where = [model ? model.currentName || model.current : meta.account.label, computer].filter(Boolean).join(' · ');

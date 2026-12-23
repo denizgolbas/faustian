@@ -8,6 +8,8 @@ import { useAccounts } from '../now/hooks';
 import { accountCards } from '../now/model';
 import { Button, EmptyMark, Group, GlassButton, Row, Sheet, Spin, TOOL_LOGOS, Txt, usePalette } from '../b';
 import { B } from '../b/words';
+import { accountName } from '../jobs/model';
+import { usageLine } from '../jobs/words';
 
 const F = B.full;
 
@@ -25,7 +27,7 @@ export default function Full() {
   const accounts = useAccounts(true);
   const full = accountCards(accounts)
     .filter((c) => c.kind === 'full')
-    .map((c) => ({ ...c, name: [c.account.toolName, c.account.label].filter(Boolean).join(' '), at: Number(c.window?.resetsAt) || 0 }))
+    .map((c) => ({ ...c, name: accountName(c.account), at: Number(c.window?.resetsAt) || 0 }))
     .sort((a, b) => (a.at || Infinity) - (b.at || Infinity));
   const first = full.find((c) => c.at);
   const all = full.length > 0 && full.length === accounts.length;
@@ -58,6 +60,7 @@ export default function Full() {
                 </View>
               )}
               title={c.name}
+              sub={usageLine(c.account.usage)}
               bold
               value={c.at ? clock(c.at) : '—'}
             />

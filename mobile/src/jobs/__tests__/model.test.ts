@@ -1,7 +1,7 @@
 // What the jobs, accounts, history and code screens work out from the computer's answers.
 import {
   accountName, accountsFrom, askText, bars, byGroup, clock, dayLabel, describeCron, emptiest, fileChanges, fillsAt, firstToFill,
-  freeOrder, historyFrom, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
+  freeOrder, historyFrom, readingsOf, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
   trAtTime, trLocative, untilText, weekStrip,
 } from '../model';
 
@@ -214,4 +214,14 @@ test('Turkish endings: where, and at what time', () => {
 test('the order of a group\'s accounts when one fills: the most free first, full ones left out', () => {
   const list = accountsFrom([acc('a', { usage: [{ name: 'winWeek', percent: 64 }] }), acc('b', { usage: [{ name: 'winWeek', percent: 100 }] }), acc('c', { usage: [{ name: 'winWeek', percent: 22 }] })]);
   expect(freeOrder(list).map((a) => a.id)).toEqual(['c', 'a']);
+});
+
+test('the usage a row shows: the 5-hour and the weekly window, else the fullest, else none', () => {
+  const five = { name: 'win5h', percent: 64, resetsAt: 0 };
+  const week = { name: 'winWeek', percent: 31, resetsAt: 0 };
+  const opus = { name: 'winWeekOpus', group: 'Opus', percent: 90, resetsAt: 0 };
+  expect(readingsOf([opus, week, five])).toEqual([{ name: 'win5h', percent: 64 }, { name: 'winWeek', percent: 31 }]);
+  expect(readingsOf([week])).toEqual([{ name: 'winWeek', percent: 31 }]);
+  expect(readingsOf([{ name: 'winDay', percent: 12 }, { name: 'winMonth', percent: 40 }])).toEqual([{ name: 'winMonth', percent: 40 }]);
+  expect(readingsOf([])).toEqual([]);
 });
