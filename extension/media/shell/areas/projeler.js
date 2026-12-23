@@ -109,6 +109,8 @@
   /** The bar of 4a: accepted, to review, running, needs you, todo, as shares of the leaves. */
   function shares(it) {
     const pr = it.progress || { bar: { accepted: 0, review: 0, running: 0, todo: 0 }, leaves: 0, needYou: 0 };
+    // The goal is no work of its own: a project without items counts none, not "1 yapılacak".
+    if (!pr.leaves && it.id === P.rootId) { return { n: 0, ok: 0, rv: 0, rn: 0, yu: 0, td: 0 }; }
     const n = pr.leaves || (isLeaf(it) ? 1 : 0);
     const bar = pr.leaves ? pr.bar : { accepted: it.status === 'accepted' ? 1 : 0, review: ['done', 'toReview'].includes(it.status) ? 1 : 0, running: ['running', 'reopened'].includes(it.status) ? 1 : 0, todo: it.status === 'todo' ? 1 : 0 };
     const you = Math.min(pr.needYou || (it.needsYou ? 1 : 0), bar.running + bar.todo);
