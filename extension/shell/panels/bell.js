@@ -9,6 +9,7 @@ const c = require('./common');
 const { itemTitle } = require('../notices');
 const groups = require('../groups');
 const types = require('./notifytypes');
+const update = require('../../updateprogress');
 
 const HOME = os.homedir();
 const SEEN = 'faustian.shell.bellSeen';
@@ -139,6 +140,21 @@ function register(shell, deps) {
         acts,
       });
     }
+    // An update being downloaded and put in place (updateprogress.js): where it stands, kept up to date.
+    const up = update.get();
+    if (update.active(up) || (up.phase === 'failed' && Date.now() - up.at < 10 * 60000)) {
+      const p = update.percent(up);
+      const failedNow = up.phase === 'failed';
+      const acts = [];
+      if (up.phase === 'downloading' || up.phase === 'retrying') { acts.push({ label: 'Durdur', ghost: true, run: () => { update.cancel(); } }); }
+      if (failedNow) { acts.push({ label: 'Yeniden dene', primary: true, run: () => require('vscode').commands.executeCommand('faustian.showUpdate') }); }
+      acts.push({ label: 'Ayarlar’da gör', ghost: true, run: () => shell.openLayer('settings', 'update') });
+      out.push({
+        id: `upd:${up.version}:${up.startedAt}`, group: failedNow ? 'problem' : 'wait', kind: 'update', level: failedNow ? 'error' : 'info', time: up.startedAt || up.at,
+        title: c.str(update.title(up, 'tr'), 80), tag: failedNow ? 'HATA' : 'GÜNCELLEME', what: c.str(update.detail(up, 'tr'), 200),
+        bars: p == null || failedNow ? [] : [{ name: `%${p}`, percent: p }], acts,
+      });
+    }
     // Notices that would have been toasts over a drawn area (shell/notices.js).
     for (const n of deps.notices ? deps.notices.list : []) {
       const acts = n.own
@@ -190,7 +206,7 @@ function register(shell, deps) {
     const hidden = [];
     for (const it of all) {
       const kind = it.kind;
-      const isError = kind === 'error' || (kind === 'notice' && it.level === 'error');
+      const isError = kind === 'error' || ((kind === 'notice' || kind === 'update') && it.level === 'error');
       const off = (t[kind] && !t[kind].desktop)
         || (it.chat && q.chats[it.chat])
         || (it.project && q.projects[it.project])

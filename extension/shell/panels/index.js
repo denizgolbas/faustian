@@ -28,10 +28,24 @@ function register(shell, deps) {
   deps.notices = notices;
   const unwrap = wrapMessages(vscode.window, notices, () => routeToBell({ open: !!shell.panel, area: shell.area, drawn: shell.drawn() }));
   if (!unwrap) { deps.log('shell notices: messages stay toasts'); } else if (deps.context && deps.context.subscriptions) { deps.context.subscriptions.push({ dispose: unwrap }); }
+  const inDrawnArea = () => routeToBell({ open: !!shell.panel, area: shell.area, drawn: shell.drawn() });
+  // An update's progress (updateprogress.js) has its own row in the bell, kept up to date: the
+  // editor's progress notification, which the frame passes on once with its first text, is left out.
+  const update = require('../../updateprogress');
   shell.onToast = (m) => {
     const toast = toastOf(m);
-    if (toast && routeToBell({ open: !!shell.panel, area: shell.area, drawn: shell.drawn() })) { notices.add(toast); }
+    if (toast && !update.isProgressText(toast.text) && inDrawnArea()) { notices.add(toast); }
   };
+  // "Kur ve yeniden başlat" pressed again while it downloads: in a drawn area the bell shows where it stands.
+  const focuser = update.addFocuser(async () => { if (!inDrawnArea()) { return false; } await shell.openLayer('bell'); return true; });
+  // Drawn again as it goes: a new phase at once (the bell's count), the figures at most once a second
+  // while the bell or Ayarlar is open.
+  let drawnAt = 0;
+  const watch = update.onChange((st, before) => {
+    const now = Date.now();
+    if (st.phase !== before || ((shell.layer === 'bell' || shell.layer === 'settings') && now - drawnAt >= 1000)) { drawnAt = now; shell.refresh(); }
+  });
+  if (deps.context && deps.context.subscriptions) { deps.context.subscriptions.push(focuser, watch); }
   for (const name of PANELS) {
     try { require(`./${name}`).register(shell, deps); } catch (err) { deps.log('shell panel not registered', { panel: name, error: String(err && err.message || err) }); }
   }

@@ -46,18 +46,18 @@
     return box;
   }
 
-  const LT = { perm: 'p', question: 'p', review: 'r', limit: 'l', error: 'e', job: 'p', done: 'd', notice: 'p' };
-  const LEFT = { perm: 'perm', question: 'perm', review: 'rev', error: 'errr', limit: 'lim', job: 'perm', notice: 'perm' };
+  const LT = { perm: 'p', question: 'p', review: 'r', limit: 'l', error: 'e', job: 'p', done: 'd', notice: 'p', update: 'p' };
+  const LEFT = { perm: 'perm', question: 'perm', review: 'rev', error: 'errr', limit: 'lim', job: 'perm', notice: 'perm', update: 'perm' };
 
   function row(it) {
     const r = el('div', `n-it ${LEFT[it.kind] || ''}${it.unread ? ' unread' : ''}`);
     let lead;
     if (it.av) { lead = S.av(it.av); lead.classList.add('sm'); }
-    else if (it.kind === 'notice' || it.kind === 'question') { lead = el('div', `n-ic ${it.level === 'error' ? 'n-er' : it.level === 'warning' ? 'n-jb' : 'n-vi'}`); lead.append(icon('info')); }
+    else if (it.kind === 'notice' || it.kind === 'question' || it.kind === 'update') { lead = el('div', `n-ic ${it.level === 'error' ? 'n-er' : it.level === 'warning' ? 'n-jb' : 'n-vi'}`); lead.append(icon('info')); }
     else { lead = el('div', `n-ic ${it.kind === 'review' ? 'n-vi' : it.kind === 'limit' ? 'n-lim' : it.kind === 'job' ? 'n-jb' : 'n-er'}`); lead.append(icon(it.kind === 'review' ? 'eye' : it.kind === 'limit' ? 'gauge' : 'clock')); }
     const body = el('div', 'n-main');
     const h = el('div', 'h');
-    h.append(el('b', null, it.title), el('span', `n-lt ${it.kind === 'notice' && it.level === 'error' ? 'e' : LT[it.kind] || 'p'}`, it.tag || ''));
+    h.append(el('b', null, it.title), el('span', `n-lt ${(it.kind === 'notice' || it.kind === 'update') && it.level === 'error' ? 'e' : LT[it.kind] || 'p'}`, it.tag || ''));
     if (it.meta) { h.append(el('span', 'ell', it.meta)); }
     h.append(el('span', 'tm', ago(it.time)), dots(it));
     body.append(h, el('div', 'w', it.what || ''));
@@ -68,7 +68,8 @@
         const bar = el('div', 'bar');
         const i = el('i');
         i.style.width = `${w.percent}%`;
-        i.style.background = w.percent >= 100 ? 'var(--err)' : 'var(--a-pink)';
+        // A download's bar fills to done; a limit's full bar is a problem.
+        i.style.background = it.kind === 'update' ? 'var(--ember)' : w.percent >= 100 ? 'var(--err)' : 'var(--a-pink)';
         bar.append(i);
         m.append(el('span', null, w.name), bar);
       }
