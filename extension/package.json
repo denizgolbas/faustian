@@ -1866,7 +1866,7 @@
         },
         "faustian.shell.enabled": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "description": "%config.shellEnabled%"
         },
         "faustian.mcp.agentReach": {

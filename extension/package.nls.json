@@ -218,7 +218,7 @@
   "cfg.jobs.keepTranscriptsDays": "Days the transcripts of runs are kept; their history lines stay.",
   "cmd.shellOpen": "Open the Faustian Shell",
   "cmd.shellCommandBar": "Faustian Command Bar",
-  "config.shellEnabled": "Open the new Faustian window at start-up: a top bar with Pano, Ajanlar, Projeler, İşler and Kod. Being built; off by default.",
+  "config.shellEnabled": "Open the new Faustian window at start-up: a top bar with Pano, Ajanlar, Projeler, İşler and Kod. Turn it off to go back to the classic window.",
   "views.kodFiles": "Files",
   "views.kodAgent": "Agent",
   "views.kodSim": "Simulator",

@@ -218,7 +218,7 @@
   "cfg.jobs.keepTranscriptsDays": "Çalışmaların dökümlerinin saklanacağı gün sayısı; geçmiş satırları kalır.",
   "cmd.shellOpen": "Faustian Kabuğunu Aç",
   "cmd.shellCommandBar": "Faustian Komut Çubuğu",
-  "config.shellEnabled": "Açılışta yeni Faustian penceresini aç: Pano, Ajanlar, Projeler, İşler ve Kod'lu bir üst çubuk. Yapım aşamasında; varsayılan olarak kapalı.",
+  "config.shellEnabled": "Açılışta yeni Faustian penceresini aç: Pano, Ajanlar, Projeler, İşler ve Kod'lu bir üst çubuk. Klasik pencereye dönmek için kapat.",
   "views.kodFiles": "Dosyalar",
   "views.kodAgent": "Ajan",
   "views.kodSim": "Simülatör",
