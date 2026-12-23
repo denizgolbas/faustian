@@ -111,7 +111,9 @@ export function Dock({ state, emitter, navigateToTab, badges }: BottomTabBarProp
 export function LiveStrip({ running, style }: { running: ChatSummary[]; style?: object }) {
   const p = usePalette();
   const first = running[0];
-  const what = first ? [first.nickname, first.title && first.title !== first.nickname ? first.title : ''].filter(Boolean).join(' · ') : '';
+  // A job's run is named after the job and titled "⏱ <job>": the name once is enough.
+  const bare = (first?.title || '').replace(/^[^\p{L}\p{N}]+/u, '');
+  const what = first ? [first.nickname, bare && bare !== first.nickname ? first.title : ''].filter(Boolean).join(' · ') : '';
   return (
     <Pressable
       testID="live-strip"
