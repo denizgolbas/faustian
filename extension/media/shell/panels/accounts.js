@@ -91,12 +91,20 @@
     const n = el('div', 'n', `${a.toolName} · ${a.label}`);
     if (a.full) { n.append(el('span', 'tag a-err', 'LİMİTTE')); }
     if (!a.signedIn) { n.append(el('span', 'tag idle', 'OTURUM YOK')); }
+    // The plan, the models it used and what is known of its usage, one after the other with " · " between.
     const plan = el('div', 'p');
-    if (a.plan) { plan.append(el('b', null, a.plan)); }
-    if (a.signedIn && a.models && a.models.length) { plan.append(document.createTextNode(`${a.plan ? ' · ' : ''}${a.models.slice(0, 2).join(', ')}`)); }
-    if (!a.signedIn) { plan.append(document.createTextNode(a.plan ? ' · ' : '')); plan.append(document.createTextNode('Giriş yapınca kullanımı burada görünür')); }
-    else if (!a.windows.length) { plan.append(document.createTextNode(`${a.plan ? ' · ' : ''}kullanımı okunamıyor`)); }
+    const part = (node) => { if (plan.childNodes.length) { plan.append(document.createTextNode(' · ')); } plan.append(node); };
+    if (a.plan) { part(el('b', null, a.plan)); }
+    if (a.signedIn && a.models && a.models.length) { part(document.createTextNode(a.models.slice(0, 2).join(', '))); }
+    if (!a.signedIn) { part(document.createTextNode('Giriş yapınca kullanımı burada görünür')); }
+    else if (!a.windows.length) { part(document.createTextNode('kullanımı okunamıyor')); }
     mid.append(n, plan);
+    // Usage that cannot be read still has its row, with "—" where the percentage would be.
+    if (a.signedIn && !a.windows.length) {
+      const row = el('div', 'a-win');
+      row.append(el('span', 'l', 'Kullanım'), el('span', 'bar none'), el('span', 'r none', '—'));
+      mid.append(row);
+    }
     for (const w of a.windows) {
       const row = el('div', 'a-win');
       const bar = el('span', 'bar');
