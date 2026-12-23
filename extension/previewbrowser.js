@@ -66,8 +66,11 @@ function shotName(title, url, date = new Date()) {
   return `${base}-${stamp}.png`;
 }
 
-/** A card as kept: its id, address and title, cut to size. */
-const clean = (c) => ({ id: String(c.id), url: isWebAddress(c.url) ? c.url : '', title: String(c.title || '').slice(0, 200) });
+/**
+ * A card as kept: its id, address and title, cut to size; an agent's card (agentbrowser.js) says so,
+ * and whether the user stopped the agent's control of it.
+ */
+const clean = (c) => ({ id: String(c.id), url: isWebAddress(c.url) ? c.url : '', title: String(c.title || '').slice(0, 200), ...(c.agent ? { agent: true } : {}), ...(c.agent && c.stopped ? { stopped: true } : {}) });
 
 /**
  * The cards of every chat, in memory by the chat's id, and kept across restarts by its agent session.
@@ -118,17 +121,20 @@ class BrowserCards {
 
   /**
    * Adds a card (blank, or with an address); with `url` already shown in a card, that card is used.
+   * The user's cards and an agent's (`opts.agent`) are never used for each other.
+   * With `opts.fresh`, a new card even when one shows the address.
    * @returns {string|null} The card's key; null when the chat has as many cards as it may.
    */
-  add(chat, url, id) {
+  add(chat, url, id, opts = {}) {
     const cards = [...this.list(chat)];
     const address = isWebAddress(url) ? url : '';
-    if (address && !id) {
-      const same = cards.find((c) => c.url === address);
+    const agent = !!opts.agent;
+    if (address && !id && !opts.fresh) {
+      const same = cards.find((c) => c.url === address && !!c.agent === agent && !c.stopped);
       if (same) { return keyOf(same.id); }
     }
     if (cards.length >= MAX_CARDS) { return null; }
-    const card = { id: id && /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : newId(), url: address, title: '' };
+    const card = { id: id && /^[A-Za-z0-9-]{8,64}$/.test(id) ? id : newId(), url: address, title: '', ...(agent ? { agent: true } : {}) };
     cards.push(card);
     this.byChat.set(chat.id, cards);
     this.save(chat.id);
@@ -157,6 +163,21 @@ class BrowserCards {
 
   /** The card of a chat with this id. */
   find(chatId, id) { return (this.byChat.get(chatId) || []).find((c) => c.id === id) || null; }
+
+  /** The chat a card belongs to (among the chats whose cards are loaded), or null. */
+  chatOf(id) {
+    for (const [chatId, cards] of this.byChat) { if (cards.some((c) => c.id === id)) { return chatId; } }
+    return null;
+  }
+
+  /** The user stopped an agent's control of its card. @returns {boolean} true when it changed. */
+  stop(chatId, id) {
+    const card = this.find(chatId, id);
+    if (!card || !card.agent || card.stopped) { return false; }
+    card.stopped = true;
+    this.save(chatId);
+    return true;
+  }
 }
 
 module.exports = { BrowserCards, toAddress, isWebAddress, shotName, keyOf, idOf, isKey, newId, MAX_CARDS, MAX_KEPT, STORE_KEY };

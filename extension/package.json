@@ -1941,6 +1941,11 @@
           "default": true,
           "description": "%cfg.mcp.agentsMayStart%"
         },
+        "faustian.browser.agents": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.browser.agents%"
+        },
         "faustian.cli.unattendedAutoApprove": {
           "type": "boolean",
           "default": false,
