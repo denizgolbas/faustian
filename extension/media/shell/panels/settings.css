@@ -22,7 +22,12 @@
 .layer-settings .s-find svg { width: 13px; height: 13px; flex: none; }
 .layer-settings .s-find input { all: unset; flex: 1; min-width: 0; color: var(--tx); font-size: 12px; }
 .layer-settings .s-find input::placeholder { color: var(--tx3); }
-.layer-settings .s-scroll { overflow-y: auto; min-height: 0; flex: 1; }
+.layer-settings .s-scroll { overflow-y: auto; min-height: 0; flex: 1; padding-bottom: 20px; }
+/* As in Hesaplar: a scroll bar that stays (the page's scrollbar-color would make it an overlay that shows
+   only while scrolling), and the cards fade out at the bottom edge instead of being cut there. */
+.layer-settings .s-scroll { scrollbar-color: auto; mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent); }
+.layer-settings .s-scroll::-webkit-scrollbar { width: 8px; background: transparent; }
+.layer-settings .s-scroll::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 4px; }
 .layer-settings .s-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 12px 20px; align-items: start; }
 .layer-settings .s-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .layer-settings .s-card { background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
@@ -94,7 +99,7 @@
 .layer-settings .s-note { font-size: 12px; color: var(--tx3); padding: 6px 0; line-height: 1.5; }
 
 @media (max-width: 1100px) { .layer-settings .s-cols { grid-template-columns: 1fr; } }
-@media (max-width: 800px) { .layer-settings .s-main { grid-template-columns: 1fr; height: auto; } .layer-settings .s-nav { display: none; } }
+@media (max-width: 800px) { .layer-settings .s-main { grid-template-columns: 1fr; height: auto; } .layer-settings .s-nav { display: none; } .layer-settings .s-scroll { mask-image: none; } }
 
 /* Bildirim türleri: what happens × desktop, phone, sound */
 .layer-settings .s-nt { display: grid; grid-template-columns: minmax(0, 1fr) 76px 76px 56px; align-items: center; margin: 4px 0 6px; }

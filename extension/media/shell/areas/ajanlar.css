@@ -308,6 +308,10 @@
 .ajanlar .na-modal .nacc .t img { width: 15px; height: 15px; flex: none; }
 .ajanlar .na-modal .nacc .t .pl { margin-left: auto; color: var(--tx3); font-weight: 400; font-size: 11px; flex: none; }
 .ajanlar .na-modal .nacc .b { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 9px; }
+.ajanlar .na-modal .nacc .bw { display: grid; grid-template-columns: minmax(0, 1fr) 30px; gap: 5px; align-items: center; }
+.ajanlar .na-modal .nacc .pc { font: 10.5px var(--mono); font-variant-numeric: tabular-nums; color: var(--tx2); text-align: right; white-space: nowrap; }
+.ajanlar .na-modal .nacc .pc.none { color: var(--tx3); }
+.ajanlar .na-modal .nacc .pc.full { color: var(--err); }
 .ajanlar .na-modal .nacc .m { font-size: 11px; color: var(--tx3); margin-top: 6px; display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
 .ajanlar .na-modal .nacc .m .err { color: var(--err); }
 .ajanlar .na-modal .nacc.on { border-color: var(--ember); box-shadow: 0 0 0 1px var(--ember), 0 8px 24px -12px color-mix(in srgb, var(--ember) 60%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--ember) 7%, transparent), transparent), var(--bg2); }

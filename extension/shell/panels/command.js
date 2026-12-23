@@ -111,7 +111,7 @@ function register(shell, deps) {
 
   function data() {
     const rows = c.accountRows(deps);
-    const accounts = rows.map((a) => ({ id: a.id, tool: a.tool, toolName: a.toolName, label: a.label, name: a.name, color: a.color, used: a.used, full: a.full, signedIn: a.signedIn, plan: a.plan }));
+    const accounts = rows.map((a) => ({ id: a.id, tool: a.tool, toolName: a.toolName, label: a.label, name: a.name, color: a.color, used: a.used, read: a.windows.length > 0, full: a.full, signedIn: a.signedIn, plan: a.plan }));
     const folder = frontFolder();
     return {
       accounts,
