@@ -220,6 +220,19 @@ async function main() {
     check('more than eight accounts are dropped', !valid({ ...ok, accounts: Array(9).fill(ok.accounts[0]) }));
   }
 
+  // ---- Pano's SORU card: the answer goes to the work item, checked first
+  {
+    current = fakeEditor();
+    const answers = [];
+    const context = { subscriptions: [], extensionUri: { fsPath: ROOT, path: ROOT } };
+    const shell = new Shell(context, { summary: () => ({ chats: [], badges: {} }), log: () => {}, newChat: () => {}, decide: () => {}, openChat: () => {}, strings: () => ({}), answer: (...a) => answers.push(a) });
+    shell.onMessage({ type: 'answer', project: 'p1', item: 'i1', text: '  Evet ' });
+    shell.onMessage({ type: 'answer', project: 'p1', item: 'i1', text: '   ' });
+    shell.onMessage({ type: 'answer', project: 'p1', item: 5, text: 'x' });
+    shell.onMessage({ type: 'answer', project: 'p1', item: 'i1', text: 'x'.repeat(4001) });
+    check('an answer reaches its work item, trimmed', answers.length === 1 && answers[0].join('|') === 'p1|i1|Evet', answers);
+  }
+
   // ---- areas drawn by their own files: registerArea
   {
     const { ed, shell } = await started();

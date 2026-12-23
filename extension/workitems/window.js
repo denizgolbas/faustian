@@ -134,10 +134,15 @@ async function byAgent(m) {
   }
 }
 
+/** Called after the projects changed (the shell's Pano and Projeler redraw). */
+const listeners = [];
+function onChange(fn) { listeners.push(fn); return { dispose: () => { const i = listeners.indexOf(fn); if (i >= 0) { listeners.splice(i, 1); } } }; }
+
 let redrawTimer = null;
 function redraw() {
   clearTimeout(redrawTimer);
   redrawTimer = setTimeout(() => {
+    for (const fn of listeners) { try { fn(); } catch (err) { log('projects listener failed', { error: String(err && err.message || err) }); } }
     work.refresh();
     review.refresh();
     pages.refresh();
@@ -687,4 +692,4 @@ async function turnEnded(session, reply) {
 
 const countItems = (list) => list.reduce((n, x) => n + 1 + countItems(x.children || []), 0);
 
-module.exports = { init, turnEnded, projects, act };
+module.exports = { init, turnEnded, projects, act, onChange };

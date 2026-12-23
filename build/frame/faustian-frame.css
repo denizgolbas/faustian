@@ -35,6 +35,8 @@
 .faustian-ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--vscode-faustian-bg2); }
 .faustian-rings:hover .faustian-ring::after { background: var(--vscode-faustian-bg4); }
 .faustian-ring img { width: 11px; height: 11px; position: relative; z-index: 1; display: block; }
+/* One-colour logos (Grok, OpenCode) are black in their files: white on dark themes. */
+.monaco-workbench.vs-dark .faustian-ring img.faustian-mono, .monaco-workbench.hc-black .faustian-ring img.faustian-mono { filter: invert(1); }
 .faustian-lbl { font: 11.5px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; color: var(--vscode-faustian-tx2); margin-left: 4px; }
 .faustian-iconbtn {
   all: unset; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; box-sizing: border-box;
