@@ -240,7 +240,7 @@ class PreviewPanel {
     else if (m.type === 'simSave') { this.saveFrame(); }
     else if (m.type === 'simAction' && this.deviceAction) { const d = this.shownDevice(); if (d) { this.deviceAction(d, String(m.action), this.runs.get(String(this.current.select || '').slice(4))); } }
     else if (m.type === 'runAction' && this.deviceAction) { const r = this.runs.get(String(m.run)); if (r) { this.deviceAction(r.device.id, `run.${m.action}`, r, m); } }
-    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { ios.front(String(m.file).slice(4)); }
+    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { require('./devicesui').front(String(m.file).slice(4)); }
     else if (m.type === 'open' && String(m.file).startsWith('run:')) { const r = this.runs.get(String(m.file).slice(4)); if (r && this.deviceAction) { this.deviceAction(r.device.id, 'run.log', r); } }
     else if ((m.type === 'openFile' || m.type === 'openDiff') && this.act && chat) { this.act({ ...m, chat }); }
     else if (m.type === 'open' && isWeb(m.file)) { require('./browser').openUsual(m.file); }

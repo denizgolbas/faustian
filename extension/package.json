@@ -1781,6 +1781,11 @@
           "default": "",
           "markdownDescription": "%cfg.devices.androidSdk%"
         },
+        "faustian.devices.inPreview": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "%cfg.devices.inPreview%"
+        },
         "faustian.remote.methods": {
           "type": "array",
           "items": {

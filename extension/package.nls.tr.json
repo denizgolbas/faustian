@@ -136,6 +136,7 @@
   "cfg.devices.keepOnExit": "Faustian kapandıktan sonra onun açtığı cihazlar çalışmaya devam etsin.",
   "cfg.devices.fps": "Önizlemedeki canlı cihaz ekranının saniyedeki kare sayısı.",
   "cfg.devices.androidSdk": "Android SDK klasörü. Boş: kendisi bulunur (`ANDROID_HOME`, sonra `~/Library/Android/sdk`).",
+  "cfg.devices.inPreview": "Simülatör ve emülatörler yalnızca sohbetin yanındaki önizlemede görünsün, hiçbir zaman kendi pencerelerinde açılmasın. Simulator.app ya da bir emülatör penceresi açacak komutlar (`npx expo run:ios`, `npx react-native run-ios`, `open -a Simulator`, `emulator -avd …`) bir ajan tarafından, Faustian'ın terminallerinde ya da Faustian'ın Çalıştır düğmesiyle çalıştırıldığında cihaz penceresiz açılır ve komutu çalıştıran sohbetin önizlemesinde görünür; yine de açılan bir Simulator.app ya da emülatör penceresi gizlenir. **Simülatörü Öne Getir** Simulator.app'i yine açar. Kapalı: araçlar pencerelerini her zamanki gibi açar.",
   "cmd.docker": "Docker",
   "cmd.dockerOpenTab": "Docker'ı Sekmede Aç",
   "cmd.dockerChooseEngine": "Motor Seç",

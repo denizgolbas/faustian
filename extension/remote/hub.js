@@ -134,6 +134,7 @@ const peers = peersModule.create({
 });
 const deviceSvc = deviceService.create({
   log,
+  watchWindows: true,
   emit: (msg) => toWindows(msg),
   // A viewer is a window, or a phone watching a screen in its previews (`phone:<id>`).
   toViewer: (viewer, msg) => {
@@ -236,6 +237,7 @@ function onWindowMessage(win, m) {
     case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
     case 'devList': deviceSvc.listen(win.id, !!m.on); break;
     case 'devConfig': deviceSvc.configure(m.config); break;
+    case 'devFront': deviceSvc.front(m.device ? String(m.device) : '').catch(() => {}); break;
     default: if (!peers.onWindowMessage(win, m)) { mcpHub.onWindowMessage(win, m); }
   }
 }
@@ -851,7 +853,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
         return jobs.call(who, name, args);
       }
       if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
-      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
+      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label, chat: caller.kind === 'chat' ? caller.chat : '' }) }; }
       // Docker lives in the windows for now (phase 1 of the Docker plan); the caller's grants go
       // with the request, and the window's Docker service applies the tier rules.
       if (name.startsWith('docker.')) {
