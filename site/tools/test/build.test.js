@@ -4,7 +4,8 @@
 //   - the download section: notarized or not (build-info.json, or the version fallback), Windows
 //     only with Windows assets;
 //   - translations: missing, stale and extra keys, changed tags;
-//   - image and video budgets, release notes cleaning, and the finished-site check (videos too).
+//   - image and video budgets, release notes cleaning, the repository's own notes (site/notes),
+//     and the finished-site check (videos too).
 // Run: node site/tools/test/build.test.js
 const fs = require('fs');
 const os = require('os');
@@ -157,6 +158,25 @@ const rel = (tag, days, extra = {}) => ({ tag_name: tag, prerelease: /-/.test(ta
   check('notes: no images', !clean.includes('!['));
   const lead = b.whatsNew(body);
   check('what\'s new: the first three bold lead-ins', JSON.stringify(lead) === JSON.stringify(['Windows builds', 'Phone previews', 'Faster lists']), JSON.stringify(lead));
+}
+
+// ------------------------------------------------------------------ the repository's own notes
+{
+  const dir = path.join(tmp, 'notes');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'v2.0.0-beta.3.md'), "## What's new\n\n- **A new shell.** Pano and more.\n");
+  fs.writeFileSync(path.join(dir, 'v2.0.0-beta.9.md'), "## What's new\n\n- **Not out yet.**\n");
+  const generated = "## What's Changed\n* Shell by @someone in https://github.com/o/r/pull/65\n";
+  const [own, written, none] = b.withNotes([
+    rel('v2.0.0-beta.3', 0, { body: generated }),
+    rel('v2.0.0-beta.2', -1, { body: "## What's new\n\n- **Written by hand.**\n" }),
+    rel('v2.0.0-beta.1', -2, { body: '' }),
+  ], dir);
+  check('notes file: put before GitHub\'s own list', own.body.startsWith("## What's new") && own.body.includes('pull/65'), own.body);
+  check('notes file: the hero strip reads it', JSON.stringify(b.whatsNew(own.body)) === JSON.stringify(['A new shell']));
+  check('notes written on the release win over the file', written.body === "## What's new\n\n- **Written by hand.**\n");
+  check('no file: the body is kept', none.body === '');
+  check('a notes file for a tag with no release adds nothing', b.withNotes([rel('v2.0.0-beta.3', 0)], dir).map((r) => r.tag_name).join() === 'v2.0.0-beta.3');
 }
 
 // ------------------------------------------------------------------ the finished-site check
