@@ -15,12 +15,11 @@ const GROUPS = [['agents', 'Ajanlar'], ['chats', 'Sohbetler'], ['files', 'Dosyal
 const AREA_NAMES = [['pano', 'Pano'], ['ajanlar', 'Ajanlar'], ['projeler', 'Projeler'], ['isler', 'İşler'], ['kod', 'Kod']];
 const REMEMBER = 'faustian.shell.giveAccount';
 /**
- * Commands that only bring up one of the editor's views or terminals. Over the shell's drawn areas
- * those stay hidden, so the command would seem to do nothing: the shell's own place is opened
- * instead, or the window goes to Kod (where the views and the terminal show) before it runs.
+ * Commands that only bring up an editor view the shell has its own place for: that place is opened
+ * instead. Any other command that shows a view, the panel or a terminal takes the window to Kod by
+ * itself (shell/window.js, uncover).
  */
 const SHELL_PLACE = { 'faustian.machines.show': { layer: 'computers' }, 'faustian.projects.reviewQueue': { area: 'projeler' } };
-const IN_KOD = ['faustian.docker', 'faustian.resources', 'faustian.docker.showLogs', 'faustian.docker.openTerminal', 'faustian.docker.chooseEngine'];
 
 /** One letter folded for matching: lower case in Turkish, without its marks; ı is i. Keeps the length. */
 const foldChar = (ch) => { const l = ch.toLocaleLowerCase('tr'); const b = l.normalize('NFD')[0] || l; return b === 'ı' ? 'i' : b.length === 1 ? b : ch; };
@@ -225,7 +224,6 @@ function register(shell, deps) {
       case 'command': {
         const place = SHELL_PLACE[item.id];
         if (place) { if (place.layer) { await shell.openLayer(place.layer); } else { await shell.setArea(place.area); } return; }
-        if (IN_KOD.includes(item.id)) { await shell.setArea('kod'); }
         await vscode.commands.executeCommand(item.id);
         return;
       }
@@ -274,4 +272,4 @@ function register(shell, deps) {
   return { search, stems, score };
 }
 
-module.exports = { register, stems, score, fold, keyText, commandList, SHELL_PLACE, IN_KOD };
+module.exports = { register, stems, score, fold, keyText, commandList, SHELL_PLACE };

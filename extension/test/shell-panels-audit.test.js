@@ -125,7 +125,6 @@ async function main() {
     check('Hesaplar: they ask the extension for that account', JSON.stringify(page.posted) === '[{"op":"rename","id":"grok-ev"},{"op":"remove","id":"grok-ev"}]', page.posted);
     const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
     check('Hesaplar: the extension hands the panel its remove', /accountAction: \{[^}]*remove: removeAccount/.test(ext));
-    check('a sign-in terminal goes to Kod first, where the editor’s panel shows', /async function showTerminal\(terminal\) \{\s*if \(shell && shell\.panel && shell\.drawn\(\)\.includes\(shell\.area\)\) \{ await shell\.setArea\('kod'\); \}/.test(ext) && (ext.match(/await showTerminal\(terminal\);/g) || []).length === 2);
   }
 
   // ---- usage: a tool asked for its usage does not hold the extension host
@@ -149,7 +148,7 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
-  // ---- ⌘K: commands that only show an editor view open the shell's place, or Kod first
+  // ---- ⌘K: commands that only show an editor view open the shell's own place
   {
     const sh = fakeShell();
     let projectsAsked = null;
@@ -169,10 +168,10 @@ async function main() {
     await open('>inceleme', 'İnceleme Sırası');
     check('⌘K: İnceleme Sırası opens Projeler', sh.did.includes('area projeler') && !ed.ran.includes('faustian.projects.reviewQueue'), sh.did);
     await open('>docker', 'Docker');
-    check('⌘K: Docker goes to Kod before it runs, where its view shows', sh.did.indexOf('area kod') >= 0 && ed.ran[0] === 'faustian.docker', { shell: sh.did, ran: ed.ran });
+    check('⌘K: Docker runs its own command (the shell takes its view to Kod, see shell-reveals.test.js)', ed.ran[0] === 'faustian.docker', { shell: sh.did, ran: ed.ran });
     await open('>sohbet ara', 'Sohbet Ara');
     check('⌘K: a command that asks in its own box runs where the window is', !sh.did.includes('area kod') && ed.ran[0] === 'faustian.searchChats', { shell: sh.did, ran: ed.ran });
-    check('⌘K: every listed place is a real command', [...Object.keys(command.SHELL_PLACE), ...command.IN_KOD].every((id) => command.commandList(ROOT, 'tr').some((x) => x.id === id)));
+    check('⌘K: every listed place is a real command', Object.keys(command.SHELL_PLACE).every((id) => command.commandList(ROOT, 'tr').some((x) => x.id === id)));
     await open('dükkan', 'Dükkan');
     check('⌘K: a project row opens Projeler at that project', projectsAsked && projectsAsked.op === 'ui' && projectsAsked.project === 'p1' && sh.did.includes('area projeler'), { projectsAsked, shell: sh.did });
   }

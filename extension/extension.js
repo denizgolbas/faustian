@@ -1558,15 +1558,6 @@ async function removeAccount(account) {
 }
 
 /**
- * Shows a terminal the user has to type in. Over the shell's drawn areas (Pano, Ajanlar, a panel
- * such as Hesaplar) the editor's panel is hidden, so the window goes to Kod first, where it shows.
- */
-async function showTerminal(terminal) {
-  if (shell && shell.panel && shell.drawn().includes(shell.area)) { await shell.setArea('kod'); }
-  terminal.show();
-}
-
-/**
  * Opens the tool's sign-in command for an account in the editor's terminal. For Claude the email of
  * the account is asked first and passed to the sign-in page, because a browser that is already
  * signed in would otherwise approve with whatever account it has open.
@@ -1578,7 +1569,7 @@ async function signIn(account) {
   if (TOOLS[account.tool].single) {
     // A tool with one sign-in has nowhere else to sign in: its own command, in the terminal.
     const terminal = vscode.window.createTerminal({ name: t('loginTerminal', TOOLS[account.tool].name), env: { BROWSER } });
-    await showTerminal(terminal);
+    terminal.show();
     terminal.sendText(TOOLS[account.tool].login);
     watchSignIn(account);
     return;
@@ -1597,7 +1588,7 @@ async function signIn(account) {
   const win = process.platform === 'win32';
   const quoted = "'" + account.directory.replace(/'/g, win ? "''" : "'\\''") + "'";
   const terminal = vscode.window.createTerminal({ name: t('loginTerminal', account.label), env: { ...accountEnv(account), BROWSER }, ...(win ? { shellPath: 'powershell.exe' } : {}) });
-  await showTerminal(terminal);
+  terminal.show();
   terminal.sendText(win ? `$env:${TOOLS[account.tool].env}=${quoted}; ${TOOLS[account.tool].login}` : `${TOOLS[account.tool].env}=${quoted} ${TOOLS[account.tool].login}`);
   watchSignIn(account);
 }
