@@ -116,6 +116,17 @@
           : `<div class="dec">${esc(states[item.state] || '')}</div>`}</div>`;
         break;
       }
+      case 'balance': {
+        // A turn that failed for want of balance or credit: what happened in plain words, the
+        // provider's own words under it, and the way on (a free model, another account).
+        const done = { free: T('balanceDoneFree'), other: T('balanceDoneOther'), switching: T('balanceContinueFree') + '…' };
+        if (item.state === 'ask') { node.classList.add('run'); }
+        const btns = item.state === 'ask'
+          ? `<div class="btns">${item.free ? `<button class="btn pri" data-act="balanceFree" data-item="${item.id}">${esc(T('balanceContinueFree'))}</button>` : ''}${(meta.accounts || []).length ? `<button class="btn${item.free ? '' : ' pri'}" data-act="balanceOther" data-item="${item.id}">${esc(T('balancePickOther'))}</button>` : ''}</div>`
+          : `<div class="dec">${esc(done[item.state] || '')}</div>`;
+        node.innerHTML = `<div class="perm balance"><div class="head"><b>${esc(T('balanceTitle'))}</b><span class="sum">${esc(item.free ? item.free.name : '')}</span></div><div class="dec">${esc(item.text || '')}</div>${item.reason ? `<div class="dec dim">${esc(item.reason)}</div>` : ''}${btns}</div>`;
+        break;
+      }
       case 'compaction': {
         // While it runs it looks like the working row, as the agent is at work even when no turn of
         // ours is; once done the summary it kept opens on a click.
@@ -499,6 +510,12 @@
       case 'copy': { const item = items.get(d.key); copyText(item && item.text); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'copyCode': { const code = t.parentElement.querySelector('code'); copyText(code ? code.textContent : t.parentElement.textContent.replace(t.textContent, '')); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'signin': vscode.postMessage({ type: 'signin', item: d.item, accept: d.accept === '1' }); break;
+      case 'balanceFree': vscode.postMessage({ type: 'balanceFree', item: d.item }); break;
+      case 'balanceOther':
+        e.stopPropagation();
+        // Accounts with credit first; one with a zero balance stays on the list, marked.
+        showMenu(t, [{ title: T('balanceOtherAsk'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, hint: a.noCredit ? T('balanceOtherEmpty') : '', pick: () => vscode.postMessage({ type: 'balanceOther', item: d.item, account: a.id }) })) }]);
+        break;
       case 'toggle':
       case 'toggle-thought':
         if (window.getSelection().toString()) { break; }
@@ -533,7 +550,7 @@
       case 'account':
         e.stopPropagation();
         // The chat can be handed to another account: it gets a handover and carries on in a new tab.
-        showMenu(t, [{ title: T('moveChat'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, pick: () => vscode.postMessage({ type: 'handover', account: a.id }) })) }]);
+        showMenu(t, [{ title: T('moveChat'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, hint: a.noCredit ? T('balanceOtherEmpty') : '', pick: () => vscode.postMessage({ type: 'handover', account: a.id }) })) }]);
         break;
       case 'links':
         e.stopPropagation();
