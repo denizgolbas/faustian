@@ -218,18 +218,41 @@
   const avXs = (c) => { const a = av(c); a.classList.add('xs'); return a; };
 
   /**
-   * Pano with no agent at work (13-durumlar, "Boş · Pano"): how full the accounts are, a box to give
+   * What Pano says of the accounts when no agent is at work, in plain words (its old line read as
+   * "your accounts are empty", when it meant they had room):
+   * - no account: "Henüz hesap yok — ekle", with the way to Hesaplar;
+   * - none signed in: say so, with the same way;
+   * - accounts with room: each with how much of it is used (when its usage could be read);
+   * - a zero balance (noCredit): no alarm, free models still run; it comes after those with credit.
+   * Accounts at their limit are said by their own state above (troubles).
+   * @returns {{ text: string, add: string }} `add`: the button to Hesaplar ('' for none).
+   */
+  function accountsLine(accounts) {
+    if (!accounts.length) { return { text: 'Henüz hesap yok — ekle. Bir ajan başlatmak için önce bir hesap gerekir.', add: 'Hesap ekle' }; }
+    if (!accounts.some((a) => a.signedIn)) { return { text: 'Hiçbir hesapta oturum açık değil — Hesaplar’dan giriş yap.', add: 'Hesaplar' }; }
+    const free = accounts.filter((a) => a.signedIn && !a.opens).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit));
+    if (!free.length) { return { text: '', add: '' }; }
+    const credit = free.filter((a) => !a.noCredit);
+    const zero = free.filter((a) => a.noCredit);
+    const parts = [];
+    if (credit.length) { parts.push(`Kullanılabilir hesaplar: ${credit.slice(0, 3).map((a) => (a.h5 == null && a.week == null ? a.label : `${a.label} (%${a.used} dolu)`)).join(', ')}.`); }
+    if (zero.length) { parts.push(`${zero.slice(0, 2).map((a) => a.label).join(', ')}: ${zero[0].balance || 'bakiye 0 · ücretsiz modeller kullanılabilir'}.`); }
+    return { text: parts.join(' '), add: '' };
+  }
+
+  /**
+   * Pano with no agent at work (13-durumlar, "Boş · Pano"): what the accounts allow, a box to give
    * an agent work, and where to go on: the chats that stopped last and the next job.
    */
   function nobodyWorking(s) {
-    const free = s.accounts.filter((a) => a.signedIn && !a.opens);
-    const text = free.length ? `Hesapların boş: ${free.slice(0, 3).map((a) => `${a.label} %${a.used}`).join(', ')}. Bir iş ver, ya da kaldığın yerden sürdür.` : 'Bir iş ver, ya da kaldığın yerden sürdür.';
+    const acc = accountsLine(s.accounts);
+    const text = [acc.text, 'Bir iş ver, ya da kaldığın yerden sürdür.'].filter(Boolean).join(' ');
     const list = [];
     const stopped = s.chats.filter((c) => c.title && c.state !== 'running' && c.state !== 'permission').sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 2);
     for (const c of stopped) { list.push({ lead: 'redo', text: c.title, faint: c.name, right: when(c.last), onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }); }
     const job = s.jobs.find((j) => j.next);
     if (job) { list.push({ lead: 'timer', text: `Sıradaki iş: ${job.name}`, right: when(job.next) }); }
-    return S.tile({ tone: 'n', icon: 'spark', title: 'Şu an çalışan ajan yok', text, input: { text: 'Bir ajana iş ver…', kbd: MAC ? '⌘J' : 'Ctrl+J', onClick: () => vscode.postMessage({ type: 'newChat' }) }, list });
+    return S.tile({ tone: 'n', icon: 'spark', title: 'Şu an çalışan ajan yok', text, input: { text: 'Bir ajana iş ver…', kbd: MAC ? '⌘J' : 'Ctrl+J', onClick: () => vscode.postMessage({ type: 'newChat' }) }, list, actions: acc.add ? [{ text: acc.add, icon: acc.add === 'Hesap ekle' ? 'plus' : null, primary: true, once: false, onClick: () => openPart('accounts') }] : [] });
   }
 
   /** A state's one-click way on, checked by the extension (shell/fixes.js). */
@@ -318,7 +341,8 @@
         title: `${name ? `${name} grubunda boş hesap kalmadı` : 'Boş hesap kalmadı'}${queued.length ? ` · ${queued.length} iş bekliyor` : ''}`,
         text: other ? `${other.group ? `${other.group} gruba` : dative(plain(other.label))} kendiliğinden geçmem. İlk açılan: ${first.label}, ${when(first.opens)}; açılınca sırayla başlatırım.` : `Bütün hesapların dolu. İlk açılan: ${first.label}, ${when(first.opens)}.`,
         bars: accs.map((a) => ({ logo: logo(a.tool), label: a.label, pct: 100, right: when(a.opens) })),
-        list: queued.map((q) => ({ lead: 'timer', text: q.text, faint: q.label, right: when(q.at), onClick: () => { if (window.confirm('Bu iş sıradan çıkarılsın mı?')) { fix({ op: 'cancelLater', id: q.id }); } } })),
+        // Asked in the page: a webview's window.confirm answers false without showing anything.
+        list: queued.map((q) => ({ lead: 'timer', text: q.text, faint: q.label, right: when(q.at), onClick: async () => { if (await S.confirm({ title: 'Bu iş sıradan çıkarılsın mı?', text: q.text, yes: { text: 'Sıradan çıkar', danger: true }, no: 'Vazgeç' })) { fix({ op: 'cancelLater', id: q.id }); } } })),
         actions: [
           { text: 'Açılınca başlat', primary: true, once: false, onClick: () => fix({ op: 'whenOpen', account: first.id }) },
           ...(other ? [{ text: `Bu sefer ${ablative(other.group || plain(other.label))} yap`, once: false, onClick: () => fix({ op: 'otherGroup', account: other.id, from: first.id }) }] : []),
@@ -436,7 +460,7 @@
       row.append(logo(a.tool), info);
       ap.append(row);
     }
-    if (!s.accounts.length) { ap.append(el('div', 'faint', 'Hesap yok.')); }
+    if (!s.accounts.length) { const add = el('button', 'linkbtn faint', 'Henüz hesap yok — ekle'); add.type = 'button'; add.addEventListener('click', () => openPart('accounts')); ap.append(add); }
     // Sıradaki işler
     const jp = el('div', 'panel rp');
     // "Tümü →" goes to İşler, where every job is.

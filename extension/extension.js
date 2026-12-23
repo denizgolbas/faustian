@@ -2506,6 +2506,8 @@ function shellSummary() {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
       used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
       opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok', expired: status.auth === 'expired', id: String(a.id || ''),
+      // A used-up balance (DeepSeek's status): Pano says free models still run, never "empty" or full.
+      noCredit: status.balanceEmpty === true || status.note === 'dsBalanceEmpty',
       // Its group (accountgroups.js): '' is no group; `groupKey` is what two groups are compared by.
       group: require('./accountgroups').clean(a.group), groupKey: require('./accountgroups').key(a.group),
     };
