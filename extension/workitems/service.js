@@ -277,7 +277,7 @@ class ProjectsService {
         progress: roll.get(it.id),
         blocked: model.blockers(p.items, it, depsNeed),
         needsYou: this.needsYou(p, it.id),
-        runtime: r ? { account: r.account, worktree: r.worktree, base: r.base, question: r.question, chats: r.chats.map((c) => ({ sessionId: c.sessionId, account: c.account, nickname: c.nickname, role: c.role, started: c.started, ended: c.ended || null, mayAccept: !!c.mayAccept, live: this.liveState(c.sessionId) || null })) } : null,
+        runtime: r ? { account: r.account, worktree: r.worktree, base: r.base, question: r.question, chats: r.chats.map((c) => ({ sessionId: c.sessionId, account: c.account, nickname: c.nickname, role: c.role, started: c.started, ended: c.ended || null, closed: c.closed || null, mayAccept: !!c.mayAccept, live: this.liveState(c.sessionId) || null })) } : null,
       };
     });
     return { id: p.id, title: p.config.title || p.id, folder: p.folder, personal: p.personal, dir: p.dir, config: p.config, rootId, seq: p.seq, items };
@@ -624,6 +624,18 @@ class ProjectsService {
         this.saveRuntime(p);
         if (role === 'worker' && args.tool && it.owner !== `agent ${args.tool}`) { it.owner = `agent ${str(args.tool, 40)}`; this.writeItem(p, it); }
         this.appendLog(p, it.id, { by: caller.by, kind: 'chat', role, nickname: str(args.nickname, 100), account: str(args.account, 200), ...(role === 'reviewer' ? { mayAccept: !!args.mayAccept } : {}) });
+        return this.brief(p, it);
+      }
+      case 'item.chatClosed': {
+        // A window closed an item's chat on its own once the item's work was finished
+        // (faustian.projects.closeFinishedChats): the chat is marked, so every screen offers to open it again.
+        const it = item(args.item);
+        if (caller.kind !== 'user') { fail('not allowed'); }
+        const chat = (this.rt(p, it.id).chats || []).find((c) => c.sessionId === str(args.sessionId, 200));
+        if (!chat) { fail('no such chat on this item'); }
+        chat.closed = Date.now();
+        this.saveRuntime(p);
+        this.appendLog(p, it.id, { by: caller.by, kind: 'chat closed', role: chat.role || 'worker', nickname: chat.nickname || '', auto: true });
         return this.brief(p, it);
       }
       case 'item.continue': {

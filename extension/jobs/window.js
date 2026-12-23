@@ -322,6 +322,18 @@ async function pickSchedule() {
   return text === undefined ? undefined : text.trim();
 }
 
+/**
+ * What `faustian.jobs.new` may be given to start from (the shell's "İş olarak kaydet": the new agent
+ * dialog's task, account and folder, or a past chat's): only strings of a sane size; else nothing,
+ * as from the Jobs view's button.
+ */
+function jobDraft(from) {
+  if (!from || typeof from !== 'object' || Array.isArray(from)) { return null; }
+  const s = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const draft = { nickname: s(from.nickname, 80), accountId: s(from.accountId, 200), cwd: s(from.cwd, 4096), prompt: s(from.prompt, 20000) };
+  return draft.accountId || draft.cwd || draft.prompt || draft.nickname ? draft : null;
+}
+
 /** Makes a job: from a chat (its account, folder and last message) or from nothing. */
 async function newJob(from) {
   const accounts = deps.accounts();
@@ -334,7 +346,7 @@ async function newJob(from) {
     if (!pick) { return; }
     account = pick.account;
   }
-  let folder = from ? from.cwd : deps.folder();
+  let folder = (from && from.cwd) || deps.folder();
   if (!folder) {
     const chosen = await vscode.window.showOpenDialog({ canSelectFolders: true, canSelectFiles: false, openLabel: t('jobFolderPick') });
     if (!chosen || !chosen.length) { return; }
@@ -432,7 +444,7 @@ function activate(context, d) {
   context.subscriptions.push(
     vscode.window.registerTreeDataProvider('faustian.jobs', tree),
     vscode.commands.registerCommand('faustian.jobs.refresh', () => tree.refresh()),
-    vscode.commands.registerCommand('faustian.jobs.new', () => newJob(null)),
+    vscode.commands.registerCommand('faustian.jobs.new', (from) => newJob(jobDraft(from))),
     vscode.commands.registerCommand('faustian.jobs.run', runJob),
     vscode.commands.registerCommand('faustian.jobs.pause', setPaused(true)),
     vscode.commands.registerCommand('faustian.jobs.resume', setPaused(false)),
@@ -451,4 +463,4 @@ function activate(context, d) {
   d.remote.useJobs({ connected: () => { sendConfig(); rewatch(); refreshSoon(); }, message });
 }
 
-module.exports = { activate, request, settings, quota, message, JobsTree, openRun, onChange, answerRun };
+module.exports = { activate, request, settings, quota, message, JobsTree, openRun, onChange, answerRun, jobDraft };

@@ -88,6 +88,8 @@
   const ready = (it) => isLeaf(it) && it.status === 'todo' && !it.draft && !(it.blocked || []).length && it.id !== P.rootId && !it.error;
   const lastChat = (it, role = 'worker') => { const l = ((it.runtime && it.runtime.chats) || []).filter((c) => c.role === role); return l[l.length - 1] || null; };
   const liveOf = (chat) => (chat && D.chats[chat.sessionId]) || null;
+  // Closed by itself when the item's work was finished (faustian.projects.closeFinishedChats), and not open again.
+  const closedChat = (chat) => !!(chat && chat.closed && !chat.live && !liveOf(chat));
   const accountOf = (id) => D.accounts.find((a) => a.id === id) || null;
   const pctOf = (it) => { const pr = it.progress; if (!pr) { return 0; } if (pr.leaves) { return Math.round((pr.bar.accepted / pr.leaves) * 100); } return it.status === 'accepted' ? 100 : 0; };
   const numText = (it) => it.number || '';
@@ -458,6 +460,7 @@
     if (ready(it)) { hov.append(btn('Başlat', 'sm', () => act('start', it))); }
     if (!par && ['running', 'reopened'].includes(it.status) && chat) { hov.append(btn('Sohbet', 'sm', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' }))); }
     if (!par && ['done', 'toReview'].includes(it.status)) { hov.append(btn('İncele', 'sm', () => openReview(it))); }
+    if (!par && closedChat(chat)) { hov.append(btn('Sohbeti aç', 'sm', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'worker' }), 'İşi bitince kapanan sohbeti kaldığı yerden aç')); }
     if (par) { hov.append(btn('Aç', 'sm', () => ui({ node: it.id, item: '' }))); }
     hov.append(btn('…', 'sm ghost', () => act('open', it), 'Öğenin sayfası'));
     row.append(hov);
@@ -474,6 +477,7 @@
     else if (['done', 'toReview'].includes(it.status)) {
       if (it.pr) { e.append(icon('pr'), prNum(it.pr)); }
       if (it.criteria && it.criteria.length) { e.append(`${it.pr ? ' · ' : ''}${it.criteria.filter((c) => c.done).length}/${it.criteria.length} ölçüt`); }
+      if (closedChat(lastChat(it))) { e.append(`${e.childNodes.length ? ' · ' : ''}sohbet kapandı`); }
     }
     return e;
   }
@@ -661,7 +665,7 @@
       const NOW = { edit: 'Düzenliyor', read: 'Okuyor', execute: 'Çalıştırıyor', search: 'Arıyor', fetch: 'İndiriyor', delete: 'Siliyor', move: 'Taşıyor' };
       const short = (t) => String(t || '').replace(/^(Read|Grep|Search|Find|Glob|List|Edit|Write|Run|Fetch|Bash)\s+/i, '').split('/').pop();
       const lastStep = live && live.last && VERBS[live.last.kind] ? `son: ${VERBS[live.last.kind].toLowerCase()} ${short(live.last.what)}` : '';
-      const state = live ? (live.ask ? ['wait', 'İzin istiyor', live.ask.title] : live.live ? ['run', NOW[live.live.kind] || 'Çalışıyor', NOW[live.live.kind] ? short(live.live.what) : live.live.what] : live.state === 'running' ? ['run', 'Düşünüyor', ''] : ['idle', 'Mesajını bekliyor', lastStep]) : ['idle', chat.ended ? 'Sohbet bitti' : 'Sohbet kapalı', ''];
+      const state = live ? (live.ask ? ['wait', 'İzin istiyor', live.ask.title] : live.live ? ['run', NOW[live.live.kind] || 'Çalışıyor', NOW[live.live.kind] ? short(live.live.what) : live.live.what] : live.state === 'running' ? ['run', 'Düşünüyor', ''] : ['idle', 'Mesajını bekliyor', lastStep]) : ['idle', closedChat(chat) ? 'İş bitince sohbet kapandı' : chat.ended ? 'Sohbet bitti' : 'Sohbet kapalı', ''];
       card.append(d('lv', s(`dot ${state[0]}`), state[1], state[2] ? h('span', { class: 'mono ell', style: 'color:var(--tx)' }, state[2]) : null));
       bd.append(card);
     }
@@ -704,7 +708,7 @@
     col.append(ft);
     return col;
   }
-  const LOG_WORDS = { created: 'Oluşturuldu', status: 'Durum', chat: 'Sohbet açıldı', question: 'Soru', answer: 'Cevaplandı', plan: 'Planlayıcı başladı', 'plan accepted': 'Plan onaylandı', 'plan discarded': 'Plan atıldı', 'review started': 'İnceleme başladı', review: 'İnceleme', claims: 'Ölçütler işaretlendi', attach: 'Sonuç eklendi', flags: 'İşaretler', edit: 'Düzenlendi', move: 'Taşındı', refused: 'Reddedildi', proposal: 'Öneri' };
+  const LOG_WORDS = { created: 'Oluşturuldu', status: 'Durum', chat: 'Sohbet açıldı', question: 'Soru', answer: 'Cevaplandı', plan: 'Planlayıcı başladı', 'plan accepted': 'Plan onaylandı', 'plan discarded': 'Plan atıldı', 'review started': 'İnceleme başladı', review: 'İnceleme', claims: 'Ölçütler işaretlendi', attach: 'Sonuç eklendi', flags: 'İşaretler', edit: 'Düzenlendi', move: 'Taşındı', refused: 'Reddedildi', proposal: 'Öneri', 'chat closed': 'Sohbet kapandı' };
   const STATUS_WORDS = { todo: 'yapılacak', running: 'çalışıyor', done: 'bitti', toReview: 'incelemede', accepted: 'kabul', reopened: 'yeniden açıldı', dropped: 'bırakıldı' };
   function logLine(l) {
     const who = /^agent /.test(l.by) ? l.by.slice(6) : l.by === 'user' ? 'Sen' : l.by;

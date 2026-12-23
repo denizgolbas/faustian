@@ -44,7 +44,7 @@
   function qrBox(d) {
     const b = el('div', 'e-qr');
     const code = el('div', 'code');
-    if (d.link && d.link.qr.length) { code.append(qrCode(d.link.qr)); } else { code.classList.add('empty'); code.append(el('span', null, d.busy ? 'Hazırlanıyor…' : 'Link yok')); }
+    if (d.link && d.link.qr.length) { code.append(qrCode(d.link.qr)); } else { code.classList.add('empty'); code.append(el('span', null, d.busy ? 'Hazırlanıyor…' : d.tab === 'phone' && d.phone.noWay ? 'Yol hazır değil' : 'Link yok')); }
     b.append(code, el('div', 't', 'Kamerayla okut'), el('div', 's', d.tab === 'phone' ? 'Telefonun kamerası ya da Faustian uygulaması' : 'Kameralı bilgisayar ya da telefon'));
     return b;
   }
@@ -63,19 +63,42 @@
     return b;
   }
 
+  /**
+   * One way to choose for the code: a button, pressed when it is the one chosen. A way that is not
+   * ready stays in the list, not choosable, with why under its name.
+   */
+  function wayRow(name, sub, state, { ready, picked, why, ic, pick }) {
+    const r = el('button', `e-pr${ready ? ' on' : ''}${picked ? ' pick' : ''}`);
+    r.type = 'button';
+    r.setAttribute('aria-pressed', picked ? 'true' : 'false');
+    r.disabled = !ready && !picked;
+    if (!ready && why) { r.title = why; }
+    const i = el('span', 'ic'); i.append(icon(ic));
+    const mid = el('div', 'mid');
+    mid.append(el('div', 'n', `${picked ? '✓ ' : ''}${name}`), el('div', 's', sub || '—'));
+    if (!ready && why) { mid.append(el('div', 'why', why)); }
+    r.append(i, mid, el('span', 'm', state));
+    if (ready) { r.addEventListener('click', () => { if (!picked) { pick(); } }); }
+    return r;
+  }
+
   function methodsBox(d) {
-    const b = box('Telefon hangi yoldan ulaşır', d.phone.on ? 'sırayla dener' : 'telefon erişimi kapalı');
+    const ways = d.phone.methods;
+    const chosen = ways.find((m) => m.id === d.phone.method);
+    const b = box('Telefon hangi yoldan ulaşır', !d.phone.on ? 'telefon erişimi kapalı' : chosen ? 'yalnız seçilen yol' : 'hazır olanları sırayla dener');
     const list = el('div', 'e-ts');
-    for (const m of d.phone.methods) {
-      const r = el('div', `e-pr${m.ready ? ' on' : ''}`);
-      const ic = el('span', 'ic'); ic.append(icon('wifi'));
-      const mid = el('div', 'mid');
-      mid.append(el('div', 'n', m.name), el('div', 's', m.url || '—'));
-      r.append(ic, mid, el('span', 'm', m.state));
-      list.append(r);
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', 'Bağlantı yolu');
+    if (ways.length) {
+      const up = ways.filter((m) => m.ready).length;
+      list.append(wayRow('Hepsi', 'Hazır olan her yol', up ? `${up} hazır` : 'hazır yok', { ready: true, picked: !d.phone.method, ic: 'link', pick: () => post({ op: 'method', method: '' }) }));
     }
-    if (!d.phone.methods.length) { list.append(el('div', 'e-none', d.busy ? 'Telefon erişimi açılıyor…' : 'Telefon erişimi açılınca yollar burada görünür.')); }
+    for (const m of ways) {
+      list.append(wayRow(m.name, m.url, m.state, { ready: m.ready, picked: m.id === d.phone.method, why: m.why, ic: 'wifi', pick: () => post({ op: 'method', method: m.id }) }));
+    }
+    if (!ways.length) { list.append(el('div', 'e-none', d.busy ? 'Telefon erişimi açılıyor…' : 'Telefon erişimi açılınca yollar burada görünür.')); }
     b.append(list);
+    if (d.phone.noWay) { b.append(el('div', 'e-nw', d.phone.noWay)); }
     return b;
   }
 

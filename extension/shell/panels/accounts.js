@@ -112,7 +112,10 @@ function register(shell, deps) {
     onMessage(m) {
       if (!m || typeof m !== 'object') { return; }
       const act = deps.accountAction || {};
-      if (m.op === 'add') { if (ADDABLE.includes(m.tool) && act.add) { act.add(m.tool); } return; }
+      // What changes the list (adding, signing in, renaming, removing) asks in the editor's boxes and
+      // dialogs: the page is drawn again as soon as it is done, not at the next tick.
+      const after = (run) => { Promise.resolve(run).catch((err) => deps.log('shell accounts action failed', { op: m.op, error: String(err && err.message || err) })).finally(() => shell.refresh()); };
+      if (m.op === 'add') { if (ADDABLE.includes(m.tool) && act.add) { after(act.add(m.tool)); } return; }
       if (m.op === 'refresh') { if (deps.readUsage) { deps.readUsage(true); } return; }
       if (m.op === 'switch' && typeof m.on === 'boolean') { const r = rulesOf.read(store); rulesOf.write(store, { ...r, switchOnFull: m.on }).then(() => shell.refresh()); return; }
       if (m.op === 'order' && Array.isArray(m.ids) && m.ids.length <= 50) {
@@ -128,8 +131,10 @@ function register(shell, deps) {
       const account = typeof m.id === 'string' ? byId(m.id) : null;
       if (!account) { return; }
       if (m.op === 'start') { shell.closeLayer(); if (deps.newChat) { deps.newChat(account); } return; }
-      if (m.op === 'signIn') { if (act.signIn) { act.signIn(account); } return; }
-      if (m.op === 'rename') { if (act.rename) { Promise.resolve(act.rename(account)).then(() => shell.refresh()); } return; }
+      if (m.op === 'signIn') { if (act.signIn) { after(act.signIn(account)); } return; }
+      if (m.op === 'rename') { if (act.rename) { after(act.rename(account)); } return; }
+      // The editor asks to confirm, as the classic Accounts list does; an account with open chats stays.
+      if (m.op === 'remove') { if (act.remove) { after(act.remove(account)); } return; }
       if (m.op === 'group') { const g = knownGroup(m.group); if (g !== null && act.group) { act.group(account, g); shell.refresh(); } return; }
       if (m.op === 'newGroup') {
         // A new group's name is typed in the editor's box, never taken from the page.

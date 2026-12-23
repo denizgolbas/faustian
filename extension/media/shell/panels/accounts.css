@@ -55,6 +55,8 @@
 .layer-accounts .a-ags { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 11.5px; color: var(--tx3); }
 .layer-accounts .a-agn { margin-left: 4px; }
 .layer-accounts .a-ac .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.layer-accounts .a-acts { display: flex; gap: 2px; margin-top: auto; }
+.layer-accounts .a-acts .btn { font-size: 11px; padding: 2px 6px; color: var(--tx2); }
 .layer-accounts .a-ac.full { border-color: color-mix(in srgb, var(--err) 25%, transparent); }
 .layer-accounts .a-ac.out { opacity: .62; }
 .layer-accounts .tag.a-err { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }

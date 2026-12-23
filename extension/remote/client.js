@@ -184,7 +184,8 @@ async function onHub(m) {
       statusChanged();
       // The ways that are up changed while the code is shown (a tunnel came up, or went): a new
       // code is made, so the QR code leads to what works now.
-      if (pairPanel && m.on && readyMethods(m) !== pairShown.ready) { send({ t: 'pairStart', method: pairShown.method }); }
+      // The shell's dialog (pairHook) is given the new code the same way, for the way chosen there.
+      if ((pairPanel || pairHook) && m.on && readyMethods(m) !== pairShown.ready) { pairShown.ready = readyMethods(m); send({ t: 'pairStart', method: pairShown.method }); }
       if (!m.on) { closePairing(); }
       break;
     case 'follow':
@@ -203,6 +204,8 @@ async function onHub(m) {
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
       break;
     }
+    // The phone left, or nobody answered in time: the shell's dialog stops showing the digits.
+    case 'approveDone': if (pairHook) { try { pairHook({ approveDone: String(m.id || '') }); } catch { /* the hook's own problem */ } } break;
     case 'opResult': { const done = calls.get(m.id); if (done) { calls.delete(m.id); done(m); } break; }
     case 'project': if (projects) { projects.changed(m.project); } break;
     case 'projectGone': if (projects && projects.gone) { projects.gone(m.id); } break;
@@ -214,7 +217,13 @@ async function onHub(m) {
       break;
     }
     case 'devEvent': case 'devFrame': devEvents.emit(m.t, m); break;
-    case 'devices': { const done = waiting.get('devices'); if (done) { waiting.delete('devices'); done(m.list); } break; }
+    case 'devices': {
+      // The answer to the question with its id; a hub from before ids answers the oldest one asked.
+      const key = typeof m.id === 'string' ? m.id : [...waiting.keys()].find((k) => String(k).startsWith('devices:'));
+      const done = key && String(key).startsWith('devices:') ? waiting.get(key) : null;
+      if (done) { done(m.list); }
+      break;
+    }
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
     // Jobs (jobs/window.js): replies, changes, notices and the runs a viewer tab follows.
     case 'jobsReply': case 'jobsChanged': case 'jobEvent': case 'watched': case 'watchGone': case 'runPostReply': if (jobsUi) { jobsUi.message(m); } break;
@@ -403,6 +412,17 @@ async function pair() {
 }
 
 /**
+ * A code for one way only (the shell's pairing dialog: Aynı Wi-Fi, Hızlı tünel, Adlı tünel), or for
+ * every way that is up (''). The way is kept, so the codes made before this one runs out and when
+ * the ways that are up change are for it too.
+ */
+async function pairWith(method) {
+  pairShown.method = String(method || '');
+  if (!status.on && !(await turnOn())) { return; }
+  send({ t: 'pairStart', method: pairShown.method });
+}
+
+/**
  * The shell's pairing dialog, while it is open: it is given the link to show (as a QR code), the
  * phone's approval with the digits to compare, and "paired". It returns true when it showed it.
  */
@@ -419,7 +439,7 @@ function showPairing(link, expires, method) {
   if (pairHook && pairHook({ link, expires, method: method || '' })) {
     // A code lasts two minutes; a new one is asked for before it runs out, while the dialog shows it.
     clearTimeout(pairTimer);
-    pairTimer = setTimeout(() => { if (pairHook && conn) { send({ t: 'pairStart', ...(method ? { method } : {}) }); } }, Math.max(10000, expires - Date.now() - 15000));
+    pairTimer = setTimeout(() => { if (pairHook && conn) { send({ t: 'pairStart', method: pairShown.method }); } }, Math.max(10000, expires - Date.now() - 15000));
     return;
   }
   if (!pairPanel) {
@@ -459,19 +479,28 @@ const end=${Number(expires)};const el=document.getElementById('left');const tick
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
 /** The shell's dialog closed: no new codes for it. */
-function stopPairing() { pairHook = null; clearTimeout(pairTimer); }
+function stopPairing() { pairHook = null; clearTimeout(pairTimer); if (!pairPanel) { pairShown.method = ''; } }
 
-/** The paired phones; two askers at once (the sidebar and Phone Devices) share one question. */
+/**
+ * The paired phones; two askers at once (the sidebar and Phone Devices) share one question. Each
+ * question has its own id and its own timer, so a question that timed out (or was answered) can
+ * never take the place of a later one: the later one would wait for good, and every asker after
+ * it would share that wait (the phone lists would stay as they were, a removed phone included).
+ */
 let devicesAsked = null;
+let devicesSeq = 0;
 function devices() {
   if (!conn) { return Promise.resolve([]); }
   if (devicesAsked) { return devicesAsked; }
-  devicesAsked = new Promise((resolve) => {
-    waiting.set('devices', resolve);
-    send({ t: 'devices' });
-    setTimeout(() => { if (waiting.delete('devices')) { resolve([]); } }, 3000);
-  }).finally(() => { devicesAsked = null; });
-  return devicesAsked;
+  const key = `devices:${++devicesSeq}`;
+  const asked = new Promise((resolve) => {
+    const timer = setTimeout(() => done([]), 3000);
+    function done(list) { clearTimeout(timer); waiting.delete(key); resolve(Array.isArray(list) ? list : []); }
+    waiting.set(key, done);
+    send({ t: 'devices', id: key });
+  }).finally(() => { if (devicesAsked === asked) { devicesAsked = null; } });
+  devicesAsked = asked;
+  return asked;
 }
 
 /** Removes a paired phone after asking: it can no longer connect until it is paired again. */
@@ -479,6 +508,8 @@ async function removePhone(id, name) {
   const yes = t('remoteRevokeYes');
   if ((await vscode.window.showWarningMessage(t('remoteRevokeAsk', name), { modal: true }, yes)) !== yes) { return false; }
   send({ t: 'revoke', device: id });
+  // A question sent before the revoke is answered with the phone still in it: askers from now on ask again.
+  devicesAsked = null;
   setTimeout(statusChanged, 300);
   return true;
 }
@@ -604,4 +635,4 @@ function followed(chatId) { return following.has(chatId); }
 /** The hub's status as last told: phone access on, its ways in (methods), phones connected. */
 const statusNow = () => status;
 
-module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };
+module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, pairWith, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };

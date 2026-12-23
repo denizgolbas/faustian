@@ -1,0 +1,60 @@
+// The clipboard for the sandboxed frames of a page: the chats (Ajanlar's, Kod's dock) and the
+// documents Ajanlar's review shows.
+//
+// The editor does copy, cut, paste and select all of a webview (⌘C ⌘X ⌘V ⌘A on macOS, which go
+// through its Edit menu, and its right-click menu everywhere) on the webview's own page: this one. A
+// frame is a page of its own, so they did nothing there. Here they are passed on to the frame that
+// has the focus, as { faustianClip }, and it does them itself (a chat: shell/chat-skin.js); a frame
+// that cannot reach the editor answers a copy with { faustianClip: { op: 'copied', text } }. A frame
+// asks for the editor's right-click menu the same way: it is opened from this page, where the editor
+// looks for it.
+(function () {
+  'use strict';
+  /**
+   * @param {() => HTMLIFrameElement[]} served this page's frames that take the clipboard's orders
+   * @param {(text: string) => void} [copied] puts a frame's copied text on the clipboard
+   */
+  window.FaustianClip = function relay(served, copied) {
+    /** The served frame with the focus, or null (the focus is in this page itself). */
+    const focused = () => { const a = document.activeElement; return a && a.tagName === 'IFRAME' && served().includes(a) ? a : null; };
+    const tell = (frame, clip) => frame.contentWindow.postMessage({ faustianClip: clip }, '*');
+
+    for (const op of ['copy', 'cut', 'paste']) {
+      document.addEventListener(op, (e) => {
+        const frame = focused();
+        if (!frame) { return; }
+        // Nothing of this page is copied over the chat's; the chat says what is.
+        e.preventDefault();
+        const clip = { op };
+        if (op === 'paste' && e.clipboardData) {
+          clip.text = e.clipboardData.getData('text/plain');
+          // A pasted picture or file: the chat keeps it as it keeps a dropped one.
+          clip.files = Array.from(e.clipboardData.files || []);
+        }
+        tell(frame, clip);
+      });
+    }
+    // Select all starts on this page's body: in the chat it selects the chat's text, not this page's.
+    document.addEventListener('selectstart', (e) => {
+      const frame = focused();
+      if (!frame || (e.target !== document.body && e.target !== document.documentElement)) { return; }
+      e.preventDefault();
+      tell(frame, { op: 'selectAll' });
+    });
+    window.addEventListener('message', (e) => {
+      const d = e.data;
+      const c = d && typeof d === 'object' ? d.faustianClip : null;
+      if (!c || typeof c !== 'object') { return; }
+      const frame = served().find((f) => f.contentWindow === e.source);
+      if (!frame) { return; }
+      if (c.op === 'copied') { if (copied && typeof c.text === 'string' && c.text) { copied(c.text); } return; }
+      // A right click in a frame: the editor's menu (cut, copy, paste) opens where it was, over the frame.
+      if (c.op !== 'menu') { return; }
+      const x = Number(c.x);
+      const y = Number(c.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) { return; }
+      const r = frame.getBoundingClientRect();
+      frame.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y }));
+    });
+  };
+})();

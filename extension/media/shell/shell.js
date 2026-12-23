@@ -185,7 +185,11 @@
       ft.append(el('span', 'grow'), el('span', 'faint', since(c.since)));
     }
     card.append(ft);
-    card.addEventListener('dblclick', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
+    // A click on the card opens its chat (a working card has no button for it); not one on its buttons, nor a selection.
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('button') || String(window.getSelection() || '')) { return; }
+      vscode.postMessage({ type: 'openChat', chat: c.id });
+    });
     return card;
   }
 
@@ -435,7 +439,11 @@
     if (!s.accounts.length) { ap.append(el('div', 'faint', 'Hesap yok.')); }
     // Sıradaki işler
     const jp = el('div', 'panel rp');
-    jp.append(sec('Sıradaki işler', '', null, el('span', 'faint', 'Tümü →')));
+    // "Tümü →" goes to İşler, where every job is.
+    const allJobs = el('button', 'linkbtn faint', 'Tümü →');
+    allJobs.type = 'button';
+    allJobs.addEventListener('click', () => vscode.postMessage({ type: 'area', area: 'isler' }));
+    jp.append(sec('Sıradaki işler', '', null, allJobs));
     jp.firstChild.querySelector('.cnt').remove();
     jp.firstChild.lastChild.style.fontSize = '11.5px';
     for (const j of s.jobs) {
@@ -567,6 +575,8 @@
     closePanel,
     /** Picks an area (as the top bar does); closes the panel. */
     area(area) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'area', area }); } },
+    /** ⌘K, as the top bar's (for keys pressed where the editor does not see them: a chat's frame). */
+    commandBar() { vscode.postMessage({ type: 'commandBar' }); },
     /** The extension's messages for the area (Shell.postArea in shell/window.js). */
     listen(area, fn) { if (AREAS.includes(area) && typeof fn === 'function') { listeners[area] = fn; } },
     /** Messages from frames the area made in this page: `fn(event)` checks event.source itself. */

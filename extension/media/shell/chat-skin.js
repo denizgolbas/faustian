@@ -272,6 +272,11 @@ ${logo ? `<rect x="15.5" y="15.5" width="15" height="15" rx="5" fill="${under}"/
   // A question waiting, the message box empty: ↵ allows once, ⌘↵ always, esc rejects.
   document.addEventListener('keydown', (e) => {
     if (e.isComposing || !['Enter', 'Escape'].includes(e.key) || e.shiftKey) { return; }
+    // Esc with a menu of the chat open closes the menu only: it never answers the question.
+    if (e.key === 'Escape' && menu && !menu.hidden) { e.preventDefault(); e.stopPropagation(); menu.hidden = true; return; }
+    // Enter on a button or a link is that button's; only from the message box or the page itself it answers.
+    const at = e.target;
+    if (at && at !== document.body && at !== document.documentElement && at.id !== 'input') { return; }
     const step = [...log.querySelectorAll(':scope > .step.run')].find((s) => s.querySelector(':scope > .perm .btns'));
     const item = step && items.get(step.dataset.id);
     if (!item || item.kind !== 'permission' || item.decision) { return; }
