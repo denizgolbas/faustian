@@ -410,6 +410,8 @@ async function main() {
     check('first start: a column scrolls when its content is taller', /overflow-y: auto/.test(rule(w, '.w-st')) && /min-height: 0/.test(rule(w, '.w-st')));
     check('first start: only the lists give up height, their boxes keep theirs', /flex: none/.test(rule(w, '.w-st > *')) && /flex: 0 1 auto/.test(rule(w, '.w-st > .w-list, .w-st > .w-gbs')) && /flex: none/.test(rule(w, '.w-wrap .w-gbs > *')));
     check('first start: one column under 1100 px goes back to the page scrolling', /@media \(max-width: 1100px\) \{[^\n]*height: auto; min-height: 100vh;/.test(w));
+    const set = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'settings.css'), 'utf8');
+    check('Ayarlar: the settings scroll in the window and show it', /overflow-y: auto/.test(rule(set, '.layer-settings .s-scroll')) && /height: 100vh/.test(rule(set, '.layer-settings .s-main')) && /scrollbar-color: auto/.test(set) && /mask-image: linear-gradient\(to bottom/.test(set));
   }
 
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
