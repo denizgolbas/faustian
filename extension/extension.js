@@ -2211,8 +2211,8 @@ function shellOpenChat(chatId) {
   if (entry && entry.panel && entry.panel.reveal) { entry.panel.reveal(entry.panel.viewColumn, false); }
 }
 
-/** The shell's pages over its areas: notes and memory (16-notlar). */
-function registerShellPages() {
+/** The shell's pages over its areas: notes and memory (16-notlar), the first start (11-ilk-acilis). */
+function registerShellPages(context) {
   const { NotesPage } = require('./shell/notes');
   const notes = new NotesPage({
     accounts: () => loadAccounts(),
@@ -2230,6 +2230,23 @@ function registerShellPages() {
     log,
   });
   shell.registerPage('notlar', { label: 'Notlar ve hafıza', area: 'projeler', data: () => notes.data(), onMessage: (m) => notes.onMessage(m) });
+  const { WelcomePage } = require('./shell/welcome');
+  const welcome = new WelcomePage({
+    state: context.globalState, tools: TOOLS, which, binaryOf,
+    accounts: () => loadAccounts(), status: (id) => statuses.get(id) || {},
+    machines: () => { const m = machinesui.forChats(); return m ? m.list.map((x) => ({ name: String(x.name).slice(0, 40), online: !!x.online })) : []; },
+    folders: () => workspacePaths(),
+    start: (accountId, cwd, prompt) => { const account = loadAccounts().find((a) => a.id === accountId); return !!(account && startChat(context, account, cwd, prompt)); },
+    signIn: (accountId) => { const account = loadAccounts().find((a) => a.id === accountId); if (account) { signIn(account); } },
+    addAccount: () => addAccount(), pair: () => vscode.commands.executeCommand('faustian.remote.pair'),
+    openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+    close: () => { if (shell && shell.page === 'ilk-acilis') { shell.page = null; shell.refresh(); } },
+    refresh: () => { if (shell) { shell.refresh(); } },
+    log,
+  });
+  shell.registerPage('ilk-acilis', { label: 'İlk açılış: bulduklarım, hesaplar, ilk iş', data: () => welcome.data(), onMessage: (m) => welcome.onMessage(m) });
+  // The first start: once, with no chat open, after the shell is up.
+  if (!welcome.seen()) { setTimeout(() => { if (shell && shell.panel && !open.size && !welcome.seen()) { shell.openPage('ilk-acilis'); } }, 6500); }
 }
 
 function activate(context) {
@@ -2272,7 +2289,7 @@ function activate(context) {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
   });
-  registerShellPages();
+  registerShellPages(context);
   shell.activate();
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();
