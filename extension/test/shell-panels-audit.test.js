@@ -46,6 +46,18 @@ const settings = require('../shell/panels/settings');
 const bell = require('../shell/panels/bell');
 const usage = require('../usage');
 
+/**
+ * A command-line tool made of a Node script, installed the way npm installs one: an executable file
+ * on macOS and Linux, a `.cmd` shim beside the script on Windows (what spawnSpec reads there).
+ */
+function fakeTool(dir, name, body) {
+  const js = path.join(dir, `${name}.js`);
+  fs.writeFileSync(js, `#!/usr/bin/env node\n${body}\n`, { mode: 0o755 });
+  if (process.platform !== 'win32') { return js; }
+  const cmd = path.join(dir, `${name}.cmd`);
+  fs.writeFileSync(cmd, `@ECHO off\r\nnode "%~dp0\\${name}.js" %*\r\n`);
+  return cmd;
+}
 /** A memento like the editor's globalState. */
 function memento() { const m = new Map(); return { get: (k, d) => (m.has(k) ? m.get(k) : d), update: async (k, v) => { m.set(k, v); } }; }
 /** A stand-in for the shell: what the panels asked of it, in order. */
@@ -130,17 +142,15 @@ async function main() {
   // ---- usage: a tool asked for its usage does not hold the extension host
   {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-audit-'));
-    const agy = path.join(dir, 'agy');
     const answer = { command: { data: { groups: [{ name: 'Gemini models', buckets: [{ window: 'week', remaining_fraction: 0.75, reset_time: new Date(Date.now() + 86400e3).toISOString() }] }] } } };
-    fs.writeFileSync(agy, `#!/bin/sh\nsleep 0.3\necho '${JSON.stringify(answer)}'\n`, { mode: 0o755 });
+    const agy = fakeTool(dir, 'agy', `setTimeout(() => console.log(${JSON.stringify(JSON.stringify(answer))}), 300);`);
     let ticks = 0;
     const timer = setInterval(() => { ticks++; }, 20);
     const st = await usage.readStatus({ id: 'antigravity-default', tool: 'antigravity', isDefault: true }, { binary: agy });
     clearInterval(timer);
     check('usage: Antigravity’s answer is read', st.auth === 'ok' && st.windows.length === 1 && st.windows[0].percent === 25, st);
     check('usage: while the tool answers, the extension host goes on (no execFileSync)', ticks >= 5, ticks);
-    const failing = path.join(dir, 'grok');
-    fs.writeFileSync(failing, '#!/bin/sh\necho "not authenticated" >&2\nexit 1\n', { mode: 0o755 });
+    const failing = fakeTool(dir, 'grok', `process.stderr.write('not authenticated\\n'); process.exit(1);`);
     fs.mkdirSync(path.join(dir, 'home'));
     fs.writeFileSync(path.join(dir, 'home', 'auth.json'), JSON.stringify({ x: { email: 'someone@example.com' } }));
     const g = await usage.readStatus({ id: 'grok-ev', tool: 'grok', isDefault: false, directory: path.join(dir, 'home') }, { binary: failing });
