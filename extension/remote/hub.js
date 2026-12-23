@@ -817,10 +817,11 @@ async function onClientMessage(client, m) {
   const no = mcpHub.refusal(caller, op);
   if (no) { log('refused', { caller: caller.kind === 'client' ? caller.record.name : caller.label, op: op.name, why: no.slice(0, 80) }); result({ ok: false, error: no, code: caller.kind === 'unknown' ? 'NOT_CONNECTED' : 'REFUSED' }); return; }
   mcpHub.seen(caller);
-  // At most 30 calls in 10 seconds from one client, as for phones.
+  // At most 30 calls in 10 seconds from one client, as for phones; 120 from the user's own
+  // terminal (the faustian command), whose scripts read many chats at once (docs/plans/faustian-cli.md).
   const now = Date.now();
   client.calls = client.calls.filter((x) => now - x < 10000);
-  if (client.calls.length >= 30) { result({ ok: false, error: 'too many requests' }); return; }
+  if (client.calls.length >= (caller.kind === 'terminal' ? 120 : 30)) { result({ ok: false, error: 'too many requests' }); return; }
   client.calls.push(now);
   const args = m.args && typeof m.args === 'object' ? m.args : {};
   // For another computer (`machine`, or a chat handle with a computer's prefix): its hub answers.
@@ -883,6 +884,8 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       if (client.follows.delete(key)) { unfollow(key); }
       return { ok: true, data: { chat: key } };
     }
+    // What each account spent per day, as the phone's Geçmiş screen has it; no window is needed.
+    case 'usage.history': return { ok: true, data: phoneHistory.history(path.join(os.homedir(), '.faustian', 'usage'), args.days) };
     case 'accounts.list': case 'projects.list': {
       const win = firstWindow();
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }

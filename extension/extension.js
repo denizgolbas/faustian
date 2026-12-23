@@ -3008,6 +3008,9 @@ function activate(context) {
     projects: () => projects.list(),
     startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
     browse: (session, op, args) => agentPages.run({ id: session.id, sessionId: session.sessionId || '' }, op, args),
+    // faustian reveal and faustian close: as the user brings the tab forward, or closes it.
+    revealChat: (session) => shellOpenChat(session.id),
+    closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
   });
   mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.

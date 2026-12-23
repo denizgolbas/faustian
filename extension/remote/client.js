@@ -281,7 +281,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
         return await host.agentLink.answer(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };
