@@ -4,13 +4,24 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const platform = require('./platform');
 
-/** execFileSync for a tool, which on Windows may be a `.cmd` (see platform.spawnSpec). */
+/**
+ * Runs a tool and gives what it wrote (its output, or on failure what it wrote anyway), without
+ * holding the extension host: a tool that asks its service can take seconds, and usage is read each
+ * time Hesaplar, the bell or ⌘K opens. On Windows the tool may be a `.cmd` (see platform.spawnSpec).
+ */
 function runTool(binary, args, options) {
   const spec = platform.spawnSpec(binary, args, { env: options.env || process.env });
-  return execFileSync(spec.command, spec.args, { ...options, ...spec.options });
+  return new Promise((resolve) => {
+    try {
+      const child = execFile(spec.command, spec.args, { maxBuffer: 4 * 1024 * 1024, ...options, ...spec.options }, (err, stdout, stderr) => {
+        resolve(err ? String(stdout || stderr || '') : String(stdout || ''));
+      });
+      if (child.stdin) { child.stdin.end(); }
+    } catch { resolve(''); }
+  });
 }
 
 const HOME = os.homedir();
@@ -60,8 +71,8 @@ async function readStatus(account, opts = {}) {
   try {
     if (account.tool === 'claude') { await claude(account, status, opts); }
     else if (account.tool === 'codex') { codex(account, status); }
-    else if (account.tool === 'antigravity') { antigravity(status, opts); }
-    else if (account.tool === 'grok') { grok(account, status, opts); }
+    else if (account.tool === 'antigravity') { await antigravity(status, opts); }
+    else if (account.tool === 'grok') { await grok(account, status, opts); }
     else if (account.tool === 'opencode') { opencode(account, status); }
     else if (account.tool === 'deepseek') { await deepseek(account, status, opts); }
     else { gemini(account, status); }
@@ -323,14 +334,9 @@ function codex(account, s) {
  * Antigravity keeps its sign-in in the system keyring, so the tool itself is asked: `agy usage --json`
  * answers with the quota when signed in and with a "sign in" message otherwise.
  */
-function antigravity(s, opts) {
+async function antigravity(s, opts) {
   if (!opts.binary) { s.note = 'signInMissing'; return; }
-  let out = '';
-  try {
-    out = runTool(opts.binary, ['usage', '--json'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] });
-  } catch (err) {
-    out = String((err && (err.stdout || err.stderr)) || '');
-  }
+  const out = await runTool(opts.binary, ['usage', '--json'], { encoding: 'utf8', timeout: 20000 });
   let data = null;
   try { data = JSON.parse(out.trim()); } catch { /* not signed in, or an error message */ }
   if (!data) { s.note = 'signInMissing'; return; }
@@ -360,19 +366,14 @@ function antigravity(s, opts) {
  * Grok keeps its sign-in in `auth.json` inside its home folder (GROK_HOME for a separate account).
  * The file can outlive the sign-in, so the tool itself is asked whether it is still signed in.
  */
-function grok(account, s, opts) {
+async function grok(account, s, opts) {
   const home = account.isDefault ? path.join(HOME, '.grok') : account.directory;
   const entry = Object.values(readJSON(path.join(home, 'auth.json')) || {})[0];
   if (!entry || !opts.binary) { s.note = 'signInMissing'; return; }
   s.email = entry.email || null;
   s.identity = entry.user_id || entry.email || null;
   s.plan = 'Grok';
-  let out = '';
-  try {
-    out = runTool(opts.binary, ['models'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(account.isDefault ? {} : { GROK_HOME: home }) } });
-  } catch (err) {
-    out = String((err && (err.stdout || err.stderr)) || '');
-  }
+  const out = await runTool(opts.binary, ['models'], { encoding: 'utf8', timeout: 20000, env: { ...process.env, ...(account.isDefault ? {} : { GROK_HOME: home }) } });
   if (/not authenticated/i.test(out)) { s.note = 'signInMissing'; return; }
   s.auth = 'ok';
   // Grok does not report how much of a limit is used.
@@ -475,4 +476,4 @@ function shownStatus(st) {
   };
 }
 
-module.exports = { readStatus, shownStatus, claudeMcpSignIns, forgetClaudeMcp };
+module.exports = { readStatus, shownStatus, claudeMcpSignIns, forgetClaudeMcp, runTool };
