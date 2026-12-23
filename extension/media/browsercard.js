@@ -23,6 +23,8 @@
   };
 
   let api = null;
+  /** Where the preview is drawn: the page (its own tab), or its box in the shell's page. */
+  let scope = document;
   /** Whether the editor's browser is there: null until its answer, then true or false. */
   let bridge = null;
   const waiting = [];
@@ -50,8 +52,9 @@
     for (const f of waiting.splice(0)) { f(); }
   }
   /** The page's way to the extension, from the start (an agent's step may come before any card is shown). */
-  function init(vscodeApi) {
+  function init(vscodeApi, root) {
     api = vscodeApi;
+    if (root) { scope = root; }
     if (bridge !== null) { api.postMessage({ type: 'browserReady', ok: bridge }); }
   }
   /** An agent's step (agentbrowser.js), handed on to the editor's browser; its answer comes back as 'agent'. */
@@ -81,30 +84,65 @@
   const plus = () => `<button class="bplus" data-act="newBrowser" title="${esc(T('browserNewTip'))}">+ ${esc(T('browserTitle'))}</button>`;
 
   function redrawCard(id) {
-    const old = document.querySelector(`#strip .bcard[data-file="${CSS.escape(`web:${id}`)}"]`);
+    const old = scope.querySelector(`#strip .bcard[data-file="${CSS.escape(`web:${id}`)}"]`);
     if (!old) { return; }
     const on = old.classList.contains('on');
     old.outerHTML = card({ id, key: `web:${id}`, url: (live.get(id) || {}).url || '' });
-    const now = document.querySelector(`#strip .bcard[data-file="${CSS.escape(`web:${id}`)}"]`);
+    const now = scope.querySelector(`#strip .bcard[data-file="${CSS.escape(`web:${id}`)}"]`);
     if (now) { now.classList.toggle('on', on); }
   }
 
-  /** Where the card's page goes, in this page's pixels. */
+  /**
+   * Where the card's page goes, in this page's pixels: the card's area cut to what of it is in sight
+   * (inside every box that clips it and the page), or null when it is hidden or anything of this
+   * page lies over it (in the shell: its menus, panels and dialogs). The page is a native view over
+   * the window: it must never cover more than the card shows.
+   */
   function rectOf(el) {
+    if (!el.isConnected || (typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true }))) { return null; }
     const r = el.getBoundingClientRect();
-    return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+    let left = Math.max(0, r.left);
+    let top = Math.max(0, r.top);
+    let right = Math.min(window.innerWidth, r.right);
+    let bottom = Math.min(window.innerHeight, r.bottom);
+    for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowX === 'visible' && cs.overflowY === 'visible') { continue; }
+      const pr = p.getBoundingClientRect();
+      left = Math.max(left, pr.left); top = Math.max(top, pr.top); right = Math.min(right, pr.right); bottom = Math.min(bottom, pr.bottom);
+    }
+    if (right - left < 4 || bottom - top < 4) { return null; }
+    const inset = Math.min(6, (right - left) / 4, (bottom - top) / 4);
+    for (const [x, y] of [[(left + right) / 2, (top + bottom) / 2], [left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]]) {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || !el.contains(hit)) { return null; }
+    }
+    return { x: Math.round(left), y: Math.round(top), w: Math.round(right - left), h: Math.round(bottom - top) };
   }
 
-  function place() {
+  /** What was told the editor's browser last for the card shown ('' after a change of card). */
+  let placed = '';
+  /**
+   * Shows the card's page over its area, or hides it while the area is out of sight or covered.
+   * With `again` false (the watch below) it is told only what changed.
+   */
+  function place(again = true) {
     if (!shown || !bridge) { return; }
     const view = shown.main.querySelector('.bview');
     if (!view) { return; }
     const st = live.get(shown.id) || {};
-    // A page that failed is hidden, so the reason shows in its place.
-    if (st.error) { toTop({ faustianBrowser: 'hide', id: shown.id }); return; }
+    const rect = st.error ? null : rectOf(view);
+    const key = rect ? `${rect.x},${rect.y},${rect.w},${rect.h}` : 'hidden';
+    if (!again && key === placed) { return; }
+    placed = key;
+    // A page that failed is hidden, so the reason shows in its place; so is one out of sight.
+    if (!rect) { toTop({ faustianBrowser: 'hide', id: shown.id }); return; }
     // An agent's card is made again (after a window reload) in the agent's session, never the user's.
-    toTop({ faustianBrowser: 'show', id: shown.id, rect: rectOf(view), ...(isWeb(shown.url) ? { url: shown.url } : {}), ...(shown.agent ? { agent: shown.agent, ...(shown.stopped ? { released: true } : {}) } : {}) });
+    toTop({ faustianBrowser: 'show', id: shown.id, rect, ...(isWeb(shown.url) ? { url: shown.url } : {}), ...(shown.agent ? { agent: shown.agent, ...(shown.stopped ? { released: true } : {}) } : {}) });
   }
+  // Something of the page may come over the card, or move it, without a resize (the shell's menus,
+  // a column drawn again): checked a few times a second while a card is shown.
+  setInterval(() => { if (shown && bridge) { place(false); } }, 200);
 
   /** The bar and the area of a card, drawn in the preview's main area. */
   function show(c, main, vscodeApi) {
@@ -180,7 +218,7 @@
     set('shot', bridge && !!st.url);
     set('copy', isWeb(st.url || shown.url));
     set('external', isWeb(st.url || shown.url));
-    const small = document.querySelector('#head small');
+    const small = scope.querySelector('#head small');
     if (small) { small.textContent = `${T('browserTitle')} · ${hostOf(st.url || shown.url) || T('browserBlank')}`; }
     // An agent's card says so, and offers to take it back while the agent has it.
     const ag = m.querySelector('.bagent');
@@ -276,5 +314,5 @@
   window.addEventListener('resize', () => place());
   hello();
 
-  window.FaustianBrowser = { init, agent, card, plus, show, leave, nav, drop, close, urlOf: (key) => { const id = String(key).slice(4); return (live.get(id) || {}).url || ''; }, ready: () => bridge };
+  window.FaustianBrowser = { init, agent, card, plus, show, leave, nav, drop, close, relayout: () => place(), urlOf: (key) => { const id = String(key).slice(4); return (live.get(id) || {}).url || ''; }, ready: () => bridge };
 })();

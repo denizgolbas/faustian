@@ -588,8 +588,9 @@ function syncPreview(select) {
   const entry = frontChat();
   if (!entry || !preview) { return; }
   if (select) { entry.select = select; }
-  // A chat in the shell shows its files in Ajanlar's right column, not in a tab beside it.
-  if (ajanlar && ajanlar.hosts.get(entry.session.id) === entry.panel) { shell.refresh(); return; }
+  // A chat in the shell shows its files in Ajanlar's right column (the preview is drawn there, see
+  // preview.surface), not in a tab beside it.
+  if (ajanlar && ajanlar.hosts.get(entry.session.id) === entry.panel) { shell.refresh(); }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
   const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|run|dk|web):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
@@ -2910,6 +2911,9 @@ function activate(context) {
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
   preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log, previewAction);
   preview.browsers = new BrowserCards(context.globalState);
+  // With the shell holding the chats, the preview is drawn in Ajanlar's right column, never in a tab
+  // of its own: agents' pages too (shell/preview.js).
+  preview.surface = () => (ajanlar && ajanlar.takesChat() ? ajanlar.previewHost() : null);
   preview.onShot = browserShotToChat;
   startAgentPages();
   selfTest(context);

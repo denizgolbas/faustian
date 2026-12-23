@@ -267,6 +267,20 @@ async function main() {
     check('copy: only text goes to the clipboard', copied.length === 1 && copied[0] === '| a |');
     check('draft tree: drafts nested with their criteria', draftTree(t.p, 'r').length === 2 && draftTree(t.p, 'r')[0].criteria.length === 2);
 
+    // Planla draws only drafts: its "+ Öğe ekle" asks for a draft, or the new item would never show there.
+    const added = [];
+    const plainAct = t.deps.workitems.act;
+    t.deps.workitems.act = (name, node) => { if (name === 'addChild') { added.push(node.draft); } };
+    send({ op: 'act', project: 'p1', item: 'r', name: 'addChild', draft: true });
+    send({ op: 'act', project: 'p1', item: 'r', name: 'addChild', draft: 'yes' });
+    send({ op: 'act', project: 'p1', item: 'r', name: 'addChild' });
+    await sleep(10);
+    t.deps.workitems.act = plainAct;
+    check('planla: + Öğe ekle adds a draft; elsewhere (or with a wrong flag) a plain item', added.length === 3 && added[0] === true && !added[1] && !added[2], added);
+    const planPage = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
+    check('planla: its add row asks for a draft', /act\('addChild', f, \{ draft: true \}\)/.test(planPage));
+    check('planla: an answer to the planner is kept by its message, not by its place in the sliding list', /const key = `\$\{it\.id\}:\$\{m\.time \|\| n\}/.test(planPage));
+
     // Gruplar ve limitler: each account's group, and a click opens the extension's group picker.
     const grouped = [];
     t.deps.setGroup = async (id) => { grouped.push(id); };

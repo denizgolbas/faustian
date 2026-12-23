@@ -132,9 +132,77 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
     box.classList.remove('off');
     Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
   }
-  window.addEventListener('resize', placeChat);
-  window.addEventListener('scroll', placeChat, true);
-  new MutationObserver(() => placeChat()).observe(document.getElementById('root'), { childList: true, subtree: true });
+  window.addEventListener('resize', () => { placeChat(); placePreview(); });
+  window.addEventListener('scroll', () => { placeChat(); placePreview(); }, true);
+  new MutationObserver(() => { placeChat(); placePreview(); }).observe(document.getElementById('root'), { childList: true, subtree: true });
+
+  // ---------------------------------------------------------------- the preview (shell/preview.js)
+  // The editor's preview (media/previewview.js and browsercard.js, unchanged) mounted in a box laid
+  // over the right column's Önizleme, as the chat's frame is over the middle one: moving it in the
+  // page would load its frames again, and a browser card's page is the editor's own browser laid
+  // over the card. Its scripts are the extension's (this page's resource roots), loaded once.
+  const pvbox = el('div', 'ajanlar a-pvbox off');
+  const part = (id) => { const e = el('div'); e.id = id; return e; };
+  const pvBody = part('body');
+  pvBody.append(part('strip'), part('main'));
+  pvbox.append(part('head'), pvBody);
+  document.body.append(pvbox);
+  /** The mounted preview ({ receive }), its messages while it loads, and where the box was put last. */
+  let pvView = null;
+  let pvLoading = false;
+  const pvWaiting = [];
+  let pvPlaced = '';
+
+  function loadScript(src, module) {
+    return new Promise((done) => {
+      const sc = document.createElement('script');
+      sc.nonce = NONCE;
+      if (module) { sc.type = 'module'; }
+      sc.onload = () => done(true);
+      sc.onerror = () => done(false);
+      sc.src = src;
+      document.head.append(sc);
+    });
+  }
+
+  async function mountPreview(m) {
+    if (pvView || pvLoading || typeof m.css !== 'string' || !Array.isArray(m.scripts) || typeof m.module !== 'string') { return; }
+    const own = (u) => typeof u === 'string' && /^https:\/\/[^/]+\.vscode-(cdn|resource)\./.test(u);
+    if (![...m.scripts, m.module].every(own)) { return; }
+    pvLoading = true;
+    // Its styles come first, so Ajanlar's own (ajanlar.css) fit it into the column.
+    const style = document.createElement('style');
+    style.textContent = m.css;
+    document.head.prepend(style);
+    window.STR = { ...(window.STR || {}), ...(m.strings && typeof m.strings === 'object' ? m.strings : {}) };
+    for (const k of ['PDFJS_URL', 'PDFJS_WORKER_URL']) { if (m.globals && own(m.globals[k])) { window[k] = m.globals[k]; } }
+    for (const src of m.scripts) { await loadScript(src, false); }
+    await loadScript(m.module, true);
+    pvLoading = false;
+    if (!window.FaustianPreview) { return; }
+    pvView = window.FaustianPreview.mount(pvbox, { postMessage: (msg) => post({ op: 'pv', msg }) });
+    for (const msg of pvWaiting.splice(0)) { pvView.receive(msg); }
+    placePreview();
+  }
+
+  /** The slot watched for its size (it is laid out after it is put in the page, or when a layer over it goes). */
+  let pvSlot = null;
+  const pvSized = new ResizeObserver(() => placePreview());
+  /** The box lies over the Önizleme slot of the chat page; out of it, it is hidden (a browser card's page with it). */
+  function placePreview() {
+    const slot = state && state.area === 'ajanlar' && data.route === 'chat' ? document.querySelector('#root .ajan .pvslot') : null;
+    if (slot !== pvSlot) { if (pvSlot) { pvSized.unobserve(pvSlot); } pvSlot = slot; if (slot) { pvSized.observe(slot); } }
+    let key = 'off';
+    if (slot) {
+      const r = slot.getBoundingClientRect();
+      key = `${r.left},${r.top},${r.width},${r.height}`;
+      if (key !== pvPlaced) { Object.assign(pvbox.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` }); }
+    }
+    pvbox.classList.toggle('off', !slot);
+    if (key === pvPlaced) { return; }
+    pvPlaced = key;
+    if (window.FaustianBrowser && window.FaustianBrowser.relayout) { window.FaustianBrowser.relayout(); }
+  }
 
   // ---------------------------------------------------------------- the extension's messages
   /** Previews asked of the extension, by path: { at, p }. */
@@ -145,6 +213,8 @@ window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessa
 
   FS.listen('ajanlar', (m) => {
     if (m.op === 'chatOpen') { skinSent.delete(m.id); openFrame(m); return; }
+    if (m.op === 'pvMount') { mountPreview(m); return; }
+    if (m.op === 'pv') { if (pvView) { pvView.receive(m.msg); } else if (pvWaiting.length < 100) { pvWaiting.push(m.msg); } return; }
     if (m.op === 'chatMsg' && typeof m.id === 'string') { const f = frames.get(m.id); if (f) { f.frame.contentWindow.postMessage(m.msg, '*'); } return; }
     if (m.op === 'chatGone' && typeof m.id === 'string') { const f = frames.get(m.id); if (f) { f.frame.remove(); frames.delete(m.id); } asked.delete(m.id); placeChat(); if (state && state.area === 'ajanlar') { redraw(); } return; }
     if (m.op === 'preview' && typeof m.path === 'string') { previews.set(`${m.raw ? 'raw:' : ''}${m.path}`, { at: Date.now(), p: m }); if (state && state.area === 'ajanlar') { redraw(); } return; }
@@ -344,25 +414,10 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     }
     col.append(tabs);
     if (rightTab === 'preview') {
-      const sel = d.files.find((f) => f.path === shownPreview) || d.files.find((f) => f.path === d.select) || d.files[0];
-      if (d.files.length) {
-        const thumbs = el('div', 'thumbs');
-        for (const f of d.files) { thumbs.append(thumb(f, sel && f.path === sel.path, () => { shownPreview = f.path; rawPreview = false; redraw(); })); }
-        col.append(thumbs);
-      }
-      const doc = el('div', `doc${sel ? '' : ' none'}`);
-      if (sel) {
-        const bar = el('div', 'bar2');
-        bar.append(chip(icon('file', 12), document.createTextNode(sel.name)), el('span', 'grow'));
-        if (sel.kind === 'md' || sel.kind === 'csv') { bar.append(btn(rawPreview ? 'Görünüm' : 'Kaynak', 'sm ghost', () => { rawPreview = !rawPreview; redraw(); })); }
-        bar.append(btn('Kodda aç', 'sm ghost', () => post({ op: 'openFile', chat: c.id, path: sel.path })));
-        doc.append(bar, previewBody(c.id, sel));
-        // Thumbnails of images and documents are asked too, a few at a time.
-        for (const f of d.files.filter((x) => x.kind === 'image' || x.kind === 'md').slice(0, 6)) { askPreview(c.id, f.path, false); }
-      } else {
-        doc.append(el('div', 'empty', c ? 'Ajanın yazdığı ya da gösterdiği belgeler, görseller ve tablolar burada açılır.' : 'Bir sohbet seç.'));
-      }
-      col.append(doc);
+      // The editor's preview is laid over this slot (placePreview): the chat's files, its browser
+      // cards and its agent's, the simulators and emulators with their screens, runs and Docker.
+      col.append(el('div', 'pvslot'));
+      if (!c) { return col; }
       const files = el('div', 'files');
       const hd = el('div', 'row hd');
       hd.append(el('span', 'h-label grow', 'Değişen dosyalar'));
@@ -424,12 +479,10 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     if (c && !frames.has(c.id) && !asked.has(c.id)) { asked.add(c.id); post({ op: 'frame', chat: c.id }); }
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
-    const sel = d && (d.files.find((f) => f.path === shownPreview) || d.files.find((f) => f.path === d.select) || d.files[0]);
-    const pv = (p) => { const x = previews.get(p); return x && x.p ? [x.p.kind, (x.p.html || x.p.text || x.p.data || '').length, x.at] : null; };
     const keys = [
       JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since)]), data.chat, inboxQuery, s.logoBase]),
       JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
-      JSON.stringify([c && c.id, c && c.color, d, rightTab, shownPreview, rawPreview, sel && pv(`${rawPreview ? 'raw:' : ''}${sel.path}`), d && d.files.filter((f) => f.kind === 'image' || f.kind === 'md').map((f) => pv(f.path))]),
+      JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c), () => contextColumn(c)], keys);
   }
