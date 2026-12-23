@@ -1,6 +1,8 @@
 # Plan: Faustian from the terminal
 
-Status: the CLI is built (`extension/cli/`, on Faustian Link from the MCP work's phase 0): phase 1 in full, with a `chat.follow` Link operation for `follow`; phase 2 on the CLI side, where `send`, `stop`, `start`, `allow`/`reject`/`decide`, `mode`/`model`/`effort` and `auto-approve` call the Link operations `chat.send`, `reply.wait`, `chat.stop`, `agent.start`, `permission.answer`, `chat.option` and `chat.autoApprove`, which the hub now has (with the MCP server): the user's terminal may do all of them, a script's `--yes` for an automatic mode or automatic approval is confirmed in a dialog in the window (`faustian.cli.unattendedAutoApprove` skips it), and the `FAUSTIAN_CHAT` guard is in (Faustian sets the chat's id and token for its agents; a command with either gets no more than that agent); phase 3's command script, *Install 'faustian' Command* (into `~/.local/bin`) and completions. Not done: `reveal`, a stale link after moving the app, the README and website sections.
+Status: the CLI is built (`extension/cli/`, on Faustian Link from the MCP work's phase 0): phase 1 in full, with a `chat.follow` Link operation for `follow`; phase 2 on the CLI side, where `send`, `stop`, `start`, `allow`/`reject`/`decide`, `mode`/`model`/`effort` and `auto-approve` call the Link operations `chat.send`, `reply.wait`, `chat.stop`, `agent.start`, `permission.answer`, `chat.option` and `chat.autoApprove`, which the hub now has (with the MCP server): the user's terminal may do all of them, a script's `--yes` for an automatic mode or automatic approval is confirmed in a dialog in the window (`faustian.cli.unattendedAutoApprove` skips it), and the `FAUSTIAN_CHAT` guard is in (Faustian sets the chat's id and token for its agents; a command with either gets no more than that agent); phase 3's command script, *Install 'faustian' Command* (into `~/.local/bin`; on Windows the app's `bin\` on the user's PATH) and completions.
+
+The CLI audit (branch `fix/cli-audit`) added, over operations the hub already had or small new ones (see *What the audit added*): `reveal` and `close` (new `chat.reveal` and `chat.close`), `usage` (accounts' limits, and spending from a new `usage.history`), work items (`project`, `items`, `item`), devices (`devices`, `device`), a help for every command with its options (also as JSON), wrong usage told with exit 2 before connecting, and fixes listed there. Not done: a stale link after moving the app, the README and website sections.
 
 ## Goal
 
@@ -18,9 +20,9 @@ Every command has `--json` output for scripts. When Faustian is not running, the
 
 Not in scope:
 - a terminal chat UI (a TUI) that replaces the chat tab;
-- running agents without the editor (a headless Faustian);
-- driving another computer's Faustian (that is what phone access is for);
-- Windows.
+- running agents without the editor (a headless Faustian).
+
+Planned out at first and built since: driving another computer's Faustian (`--machine`, docs/plans/multi-machine.md) and Windows (`faustian.cmd`, and the Store build's `faustian` alias through `cli/launch.js`).
 
 This plan depends on the hub from phone access (PR #2, branch `feature/remote-access`, not yet merged). It reuses that hub's socket and its rules, and changes the hub in the ways listed below.
 
@@ -66,6 +68,8 @@ The CLI and the Faustian MCP server (planned separately) both talk to the hub. T
   | `listAccounts` | | `accounts` | |
   | `listProjects` | folder (optional) | `folders` | |
   | `revealChat` | chat | `reveal` | |
+
+  As built, the table is `extension/link/ops.js` and its names are dotted: `hub.status`, `chats.list`, `chat.read`, `chat.follow`, `chat.send`, `reply.wait`, `permission.answer`, `chat.stop`, `chat.option`, `chat.autoApprove`, `agent.start`, `accounts.list`, `projects.list`, `chat.reveal`, `chat.close` and `usage.history`, plus the rows of work items, devices, jobs, Docker and other computers.
 
 - **`resolve.js`:** turns what a person types or says into ids, the same way everywhere:
   - a chat by its full key (`<window>:<chat>`), a unique prefix of its id, its agent session id, or its nickname (case-insensitive, or the last word of it, as agents already address each other). Two matches is an error that lists both;
@@ -139,6 +143,16 @@ The command is `faustian <command> [arguments] [options]`. Chats are named as in
 | `faustian mode <chat> [value]`, `faustian model <chat> [value]`, `faustian effort <chat> [value]` | shows or changes the chat's option |
 | `faustian auto-approve <chat> on\|off` | turns automatic approval on or off |
 | `faustian reveal <chat>` | brings the chat's tab forward |
+| `faustian close <chat>` | closes the chat as its tab's close button does; prints the session id that `start --continue` takes |
+| `faustian usage [--account A] [--days 1\|7\|30]` | each account's usage limits (percent used, when they reset) and what it spent per day: turns, tokens, cost; with Faustian closed, the spending only |
+| `faustian project [list]`, `faustian project new --title T [--folder F] [--goal G] [--base B] [--personal]`, `faustian project show [<project>]` | work-item projects (docs/plans/project-management.md): list them with their progress, make one |
+| `faustian items [<project>] [--status S] [--item I] [--depth N]` | a project's tree: outline numbers, titles, statuses, progress, flags; the project of the current folder by default |
+| `faustian item show\|add\|start\|continue\|accept\|reopen\|answer\|drop <item> [--project P]` | one work item: show it; add items (`add <title> [--parent I] [--criteria T]... [--size S] [--draft]`, or `add -` with a JSON list on standard input); start or continue its agent (`--account A`, `--main`); accept, reopen (`--comment T`), answer its question, drop it |
+| `faustian devices [--platform P] [--booted] [--memory]` | simulators and emulators (docs/plans/simulators.md) |
+| `faustian device boot\|shutdown\|apps\|screenshot\|open-url <device> ...` | boots or shuts one down, lists its apps, takes a screenshot (`--output FILE`, `-o`), opens a link on it; erasing and deleting stay in the editor |
+| `faustian machines`, `faustian machine ...` | other computers (docs/plans/multi-machine.md) |
+| `faustian jobs`, `faustian job ...`, `faustian runs`, `faustian run ...` | jobs and their runs (docs/plans/jobs.md) |
+| `faustian help [<command>]`, `faustian <command> --help` | the commands; with one, its usage, its subcommands and every option described |
 | `faustian open [path]`, `faustian <path>` | starts or focuses the editor, as the launcher does today |
 
 ### Waiting
@@ -151,7 +165,9 @@ The command is `faustian <command> [arguments] [options]`. Chats are named as in
 
 ### Output for scripts
 
-- `--json` prints one JSON document per command, with `"v": 1` at the top. Field names are stable; new fields may be added.
+- `--json` prints one JSON document per command, with `"v": 1` at the top. Field names are stable; new fields may be added. `extension/cli/schema.json` lists each document's fields, and the tests check every command's output against it.
+- An error is `{"v": 1, "ok": false, "error": {"code", "message", "exit"}}`: `code` a fixed word (`usage`, `not-running`, `no-chat`, `no-account`, `no-folder`, `no-project`, `no-item`, `no-job`, `no-device`, `ambiguous`, `not-allowed`, `needs-confirmation`, `permission`, `timeout`, `offline`, `busy`, `failed`), `exit` the exit code the command ends with.
+- `faustian help --json` lists every command with its usage, its Link operation and its options; `faustian --version --json` gives `{"v": 1, "version"}`.
 - `follow --json` and `--wait --json` print one JSON object per line: `{"event": "item", ...}`, `{"event": "state", ...}`, `{"event": "permission", ...}`, `{"event": "end", "reply": ...}`.
 - Text output goes to standard output; messages about the command itself (connecting, launching) go to standard error, so `faustian send x --wait > reply.txt` keeps only the reply.
 - Colours only on a terminal, and never with `NO_COLOR`.
@@ -164,10 +180,14 @@ Exit codes:
 | 1 | failed (the window or the agent reported an error) |
 | 2 | wrong usage |
 | 3 | Faustian is not running |
-| 4 | no such chat, account or folder, or more than one match |
+| 4 | no such chat, account, folder, project, item, job or device, or more than one match |
 | 5 | not allowed, or the confirmation was refused |
 | 6 | a permission card is waiting (with `--wait --on-permission fail`) |
+| 7 | the job's run was skipped |
+| 8 | the other computer is offline |
 | 124 | timed out |
+
+Wrong usage (a missing or extra argument, an unknown option, short ones included, a flag's value of the wrong kind) is told before the command connects, so a script gets 2 whether Faustian runs or not. Command words are matched in any case, as Windows does. A window answers in the editor's language; the command gives its messages back in English (from `i18n.js`), so the messages and the codes that depend on them are the same whatever the language.
 
 ### When Faustian is not running
 
@@ -194,6 +214,14 @@ Exit codes:
 - Before building: check what VSCodium's own *Install 'codium' command in PATH* does after the rebrand (`applicationName` is `faustian`, the file is still `bin/codium`). It must either work with the new script or be hidden, so there are not two commands for one thing.
 - Moving `Faustian.app` breaks the link; the command offers to fix it when it runs from a stale link.
 
+What is built differs: the command goes into `~/.local/bin` only; when that folder is not on the `PATH`, Faustian says so and gives the line to add to the shell's profile, instead of asking for the administrator password for `/usr/local/bin` (VSCodium's own *Install 'faustian' command in PATH* still does that, and links the same script).
+
+### On Windows
+
+- `extension/cli/faustian.cmd` is copied into the app's `bin\` by `build/windows/rebrand.js`; *Install 'faustian' Command* puts that folder on the user's PATH (through PowerShell's `[Environment]`, never `setx`, which cuts a long PATH).
+- The Microsoft Store build has `faustian` as an app execution alias; its `bin\faustian.exe` runs `cli/launch.js`, which routes like the scripts.
+- The three dispatchers (`cli/faustian`, `faustian.cmd`, `cli/launch.js`) send the same words to the CLI: every command, `--help`, `--version`, and `-m`/`--machine` for a computer named before the command (`faustian -m desktop chats`). `cmd.exe` splits `--machine=desktop` at the `=`, so `--machine` is what it matches. Without the app next to it and without `node`, each says so instead of failing obscurely. `test/cli-audit.test.js` checks the three lists against the CLI's commands.
+
 ### On Linux
 
 - `build/linux/faustian`, which `install.sh` already links into `~/.local/bin`, gets the same dispatch, running the CLI with `$DIR/codium` as Node.
@@ -203,6 +231,28 @@ Exit codes:
 
 - `faustian completion zsh|bash|fish` prints a completion script. Completing chat nicknames and account labels asks the hub, briefly, and gives nothing if Faustian is not running.
 - The README and the website get a short "From the terminal" section.
+
+## What the audit added
+
+The audit ran every command against a real hub in a scratch home with a stand-in window, and against a fake Link hub, never the user's own `~/.faustian`.
+
+New Link operations (add-only, in `link/ops.js`; no MCP tool):
+
+| Operation | Grant | Answered by |
+| --- | --- | --- |
+| `chat.reveal` | `control`, never an agent | the chat's window (`mcp-server/window.js`, `reveal`), which brings the tab forward |
+| `chat.close` | `control`, never an agent | the chat's window (`close`), which closes the tab as its close button does and gives the agent's session id |
+| `usage.history` | `read` | the hub itself, from the token log (`remote/phonehistory.js`, as the phone's history screen); no window needed |
+
+Fixed:
+- `faustian machine ...` connected without the chat's variables, so an agent running it was taken for the user: it now carries `FAUSTIAN_CHAT` and the token like every other command, and pairing and grants (`agents: false`) are refused to agents.
+- The hub allowed the user's terminal the same 30 calls in 10 seconds as a phone; it now allows it 120, as this plan says, so `faustian permissions` over many chats does not hit "too many requests".
+- `help <unknown>` exited 0 with the general help; it exits 2. `help` and `--help` now describe every option of a command; `help --json` and `--version --json` exist.
+- Missing arguments (`faustian send`) exited 3 when Faustian was closed, and extra ones were dropped silently; both are wrong usage now, told before connecting. An unknown short option (`-x`) was taken for a chat's name.
+- A window's refusal in Turkish ("Bu sohbet kapanmış.") came out as it was, with exit 1; it comes out in English with exit 4.
+- `accounts` showed only id, agent and label; it shows the group, whether signed in, the plan and the usage limits.
+- `-m`/`--machine` before the command opened the editor from the dispatch scripts instead of running the CLI.
+- `chats --folder` and the work-item commands compare folders through links too (`/tmp` is `/private/tmp` on macOS).
 
 ## Security
 
@@ -299,6 +349,6 @@ Done when, on a fresh macOS user and a fresh Linux user, after installing a rele
 2. **On by default.** Should `faustian.cli.enabled` default to on, or should the first CLI call ask in the editor?
 3. **Unattended automatic approval.** Is `--yes` plus a dialog in the editor right for scripts, or should `--yes` alone be enough when `faustian.cli.unattendedAutoApprove` is on, or should it never be possible without a person?
 4. **Name clashes.** Command words win over folders of the same name (`faustian chats`). Is that acceptable, or should the CLI live under one word (`faustian agent chats`) to keep the launcher's old meaning untouched?
-5. **Closed chats.** Should the CLI list and continue earlier chats (the Chats panel's list, `~/.faustian/chats.json`) in phase 2, or only open ones at first?
+5. **Closed chats.** Should the CLI list and continue earlier chats (the Chats panel's list, `~/.faustian/chats.json`) in phase 2, or only open ones at first? For now `close` prints the session id, and `start --continue` takes it.
 6. **Hand over and link.** `handover` is editor-only today and `link` is allowed for phones. Should the CLI offer both (`faustian handover <chat> --to <account>`, `faustian link <a> <b>`)?
 7. **Order with the MCP server.** If the MCP server is built first, Faustian Link and Phase 0 move there, and this plan starts at Phase 1's commands.
