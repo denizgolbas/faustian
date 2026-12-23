@@ -448,6 +448,17 @@ async function answer(m) {
       return { ok: true, data: { chat: session.nickname, decision: item.decision, kind: option.kind } };
     }
     case 'startAgent': return startAgent(m);
+    // The user's terminal (faustian reveal, faustian close; the hub lets only it this far).
+    case 'reveal': case 'close': {
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      if (m.from.kind !== 'terminal') { return { ok: false, error: `only the user can ${m.kind} a chat` }; }
+      const act = m.kind === 'reveal' ? host.revealChat : host.closeChat;
+      if (!act) { return { ok: false, error: `this window cannot ${m.kind} chats` }; }
+      log(`terminal ${m.kind}`, { chat: session.nickname, state: session.state });
+      await act(session);
+      return { ok: true, data: { nickname: session.nickname, ...(m.kind === 'close' ? { sessionId: session.sessionId || '' } : {}) } };
+    }
     case 'moreItems': {
       // The hub's projects service: an agent creates more work items than usual (workitems/service.js).
       const session = sessionNamed(m.chat);

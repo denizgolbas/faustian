@@ -20,6 +20,8 @@ const render = require('../link/render');
 const modes = require('../link/modes');
 const platform = require('../platform');
 const machines = require('./machines');
+const items = require('./items');
+const devices = require('./devices');
 const { ROUTABLE } = require('../link/machines');
 
 /** Exit codes, as the plan fixes them for scripts. */
@@ -41,35 +43,108 @@ const jobCommand = (name) => (ctx) => require('../jobs/cli')[name](ctx, { EXIT, 
  * table has it), its arguments and flags. Flag types: bool, string, int, list (repeatable).
  */
 const COMMANDS = {
-  status: { op: 'hub.status', args: '', run: cmdStatus, local: true },
-  chats: { op: 'chats.list', args: '[--waiting] [--tool T] [--folder F] [--window W] [--all-machines]', flags: { waiting: 'bool', tool: 'string', folder: 'string', window: 'string', 'all-machines': 'bool' }, run: cmdChats },
-  show: { op: 'chat.read', args: '<chat> [--last N]', about: 'A chat\'s latest items as text: messages, tool calls, edits, open cards.', flags: { last: 'int' }, run: cmdShow },
-  follow: { op: 'chat.follow', args: '<chat> [--last N] [--until idle]', about: 'Print a chat, then what it does as it happens, until Ctrl+C (or until it is idle).', flags: { last: 'int', until: 'string' }, run: cmdFollow },
-  permissions: { op: 'chat.read', args: '[<chat>]', about: 'The open permission cards, with their options.', run: cmdPermissions },
-  accounts: { op: 'accounts.list', args: '', run: cmdAccounts },
-  projects: { op: 'projects.list', args: '', run: cmdProjects },
-  send: { op: 'chat.send', args: '<chat> <text>|- [--stdin] [--attach FILE] [--queue] [--wait] [--timeout S] [--on-permission fail|ask|wait]', about: 'Send a message to a chat; with --wait, print the reply.', flags: { stdin: 'bool', attach: 'list', queue: 'bool', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdSend },
-  stop: { op: 'chat.stop', args: '<chat>', about: 'Stop the running turn of a chat.', run: cmdStop },
-  start: { op: 'agent.start', args: '--account A [--folder F] [--prompt T] [--continue SESSION] [--wait] [--timeout S]', about: 'Start an agent with an account in a folder (the current one by default).', flags: { account: 'string', folder: 'string', prompt: 'string', continue: 'string', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdStart },
-  allow: { op: 'permission.answer', args: '<chat> [--card ID] [--always]', about: 'Allow the open permission card (once, or always).', flags: { card: 'string', always: 'bool' }, run: (ctx) => cmdAnswer(ctx, 'allow') },
-  reject: { op: 'permission.answer', args: '<chat> [--card ID]', about: 'Reject the open permission card.', flags: { card: 'string' }, run: (ctx) => cmdAnswer(ctx, 'reject') },
-  decide: { op: 'permission.answer', args: '<chat> --card ID --option ID', about: 'Answer a permission card with any of its options.', flags: { card: 'string', option: 'string' }, run: (ctx) => cmdAnswer(ctx, 'decide') },
-  mode: { op: 'chat.option', args: '<chat> [value] [--yes]', about: 'Show or change the chat\'s mode.', run: (ctx) => cmdOption(ctx, 'mode') },
-  model: { op: 'chat.option', args: '<chat> [value]', about: 'Show or change the chat\'s model.', run: (ctx) => cmdOption(ctx, 'model') },
-  effort: { op: 'chat.option', args: '<chat> [value]', about: 'Show or change the chat\'s reasoning effort.', run: (ctx) => cmdOption(ctx, 'effort') },
-  'auto-approve': { op: 'chat.autoApprove', args: '<chat> on|off [--yes]', about: 'Turn automatic approval on or off.', run: cmdAutoApprove },
-  machines: { op: 'machines.list', args: '', run: (ctx) => machines.cmdMachines(ctx, helpers()), local: true },
+  status: { op: 'hub.status', args: '', pos: [0, 0], run: cmdStatus, local: true },
+  chats: { op: 'chats.list', args: '[--waiting] [--tool T] [--folder F] [--window W] [--all-machines]', pos: [0, 0], flags: { waiting: 'bool', tool: 'string', folder: 'string', window: 'string', 'all-machines': 'bool' }, run: cmdChats },
+  show: { op: 'chat.read', args: '<chat> [--last N]', pos: [1, 1], about: 'A chat\'s latest items as text: messages, tool calls, edits, open cards.', flags: { last: 'int' }, run: cmdShow },
+  follow: { op: 'chat.follow', args: '<chat> [--last N] [--until idle]', pos: [1, 1], about: 'Print a chat, then what it does as it happens, until Ctrl+C (or until it is idle).', flags: { last: 'int', until: 'string' }, run: cmdFollow },
+  permissions: { op: 'chat.read', args: '[<chat>]', pos: [0, 1], about: 'The open permission cards, with their options.', run: cmdPermissions },
+  accounts: { op: 'accounts.list', args: '', pos: [0, 0], about: 'The agent accounts: id, agent, label, group, whether signed in, plan and how much of each usage limit is used.', run: cmdAccounts },
+  usage: { op: 'usage.history', args: '[--account A] [--days 1|7|30]', pos: [0, 0], about: 'Each account\'s usage limits (percent used, when they reset) and what it spent per day: turns, tokens, cost.', flags: { account: 'string', days: 'int' }, run: cmdUsage },
+  projects: { op: 'projects.list', args: '', pos: [0, 0], about: 'The known project folders, as the folder picker has them (work-item projects: faustian project list).', run: cmdProjects },
+  send: { op: 'chat.send', args: '<chat> <text>|- [--stdin] [--attach FILE] [--queue] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [1, Infinity], about: 'Send a message to a chat; with --wait, print the reply.', flags: { stdin: 'bool', attach: 'list', queue: 'bool', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdSend },
+  stop: { op: 'chat.stop', args: '<chat>', pos: [1, 1], about: 'Stop the running turn of a chat.', run: cmdStop },
+  start: { op: 'agent.start', args: '--account A [--folder F] [--prompt T] [--continue SESSION] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [0, 0], about: 'Start an agent with an account in a folder (the current one by default).', flags: { account: 'string', folder: 'string', prompt: 'string', continue: 'string', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdStart },
+  close: { op: 'chat.close', args: '<chat>', pos: [1, 1], about: 'Close a chat, as its tab\'s close button does: the agent ends; faustian start --continue SESSION brings it back.', run: (ctx) => cmdTab(ctx, 'close') },
+  reveal: { op: 'chat.reveal', args: '<chat>', pos: [1, 1], about: 'Bring a chat\'s tab forward in its window.', run: (ctx) => cmdTab(ctx, 'reveal') },
+  allow: { op: 'permission.answer', args: '<chat> [--card ID] [--always]', pos: [1, 1], about: 'Allow the open permission card (once, or always).', flags: { card: 'string', always: 'bool' }, run: (ctx) => cmdAnswer(ctx, 'allow') },
+  reject: { op: 'permission.answer', args: '<chat> [--card ID]', pos: [1, 1], about: 'Reject the open permission card.', flags: { card: 'string' }, run: (ctx) => cmdAnswer(ctx, 'reject') },
+  decide: { op: 'permission.answer', args: '<chat> --card ID --option ID', pos: [1, 1], about: 'Answer a permission card with any of its options.', flags: { card: 'string', option: 'string' }, run: (ctx) => cmdAnswer(ctx, 'decide') },
+  mode: { op: 'chat.option', args: '<chat> [value] [--yes]', pos: [1, Infinity], about: 'Show or change the chat\'s mode.', run: (ctx) => cmdOption(ctx, 'mode') },
+  model: { op: 'chat.option', args: '<chat> [value]', pos: [1, Infinity], about: 'Show or change the chat\'s model.', run: (ctx) => cmdOption(ctx, 'model') },
+  effort: { op: 'chat.option', args: '<chat> [value]', pos: [1, Infinity], about: 'Show or change the chat\'s reasoning effort.', run: (ctx) => cmdOption(ctx, 'effort') },
+  'auto-approve': { op: 'chat.autoApprove', args: '<chat> on|off [--yes]', pos: [2, 2], about: 'Turn automatic approval on or off.', run: cmdAutoApprove },
+  project: { op: 'project.list', args: `${Object.keys(items.PROJECT).join('|')} ...`, about: 'Work-item projects: list them, or make one (project new --title T [--folder F] [--goal G] [--personal]).', flags: items.PROJECT_FLAGS, run: (ctx) => items.cmdProject(ctx, helpers()) },
+  items: { op: 'project.overview', args: '[<project>] [--status S] [--item I] [--depth N]', pos: [0, 1], about: 'A work-item project\'s tree: outline numbers, titles, statuses, progress (the project of the current folder by default).', flags: { status: 'string', item: 'string', depth: 'int', project: 'string' }, run: (ctx) => items.cmdItems(ctx, helpers()) },
+  item: { op: 'item.get', args: `${Object.keys(items.ITEM).join('|')} <item> ... [--project P]`, about: 'A work item: show it, add items, start or continue its agent, accept, reopen, answer its question, or drop it.', flags: items.ITEM_FLAGS, run: (ctx) => items.cmdItem(ctx, helpers()) },
+  devices: { op: 'devices.list', args: '[--platform ios|android] [--booted] [--memory]', pos: [0, 0], about: 'Simulators and emulators: name, platform, runtime, state, and whether Faustian booted them.', flags: { platform: 'string', booted: 'bool', memory: 'bool' }, run: (ctx) => devices.cmdDevices(ctx, helpers()) },
+  device: { op: 'device.boot', args: `${Object.keys(devices.SUBCOMMANDS).join('|')} <device> ...`, about: 'A simulator or emulator: boot it, shut it down, list its apps, take a screenshot (--output FILE), or open a link on it.', flags: { output: 'string' }, run: (ctx) => devices.cmdDevice(ctx, helpers()) },
+  machines: { op: 'machines.list', args: '', pos: [0, 0], run: (ctx) => machines.cmdMachines(ctx, helpers()), local: true },
   machine: { args: `${Object.keys(machines.SUBCOMMANDS).join('|')} ...`, about: 'Pair other computers and say what they may do here (faustian machine with no more words lists how).', flags: { name: 'string', none: 'bool', see: 'bool', steer: 'bool', start: 'bool', 'any-folder': 'bool', agents: 'string', hours: 'int' }, run: (ctx) => machines.cmdMachine(ctx, helpers()), local: true },
-  jobs: { op: 'jobs.list', args: '[--paused] [--needs-you]', flags: { paused: 'bool', 'needs-you': 'bool' }, run: jobCommand('jobs') },
+  jobs: { op: 'jobs.list', args: '[--paused] [--needs-you]', pos: [0, 0], flags: { paused: 'bool', 'needs-you': 'bool' }, run: jobCommand('jobs') },
   job: { op: 'jobs.get', args: 'show|run|pause|resume|new|edit|rm <job> [--input T|-] [--wait] [--timeout S]', about: 'A job: show it, run it now (--wait for its outcome), pause or resume it, make one (new --name N --account A --folder F --prompt T [--cron C] [--tz Z], or a definition on standard input), edit its file, or delete it.', flags: { input: 'string', wait: 'bool', timeout: 'int', name: 'string', account: 'string', folder: 'string', prompt: 'string', cron: 'string', at: 'string', tz: 'string' }, run: jobCommand('job') },
-  runs: { op: 'jobs.history', args: '[<job>] [--outcome O] [--limit N]', about: 'The runs of every job, or of one, newest first.', flags: { outcome: 'string', limit: 'int' }, run: jobCommand('runs') },
+  runs: { op: 'jobs.history', args: '[<job>] [--outcome O] [--limit N]', pos: [0, 1], about: 'The runs of every job, or of one, newest first.', flags: { outcome: 'string', limit: 'int' }, run: jobCommand('runs') },
   run: { op: 'runs.get', args: 'show|cancel|wait <run> [--timeout S]', about: 'A run: show its record and last items, cancel it, or wait for its outcome.', flags: { timeout: 'int' }, run: jobCommand('run') },
-  open: { args: '[path]', about: 'Start Faustian or bring it forward, on a folder.', run: cmdOpen, local: true },
-  completion: { args: 'zsh|bash|fish', about: 'Print a shell completion script.', run: cmdCompletion, local: true },
-  help: { args: '[command]', about: 'This help.', run: cmdHelp, local: true },
+  open: { args: '[path]', pos: [0, 1], about: 'Start Faustian or bring it forward, on a folder.', run: cmdOpen, local: true },
+  completion: { args: 'zsh|bash|fish', pos: [1, 1], about: 'Print a shell completion script.', run: cmdCompletion, local: true },
+  help: { args: '[command]', pos: [0, 1], about: 'This help; with a command, its options.', run: cmdHelp, local: true },
 };
 /** Flags every command takes. */
 const GLOBAL = { json: 'bool', launch: 'bool', 'launch-timeout': 'int', help: 'bool', yes: 'bool', color: 'bool', 'no-color': 'bool', machine: 'string' };
+
+/** What each flag does, for `faustian help <command>`; a command's own words win (FLAG_HELP_OF). */
+const FLAG_HELP = {
+  json: 'print JSON for scripts: one document, or one object per line for follow and --wait',
+  launch: 'start Faustian when it is not running (or FAUSTIAN_LAUNCH=1)',
+  'launch-timeout': 'seconds to wait for Faustian to start (30)',
+  help: 'this help',
+  yes: 'confirm without asking (automatic modes, automatic approval, deleting)',
+  color: 'colours even when not on a terminal',
+  'no-color': 'no colours (or NO_COLOR)',
+  machine: 'another computer linked to this one (-m, or FAUSTIAN_MACHINE)',
+  waiting: 'only chats waiting for permission',
+  tool: 'only chats of this agent (claude, codex, ...)',
+  folder: 'a folder, by path or a known project\'s name',
+  window: 'only the chats of this window (its id or label)',
+  'all-machines': 'the chats of every linked computer too',
+  last: 'how many of the latest items (at most 100)',
+  until: 'idle: stop once the chat is idle',
+  stdin: 'read the message from standard input',
+  attach: 'add a file as an @path mention (repeatable)',
+  queue: 'wait for the running turn to end instead of joining it',
+  wait: 'wait for the reply, or the outcome, and print it',
+  timeout: 'seconds to wait before giving up with exit code 124',
+  'on-permission': 'when a permission card opens while waiting: fail (exit 6), ask, or wait',
+  account: 'an account: its id, label, or tool/label (claude/work)',
+  prompt: 'the first message',
+  continue: 'an earlier chat\'s session id to continue',
+  card: 'a permission card\'s id (faustian permissions)',
+  option: 'an option\'s id of the card',
+  always: 'allow always, not just once',
+  days: '1, 7 or 30 days of spending (7)',
+  status: 'only items with this status',
+  item: 'an item: its id, outline number (1.2) or a unique start of its title',
+  depth: 'levels below the item (10)',
+  project: 'a work-item project: its id, title or folder (the current folder\'s by default)',
+  platform: 'ios or android',
+  booted: 'only booted devices',
+  memory: 'also the memory each running device uses',
+  output: 'copy the screenshot to this file',
+  paused: 'only paused jobs',
+  'needs-you': 'only jobs waiting for you',
+  outcome: 'only runs with this outcome',
+  limit: 'at most this many',
+  input: 'text for the job\'s {input}, or - for standard input',
+  name: 'a name',
+  cron: 'a cron schedule',
+  at: 'one time to run',
+  tz: 'the schedule\'s time zone',
+  title: 'the title',
+  goal: 'the goal, in a few lines',
+  base: 'the branch items start from (main)',
+  personal: 'keep the files in ~/.faustian/projects, not in the repository',
+  parent: 'the item to add under (the goal by default)',
+  description: 'the description',
+  criteria: 'an acceptance criterion (repeatable)',
+  size: 'S, M or L',
+  draft: 'add as drafts',
+  comment: 'a comment (needed to reopen)',
+  main: 'start in the main checkout instead of a worktree of its own',
+  none: 'nothing', see: 'see the chats', steer: 'see and steer', start: 'see, steer and start agents',
+  'any-folder': 'with --start: any folder, not only known projects',
+  agents: 'on or off: whether its agents may reach here',
+  hours: 'how long',
+};
+const FLAG_HELP_OF = { job: { name: 'the job\'s name', folder: 'the folder it runs in (here by default)' }, machine: { name: 'this computer\'s name' } };
 
 function about(name) {
   const cmd = COMMANDS[name];
@@ -89,6 +164,10 @@ function parse(argv, spec) {
     if (a === '--') { rest.push(...argv.slice(n + 1)); break; }
     if (a === '-h') { flags.help = true; continue; }
     if (a === '-m') { if (argv[n + 1] === undefined) { throw usageError('-m needs a computer'); } flags.machine = argv[++n]; continue; }
+    if (a === '-o' && all.output) { if (argv[n + 1] === undefined) { throw usageError('-o needs a file'); } flags.output = argv[++n]; continue; }
+    // `-` alone is standard input, and text may start with a dash ("- fix it"); a word like -x is an
+    // unknown short option (a message that is one goes after --).
+    if (/^-[A-Za-z]+$/.test(a)) { throw usageError(`unknown option ${a}${a.length > 2 ? `; did you mean -${a}?` : ''}`); }
     if (!a.startsWith('--')) { rest.push(a); continue; }
     const eq = a.indexOf('=');
     const name = a.slice(2, eq > 0 ? eq : undefined);
@@ -102,7 +181,7 @@ function parse(argv, spec) {
     let value = eq > 0 ? a.slice(eq + 1) : argv[++n];
     if (value === undefined) { throw usageError(`--${name} needs a value`); }
     if (type === 'int') {
-      if (!/^\d+$/.test(value)) { throw usageError(`--${name} must be a whole number`); }
+      if (!/^\d+$/.test(value)) { throw usageError(`--${name} must be a whole number, not ${value === '' ? 'nothing' : value}`); }
       value = Number(value);
     }
     if (type === 'list') { (flags[name] = flags[name] || []).push(value); } else { flags[name] = value; }
@@ -143,6 +222,10 @@ function table(rows) {
 }
 
 const display = (p) => platform.tildePath(p, os.homedir());
+/** A folder with its links resolved (macOS's /tmp is /private/tmp); as it is when it cannot be. */
+const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+/** Whether a chat's folder is `folder` or inside it, through links too. */
+const within = (child, folder) => platform.isInside(child, folder) || platform.isInside(real(child), real(folder));
 
 // ---------------------------------------------------------------- the hub
 
@@ -154,7 +237,8 @@ function fromHub(err, op) {
   if (err && err.code === 'OFFLINE') { return new CliError(EXIT.offline, 'offline', err.message); }
   // Run inside an agent's chat that Faustian no longer has: its token names nobody now.
   if (err && err.code === 'NOT_CONNECTED') { return new CliError(EXIT.notAllowed, 'not-allowed', 'not allowed: this command runs in an agent\'s chat that Faustian no longer knows (FAUSTIAN_CHAT_TOKEN)'); }
-  const msg = String((err && err.message) || err);
+  // A window answers in its own language; the command speaks English, and its codes depend on it.
+  const msg = english(String((err && err.message) || err));
   if (/^unknown operation|^not built yet/.test(msg)) { return new CliError(EXIT.failed, 'not-available', `not available yet: this Faustian has no ${op} operation`); }
   if (/no Faustian window is open/.test(msg)) { return new CliError(EXIT.notRunning, 'not-running', NOT_RUNNING); }
   if (/^not allowed|needs the \S+ grant|refused|agents cannot|did not allow|not confirmed/i.test(msg)) { return new CliError(EXIT.notAllowed, 'not-allowed', msg); }
@@ -162,8 +246,48 @@ function fromHub(err, op) {
   if (/names \d+ chats/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
   if (/names \d+ jobs/.test(msg)) { return new CliError(EXIT.notFound, 'ambiguous', msg); }
   if (/no job named|no such run|no such active run/.test(msg)) { return new CliError(EXIT.notFound, 'no-job', msg); }
+  if (/^no project|^no item|names \d+ (items|projects)/.test(msg)) { return new CliError(EXIT.notFound, /names \d+/.test(msg) ? 'ambiguous' : /^no project/.test(msg) ? 'no-project' : 'no-item', msg); }
+  if (/^no device|^no (iOS simulator|Android emulator)/.test(msg)) { return new CliError(EXIT.notFound, 'no-device', msg); }
+  if (/^This account is gone|^no account/.test(msg)) { return new CliError(EXIT.notFound, 'no-account', msg); }
+  if (/^This folder does not exist|^no folder/.test(msg)) { return new CliError(EXIT.notFound, 'no-folder', msg); }
+  if (/^too many requests/.test(msg)) { return new CliError(EXIT.failed, 'busy', 'too many requests to Faustian at once; try again in a few seconds'); }
   if (/no chat named|no such|is closed|is gone|does not exist/i.test(msg)) { return new CliError(EXIT.notFound, 'no-chat', msg); }
   return new CliError(EXIT.failed, 'failed', msg);
+}
+
+/**
+ * A window's message in English: the window speaks the editor's language (i18n.js), the command
+ * English. A message that is one of the interface's strings in another language is given back in
+ * English, with its names filled in; anything else is left as it is.
+ */
+let translations = null;
+function english(msg) {
+  if (!translations) {
+    let tables;
+    try { tables = require('../i18n').tables(); } catch { return msg; }
+    const en = tables.en;
+    const escape = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    translations = { known: new Set(Object.values(en)), list: [] };
+    for (const [code, table] of Object.entries(tables)) {
+      if (code === 'en') { continue; }
+      for (const [key, text] of Object.entries(table)) {
+        if (typeof text !== 'string' || text === en[key] || typeof en[key] !== 'string' || text.length < 8) { continue; }
+        // `{0}`, `{1}`… hold names; the English string gets the same ones.
+        const holes = [];
+        const pattern = text.split(/(\{\d+\})/).map((part) => { const m = /^\{(\d+)\}$/.exec(part); if (m) { holes.push(Number(m[1])); return '(.+?)'; } return escape(part); }).join('');
+        translations.list.push({ re: new RegExp(`^${pattern}$`), holes, en: en[key] });
+      }
+    }
+  }
+  if (translations.known.has(msg)) { return msg; }
+  for (const { re, holes, en } of translations.list) {
+    const m = re.exec(msg);
+    if (!m) { continue; }
+    let out = en;
+    holes.forEach((hole, i) => { out = out.split(`{${hole}}`).join(m[i + 1]); });
+    return out;
+  }
+  return msg;
 }
 
 /** Calls a Link operation; a refusal becomes a CliError. */
@@ -174,7 +298,7 @@ async function call(ctx, op, args = {}, options) {
 }
 
 /** What cli/machines.js uses of this file. */
-const helpers = () => ({ call, hubStatus, CliError, EXIT, usageError, table, askYesNo });
+const helpers = () => ({ call, hubStatus, CliError, EXIT, usageError, table, askYesNo, whereRun, display, resolveAccount, ready, hubOnly: (ctx) => machines.hubOnly(ctx, helpers()), printItems });
 
 /** What the hub says about itself, or null when nobody answers on the socket. */
 async function hubStatus(ctx) {
@@ -403,7 +527,7 @@ async function cmdChats(ctx) {
   let list = await call(ctx, 'chats.list', flags['all-machines'] ? { machine: '*' } : {});
   if (flags.waiting) { list = list.filter((x) => x.state === 'permission'); }
   if (flags.tool) { const t = flags.tool.toLowerCase(); list = list.filter((x) => String(x.tool).toLowerCase() === t || String(x.toolName).toLowerCase().includes(t)); }
-  if (flags.folder) { const f = path.resolve(flags.folder); list = list.filter((x) => platform.isInside(x.folder, f)); }
+  if (flags.folder) { const f = path.resolve(platform.expandHome(flags.folder, os.homedir())); list = list.filter((x) => within(x.folder, f)); }
   if (flags.window) { const w = flags.window.toLowerCase(); list = list.filter((x) => x.window === flags.window || String(x.windowLabel).toLowerCase() === w); }
   if (ctx.json) { ctx.emit({ chats: list }); return EXIT.ok; }
   if (!list.length) { ctx.note('No open chats.'); return EXIT.ok; }
@@ -436,7 +560,67 @@ async function cmdAccounts(ctx) {
   await ready(ctx);
   const list = await call(ctx, 'accounts.list');
   if (ctx.json) { ctx.emit({ accounts: list }); return EXIT.ok; }
-  ctx.out(table([['ID', 'AGENT', 'LABEL'].map((h) => ctx.c.dim(h)), ...list.map((a) => [a.id, a.toolName, ctx.c.bold(a.label)])]));
+  if (!list.length) { ctx.note('No accounts yet. Add one in Faustian\'s Accounts panel.'); return EXIT.ok; }
+  const { c } = ctx;
+  ctx.out(table([['ID', 'AGENT', 'LABEL', 'GROUP', 'SIGNED IN', 'PLAN', 'USAGE'].map((h) => c.dim(h)), ...list.map((a) => [
+    a.id, a.toolName, c.bold(a.label), a.group || '', a.signedIn === false ? c.red('no') : 'yes', a.plan || '', limits(a.usage, c),
+  ])]));
+  return EXIT.ok;
+}
+
+/** An account's usage limits in one cell: "5 hours 42% · week 7%". */
+function limits(usage, c) {
+  return (usage || []).map((u) => { const p = `${Math.round(u.percent)}%`; return `${u.name} ${u.percent >= 90 ? c.red(p) : u.percent >= 70 ? c.yellow(p) : p}`; }).join(' · ');
+}
+
+const resets = (at) => {
+  if (!at) { return ''; }
+  const left = at - Date.now();
+  if (left <= 0) { return 'now'; }
+  const minutes = Math.max(1, Math.round(left / 60000));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return h >= 48 ? `in ${Math.round(h / 24)} days` : h ? `in ${h} h${m ? ` ${m} min` : ''}` : `in ${m} min`;
+};
+
+/**
+ * `faustian usage`: each account's limits (from the windows, which read them) and what it spent per
+ * day (from the hub's token log, which needs no window). With Faustian closed, only the spending.
+ */
+async function cmdUsage(ctx) {
+  const days = ctx.flags.days === undefined ? 7 : ctx.flags.days;
+  if (![1, 7, 30].includes(days)) { throw usageError('--days takes 1, 7 or 30'); }
+  await machines.hubOnly(ctx, helpers());
+  let accounts = null;
+  try { accounts = await call(ctx, 'accounts.list'); } catch (err) { if (err.word !== 'not-running') { throw err; } }
+  let history = await call(ctx, 'usage.history', { days });
+  if (ctx.flags.account) {
+    const a = resolveAccount(accounts || history.accounts.map((x) => ({ id: x.id, label: x.name, toolName: x.tool })), ctx.flags.account);
+    accounts = accounts ? accounts.filter((x) => x.id === a.id) : null;
+    const only = (rows) => rows.filter((r) => r.account === a.id);
+    history = { ...history, accounts: history.accounts.filter((x) => x.id === a.id), days: history.days.map((d) => ({ ...d, accounts: only(d.accounts) })) };
+    const sum = (k) => history.days.reduce((n, d) => n + d.accounts.reduce((m, r) => m + r[k], 0), 0);
+    history.total = { cost: Math.round(sum('cost') * 100) / 100, tokens: sum('tokens'), turns: sum('turns') };
+  }
+  if (ctx.json) { ctx.emit({ days, limits: accounts !== null, accounts: accounts || [], history }); return EXIT.ok; }
+  const { c } = ctx;
+  if (accounts === null) { ctx.note('Faustian is not open: limits are shown while it runs. Spending:'); }
+  else if (accounts.length) {
+    ctx.out(table([['ACCOUNT', 'PLAN', 'LIMIT', 'USED', 'RESETS'].map((h) => c.dim(h)), ...accounts.flatMap((a) => {
+      const name = `${a.toolName}/${a.label}${a.signedIn === false ? c.red(' (signed out)') : ''}`;
+      if (!(a.usage || []).length) { return [[c.bold(name), a.plan || '', c.dim('not reported'), '', '']]; }
+      return a.usage.map((u, i) => [i ? '' : c.bold(name), i ? '' : a.plan || '', u.name, limits([{ ...u, name: '' }], c).trim(), resets(u.resetsAt)]);
+    })]));
+    ctx.line();
+  }
+  const names = new Map(history.accounts.map((x) => [x.id, x.name]));
+  const per = new Map();
+  for (const d of history.days) { for (const r of d.accounts) { const t = per.get(r.account) || { turns: 0, tokens: 0, cost: 0 }; t.turns += r.turns; t.tokens += r.tokens; t.cost += r.cost; per.set(r.account, t); } }
+  const span = days === 1 ? 'today' : `the last ${days} days`;
+  if (!per.size) { ctx.line(`Nothing spent ${span}.`); return EXIT.ok; }
+  const money = (v) => (v ? `$${v.toFixed(2)}` : '');
+  ctx.line(c.dim(`Spent ${span}:`));
+  ctx.out(table([['ACCOUNT', 'TURNS', 'TOKENS', 'COST'].map((h) => c.dim(h)), ...[...per].map(([id, t]) => [names.get(id) || id, String(t.turns), t.tokens.toLocaleString('en-US'), money(t.cost)]), [c.bold('total'), String(history.total.turns), history.total.tokens.toLocaleString('en-US'), money(history.total.cost)]]));
   return EXIT.ok;
 }
 
@@ -444,14 +628,15 @@ async function cmdProjects(ctx) {
   await ready(ctx);
   const list = await call(ctx, 'projects.list');
   if (ctx.json) { ctx.emit({ projects: list }); return EXIT.ok; }
+  if (!list.length) { ctx.note('No known projects yet: open a folder in Faustian, or start an agent in one.'); return EXIT.ok; }
   ctx.out(table(list.map((p) => [ctx.c.bold(p.name), p.display || display(p.path), p.open ? ctx.c.green('open') : ''])));
   return EXIT.ok;
 }
 
 async function cmdPermissions(ctx) {
   await ready(ctx);
-  const list = await call(ctx, 'chats.list');
-  const chats = ctx.rest[0] ? [resolveChat(list, ctx.rest[0])] : list.filter((x) => x.state === 'permission').sort((a, b) => (a.lastActivity || 0) - (b.lastActivity || 0));
+  const list = ctx.rest[0] ? null : await call(ctx, 'chats.list');
+  const chats = ctx.rest[0] ? [await chatArg(ctx)] : list.filter((x) => x.state === 'permission').sort((a, b) => (a.lastActivity || 0) - (b.lastActivity || 0));
   const cards = [];
   for (const chat of chats) {
     const page = await call(ctx, 'chat.read', { chat: chat.key, limit: 1 });
@@ -618,9 +803,9 @@ function pickOption(card, how, always) {
 }
 
 async function cmdAnswer(ctx, how) {
+  if (how === 'decide' && (!ctx.flags.card || !ctx.flags.option)) { throw usageError('decide needs --card and --option'); }
   await ready(ctx);
   const chat = await chatArg(ctx);
-  if (how === 'decide' && (!ctx.flags.card || !ctx.flags.option)) { throw usageError('decide needs --card and --option'); }
   const card = await openCard(ctx, chat);
   const option = how === 'decide' ? (card.options || []).find((o) => o.id === ctx.flags.option) : pickOption(card, how, ctx.flags.always);
   if (!option) { throw new CliError(EXIT.notFound, 'no-option', how === 'decide' ? `card ${card.id} has no option ${ctx.flags.option}` : `card ${card.id} has no ${how} option; use faustian decide`); }
@@ -636,6 +821,18 @@ async function cmdStop(ctx) {
   const result = await call(ctx, 'chat.stop', { chat: chat.key });
   if (ctx.json) { ctx.emit({ chat: chat.key, result: result === undefined ? null : result }); return EXIT.ok; }
   ctx.line(`Stopped ${chat.nickname}.`);
+  return EXIT.ok;
+}
+
+/** `faustian close` and `faustian reveal`: one chat's tab, closed or brought forward. */
+async function cmdTab(ctx, what) {
+  await ready(ctx);
+  const chat = await chatArg(ctx);
+  const result = await call(ctx, `chat.${what}`, { chat: chat.key });
+  if (ctx.json) { ctx.emit({ chat: chat.key, nickname: chat.nickname, ...(what === 'close' ? { closed: true, sessionId: (result && result.sessionId) || chat.sessionId || '' } : { revealed: true }) }); return EXIT.ok; }
+  if (what === 'reveal') { ctx.line(`${chat.nickname} is in front.`); return EXIT.ok; }
+  const session = (result && result.sessionId) || '';
+  ctx.line(`Closed ${chat.nickname}.${session ? ` Continue it with: faustian start --account ${chat.account ? JSON.stringify(`${chat.tool}/${chat.account}`) : 'A'} --continue ${session}` : ''}`);
   return EXIT.ok;
 }
 
@@ -891,8 +1088,9 @@ async function cmdAutoApprove(ctx) {
 async function cmdOpen(ctx) {
   const folder = ctx.rest[0] ? path.resolve(ctx.rest[0]) : undefined;
   const cmd = launchCommand(folder);
-  if (!cmd) { throw new CliError(EXIT.failed, 'failed', 'cannot start Faustian from here'); }
+  if (!cmd) { throw new CliError(EXIT.failed, 'failed', 'Faustian cannot be started from here: run this command through the faustian script that comes with the app.'); }
   startEditor(cmd);
+  if (ctx.json) { ctx.emit({ opened: true, folder: folder || null }); }
   return EXIT.ok;
 }
 
@@ -969,11 +1167,46 @@ function version() {
   return require('../appversion').appVersion();
 }
 
+/** A command's options for its help: its own flags, then those every command takes. */
+function optionsOf(name) {
+  const cmd = COMMANDS[name] || {};
+  const label = (flag, type) => `--${flag}${type === 'bool' ? '' : type === 'int' ? ' N' : type === 'list' ? ' X...' : ' X'}`;
+  const words = (flag) => ((FLAG_HELP_OF[name] || {})[flag]) || FLAG_HELP[flag] || '';
+  const own = Object.entries(cmd.flags || {}).map(([flag, type]) => ({ flag: `--${flag}`, type, label: label(flag, type), about: words(flag) }));
+  const global = Object.entries(GLOBAL).filter(([flag]) => !(cmd.flags || {})[flag]).map(([flag, type]) => ({ flag: `--${flag}`, type, label: label(flag, type), about: words(flag), global: true }));
+  return [...own, ...global];
+}
+
+/** Every exit code, for the help and its JSON. */
+const EXIT_WORDS = { 0: 'done', 1: 'failed', 2: 'wrong usage', 3: 'Faustian is not running', 4: 'no such chat, account, folder, project, item, job or device (or more than one)', 5: 'not allowed, or not confirmed', 6: 'a permission card is waiting (--wait)', 7: 'the run was skipped', 8: 'the other computer is offline', 124: 'timed out' };
+
 function cmdHelp(ctx) {
-  const which = ctx.rest[0];
-  if (which && COMMANDS[which]) {
-    ctx.line(`faustian ${which} ${COMMANDS[which].args}`.trimEnd());
+  const which = ctx.rest[0] && String(ctx.rest[0]).toLowerCase();
+  if (which && !COMMANDS[which]) { throw usageError(`no command named ${ctx.rest[0]}; see faustian --help`); }
+  const usage = (n) => `faustian ${n} ${COMMANDS[n].args}`.trimEnd();
+  if (ctx.json) {
+    const names = which ? [which] : Object.keys(COMMANDS);
+    ctx.emit({ version: version(), commands: names.map((n) => ({ name: n, usage: usage(n), about: about(n), ...(COMMANDS[n].op ? { op: COMMANDS[n].op } : {}), options: optionsOf(n).map(({ flag, type, about: a, global }) => ({ flag, type, about: a, ...(global ? { global: true } : {}) })) })), exitCodes: EXIT_WORDS });
+    return EXIT.ok;
+  }
+  if (which) {
+    ctx.line(usage(which));
     ctx.line(`  ${about(which)}`);
+    const sub = which === 'item' ? items.ITEM : which === 'project' ? items.PROJECT : which === 'device' ? devices.SUBCOMMANDS : which === 'machine' ? machines.SUBCOMMANDS : null;
+    if (sub) {
+      // Each subcommand's words, then what it does (the tables keep them apart with two spaces or more).
+      const rows = Object.entries(sub).map(([k, v]) => { const [words, what = ''] = String(v).trim().split(/\s{2,}/); return [`faustian ${which} ${k} ${words}`.trimEnd(), what]; });
+      const w = Math.max(...rows.map((r) => r[0].length)) + 2;
+      ctx.line('');
+      for (const [words, what] of rows) { ctx.line(`  ${words.length + 2 > 70 ? `${words}\n  ${' '.repeat(w)}` : words.padEnd(w)}${what}`); }
+    }
+    const opts = optionsOf(which);
+    const own = opts.filter((o) => !o.global);
+    const width = Math.max(...opts.map((o) => o.label.length)) + 2;
+    const print = (o) => ctx.line(`  ${o.label.padEnd(width)}${o.about}`);
+    if (own.length) { ctx.line('\nOptions:'); own.forEach(print); }
+    ctx.line('\nFor every command:');
+    opts.filter((o) => o.global).forEach(print);
     return EXIT.ok;
   }
   ctx.line('faustian: the chats running in Faustian, from a terminal.\n');
@@ -982,10 +1215,9 @@ function cmdHelp(ctx) {
   for (const n of Object.keys(COMMANDS).filter((x) => x !== 'help')) { ctx.line(`  ${ctx.c.bold(n)} ${COMMANDS[n].args}`.trimEnd()); ctx.line(ctx.c.dim(`      ${about(n)}`)); }
   ctx.line('\nA chat is named by its nickname, the last word of it, or its key; another computer\'s chat by');
   ctx.line('its computer first (desktop:Temel), or with --machine (-m, or FAUSTIAN_MACHINE); a job by its id,');
-  ctx.line('its name or a unique start of either. Exit codes: 0 done, 1 failed, 2 wrong usage, 3 Faustian is');
-  ctx.line('not running, 4 no such chat or job (or more than one), 5 not allowed, 6 a permission card is waiting');
-  ctx.line('(--wait), 7 the run was skipped, 8 the other computer is offline, 124 timed out.');
-  ctx.line('`faustian help <command>` says more.');
+  ctx.line('its name or a unique start of either; a work item by its id, outline number (1.2) or title.');
+  ctx.line(`\nExit codes: ${Object.entries(EXIT_WORDS).map(([k, v]) => `${k} ${v}`).join(', ')}.`);
+  ctx.line('`faustian help <command>` lists its options; --json prints one JSON document ("v": 1).');
   return EXIT.ok;
 }
 
@@ -995,21 +1227,33 @@ async function main(argv) {
   // The computer may come before the command too: faustian -m desktop chats.
   const lead = /^(-m|--machine)(=.*)?$/.exec(argv[0] || '');
   if (lead) { argv = lead[2] ? [...argv.slice(1), '--machine', lead[2].slice(1)] : [...argv.slice(2), '--machine', argv[1] === undefined ? '' : argv[1]]; }
-  const [name, ...args] = argv;
-  if (!name || name === '--help' || name === '-h') { return cmdHelp(makeContext('help', {}, [])); }
-  if (name === '--version' || name === '-v') { process.stdout.write(version() + '\n'); return EXIT.ok; }
+  let [name, ...args] = argv;
+  const json = args.includes('--json');
+  if (!name || name === '--help' || name === '-h') { name = 'help'; }
+  if (name === '--version' || name === '-v') {
+    if (json) { process.stdout.write(JSON.stringify({ v: 1, version: version() }) + '\n'); } else { process.stdout.write(version() + '\n'); }
+    return EXIT.ok;
+  }
   if (name === '__complete') { return complete(args[0]); }
-  const cmd = COMMANDS[name];
-  let ctx = makeContext(name, { json: args.includes('--json') }, []);
+  // Windows matches command words in any case (faustian.cmd, launch.js); so does the command.
+  if (!COMMANDS[name] && COMMANDS[String(name).toLowerCase()]) { name = name.toLowerCase(); }
+  const cmd = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : null;
+  let ctx = makeContext(name, { json }, []);
   try {
     if (!cmd) { throw usageError(`unknown command ${name}; see faustian --help`); }
     const { flags, rest } = parse(args, cmd.flags);
     ctx = makeContext(name, flags, rest);
-    if (flags.help) { return cmdHelp(makeContext('help', {}, [name])); }
+    if (flags.help) { return cmdHelp(makeContext('help', { json: flags.json }, [name])); }
+    // Wrong usage is told before connecting: a script learns it (exit 2) whether Faustian runs or not.
+    if (cmd.pos) {
+      const [min, max] = cmd.pos;
+      if (rest.length < min) { throw usageError(`${name} needs ${min === 1 ? 'an argument' : `${min} arguments`}: faustian ${name} ${cmd.args}`); }
+      if (rest.length > max) { throw usageError(`${name} takes ${max ? `at most ${max} argument${max > 1 ? 's' : ''}` : 'no arguments'}, not ${rest.slice(max).map((x) => JSON.stringify(x)).join(' ')}; see faustian help ${name}`); }
+    }
     return await cmd.run(ctx);
   } catch (err) {
     const e = err instanceof CliError ? err : fromHub(err, cmd && cmd.op);
-    if (ctx.json) { ctx.emit({ ok: false, error: { code: e.word, message: e.message, ...(e.data || {}) } }); } else { process.stderr.write(`faustian${cmd ? ' ' + name : ''}: ${e.message}\n`); }
+    if (ctx.json) { ctx.emit({ ok: false, error: { code: e.word, message: e.message, exit: e.exit, ...(e.data || {}) } }); } else { process.stderr.write(`faustian${cmd ? ' ' + name : ''}: ${e.message}\n`); }
     return e.exit;
   } finally {
     if (ctx.client) { ctx.client.close(); }
@@ -1023,4 +1267,4 @@ if (require.main === module) {
   }, (err) => { process.stderr.write(`faustian: ${err.stack || err}\n`); process.exit(1); });
 }
 
-module.exports = { main, COMMANDS, EXIT, parse, resolveChat, resolveAccount, pickOption, textOf };
+module.exports = { main, COMMANDS, EXIT, parse, resolveChat, resolveAccount, pickOption, textOf, english, optionsOf };

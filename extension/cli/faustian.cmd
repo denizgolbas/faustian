@@ -20,7 +20,8 @@ set "cli=%here%faustian.js"
 set "exe=%app%\..\..\Faustian.exe"
 
 set "first=%~1"
-for %%c in (status chats show follow permissions accounts projects send stop start allow reject decide mode model effort auto-approve machines machine jobs job runs run completion help open __complete --help -h --version -v) do if /i "%first%"=="%%c" goto cli
+rem cmd splits --machine=desktop at the =, so its first word is --machine.
+for %%c in (status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run completion help open __complete --help -h --version -v -m --machine) do if /i "%first%"=="%%c" goto cli
 goto editor
 
 :cli
@@ -31,6 +32,7 @@ set "ELECTRON_RUN_AS_NODE=1"
 "%exe%" "%cli%" %*
 exit /b %ERRORLEVEL%
 :cli_node
+where node >nul 2>nul || goto no_app
 node "%cli%" %*
 exit /b %ERRORLEVEL%
 
