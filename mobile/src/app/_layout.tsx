@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { OutboxSender } from '../chat/outbox';
 import { LinkProvider } from '../state';
 import { C, T } from '../theme';
 
@@ -7,6 +8,7 @@ export default function Layout() {
   return (
     <LinkProvider>
       <StatusBar style="light" />
+      <OutboxSender />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: C.bg0 },

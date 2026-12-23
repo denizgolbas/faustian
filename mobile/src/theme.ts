@@ -11,7 +11,7 @@ export const C = {
   bg0: '#08080a', bg1: '#0e0e11', bg2: '#141418', bg3: '#1b1b21', bg4: '#23232a',
   line: 'rgba(255,255,255,0.06)', line2: 'rgba(255,255,255,0.1)', hair: 'rgba(255,255,255,0.04)',
   tx: '#ededf2', tx2: '#a3a3ad', tx3: '#6c6c78',
-  ember: '#ff6a3d', ember2: '#ff8f5e', emberSoft: 'rgba(255,106,61,0.12)', emberInk: '#1b0b04', emberGlow: 'rgba(255,106,61,0.7)',
+  ember: '#ff6a3d', ember2: '#ff8f5e', emberBtn: '#ff7c4c', emberSoft: 'rgba(255,106,61,0.12)', emberInk: '#1b0b04', emberGlow: 'rgba(255,106,61,0.7)',
   ok: '#3ddc97', okSoft: 'rgba(61,220,151,0.1)', okGlow: 'rgba(61,220,151,0.15)',
   wait: '#ffb547', waitSoft: 'rgba(255,181,71,0.12)', waitLine: 'rgba(255,181,71,0.28)', waitInk: '#1a0a04',
   err: '#ff6b6b', errSoft: 'rgba(255,107,107,0.12)', errLine: 'rgba(255,107,107,0.3)',
