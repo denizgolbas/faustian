@@ -15,6 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
 const ws = require('./ws');
+const { lineReader } = require('./lines');
 const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
@@ -1039,23 +1040,18 @@ function startSocket() {
     // The first message says who connects: a window (`role: 'window'`, or no role, as windows of
     // older builds) or a Link client (`role: 'client'`), which can only call operations.
     let peer = null;
-    let buffer = '';
-    conn.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      if (buffer.length > 64 * 1024 * 1024) { conn.destroy(); return; }
-      let at;
-      while ((at = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, at);
-        buffer = buffer.slice(at + 1);
-        let m;
-        try { m = JSON.parse(line); } catch { continue; }
-        try {
-          if (!peer) { peer = join(conn, m); }
-          if (peer && peer.kind === 'window') { onWindowMessage(peer.win, m); }
-          if (peer && peer.kind === 'client') { onClientMessage(peer.client, m); }
-        } catch (err) { log('socket message failed', { error: err.message }); }
-      }
-    });
+    // Read in linear time: a window's answer can be megabytes (see lines.js).
+    const read = lineReader((line) => {
+      if (conn.destroyed) { return; }
+      let m;
+      try { m = JSON.parse(line); } catch { return; }
+      try {
+        if (!peer) { peer = join(conn, m); }
+        if (peer && peer.kind === 'window') { onWindowMessage(peer.win, m); }
+        if (peer && peer.kind === 'client') { onClientMessage(peer.client, m); }
+      } catch (err) { log('socket message failed', { error: err.message }); }
+    }, 64 * 1024 * 1024);
+    conn.on('data', (chunk) => { if (!read(chunk)) { conn.destroy(); } });
     conn.on('close', () => {
       if (peer && peer.kind === 'window') {
         windows.delete(peer.win.id); peers.windowGone(peer.win); mcpHub.windowGone(peer.win); deviceSvc.gone(peer.win.id);
