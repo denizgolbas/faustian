@@ -7,10 +7,10 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { TYPE, usePalette } from '../../../b/tokens';
+import { Avatar, Button, GlassButton, Group, ItemRow, Pill, Section, TYPE, usePalette } from '../../../b';
 import { accountName, agentLook, useNow, useProject, useRead } from '../../../projects/data';
 import { lastChat, since, type VersionItem } from '../../../projects/model';
-import { ActionBar, Avatar, Button, Empty, Fade, GlassButton, Group, ItemRow, menu, Nav, openChat, Pill, Section } from '../../../projects/parts';
+import { ActionBar, Empty, Fade, menu, Nav, openChat } from '../../../projects/parts';
 import { draftView } from '../../../projects/view';
 import { fillP, PW } from '../../../projects/words';
 

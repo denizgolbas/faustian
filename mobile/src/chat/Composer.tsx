@@ -2,10 +2,7 @@
 // dashed glass cards that can be sent now or taken back, then the glass field with "+" (photos),
 // the message, and the ember Send. Stop is in the screen's header; the model and mode in its menu.
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { EMBER, usePalette } from '../b/tokens';
-import { Icon } from './b/Icon';
-import { Glass } from './b/Glass';
-import { glassShadowOf } from './b/parts';
+import { EMBER, Glass, Icon, usePalette } from '../b';
 import type { Meta, Words } from './model';
 import { CW, fill } from './text';
 
@@ -30,7 +27,7 @@ export function Composer(p: ComposerProps) {
   return (
     <View style={s.dock}>
       {meta.queued.map((q, i) => (
-        <Glass key={i} style={[s.queued, { borderColor: c.hair2 }]} radius={20}>
+        <Glass key={i} line={false} style={[s.queued, { borderColor: c.hair2 }]} radius={20}>
           <Icon name="clock" size={20} color={c.tx2} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={[s.qLabel, { color: c.tx2 }]}>{CW.queued}</Text>
@@ -46,7 +43,7 @@ export function Composer(p: ComposerProps) {
           </Pressable>
         </Glass>
       ))}
-      <Glass style={[s.field, { borderColor: c.glassLine, boxShadow: glassShadowOf(c) }]} radius={28}>
+      <Glass style={s.field} radius={28}>
         <Pressable testID="composer-attach" accessibilityRole="button" accessibilityLabel={CW.attach} onPress={p.onAttach} disabled={p.disabled} style={[s.round, { backgroundColor: c.s3 }]}>
           <Icon name="plus" size={24} color={c.tx} />
         </Pressable>
@@ -82,7 +79,7 @@ const s = StyleSheet.create({
   qLabel: { fontSize: 13, fontWeight: '600', lineHeight: 18 },
   qText: { fontSize: 16, lineHeight: 22 },
   qBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  field: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minHeight: 56, padding: 6, borderWidth: 1 },
+  field: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minHeight: 56, padding: 6 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   send: { backgroundColor: EMBER.base, boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.3)' },
   input: { flex: 1, fontSize: 17, lineHeight: 22, maxHeight: 150, paddingTop: 11, paddingBottom: 11, paddingLeft: 4 },

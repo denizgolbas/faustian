@@ -72,7 +72,7 @@ export default function Now() {
       >
         <View style={{ height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, marginTop: 4 }}>
           <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '500', color: p.tx2 }}>{today()}</Text>
-          <GlassButton testID="computers" icon="laptop" label={N.computers} dot={dot} onPress={() => router.push('/computers')} />
+          <GlassButton testID="computers" icon="laptop" small label={N.computers} dot={dot} onPress={() => router.push('/computers')} />
         </View>
         <View style={{ paddingHorizontal: 20, paddingTop: 6 }}>
           <Txt v="d1" accessibilityRole="header">{count ? (count === 1 ? N.waiting1 : fill(N.waiting, String(count))) : N.title}</Txt>

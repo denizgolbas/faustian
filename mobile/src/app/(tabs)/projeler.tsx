@@ -6,18 +6,20 @@ import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { TYPE, usePalette } from '../../b/tokens';
+import { Avatar, Bar, Button, Card, GlassButton, Pill, TYPE, usePalette } from '../../b';
 import type { ChatSummary } from '../../link/connection';
 import { useLink } from '../../state';
 import { agentLook, useProjects, type Account } from '../../projects/data';
 import type { Indexed } from '../../projects/model';
-import { Avatar, Bar, Button, Card, Empty, GlassButton, Pill, Segs } from '../../projects/parts';
+import { useDockInset } from '../../b/Dock';
+import { Empty, Segs } from '../../projects/parts';
 import { cardOf, rankOf } from '../../projects/view';
 import { fillP, PW } from '../../projects/words';
 
 export default function Projects() {
   const pal = usePalette();
   const insets = useSafeAreaInsets();
+  const dock = useDockInset();
   const link = useLink();
   const { projects, accounts, chats, state, refresh } = useProjects();
   const [pulling, setPulling] = useState(false);
@@ -35,7 +37,7 @@ export default function Projects() {
         <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '500', color: pal.tx2 }} numberOfLines={1}>
           {projects.length && computer ? fillP(projects.length === 1 ? PW.countOneOn : PW.countOn, projects.length, computer) : computer}
         </Text>
-        <GlassButton icon={query === null ? 'search' : 'x'} label={PW.search} testID="projects-search" onPress={() => setQuery(query === null ? '' : null)} />
+        <GlassButton icon={query === null ? 'search' : 'x'} label={PW.search} small testID="projects-search" onPress={() => setQuery(query === null ? '' : null)} />
       </View>
       <View style={{ paddingHorizontal: 20, paddingTop: 6 }}>
         <Text style={[TYPE.d1, { color: pal.tx, letterSpacing: -0.8 }]} accessibilityRole="header">{PW.title}</Text>
@@ -55,7 +57,7 @@ export default function Projects() {
       ) : null}
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 22, paddingBottom: insets.bottom + 190, gap: 14 }}
+        contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 22, paddingBottom: dock, gap: 14 }}
         refreshControl={<RefreshControl tintColor={pal.tx3} refreshing={pulling} onRefresh={async () => { setPulling(true); await refresh(); setPulling(false); }} />}
       >
         {list.map((P) => <ProjectCard key={P.id} P={P} computer={computer} chats={chats} accounts={accounts} onPress={() => open(P)} />)}

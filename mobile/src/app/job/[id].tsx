@@ -7,10 +7,7 @@ import { Alert, ScrollView, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { SPACE, usePalette } from '../../b/tokens';
-import { Glass } from '../../chat/b/Glass';
-import { Icon } from '../../chat/b/Icon';
-import { alpha, Button, Card, glassShadowOf, GlassButton, Group, Note, Pill, Pulse, Row, Section, ToolLogo, Txt } from '../../chat/b/parts';
+import { alpha, Button, Card, Glass, GlassButton, Group, Icon, Note, Pill, Pulse, Row, Section, SPACE, ToolLogo, Txt, usePalette } from '../../b';
 import { Sheet } from '../../chat/Sheet';
 import { CW } from '../../chat/text';
 import { errorOf, jobOp, useAccounts, useJob } from '../../jobs/api';
@@ -71,9 +68,9 @@ export default function Job() {
             <Text style={{ color: p.tx2, fontSize: 15, lineHeight: 20, fontWeight: '500' }}>{kicker}</Text>
             <Txt v="d1" accessibilityRole="header">{summary.name}</Txt>
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-              {current ? <Pill icon="laptop">{current.name}</Pill> : null}
-              {account ? <Pill left={<ToolLogo tool={account.tool} size={15} color={account.color} />}>{accountName(account)}</Pill> : null}
-              {summary.paused ? <Pill tone="wait" icon="pause">{J.paused}</Pill> : null}
+              {current ? <Pill icon="laptop" text={current.name} /> : null}
+              {account ? <Pill left={<ToolLogo tool={account.tool} size={15} color={account.color} />} text={accountName(account)} /> : null}
+              {summary.paused ? <Pill tone="wait" icon="pause" text={J.paused} /> : null}
             </View>
             <Card style={{ marginTop: 20 }} padding={18}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} testID="job-week">
@@ -83,15 +80,15 @@ export default function Job() {
             {summary.paused ? <Note>{J.pausedNote}</Note> : null}
             <Section title={J.runsTitle} />
             {runs && runs.length ? (
-              <Group>
-                {runs.slice(0, 20).map((r, i) => <RunRow key={r.run} run={r} first={i === 0} now={now} onPress={() => (r.outcome === 'running' || r.outcome === 'needsYou') && liveChat ? router.push({ pathname: '/chat/[key]', params: { key: liveChat } }) : setShown(r)} />)}
+              <Group flat>
+                {runs.slice(0, 20).map((r) => <RunRow key={r.run} run={r} now={now} onPress={() => (r.outcome === 'running' || r.outcome === 'needsYou') && liveChat ? router.push({ pathname: '/chat/[key]', params: { key: liveChat } }) : setShown(r)} />)}
               </Group>
             ) : <Note>{runs ? J.noRuns : J.computer + '…'}</Note>}
           </View>
         </ScrollView>
       )}
       {summary ? (
-        <Glass radius={30} style={{ position: 'absolute', left: 12, right: 12, bottom: Math.max(insets.bottom, 12) + 4, padding: 14, borderWidth: 1, borderColor: p.glassLine, boxShadow: glassShadowOf(p) }}>
+        <Glass radius={30} style={{ position: 'absolute', left: 12, right: 12, bottom: Math.max(insets.bottom, 12) + 4, padding: 14 }}>
           <Text style={{ textAlign: 'center', color: p.tx2, fontSize: 14, lineHeight: 18, marginTop: 2, marginBottom: 12 }}>{J.definedOnDesktop}</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Button testID="job-pause" title={summary.paused ? J.resume : J.pause} icon={summary.paused ? 'play' : 'pause'} loading={busy === 'pause'} onPress={() => act(summary.paused ? 'jobs.resume' : 'jobs.pause')} style={{ flex: 1 }} />
@@ -148,7 +145,7 @@ const minutesOf = (r: RunLine) => (r.start && r.end && r.end > r.start ? Math.ma
 const firstLine = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean)[0] || '';
 
 /** A run in one sentence: how it ended, when, how long, and its last words or why it stopped. */
-function RunRow({ run, first, now, onPress }: { run: RunLine; first: boolean; now: number; onPress(): void }) {
+function RunRow({ run, now, onPress }: { run: RunLine; now: number; onPress(): void }) {
   const p = usePalette();
   const failed = run.outcome === 'failed' || run.outcome === 'cancelled';
   const live = run.outcome === 'running' || run.outcome === 'queued';
@@ -158,13 +155,11 @@ function RunRow({ run, first, now, onPress }: { run: RunLine; first: boolean; no
   const sentence = said.charAt(0).toLocaleUpperCase(IS_TR ? 'tr-TR' : 'en-US') + said.slice(1);
   return (
     <Row
-      first={first}
-      inset={16}
       align="flex-start"
       onPress={onPress}
       chevron
       style={{ paddingVertical: 14 }}
-      left={<View style={{ width: 24, height: 24, marginTop: 1, alignItems: 'center', justifyContent: 'center' }}>{live ? <Pulse /> : run.outcome === 'needsYou' ? <Icon name="hour" size={22} color={p.wait} /> : failed ? <Icon name="x" size={24} color={p.err} weight={2.6} /> : run.outcome === 'done' ? <Icon name="check" size={24} color={p.ok} weight={2.6} /> : <Icon name="chev-r" size={18} color={p.tx3} />}</View>}
+      leading={<View style={{ width: 24, height: 24, marginTop: 1, alignItems: 'center', justifyContent: 'center' }}>{live ? <Pulse /> : run.outcome === 'needsYou' ? <Icon name="hour" size={22} color={p.wait} /> : failed ? <Icon name="x" size={24} color={p.err} weight={2.6} /> : run.outcome === 'done' ? <Icon name="check" size={24} color={p.ok} weight={2.6} /> : <Icon name="chev-r" size={18} color={p.tx3} />}</View>}
       title={<Text style={{ color: p.tx, fontSize: 17, lineHeight: 22, fontWeight: '600' }} numberOfLines={1}>{`${dayName(at, now)} ${clock(at)}`}{min ? <Text style={{ color: p.tx3, fontSize: 13, fontWeight: '400' }}>{`  · ${say(J.minutes, min)}`}</Text> : null}</Text>}
       sub={<Text style={{ color: failed ? p.err : run.outcome === 'needsYou' ? p.wait : p.tx2, fontSize: 16, lineHeight: 22, marginTop: 3 }} numberOfLines={2}>{sentence}</Text>}
     />

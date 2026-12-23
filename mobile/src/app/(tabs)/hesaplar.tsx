@@ -5,9 +5,8 @@
 import { useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SPACE, TYPE, usePalette } from '../../b/tokens';
-import { Icon } from '../../chat/b/Icon';
-import { accountColor, Card, DOCK_ROOM, LargeTitle, Note, Pill, ToolLogo, Txt } from '../../chat/b/parts';
+import { accountColor, Card, Icon, LargeTitle, Note, Pill, SPACE, ToolLogo, Txt, TYPE, usePalette } from '../../b';
+import { useDockInset } from '../../b/Dock';
 import { useAccounts } from '../../jobs/api';
 import { accountName, byGroup, clock, dayLabel, freeOrder, isFull, trAtTime, type AccountRow, type Limit } from '../../jobs/model';
 import { IS_TR, J, say } from '../../jobs/words';
@@ -16,6 +15,7 @@ import { useLink } from '../../state';
 export default function Hesaplar() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const dock = useDockInset();
   const { accounts, error, refresh } = useAccounts();
   const { chats, status, current } = useLink();
   const [group, setGroup] = useState('');
@@ -32,7 +32,7 @@ export default function Hesaplar() {
   return (
     <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top }}>
       <ScrollView
-        contentContainerStyle={{ paddingBottom: DOCK_ROOM + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: dock }}
         refreshControl={<RefreshControl tintColor={p.tx3} refreshing={pulling} onRefresh={() => { setPulling(true); setNow(Date.now()); refresh(); setTimeout(() => setPulling(false), 600); }} />}
       >
         <LargeTitle kicker={kicker} title={J.accounts} />
@@ -101,7 +101,7 @@ function AccountCard({ row, computer, now }: { row: AccountRow; computer: string
           <Txt v="hl" numberOfLines={1}>{accountName(a)}</Txt>
           {sub ? <Txt v="sub" numberOfLines={1}>{sub}</Txt> : null}
         </View>
-        {full ? <Pill tone="wait">{J.full}</Pill> : null}
+        {full ? <Pill tone="wait" text={J.full} /> : null}
       </View>
       {!a.signedIn ? <Txt v="co" color={p.wait} style={{ marginTop: 14 }}>{J.signInThere}</Txt> : null}
       <View style={{ marginTop: 4 }}>

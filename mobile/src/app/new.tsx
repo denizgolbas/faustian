@@ -8,9 +8,7 @@ import { router } from 'expo-router';
 import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { usePalette } from '../b/tokens';
-import { Icon } from '../chat/b/Icon';
-import { accountColor, Bar, Button, Dot, Group, Row, Tile, ToolLogo, Txt } from '../chat/b/parts';
+import { accountColor, Bar, Button, Dot, Group, Icon, Row, Tile, ToolLogo, Txt, usePalette } from '../b';
 import { Sheet, type Section } from '../chat/Sheet';
 import { CW, fill } from '../chat/text';
 import { foldersOf, type FolderList } from '../files/model';
@@ -180,25 +178,25 @@ export default function NewAgent() {
           </View>
         </View>
         {failed && !accounts ? <Txt v="co" color={p.err} style={{ marginTop: 16 }}>{failed}</Txt> : null}
-        <Group style={{ marginTop: 16, backgroundColor: p.s3, boxShadow: undefined }}>
-          <Row first minHeight={64} testID="new-account" onPress={() => setPicker('account')} chevron
-            left={<Tile bg={p.s1}>{account ? <ToolLogo tool={account.tool} size={18} color={account.color} /> : <Icon name="person" size={19} color={p.tx} />}</Tile>}
+        <Group style={{ marginTop: 16 }} surface={{ backgroundColor: p.s3, boxShadow: undefined }}>
+          <Row minHeight={64} testID="new-account" onPress={() => setPicker('account')} chevron
+            leading={<Tile bg={p.s1}>{account ? <ToolLogo tool={account.tool} size={18} color={account.color} /> : <Icon name="person" size={19} color={p.tx} />}</Tile>}
             title={<Label label={CW.account} value={account ? accountName(account) : accounts && !accounts.length ? CW.noAccounts : '…'} />}
-            value={account && account.usage.length ? (
+            right={account && account.usage.length ? (
               <View style={{ width: 64 }}>
                 <Bar value={used / 100} thin color={isFull(account) ? p.wait : accountColor(account.color, p)} track={p.s4} />
                 <Text style={{ color: p.tx2, fontSize: 14, textAlign: 'right', marginTop: 4, fontVariant: ['tabular-nums'] }}>{`%${used}`}</Text>
               </View>
             ) : null} />
           <Row minHeight={64} testID="new-project" onPress={() => setPicker('project')} chevron
-            left={<Tile icon="folder" bg={p.s1} />}
+            leading={<Tile icon="folder" bg={p.s1} />}
             title={<Label label={CW.project} value={folder ? folder.name : CW.noProject} />} />
           <Row minHeight={64} testID="new-computer" onPress={() => setPicker('computer')} chevron
-            left={<Tile icon="laptop" bg={p.s1} />}
+            leading={<Tile icon="laptop" bg={p.s1} />}
             title={<Label label={CW.computer} value={current?.name || '—'} />}
-            value={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Dot tone={status === 'online' ? 'ok' : status === 'connecting' ? 'wait' : 'off'} size={8} /><Text style={{ color: p.tx2, fontSize: 15 }}>{status === 'online' ? CW.connected : status === 'connecting' ? CW.connecting : CW.offline}</Text></View>} />
+            right={<View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Dot color={status === 'online' ? p.ok : status === 'connecting' ? p.wait : p.tx3} plain={status !== 'online' && status !== 'connecting'} size={8} /><Text style={{ color: p.tx2, fontSize: 15 }}>{status === 'online' ? CW.connected : status === 'connecting' ? CW.connecting : CW.offline}</Text></View>} />
           <Row minHeight={64} testID="new-perm" onPress={() => setPicker('perm')} chevron
-            left={<Tile icon="shield" bg={p.s1} />}
+            leading={<Tile icon="shield" bg={p.s1} />}
             title={<Label label={CW.permissions} value={own ? CW.onItsOwn : CW.askEachStep} />} />
         </Group>
       </ScrollView>
@@ -230,14 +228,14 @@ function FolderPick({ list, onOpen, onPick }: { list: FolderList; onOpen(path: s
   return (
     <View style={{ gap: 12, paddingBottom: 8 }}>
       {list.projects.length ? (
-        <Group style={{ backgroundColor: p.s3, boxShadow: undefined }}>
-          {list.projects.map((f, i) => <Row key={f.path} first={i === 0} left={<Tile icon="folder" bg={p.s1} />} title={f.name} sub={f.display} onPress={() => onPick({ name: f.name, path: f.path })} />)}
+        <Group surface={{ backgroundColor: p.s3, boxShadow: undefined }}>
+          {list.projects.map((f) => <Row key={f.path} leading={<Tile icon="folder" bg={p.s1} />} title={f.name} bold sub={f.display} onPress={() => onPick({ name: f.name, path: f.path })} />)}
         </Group>
       ) : null}
       <Txt v="sub" style={{ marginHorizontal: 4 }} numberOfLines={2}>{list.display}</Txt>
-      <Group style={{ backgroundColor: p.s3, boxShadow: undefined }}>
-        {list.parent ? <Row first inset={16} title={<Text style={{ color: p.emberTx, fontSize: 17 }}>‹ {CW.up}</Text>} onPress={() => onOpen(list.parent)} /> : null}
-        {list.folders.map((f, i) => <Row key={f.path} first={!list.parent && i === 0} inset={16} title={f.name} chevron onPress={() => onOpen(f.path)} />)}
+      <Group flat surface={{ backgroundColor: p.s3, boxShadow: undefined }}>
+        {list.parent ? <Row title={<Text style={{ color: p.emberTx, fontSize: 17 }}>‹ {CW.up}</Text>} onPress={() => onOpen(list.parent)} /> : null}
+        {list.folders.map((f) => <Row key={f.path} title={f.name} bold chevron onPress={() => onOpen(f.path)} />)}
       </Group>
       <Button title={`${CW.here}: ${base(list.display)}`} onPress={() => onPick({ name: base(list.path), path: list.path })} />
     </View>

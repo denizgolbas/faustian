@@ -1,11 +1,10 @@
 // A sheet from the bottom of the screen, as iOS 26 draws them (b.css .sheet): inset 8 from the
 // screen's edges, 46 round, on the raised surface, with the grab bar. A menu of choices in
-// sections, or any content. Local to B3's screens until the shared src/b/Sheet.tsx lands.
+// sections, or any content, opened over a screen (src/b/Sheet.tsx is the sheet that is a route).
 import { useRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { usePalette } from '../b/tokens';
-import { Icon } from './b/Icon';
+import { Icon, usePalette } from '../b';
 
 export interface Choice { label: string; hint?: string; checked?: boolean; danger?: boolean; pick(): void }
 export interface Section { title?: string; choices: Choice[] }
