@@ -350,18 +350,25 @@ async function testRuns() {
   fs.cpSync(appA, appB, { recursive: true });
   const cfg = (folder) => ({ ...projects.detect(folder).find((c) => c.kind === 'expo' && c.platform === 'ios'), folder });
   const dev = (n) => ({ id: fake.devs[n].udid, name: fake.devs[n].name, platform: 'ios' });
-  const until = async (id, states) => { for (let i = 0; i < 200; i++) { const r = runs.get(id); if (states.includes(r.state)) { return r; } await sleep(50); } return runs.get(id); };
+  // Waits by the clock, as long as a slow machine may need: the first run starts Node three times
+  // (Metro, the fingerprint, the build), and a Windows runner has been seen to take over ten
+  // seconds for that. What is checked once it is there stays the same.
+  const until = async (id, states, ms = 60000) => { const end = Date.now() + ms; while (Date.now() < end) { const r = runs.get(id); if (states.includes(r.state)) { return r; } await sleep(50); } return runs.get(id); };
+  /** Where a run stands, for a check that fails: its state, step, error and last lines. */
+  const where = (r) => `${r.state} ${r.step} ${r.error} | ${(runs.logs(r.id) || { lines: [] }).lines.slice(-5).map((l) => l.text).join(' | ')}`;
+  /** The fake npx's calls so far; none when it has not run yet. */
+  const npxCalls = () => (fs.existsSync(npmLog) ? fs.readFileSync(npmLog, 'utf8') : '');
   const busy = await freePort(8081);
   const r1 = runs.start(cfg(appA), dev(0));
   const done1 = await until(r1.id, ['running', 'failed']);
-  check('Expo run: Metro, a native build, then the development client opened', done1.state === 'running' && done1.native === true, `${done1.state} ${done1.error}`);
-  const calls = fs.readFileSync(npmLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  check('Expo run: Metro, a native build, then the development client opened', done1.state === 'running' && done1.native === true, where(done1));
+  const calls = npxCalls().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   check('Expo run: expo run:ios on the device and Metro\'s port, without its own bundler', calls.some((c) => c.args[1] === 'run:ios' && c.args.includes(dev(0).id) && c.args.includes('--no-bundler') && c.args.includes(String(done1.metroPort))));
   check('Expo run: Metro on 8081, or the next free port', done1.metroPort === busy);
   check('Expo run: the app is pointed at Metro through its scheme', fake.calls.some((c) => c[0] === 'openurl' && c[2] === `maki://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${done1.metroPort}`)}`));
   // The second run with unchanged native code: no build, just the link.
   fake.installApp(dev(0).id, 'com.maki.app');
-  const builds = () => fs.readFileSync(npmLog, 'utf8').split('\n').filter((l) => l.includes('run:ios')).length;
+  const builds = () => npxCalls().split('\n').filter((l) => l.includes('run:ios')).length;
   const b1 = builds();
   const t0 = Date.now();
   const r2 = runs.start(cfg(appA), dev(0));
