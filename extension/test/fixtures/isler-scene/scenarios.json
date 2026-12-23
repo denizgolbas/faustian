@@ -1,0 +1,11 @@
+{
+  "Açık PR'ları gez.": [
+    { "PERMIT": { "title": "gh pr comment 1904 --body \"…\"", "kind": "execute", "rawInput": { "command": "gh pr comment 1904 --body \"İnceleme bekliyor\"" } } },
+    "REPLY: 7 açık PR · 2'si 3 gündür bekliyor · 1 çakışma",
+    { "USAGE": 38000 }
+  ],
+  "Her gece bağımlılıkları güncelle ve testleri çalıştır.": ["REPLY: 3 paket güncellendi, 412 test geçti", { "USAGE": 81000 }],
+  "Bu haftanın commit'lerinden sürüm notu yaz.": ["REPLY: Sürüm notu hazır: 14 değişiklik"],
+  "Yeni destek iletilerini konuya göre ayır.": ["REPLY: 14 ileti üç konuya ayrıldı"],
+  "Sürümü hazırla.": ["REPLY: Sürüm 1.4 hazır"]
+}
