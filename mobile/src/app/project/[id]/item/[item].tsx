@@ -189,7 +189,7 @@ export default function ItemScreen() {
         ) : (
           <ActionBar note={nextText}>
             <Button title={PW.reopen} style={{ flex: 1 }} testID="item-reopen" onPress={() => setReopening(true)} />
-            <Button kind="primary" title={PW.accept} style={{ flex: 1 }} testID="item-accept" loading={busy === 'accept'} onPress={() => run('accept')} />
+            <Button kind="primary" icon="faceid" title={PW.accept} style={{ flex: 1 }} testID="item-accept" loading={busy === 'accept'} onPress={() => run('accept')} />
           </ActionBar>
         )
       ) : startable ? (

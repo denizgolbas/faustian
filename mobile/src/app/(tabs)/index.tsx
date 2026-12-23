@@ -101,7 +101,7 @@ export default function Now() {
                 );
               case 'review':
                 return (
-                  <Card key={c.key} testID="now-review" onPress={() => router.push({ pathname: '/project/[id]', params: { id: c.P.id, item: c.it.id } })}>
+                  <Card key={c.key} testID="now-review" onPress={() => router.push({ pathname: '/project/[id]/item/[item]', params: { id: c.P.id, item: c.it.id } })}>
                     <Who name={c.who.name} color={c.who.color} tool={c.who.tool} where={[c.who.name === c.P.title ? '' : c.P.title, computer]} kind={{ icon: 'eye', text: N.kindReview }} />
                     <Txt v="t2" style={{ marginTop: 16 }} numberOfLines={3}>{c.it.title}</Txt>
                   </Card>
