@@ -62,6 +62,14 @@ function register(shell, deps) {
     wasFull = full;
   }
 
+  /** Opens Projeler at a work item (the row's project and item), not at whichever was shown last. */
+  function inProjects(project, item) {
+    shell.closeLayer();
+    const area = shell.areas && shell.areas.get('projeler');
+    if (area && area.onMessage) { area.onMessage({ op: 'ui', project, item }); }
+    shell.setArea('projeler');
+  }
+
   /** Everything the bell shows now, newest first within each group (`withDone`: today's finished turns too). */
   function items(withDone = true) {
     const out = [];
@@ -89,10 +97,10 @@ function register(shell, deps) {
       // A work item's agent asked the user something (ITEM: ask, item.ask).
       for (const it of (p.items || []).filter((x) => x.runtime && x.runtime.question && x.runtime.question.text).slice(0, 10)) {
         const q = it.runtime.question;
-        out.push({ id: `ask:${p.id}:${it.id}:${q.at || ''}`, project: c.str(p.title || p.name, 60), group: 'wait', kind: 'question', time: when(q.at), title: c.str(it.title, 80), tag: 'SORU', meta: c.str(p.title || p.name, 60), what: c.str(q.text, 200), acts: [{ label: 'Projeler’de cevapla', primary: true, run: () => { shell.closeLayer(); shell.setArea('projeler'); } }] });
+        out.push({ id: `ask:${p.id}:${it.id}:${q.at || ''}`, project: c.str(p.title || p.name, 60), group: 'wait', kind: 'question', time: when(q.at), title: c.str(it.title, 80), tag: 'SORU', meta: c.str(p.title || p.name, 60), what: c.str(q.text, 200), acts: [{ label: 'Projeler’de cevapla', primary: true, run: () => inProjects(p.id, it.id) }] });
       }
       for (const it of (p.items || []).filter((x) => x.status === 'toReview').slice(0, 10)) {
-        out.push({ id: `rev:${p.id}:${it.id}:${it.updated || ''}`, project: c.str(p.title || p.name, 60), group: 'wait', kind: 'review', time: when(it.updated || it.doneAt), title: c.str(it.title, 80), tag: 'İNCELEME BEKLİYOR', what: [c.str(p.title || p.name, 60), it.by ? `${c.str(it.by, 40)} bitirdi` : 'bitti, kabulünü bekliyor'].filter(Boolean).join(' · '), acts: [{ label: 'Projeler’de aç', run: () => { shell.closeLayer(); shell.setArea('projeler'); } }] });
+        out.push({ id: `rev:${p.id}:${it.id}:${it.updated || ''}`, project: c.str(p.title || p.name, 60), group: 'wait', kind: 'review', time: when(it.updated || it.doneAt), title: c.str(it.title, 80), tag: 'İNCELEME BEKLİYOR', what: [c.str(p.title || p.name, 60), it.by ? `${c.str(it.by, 40)} bitirdi` : 'bitti, kabulünü bekliyor'].filter(Boolean).join(' · '), acts: [{ label: 'Projeler’de aç', run: () => inProjects(p.id, it.id) }] });
       }
     }
     for (const j of jobs) {
