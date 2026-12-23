@@ -341,6 +341,9 @@ async function main() {
     const page = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
     check('legend: the goal of an empty project is not counted as an item', /if \(!pr\.leaves && it\.id === P\.rootId\) \{ return \{ n: 0,/.test(page));
 
+    // The review page had no way back: its path kept the view on the review, and it had no views.
+    check('review: its path leads back to the view it was opened from, and it shows the views', /crumb\(it, false, \{ item: '', view: backView \}\)/.test(page) && /views\(''\)\), d\('row', h\('h1'/.test(page) && /if \(view !== 'inceleme'\) \{ backView = view; \}/.test(page));
+
     // A work item's chat is named by its item, not "Henüz mesaj yok" (its first message is Faustian's, labelled).
     const { AgentSession } = require('../session');
     const ss = new AgentSession({ account: { id: 'a', tool: 'claude', label: 'İş' }, nickname: 'Ajan', cwd: process.cwd(), command: {} });
