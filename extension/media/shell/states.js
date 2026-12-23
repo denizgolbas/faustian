@@ -63,7 +63,7 @@
     const t = el('span', 'st-tx ell');
     t.append(document.createTextNode(r.text || ''));
     if (r.bold) { t.append(document.createTextNode(' '), el('b', null, r.bold)); }
-    if (r.after) { t.append(document.createTextNode(` ${r.after}`)); }
+    if (r.after) { t.append(document.createTextNode(/^[,.;:]/.test(r.after) ? r.after : ` ${r.after}`)); }
     if (r.faint) { t.append(el('span', 'faint', ` · ${r.faint}`)); }
     li.append(t);
     if (r.right) { li.append(el('span', 'st-r', r.right)); }

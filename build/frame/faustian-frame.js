@@ -39,13 +39,15 @@
 
   // --- how much of the bar fits --------------------------------------------------------------
   /** Rings shown at each level. */
-  const RINGS_SHOWN = [8, 8, 2, 1];
+  const RINGS_SHOWN = [8, 8, 2, 1, 1];
   /**
    * The editor keeps the command bar in the middle of the window, so it has as much room as the
    * wider of the two sides leaves it. `left` is where the left part ends and `right` how far the
    * right part (with the window's own controls) reaches in from the right edge, both as drawn in
    * full. In a narrow window the bar gives up, in this order: the "Hesaplar" label (1), the command
-   * bar's text and all but two rings (2), the name next to the logo and all but one ring (3).
+   * bar's text and all but two rings (2), the name next to the logo and all but one ring (3); in a
+   * window as narrow as a phone (13-durumlar's 430 px) the tabs fold into one button with the area
+   * shown and a menu, which also holds the computers, phone and settings buttons (4).
    * As drawn, the command bar takes three quarters of the space between the two parts (at most
    * 560 px) and sits in the middle of that space, not of the window: `shift` moves it there from
    * the window's middle, where the editor places it.
@@ -62,9 +64,9 @@
       const wide = Math.min(560, room, Math.round(free * 0.75));
       if (level <= 1 && wide >= 240) { return { level, cmd: wide, shift }; }
       if (level === 2 && room >= 96) { return { level, cmd: 96, shift }; }
-      if (level === 3) { return { level, cmd: Math.max(0, Math.min(40, room)), shift }; }
+      if (level === 3 && room >= 32) { return { level, cmd: Math.min(40, room), shift }; }
     }
-    return { level: 3, cmd: 0, shift: 0 };
+    return { level: 4, cmd: 32, shift: 0 };
   }
 
   /**
@@ -105,6 +107,11 @@
   const tabs = new Map();
   const badges = new Map();
   let ringsBox = null;
+  /** The narrow window's area switch: its label and count, its menu and the menu's counts. */
+  let selLabel = null;
+  let selBadge = null;
+  let areaMenu = null;
+  const menuBadges = new Map();
   let cmdBox = null;
   /** The bar's buttons by what they open, the bell's count, and the panel open now. */
   const partButtons = new Map();
@@ -202,8 +209,42 @@
       partButtons.set(what, b);
       right.append(b);
     }
+    // The narrow window's area switch (level 4): the area shown, its count, and a menu of the rest.
+    const sel = el('button', 'faustian-areasel');
+    sel.type = 'button';
+    sel.setAttribute('aria-haspopup', 'menu');
+    selLabel = el('span', null, 'Pano');
+    selBadge = el('span', 'faustian-badge');
+    selBadge.hidden = true;
+    sel.append(selLabel, selBadge, svg('svg', { viewBox: '0 0 24 24', width: 12, height: 12, ...stroke }, [svg('path', { d: 'M6 9l6 6 6-6' })]));
+    const menu = el('div', 'faustian-areamenu');
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    const item = (label, run, badge) => {
+      const b = el('button', 'faustian-areaitem');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.append(el('span', null, label));
+      if (badge) { b.append(badge); }
+      b.addEventListener('click', () => { menu.hidden = true; run(); });
+      return b;
+    };
+    for (const [id, label] of AREAS) {
+      const n = el('span', 'faustian-badge');
+      n.hidden = true;
+      menuBadges.set(id, n);
+      const b = item(label, () => go(id), n);
+      b.dataset.area = id;
+      menu.append(b);
+    }
+    menu.append(el('div', 'faustian-areasep'));
+    for (const what of ['computers', 'phone', 'settings']) { menu.append(item(LABELS[what], () => open(what))); }
+    sel.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; });
+    document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) { menu.hidden = true; } }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { menu.hidden = true; } }, true);
+    areaMenu = menu;
     const left = el('div', 'faustian-left');
-    left.append(brand, nav);
+    left.append(brand, nav, sel, menu);
     return { nav: left, rings: right, cmd: cmdBox };
   }
 
@@ -215,6 +256,10 @@
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
       b.tabIndex = on ? 0 : -1;
+    }
+    if (selLabel) {
+      selLabel.textContent = (AREAS.find((a) => a[0] === area) || AREAS[0])[1];
+      for (const b of areaMenu.querySelectorAll('[data-area]')) { b.classList.toggle('on', b.dataset.area === area); }
     }
     // The workbench changes only while the shell is there: without it the editor stays as it is.
     const wb = pinned && document.querySelector('.monaco-workbench');
@@ -262,6 +307,10 @@
       const b = badges.get(id);
       b.hidden = !n;
       b.textContent = n ? String(n) : '';
+      const m = menuBadges.get(id);
+      m.hidden = !n;
+      m.textContent = n ? String(n) : '';
+      if (id === d.area) { selBadge.hidden = !n; selBadge.textContent = n ? String(n) : ''; }
     }
     ringsBox.replaceChildren(...d.accounts.map((a) => {
       const r = el('span', 'faustian-ring');
@@ -323,14 +372,15 @@
   function fit() {
     const root = document.documentElement;
     if (!parts.nav.isConnected || !parts.rings.isConnected) { return; }
-    for (let i = 1; i <= 3; i++) { root.classList.remove(`faustian-compact-${i}`); }
+    for (let i = 1; i <= 4; i++) { root.classList.remove(`faustian-compact-${i}`); }
     const rings = ringsBox ? [...ringsBox.children] : [];
     for (const r of rings) { r.hidden = false; }
     const left = parts.nav.getBoundingClientRect().right;
     const right = window.innerWidth - parts.rings.getBoundingClientRect().left;
     const { level, cmd, shift } = fitBar(window.innerWidth, left, right, rings.length);
     root.style.setProperty('--faustian-cmd-shift', `${shift}px`);
-    for (let i = 1; i <= 3; i++) { root.classList.toggle(`faustian-compact-${i}`, level >= i); }
+    for (let i = 1; i <= 4; i++) { root.classList.toggle(`faustian-compact-${i}`, level >= i); }
+    if (level < 4 && areaMenu) { areaMenu.hidden = true; }
     root.style.setProperty('--faustian-cmd-w', `${cmd}px`);
     rings.forEach((r, i) => { r.hidden = i >= RINGS_SHOWN[level]; });
   }

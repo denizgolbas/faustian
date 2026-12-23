@@ -254,8 +254,10 @@ class AgentSession {
       },
       (err) => {
         if (this.state === 'ended' || turn !== this.turn) { return; }
-        this.append({ kind: 'notice', text: t('error', err.message) });
         used(null, 'error');
+        // The agent's process ended (exited() said so first, with its code): the chat stays failed, not idle.
+        if (this.state === 'failed') { finish(); return; }
+        this.append({ kind: 'notice', text: t('error', err.message) });
         this.setState('idle');
         finish();
       },

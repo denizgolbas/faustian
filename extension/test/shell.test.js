@@ -199,7 +199,9 @@ async function main() {
     }
     check('macOS, 1600 px as drawn: the command bar is 560 px and everything shows', JSON.stringify(frame.fitBar(1600, 465, 364, 4)) === JSON.stringify({ level: 0, cmd: 560, shift: 51 }), frame.fitBar(1600, 465, 364, 4));
     check('macOS, 1200 px: the command bar keeps its text (three quarters of the space between)', frame.fitBar(1200, 465, 364, 4).level === 0 && frame.fitBar(1200, 465, 364, 4).cmd === 278, frame.fitBar(1200, 465, 364, 4));
-    check('rings shown: all, all, two, one', frame.RINGS_SHOWN.join() === '8,8,2,1');
+    check('rings shown: all, all, two, one, one', frame.RINGS_SHOWN.join() === '8,8,2,1,1');
+    check('a window as narrow as a phone (430 px, 13-durumlar) folds the tabs into one button', frame.fitBar(430, 465, 364, 4).level === 4 && frame.fitBar(430, 400, 500, 4).level === 4, [frame.fitBar(430, 465, 364, 4), frame.fitBar(430, 400, 500, 4)]);
+    check('but 800 px keeps the tabs', frame.fitBar(800, 465, 364, 4).level === 3 && frame.fitBar(800, 400, 500, 4).level === 3);
     const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.css'), 'utf8');
     const media = (w) => { const m = new RegExp(`@media \\(max-width: ${w}px\\) \\{([\\s\\S]*?)\\n\\}`).exec(css) || new RegExp(`@media \\(max-width: ${w}px\\) \\{(.*)\\}`).exec(css); return m ? m[1] : ''; };
     check('Pano: two columns of agents under 1360 px', /\.grid \{ grid-template-columns: repeat\(2/.test(media(1360)), media(1360));
