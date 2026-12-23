@@ -438,7 +438,7 @@ function draw() {
     if (BC) { BC.leave(); }
     drawing += 1;
     main.className = 'center';
-    main.innerHTML = `<div class="empty">${esc(T('previewEmpty'))}</div>`;
+    main.innerHTML = `<div class="empty">${esc(T(state.chat ? 'previewEmpty' : 'previewNoChat'))}</div>`;
     return;
   }
   const keys = [...(state.sub ? [subKey(state.sub)] : []), ...runs.map((r) => r.key), ...browsers.map((b) => b.key), ...state.files.map((f) => f.path), ...sims.map((s) => s.key), ...docker.map((d) => d.key)];
@@ -451,7 +451,7 @@ function draw() {
   selected = null;
   strip.querySelectorAll('.card').forEach((c) => c.classList.remove('on'));
   main.className = 'center';
-  main.innerHTML = `<div class="empty">${esc(T('previewEmptySims'))}</div>`;
+  main.innerHTML = `<div class="empty">${esc(T(state.chat ? 'previewEmptySims' : 'previewNoChatSims'))}</div>`;
   // Nothing is shown: a simulator another chat was watching stops streaming.
   vscodeApi.postMessage({ type: 'select', file: null });
 }

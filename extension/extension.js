@@ -1626,6 +1626,7 @@ async function signInWindow(account, BROWSER) {
   const status = await readStatus(account, { force: true, binary });
   statuses.set(account.id, status);
   if (panels) { panels.accounts.refresh(); }
+  if (ajanlar) { ajanlar.accountsChanged(); }
   if (run.ok && status.auth === 'ok') { vscode.window.showInformationMessage(t('siDone', account.label, status.email ? ` · ${status.email}` : '')); }
   else if (!run.ok) { vscode.window.showWarningMessage(t('siFailed', account.label, run.output.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) || '—')); }
 }
@@ -1686,6 +1687,8 @@ function watchSignIn(account) {
     const next = await readStatus(stored, { binary: which(binaryOf(stored.tool)) });
     statuses.set(stored.id, next);
     if (panels) { panels.accounts.refresh(); }
+    // An open new agent dialog offers this card's start again once it is signed in.
+    if (ajanlar) { ajanlar.accountsChanged(); }
     if (next.auth === 'ok' && key(next) !== before) { clearInterval(timer); }
   }, 5000);
   signInWatchers.set(account.id, timer);
@@ -2297,6 +2300,8 @@ function attachPanel(context, session, panel) {
     session.close();
     agentLink.detach(session);
     open.delete(session.id);
+    // The preview showed this chat: it lets go of its files (the chat in front, if any, shows its own).
+    if (preview) { preview.forgetChat(session.id); syncPreview(); }
     remote.chatsChanged();
     saveOpenChats();
     syncTabColor();
@@ -2654,6 +2659,8 @@ function shellAjanlarDeps(context) {
       if (!models || Date.now() - models.at > 60000) { const m = new Map(); for (const r of tokenlog.readAll()) { if (r.model) { m.set(r.account, r.model); } } models = { at: Date.now(), m }; }
       return models.m.get(accountId) || '';
     },
+    // The Accounts panel's sign-in, for a signed-out card picked in the new agent dialog.
+    signIn: (account) => signIn(account),
     turns: () => tokenlog.readAll(), chatNotes: () => tokenlog.chatNotes(), pastChats: (ids) => chats.all(ids),
     firstMessage: (accountId, id) => { const a = loadAccounts().find((x) => x.id === accountId); const text = a ? chats.firstMessage(a, id) : ''; chats.flush(); return text; },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
