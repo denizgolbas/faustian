@@ -344,7 +344,11 @@ async function testRuns() {
   check('tools: found on the given path', env.tools().npx === npx, env.tools().npx);
   const fake = fakeIos();
   const state = {};
-  const runs = new Runs({ state, save: () => {}, log: () => {}, ios: fake, metroLinger: 200 });
+  const metroLog = [];
+  const runs = new Runs({ state, save: () => {}, log: (what, data) => { if (/^metro/.test(what)) { metroLog.push(`${what} ${data.port}${data.code !== undefined ? ` ${data.code}` : ''}`); } }, ios: fake, metroLinger: 200 });
+  // Metro runs in a process group of its own: however this test ends, it is stopped, never left
+  // holding its port for the next run of the test.
+  process.on('exit', () => runs.close());
   const root = path.join(HOME, 'work');
   const appA = path.join(root, 'mobile');
   // A second worktree of the same app.
@@ -379,7 +383,7 @@ async function testRuns() {
   check('second run, same fingerprint: no native build', done2.state === 'running' && builds() === b1 && done2.native === false, `${done2.state} ${builds()} ${b1}`);
   check('second run: the old run of the same configuration was replaced', runs.get(r1.id).state === 'stopped');
   check('second run: quick (under 5 seconds)', Date.now() - t0 < 5000, String(Date.now() - t0));
-  check('second run: the same Metro', done2.metroPort === done1.metroPort && runs.metroList().length === 1);
+  check('second run: the same Metro', done2.metroPort === done1.metroPort && runs.metroList().length === 1, `${done1.metroPort} ${done2.metroPort} ${JSON.stringify(runs.metroList())} ${metroLog.join(', ')}`);
   fs.writeFileSync(path.join(appA, 'native.txt'), 'h2');
   const r3 = runs.start(cfg(appA), dev(0));
   const done3 = await until(r3.id, ['running', 'failed']);
@@ -389,7 +393,7 @@ async function testRuns() {
   const done4 = await until(r4.id, ['running', 'failed']);
   check('two worktrees: two Metro servers on two ports', done4.state === 'running' && done4.metroPort !== done3.metroPort && runs.metroList().length === 2, JSON.stringify(runs.metroList()));
   check('two worktrees: two derived data folders', runs.derivedData(appA) !== runs.derivedData(appB));
-  check('Metro ports are kept per folder', state.metroPorts[appA] === done1.metroPort && state.metroPorts[appB] === done4.metroPort);
+  check('Metro ports are kept per folder', state.metroPorts[appA] === done1.metroPort && state.metroPorts[appB] === done4.metroPort, `${JSON.stringify(state.metroPorts)} ${done1.metroPort} ${done4.metroPort}`);
   const reloaded = await runs.reload(r4.id);
   check('reload goes through Metro', reloaded && runs.logs(r4.id).lines.some((l) => /reload sent to Metro/.test(l.text)));
   const logs = runs.logs(r3.id, { filter: 'building' });
@@ -424,3 +428,5 @@ async function main() {
 }
 
 main().catch((err) => { console.error(err); process.exit(1); });
+// Ended from outside (test/run.js's time limit): the exit handlers still stop what was started.
+process.on('SIGTERM', () => process.exit(1));
