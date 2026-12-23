@@ -272,6 +272,8 @@ async function fakeWindow(label, settings = {}, opts = {}) {
     toolName,
     projects: () => win.projects,
     startChat: (account, cwd, resumeId) => { const s = win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }); s.resumedFrom = resumeId || null; return s; },
+    // An agent's web pages (agentbrowser.js): `win.browse(session, op, args)` answers in the tests that set it.
+    browse: async (session, op, args) => (win.browse ? win.browse(session, op, args) : { ok: false, error: 'no browser in this test window' }),
   });
   if (opts.ui) {
     // The screens of Faustian across computers, which make the window's part themselves.
