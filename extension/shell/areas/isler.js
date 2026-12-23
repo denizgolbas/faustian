@@ -245,7 +245,7 @@ const FAILS = [
   [/^permission not listed/, () => 'Listede olmayan bir izin istedi, durduruldu'],
   [/^nobody answered/, () => 'İzin sorusu cevapsız kaldı'],
   [/^the agent: (.+)/, (m) => `Ajan başaramadı: ${cut(m[1], 100)}`],
-  [/not (signed|logged) in|\blog ?in\b|\bsign ?in\b|unauthori[sz]ed|authenticat|\b401\b|api key|credential|oauth|expired token|token (has )?expired/i, () => 'Hesapta oturum açık değil: yeniden giriş yap'],
+  [/not (signed|logged) in|\blog ?in\b|\bsign ?in\b|unauthori[sz]ed|authenticat|\b401\b|api key|credential|oauth|expired token|token (has )?expired/i, () => 'Hesaba giriş yapılmamış'],
   [/usage limit|rate.?limit|limit reached|reached (your|the) limit|hit (your|the) limit|\bquota\b|\b429\b|too many requests|out of credits|insufficient (credit|balance|funds)/i, () => 'Hesabın kullanım sınırı doldu'],
   [/timed? ?out|\btimeout\b/i, () => 'Zaman aşımı'],
   [/^the agent exited \((-?\d+)\)/, (m) => `Ajan beklenmedik şekilde kapandı (kod ${m[1]})`],
@@ -294,7 +294,7 @@ function markOf(line, selected) {
   const base = { at, run: line.run };
   switch (line.outcome) {
     case 'running': return { ...base, k: 'live', t: 'çalışıyor' };
-    case 'needsYou': return { ...base, k: 'you', t: 'seni bekliyor' };
+    case 'needsYou': return { ...base, k: 'you', t: selected ? hhmm(at) : '' };
     case 'queued': return { ...base, k: 'next', t: 'sırada' };
     case 'done': return { ...base, k: line.attended ? 'you' : 'ok', t: selected ? hhmm(at) : '' };
     case 'failed': return { ...base, k: 'bad', t: selected ? hhmm(at) : '' };
@@ -391,7 +391,9 @@ function shape(input) {
         return { marks: shown, more: Math.max(0, c.length - MARKS), t: c.length === 1 ? c[0].t || '' : '' };
       }),
     };
-  });
+  // As drawn, a job with nothing in the week (a launched one that did not run, a paused one) has no
+  // row; the chosen one keeps its row.
+  }).filter((r) => r.sel || r.cells.some((c) => c.marks.length));
 
   // The chosen job.
   let job = null;
@@ -414,7 +416,7 @@ function shape(input) {
       let tag = ['idle', 'DURDURULDU'];
       let text = '';
       const reply = cut(String(rec.reply || '').split('\n').find((x) => x.trim()) || '', 140);
-      if (l.outcome === 'needsYou') { tag = ['wait', 'SENİ BEKLİYOR']; text = input.permission && input.permission.run === l.run ? 'İzin listesinde olmayan bir şey istedi' : 'Bir izin bekliyor'; }
+      if (l.outcome === 'needsYou') { tag = ['wait', 'SENİ BEKLİYOR']; text = input.permission && input.permission.run === l.run ? `İzin listesinde olmayan bir ${input.permission.toolKind === 'execute' ? 'komut' : 'şey'} istedi` : 'Bir izin bekliyor'; }
       else if (l.outcome === 'running') { tag = ['run', 'ÇALIŞIYOR']; text = 'Şu an çalışıyor'; }
       else if (l.outcome === 'queued') { tag = ['idle', 'SIRADA']; text = 'Boş yer bekliyor'; }
       else if (l.outcome === 'done' && fallback) { tag = ['ember', 'YEDEK HESAP']; text = `${accountInfo(accounts, toolName, j.account).label} doluydu · ${accountInfo(accounts, toolName, l.account).label} ile çalıştı`; }

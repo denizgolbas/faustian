@@ -101,16 +101,18 @@ async function main() {
   // ---- the week
   {
     check('the week runs Monday to Sunday, today marked', d.days.map((x) => x.label).join() === 'PZT 21,SAL 22,BUGÜN 23,PER 24,CUM 25,CMT 26,PAZ 27' && d.days[2].today, d.days);
-    check('a broken job has no row', !d.rows.some((r) => r.id === 'bozuk') && d.rows.length === 6);
+    check('a broken job has no row', !d.rows.some((r) => r.id === 'bozuk'));
+    check('a job with nothing this week (launched, paused) has no row, as drawn', d.rows.map((r) => r.id).join() === 'sabah,bugun,gece,cuma', d.rows.map((r) => r.id));
+    check('the chosen job keeps its row even when empty', shaped({ selected: 'durdu' }).rows.some((r) => r.id === 'durdu'));
     const sabah = d.rows.find((r) => r.id === 'sabah');
     const kinds = sabah.cells.map((c) => c.marks.map((m) => m.k).join('+'));
     check('runs and what is still to come: ok, ok, waits for you, next, next', kinds.join('|') === 'ok|ok|you|next|next||', kinds);
-    check('the chosen row shows the times of its runs', sabah.sel && sabah.cells[0].t === '09:00' && sabah.cells[2].t === 'seni bekliyor', sabah.cells.map((c) => c.t));
+    check('the chosen row shows the times of its runs', sabah.sel && sabah.cells[0].t === '09:00' && sabah.cells[2].t === '09:00', sabah.cells.map((c) => c.t));
     check('a mark of a run can open it', sabah.cells[0].marks[0].run === 'r-mon' && !sabah.cells[3].marks[0].run);
     const gece = d.rows.find((r) => r.id === 'gece');
     check('a run missed while asleep is skipped, "uykuda"', gece.cells[1].marks[0].k === 'skip' && gece.cells[1].t === 'uykuda', gece.cells[1]);
     check('a daily job is next on every day left', gece.cells.slice(3).every((c) => c.marks.length === 1 && c.marks[0].k === 'next'), gece.cells);
-    const durdu = d.rows.find((r) => r.id === 'durdu');
+    const durdu = shaped({ selected: 'durdu' }).rows.find((r) => r.id === 'durdu');
     check('a paused job shows nothing to come', durdu.cells.every((c) => !c.marks.length));
   }
 
@@ -188,7 +190,7 @@ async function main() {
     const f = (r) => isler.failWords(r).text;
     check('model not offered', f('model: Opus 5.5 is not offered by this agent now') === 'Opus 5.5 modeli bu ajanda yok' && isler.failWords('model: Opus 5.5 is not offered by this agent now').raw === 'model: Opus 5.5 is not offered by this agent now');
     check('mode and effort not offered', f('mode: plan is not offered by this agent now') === 'plan modu bu ajanda yok' && f('effort: high is not offered by this agent now') === 'high düşünme düzeyi bu ajanda yok');
-    check('not signed in', f('the agent could not start: Authentication required') === 'Hesapta oturum açık değil: yeniden giriş yap' && f('the agent exited (1): Not logged in · Please run /login') === 'Hesapta oturum açık değil: yeniden giriş yap' && f('Invalid API key') === 'Hesapta oturum açık değil: yeniden giriş yap');
+    check('not signed in', f('the agent could not start: Authentication required') === 'Hesaba giriş yapılmamış' && f('the agent exited (1): Not logged in · Please run /login') === 'Hesaba giriş yapılmamış' && f('Invalid API key') === 'Hesaba giriş yapılmamış');
     check('limit and quota', f('quota: 96% used') === 'Hesap sınırına geldi (%96 kullanıldı)' && f("the agent exited (1): Claude AI usage limit reached|1766491200") === 'Hesabın kullanım sınırı doldu' && f('429 Too Many Requests') === 'Hesabın kullanım sınırı doldu');
     check('timeout', f('timeout: 15 min') === 'Süre doldu (15 dk)' && f('the agent could not start: request timed out') === 'Zaman aşımı');
     check('process exited', f('the agent exited (137)') === 'Ajan beklenmedik şekilde kapandı (kod 137)' && f('the agent exited (null): segfault') === 'Ajan beklenmedik şekilde kapandı');
@@ -241,7 +243,7 @@ async function main() {
     check('before the hub answers the page is told it is loading', shell.provider.data().ready === false);
     await sleep(20);
     const data = shell.provider.data();
-    check('then the jobs, the week and the chosen job are there', data.ready && data.groups.length === 3 && data.rows.length === 6 && data.job && data.job.id === 'sabah' && shell.refreshed >= 1, data);
+    check('then the jobs, the week and the chosen job are there', data.ready && data.groups.length === 3 && data.rows.some((r) => r.id === 'sabah') && data.job && data.job.id === 'sabah' && shell.refreshed >= 1, data);
     check('the waiting run\'s question is read from its transcript', data.job.permission && data.job.permission.run === 'r-you', data.job.permission);
     check('ended runs\' records are read once and kept', asked.filter((x) => x === 'runs.get').length <= 8);
     shell.provider.onMessage({ op: 'run', job: 'sabah' });
