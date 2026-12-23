@@ -102,6 +102,37 @@ async function branchDiff(home, base, branch) {
   return r.code ? '' : r.stdout;
 }
 
+/**
+ * A unified diff (git diff base...branch) as files of numbered lines, cut to size:
+ * `[{ path, from, status, add, del, lines: [{ m: ' '|'+'|'-'|'@', n, t }], more }]`.
+ */
+function parseDiff(text, maxFiles = 30, maxLines = 300) {
+  const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const files = [];
+  let f = null;
+  let n = 0;
+  for (const line of String(text || '').split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      const m = / b\/(.+)$/.exec(line);
+      f = { path: m ? m[1] : '', from: '', status: 'M', add: 0, del: 0, lines: [], more: 0 };
+      files.push(f);
+      continue;
+    }
+    if (!f) { continue; }
+    if (line.startsWith('new file')) { f.status = 'A'; continue; }
+    if (line.startsWith('deleted file')) { f.status = 'D'; continue; }
+    if (line.startsWith('rename from ')) { f.from = line.slice(12); f.status = 'R'; continue; }
+    if (line.startsWith('+++ ') || line.startsWith('--- ') || line.startsWith('index ') || line.startsWith('similarity') || line.startsWith('rename to') || line.startsWith('Binary')) { continue; }
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
+    const keep = (row) => { if (f.lines.length < maxLines) { f.lines.push(row); } else { f.more++; } };
+    if (h) { n = Number(h[1]); keep({ m: '@', n: null, t: clip(h[2].trim(), 200) }); continue; }
+    if (line.startsWith('+')) { f.add++; keep({ m: '+', n: n++, t: clip(line.slice(1), 400) }); continue; }
+    if (line.startsWith('-')) { f.del++; keep({ m: '-', n: null, t: clip(line.slice(1), 400) }); continue; }
+    if (line.startsWith(' ')) { keep({ m: ' ', n: n++, t: clip(line.slice(1), 400) }); }
+  }
+  return files.slice(0, maxFiles).map((x) => ({ ...x, path: clip(x.path, 300), from: clip(x.from, 300) }));
+}
+
 /** Paths under `rel` with changes in the working tree or index: `[{ code, path }]`. */
 async function status(home, rel) {
   const r = await git(home, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', rel]);
@@ -127,4 +158,4 @@ async function commitOnly(home, rel, message) {
   return true;
 }
 
-module.exports = { git, isRepo, currentBranch, refExists, slug, branchName, ignoreAll, ensureWorktree, changedFiles, commits, show, branchDiff, status, commitOnly };
+module.exports = { git, isRepo, currentBranch, refExists, slug, branchName, ignoreAll, ensureWorktree, changedFiles, commits, show, branchDiff, parseDiff, status, commitOnly };

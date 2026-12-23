@@ -67,7 +67,7 @@ const PHONE_API = 2;
  * (mobile/src/chat/model.ts KNOWN_UI) says when the computer is ahead of what it draws.
  */
 const PHONE_UI = 1;
-const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask'];
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects'];
 /** "Allow?" questions of the windows that are open now, for the phones: id -> { win, text, allow, deny, at }. */
 const asks = new Map();
 /** A question nobody answered is forgotten after this (the window gives up after two minutes). */
@@ -556,7 +556,9 @@ async function onPhoneMessage(phone, m) {
   // At most 30 actions in 10 seconds from one phone.
   const now = Date.now();
   phone.posts = phone.posts.filter((t) => now - t < 10000);
-  if (m.t !== 'follow' && m.t !== 'unfollow' && m.t !== 'list' && m.t !== 'simAck') {
+  // Reading a project is not counted: a project shown on the phone is read again when it changes.
+  const reading = m.t === 'op' && workitems.PHONE_OPS[m.name] === 'see';
+  if (m.t !== 'follow' && m.t !== 'unfollow' && m.t !== 'list' && m.t !== 'simAck' && !reading) {
     if (phone.posts.length >= 30) { reply({ ok: false, error: 'too many requests' }); return; }
     phone.posts.push(now);
   }
@@ -616,6 +618,14 @@ async function onPhoneMessage(phone, m) {
       if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
       log('phone upload', { device: phone.device.id, chat: m.chat, bytes: String(m.data || '').length });
       reply(await ask(w.win, { kind: 'upload', chat: w.chat, name: m.name, mime: m.mime, data: m.data }, 60000));
+      return;
+    }
+    // Projects (remote/projects.js PHONE_OPS): the phone acts as the user, on what the table allows.
+    case 'op': {
+      const name = String(m.name || '').slice(0, 40);
+      const level = workitems.PHONE_OPS[name];
+      if (level && level !== 'see') { log('phone project action', { device: phone.device.id, op: name, level }); }
+      reply(await workitems.fromPhone(phone.device, name, m.args));
       return;
     }
     case 'previews': case 'file': await phonePreview(phone, m, reply); return;
@@ -1051,6 +1061,6 @@ function idleCheck() {
 setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { timeOver(); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));
 
-workitems.init({ windows: () => windows, toWindow, toWindows, ask, allChats, log });
+workitems.init({ windows: () => windows, toWindow, toWindows, toPhones, ask, allChats, log });
 startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
 
