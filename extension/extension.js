@@ -2519,6 +2519,8 @@ function shellSummary() {
       return { id: String(m.id || '').slice(0, 80), name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere, lastSeen: Number(m.lastSeen) || null, error: String(full.error || '').slice(0, 200), outbox: (full.outbox || []).length, address: String(full.address || '').slice(0, 80), last: (m.chats || [])[0] ? { name: String(m.chats[0].nickname || '').slice(0, 40), title: String(m.chats[0].title || '').slice(0, 80) } : null };
     }) : [] },
     later: shellFixes ? shellFixes.later() : [],
+    // Pano's "Telefona da gönderildi": phone access is on and a phone is connected (questions go to it too).
+    phones: (() => { try { const st = remote.statusNow ? remote.statusNow() || {} : {}; return !!st.on && (st.phones || 0) > 0; } catch { return false; } })(),
     memory: { total: os.totalmem(), free: os.freemem(), parts: resourcesui.breakdown() },
     jobs: shellJobs,
   };
@@ -2837,7 +2839,7 @@ function activate(context) {
     startChat: (account, cwd, prompt) => { if (cwd !== HOME) { projects.remember(cwd); } return startChat(context, account, cwd, prompt); },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     openChat: shellOpenChat, decide: shellDecide, newChat: (account) => newChat(context, account),
-    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
+    accountAction: { add: addAccount, signIn, rename: renameAccount, remove: removeAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
     handOver: (sessionId, accountId) => { const o = [...open.values()].find((x) => x.session.id === sessionId); return o ? handOver(context, o.session, accountId) : undefined; },
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
@@ -3067,6 +3069,8 @@ function activate(context) {
     canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     sessions: () => [...open.values()].map((o) => o.session),
+    // A finished item's chat (faustian.projects.closeFinishedChats): closed as the user closes it, its tab or frame and its agent.
+    closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
     knownFolders: () => projects.list().map((p) => p.path),
   });
 }

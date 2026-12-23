@@ -146,7 +146,15 @@
       const w = el('div', 'w');
       w.append(...result(r));
       row.append(el('span', 't', r.when), w, el('span', 'num', r.took), el('span', 'num', r.tokens), el('span', 'num', r.cost));
-      if (r.canOpen) { row.append(btn(r.live ? 'Sohbeti aç' : 'Sohbet', r.live ? '' : 'ghost', () => post({ op: 'openRun', run: r.run }))); } else { row.append(el('span')); }
+      if (r.canOpen) {
+        const open = btn(r.live ? 'Sohbeti aç' : 'Sohbet', r.live ? '' : 'ghost', () => post({ op: 'openRun', run: r.run }));
+        if (r.live) {
+          // A run going on can be stopped from here, as from the old Jobs view.
+          const two = el('span', 'row i-two');
+          two.append(btn('Durdur', 'ghost', () => post({ op: 'cancel', run: r.run }), 'Çalışmayı durdur'), open);
+          row.append(two);
+        } else { row.append(open); }
+      } else { row.append(el('span')); }
       box.append(row);
       const p = job.permission;
       if (p && p.run === r.run) {
@@ -182,6 +190,9 @@
       top.append(job.paused ? btn('Sürdür', 'ghost', () => post({ op: 'resume', job: job.id })) : btn('Duraklat', 'ghost', () => post({ op: 'pause', job: job.id })));
     }
     top.append(btn('Düzenle', '', () => post({ op: 'edit', job: job.id })));
+    // Sil asks before it deletes (the extension's question); a cancelled question leaves the button usable.
+    const del = btn('Sil', 'ghost', () => { post({ op: 'delete', job: job.id }); setTimeout(() => { del.disabled = false; }, 1500); }, 'İşi sil; çalışmalarının geçmişi kalır');
+    top.append(del);
     if (!job.invalid) { top.append(btn('▶ Şimdi çalıştır', 'primary', () => post({ op: 'run', job: job.id }))); }
     ph.append(top);
     const meta = el('div', 'meta');

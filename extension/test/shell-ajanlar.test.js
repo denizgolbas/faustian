@@ -228,9 +228,18 @@ async function main() {
     check('history periods are 1, 7 and 30 days only', area.history.days === 7);
     area.onMessage({ op: 'historyDays', days: 30 });
     check('… 30 days', area.history.days === 30);
-    // Closing a chat.
+    // Closing a chat. The extension forgets it in its own listener, after Ajanlar's (attachPanel's):
+    // the lists are drawn again only after that, else the closed chat stays in them.
+    let forgotten = false;
+    const drawnAfter = [];
+    quietHost.onDidDispose(() => { forgotten = true; });
+    const refresh = shell.refresh.bind(shell);
+    shell.refresh = () => { drawnAfter.push(forgotten); refresh(); };
     area.onMessage({ op: 'close', chat: 'c1' });
     check('closing a chat lets it go and the page drops its frame', !area.hosts.has('c1') && posted().some((m) => m.op === 'chatGone' && m.id === 'c1'));
+    await sleep(10);
+    shell.refresh = refresh;
+    check('a closed chat leaves the lists: they are drawn after the extension forgot it', drawnAfter.length > 0 && drawnAfter[drawnAfter.length - 1] === true && !drawnAfter.includes(false), drawnAfter);
     check('the chat shown next is the one left', area.shown === host, area.shown && area.shown.id);
     // The shell's tab hidden: the chat is not visible.
     ed.panels[0].visible = false;
@@ -464,6 +473,49 @@ async function main() {
     await sleep(300);
     check('open at a line: a file the chat did not touch is not opened; a bad undo goes nowhere', shown.length === 1 && got.length === 0, [shown, got]);
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // ---- "İş olarak kaydet": the job starts from what the dialog or the history had, not from nothing
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajanlar-job-'));
+    const turns = [{ account: 'a2', chat: 'h9', nickname: 'Lucky Jack', cwd: dir, ms: 1000, tokens: { total: 10 }, at: new Date().toISOString() }];
+    const { ed, area } = await started({ places: () => [{ path: dir, lastUsed: 1 }], turns: () => turns, firstMessage: (acc, id) => (id === 'h9' ? 'Raporu yaz' : '') });
+    const ran = [];
+    ed.vscode.commands.executeCommand = async (id, ...args) => { ran.push([id, ...args]); };
+    area.openNew('');
+    area.onMessage({ op: 'saveJob', task: '  Her sabah testleri çalıştır ', account: 'a1', cwd: dir });
+    const fromDialog = ran.find((x) => x[0] === 'faustian.jobs.new');
+    check('save as job from the dialog: its task, account and folder go to the job', fromDialog && fromDialog[1] && fromDialog[1].prompt === 'Her sabah testleri çalıştır' && fromDialog[1].accountId === 'a1' && fromDialog[1].cwd === dir, fromDialog);
+    ran.length = 0;
+    area.onMessage({ op: 'saveJob', task: 'x', account: 'a1', cwd: '/etc' });
+    check('save as job: a folder the dialog did not offer is not passed', ran[0] && ran[0][1].cwd === '', ran[0]);
+    ran.length = 0;
+    area.onMessage({ op: 'saveJob', task: 'x', account: 'a1', cwd: null });
+    check('save as job: the home folder picked in the dialog is the home folder', ran[0] && ran[0][1].cwd === HOME, ran[0]);
+    ran.length = 0;
+    area.historyOf();
+    area.onMessage({ op: 'saveJob', id: 'h9' });
+    check('save as job from the history: the past chat\'s account, folder and first message', ran[0] && ran[0][1].accountId === 'a2' && ran[0][1].cwd === dir && ran[0][1].prompt === 'Raporu yaz', ran[0]);
+    ran.length = 0;
+    area.onMessage({ op: 'saveJob' });
+    check('save as job with nothing: the job is made from nothing, as from the Jobs view', ran[0] && ran[0][0] === 'faustian.jobs.new' && ran[0][1] === undefined, ran[0]);
+    const { jobDraft } = require('../jobs/window');
+    check('the jobs command takes only a draft of strings', jobDraft({ accountId: 'a1', prompt: 'p', cwd: 5 }).cwd === '' && jobDraft(null) === null && jobDraft([]) === null && jobDraft({ a: 1 }) === null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // ---- the page: keys and the inbox
+  {
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    // A chat's frame is a page of its own: the editor never sees its keys, so the frame passes the shell's on.
+    check('⌘J, ⌘K and ⌘⌥J pressed in a chat reach the shell', /window\.addEventListener\('keydown'[^\n]*faustianChat: true, key:/.test(page) && /typeof d\.key === 'string'\) \{ shortcut\(d\.key\)/.test(page) && /key === 'j'\) \{ post\(\{ op: 'newAgent' \}\)/.test(page) && /key === 'k'\) \{ FS\.commandBar\(\)/.test(page));
+    check('Esc leaves the review and the history, not from a box being written in', /e\.key === 'Escape' && \(data\.route === 'review' \|\| data\.route === 'history'\) && !e\.defaultPrevented && !\/\^\(INPUT\|TEXTAREA\|SELECT\)\$\/\.test/.test(page));
+    check('a comment box\'s Esc closes the box only', /ev\.key === 'Escape'\) \{ ev\.preventDefault\(\); commentAt = null/.test(page));
+    check('the inbox does not call a chat of an earlier day today\'s', /\['Daha önce', '', chats\.filter\([^\n]*!today\(c\)\)\]/.test(page));
+    check('save as job sends the dialog\'s task, account and folder', /op: 'saveJob', task: nw\.task, account: nw\.account, cwd: nw\.cwd/.test(page) && /op: 'saveJob', id: c\.id/.test(page));
+    const skin = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'chat-skin.js'), 'utf8');
+    check('Esc with a chat menu open closes the menu, never rejects the question', /e\.key === 'Escape' && menu && !menu\.hidden\) \{[^}]*menu\.hidden = true; return; \}/.test(skin) && skin.indexOf('menu.hidden = true; return;') < skin.indexOf("e.key === 'Escape' ? 'reject_once'"));
+    check('Enter on a button of the chat is the button\'s, not "allow once"', /at\.id !== 'input'\) \{ return; \}/.test(skin));
   }
 
   // ---- the page's files: tokens only, columns that give way

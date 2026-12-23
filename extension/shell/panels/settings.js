@@ -31,6 +31,8 @@ const CONTROLS = {
   keepDays: { key: 'faustian.jobs.keepTranscriptsDays', kind: 'seg', options: [[30, '30 gün sonra'], [90, '90 gün sonra'], [365, '1 yıl sonra']] },
   machineReach: { key: 'faustian.machines.agentReach', kind: 'seg', options: [['ask', 'Sor'], ['linked', 'Bağlı olanlar'], ['none', 'Hiç']] },
   tailnet: { key: 'faustian.machines.privateNetworks', kind: 'toggle' },
+  // This window itself: off goes back to the classic Faustian window (the window opens again).
+  shell: { key: 'faustian.shell.enabled', kind: 'toggle' },
 };
 const THEMES = { dark: 'Faustian Dark', light: 'Default Light Modern' };
 
@@ -90,6 +92,8 @@ function register(shell, deps) {
     Promise.resolve(deps.mcpClientsList()).then((r) => { clients = r && r.ok && Array.isArray(r.data) ? r.data : []; shell.refresh(); }, () => { clients = []; });
   };
   let commands = null;
+  /** The answer of the last "Şimdi bak", shown under the version: { at, text, busy }. */
+  let checked = null;
 
   function data() {
     readClients();
@@ -109,6 +113,7 @@ function register(shell, deps) {
       notify: types.EVENTS.map(([kind, label]) => ({ kind, label, ...table[kind] })),
       clients: clients === null ? null : clients.slice(0, 12).map((x) => ({ id: c.str(x.id, 80), name: c.str(x.name, 60), online: !!x.online, lastSeen: c.num(x.lastSeen), grants: Object.keys(GRANT_NAMES).map((g) => ({ g, name: GRANT_NAMES[g], on: !!(x.grants && x.grants[g]) })) })),
       here: c.str(os.hostname().replace(/\.local$/, ''), 40),
+      checked: checked && { at: checked.at, text: c.str(checked.text, 200), busy: !!checked.busy },
     };
   }
 
@@ -118,6 +123,19 @@ function register(shell, deps) {
       const ctl = CONTROLS[m.name];
       for (const key of [].concat(ctl.key)) { await set(key, m.value); }
       deps.log('shell settings set', { setting: m.name });
+      // The classic window comes back with the window opened again: the chats open in Ajanlar
+      // come back as tabs (restoreOpenChats), the side bars as they were.
+      if (m.name === 'shell' && m.value === false) { await vscode.commands.executeCommand('workbench.action.reloadWindow'); return; }
+      shell.refresh();
+      return;
+    }
+    if (m.op === 'run' && m.what === 'checkUpdates') {
+      // The answer is shown here, under the version; only a newer release is also said in the bell.
+      checked = { at: Date.now(), text: 'Bakılıyor…', busy: true };
+      shell.refresh();
+      let r = null;
+      try { r = await vscode.commands.executeCommand('faustian.checkForUpdates', { quiet: true }); } catch (err) { r = { text: `Güncelleme denetlenemedi: ${String(err && err.message || err)}` }; }
+      checked = { at: Date.now(), text: (r && r.text) || 'Güncelleme denetlenemedi.' };
       shell.refresh();
       return;
     }
@@ -143,7 +161,6 @@ function register(shell, deps) {
     const RUN = {
       language: ['workbench.action.configureLocale'],
       keys: ['workbench.action.openGlobalKeybindings', 'faustian'],
-      checkUpdates: ['faustian.checkForUpdates'],
       connectClient: ['faustian.mcp.connectClient'],
       manageClients: ['faustian.mcp.clients'],
       allSettings: ['workbench.action.openSettings', '@ext:faustian.faustian'],
