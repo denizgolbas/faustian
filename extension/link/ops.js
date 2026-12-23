@@ -20,6 +20,8 @@
 // `tool` is the operation's name as an MCP tool (none: not offered as a tool); `agents: false`
 // keeps it from the agents inside Faustian whatever their grants (see the hub). An argument with
 // `cli: true` is for the user's terminal only and is left out of the MCP tool.
+// browser (an agent's own web pages in its chat's preview, see link/browser.js) is an agent's
+// only, with `agentsIf: 'mayBrowse'` (faustian.browser.agents); the window checks it again.
 
 const OPS = [
   {
@@ -515,6 +517,7 @@ const OPS = [
   // Other computers (docs/plans/multi-machine.md): what they are, and read-only files of their chats.
   ...require('./machines').linkRows(),
   ...require('../jobs/ops').linkRows(),
+  ...require('./browser').linkRows(),
 ];
 
 /** The device and run operations, in one place so their shared arguments read alike. */
