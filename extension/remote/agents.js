@@ -448,8 +448,13 @@ function create(hub) {
         if (!record) { return { ok: false, error: 'no such client' }; }
         records = records.filter((r) => r !== record);
         saveRecords();
-        // Its connections close at once; the token no longer names anyone.
-        for (const c of [...clients]) { if (c.token && hashOf(c.token) === record.hash) { c.conn.destroy(); } }
+        // Its connections close at once; the token no longer names anyone. They are told why first,
+        // so a call already on its way is answered "not connected", not "Faustian is not running".
+        for (const c of [...clients]) {
+          if (!c.token || hashOf(c.token) !== record.hash) { continue; }
+          try { c.conn.end(JSON.stringify({ t: 'bye', code: 'NOT_CONNECTED', error: NOT_CONNECTED }) + '\n'); } catch { /* gone */ }
+          setTimeout(() => c.conn.destroy(), 1000).unref();
+        }
         log('mcp client removed', { client: record.id, name: record.name });
         return { ok: true };
       }

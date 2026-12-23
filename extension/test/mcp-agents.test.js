@@ -326,13 +326,21 @@ async function main() {
   // Removing a client cuts it off within a second.
   const listedClients = await w1.remote.hubRequest({ t: 'mcpClients', op: 'list' });
   check('the client list shows it online, without the token or its hash', listedClients.ok && listedClients.data[0].online >= 1 && !JSON.stringify(listedClients.data).includes(made.data.token) && !('hash' in listedClients.data[0]));
+  // A call of the client still on its way when it is removed is told so, not "Faustian is not running".
+  slow.brain = () => new Promise(() => {});
+  const inFlight = rawLink(made.data.token);
+  const held = inFlight.call('chat.send', { chat: 'Ağır Abi', text: 'held', wait: true, timeoutSeconds: 20 }).then(() => null, (e) => e);
+  await until(() => slow.state === 'running');
   await w1.remote.hubRequest({ t: 'mcpClients', op: 'remove', client: made.data.id });
+  const heldError = await held;
+  check('a call on its way when its client is removed: "not connected"', heldError && heldError.code === 'NOT_CONNECTED' && /not connected/.test(heldError.message), heldError && `${heldError.code} ${heldError.message}`);
+  inFlight.close();
+  slow.cancel();
   const t0 = Date.now();
   const cut = await desktop.call('list_chats');
   check('removing a client cuts it off within a second', !cut.ok && /not connected/.test(cut.text) && Date.now() - t0 < 1000, cut.text);
 
   // ---- a chat closing while someone waits for its reply
-  slow.brain = () => new Promise(() => {});
   userWrites(w1, recep);
   const waiting = a.call('send_message', { chat: 'Ağır Abi', text: 'never answered', wait: true, timeoutSeconds: 20 });
   await until(() => slow.state === 'running');

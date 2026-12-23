@@ -58,15 +58,16 @@ class LinkClient extends EventEmitter {
         }
       });
       conn.on('close', () => {
-        const wasOpen = this.conn === conn;
+        if (!welcomed) { this.ready = null; reject(new NotRunning()); return; }
+        // A connection let go already (the hub said why it closes it): a newer one may be open.
+        if (this.conn !== conn) { return; }
         this.conn = null;
         this.ready = null;
-        for (const [, p] of this.pending) { p.reject(new NotRunning()); }
+        for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new NotRunning()); }
         this.pending.clear();
-        if (!welcomed) { reject(new NotRunning()); return; }
-        if (wasOpen) { this.emit('disconnect'); }
+        this.emit('disconnect');
         // The hub outlives window reloads; when it does restart, the client follows it.
-        if (wasOpen && this.opts.reconnect && !this.closed) { this.retry(500); }
+        if (this.opts.reconnect && !this.closed) { this.retry(500); }
       });
     });
     return this.ready;
@@ -89,6 +90,16 @@ class LinkClient extends EventEmitter {
       return;
     }
     if (m.t === 'event') { this.emit('event', m); }
+    // The hub closes this connection and says why (an outside client was removed): calls on their
+    // way get that reason, and a later call connects again and hears it from the hub.
+    if (m.t === 'bye') {
+      const conn = this.conn;
+      this.conn = null;
+      this.ready = null;
+      for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(Object.assign(new Error(m.error || 'closed by Faustian'), { code: m.code || 'REFUSED' })); }
+      this.pending.clear();
+      if (conn) { conn.end(); this.emit('disconnect'); }
+    }
   }
 
   /** Calls an operation; resolves with its data, rejects with the hub's reason. */
