@@ -211,6 +211,23 @@ Options, from fastest to most general:
 - **Logs:** `adb logcat -v threadtime --pid=<pid>` (the pid from `pidof`, followed across restarts), plus the `ReactNativeJS` tag, plus Metro.
 - **Environment:** `ANDROID_HOME`, `JAVA_HOME` and the SDK's tool folders are set for every Android job, so Gradle and Expo work although this Mac has none of them on its `PATH`.
 
+## Devices in the preview, never in windows of their own
+
+Built (`faustian.devices.inPreview`, on by default). Devices run headless and show only in the preview beside the chat whose command wanted them; the preview opens beside that chat, without taking the focus, when it is closed. What brought up windows, and what happens now:
+
+| What | Window it opened | Now |
+| --- | --- | --- |
+| Faustian's own boot (`simctl boot`) | none, unless Simulator.app was already running: then it opens a window for every device booted | the window watch hides Simulator.app |
+| Faustian's Run, Expo (`expo run:ios`) | Expo runs `osascript` ("is Simulator running?"), `open -a Simulator --args -CurrentDeviceUDID`, then `tell application "Simulator" to activate` | the shims answer and swallow these (the run's card already shows the device) |
+| Faustian's Run, Xcode and React Native (`xcodebuild`, `simctl install/launch`) | none of their own | nothing to do |
+| An agent's `npx expo start --ios` / `expo run:ios` | as Faustian's Expo run | the shims; the device shows in that chat's preview |
+| An agent's `npx react-native run-ios` | `open <Xcode>/Applications/Simulator.app --args -CurrentDeviceUDID` | the `open` shim |
+| An agent's `open -a Simulator`, `xcrun simctl boot` | Simulator.app; the boot none (but see the first row) | the `open` and `xcrun` shims |
+| An agent's `npx expo start --android` / `run:android`, `emulator -avd X` | the emulator's own window | the `emulator` shim adds `-no-window` when the tools find it on the PATH; with `ANDROID_HOME` set they run the SDK's own, and the window watch hides that window |
+
+- **The shims** (`devices/shims.js`): `open`, `osascript`, `xcrun` and `emulator` in `~/.faustian/devices/shims`, first on the PATH of the agents' sessions (`core/agents.js`), Faustian's terminals (the extension's environment collection, with `FAUSTIAN_TERMINAL=1`) and Faustian's runs (`devices/jobs.js`, quiet: no second card). Everything else goes to the real tool unchanged. They ask the hub with `device.surface` (`devices/surface.js`, a Link call with the chat's token and `FAUSTIAN_CHAT`); the hub waits until the device runs, then tells the windows to show it beside that chat (a terminal's command: the focused window's chat in front). A command without a device right after one with it, in the same chat, means that device (Expo boots, then activates Simulator). Turned off, the shims stay on running sessions' PATH but pass everything on (a `.off` marker). Linux gets `emulator` only; Windows none.
+- **The window watch** (`devices/windows.js`, macOS): what the shims cannot catch (a login shell's `path_helper` puts `/usr/bin` first; `ANDROID_HOME`; a Simulator.app already running). Every 2 seconds, and at once around boots: Simulator.app is hidden unless the user asked for it with **Bring Simulator To Front** (until it quits); an emulator with a window started from a chat, a Faustian terminal or a run (its environment says so) is hidden and shown in that chat's preview. Hiding is `NSRunningApplication.hide`, which needs no permission. Simulator.app is never quit: this Xcode (26) has a "keep devices running when quitting" setting (`DetachOnAppQuit`) and otherwise asks, and other devices may be in use.
+
 ## Physical devices (later)
 
 - **iOS:** `xcrun devicectl list devices --json-output`, `device install app`, `device process launch`; builds with `-destination 'platform=iOS,id=<udid>' -allowProvisioningUpdates` and the project's own team. No live screen: Apple offers no mirroring tool for it. Screenshots only where `devicectl` gives them; otherwise the card shows the run's log.
@@ -342,6 +359,7 @@ An iOS simulator uses about 1–2 GB of memory once an app runs; an Android emul
 - `faustian.devices.idleMinutes` (20), `faustian.devices.keepOnExit` (false).
 - `faustian.devices.fps` (15 in the editor), `faustian.devices.phoneFps` (10 on Wi-Fi, 4 through a tunnel).
 - `faustian.devices.androidSdk` (empty: found by itself).
+- `faustian.devices.inPreview` (true): devices only in the preview; off, the tools open their windows as before.
 - **Commands:** *Faustian: Run…*, *Faustian: Stop Run*, *Faustian: Reload App*, *Faustian: Devices* (boot, shut down, create, clone, erase, delete, sizes), *Faustian: Edit Run Configurations*, *Faustian: Device Tools*, *Faustian: Record Device Screen*. *Show Simulator In Preview* stays, renamed *Show Device In Preview*, and lists shut-down devices too (picking one boots it).
 
 ## Phases
