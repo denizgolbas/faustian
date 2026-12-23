@@ -141,6 +141,8 @@ export async function pair(link: PairLink, opts: { name: string; client: ClientI
 export class Connection {
   status: Status = 'offline';
   via: 'wifi' | 'tunnel' | undefined;
+  /** The address in use while connected: which way the phone reaches the computer. */
+  url = '';
   api = 1;
   features: string[] = [];
   chats: ChatSummary[] = [];
@@ -155,6 +157,8 @@ export class Connection {
   private chunks = new Map<number, string[]>();
   /** How many messages came compressed. */
   packed = 0;
+  /** Who hears messages of a kind the connection itself does not handle (`projectChanged`…): kind -> listeners. */
+  private hearers = new Map<string, Set<(m: any) => void>>();
 
   constructor(public computer: Computer, private client: ClientInfo, public handlers: Handlers) {}
 
@@ -199,6 +203,7 @@ export class Connection {
     this.sock = s;
     this.chan = channel(keys);
     this.via = isTunnel(url) ? 'tunnel' : 'wifi';
+    this.url = url;
     s.onmessage = (e) => {
       if (this.sock !== s || !this.chan) { return; }
       let frame: unknown;
@@ -275,7 +280,16 @@ export class Connection {
     });
   }
 
+  /** Hears the computer's messages of one kind; returns the function that stops hearing them. */
+  on(kind: string, fn: (m: any) => void): () => void {
+    const set = this.hearers.get(kind) || new Set();
+    set.add(fn);
+    this.hearers.set(kind, set);
+    return () => { set.delete(fn); if (!set.size) { this.hearers.delete(kind); } };
+  }
+
   private onMessage(m: any) {
+    for (const fn of this.hearers.get(String(m.t)) || []) { try { fn(m); } catch { /* a screen's fault is its own */ } }
     switch (m.t) {
       case 'ready': {
         this.api = Number(m.api) || 1;
