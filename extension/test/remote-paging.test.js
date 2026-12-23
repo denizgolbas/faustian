@@ -308,6 +308,35 @@ async function main() {
   check('...and pages of it, the same as from a newer window', oldPage.reply && oldPage.reply.ok && same(oldPage.reply.data, pages.pageBefore(ITEMS, cutEnd.items[0].id, 100)));
   q.ws.close();
 
+  // Compressing a whole chat for an older page takes about a second here (several for a longer
+  // one): it is done off the hub's thread, which goes on answering another phone meanwhile. What
+  // still waits is reading the window's answer, and this process's own stub window writing it
+  // (compressing on the hub's thread held the other phone up 1.3 s here).
+  const a = await connect(phone, { z: true });
+  const b = await connect(phone, {});
+  let arrived = false;
+  a.ws.addEventListener('message', () => { arrived = true; }, { once: true });
+  const sentAt = performance.now();
+  a.send({ t: 'follow', chat: long, id: 99 });
+  let last = sentAt;
+  let stalled = 0;
+  let answered = 0;
+  for (let id = 1000; !arrived && performance.now() - sentAt < 30000; id++) {
+    b.send({ t: 'list', id });
+    for (;;) { const got = await b.next(5000); if (!got || (got.m.t === 'reply' && got.m.id === id)) { answered += got ? 1 : 0; break; } }
+    const at = performance.now();
+    stalled = Math.max(stalled, at - last);
+    last = at;
+  }
+  const aTook = performance.now() - sentAt;
+  let aUpdate = null;
+  for (;;) { const got = await a.next(); if (!got) { break; } if (got.m.t === 'update') { aUpdate = got; } if (got.m.t === 'reply' && got.m.id === 99) { break; } }
+  console.log(`compressing: the whole chat went out after ${aTook.toFixed(0)} ms; meanwhile ${answered} answers to another phone, the longest wait ${stalled.toFixed(0)} ms`);
+  check('compressing a whole chat does not hold up the hub', answered >= 3 && stalled < 600, `${answered} answers, longest wait ${stalled.toFixed(0)} ms of ${aTook.toFixed(0)}`);
+  check('...and the compressed chat arrives whole', !!aUpdate && aUpdate.packed && aUpdate.m.msg.items.length === N && same(aUpdate.m.msg.items[N - 1], ITEMS[N - 1]));
+  a.ws.close();
+  b.ws.close();
+
   // An older page or app that says nothing: the whole chat in one message, as before.
   const plain = await connect(phone, {});
   const whole = await plain.ask({ t: 'follow', chat: long });

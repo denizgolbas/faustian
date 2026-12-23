@@ -394,16 +394,36 @@ const TAIL_FIRST = 60;
 /**
  * A message to a phone. A long one (a whole chat is megabytes of text) is compressed before it is
  * encrypted, for a phone that said it unpacks (`z` in `auth`): a tunnel carries a few hundred
- * kilobytes a second, so the size is what opening a chat costs. Returns the bytes sent.
+ * kilobytes a second, so the size is what opening a chat costs.
+ *
+ * Compressing megabytes takes from a fraction of a second to several, so it is done off the hub's
+ * thread (zlib's thread pool): the hub goes on serving every other phone, window and client
+ * meanwhile. Messages to one phone still go in the order they were given: while one is being
+ * compressed, those after it wait behind it. Gives a promise of the bytes sent.
  */
 function sendPhone(phone, msg) {
-  if (!phone.channel) { return 0; }
+  if (!phone.channel) { return Promise.resolve(0); }
   if (msg.t === 'update' && msg.msg && typeof msg.msg === 'object') { msg = { ...msg, msg: { ...msg.msg, ui: PHONE_UI } }; }
-  let out = msg;
-  if (phone.packs) {
-    const text = JSON.stringify(msg);
-    if (text.length > PACK_FROM) { out = { t: 'z', d: zlib.deflateSync(Buffer.from(text, 'utf8')).toString('base64') }; }
-  }
+  const text = phone.packs ? JSON.stringify(msg) : '';
+  const big = text.length > PACK_FROM;
+  // Nothing to compress and nothing waiting ahead of it: sent now.
+  if (!big && !phone.sending) { return Promise.resolve(putPhone(phone, msg)); }
+  phone.sending = (phone.sending || 0) + 1;
+  // Started at once, so several long messages are compressed side by side; sent in turn.
+  const packed = big ? deflate(Buffer.from(text, 'utf8')) : null;
+  const done = (phone.queue || Promise.resolve()).then(async () => {
+    let out = msg;
+    if (packed) { try { out = { t: 'z', d: (await packed).toString('base64') }; } catch { out = msg; } }
+    return putPhone(phone, out);
+  }).finally(() => { phone.sending--; });
+  phone.queue = done.catch(() => 0);
+  return done;
+}
+const deflate = require('util').promisify(zlib.deflate);
+
+/** Encrypts a message and sends it; the bytes sent (none to a phone that has gone). */
+function putPhone(phone, out) {
+  if (!phone.channel || phone.conn.closed) { return 0; }
   const frame = JSON.stringify(phone.channel.wrap(out));
   phone.conn.send(frame);
   return frame.length;
@@ -645,7 +665,7 @@ async function onPhoneMessage(phone, m) {
         const part = await chatTail(w, pages.TAIL);
         const windowMs = Date.now() - asked;
         if (part.ok) {
-          const bytes = sendPhone(phone, { t: 'update', chat: m.chat, msg: part.data });
+          const bytes = await sendPhone(phone, { t: 'update', chat: m.chat, msg: part.data });
           log('phone chat opened', { device: phone.device.id, items: part.data.order.length, sent: part.data.items.length, bytes, first: bytes, firstMs: Date.now() - asked, packed: !!phone.packs, paged: true, windowMs });
         }
         reply({ ok: part.ok, error: part.error });
@@ -663,11 +683,12 @@ async function onPhoneMessage(phone, m) {
           // The end of the chat first, which is what the phone shows, so it is there at once; the
           // items before it follow as an ordinary round of changes that says how many it puts above.
           const cut = all.length - TAIL_FIRST;
-          first = sendPhone(phone, { t: 'update', chat: m.chat, msg: { ...full.data, order: order.slice(cut), items: all.slice(cut) } });
-          firstMs = Date.now() - asked;
-          bytes = first + sendPhone(phone, { t: 'update', chat: m.chat, msg: { type: 'update', full: false, meta: full.data.meta, order, items: all.slice(0, cut), earlier: cut } });
+          const rest = sendPhone(phone, { t: 'update', chat: m.chat, msg: { ...full.data, order: order.slice(cut), items: all.slice(cut) } }).then((n) => { first = n; firstMs = Date.now() - asked; });
+          bytes = await sendPhone(phone, { t: 'update', chat: m.chat, msg: { type: 'update', full: false, meta: full.data.meta, order, items: all.slice(0, cut), earlier: cut } });
+          await rest;
+          bytes += first;
         } else {
-          bytes = first = sendPhone(phone, { t: 'update', chat: m.chat, msg: full.data });
+          bytes = first = await sendPhone(phone, { t: 'update', chat: m.chat, msg: full.data });
           firstMs = Date.now() - asked;
         }
         // How long the window took, how much went out, and how long until the first of it did:
@@ -683,7 +704,7 @@ async function onPhoneMessage(phone, m) {
       if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
       const asked = Date.now();
       const part = await chatEarlier(w, String(m.before || ''), pages.count(m.n, pages.PAGE));
-      const bytes = reply({ ok: part.ok, error: part.error, data: part.data });
+      const bytes = await reply({ ok: part.ok, error: part.error, data: part.data });
       if (part.ok) { log('phone chat page', { device: phone.device.id, sent: part.data.items.length, before: part.data.before, bytes, windowMs: Date.now() - asked }); }
       return;
     }
