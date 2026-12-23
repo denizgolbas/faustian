@@ -214,7 +214,7 @@
       const r = el('span', 'faustian-ring');
       r.style.setProperty('--used', `${a.used}%`);
       r.style.setProperty('--ring', a.used >= 100 ? 'var(--vscode-faustian-err)' : a.color);
-      if (TOOLS.includes(a.tool)) { const i = document.createElement('img'); i.src = `./faustian-logos/${a.tool}.svg`; i.alt = ''; r.append(i); }
+      if (TOOLS.includes(a.tool)) { const i = document.createElement('img'); i.src = `./faustian-logos/${a.tool}.svg`; i.alt = ''; if (a.tool === 'grok' || a.tool === 'opencode') { i.className = 'faustian-mono'; } r.append(i); }
       r.title = `${a.label} · %${a.used}`;
       return r;
     }));

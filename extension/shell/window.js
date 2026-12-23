@@ -135,6 +135,8 @@ class Shell {
     if (m.type === 'newChat') { this.deps.newChat(); return; }
     if (m.type === 'decide' && typeof m.chat === 'string' && typeof m.item === 'string') { this.deps.decide(m.chat, m.item, ['allow_once', 'allow_always', 'reject_once'].includes(m.kind) ? m.kind : 'allow_once'); return; }
     if (m.type === 'openChat' && typeof m.chat === 'string') { this.deps.openChat(m.chat); return; }
+    // The answer to an agent's question on a work item (Pano's SORU card).
+    if (m.type === 'answer' && typeof m.project === 'string' && typeof m.item === 'string' && typeof m.text === 'string' && m.text.trim() && m.text.length <= 4000 && this.deps.answer) { this.deps.answer(m.project, m.item, m.text.trim()); return; }
     if (m.type === 'timing') { this.deps.log('shell timing', { mounted: Number(m.mounted) || 0, painted: Number(m.painted) || 0 }); }
   }
 

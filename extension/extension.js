@@ -2115,7 +2115,7 @@ function shellSummary() {
     const lastTool = [...ss.items].reverse().find((i) => i.kind === 'tool');
     const first = ss.items[0];
     return {
-      id: ss.id, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state,
+      id: ss.id, sessionId: ss.sessionId, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state,
       tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
@@ -2124,12 +2124,31 @@ function shellSummary() {
       last: ss.items.length ? ss.items[ss.items.length - 1].time || null : null,
       ctx: ss.usage && ss.usage.size ? Math.round((ss.usage.used * 100) / ss.usage.size) : null,
       links: linkedTo(ss).length,
-      live: ask ? { verb: 'İzin istiyor', what: String(ask.title || '').slice(0, 80) } : lastTool && lastTool.status !== 'completed' ? { verb: 'Çalışıyor', what: String(lastTool.title || '').slice(0, 80) } : null,
+      live: ask ? { verb: 'İzin istiyor', what: String(ask.title || '').slice(0, 80) } : lastTool && lastTool.status !== 'completed' ? shellLive(lastTool) : null,
       trail: tools.slice(-14).map(kindOf),
       subagents: ss.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
       ask: ask ? { item: ask.id, title: String(ask.title || '').slice(0, 120), detail: String(ask.detail || '').slice(0, 200) } : null,
     };
   });
+  // Questions agents asked on work items (ITEM: ask, item.ask): Pano's SORU cards. Each names the
+  // item and the chat that asked; the chat's card shows it is waiting for the answer.
+  const questions = [];
+  for (const p of workitems.projects.values()) {
+    for (const it of p.items || []) {
+      const q = it.runtime && it.runtime.question;
+      if (!q || !q.text || it.error) { continue; }
+      const worker = (it.runtime.chats || []).filter((c) => c.role === 'worker').pop() || null;
+      const chat = worker ? chatsNow.find((c) => c.sessionId === worker.sessionId) : null;
+      questions.push({
+        project: String(p.id), item: String(it.id), title: String(it.title || '').slice(0, 120), text: String(q.text).slice(0, 400), at: Number(q.at) || null,
+        projectTitle: String(p.title || '').slice(0, 40), chat: chat ? chat.id : null, name: chat ? chat.name : String(worker && worker.nickname || '').slice(0, 40),
+        tool: chat ? chat.tool : '', account: chat ? chat.account : '', toolName: chat ? chat.toolName : '', color: chat ? chat.color : TOOL_COLORS.claude,
+      });
+      if (chat) { chat.asking = true; }
+    }
+  }
+  questions.sort((x, y) => (y.at || 0) - (x.at || 0));
+  for (const c of chatsNow) { delete c.sessionId; }
   const accounts = loadAccounts().map((a) => {
     const status = statuses.get(a.id) || {};
     const wins = status.windows || [];
@@ -2154,12 +2173,25 @@ function shellSummary() {
   return {
     chats: chatsNow,
     accounts,
-    badges: { ajanlar: chatsNow.filter((c) => c.state === 'permission').length },
+    questions: questions.slice(0, 6),
+    badges: { ajanlar: chatsNow.filter((c) => c.state === 'permission').length + questions.length },
     stats: { turns: rows.length, tokens, accountsUsed: new Set(rows.map((r) => r.account)).size, hours, tokenHours, busyHours: shellHistory('busy', chatsNow.filter((c) => c.state === 'running' || c.state === 'permission').length), waitHours: shellHistory('wait', chatsNow.filter((c) => c.ask).length) },
     machines: { here: os.hostname().replace(/\.local$/, '').slice(0, 40), others: machines ? machines.list.map((m) => ({ name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere })) : [] },
     memory: { total: os.totalmem(), free: os.freemem(), parts: resourcesui.breakdown() },
     jobs: shellJobs,
   };
+}
+
+/**
+ * What a running tool call is doing, as Pano's card says it: a verb for its kind, then the file's
+ * name (edit, read, ...) or the command (execute), else its title.
+ */
+const LIVE_VERBS = { edit: 'Düzenliyor', delete: 'Siliyor', move: 'Taşıyor', read: 'Okuyor', search: 'Arıyor', execute: 'Çalıştırıyor', fetch: 'İndiriyor', think: 'Düşünüyor' };
+function shellLive(tool) {
+  const file = (tool.locations || []).map((l) => l && l.path).find(Boolean);
+  const command = tool.toolKind === 'execute' ? String(tool.input || '').split('\n')[0] || String(tool.title || '') : '';
+  const what = file && ['edit', 'delete', 'move', 'read'].includes(tool.toolKind) ? path.basename(file) : command || String(tool.title || '');
+  return { verb: LIVE_VERBS[tool.toolKind] || 'Çalışıyor', what: what.slice(0, 80) };
 }
 
 /**
@@ -2247,9 +2279,11 @@ function activate(context) {
   registerViewers(context, log);
   shell = new (require('./shell/window').Shell)(context, {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
+    answer: (project, item, text) => { const p = workitems.projects.get(project); const it = p && p.items.find((x) => x.id === item); if (it) { workitems.act('answer', { p, it, text }); } },
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
   });
   shell.activate();
+  context.subscriptions.push(workitems.onChange(() => { if (shell) { shell.refresh(); } }));
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();
   context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(syncTabColor), vscode.window.tabGroups.onDidChangeTabGroups(syncTabColor));

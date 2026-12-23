@@ -27,7 +27,9 @@
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
   const TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'deepseek'];
-  const logo = (tool) => { const i = document.createElement('img'); if (TOOLS.includes(tool) && state.logoBase) { i.src = `${state.logoBase}${tool}.svg`; } i.alt = ''; return i; };
+  /** Logos drawn in the text colour (currentColor), which an <img> shows black: lightened in dark themes (shell.css). */
+  const MONO = ['grok', 'opencode'];
+  const logo = (tool) => { const i = document.createElement('img'); if (TOOLS.includes(tool) && state.logoBase) { i.src = `${state.logoBase}${tool}.svg`; } if (MONO.includes(tool)) { i.className = 'mono'; } i.alt = ''; return i; };
   const initials = (name) => String(name).split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toLocaleUpperCase('tr');
   const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
   const since = (ms) => { if (!ms) { return ''; } const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`; };
@@ -92,7 +94,8 @@
     g.firstChild.style.fontWeight = '600';
     g.lastChild.style.fontSize = '11.5px';
     head.append(av(c), g, el('span', 'tag wait', 'İZİN'));
-    card.append(head, el('div', 'what', c.ask.title || c.title));
+    // The card's line is what the agent is after; the command itself is in the box under it.
+    card.append(head, el('div', 'what', c.ask.title && c.ask.title !== c.ask.detail ? c.ask.title : c.title || c.ask.title));
     if (c.ask.detail) { const box = el('div', 'cmdbox mono'); box.append(el('span', 'p', '$'), el('span', 'ell', c.ask.detail)); card.append(box); }
     const acts = el('div', 'acts');
     acts.append(btn('Bir kez izin ver', 'primary', () => decide(c, 'allow_once')), btn('Hep izin ver', '', () => decide(c, 'allow_always')), btn('Reddet', 'ghost', () => decide(c, 'reject_once')), el('span', 'grow'));
@@ -102,20 +105,50 @@
     return card;
   }
 
+  /** An agent's question on a work item: quick answers, or one written in place. */
+  function questionCard(q) {
+    const card = el('div', 'card waitcard');
+    const head = el('div', 'who');
+    const g = el('div', 'grow');
+    g.append(el('div', null, q.name || q.title), el('div', 'faint', [q.toolName, q.account, q.projectTitle].filter(Boolean).join(' · ')));
+    g.firstChild.style.fontWeight = '600';
+    g.lastChild.style.fontSize = '11.5px';
+    head.append(av({ name: q.name || q.title, color: q.color, tool: q.tool }), g, el('span', 'tag wait', 'SORU'));
+    card.append(head, el('div', 'what', q.text), el('div', 'faint item-of', q.title));
+    const answer = (text) => vscode.postMessage({ type: 'answer', project: q.project, item: q.item, text });
+    const acts = el('div', 'acts');
+    const write = el('div', 'answer');
+    write.hidden = true;
+    const input = el('input');
+    input.type = 'text';
+    input.placeholder = 'Cevabın…';
+    input.maxLength = 4000;
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && input.value.trim()) { answer(input.value.trim()); input.disabled = true; } if (e.key === 'Escape') { write.hidden = true; } });
+    write.append(input);
+    acts.append(btn('Evet', 'primary', () => answer('Evet')), btn('Hayır', '', () => answer('Hayır')));
+    const own = el('button', 'btn sm ghost', 'Cevap yaz…');
+    own.type = 'button';
+    own.addEventListener('click', () => { write.hidden = false; input.focus(); });
+    acts.append(own, el('span', 'grow'));
+    if (q.chat) { const go = btn('Sohbete git →', 'ghost'); go.addEventListener('click', () => vscode.postMessage({ type: 'openChat', chat: q.chat })); acts.append(go); }
+    card.append(acts, write);
+    return card;
+  }
+
   const STATE_TAG = { permission: ['wait', 'BEKLİYOR'], running: ['run', 'ÇALIŞIYOR'], starting: ['run', 'BAŞLIYOR'], idle: ['idle', 'BOŞTA'], sleeping: ['idle', 'UYUYOR'], ended: ['idle', 'BİTTİ'], failed: ['idle', 'HATA'] };
   function agentCard(c) {
     const card = el('div', `card ag${c.state === 'ended' ? ' done' : ''}`);
     const hd = el('div', 'hd');
     const g = el('div', 'grow');
     g.append(el('div', 'nm', c.name), el('div', 'sub', [c.model, c.account].filter(Boolean).join(' · ')));
-    const [tone, text] = STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
+    const [tone, text] = c.asking && c.state !== 'permission' ? ['wait', 'SORUYOR'] : c.done ? ['idle', 'BİTTİ'] : STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
     hd.append(av(c), g, el('span', `tag ${tone}`, text));
     card.append(hd, el('div', `t${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'));
     const live = el('div', 'live');
     const busy = c.state === 'running' || c.state === 'permission';
-    live.append(el('span', `dot ${c.state === 'permission' ? 'wait' : busy ? 'run' : 'idle'}`));
+    live.append(el('span', `dot ${c.state === 'permission' || c.asking ? 'wait' : busy ? 'run' : c.done ? 'run' : 'idle'}`));
     const lt = el('span', 'grow ell');
-    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else { lt.textContent = busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
+    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else { lt.textContent = c.asking ? 'Cevabını bekliyor' : c.done ? 'Bitti, özetine bak' : busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
     live.append(lt);
     card.append(live);
     if (c.trail.length) {
@@ -132,18 +165,34 @@
     return card;
   }
 
+  /** An idle agent, one line: who, which model and account, and the way to its chat. */
+  function idleRow(c) {
+    const row = el('div', 'idle-row');
+    const av1 = av(c);
+    av1.classList.add('sm');
+    const who = el('div', 'grow ell');
+    who.append(el('b', null, c.name), el('span', 'sub', [c.model, c.account].filter(Boolean).join(' · ')));
+    row.append(av1, who, btn('Sohbete git', 'sm', () => vscode.postMessage({ type: 'openChat', chat: c.id })));
+    row.addEventListener('dblclick', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
+    return row;
+  }
+
   let projectFilter = '';
   let idleOpen = false;
   function pano(s) {
     const main = el('div', 'main');
     const left = el('div', 'left');
     const now = new Date();
-    const busy = s.chats.filter((c) => c.state === 'running' || c.state === 'permission');
+    // At work: running, asking for a permission or an answer, or done with a turn of work in the last half hour.
+    for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000; }
+    const busy = s.chats.filter((c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done);
+    const working = busy.filter((c) => !c.done);
     const waiting = s.chats.filter((c) => c.ask);
+    const questions = s.questions || [];
     const projects = [...new Set(s.chats.map((c) => c.project).filter(Boolean))];
     const hello = el('div', 'hello');
     const hi = el('div');
-    const lineText = busy.length ? `${busy.length} ajan ${Math.max(1, new Set(busy.map((c) => c.project || '~')).size)} projede çalışıyor.${waiting.length ? ` ${waiting.length} tanesi seni bekliyor.` : ''}` : 'Şu an çalışan ajan yok.';
+    const lineText = working.length ? `${working.length} ajan ${Math.max(1, new Set(working.map((c) => c.project || '~')).size)} projede çalışıyor.${waiting.length + questions.length ? ` ${waiting.length + questions.length} tanesi seni bekliyor.` : ''}` : 'Şu an çalışan ajan yok.';
     hi.append(el('h1', null, `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`), el('p', null, lineText));
     const add = el('button', 'btn primary');
     add.type = 'button';
@@ -157,18 +206,19 @@
     const st = s.stats;
     const stats = el('div', 'stats');
     stats.append(
-      stat(busy.length, 'çalışıyor', 'run', line(st.busyHours || [0, 0, 0, 0, 0, 0, 0, busy.length], '--ok')),
-      stat(waiting.length, 'seni bekliyor', 'wait', line(st.waitHours || [0, 0, 0, 0, 0, 0, 0, waiting.length], '--wait')),
+      stat(working.length, 'çalışıyor', 'run', line(st.busyHours || [0, 0, 0, 0, 0, 0, 0, working.length], '--ok')),
+      stat(waiting.length + questions.length, 'seni bekliyor', 'wait', line(st.waitHours || [0, 0, 0, 0, 0, 0, 0, waiting.length + questions.length], '--wait')),
       stat(st.turns, 'tur bitti bugün', null, columns(st.hours)),
-      stat(tokensText(st.tokens), `token · ${st.accountsUsed} hesap`, null, line(st.tokenHours || st.hours, '--a-violet')),
+      stat(tokensText(st.tokens), `token · ${st.accountsUsed} hesapta`, null, line(st.tokenHours || st.hours, '--a-violet')),
     );
     left.append(stats);
 
     const w = el('div');
-    w.append(sec('Seni bekliyor', waiting.length, 'wait', el('span', 'faint', s.phones ? 'Telefona da gönderildi' : '')));
+    w.append(sec('Seni bekliyor', waiting.length + questions.length, 'wait', el('span', 'faint', s.phones ? 'Telefona da gönderildi' : '')));
     const waits = el('div', 'waits');
-    if (!waiting.length) { waits.classList.add('one'); waits.append(el('div', 'empty', 'Şu an seni bekleyen bir ajan yok.')); }
+    if (!waiting.length && !questions.length) { waits.classList.add('one'); waits.append(el('div', 'empty', 'Şu an seni bekleyen bir ajan yok.')); }
     for (const c of waiting) { waits.append(waitCard(c)); }
+    for (const q of questions) { waits.append(questionCard(q)); }
     w.append(waits);
     left.append(w);
 
@@ -180,13 +230,13 @@
       ch.addEventListener('click', () => { projectFilter = p; draw(); });
       filters.append(ch);
     }
-    r.append(sec('Çalışıyor', busy.length, 'run', projects.length ? filters : null));
+    const shown = busy.filter((c) => !projectFilter || c.project === projectFilter);
+    r.append(sec('Çalışıyor', shown.length, 'run', projects.length ? filters : null));
     // Only the agents at work here; the idle ones wait folded in their own group below.
     const inProject = (c) => !projectFilter || c.project === projectFilter;
     const grid = el('div', 'grid');
-    const working = busy.filter(inProject);
-    if (!working.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(el('div', 'empty', s.chats.length ? 'Şu an çalışan ajan yok.' : 'Açık sohbet yok. Yeni bir ajan başlat.')); }
-    for (const c of working) { grid.append(agentCard(c)); }
+    if (!shown.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(el('div', 'empty', s.chats.length ? 'Şu an çalışan ajan yok.' : 'Açık sohbet yok. Yeni bir ajan başlat.')); }
+    for (const c of shown) { grid.append(agentCard(c)); }
     r.append(grid);
     left.append(r);
     const idle = s.chats.filter((c) => !busy.includes(c) && inProject(c));
@@ -198,7 +248,7 @@
       head.append(el('span', 'chev', idleOpen ? '▾' : '▸'), el('span', 'dot idle'), el('b', null, 'Boşta'), el('span', 'cnt', idle.length));
       head.addEventListener('click', () => { idleOpen = !idleOpen; draw(); });
       box.append(head);
-      if (idleOpen) { const ig = el('div', 'grid'); for (const c of idle) { ig.append(agentCard(c)); } box.append(ig); }
+      if (idleOpen) { const list = el('div', 'idle-list'); for (const c of idle) { list.append(idleRow(c)); } box.append(list); }
       left.append(box);
     }
 
