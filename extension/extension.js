@@ -2300,6 +2300,8 @@ function attachPanel(context, session, panel) {
     session.close();
     agentLink.detach(session);
     open.delete(session.id);
+    // The preview showed this chat: it lets go of its files (the chat in front, if any, shows its own).
+    if (preview) { preview.forgetChat(session.id); syncPreview(); }
     remote.chatsChanged();
     saveOpenChats();
     syncTabColor();

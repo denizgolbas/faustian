@@ -169,6 +169,23 @@ async function main() {
     check('still no tab', created.length === 0);
   }
 
+  // ---- the chat shown was closed: no chat now, not its files
+  {
+    preview.show({ id: 'c1', sessionId: 's1', title: 'Sohbet', color: '', cwd: os.tmpdir() }, [path.join(ROOT, 'package.json')], undefined, 'sim:UDID-1', null);
+    preview.forgetChat('c2');
+    check('another chat closed: the preview keeps the chat it shows', preview.current.chat && preview.current.chat.id === 'c1' && preview.current.files.length === 1);
+    shell.posted.length = 0;
+    preview.forgetChat('c1');
+    const state = shell.posted.find((m) => m.op === 'pv' && m.msg.type === 'state');
+    check('its chat closed: no chat and none of its files, sent to the page at once', preview.current.chat === null && preview.current.files.length === 0 && state && state.msg.chat === null && state.msg.files.length === 0 && state.msg.browsers.length === 0, state && state.msg);
+    check('a device picked to watch stays picked', preview.current.select === 'sim:UDID-1');
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'previewview.js'), 'utf8');
+    const tr = require('../i18n').tables().tr;
+    check('with no chat the page says so, not "Bu sohbet henüz dosya üretmedi"', /T\(state\.chat \? 'previewEmpty' : 'previewNoChat'\)/.test(page) && /T\(state\.chat \? 'previewEmptySims' : 'previewNoChatSims'\)/.test(page) && /^Açık sohbet yok\./.test(tr.previewNoChat) && /^Açık sohbet yok\./.test(tr.previewNoChatSims) && !/sohbet henüz/.test(tr.previewNoChat + tr.previewNoChatSims));
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    check('a chat closing tells the preview', /open\.delete\(session\.id\);\n[^\n]*\n\s*if \(preview\) \{ preview\.forgetChat\(session\.id\); syncPreview\(\); \}/.test(ext));
+  }
+
   // ---- the page loaded again, the shell closed
   {
     shell.posted.length = 0;
