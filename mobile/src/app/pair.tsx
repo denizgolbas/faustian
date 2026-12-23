@@ -44,7 +44,7 @@ export default function Pair() {
     const known = link.computers.find((c) => c.fp === parsed.fingerprint);
     if (known || !parsed.code) {
       busy.current = false;
-      if (known) { link.select(known.fp); router.replace(`/computer/${encodeURIComponent(known.fp)}`); } else { setStep({ kind: 'failed', message: W.badCode }); }
+      if (known) { link.select(known.fp); router.dismissTo('/'); } else { setStep({ kind: 'failed', message: W.badCode }); }
       return;
     }
     setStep({ kind: 'pairing' });
@@ -56,7 +56,7 @@ export default function Pair() {
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       await link.addPaired(computer, connection);
-      router.dismissTo(`/computer/${encodeURIComponent(computer.fp)}`);
+      router.dismissTo('/');
     } catch (err) {
       setStep({ kind: 'failed', message: err instanceof PairError ? MESSAGES[err.reason] : W.offline });
     } finally {

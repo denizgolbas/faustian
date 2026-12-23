@@ -5,6 +5,7 @@
 //   node scripts/fake-computer.js            (loopback: simulators on this Mac)
 //   node scripts/fake-computer.js --lan      (also on the local network, for a phone)
 //   node scripts/fake-computer.js --link-port 8719   (for scripts/e2e.js)
+//   node scripts/fake-computer.js --name 'Demo Mac'  (a neutral name for screenshots)
 // Press Ctrl-C to stop; the scratch home is removed.
 const fs = require('fs');
 const os = require('os');
@@ -17,6 +18,8 @@ const platform = require('../../extension/platform');
 const lan = process.argv.includes('--lan');
 /** `--link-port 8719`: serves a fresh pairing link at http://127.0.0.1:8719/ (the end-to-end flows ask for one). */
 const linkPort = Number(process.argv[process.argv.indexOf('--link-port') + 1]) || 0;
+/** `--name "Demo Mac"`: the name the computer gives itself, instead of this Mac's own name (for screenshots). */
+const name = process.argv.includes('--name') ? String(process.argv[process.argv.indexOf('--name') + 1] || '') : '';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The chats' contents. Deli Recep's has every item kind (src/chat/fixtures/all-kinds.json) and
@@ -47,7 +50,10 @@ async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-fake-computer-'));
   const sock = platform.hubSocket(home);
   const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '86400000' };
-  const hub = spawn(process.execPath, [path.join(__dirname, '..', '..', 'extension', 'remote', 'hub.js')], { env, stdio: 'inherit' });
+  // A given name replaces os.hostname() in the hub, through a preload in the scratch home.
+  const preload = path.join(home, 'name.js');
+  if (name) { fs.writeFileSync(preload, `require('os').hostname = () => ${JSON.stringify(name)};\n`); }
+  const hub = spawn(process.execPath, [...(name ? ['-r', preload] : []), path.join(__dirname, '..', '..', 'extension', 'remote', 'hub.js')], { env, stdio: 'inherit' });
   const stop = () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* busy */ } process.exit(0); };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

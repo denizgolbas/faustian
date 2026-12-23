@@ -141,6 +141,8 @@ export async function pair(link: PairLink, opts: { name: string; client: ClientI
 export class Connection {
   status: Status = 'offline';
   via: 'wifi' | 'tunnel' | undefined;
+  /** The address in use while connected: which way the phone reaches the computer. */
+  url = '';
   api = 1;
   features: string[] = [];
   chats: ChatSummary[] = [];
@@ -199,6 +201,7 @@ export class Connection {
     this.sock = s;
     this.chan = channel(keys);
     this.via = isTunnel(url) ? 'tunnel' : 'wifi';
+    this.url = url;
     s.onmessage = (e) => {
       if (this.sock !== s || !this.chan) { return; }
       let frame: unknown;

@@ -36,6 +36,12 @@ interface LinkState {
   retry(): void;
   /** Hears a followed chat's updates; returns the function that stops hearing them. */
   onUpdate(chat: string, fn: UpdateListener): () => void;
+  /**
+   * Follows a chat for one screen: the computer sends it whole, then its changes. Several screens
+   * may follow the same chat (Şimdi's waiting card and the chat itself); it is unfollowed when the
+   * last one lets go. Returns the function that lets go.
+   */
+  follow(chat: string): () => void;
 }
 
 const Ctx = createContext<LinkState | null>(null);
@@ -124,6 +130,24 @@ export function LinkProvider({ children }: { children: ReactNode }) {
     return () => { set.delete(fn); if (!set.size) { listeners.current.delete(chat); } };
   }, []);
 
+  const follows = useRef(new Map<string, number>());
+  // A new connection follows nothing yet: the screens ask again.
+  useEffect(() => { follows.current = new Map(); }, [connection]);
+  const follow = useCallback((chat: string) => {
+    const conn = connection;
+    follows.current.set(chat, (follows.current.get(chat) || 0) + 1);
+    conn?.request({ t: 'follow', chat });
+    let done = false;
+    return () => {
+      if (done) { return; }
+      done = true;
+      const n = (follows.current.get(chat) || 1) - 1;
+      if (n > 0) { follows.current.set(chat, n); return; }
+      follows.current.delete(chat);
+      conn?.send({ t: 'unfollow', chat });
+    };
+  }, [connection]);
+
   // The React Compiler memoizes this object (Expo's default); a manual useMemo is not needed.
   const value: LinkState = {
     loaded,
@@ -138,6 +162,7 @@ export function LinkProvider({ children }: { children: ReactNode }) {
     forget,
     retry,
     onUpdate,
+    follow,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
