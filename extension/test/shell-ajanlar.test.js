@@ -341,6 +341,28 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  // ---- the new agent dialog: a signed-out account starts nothing, its sign-in is offered
+  {
+    const signedIn = [];
+    const usage = { a1: { signedIn: false, read: true }, a2: { signedIn: true, read: true }, a3: { signedIn: false, read: false } };
+    const { area, deps } = await started({ usageOf: (a) => usage[a.id], signIn: (a) => signedIn.push(a.id) });
+    area.openNew('');
+    const r = await area.startNew({ account: 'a1', task: 'x' });
+    check('a signed-out account: refused, no chat made', /oturumu kapalı/.test(r.error || '') && !deps.made, r);
+    check('an account not read yet is not refused for it', (await area.startNew({ account: 'a3', task: 'x' })).ok);
+    check('a signed-in account starts', (await area.startNew({ account: 'a2', task: 'x' })).ok);
+    check('another computer asks there: not refused here', (await area.startNew({ account: 'a1', where: 'mac-mini' })).error === 'Bilgisayar bulunamadı.');
+    area.onMessage({ op: 'newSignIn', account: 'a1' });
+    area.onMessage({ op: 'newSignIn', account: 'zz' });
+    area.onMessage({ op: 'newSignIn', account: 5 });
+    check('"Giriş yap" in the dialog runs the account\'s sign-in, for a known account only', signedIn.join() === 'a1', signedIn);
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    check('page: a signed-out card says "Oturum kapalı"', /a\.expired \? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı'/.test(page));
+    check('page: with it picked the start button is "Giriş yap" and ⌘⏎ starts nothing', /out \? btn\('Giriş yap', 'primary', \(\) => post\(\{ op: 'newSignIn', account: account\.id \}\)\)/.test(page) && /nw\.where === 'here' && signedOut\(nw\.data\.accounts\.find[^\n]*return; \}/.test(page));
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    check('a sign-in that finishes updates an open dialog\'s cards', (ext.match(/if \(ajanlar\) \{ ajanlar\.accountsChanged\(\); \}/g) || []).length >= 3 && /signIn: \(account\) => signIn\(account\)/.test(ext));
+  }
+
   // ---- what the shell's own buttons in a chat may send
   {
     check('skin: undo and open at a line are passed', validSkinMsg({ type: 'revert', item: 't1', index: 0 }) && validSkinMsg({ type: 'openAt', path: 'src/a.js', line: 3 }) && validSkinMsg({ type: 'openAt', path: 'src/a.js', line: null }));
