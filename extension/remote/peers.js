@@ -23,6 +23,9 @@ const hs = require('./handshake');
 const grantsOf = require('../link/machines');
 const files = require('./files');
 const platform = require('../platform');
+
+/** An access time that does not end (expiryHours 0): the latest time a Date holds. */
+const NEVER = 8.64e15;
 const mdns = require('./mdns');
 
 /** What the wire speaks; a call the other side does not know is answered `unknown-op`. */
@@ -76,7 +79,8 @@ function create(hub) {
   }
 
   /** What the windows set: machine access, the settings of faustian.machines.*. */
-  let access = { on: false, expiresAt: 0 };
+  /** `kept`: the time ran out with whenExpired 'pairing', so linked computers are still taken. */
+  let access = { on: false, expiresAt: 0, kept: false };
   let settings = { expiryHours: 12, agentReach: 'ask', outboxHours: 1, privateNetworks: false, discovery: true, denyFiles: [], name: '' };
   /** The one pairing in progress on this side, as the target: `{code, expires, window, owner}`. */
   let pairing = null;
@@ -132,23 +136,28 @@ function create(hub) {
   /** Whether this hub takes computers now: machine access on, or a link kept accepting. */
   function listening() {
     if (access.on && now() > access.expiresAt) { accessOff('expired'); }
-    return access.on || links.some((l) => l.keepAccepting);
+    return access.on || (access.kept && links.length > 0) || links.some((l) => l.keepAccepting);
   }
 
   function accessOn(hours, ms) {
     const wasOn = access.on;
     // `ms`: a shorter time, for tests of the expiry.
-    access = { on: true, expiresAt: now() + (Number(ms) > 0 ? Number(ms) : Math.max(1, Number(hours) || settings.expiryHours || 12) * 3600 * 1000) };
+    // 0 hours (asked, or the setting when none is asked): on until it is turned off.
+    const h = hours === undefined || hours === null ? Number(settings.expiryHours) : Number(hours);
+    access = { on: true, kept: false, expiresAt: Number(ms) > 0 ? now() + Number(ms) : h === 0 ? NEVER : now() + Math.max(1, h || 12) * 3600 * 1000 };
     if (!wasOn) { log('computer access on', { until: new Date(access.expiresAt).toISOString() }); }
     hub.syncMethods();
     changed();
   }
 
   function accessOff(why) {
-    if (!access.on) { return; }
-    access = { on: false, expiresAt: 0 };
+    if (!access.on && !access.kept) { return; }
+    // With whenExpired 'pairing' only taking new computers ends when the time is over.
+    const kept = why === 'expired' && settings.whenExpired === 'pairing';
+    access = { on: false, expiresAt: 0, kept };
     pairing = null;
-    log('computer access off', { why });
+    log('computer access off', { why, kept });
+    if (kept) { hub.syncMethods(); changed(); return; }
     // Connections the other side dialled end, unless their link is kept accepting.
     for (const l of links) {
       const s = states.get(l.id);
@@ -398,7 +407,7 @@ function create(hub) {
     if (f.t === 'mhello') {
       const l = linkById(String(f.link || ''));
       if (!l) { refuse('unknown-machine'); return; }
-      if (!access.on && !l.keepAccepting) { refuse('off', 'not accepting'); return; }
+      if (!access.on && !access.kept && !l.keepAccepting) { refuse('off', 'not accepting'); return; }
       const mine = hs.fresh();
       let k;
       try {

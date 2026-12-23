@@ -1438,6 +1438,13 @@
           "default": true,
           "description": "%cfg.updates%"
         },
+        "faustian.updateChannel": {
+          "type": "string",
+          "enum": ["build", "stable", "beta"],
+          "enumDescriptions": ["%cfg.updateChannel.build%", "%cfg.updateChannel.stable%", "%cfg.updateChannel.beta%"],
+          "default": "build",
+          "description": "%cfg.updateChannel%"
+        },
         "faustian.agentNames": {
           "type": "string",
           "enum": [
@@ -1543,9 +1550,16 @@
         "faustian.remote.expiryHours": {
           "type": "number",
           "default": 12,
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 168,
           "description": "%cfg.remote.expiryHours%"
+        },
+        "faustian.remote.whenExpired": {
+          "type": "string",
+          "enum": ["all", "pairing"],
+          "enumDescriptions": ["%cfg.remote.whenExpired.all%", "%cfg.remote.whenExpired.pairing%"],
+          "default": "all",
+          "description": "%cfg.remote.whenExpired%"
         },
         "faustian.remote.keepAwake": {
           "type": "boolean",
@@ -1587,7 +1601,7 @@
         "faustian.machines.expiryHours": {
           "type": "number",
           "default": 12,
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 168,
           "description": "%cfg.machines.expiryHours%"
         },

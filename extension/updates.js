@@ -1,6 +1,7 @@
 // Tells you when a newer Faustian is out. It reads the public release list of the repository this
 // build came from (no account, nothing about you is sent) and compares release dates, so a build on
-// the prerelease channel hears of every newer release and a stable build only of stable ones.
+// the prerelease channel hears of every newer release and a stable build only of stable ones, unless
+// another channel is chosen (faustian.updateChannel).
 // Installing stays in your hands: Faustian points you to the download and says how to put it in place.
 // On Windows it can also put it in place itself, after you quit (see winupdate.js).
 const vscode = require('vscode');
@@ -38,11 +39,13 @@ const versionOf = (release) => release.tag_name.replace(/^v/, '');
  * so a renumbering (an alpha after betas) cannot hide a newer build. A build that is not in the list
  * (a local build) is never offered anything.
  */
-function newerRelease(list, version) {
+function newerRelease(list, version, channel = 'build') {
   const mine = list.find((release) => versionOf(release) === version);
   if (!mine) { return { mine: null, newer: null }; }
+  // The channel chosen (faustian.updateChannel), or the one this build came from.
+  const betas = channel === 'beta' || (channel !== 'stable' && mine.prerelease);
   const top = list
-    .filter((release) => mine.prerelease || !release.prerelease)
+    .filter((release) => betas || !release.prerelease)
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
   const newer = top && versionOf(top) !== version && Date.parse(top.published_at) > Date.parse(mine.published_at) ? top : null;
   return { mine, newer };
@@ -122,7 +125,7 @@ function start(context, log) {
     if (!byHand && !vscode.workspace.getConfiguration('faustian').get('checkForUpdates', true)) { item.hide(); return; }
     let result;
     try {
-      result = newerRelease(await fetchReleases(repo), version);
+      result = newerRelease(await fetchReleases(repo), version, vscode.workspace.getConfiguration('faustian').get('updateChannel', 'build'));
     } catch (error) {
       log('update check failed', { error: error.message });
       if (byHand) { vscode.window.showWarningMessage(t('updateFailed', error.message)); }
@@ -152,7 +155,7 @@ function start(context, log) {
     { dispose: () => { clearTimeout(first); clearInterval(timer); } },
     vscode.commands.registerCommand('faustian.checkForUpdates', () => check(true)),
     vscode.commands.registerCommand('faustian.showUpdate', offer),
-    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.checkForUpdates')) { check(false); } }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.checkForUpdates') || e.affectsConfiguration('faustian.updateChannel')) { check(false); } }),
   );
 }
 

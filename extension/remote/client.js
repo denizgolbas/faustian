@@ -15,6 +15,8 @@ const platform = require('../platform');
 const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
+/** An access time that does not end (expiryHours 0): the latest time a Date holds. */
+const NEVER = 8.64e15;
 const SOCK = platform.hubSocket(HOME);
 const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
@@ -153,7 +155,9 @@ async function sendConfig(turningOn) {
     namedHostname: cfg.get('namedTunnelHostname', ''),
     namedToken: (await host.context.secrets.get(SECRET)) || '',
   };
-  if (turningOn) { config.expiresAt = Date.now() + Math.max(1, cfg.get('expiryHours', 12)) * 3600 * 1000; }
+  config.whenExpired = cfg.get('whenExpired', 'all') === 'pairing' ? 'pairing' : 'all';
+  // 0 hours: on until it is turned off (the latest time a Date holds).
+  if (turningOn) { const hours = Number(cfg.get('expiryHours', 12)); config.expiresAt = hours === 0 ? NEVER : Date.now() + Math.max(1, hours || 12) * 3600 * 1000; }
   send({ t: 'config', config });
 }
 
@@ -372,7 +376,7 @@ function showStatus() {
   // Phones, then other computers (docs/plans/multi-machine.md): "📱 1 · 🖥 2".
   item.text = [status.on ? `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}` : '', status.machines || status.computers ? `$(vm)${status.computers ? ` ${status.computers}` : ''}` : ''].filter(Boolean).join(' · ');
   const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${x.error})` : ''}`);
-  item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
+  item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt && status.expiresAt < NEVER ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
   item.show();
 }
 
