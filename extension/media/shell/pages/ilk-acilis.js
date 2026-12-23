@@ -5,7 +5,7 @@
   'use strict';
   const F = window.FaustianShell;
   const S = F.states;
-  const { el, logo } = F;
+  const { el, svg, logo } = F;
   const MAC = navigator.platform.startsWith('Mac');
   const post = (msg) => F.postPage('ilk-acilis', msg);
 
@@ -91,7 +91,7 @@
       if (!a.signedIn) { chip.title = 'Giriş yap'; chip.addEventListener('click', () => post({ op: 'signIn', account: a.id })); }
       acs.append(chip);
     }
-    const add = el('button', 'w-ac add', '＋ Hesap ekle');
+    const add = el('button', 'w-ac add', '+ Hesap ekle');
     add.type = 'button';
     add.addEventListener('click', () => post({ op: 'add' }));
     acs.append(add);
@@ -127,7 +127,8 @@
     const fold = data.folders.find((f) => f.id === task.folder);
     const foldChip = el('button', 'chip');
     foldChip.type = 'button';
-    foldChip.append(document.createTextNode('📁 '), el('b', null, fold ? fold.name : 'Ev klasörü'));
+    // A drawn folder: the emoji has no glyph in Linux's usual fonts.
+    foldChip.append(svg('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }, [svg('path', { d: 'M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2.2h8.8A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z' })]), el('b', null, fold ? fold.name : 'Ev klasörü'));
     foldChip.title = 'Başka klasör';
     foldChip.addEventListener('click', () => { const i = data.folders.findIndex((f) => f.id === task.folder); if (data.folders.length) { task.folder = data.folders[(i + 1) % data.folders.length].id; draw(data); } });
     ctl.append(accChip, foldChip);
