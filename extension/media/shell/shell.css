@@ -108,7 +108,17 @@ button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .reply { flex: 1; height: 28px; border-radius: 8px; background: var(--bg0); border: 1px solid var(--line2); color: var(--tx3); display: flex; align-items: center; padding: 0 10px; font-size: 12.5px; }
 
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.ag { padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 214px; }
+.ag { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.grid { align-items: start; }
+.ag .t.faint { color: var(--tx3); }
+/* The idle agents, folded under the running ones. */
+.idle-group { margin-top: 4px; }
+.idle-head { all: unset; display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: default; padding: 4px 0; color: var(--tx2); }
+.idle-head:hover { color: var(--tx); }
+.idle-head:focus-visible { outline: 1px solid var(--ember); border-radius: 4px; }
+.idle-head .chev { width: 10px; color: var(--tx3); }
+.idle-head .cnt { color: var(--tx3); font-weight: 400; }
+.idle-group .grid { margin-top: 10px; }
 .ag .hd { display: flex; gap: 10px; align-items: center; }
 .ag .nm { font-weight: 600; font-size: 13px; }
 .ag .sub { font-size: 11.5px; color: var(--tx3); }
