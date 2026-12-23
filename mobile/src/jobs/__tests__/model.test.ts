@@ -1,10 +1,11 @@
 // What the jobs, accounts, history and code screens work out from the computer's answers.
 import {
   accountName, accountsFrom, askText, bars, byGroup, clock, dayLabel, describeCron, emptiest, fileChanges, fillsAt, firstToFill,
-  freeOrder, historyFrom, localSchedule, shiftCron, zoneGap, zoneOffset, readingsOf, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
+  freeOrder, isFull, historyFrom, localSchedule, shiftCron, zoneGap, zoneOffset, readingsOf, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
   trAtTime, trLocative, untilText, weekStrip,
 } from '../model';
 import { percent, percentIn, W } from '../../i18n';
+import { balanceLine } from '../words';
 
 const H = 3600000;
 const DAY = 24 * H;
@@ -31,6 +32,22 @@ describe('accounts', () => {
     const a = accountsFrom([acc('a', { usage: [{ name: 'winWeek', percent: 64 }] }), acc('b', { usage: [{ name: 'winWeek', percent: 22 }] }), acc('c', { usage: [{ name: 'winWeek', percent: 100 }] }), acc('d', { signedIn: false })]);
     expect(emptiest(a)).toBe('b');
     expect(emptiest(a.slice(0, 1))).toBeNull();
+  });
+
+  it('keeps an account with a zero balance usable: never full, after those with credit, its balance said', () => {
+    const list = accountsFrom([
+      acc('ds', { tool: 'deepseek', toolName: 'DeepSeek', plan: '0.00 USD', note: 'dsBalanceEmpty', balanceEmpty: true, balance: '0.00 USD' }),
+      acc('work', { usage: [{ name: 'winWeek', percent: 40 }] }),
+    ]);
+    const ds = list.find((a) => a.id === 'ds')!;
+    expect(ds.noCredit).toBe(true);
+    expect(ds.balance).toBe('0.00 USD');
+    expect(isFull(ds)).toBe(false);
+    expect(freeOrder(list).map((a) => a.id)).toEqual(['work', 'ds']);
+    expect(emptiest(list)).toBe('work');
+    expect(freeOrder(list.slice(0, 1)).map((a) => a.id)).toEqual(['ds']);
+    expect(list.find((a) => a.id === 'work')!.noCredit).toBe(false);
+    expect(balanceLine(ds)).toMatch(/0[.,]00 USD/);
   });
 
   it('says when the weekly window fills at this pace, as the desktop panel does', () => {

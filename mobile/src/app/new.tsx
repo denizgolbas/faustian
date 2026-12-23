@@ -14,7 +14,7 @@ import { CW, fill } from '../chat/text';
 import { foldersOf, type FolderList } from '../files/model';
 import { W } from '../i18n';
 import { accountName, accountsFrom, freeOrder, isFull, readingsOf, type Account } from '../jobs/model';
-import { meterName, pct, usageLine } from '../jobs/words';
+import { balanceLine, meterName, pct, usageLine } from '../jobs/words';
 import { useLink } from '../state';
 
 /** The page's limit for a photo sent to a chat (media/remote/app.js). */
@@ -127,7 +127,7 @@ export default function NewAgent() {
   const sections: Record<'account' | 'computer' | 'perm' | 'photo', Section[]> = {
     account: [{ title: CW.pickAccount, choices: (accounts || []).map((a) => ({
       label: accountName(a),
-      hint: [a.group, !a.signedIn ? CW.notSignedIn : isFull(a) ? CW.full : '', usageLine(a.usage)].filter(Boolean).join(' · '),
+      hint: [a.group, !a.signedIn ? CW.notSignedIn : isFull(a) ? CW.full : '', a.noCredit ? balanceLine(a) : usageLine(a.usage)].filter(Boolean).join(' · '),
       checked: account?.id === a.id,
       pick: () => setAccount(a),
     })) }],

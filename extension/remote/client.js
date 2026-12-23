@@ -13,6 +13,7 @@ const qr = require('./qr');
 const { transcript } = require('../link/transcript');
 const platform = require('../platform');
 const { shownStatus } = require('../usage');
+const balance = require('../balance');
 const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
@@ -263,7 +264,12 @@ async function answer(m) {
       }
       // The accounts with their limits (usage.js reads them for the accounts panel); no email or folder.
       case 'accounts':
-        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(host.statusOf ? host.statusOf(a.id) : null) })) };
+        return { ok: true, data: host.accounts().map((a) => {
+          const st = host.statusOf ? host.statusOf(a.id) : null;
+          // A zero balance is said in words too (list_accounts): the account stays usable on free models.
+          const line = balance.line(st, { lang: 'en', tool: a.tool });
+          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}) };
+        }) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
       case 'previews': case 'file': return previews.answer(m);

@@ -213,6 +213,7 @@ const en = {
   accountsInOne: '{0} accounts',
   mostFreeFirst: 'When one fills up, the most free comes first: {0}.',
   full: 'Full',
+  balanceZero: 'Balance {0} · free models available',
   opensAt: 'Opens at {0}',
   opensOn: 'Opens {1} at {0}',
   opensIn: '{0} h {1} min',
@@ -422,6 +423,7 @@ const tr: Words = {
   accountsInOne: '{0} hesap',
   mostFreeFirst: 'Biri dolunca en boşu öne çıkar: {0}.',
   full: 'Dolu',
+  balanceZero: 'Bakiye {0} · ücretsiz modeller kullanılabilir',
   opensAt: '{0} açılır',
   opensOn: '{1} {0} açılır',
   opensIn: '{0} sa {1} dk',
@@ -445,6 +447,15 @@ export const pct = percent;
 
 /** A limit's short name: "5 saat", "Hafta". */
 export const meterName = (name: string) => J.meter[name] || J.winNames[name] || name;
+
+/**
+ * A zero balance as information (extension/balance.js line): "Bakiye 0,00 USD · ücretsiz modeller
+ * kullanılabilir". The account stays usable on free models.
+ */
+export function balanceLine(a: { balance?: string; plan?: string }): string {
+  const parts = String(a.balance || a.plan || '').split('·').map((p) => p.trim()).filter((p) => /^-?\d+(?:\.\d+)?\s+[A-Z]{3}$/.test(p));
+  return say(J.balanceZero, (parts.length ? parts : ['0.00 USD']).map((p) => (IS_TR ? p.replace('.', ',') : p)).join(' · '));
+}
 
 /** "5 saat %64 · Hafta %31": an account's usage on one line; "—" when it could not be read. */
 export function usageLine(usage: { name: string; group?: string; percent: number }[]): string {

@@ -102,6 +102,7 @@ const en = {
     usageNone: 'No usage recorded yet.',
     usageNotAvailable: 'This tool does not report a usage percentage.',
     freeModelsOnly: 'Free models only.',
+    dsBalanceEmpty: 'The DeepSeek balance is 0; free models still work.',
   } as Record<string, string>,
 };
 
@@ -205,6 +206,7 @@ const tr: typeof en = {
     usageNone: 'Henüz kullanım kaydı yok.',
     usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.',
     freeModelsOnly: 'Yalnızca ücretsiz modeller.',
+    dsBalanceEmpty: 'DeepSeek bakiyesi 0; ücretsiz modeller yine kullanılabilir.',
   },
 };
 
