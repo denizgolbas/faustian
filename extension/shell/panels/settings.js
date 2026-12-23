@@ -7,6 +7,7 @@ const c = require('./common');
 const { keyText } = require('./command');
 const types = require('./notifytypes');
 const { appVersion } = require('../../appversion');
+const update = require('../../updateprogress');
 
 /** The MCP client grants (remote/agents.js GRANTS) as the page names them. */
 const GRANT_NAMES = { read: 'okur', message: 'mesaj atar', autoChats: 'otomatik sohbet', start: 'ajan başlatır', permissions: 'izin verir', jobs: 'işleri görür', jobsAdmin: 'iş yazar' };
@@ -82,6 +83,19 @@ function allowed(name, value) {
   return ctl.options.some(([v]) => v === value);
 }
 
+/**
+ * The update being put in place (updateprogress.js), for the Güncelleme card: its line, how much is
+ * done, and whether it can still be stopped. null when none runs or ended a while ago.
+ */
+function updateRow(st = update.get()) {
+  const recent = st.phase === 'failed' || st.phase === 'cancelled' ? Date.now() - st.at < 10 * 60000 : update.active(st);
+  if (!recent) { return null; }
+  return {
+    phase: st.phase, title: c.str(update.title(st, 'tr'), 80), detail: c.str(update.detail(st, 'tr'), 200), percent: update.percent(st),
+    stoppable: st.phase === 'downloading' || st.phase === 'retrying', again: st.phase === 'failed' || st.phase === 'cancelled',
+  };
+}
+
 function register(shell, deps) {
   const context = deps.context;
   let clients = null;
@@ -114,6 +128,7 @@ function register(shell, deps) {
       clients: clients === null ? null : clients.slice(0, 12).map((x) => ({ id: c.str(x.id, 80), name: c.str(x.name, 60), online: !!x.online, lastSeen: c.num(x.lastSeen), grants: Object.keys(GRANT_NAMES).map((g) => ({ g, name: GRANT_NAMES[g], on: !!(x.grants && x.grants[g]) })) })),
       here: c.str(os.hostname().replace(/\.local$/, ''), 40),
       checked: checked && { at: checked.at, text: c.str(checked.text, 200), busy: !!checked.busy },
+      update: updateRow(),
     };
   }
 
@@ -139,6 +154,9 @@ function register(shell, deps) {
       shell.refresh();
       return;
     }
+    if (m.op === 'run' && m.what === 'cancelUpdate') { update.cancel(); return; }
+    // Stopped or failed: "Kur ve yeniden başlat" again, which goes on from where the download stopped.
+    if (m.op === 'run' && m.what === 'installUpdate') { await vscode.commands.executeCommand('faustian.showUpdate'); return; }
     if (m.op === 'notify' && typeof m.kind === 'string' && typeof m.way === 'string' && typeof m.on === 'boolean') {
       if (types.set(context && context.globalState, m.kind, m.way, m.on)) { shell.refresh(); }
       return;
@@ -177,4 +195,4 @@ function register(shell, deps) {
   });
 }
 
-module.exports = { register, CONTROLS, allowed, GRANT_NAMES, SHORTCUTS };
+module.exports = { register, CONTROLS, allowed, GRANT_NAMES, SHORTCUTS, updateRow };
