@@ -51,7 +51,9 @@ export function Composer(p: ComposerProps) {
         </Pressable>
         <TextInput
           testID="composer-input"
-          style={[s.input, { color: c.tx }]}
+          // Empty: one line again. A multiline field on iOS keeps the height of a long message after
+          // it is sent and cleared, so the height is set while there is nothing in it.
+          style={[s.input, { color: c.tx }, !p.text && s.oneLine]}
           value={p.text}
           onChangeText={p.setText}
           placeholder={placeholder}
@@ -85,4 +87,5 @@ const s = StyleSheet.create({
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   send: { backgroundColor: EMBER.base, boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.3)' },
   input: { flex: 1, fontSize: 17, lineHeight: 22, maxHeight: 150, paddingTop: 11, paddingBottom: 11, paddingLeft: 4 },
+  oneLine: { height: 44 },
 });
