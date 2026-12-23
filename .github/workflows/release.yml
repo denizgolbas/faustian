@@ -26,8 +26,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       # With the signing secrets set (see build/macos/README.md), macOS builds are signed with the
@@ -109,7 +109,7 @@ jobs:
           & build/windows/msix.ps1 ".work/$target/Faustian-$target" $env:GITHUB_REF_NAME ($target -replace '^win32-', '') dist-store
       - name: Keep the MSIX package
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: store-${{ matrix.target }}
           path: dist-store/*.msix
@@ -119,7 +119,7 @@ jobs:
         run: |
           if [ -n "${FAUSTIAN_SIGN_KEYCHAIN:-}" ]; then security delete-keychain "$FAUSTIAN_SIGN_KEYCHAIN" || true; fi
           rm -f "$RUNNER_TEMP/notary.p8"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           path: dist/*
@@ -129,7 +129,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -165,11 +165,11 @@ jobs:
       HAS_IDENTITY: ${{ (vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME) != '' && (vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER) != '' }}
       MSIX_VIRTUALIZATION: ${{ vars.MSIX_VIRTUALIZATION }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: store-*
           path: dist-store
@@ -193,7 +193,7 @@ jobs:
             '',
             'Download the **microsoft-store** artifact of this run and upload the .msixbundle in Partner Center (build/windows/STORE.md).'
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: microsoft-store
           path: store/*

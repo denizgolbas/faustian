@@ -257,6 +257,8 @@ function create(hub) {
 
   /** The pending messages of an agent (their times), for its cap of messages waiting for a reply. */
   const pendingOf = (w) => [...messages.values()].filter((m) => m.from === w.id && !m.done && m.to).map((m) => m.created);
+  /** The same as ages (ms since each was sent), for the window to set against its own clock. */
+  const pendingAges = (w) => { const now = Date.now(); return pendingOf(w).map((at) => Math.max(0, now - at)); };
 
   /** The sender as the window that delivers the message sees it. */
   const fromOf = (w) => (w.kind === 'chat'
@@ -269,7 +271,7 @@ function create(hub) {
    * and its caps. Gives the sender's nickname and tool, or why it may not send.
    */
   async function outgoing(w, toName, starting) {
-    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w) }, REACH_ASK + 5000);
+    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w), pendingAges: pendingAges(w) }, REACH_ASK + 5000);
     return answer;
   }
 
@@ -342,7 +344,7 @@ function create(hub) {
     if (msg) { messages.set(msg.id, msg); }
     const answer = await ask(win, {
       kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
-      from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w) } : {}),
+      from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w), pendingAges: pendingAges(w) } : {}),
       ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
       // An agent past its usual amounts waits for the user's "Allow?" (two questions at most).
     }, w.kind === 'chat' ? REACH_ASK + 15000 : 30000);
@@ -462,8 +464,13 @@ function create(hub) {
         if (!record) { return { ok: false, error: 'no such client' }; }
         records = records.filter((r) => r !== record);
         saveRecords();
-        // Its connections close at once; the token no longer names anyone.
-        for (const c of [...clients]) { if (c.token && hashOf(c.token) === record.hash) { c.conn.destroy(); } }
+        // Its connections close at once; the token no longer names anyone. They are told why first,
+        // so a call already on its way is answered "not connected", not "Faustian is not running".
+        for (const c of [...clients]) {
+          if (!c.token || hashOf(c.token) !== record.hash) { continue; }
+          try { c.conn.end(JSON.stringify({ t: 'bye', code: 'NOT_CONNECTED', error: NOT_CONNECTED }) + '\n'); } catch { /* gone */ }
+          setTimeout(() => c.conn.destroy(), 1000).unref();
+        }
         log('mcp client removed', { client: record.id, name: record.name });
         return { ok: true };
       }
