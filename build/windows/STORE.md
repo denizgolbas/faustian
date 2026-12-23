@@ -6,7 +6,8 @@ for an individual in Turkey needs a cloud HSM, and Azure Artifact Signing is ope
 only in the US and Canada.
 
 This guide covers what the package is, the one-time setup in Partner Center, the first submission,
-and how updates work afterwards.
+and how updates work afterwards. To send the package again after the denial of
+`unvirtualizedResources`, follow [`STORE-resubmit.md`](STORE-resubmit.md), step by step.
 
 ## The package
 
@@ -35,15 +36,34 @@ What the Store build does differently. The zip and the installer stay as they ar
   run `%LOCALAPPDATA%\Microsoft\WindowsApps\faustian.exe __jobs-tick` or `__mcp-server`. The alias
   always points at the installed version. If the alias is turned off, they fall back to the build
   that wrote them.
-- **No write virtualization.** Normally Windows redirects a packaged app's writes under `AppData`
-  and `HKCU` into a private copy that only the package sees and that is deleted with it. The
-  programs the app starts inherit this. Faustian's terminals and agents (`claude`, `codex`, `node`
-  and `npm`, `git`, `pip`) would then write their caches, sign-ins and global installs where no
-  other terminal finds them. So the manifest turns both off
-  (`desktop6:FileSystemWriteVirtualization` and `RegistryWriteVirtualization`). That needs the
-  restricted capability `unvirtualizedResources`, which you justify in the submission (text
-  below). Settings stay in `%APPDATA%\Faustian` and Faustian's own data in `%USERPROFILE%\.faustian`,
-  shared with a zip or setup install. Removing the app keeps them, as uninstalling the setup does.
+- **Write virtualization, with five exclusions.** Windows puts the new files a packaged app
+  writes under `AppData`, and its writes under `HKCU`, into a private copy that only the package
+  sees and that is deleted with it. The programs the app starts inherit this, so Faustian's
+  terminals and agents (`npm`, `pip`, `gh`, the agent CLIs) would install tools and change PATH
+  where no other terminal finds them. The manifest keeps virtualization on and excludes only
+  (flexible virtualization, `virtualization:ExcludedDirectories` and `ExcludedKeys`):
+
+  | Excluded | Why |
+  |---|---|
+  | `%APPDATA%\npm` | npm's global prefix: `npm install -g`, the agent CLIs and their self-updates |
+  | `%APPDATA%\Python` | `pip install --user` |
+  | `%LOCALAPPDATA%\Programs\Python` | python.org's per-user Python, where plain `pip install` writes |
+  | `%APPDATA%\GitHub CLI` | `gh auth login` and gh's settings |
+  | `HKCU\Environment` | the user's environment variables, PATH among them |
+
+  Everything else stays virtualized, Faustian's own editor settings (`%APPDATA%\Faustian`) and
+  npm's and pip's caches included. So the Store build's settings are its own, not shared with a
+  zip or setup install, and removing the app removes them. Chats, accounts, jobs and statistics
+  are in `%USERPROFILE%\.faustian`, which MSIX does not virtualize (only `AppData` is): those are
+  shared and stay. The agents' sign-ins (`~\.claude`, `~\.codex`, `~\.gemini` and so on) are
+  outside `AppData` too.
+
+  The exclusions need the restricted capability `unvirtualizedResources`, justified in the
+  submission (`STORE-justification.md`), and Windows 11: older versions ignore them, so the package
+  requires Windows 11 (`MinVersion 10.0.22000.0`). The first submission turned virtualization off
+  altogether (`desktop6:*WriteVirtualization`), and Microsoft denied the capability for that.
+  `extension/test/msstore.test.js` checks that the list stays as it is and that the justification
+  names every entry.
 - **Full trust** (`runFullTrust`): Faustian is a desktop app, VSCodium with the extension built in.
 - **Logos** are drawn from `assets/icon-1024.png` when the package is made, in every size the
   manifest needs: the Store logo, the Start menu and taskbar icon (with unplated target sizes) and
@@ -70,8 +90,9 @@ package that is not newer. So once 2.x is in the Store, do not send it a 0.x bui
 a throwaway certificate made on the runner and trusted only there. It then installs the package
 with `Add-AppxPackage` and runs `smoke.js --command` through the alias. That checks that the editor
 starts from the package, the extension activates, the hub answers on its pipe and
-`faustian --version` answers. It also checks that the editor's writes under `%APPDATA%` reach the
-real folder. Next it makes a job's alarm, updates to a second version and runs the alarm, which
+`faustian --version` answers. It also runs a command inside the package that writes to
+`%APPDATA%\npm` and `HKCU\Environment`, which must reach the real ones, and to another `AppData`
+folder and `HKCU\Software`, which should stay in the package's copy. Next it makes a job's alarm, updates to a second version and runs the alarm, which
 must start the hub from the new version. Finally it removes the package and runs the Windows App
 Certification Kit when the runner has it.
 
@@ -147,12 +168,13 @@ section:
 ### Properties
 
 - **Category:** Developer tools. No subcategory.
-- **Privacy policy URL:** `https://denizgolbas.github.io/faustian/privacy/`, from
-  `site/privacy.html`; it goes live with the next release's site build.
+- **Privacy policy URL:** `https://denizgolbas.github.io/faustian/privacy/` (`site/privacy.html`).
 - **Website:** `https://denizgolbas.github.io/faustian/`.
-- **Support contact info:** `https://github.com/denizgolbas/faustian/issues`.
-- **Product declarations:** leave the defaults. The package says it runs on Windows 10 version 1809
-  or newer.
+- **Support contact info:** `https://denizgolbas.github.io/faustian/support/` (`site/support.html`,
+  which sends people to the issues).
+- **Terms of use** (Store listings → Additional license terms, if you want them shown):
+  `https://denizgolbas.github.io/faustian/terms/` (`site/terms.html`).
+- **Product declarations:** leave the defaults. The package says it runs on Windows 11 or newer.
 - **System requirements:** recommended memory 8 GB. Agent CLIs (Node.js 22 and the agents you use)
   are installed separately.
 
@@ -199,22 +221,18 @@ Add **English (United States)** and **Turkish (Turkey)**. The package declares b
   For Turkish, translate it, or start from the Turkish strings in `site/i18n/tr.json`.
 - **What's new in this version:** the release notes of the tag.
 - **Product features:** the bold lead-ins of the README's feature list, one per line.
-- **Screenshots** (desktop, PNG, at least 1366 × 768): convert the site's pictures. On a Mac:
-
-  ```sh
-  mkdir -p store-shots
-  for n in overview chat docker mcp stats preview; do sips -s format png "site/images/$n.webp" --out "store-shots/$n.png"; done
-  ```
-
-  `overview` is the best first screenshot. Add a caption for each, taken from the alt text on the
-  site.
+- **Screenshots** (desktop, PNG, 1366 × 768 to 3840 × 2160, up to 10): Microsoft's rules, the new
+  window's screenshots in `store-screenshots/` with their order and captions, and when to use the
+  site's pictures instead are in [`STORE-resubmit.md`](STORE-resubmit.md#screenshots).
 - **Store logos:** optional. The Store uses the package's own logo.
 - **Search terms:** coding agent, Claude Code, Codex, Gemini CLI, AI editor, VSCodium, MCP.
 - **Copyright:** © Faustian contributors, MIT License.
 
 ### Submission options → restricted capabilities
 
-Partner Center asks why the package needs its restricted capabilities. Paste these:
+Partner Center asks why the package needs its restricted capabilities. Paste these. The full
+answers to Microsoft's questions are in `STORE-justification.md`; its short version is what goes in
+the field (the first, longer text was cut off).
 
 - **runFullTrust:**
 
@@ -223,30 +241,51 @@ Partner Center asks why the package needs its restricted capabilities. Paste the
   > runs terminals, and starts the developer tools and AI coding agent command-line programs the
   > user installed (Claude Code, Codex, Gemini CLI, Node.js, git), as any code editor does.
 
-- **unvirtualizedResources:**
-
-  > Faustian is a code editor whose integrated terminals and AI coding agents run the user's own
-  > developer tools (npm, pip, git, Claude Code, Codex) as child processes. These tools must read
-  > and write the user's real AppData and HKCU: their caches, global packages, sign-in state and
-  > environment variables (PATH) are shared with every other terminal on the machine. With write
-  > virtualization, a package installed with "npm install -g" or a sign-in made in Faustian's
-  > terminal would land in a private copy that no other program sees and that is deleted when the
-  > app is removed, which would break the user's development setup. So the package turns off file
-  > system and registry write virtualization (desktop6:FileSystemWriteVirtualization and
-  > desktop6:RegistryWriteVirtualization). Faustian itself writes only its settings folder
-  > (%APPDATA%\Faustian) and %USERPROFILE%\.faustian, and installs nothing machine-wide.
+- **unvirtualizedResources:** the short version at the end of `STORE-justification.md`. It links
+  the full text, which is on GitHub once this file is on main.
 
 ### Notes for certification
 
 > No account is needed to start Faustian: it opens as a code editor. Its agent features need an
 > AI agent CLI such as Claude Code (npm install -g @anthropic-ai/claude-code) and the tester's own
 > sign-in; everything else (the editor, terminals, previews) works without one. The "faustian" command
-> is an app execution alias: run "faustian --help" in a new terminal.
+> is an app execution alias: run "faustian --help" in a new terminal. To see the write
+> virtualization exclusions at work (unvirtualizedResources), follow point 4 of
+> https://github.com/denizgolbas/faustian/blob/main/build/windows/STORE-justification.md
 
 Then choose **Submit to the Store**. Certification usually takes one to three business days. When
 the app is live, **Product identity** shows the Store link
 (`https://apps.microsoft.com/detail/<Store ID>`). Then change the Windows line in the README and the
 site's download section to point to it. That is not done yet on purpose.
+
+## If the capability is refused again (plan B)
+
+Set the repository variable `MSIX_VIRTUALIZATION` to `full` and tag a release (or run the release
+again): `msix.ps1` then drops the exclusions and `unvirtualizedResources`, and the package declares
+only `runFullTrust`, which needs no special approval for a desktop app. The store job's summary
+says which kind it built. Upload that bundle, and remove the unvirtualizedResources text from
+Submission options.
+
+Faustian still works then, with these differences, all from writes that stay inside the package:
+
+- **What keeps working:** the editor, terminals, chats, the agents and their sign-ins
+  (`~\.claude`, `~\.codex`, `~\.gemini` and so on are outside `AppData`), accounts, jobs, the
+  phone, and every tool installed outside Faustian (the package reads the real `AppData`).
+- **`npm install -g` and `pip install` in Faustian's terminal or by an agent** land in the package's
+  private copy (`%LOCALAPPDATA%\Packages\<family name>\LocalCache`): they work in Faustian only,
+  and go when it is removed. An agent CLI that updates itself while running in Faustian leaves
+  other terminals with the old or a partly removed version. The way round: install and update
+  tools in a terminal outside Faustian.
+- **`gh auth login` in Faustian** signs gh in for Faustian only.
+- **PATH and other user variables set in Faustian** (`setx`, installers) are seen by Faustian only.
+
+Say so in the Store description if you ship it ("install agent CLIs and other tools from a
+terminal outside Faustian").
+
+Not possible either way: a Win32 installer (MSI or EXE) in the Store must be signed with a CA
+certificate, which is why the Store build is an MSIX. Letting the terminals break out of the
+package (`PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY`) would need a native launcher around the
+terminal and agent processes, and is not documented as a way out of virtualization.
 
 ## Updates afterwards
 
@@ -260,14 +299,14 @@ site's download section to point to it. That is not done yet on purpose.
 Updates are usually certified within a day. The Store installs them on users' computers by itself,
 usually while Faustian is closed. Nothing in the app needs to change: the updater is off, and the
 alarm and MCP command follow the alias. Users who also have the zip or setup install keep getting
-GitHub's releases there. Both share settings and chats.
+GitHub's releases there. Both share chats, accounts and jobs (`~\.faustian`); editor settings are separate.
 
 Which releases go to the Store is up to you. Each one must have a higher package version, so every
 beta works, and so does only the stable releases. Partner Center's **package flights** can also
 give pre-releases to a group of testers while everyone else gets the stable ones.
 
-**After removing the app**, `%APPDATA%\Faustian` and `~\.faustian` stay, as with the setup's
-uninstaller. If jobs were scheduled, the "Faustian Jobs" task stays too. It finds no Faustian,
+**After removing the app**, `~\.faustian` stays, as with the setup's uninstaller, and so do the
+tools installed in the excluded folders. The Store build's editor settings go with the app. If jobs were scheduled, the "Faustian Jobs" task stays too. It finds no Faustian,
 writes one line to `~\.faustian\jobs\tick.log` and ends. An MSIX package cannot run anything when
 it is removed, so delete the task in Task Scheduler if you like.
 

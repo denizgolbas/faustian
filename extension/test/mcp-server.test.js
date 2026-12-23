@@ -15,6 +15,8 @@ const AGENT_TOOLS = ['get_run', 'job_history', 'list_accounts', 'list_chats', 'l
 const JOB_ONLY_TOOLS = ['create_job', 'update_job', 'run_job', 'cancel_run'];
 // Creating work-item projects: an agent's only while faustian.projects.agentsMayCreate is on; never an outside client's.
 const PROJECT_TOOLS = ['create_project'];
+// An agent's own web pages in its chat's preview (link/browser.js): an agent's only, while faustian.browser.agents is on.
+const BROWSER_TOOLS = ['click_element', 'close_browser_page', 'list_browser_pages', 'navigate_page', 'open_browser_page', 'read_page', 'screenshot_page', 'type_in_page'];
 const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'stop', 'wait_reply'];
 
 async function main() {
@@ -54,7 +56,7 @@ async function main() {
   check('an unknown method is an error', (await newer.request('nope/nothing', {})).error.code === -32601);
   check('an unknown tool is an error', (await newer.request('tools/call', { name: 'delete_everything', arguments: {} })).error.code === -32602);
   check('a broken line is a parse error', (await newer.raw('{not json')).error.code === -32700);
-  check('the tool names match the ops table', ops.OPS.filter((o) => o.tool).map((o) => o.tool).sort().join() === [...AGENT_TOOLS, ...JOB_ONLY_TOOLS, ...PROJECT_TOOLS, 'answer_permission'].sort().join());
+  check('the tool names match the ops table', ops.OPS.filter((o) => o.tool).map((o) => o.tool).sort().join() === [...AGENT_TOOLS, ...JOB_ONLY_TOOLS, ...PROJECT_TOOLS, ...BROWSER_TOOLS, 'answer_permission'].sort().join());
 
   // ---- with the hub and a window
   hub = await startHub();
@@ -64,14 +66,15 @@ async function main() {
   await settle();
 
   const agent = client({ FAUSTIAN_CHAT_TOKEN: recep.chatToken });
-  check('an agent sees its tools, never answer_permission', JSON.stringify(await agent.tools()) === JSON.stringify(AGENT_TOOLS));
+  const WITH_BROWSER = [...AGENT_TOOLS, ...BROWSER_TOOLS].sort();
+  check('an agent sees its tools and the browser\'s, never answer_permission', JSON.stringify(await agent.tools()) === JSON.stringify(WITH_BROWSER));
   // The window sends faustian.projects.agentsMayCreate (on by default) with the other project settings.
   await w.remote.call('settings', { agentsMayCreate: true });
-  check('with agentsMayCreate on, an agent also sees create_project', JSON.stringify(await agent.tools()) === JSON.stringify([...AGENT_TOOLS, ...PROJECT_TOOLS].sort()));
+  check('with agentsMayCreate on, an agent also sees create_project', JSON.stringify(await agent.tools()) === JSON.stringify([...WITH_BROWSER, ...PROJECT_TOOLS].sort()));
   const createTool = (await agent.request('tools/list', {})).result.tools.find((x) => x.name === 'create_project');
   check('create_project requires folder and title, and says where an agent may create one', createTool && createTool.inputSchema.required.join() === 'folder,title' && /own folder/.test(createTool.description) && !/a day/.test(createTool.description));
   await w.remote.call('settings', { agentsMayCreate: false });
-  check('with it off, not', JSON.stringify(await agent.tools()) === JSON.stringify(AGENT_TOOLS));
+  check('with it off, not', JSON.stringify(await agent.tools()) === JSON.stringify(WITH_BROWSER));
   await w.remote.call('settings', { agentsMayCreate: true });
   // The accounts with their limits, as phones get them too (remote/client.js `accounts`): no email, sign-in or folder.
   w.accounts[0].directory = '/home/secret/accounts/work';

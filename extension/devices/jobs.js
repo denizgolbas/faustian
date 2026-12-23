@@ -3,6 +3,7 @@
 // output given line by line.
 const { spawn } = require('child_process');
 const env = require('./env');
+const shims = require('./shims');
 const platform = require('../platform');
 
 /**
@@ -14,6 +15,10 @@ const platform = require('../platform');
  */
 function job(cmd, args, opts = {}) {
   const childEnv = { ...env.tools().env, ...(opts.env || {}) };
+  // With faustian.devices.inPreview the shims come first, so Expo's `open -a Simulator` and its
+  // like show nothing: the run's card already shows the device (QUIET: no second card).
+  const dir = shims.pathDir();
+  if (dir) { Object.assign(childEnv, platform.withPath(childEnv, shims.prependTo(platform.envValue(childEnv, 'PATH'), dir)), { FAUSTIAN_SHIM_QUIET: '1' }); }
   const spec = platform.spawnSpec(cmd, args, { env: childEnv });
   const proc = spawn(spec.command, spec.args, { cwd: opts.cwd, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', ...spec.options });
   const split = (stream) => {

@@ -17,7 +17,7 @@
 
   function tellFrame() {
     if (!state) { return; }
-    const bar = { faustianShell: 'state', area: state.area, drawn: state.drawn, badges: state.badges, accounts: state.accounts.map((a) => ({ label: a.label, used: a.used, color: a.color, tool: a.tool })) };
+    const bar = { faustianShell: 'state', area: state.area, drawn: state.drawn, badges: state.badges, accounts: state.accounts.map((a) => ({ label: a.label, used: a.used, color: a.color, tool: a.tool, h5: a.h5 == null ? null : a.h5, week: a.week == null ? null : a.week, read: a.h5 != null || a.week != null, out: !a.signedIn })) };
     // The bar's button of the panel open over the area, and the bell's count (shell/panels).
     const part = { command: 'command', bell: 'bell', accounts: 'accounts', computers: 'computers', pair: 'phone', settings: 'settings' }[state.panel];
     if (part) { bar.panel = part; }
@@ -416,11 +416,18 @@
       const info = el('div');
       const n = el('div', 'n');
       const b = el('b', null, a.label); b.style.fontWeight = '500';
-      const side = el('span', null, a.opens ? `${DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}'de açılır` : a.signedIn ? a.plan : 'Oturum yok');
+      const unread = a.signedIn && a.h5 == null && a.week == null;
+      const side = el('span', null, a.opens ? `${DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}'de açılır` : !a.signedIn ? 'Oturum yok' : unread ? [a.plan, 'kullanımı okunamıyor'].filter(Boolean).join(' · ') : a.plan);
       if (a.opens) { side.style.color = 'var(--err)'; }
       n.append(b, side);
+      // Each bar with its percentage beside it; "—" where it cannot be read.
       const bars = el('div', 'bars');
-      for (const v of [a.h5, a.week]) { const bar = el('div', 'bar'); const i = el('i'); i.style.width = `${v || 0}%`; i.style.background = a.opens ? 'var(--err)' : a.color; bar.append(i); bars.append(bar); }
+      for (const v of [a.h5, a.week]) {
+        const w = el('div', 'bw');
+        const bar = el('div', 'bar'); const i = el('i'); i.style.width = `${v || 0}%`; i.style.background = a.opens ? 'var(--err)' : a.color; bar.append(i);
+        w.append(bar, el('span', `pc${v == null ? ' none' : v >= 100 ? ' full' : ''}`, v == null ? '—' : `%${v}`));
+        bars.append(w);
+      }
       info.append(n, bars);
       row.append(logo(a.tool), info);
       ap.append(row);

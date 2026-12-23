@@ -52,7 +52,7 @@
 .layer-command .k-acc img { width: 12px; height: 12px; }
 .layer-command .k-acc.on { color: var(--tx); border-color: color-mix(in srgb, var(--c) 70%, transparent); background: color-mix(in srgb, var(--c) 14%, var(--bg2)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 40%, transparent); }
 .layer-command .k-acc.full { opacity: .45; }
-.layer-command .k-acc .u { font-size: 10.5px; color: var(--tx3); }
+.layer-command .k-acc .u { font-size: 10.5px; color: var(--tx3); font-variant-numeric: tabular-nums; }
 .layer-command .k-acc:focus-visible { outline: 1px solid var(--ember); }
 
 /* preview */

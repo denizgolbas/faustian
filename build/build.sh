@@ -44,6 +44,8 @@ bundle_extension() {
   node "$ROOT/build/patch-workbench.js" "$app"
   # Faustian's top bar goes into the workbench page (docs/plans/redesign/shell-architecture.md).
   node "$ROOT/build/patch-frame.js" "$app"
+  # The preview's browser cards: the editor's integrated browser, laid over the card (build/frame/faustian-browser.js).
+  node "$ROOT/build/patch-browser.js" "$app"
   # The base editor's name in its interface strings becomes Faustian's.
   node "$ROOT/build/patch-strings.js" "$app"
   # The watermark of an empty editor is the base editor's logo: ours goes in its place, wherever it is kept.

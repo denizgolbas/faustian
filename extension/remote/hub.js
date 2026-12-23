@@ -140,6 +140,7 @@ const peers = peersModule.create({
 });
 const deviceSvc = deviceService.create({
   log,
+  watchWindows: true,
   emit: (msg) => toWindows(msg),
   // A viewer is a window, or a phone watching a screen in its previews (`phone:<id>`).
   toViewer: (viewer, msg) => {
@@ -242,6 +243,7 @@ function onWindowMessage(win, m) {
     case 'devAck': deviceSvc.ack(win.id, String(m.device || '')); break;
     case 'devList': deviceSvc.listen(win.id, !!m.on); break;
     case 'devConfig': deviceSvc.configure(m.config); break;
+    case 'devFront': deviceSvc.front(m.device ? String(m.device) : '').catch(() => {}); break;
     default: if (!peers.onWindowMessage(win, m)) { mcpHub.onWindowMessage(win, m); }
   }
 }
@@ -831,7 +833,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     case 'whoami': {
       if (caller.kind === 'chat') {
         const me = allChats().find((x) => x.key === caller.key);
-        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants], mayRunJobs: jobs.mayRun() && !caller.win.runner, mayCreateProjects: workitems.mayCreate(), inJob: !!caller.win.runner } };
+        return { ok: true, data: { role: 'chat', chat: caller.key, nickname: me ? me.nickname : '', grants: [...caller.grants], mayRunJobs: jobs.mayRun() && !caller.win.runner, mayCreateProjects: workitems.mayCreate(), mayBrowse: !caller.win.runner && !(caller.win.mcp && caller.win.mcp.browser === false), inJob: !!caller.win.runner } };
       }
       return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
     }
@@ -880,7 +882,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
         return jobs.call(who, name, args);
       }
       if (workitems.handles(name)) { return workitems.fromClient(client, name, args, caller); }
-      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label }) }; }
+      if (deviceSvc.handles(name)) { return { ok: true, data: await deviceSvc.call(name, args, { from: 'client', caller: caller.label, chat: caller.kind === 'chat' ? caller.chat : '' }) }; }
       // Docker lives in the windows for now (phase 1 of the Docker plan); the caller's grants go
       // with the request, and the window's Docker service applies the tier rules.
       if (name.startsWith('docker.')) {

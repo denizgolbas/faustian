@@ -41,7 +41,7 @@ function init(h) { host = h; }
 
 /** The MCP settings the hub applies across windows. */
 function settings() {
-  return { agents: cfg().get('agents', true), reach: cfg().get('agentReach', 'ask'), mayStart: cfg().get('agentsMayStart', true) };
+  return { agents: cfg().get('agents', true), reach: cfg().get('agentReach', 'ask'), mayStart: cfg().get('agentsMayStart', true), browser: vscode.workspace.getConfiguration('faustian.browser').get('agents', true) };
 }
 
 /** True when a chat runs without permission questions: automatic approval or an automatic mode. */
@@ -293,6 +293,13 @@ async function answer(m) {
       return { ok: true, data: { allowed } };
     }
     case 'control': return control(m);
+    // An agent's own web pages in its chat's preview (link/browser.js, agentbrowser.js).
+    case 'browser': {
+      const session = sessionNamed(m.chat);
+      if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+      if (!host.browse) { return { ok: false, error: 'this window has no browser for agents' }; }
+      return await host.browse(session, String(m.op || ''), m.args && typeof m.args === 'object' ? m.args : {});
+    }
     default: return { ok: false, error: 'unknown request' };
   }
 }

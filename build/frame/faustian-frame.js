@@ -34,7 +34,10 @@
     if (!Array.isArray(d.drawn) || d.drawn.length > AREA_IDS.length || !d.drawn.every((x) => AREA_IDS.includes(x) && x !== 'kod')) { return false; }
     if (!only(d.badges, AREA_IDS) || !Object.values(d.badges).every((n) => isInt(n, 0, 999))) { return false; }
     if (!Array.isArray(d.accounts) || d.accounts.length > 8) { return false; }
-    return d.accounts.every((a) => only(a, ['label', 'used', 'color', 'tool']) && (a.tool === undefined || TOOLS.includes(a.tool)) && isStr(a.label, 40) && isInt(a.used, 0, 100) && isStr(a.color, 7) && HEX.test(a.color));
+    // The two windows' percentages (null when not read), whether usage was read, signed out: optional.
+    const pct = (v) => v === undefined || v === null || isInt(v, 0, 100);
+    return d.accounts.every((a) => only(a, ['label', 'used', 'color', 'tool', 'h5', 'week', 'read', 'out']) && (a.tool === undefined || TOOLS.includes(a.tool)) && isStr(a.label, 40) && isInt(a.used, 0, 100) && isStr(a.color, 7) && HEX.test(a.color)
+      && pct(a.h5) && pct(a.week) && [undefined, true, false].includes(a.read) && [undefined, true, false].includes(a.out));
   }
 
 
@@ -108,7 +111,7 @@
 
   // Tests (test/shell.test.js) load this file in Node, where there is no page: they get the pure parts.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') { module.exports = { valid, validToast, toastText, fitBar, RINGS_SHOWN, PANEL_IDS, relayoutTitleBar }; }
+    if (typeof module !== 'undefined') { module.exports = { valid, validToast, toastText, fitBar, RINGS_SHOWN, PANEL_IDS, relayoutTitleBar, ringTitle }; }
     return;
   }
 
@@ -308,6 +311,16 @@
     pinned.postMessage({ faustianFrame: 'area', area: id, t: Date.now() }, '*');
   }
 
+  /** A ring's tooltip: the account with its 5-hour and weekly percentages, or why there are none. */
+  function ringTitle(a) {
+    if (a.out) { return `${a.label} · oturum yok`; }
+    if (a.read === false) { return `${a.label} · — · kullanımı okunamıyor`; }
+    const parts = [];
+    if (a.h5 != null) { parts.push(`5 saat %${a.h5}`); }
+    if (a.week != null) { parts.push(`hafta %${a.week}`); }
+    return `${a.label} · ${parts.length ? parts.join(' · ') : `%${a.used}`}`;
+  }
+
   function drawState(d) {
     const was = drawn.join();
     drawn = d.drawn.slice();
@@ -333,7 +346,7 @@
       r.style.setProperty('--used', `${a.used}%`);
       r.style.setProperty('--ring', a.used >= 100 ? 'var(--vscode-faustian-err)' : a.color);
       if (TOOLS.includes(a.tool)) { const i = document.createElement('img'); i.src = `./faustian-logos/${a.tool}.svg`; i.alt = ''; if (a.tool === 'grok' || a.tool === 'opencode') { i.className = 'faustian-mono'; } r.append(i); }
-      r.title = `${a.label} · %${a.used}`;
+      r.title = ringTitle(a);
       return r;
     }));
     fit();

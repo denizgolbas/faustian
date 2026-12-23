@@ -365,6 +365,8 @@ const STRINGS = {
 };
 // Faustian across computers keeps its words in its own file.
 for (const [code, words] of Object.entries(require('./i18n-machines'))) Object.assign(STRINGS[code], words);
+// So do the preview's browser cards.
+for (const [code, words] of Object.entries(require('./i18n-browser'))) Object.assign(STRINGS[code], words);
 
 let lang = 'en';
 

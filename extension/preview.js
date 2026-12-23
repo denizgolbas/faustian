@@ -9,6 +9,8 @@ const i18n = require('./i18n');
 const htmlserve = require('./htmlserve');
 const hub = require('./remote/client');
 const ios = require('./devices/ios');
+const web = require('./previewbrowser');
+const { sessionOf } = require('./agentbrowser');
 
 const HOME = os.homedir();
 const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg']);
@@ -80,6 +82,138 @@ class PreviewPanel {
      * inspect views, keys starting with `dk:`): `{cards(), open(key, post), close(), message(m)}`.
      */
     this.extra = null;
+    /**
+     * Set by extension.js: each chat's browser cards (previewbrowser.js), and what puts a card's
+     * screenshot into the chat shown: `(chatId, name, base64) => void`.
+     */
+    this.browsers = null;
+    this.onShot = null;
+    /**
+     * Set by extension.js: what the user's "Stop agent" on an agent's card does
+     * (`(chat, id) => void`, agentbrowser.js).
+     */
+    this.onAgentStop = null;
+    /** Whether the page reached the editor's browser: null until it says, then true or false. */
+    this.bridge = null;
+    /** Agents' steps handed to the editor's browser, waiting for its answer: id → done. */
+    this.agentWaits = new Map();
+  }
+
+  /**
+   * Makes sure the page is there and has reached the editor's browser, for an agent's step: opens
+   * the panel when it is not open (beside the chat in front, or in the active column).
+   * @returns {Promise<string>} '' when ready, else why not.
+   */
+  async browserBridge(column) {
+    if (!this.panel) { this.openPanel(column); }
+    for (let i = 0; i < 100 && (!this.ready || this.bridge === null); i++) { await new Promise((r) => setTimeout(r, 100)); }
+    if (!this.panel || !this.ready) { return 'the preview did not open'; }
+    return this.bridge ? '' : 'this build of Faustian has no integrated browser for agents';
+  }
+
+  /**
+   * Hands an agent's step to the editor's browser (build/frame/faustian-browser.js) through the page.
+   * @returns {Promise<{ok: boolean, data?: any, error?: string}>}
+   */
+  relayAgent(step, timeout = 60000) {
+    if (!this.panel || !this.ready) { return Promise.resolve({ ok: false, error: 'the preview is not open' }); }
+    const rid = `ar-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.agentWaits.delete(rid); resolve({ ok: false, error: 'the browser did not answer in time' }); }, timeout);
+      this.agentWaits.set(rid, (answer) => { clearTimeout(timer); this.agentWaits.delete(rid); resolve(answer); });
+      this.panel.webview.postMessage({ type: 'browserAgent', rid, ...step });
+    });
+  }
+
+  /** The editor's browser answered an agent's step. */
+  agentDone(m) {
+    const done = this.agentWaits.get(String(m.rid));
+    if (!done) { return; }
+    done(m.ok === true ? { ok: true, data: m.data && typeof m.data === 'object' ? m.data : {} } : { ok: false, error: String(m.error || 'the browser failed').slice(0, 500) });
+  }
+
+  /** The chat shown, as the browser cards know it. */
+  browserChat() {
+    const c = this.current.chat;
+    return c && c.id ? { id: c.id, sessionId: c.sessionId || '' } : null;
+  }
+
+  /**
+   * Shows a web address in a browser card of a chat (a link opened in the preview): the card that
+   * shows it already, or a new one.
+   * @returns {string|null} The card's key; null when the chat has no room for another.
+   */
+  openBrowser(chat, url) {
+    if (!this.browsers || !chat || !web.isWebAddress(url)) { return null; }
+    const key = this.browsers.add(chat, url);
+    if (!key) { vscode.window.showWarningMessage(i18n.t('browserTooMany')); }
+    return key;
+  }
+
+  /** What a browser card of the page asks: a new card, an address, a screenshot… */
+  browserMessage(m) {
+    if (!this.browsers) { return; }
+    // With no chat shown (the panel opened for an agent's page), a card's page still reports for its chat.
+    const chat = this.browserChat() || { id: '', sessionId: '' };
+    const id = web.idOf(m.key);
+    const select = (key) => { if (!key) { return; } this.current.select = key; if (this.act) { this.act({ type: 'select', chat: chat.id, file: key }); } this.post(); };
+    // A card's page reports for the chat the card is in, which is not always the chat shown (an
+    // agent's page in a chat behind).
+    const owner = (cardId) => (cardId && this.browsers.chatOf(cardId)) || chat.id;
+    if (m.type === 'browserNew') {
+      if (!chat.id) { return; }
+      const key = this.browsers.add(chat, '');
+      if (!key) { vscode.window.showWarningMessage(i18n.t('browserTooMany')); return; }
+      select(key);
+    } else if (m.type === 'browserPopup') {
+      // A page a card opened (a popup, a sign-in window): a card of its own, already loaded, in the
+      // chat of the card that opened it; an agent's page opens an agent's card.
+      const parentId = /^[A-Za-z0-9-]{8,64}$/.test(String(m.parent)) ? String(m.parent) : '';
+      const chatId = owner(parentId);
+      const parent = parentId ? this.browsers.find(chatId, parentId) : null;
+      const target = chatId === chat.id ? chat : { id: chatId };
+      const key = chatId && /^[A-Za-z0-9-]{8,64}$/.test(String(m.id)) ? this.browsers.add(target, web.isWebAddress(m.url) ? m.url : '', String(m.id), { agent: !!(parent && parent.agent && !parent.stopped) }) : null;
+      if (!key) { this.panel.webview.postMessage({ type: 'browserDrop', id: String(m.id) }); return; }
+      if (chatId === chat.id) { select(key); }
+    } else if (m.type === 'browserGo' && id) {
+      const engine = vscode.workspace.getConfiguration('workbench.browser').get('searchEngine');
+      const url = web.toAddress(m.input, engine);
+      if (!url) { vscode.window.setStatusBarMessage(i18n.t('browserBadAddress', String(m.input || '').slice(0, 80)), 5000); return; }
+      this.browsers.update(owner(id), id, url, '');
+      this.panel.webview.postMessage({ type: 'browserNav', key: m.key, url });
+    } else if (m.type === 'browserState' && id) {
+      this.browsers.update(owner(id), id, m.url, m.title);
+    } else if (m.type === 'browserAgentStop' && id) {
+      if (this.onAgentStop) { this.onAgentStop({ id: owner(id) }, id); }
+    } else if (m.type === 'browserClose' && id) {
+      const chatId = owner(id);
+      if (chatId !== chat.id) { if (this.browsers.remove(chatId, id)) { this.post(); } return; }
+      const keys = this.browsers.list(chat).map((c) => web.keyOf(c.id));
+      const at = keys.indexOf(m.key);
+      if (!this.browsers.remove(chat.id, id)) { return; }
+      if (this.current.select === m.key) {
+        const rest = keys.filter((k) => k !== m.key);
+        this.current.select = rest[Math.min(at, rest.length - 1)] || this.current.files[0] || null;
+        if (this.act) { this.act({ type: 'select', chat: chat.id, file: this.current.select }); }
+      }
+      this.post();
+    } else if (m.type === 'browserExternal' && web.isWebAddress(m.url)) {
+      require('./browser').openUsual(m.url);
+    } else if (m.type === 'browserCopy' && web.isWebAddress(m.url)) {
+      vscode.env.clipboard.writeText(m.url).then(() => vscode.window.setStatusBarMessage(i18n.t('linkCopied'), 2000));
+    } else if (m.type === 'browserShot' && typeof m.data === 'string' && m.data.length < 40 * 1024 * 1024) {
+      const name = web.shotName(m.title, m.url);
+      if (this.onShot && this.onShot(owner(id), name, m.data)) { return; }
+      const target = path.join(HOME, 'Desktop', name);
+      try {
+        fs.writeFileSync(target, Buffer.from(m.data, 'base64'));
+        vscode.window.setStatusBarMessage(i18n.t('browserShotSaved', name), 5000);
+      } catch (err) {
+        vscode.window.showWarningMessage(i18n.t('browserShotFailed', String(err.message || err)));
+      }
+    } else if (m.type === 'browserShotFailed') {
+      vscode.window.showWarningMessage(i18n.t('browserShotFailed', String(m.error || '').slice(0, 200)));
+    }
   }
 
   /** Sets the device list ahead of the hub's next one, so a device can be shown at once. */
@@ -193,18 +327,28 @@ class PreviewPanel {
     this.current = { chat, files, select: select || files[0] || (sub ? `sub:${sub.id}` : null), sub: sub || null };
     this.subMark = '';
     if (!this.panel) {
-      if (!files.length && !sub && !/^(sim|run|dk):/.test(String(this.current.select || ''))) { return; }
-      this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: (chatColumn || 1) + 1, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
-      this.panel.iconPath = new vscode.ThemeIcon('eye');
-      this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
-      this.panel.onDidDispose(() => { this.stopStream(); hub.devSend({ t: 'devList', on: false }); this.panel = null; this.ready = false; });
-      this.watchSims();
-      this.allow();
-      this.panel.webview.html = this.html(this.panel.webview);
+      const browsers = this.browsers && chat && chat.id ? this.browsers.list({ id: chat.id, sessionId: chat.sessionId }).length : 0;
+      if (!files.length && !sub && !browsers && !/^(sim|run|dk|web):/.test(String(this.current.select || ''))) { return; }
+      this.openPanel((chatColumn || 1) + 1);
       return;
     }
     this.allow();
     this.post();
+  }
+
+  /** Creates the tab (in `column`), showing what `current` holds. */
+  openPanel(column) {
+    if (this.panel) { return; }
+    this.panel = vscode.window.createWebviewPanel('faustianPreview', i18n.t('previewTitle'), { viewColumn: column || vscode.ViewColumn.Beside, preserveFocus: true }, { enableScripts: true, retainContextWhenHidden: true });
+    this.panel.iconPath = new vscode.ThemeIcon('eye');
+    this.panel.webview.onDidReceiveMessage((m) => this.receive(m));
+    this.panel.onDidDispose(() => {
+      this.stopStream(); hub.devSend({ t: 'devList', on: false }); this.panel = null; this.ready = false; this.bridge = null;
+      for (const done of [...this.agentWaits.values()]) { done({ ok: false, error: 'the preview was closed' }); }
+    });
+    this.watchSims();
+    this.allow();
+    this.panel.webview.html = this.html(this.panel.webview);
   }
 
   /** Brings the tab to the front of its group without taking the focus from the chat. */
@@ -229,6 +373,8 @@ class PreviewPanel {
   receive(m) {
     const chat = this.current.chat && this.current.chat.id;
     if (m.type === 'ready') { this.ready = true; this.post(); }
+    else if (m.type === 'browserReady') { this.bridge = m.ok === true; }
+    else if (m.type === 'browserAgentDone') { this.agentDone(m); }
     else if (this.extra && /^docker[A-Z]/.test(String(m.type))) { this.extra.message(m); }
     else if (m.type === 'select') {
       if (this.act && chat) { this.act({ type: 'select', chat, file: m.file }); }
@@ -240,11 +386,12 @@ class PreviewPanel {
     else if (m.type === 'simSave') { this.saveFrame(); }
     else if (m.type === 'simAction' && this.deviceAction) { const d = this.shownDevice(); if (d) { this.deviceAction(d, String(m.action), this.runs.get(String(this.current.select || '').slice(4))); } }
     else if (m.type === 'runAction' && this.deviceAction) { const r = this.runs.get(String(m.run)); if (r) { this.deviceAction(r.device.id, `run.${m.action}`, r, m); } }
-    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { ios.front(String(m.file).slice(4)); }
+    else if (m.type === 'open' && String(m.file).startsWith('sim:')) { require('./devicesui').front(String(m.file).slice(4)); }
     else if (m.type === 'open' && String(m.file).startsWith('run:')) { const r = this.runs.get(String(m.file).slice(4)); if (r && this.deviceAction) { this.deviceAction(r.device.id, 'run.log', r); } }
     else if ((m.type === 'openFile' || m.type === 'openDiff') && this.act && chat) { this.act({ ...m, chat }); }
     else if (m.type === 'open' && isWeb(m.file)) { require('./browser').openUsual(m.file); }
     else if (m.type === 'open') { this.openFile(m.file, this.panel.viewColumn); }
+    else if (/^browser[A-Z]/.test(String(m.type))) { this.browserMessage(m); }
     else if (m.type === 'rendered') { this.log('preview rendered', m); }
   }
 
@@ -281,7 +428,9 @@ class PreviewPanel {
     const folder = this.current.chat && this.current.chat.cwd;
     const runs = [...this.runs.values()].filter((r) => !folder || require('./platform').isInside(r.folder, folder)).sort((a, b) => b.startedAt - a.startedAt).slice(0, 4).map((r) => ({ ...r, key: `run:${r.id}` }));
     const docker = this.extra ? this.extra.cards() : [];
-    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs, docker });
+    const chat = this.browserChat();
+    const browsers = this.browsers && chat ? this.browsers.list(chat).map((c) => ({ key: web.keyOf(c.id), id: c.id, url: c.url, title: c.title, ...(c.agent ? { agent: sessionOf(chat.id), stopped: !!c.stopped } : {}) })) : [];
+    this.panel.webview.postMessage({ type: 'state', chat: this.current.chat, files, select: this.current.select, sub: this.current.sub, sims, runs, docker, browsers });
   }
 
   /**
@@ -321,6 +470,14 @@ class PreviewPanel {
       return;
     }
     this.stopStream();
+    if (web.isKey(file)) {
+      const chat = this.browserChat();
+      const card = this.browsers && chat ? this.browsers.list(chat).find((c) => web.keyOf(c.id) === file) : null;
+      if (!card) { return; }
+      this.current.select = file;
+      this.panel.webview.postMessage({ type: 'content', file, kind: 'browser', id: card.id, url: card.url, title: card.title, ...(card.agent ? { agent: sessionOf(chat.id), stopped: !!card.stopped } : {}) });
+      return;
+    }
     const sub = this.current.sub;
     if (sub && file === `sub:${sub.id}`) {
       this.current.select = file;
@@ -365,6 +522,7 @@ class PreviewPanel {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} blob: data:; font-src ${webview.cspSource} data:; connect-src ${webview.cspSource}; frame-src http: https:; worker-src ${webview.cspSource} blob:; script-src 'nonce-${nonce}' ${webview.cspSource} blob: 'wasm-unsafe-eval';">
   <link rel="stylesheet" href="${asset('steps.css')}">
   <link rel="stylesheet" href="${asset('preview.css')}">
+  <link rel="stylesheet" href="${asset('browsercard.css')}">
 </head>
 <body>
   <div id="head"></div>
@@ -374,6 +532,7 @@ class PreviewPanel {
   <script nonce="${nonce}" src="${asset('hljs', 'highlight.min.js')}"></script>
   <script nonce="${nonce}" src="${asset('steps.js')}"></script>
   <script nonce="${nonce}" src="${asset('dockerview.js')}"></script>
+  <script nonce="${nonce}" src="${asset('browsercard.js')}"></script>
   <script nonce="${nonce}" type="module" src="${asset('previewview.js')}"></script>
 </body>
 </html>`;

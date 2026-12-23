@@ -665,9 +665,17 @@
     "en": "53de38de",
     "text": "Segnala un problema"
   },
+  "footer.support": {
+    "en": "be91940b",
+    "text": "Assistenza"
+  },
   "footer.privacy": {
     "en": "54a57c31",
     "text": "Privacy"
+  },
+  "footer.terms": {
+    "en": "ede54899",
+    "text": "Termini"
   },
   "meta.description": {
     "en": "7f76ffd9",
