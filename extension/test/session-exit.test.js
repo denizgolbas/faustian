@@ -22,6 +22,7 @@ const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Dat
   await until(() => s.items.filter((i) => i.kind === 'notice').length >= 2);
   await sleep(50);
   check('a turn cut short by the process exiting leaves the chat failed', s.state === 'failed', { state: s.state, notices: s.items.filter((i) => i.kind === 'notice').map((i) => i.text) });
+  check('the raw English error of the dead connection is not shown as well', !s.items.some((i) => i.kind === 'notice' && /The agent process exited$/.test(i.text)), s.items.filter((i) => i.kind === 'notice').map((i) => i.text));
   try { s.connection.stop && s.connection.stop(); } catch { /* gone already */ }
   console.log(`session exit: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

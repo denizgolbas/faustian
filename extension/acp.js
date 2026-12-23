@@ -41,7 +41,7 @@ class ACPConnection {
   request(method, params) {
     return new Promise((resolve, reject) => {
       // A process that has exited answers nothing: the request fails at once instead of waiting for good.
-      if (this.finished) { reject(new Error('The agent process exited')); return; }
+      if (this.finished) { reject(Object.assign(new Error('The agent process exited'), { code: 'AGENT_EXITED' })); return; }
       const id = this.nextId++;
       this.pending.set(id, { resolve, reject });
       this.write({ jsonrpc: '2.0', id, method, params });
@@ -65,7 +65,7 @@ class ACPConnection {
   finish(code, stderr) {
     if (this.finished) { return; }
     this.finished = true;
-    for (const p of this.pending.values()) { p.reject(new Error('The agent process exited')); }
+    for (const p of this.pending.values()) { p.reject(Object.assign(new Error('The agent process exited'), { code: 'AGENT_EXITED' })); }
     this.pending.clear();
     this.onExit(code, stderr);
   }
