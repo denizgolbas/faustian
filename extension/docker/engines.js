@@ -173,8 +173,11 @@ function podmanMachineSocket(searchPath) {
  * sockets, without two for the same socket.
  * @param {{home: string, env: object, shellEnv?: object, podmanSocket?: string|null, platformName?: string}} o
  */
-function candidates({ home, env, shellEnv = {}, podmanSocket = null, platformName = process.platform }) {
+function candidates({ home, env, shellEnv = {}, podmanSocket = null, platformName = process.platform, system = true }) {
   const out = [];
+  // `system: false`: no socket outside `home` (the default context's, /var/run/docker.sock, the
+  // named pipes), for a test that wants its own engine only; DOCKER_HOST is still followed.
+  const mine = (p) => system || (!platform.isPipe(p) && path.resolve(p).startsWith(path.resolve(home) + path.sep));
   const seen = new Set();
   const key = (ep) => (ep.kind === 'unix' ? `unix:${real(ep.path)}` : ep.kind === 'tcp' ? `tcp:${ep.host}:${ep.port}` : `ssh:${ep.target}:${ep.port || ''}`);
   const add = (c) => {
@@ -201,11 +204,11 @@ function candidates({ home, env, shellEnv = {}, podmanSocket = null, platformNam
   // The current context first, then the others by name.
   const ordered = [...contexts.list].sort((a, b) => (a.name === currentName ? -1 : b.name === currentName ? 1 : a.name.localeCompare(b.name)));
   for (const c of ordered) {
-    if (c.endpoint.kind === 'unix' && !exists(c.endpoint.path)) { continue; }
+    if (c.endpoint.kind === 'unix' && (!exists(c.endpoint.path) || !mine(c.endpoint.path))) { continue; }
     add({ id: `context:${c.name}`, name: c.name, source: 'context', context: c.name, description: c.description, host: c.host, endpoint: c.endpoint, current: !dockerHost && c.name === currentName });
   }
   for (const p of [...(podmanSocket ? [podmanSocket] : []), ...knownSockets(home, env, platformName)]) {
-    if (!exists(p)) { continue; }
+    if (!exists(p) || !mine(p)) { continue; }
     const host = platform.isPipe(p) ? `npipe://${p.replace(/\\/g, '/')}` : `unix://${p}`;
     add({ id: `host:${host}`, name: kindFromPath(p) === 'engine' ? path.basename(path.dirname(p)) || p : NAMES[kindFromPath(p)], source: 'socket', context: null, host, endpoint: { kind: 'unix', path: p }, current: false });
   }
@@ -229,9 +232,9 @@ function shellDockerEnv(env = process.env) {
  * @returns {Promise<object[]>} Engines with `state` (running, stopped, unreachable) and, when
  *   running, `about` (describe()) and a ready `api`.
  */
-async function find({ home = os.homedir(), env = process.env, shellEnv = {}, searchPath = [] } = {}) {
+async function find({ home = os.homedir(), env = process.env, shellEnv = {}, searchPath = [], system = true } = {}) {
   const podmanSocket = await podmanMachineSocket(searchPath).catch(() => null);
-  const list = candidates({ home, env, shellEnv, podmanSocket });
+  const list = candidates({ home, env, shellEnv, podmanSocket, system });
   return Promise.all(list.map(async (c) => {
     const api = new EngineApi(c.endpoint);
     const pong = await api.ping(c.endpoint.kind === 'unix' ? 1500 : 5000);
