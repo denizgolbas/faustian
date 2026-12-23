@@ -198,6 +198,7 @@ function create(hub) {
   function outcome(msg) {
     if (!msg.done) { return { status: 'pending' }; }
     if (msg.state === 'closed') { return { status: 'closed', note: 'the chat was closed before it replied' }; }
+    if (msg.state === 'failed') { return { status: 'failed', note: msg.reply || 'the message was not delivered' }; }
     return { status: 'replied', reply: msg.reply, state: msg.state, ...(msg.deliveredToChat ? { alsoDeliveredToChat: true } : {}) };
   }
 
@@ -266,7 +267,7 @@ function create(hub) {
    * and its caps. Gives the sender's nickname and tool, or why it may not send.
    */
   async function outgoing(w, toName, starting) {
-    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w) });
+    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w) }, REACH_ASK + 5000);
     return answer;
   }
 
@@ -341,7 +342,8 @@ function create(hub) {
       kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
       from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w) } : {}),
       ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
-    }, 30000);
+      // An agent past its usual amounts waits for the user's "Allow?" (two questions at most).
+    }, w.kind === 'chat' ? REACH_ASK + 15000 : 30000);
     if (!answer.ok) { if (msg) { messages.delete(msg.id); } return refuse(w, 'agent.start', answer.error); }
     const key = `${win.id}:${answer.data.chat}`;
     log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key, folder: answer.data.folder });

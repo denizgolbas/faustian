@@ -138,6 +138,7 @@
     border-radius: 14px; overflow: hidden; border: 1px solid var(--line-strong); background: #0e0e11;
     box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(0, 0, 0, 0.6);
   }
+  .frame video { width: 100%; background: #0b0b0d; }
   .hero .frame { box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6), 0 -20px 80px rgba(255, 106, 61, 0.08); }
   .caption { margin-top: 12px; text-align: center; font-size: 13px; color: var(--dim); }
   .news { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin: 22px 0 0; padding: 0; list-style: none; font-size: 14px; }
@@ -402,6 +403,7 @@
       <div class="phone"><img src="{{root}}images/phone-chat-1x.webp" srcset="{{root}}images/phone-chat-1x.webp 1x, {{root}}images/phone-chat.webp 2x" width="390" height="844" loading="lazy" data-t-alt="phone.chatAlt" alt="A running chat on the phone, with an edit and a command's output"></div>
       <div class="phone"><img src="{{root}}images/phone-permission-1x.webp" srcset="{{root}}images/phone-permission-1x.webp 1x, {{root}}images/phone-permission.webp 2x" width="390" height="844" loading="lazy" data-t-alt="phone.permissionAlt" alt="A permission question on the phone, with Allow and Reject buttons"></div>
     </div>
+    <div class="frame"><video controls muted loop playsinline preload="none" width="1178" height="700" poster="{{root}}images/phone-poster-1x.webp" data-poster2x="{{root}}images/phone-poster.webp" data-t-aria-label="phone.videoAlt" aria-label="Video: a permission question answered on the phone, and the same card in the Faustian window changing at that moment"><source src="{{root}}images/phone.mp4" type="video/mp4"><source src="{{root}}images/phone.webm" type="video/webm"></video></div>
   </div>
 </section>
 
@@ -446,6 +448,7 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       </ul>
     </div>
     <div class="frame"><img src="{{root}}images/mcp-1x.webp" srcset="{{root}}images/mcp-1x.webp 1x, {{root}}images/mcp.webp 2x" width="1248" height="833" loading="lazy" data-ld="screenshot" data-t-alt="mcp.alt" alt="A chat in which one agent asks another a question and gets its reply"></div>
+    <div class="frame span"><video controls muted loop playsinline preload="none" width="1120" height="660" poster="{{root}}images/agents-poster-1x.webp" data-poster2x="{{root}}images/agents-poster.webp" data-t-aria-label="mcp.alt" aria-label="A chat in which one agent asks another a question and gets its reply"><source src="{{root}}images/agents.mp4" type="video/mp4"><source src="{{root}}images/agents.webm" type="video/webm"></video></div>
   </div>
 </section>
 
@@ -533,15 +536,18 @@ Studio    online  now        steer               none</pre>
       <p data-t="projects.text">Lay out a project as a tree of work items, or let an agent plan it. Start any item with the agent and account you choose, in its own git worktree and branch; <i>Continue</i> picks up its last chat. When an agent says it is done, you review the changes and accept it or send it back. A parent shows its progress, like 3/5, and turns green when everything under it is accepted.</p>
     </div>
     <div class="frame narrow"><img src="{{root}}images/projects-1x.webp" srcset="{{root}}images/projects-1x.webp 1x, {{root}}images/projects.webp 2x" width="300" height="520" loading="lazy" data-ld="screenshot" data-t-alt="projects.alt" alt="A project as a tree of work items with their status and progress"></div>
+    <div class="frame span"><video controls muted loop playsinline preload="none" width="1120" height="660" poster="{{root}}images/projects-poster-1x.webp" data-poster2x="{{root}}images/projects-poster.webp" data-t-aria-label="projects.videoAlt" aria-label="Video: Start on a work item, its chat opening, the agent finishing, then Review and Accept, and the parent item turning green"><source src="{{root}}images/projects.mp4" type="video/mp4"><source src="{{root}}images/projects.webm" type="video/webm"></video></div>
   </div>
 </section>
 
 <section id="simulators" data-feature="sims-run">
-  <div class="wrap feature wide">
+  <div class="wrap feature flip">
     <div class="text">
       <h2 data-new="sims-run"><span data-t="simulators.title">Run your app on a simulator</span></h2>
       <p data-t="simulators.text">Faustian finds how your project runs (Xcode, Expo, React Native or Gradle) and runs it on an iOS simulator with one click. The screen shows live in the preview beside the chat, where you can tap and type. Android emulators work too, with fewer tools for now.</p>
     </div>
+    <div class="frame narrow"><img src="{{root}}images/simulator-1x.webp" srcset="{{root}}images/simulator-1x.webp 1x, {{root}}images/simulator.webp 2x" width="531" height="591" loading="lazy" data-ld="screenshot" data-t-alt="simulators.alt" alt="The preview with a run's card and a running iOS app on a simulator"></div>
+    <div class="frame span"><video controls muted loop playsinline preload="none" width="1120" height="660" poster="{{root}}images/simulator-poster-1x.webp" data-poster2x="{{root}}images/simulator-poster.webp" data-t-aria-label="simulators.videoAlt" aria-label="Video: one click on Run, the build, the app on an iOS simulator in the preview beside the chat, and two taps on its screen"><source src="{{root}}images/simulator.mp4" type="video/mp4"><source src="{{root}}images/simulator.webm" type="video/webm"></video></div>
   </div>
 </section>
 
@@ -758,13 +764,15 @@ Studio    online  now        steer               none</pre>
       <a href="https://github.com/{{repo}}">GitHub</a>
       <a href="https://github.com/{{repo}}/releases" data-t="footer.releases">Releases</a>
       <a href="https://github.com/{{repo}}/issues" data-t="footer.issues">Report a problem</a>
+      <a href="{{root}}privacy/" data-t="footer.privacy">Privacy</a>
     </div>
   </div>
 </footer>
 
 <script>
-// The page's only script: it points the main button at the build for this machine and makes the
-// copy buttons work. Without it, every download link still works.
+// The page's only script: it points the main button at the build for this machine, makes the
+// copy buttons work and plays the short videos while they are in view. Without it, every download
+// link still works and each video plays from its own controls.
 (function () {
   var nav = navigator;
   function platform() {
@@ -794,6 +802,32 @@ Studio    online  now        steer               none</pre>
     button.querySelector('span').textContent = label.replace('%s', link.getAttribute('data-name'));
     link.closest('.platform').classList.add('mine');
   });
+  // The videos have no sound. One plays only while it is in view, and its file is fetched only
+  // then; with "reduce motion" on, or where the browser will not start it (an iPhone in Low Power
+  // Mode), it stays a picture with a play button.
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if ('IntersectionObserver' in window) {
+    var sharp = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) { return; }
+        sharp.unobserve(e.target);
+        if (window.devicePixelRatio > 1.4) { e.target.poster = e.target.getAttribute('data-poster2x'); }
+      });
+    }, { rootMargin: '600px 0px' });
+    var seen = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        var v = e.target;
+        if (!e.isIntersecting) { v.pause(); return; }
+        v.controls = false;
+        var playing = v.play();
+        if (playing && playing.catch) { playing.catch(function () { v.controls = true; }); }
+      });
+    }, { threshold: 0.5 });
+    document.querySelectorAll('video').forEach(function (v) {
+      sharp.observe(v);
+      if (!still) { seen.observe(v); }
+    });
+  }
   document.querySelectorAll('.copy').forEach(function (button) {
     var label = button.textContent;
     button.addEventListener('click', function () {

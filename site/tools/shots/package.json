@@ -1,11 +1,12 @@
 {
   "name": "faustian-site-shots",
   "private": true,
-  "description": "Screenshot scripts for the website; not part of the site or the app.",
+  "description": "Screenshot and video scripts for the website; not part of the site or the app.",
   "scripts": {
     "phone": "node phone.js && LANG_UI=tr node phone.js",
     "terminal": "node terminal.js",
     "desktop": "node desktop.js",
+    "videos": "node videos.js",
     "og": "node og.js"
   },
   "devDependencies": {

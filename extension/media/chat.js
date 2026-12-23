@@ -7,21 +7,36 @@
   const queue = document.getElementById('queue');
   const menu = document.getElementById('menu');
 
-  const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283' };
+  const TOOL_COLORS = { claude: '#d97757', codex: '#10a37f', gemini: '#4f8cfa', antigravity: '#9a7bf7', grok: '#c2c8d0', opencode: '#fab283', deepseek: '#4d6bfe' };
   const STR = window.STR || {};
   /** Interface string for `key`, with `{0}`, `{1}`… replaced by `args`. */
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
+  // A text the window wrote in its own language, with the key it took it from: this screen's own
+  // string for the key when it has one, since a phone may be in another language than the computer.
+  const said = (key, text) => (key && typeof STR[key] === 'string' ? STR[key] : text);
 
   /** @type {Map<string, any>} */
   const items = new Map();
-  /** Boxes the user expanded (kept across repaints). */
+  /** Boxes the user expanded (kept across repaints, and by the extension while the tab is hidden). */
   const opened = new Set();
   let order = [];
+  /** Each drawn item's node, by item id. */
+  const nodes = new Map();
+  /**
+   * A long chat is drawn from its last PAGE items; older ones are drawn when the user scrolls up
+   * to them. `first` is the index of the first item drawn.
+   */
+  const PAGE = window.CHAT_PAGE || 200;
+  let first = 0;
+  /** True once the first whole chat came: until then the page has no view worth keeping. */
+  let gotChat = false;
   let meta = { state: 'starting', options: [], commands: [], queued: [], peers: [], accounts: [], nickname: '', account: { tool: 'claude', label: '' }, usage: null };
 
   // The Markdown renderer is shared with the preview panel (media/md.js).
   const { esc, linkify, markdown } = window.FaustianMarkdown;
   const busy = () => ['starting', 'running', 'permission'].includes(meta.state);
+  /** True in the phone page's frame (remote/frame.js): a narrow screen, fingers, no panel beside the chat. */
+  const PHONE = !!window.FAUSTIAN_PHONE;
 
   // Tool calls, diffs and input/output boxes are drawn by the code shared with the preview panel (media/steps.js).
   const { ioBox, toolHtml } = window.FaustianSteps({ T, esc, opened });
@@ -47,6 +62,13 @@
     return { cls: `${cls}${item.id === shownSub ? ' shown' : ''}`, html };
   }
 
+  /** A permission request: what is asked, then its buttons, or the decision once it is made. */
+  function permissionHtml(item) {
+    return `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
+      ? `<div class="dec">${esc(T('decision', said(item.decisionKey, item.decision)))}</div>`
+      : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(said(o.key, o.label))}</button>`).join('')}</div>`}</div>`;
+  }
+
   /** Paints an item into its DOM node. */
   function paint(node, item) {
     node.className = 'step';
@@ -67,6 +89,10 @@
         const t = toolHtml(item);
         node.classList.add(t.cls);
         node.innerHTML = t.html;
+        // On a phone two or three open steps fill the screen: a step is its one line, and its diff or
+        // its input and output open on a tap of that line. What was opened is kept by item id, as
+        // the step is painted anew at every update of a running turn.
+        if (PHONE && node.children.length > 1) { node.classList.add('fold'); node.classList.toggle('open', opened.has(STEP + item.id)); }
         break;
       }
       case 'subagent': {
@@ -110,14 +136,46 @@
         break;
       case 'permission':
         if (!item.decision) { node.classList.add('run'); }
-        node.innerHTML = `<div class="perm"><div class="head"><b>${esc(T('permission'))}</b><span class="sum">${esc(item.title)}</span></div>${ioBox(item.id, [['IN', item.detail]])}${item.decision
-          ? `<div class="dec">${esc(T('decision', item.decision))}</div>`
-          : `<div class="btns">${item.options.map((o) => `<button class="btn ${o.kind === 'allow_once' ? 'pri' : ''}" data-act="decide" data-item="${item.id}" data-option="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`}</div>`;
+        // On a phone a question that waits is shown above the composer (pinAsks), not here.
+        if (PHONE && !item.decision) { node.classList.add('asked'); }
+        node.innerHTML = permissionHtml(item);
         break;
       default:
         node.className = 'notice';
         node.textContent = item.text || '';
     }
+  }
+
+  // ---- On a phone: steps of one line, and the questions that wait kept above the composer ----
+
+  /** The key under which `opened` keeps a step opened on a phone; the bare id is its input/output box. */
+  const STEP = 'step:';
+
+  /** A tap on a step's line opens the step or closes it. */
+  function toggleStep(target) {
+    const head = target.closest('#log > .step.fold > .head');
+    if (!head || window.getSelection().toString()) { return; }
+    const node = head.parentElement;
+    const key = STEP + node.dataset.id;
+    if (opened.has(key)) { opened.delete(key); } else { opened.add(key); }
+    node.classList.toggle('open', opened.has(key));
+    // The last step opens downwards, out of sight: it is brought into view.
+    if (opened.has(key)) { node.scrollIntoView({ block: 'nearest' }); }
+  }
+
+  let asks = null;
+  let asksHtml = '';
+  /**
+   * The permission requests still waiting, in a card above the composer: the agent stands still
+   * until they are answered, and in the log they would have to be scrolled to. The card is drawn
+   * by the code that draws them in the log, so its buttons answer the same way.
+   */
+  function pinAsks() {
+    const html = order.map((id) => items.get(id)).filter((i) => i && i.kind === 'permission' && !i.decision).map((i) => `<div class="ask">${permissionHtml(i)}</div>`).join('');
+    if (html === asksHtml) { return; }
+    if (!asks) { asks = document.createElement('div'); asks.id = 'asks'; queue.before(asks); }
+    asksHtml = html;
+    asks.innerHTML = html;
   }
 
   /** Messages whose redraw waits until the user's selection inside them is gone. */
@@ -131,7 +189,7 @@
 
   document.addEventListener('selectionchange', () => {
     if (!deferred.size || !window.getSelection().isCollapsed) { return; }
-    for (const id of deferred) { const node = log.querySelector(`[data-id="${id}"]`); if (node && items.get(id)) { paint(node, items.get(id)); } }
+    for (const id of deferred) { const node = nodes.get(id); if (node && items.get(id)) { paint(node, items.get(id)); } }
     deferred.clear();
   });
 
@@ -149,15 +207,25 @@
 
   function renderLog(changed) {
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-    const keep = new Set(order);
-    for (const node of [...log.children]) { if (node.dataset.id && !keep.has(node.dataset.id)) { node.remove(); } }
-    let prev = null;
-    for (const id of order) {
-      let node = log.querySelector(`[data-id="${id}"]`);
+    if (first > Math.max(0, order.length - 1)) { first = Math.max(0, order.length - PAGE); }
+    const shown = first ? order.slice(first) : order;
+    const keep = new Set(shown);
+    for (const [id, node] of nodes) { if (!keep.has(id)) { node.remove(); nodes.delete(id); } }
+    // Above the items drawn: how many earlier ones there are; scrolling up draws them.
+    let more = log.querySelector('.more');
+    if (first > 0) {
+      if (!more) { more = document.createElement('div'); more.className = 'notice more'; more.dataset.act = 'earlier'; }
+      log.prepend(more);
+      more.textContent = T('earlierItems', first);
+    } else if (more) { more.remove(); more = null; }
+    let prev = more;
+    for (const id of shown) {
+      let node = nodes.get(id);
       const fresh = !node;
       if (fresh) {
         node = document.createElement('div');
         node.dataset.id = id;
+        nodes.set(id, node);
         if (prev) { prev.after(node); } else { log.prepend(node); }
       }
       // A message holding the user's selection is not redrawn under it; it is once the selection is gone.
@@ -172,19 +240,84 @@
       tail.innerHTML = `<b>${esc(meta.nickname)}</b>${esc(T('ready', toolName(), meta.account.label))}`;
     } else if (busy()) {
       tail.className = 'tail working';
-      const key = meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
+      const key = meta.waking ? 'waking' : meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
       const subs = order.filter((id) => items.get(id).kind === 'subagent' && items.get(id).state === 'running').length;
       tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(subs === 1 ? T('subRunning1') : T('subRunning', subs)) : ''}</span>`;
     } else {
       tail.className = 'tail';
       tail.innerHTML = '';
     }
+    // Before the scroll below: the card makes the log shorter.
+    if (PHONE) { pinAsks(); }
     if (stick) { log.scrollTop = log.scrollHeight; }
   }
 
+  /** Draws the next PAGE earlier items above, keeping what is on screen where it is. */
+  function showEarlier(upTo) {
+    if (first <= 0) { return; }
+    const height = log.scrollHeight;
+    const top = log.scrollTop;
+    first = Math.max(0, Math.min(first - PAGE, upTo === undefined ? first : upTo));
+    renderLog(new Set());
+    log.scrollTop = top + (log.scrollHeight - height);
+  }
+
+  // ---- The view the extension keeps while the tab is hidden ----
+
+  /** Where the chat is scrolled to (the first item in sight and how far it is scrolled past), the draft and the opened boxes. */
+  function currentView() {
+    const top = log.getBoundingClientRect().top;
+    let anchor = '';
+    let offset = 0;
+    for (const id of order.slice(first)) {
+      const node = nodes.get(id);
+      const r = node && node.getBoundingClientRect();
+      if (r && r.bottom > top) { anchor = id; offset = r.top - top; break; }
+    }
+    return { draft: input.value, scrollTop: log.scrollTop, atBottom: log.scrollHeight - log.scrollTop - log.clientHeight < 80, anchor, offset, opened: [...opened], first };
+  }
+
+  /** What the editor keeps of this tab to bring it back after a restart, the draft with it. */
+  function keepState() {
+    if (!meta || !meta.sessionId) { return; }
+    vscode.setState({ accountId: meta.account.id, sessionId: meta.sessionId, cwd: meta.cwd, nickname: meta.nickname, draft: input.value.slice(0, 100000) });
+  }
+
+  let viewTimer = null;
+  function saveView(now) {
+    keepState();
+    if (!gotChat) { return; }
+    clearTimeout(viewTimer);
+    const post = () => vscode.postMessage({ type: 'view', ...currentView() });
+    if (now) { post(); } else { viewTimer = setTimeout(post, 250); }
+  }
+
+  /** Puts the page back as the extension kept it: before the chat is drawn, the draft, the boxes and how far back it is drawn. */
+  function takeView(view) {
+    if (typeof view.draft === 'string' && !input.value) { input.value = view.draft; grow(); }
+    for (const id of view.opened || []) { opened.add(id); }
+    if (view.sub) { shownSub = view.sub; }
+    const at = view.anchor ? order.indexOf(view.anchor) : -1;
+    first = Math.max(0, order.length - PAGE);
+    if (!view.atBottom && at >= 0 && at < first) { first = Math.max(0, at - 20); }
+  }
+
+  /** After the chat is drawn: the scroll position it had. */
+  function scrollToView(view) {
+    if (view.atBottom) { log.scrollTop = log.scrollHeight; return; }
+    const node = view.anchor && nodes.get(view.anchor);
+    if (node) { log.scrollTop += node.getBoundingClientRect().top - log.getBoundingClientRect().top - (view.offset || 0); }
+    else { log.scrollTop = view.scrollTop || 0; }
+  }
+
+  log.addEventListener('scroll', () => {
+    if (log.scrollTop < 300 && first > 0) { showEarlier(); }
+    saveView(false);
+  });
+
   // ---- Composer ----
 
-  const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok', opencode: 'OpenCode' }[meta.account.tool] || meta.account.tool);
+  const toolName = () => ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity', grok: 'Grok', opencode: 'OpenCode', deepseek: 'DeepSeek' }[meta.account.tool] || meta.account.tool);
 
   /** This chat's subagents, in the order they were launched. */
   const subagents = () => order.map((id) => items.get(id)).filter((i) => i && i.kind === 'subagent');
@@ -197,7 +330,7 @@
     const before = shownSub;
     shownSub = id;
     for (const key of [before, id]) {
-      const node = key && log.querySelector(`[data-id="${key}"]`);
+      const node = key && nodes.get(key);
       if (node && items.get(key)) { paint(node, items.get(key)); }
     }
     vscode.postMessage({ type: 'showSubagent', item: id });
@@ -205,7 +338,9 @@
 
   /** Scrolls to a subagent's box and shows it in the preview panel. */
   function revealSubagent(id) {
-    const node = log.querySelector(`[data-id="${id}"]`);
+    const at = order.indexOf(id);
+    if (at >= 0 && at < first) { showEarlier(at); }
+    const node = nodes.get(id);
     if (!node) { return; }
     showSubagent(id);
     node.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -240,6 +375,8 @@
         <button class="pill shrink" data-act="links" aria-label="${esc(T('lTalksWith'))}">⇄ ${esc(T('lTalksWith'))}${linked.length ? `<span class="dim">${esc(linked.join(', '))}</span>` : ''}</button>
         ${machineChip()}<span class="pill still shrink">${esc(meta.project || T('freeArea'))}</span>
         <button class="pill shrink" data-act="account" aria-label="${esc(T('moveChat'))}" ${others ? '' : 'disabled'}>${meta.account.logoSvg ? `<span class="tool">${meta.account.logoSvg}</span>` : `<span class="dot" style="background:${meta.account.color || TOOL_COLORS[meta.account.tool] || '#888'}"></span>`}${esc(meta.nickname)}<span class="dim">${esc(toolName())} · ${esc(meta.account.label)}</span></button>
+        ${meta.sleeping ? `<span class="pill still sleep" title="${esc(T('sleepingTip'))}">☾ ${esc(T('sleepingMark'))}</span>` : ''}
+        ${meta.restartable ? `<button class="pill restart" data-act="restart" title="${esc(T('startAgainTip'))}">↻ ${esc(T('startAgain'))}</button>` : ''}
         ${model ? `<button class="pill" data-act="settings">${esc(model.currentName)}${effort ? `<span class="dim">${esc(effort.currentName)}</span>` : ''}</button>` : ''}
       </div>
       <div class="right">
@@ -278,6 +415,7 @@
     input.value = '';
     grow();
     vscode.postMessage({ type: 'send', text });
+    saveView(true);
     renderBar();
   }
 
@@ -344,7 +482,7 @@
     const link = e.target.closest('a[href]');
     if (link) { return; }
     const t = e.target.closest('[data-act]');
-    if (!t) { return; }
+    if (!t) { if (PHONE) { toggleStep(e.target); } return; }
     const d = t.dataset;
     switch (d.act) {
       case 'send': send(); break;
@@ -353,6 +491,7 @@
       case 'mcpRefresh': vscode.postMessage({ type: 'mcpRefresh' }); break;
       case 'decide': vscode.postMessage({ type: 'decide', item: d.item, option: d.option }); break;
       case 'unqueue': vscode.postMessage({ type: 'unqueue', index: Number(d.index) }); break;
+      case 'restart': vscode.postMessage({ type: 'restart' }); break;
       case 'steerQueued': vscode.postMessage({ type: 'steerQueued', index: Number(d.index) }); break;
       case 'file': if (d.path) { vscode.postMessage({ type: 'openFile', path: d.path, line: Number(d.line) || null }); } break;
       case 'diff': vscode.postMessage({ type: 'openDiff', item: d.item, index: Number(d.index) }); break;
@@ -365,7 +504,9 @@
         if (window.getSelection().toString()) { break; }
         if (opened.has(d.key)) { opened.delete(d.key); } else { opened.add(d.key); }
         t.classList.toggle('open');
+        saveView(false);
         break;
+      case 'earlier': showEarlier(); break;
       case 'commands':
         e.stopPropagation();
         showMenu(t, [{ items: meta.commands.map((c) => ({ label: '/' + c.name, hint: c.description, pick: () => { input.value = `/${c.name} `; input.focus(); grow(); renderBar(); } })) }]);
@@ -420,7 +561,11 @@
       vscode.postMessage({ type: 'cancel' });
     }
   });
-  input.addEventListener('input', () => { grow(); renderBar(); });
+  // The draft is kept by the extension at every change, so a hidden tab gets it back.
+  input.addEventListener('input', () => { grow(); renderBar(); saveView(true); });
+  // A tab going to the back loses its page: the draft and where it was are handed over at once.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { saveView(true); } });
+  window.addEventListener('pagehide', () => saveView(true));
 
   // ---- Files dropped or pasted into the chat ----
   // A dragged file reaches a webview as its content, never as a path; so does a macOS screenshot's
@@ -479,20 +624,43 @@
       input.focus();
       grow();
       renderBar();
+      saveView(true);
+      return;
+    }
+    // A draft kept by the extension (after a restart), or messages that could not be sent: back in the box.
+    if (m.type === 'draft' && typeof m.text === 'string') {
+      if (m.prepend) { input.value = m.text + (input.value ? `\n\n${input.value}` : ''); } else if (!input.value) { input.value = m.text; }
+      grow();
+      renderBar();
+      saveView(true);
       return;
     }
     if (m.type !== 'update') { return; }
     meta = m.meta;
     // What the editor needs to bring this chat back after a restart.
-    if (meta.sessionId) { vscode.setState({ accountId: meta.account.id, sessionId: meta.sessionId, cwd: meta.cwd, nickname: meta.nickname }); }
+    if (meta.sessionId) { keepState(); }
     order = m.order;
     const changed = new Set();
     for (const item of m.items) { items.set(item.id, item); changed.add(item.id); }
+    // The items before the ones a phone got first (remote/hub.js): they go above what is drawn,
+    // which stays where it is; scrolling up draws them.
+    if (!m.full && m.earlier > 0) { first += m.earlier; }
+    if (!m.full) { renderLog(changed); renderBar(); return; }
+    // The whole chat, when the page is new (or made again after its tab was hidden): drawn from its
+    // last items, then put back where it was. How long that took goes to the log.
+    const view = !gotChat && m.view ? m.view : null;
+    const started = performance.now();
+    if (view) { takeView(view); } else if (!gotChat) { first = Math.max(0, order.length - PAGE); }
     renderLog(changed);
     renderBar();
+    if (view) { scrollToView(view); }
+    void log.scrollHeight;
+    if (!gotChat) { vscode.postMessage({ type: 'rendered', items: order.length, drawn: order.length - first, ms: Math.round(performance.now() - started) }); }
+    gotChat = true;
   });
 
   renderBar();
-  input.focus();
+  // On a phone the keyboard would cover half of a chat that was only opened to be read (remote/frame.js).
+  if (!window.FAUSTIAN_PHONE) { input.focus(); }
   vscode.postMessage({ type: 'ready' });
 })();

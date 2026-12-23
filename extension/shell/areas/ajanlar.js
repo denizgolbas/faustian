@@ -98,6 +98,9 @@ class ChatHost {
     };
   }
 
+  /** Its page lives on while hidden (attachPanel keeps sending it changes). */
+  get keepsPage() { return true; }
+
   /** Shown in Ajanlar while the shell's tab is shown (its frame lives on while another area is). */
   get visible() { return this.area.shown === this && this.area.shell.shown(); }
   get active() { return this.visible && this.area.shell.area === 'ajanlar'; }

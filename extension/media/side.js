@@ -3,7 +3,7 @@
   const vscode = acquireVsCodeApi();
   const STR = window.STR || {};
   const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
-  const TOOLS = { claude: { name: 'Claude Code', color: '#d97757', mark: 'Cl' }, codex: { name: 'Codex', color: '#10a37f', mark: 'Cx' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa', mark: 'Gm' }, antigravity: { name: 'Antigravity', color: '#9a7bf7', mark: 'Ag' }, grok: { name: 'Grok', color: '#c2c8d0', mark: 'Gk' }, opencode: { name: 'OpenCode', color: '#fab283', mark: 'Oc' } };
+  const TOOLS = { claude: { name: 'Claude Code', color: '#d97757', mark: 'Cl' }, codex: { name: 'Codex', color: '#10a37f', mark: 'Cx' }, gemini: { name: 'Gemini CLI', color: '#4f8cfa', mark: 'Gm' }, antigravity: { name: 'Antigravity', color: '#9a7bf7', mark: 'Ag' }, grok: { name: 'Grok', color: '#c2c8d0', mark: 'Gk' }, opencode: { name: 'OpenCode', color: '#fab283', mark: 'Oc' }, deepseek: { name: 'DeepSeek', color: '#4d6bfe', mark: 'Ds' } };
 
   /** The tool's badge on a card: the user's own logo file, else the tool's logo, else a monogram in the account colour. */
   const badge = (a) => (a.logo ? `<img class="logo" src="${esc(a.logo)}" alt="">` : a.logoSvg ? `<span class="logo svg">${a.logoSvg}</span>` : `<span class="logo" style="background:${a.color || TOOLS[a.tool].color}">${TOOLS[a.tool].mark}</span>`);
@@ -58,11 +58,14 @@
         (!a.isDefault || a.single || (s && s.empty)) && s && s.auth === 'ok' ? ['login', s.empty ? 'sSignIn' : a.open ? 'sAddProvider' : 'sSignInAgain'] : null,
         ['rename', 'sRename'],
         ['color', 'sColor'],
+        ['group', 'sGroup'],
         ['remove', 'sRemove'],
       ].filter(Boolean).map(([act, key]) => `<button class="link" data-act="${act}" data-id="${esc(a.id)}">${act === 'color' ? `<i class="dot" style="background:${esc(colorOf(a))}"></i>` : ''}${esc(T(key))}</button>`).join('');
+      // The account's group, on the card: agents start agents only within it.
+      const group = a.group ? `<span class="badge" title="${esc(T('sGroupTip'))}">${esc(a.group)}</span>` : '';
       const read = s && s.windows.length && s.updatedAt ? `<span class="read">${esc(T('sUpdated', new Date(s.updatedAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })))}</span>` : '';
       return `<div class="card" data-card="${esc(a.id)}" style="border-left-color:${esc(colorOf(a))}">
-        <div class="row">${badge(a)}<b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${alert}</div>
+        <div class="row">${badge(a)}<b class="grow">${esc(TOOLS[a.tool].name)} · ${esc(a.label)}</b>${group}${alert}</div>
         <div class="row sub"><small class="grow">${esc(s && s.email || '')}</small>${s && s.plan ? `<span class="badge">${esc(s.plan)}</span>` : ''}</div>
         ${s ? windows : `<small>${esc(T('sLoading'))}</small>`}
         ${a.mine ? `<div class="mine">${esc(T('sMine', compact(a.mine.h5), compact(a.mine.d7)))}</div>` : ''}
@@ -98,7 +101,7 @@
       </div>` : '';
     return `<div class="crow${sel ? ' sel' : ''}" data-row="${esc(c.sessionId)}" style="--c:${esc(acc.color)}">
       <i class="cbar"></i><span class="t">${esc(c.title || T('untitledChat'))}</span><span class="tm">${esc(shortWhen(c.updatedAt))}</span>
-      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge run">${esc(T('chOpen'))}</span>` : ''}</span>
+      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge${c.sleeping ? '' : ' run'}" title="${c.sleeping ? esc(T('sleepingTip')) : ''}">${esc(T(c.sleeping ? 'sleepingMark' : 'chOpen'))}</span>` : ''}</span>
       ${detail}</div>`;
   }
 

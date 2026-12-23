@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Written to /privacy/ by site/tools/build.js. The Microsoft Store listing links here (build/windows/STORE.md). -->
+<title>Privacy · Faustian</title>
+<meta name="description" content="Faustian collects nothing about you: no accounts, no analytics, no telemetry.">
+<link rel="canonical" href="https://denizgolbas.github.io/faustian/privacy/">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="icon" type="image/png" href="../icon-512.png">
+<!--style-->
+</head>
+<body>
+<nav class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../icon-512.png" width="28" height="28" alt="">Faustian</a>
+    <div class="links">
+      <a href="../#features">Features</a>
+      <a href="../#download">Download</a>
+      <a href="https://github.com/{{repo}}" aria-label="GitHub">GitHub</a>
+    </div>
+  </div>
+</nav>
+<main class="wrap">
+  <section>
+    <div class="eyebrow">Privacy</div>
+    <h1 style="text-align:start;margin:10px 0 0;max-width:none;font-size:clamp(34px,5vw,52px)">Faustian privacy policy</h1>
+    <p class="sub">Last changed on 20 December 2026.</p>
+  </section>
+  <div class="notes" style="max-width:820px;padding-bottom:48px">
+    <p>Faustian does not collect, store or send any personal information to its developer. There are no accounts with Faustian, no analytics and no telemetry. The editor is VSCodium, which has telemetry turned off.</p>
+    <p>Your settings, chats, accounts, scheduled jobs and usage statistics stay on your computer: in <code>~/.faustian</code> and the editor's settings folder (<code>%APPDATA%\Faustian</code> and <code>%USERPROFILE%\.faustian</code> on Windows).</p>
+    <p>Faustian runs the AI agent programs you install and sign in to yourself, such as Claude Code, Codex or Gemini CLI. What you send to an agent goes to that agent's provider under the provider's own terms and privacy policy, not to Faustian.</p>
+    <h3>Other network connections Faustian makes</h3>
+    <ul>
+      <li>When you turn on phone access: a tunnel through Cloudflare (cloudflared, downloaded from its GitHub releases). What passes through it is end-to-end encrypted between your computer and your phone.</li>
+      <li>When you connect your own computers to each other: a direct, end-to-end encrypted connection between them, found on your local network. Nothing passes through a server of Faustian's.</li>
+      <li>Builds outside the app stores ask GitHub's public release list whether a newer version is out. Nothing about you is sent. The Microsoft Store and Snap Store builds leave updates to the store.</li>
+      <li>Extensions you install yourself follow their own policies.</li>
+    </ul>
+    <h3>Questions</h3>
+    <p>Open an issue at <a href="https://github.com/{{repo}}/issues">github.com/{{repo}}/issues</a>.</p>
+  </div>
+</main>
+<footer>
+  <div class="wrap">
+    <span>Faustian · MIT License · Built on VSCodium</span>
+    <div class="links">
+      <a href="../">Home</a>
+      <a href="../changelog/">What's new</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

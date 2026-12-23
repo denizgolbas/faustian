@@ -17,6 +17,7 @@ const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const cron = require('./cron');
 const snap = require('../snap');
+const msstore = require('../msstore');
 
 const LABEL = 'dev.faustian.jobs';
 const TASK = 'Faustian Jobs';
@@ -92,19 +93,28 @@ const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 /**
  * ~/.faustian/bin/faustian-jobs (and .cmd and .vbs on Windows): runs this build's Node with
  * tick.js. Rewritten at every start of the hub, so moving or updating the app keeps the alarm
- * working; with the app deleted, a tick writes one line to tick.log and ends.
+ * working; with the app deleted, a tick writes one line to tick.log and ends. The Microsoft Store
+ * build is updated while it is closed, into a new folder, so it goes through its app execution
+ * alias (`faustian __jobs-tick`, see msstore.js), which follows the installed version.
  */
-function scriptText(platform = process.platform, exe = process.execPath, tick = TICK) {
+function scriptText(platform = process.platform, exe = process.execPath, tick = TICK, store = msstore.inStore()) {
   const p = paths();
   if (platform === 'win32') {
+    const gone = `echo %DATE% %TIME% Faustian is not at ${exe} any more>> "${p.log}"`;
     return {
       cmd: [
         '@echo off',
         'rem Faustian\'s alarm clock for scheduled jobs: starts the hub, which runs what is due.',
         'rem Faustian rewrites this file each time it starts.',
-        `if not exist "${exe}" (echo %DATE% %TIME% Faustian is not at ${exe} any more>> "${p.log}" & exit /b 0)`,
-        'set ELECTRON_RUN_AS_NODE=1',
-        `"${exe}" "${tick}" %*`,
+        ...(store ? msstore.cmdLines('__jobs-tick', exe, tick, [gone, 'exit /b 0'], [
+          'if not errorlevel 1 exit /b 0',
+          `echo %DATE% %TIME% Faustian at ${exe} did not run the tick (exit %ERRORLEVEL%)>> "${p.log}"`,
+          'exit /b 0',
+        ]) : [
+          `if not exist "${exe}" (${gone} & exit /b 0)`,
+          'set ELECTRON_RUN_AS_NODE=1',
+          `"${exe}" "${tick}" %*`,
+        ]),
         '',
       ].join('\r\n'),
       // Task Scheduler shows a console for a .cmd; through wscript it runs hidden.

@@ -69,10 +69,19 @@ async function main() {
   await w.remote.call('settings', { agentsMayCreate: true });
   check('with agentsMayCreate on, an agent also sees create_project', JSON.stringify(await agent.tools()) === JSON.stringify([...AGENT_TOOLS, ...PROJECT_TOOLS].sort()));
   const createTool = (await agent.request('tools/list', {})).result.tools.find((x) => x.name === 'create_project');
-  check('create_project requires folder and title, and says where an agent may create one', createTool && createTool.inputSchema.required.join() === 'folder,title' && /own folder/.test(createTool.description) && /3 a day/.test(createTool.description));
+  check('create_project requires folder and title, and says where an agent may create one', createTool && createTool.inputSchema.required.join() === 'folder,title' && /own folder/.test(createTool.description) && !/a day/.test(createTool.description));
   await w.remote.call('settings', { agentsMayCreate: false });
   check('with it off, not', JSON.stringify(await agent.tools()) === JSON.stringify(AGENT_TOOLS));
   await w.remote.call('settings', { agentsMayCreate: true });
+  // The accounts with their limits, as phones get them too (remote/client.js `accounts`): no email, sign-in or folder.
+  w.accounts[0].directory = '/home/secret/accounts/work';
+  w.statuses = { 'acc-claude': { auth: 'ok', email: 'me@example.com', plan: 'Max', identity: 'uuid-1', windows: [{ name: 'win5h', percent: 42.5, resetsAt: 1767225600000 }, { name: 'winWeek', group: 'Fable', percent: 81, resetsAt: null }], note: 'usageLimited', updatedAt: 1767200000000 } };
+  const accts = await agent.call('list_accounts');
+  const work = accts.ok && accts.data.accounts.find((a) => a.id === 'acc-claude');
+  const home = accts.ok && accts.data.accounts.find((a) => a.id === 'acc-codex');
+  check('list_accounts: an account\'s plan and limits, a model\'s own limit kept apart', work && work.plan === 'Max' && work.signedIn && work.note === 'usageLimited' && work.usage.length === 2 && work.usage[0].percent === 42.5 && work.usage[0].resetsAt === 1767225600000 && work.usage[1].group === 'Fable' && work.usage[1].resetsAt === 0, accts);
+  check('list_accounts: an account not read yet has no limits', home && Array.isArray(home.usage) && home.usage.length === 0 && home.plan === '', home);
+  check('list_accounts: never the email, the sign-in or a folder', accts.ok && !/me@example|uuid-1|secret/.test(JSON.stringify(accts.data)), accts);
   const listed = await agent.call('list_chats');
   check('list_chats gives structured content with you and canMessage', listed.ok && listed.data.chats.length === 2 && listed.data.chats.some((x) => x.you && x.nickname === 'Deli Recep') && listed.data.chats.every((x) => 'canMessage' in x), listed);
   check('and the same as text for clients that read text only', JSON.parse(listed.text).chats.length === 2);

@@ -40,6 +40,7 @@ function fakeWindow(label) {
           let reply = { ok: false, error: 'no' };
           if (m.kind === 'itemChat') { reply = { ok: true, data: { chat: 'c9' } }; }
           if (m.kind === 'itemDeliver') { reply = { ok: true }; }
+          if (m.kind === 'moreItems') { reply = { ok: true, data: { allowed: !!w.allowMore } }; }
           s.write(JSON.stringify({ t: 'reply', id: m.id, ...reply }) + '\n');
         }
       }
@@ -139,6 +140,14 @@ async function main() {
   check('Link: an agent does not start items through Link', agentStart instanceof Error && /agents cannot do this/.test(agentStart.message));
   const badArgs = await agent.call('items.create', { project: pid, items: 'nope' }).catch((e) => e);
   check('Link: argument types are checked (lists)', badArgs instanceof Error && /must be a list/.test(badArgs.message));
+  // More items than usual in one call: the user is asked in the window of the agent's chat.
+  const lots = () => agent.call('items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `Part ${i}` })) }).catch((e) => e);
+  const lotsDenied = await lots();
+  const askedMore = w1.requests.filter((r) => r.kind === 'moreItems');
+  check('51 items in one call: the chat\'s window is asked, and Deny refuses', lotsDenied instanceof Error && /did not allow/.test(lotsDenied.message) && askedMore.length === 1 && askedMore[0].chat === 'c1' && askedMore[0].what === 'call' && askedMore[0].count === 51 && !w2.requests.some((r) => r.kind === 'moreItems'), [String(lotsDenied.message || ''), askedMore]);
+  w1.allowMore = true;
+  const lotsAllowed = await lots();
+  check('...and Allow creates them', !(lotsAllowed instanceof Error) && lotsAllowed.items.length === 51, String(lotsAllowed.message || ''));
   agent.close();
   // The user's terminal (no token, no chat) acts as the user.
   const terminal = link.connect({ name: 'test', reconnect: false });

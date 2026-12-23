@@ -90,8 +90,15 @@ async function main() {
   let sent = 0;
   let hopRefusal = null;
   for (let i = 0; i < 4; i++) { const r = await a.call('send_message', { chat: 'Temel', text: 'hop' }); if (r.ok) { sent++; } else { hopRefusal = r; } }
-  check('the counter is shared: 3 more messages after 5 relays, then refused', sent === 3 && hopRefusal && /Stopped after 8 automatic messages/.test(hopRefusal.text), [sent, hopRefusal && hopRefusal.text]);
+  check('the counter is shared: 3 more messages after 5 relays, then the user is asked; no answer refuses', sent === 3 && hopRefusal && /did not allow more automatic messages between agents after 8/.test(hopRefusal.text), [sent, hopRefusal && hopRefusal.text]);
+  check('...asked in the window, by name and count', w1.questions.includes('Deli Recep has sent 8 messages to other agents without you. Let it continue?'), w1.questions);
   check('the chat says why', recep.items.some((i) => i.kind === 'notice' && /Stopped after 8 automatic messages/.test(i.text)));
+  w1.answer = (text, buttons) => buttons.find((b) => b === 'Allow');
+  const hopAllowed = await a.call('send_message', { chat: 'Temel', text: 'hop' });
+  check('Allow lets it go on, and the count starts again', hopAllowed.ok && recep.autoRelays === 1, [hopAllowed.text, recep.autoRelays]);
+  w1.answer = () => undefined;
+  recep.autoRelays = 8;
+  check('...asked again at the next 8, and refused without an answer', !(await a.call('send_message', { chat: 'Temel', text: 'hop' })).ok);
   userWrites(w1, recep);
   check('writing to the chat lets it go on', (await a.call('send_message', { chat: 'Temel', text: 'hop' })).ok);
 
@@ -144,7 +151,11 @@ async function main() {
   let accepted = 0;
   let capRefusal = null;
   for (let i = 0; i < 5; i++) { const r = await a.call('send_message', { chat: 'Ağır Abi', text: `job ${i}` }); if (r.ok) { accepted++; } else { capRefusal = r; } }
-  check('at most 4 messages waiting for a reply', accepted === 4 && capRefusal && /4 of your messages are still waiting/.test(capRefusal.text), [accepted, capRefusal && capRefusal.text]);
+  check('past 4 messages waiting for a reply the user is asked; no answer refuses', accepted === 4 && capRefusal && /4 of your messages are still waiting/.test(capRefusal.text) && w1.questions.includes('Deli Recep has 4 messages still waiting for a reply. Let it send more?'), [accepted, capRefusal && capRefusal.text, w1.questions]);
+  w1.answer = (text, buttons) => buttons.find((b) => b === 'Allow');
+  const fifth = await a.call('send_message', { chat: 'Ağır Abi', text: 'job 5' });
+  w1.answer = () => undefined;
+  check('Allow lets a fifth go', fifth.ok, fifth.text);
   slow.brain = async () => 'done';
   while (holds.length) { holds.shift()(); await sleep(50); }
   await until(() => slow.state === 'idle' && !slow.queued.length);
@@ -160,7 +171,7 @@ async function main() {
   check('list_chats says whom an agent may message', listAsk.ok && listAsk.data.chats.find((x) => x.nickname === 'Hamarat Hatice').canMessage === 'ask' && listAsk.data.chats.find((x) => x.nickname === 'Varyemez Temel').canMessage === true);
   w2.answer = (text, buttons) => buttons.find((b) => b === 'Deny');
   const denied = await a.call('read_chat', { chat: 'Hatice' });
-  check('an agent reaching an unlinked chat asks in that chat\'s window', w2.questions.some((q) => q === 'Deli Recep wants to message Hamarat Hatice. Allow?') && !w1.questions.length, w2.questions);
+  check('an agent reaching an unlinked chat asks in that chat\'s window', w2.questions.some((q) => q === 'Deli Recep wants to message Hamarat Hatice. Allow?') && !w1.questions.some((q) => /wants to message/.test(q)), w2.questions);
   check('Deny refuses the call', !denied.ok && /did not allow/.test(denied.text), denied.text);
   w2.answer = (text, buttons) => buttons.find((b) => b === 'Allow');
   const allowed = await a.call('send_message', { chat: 'Hatice', text: 'hello', wait: true });
@@ -198,12 +209,65 @@ async function main() {
   check('not anywhere on disk', !elsewhere.ok && /own folder or a known project/.test(elsewhere.text));
   const inProject = await a.call('start_agent', { account: 'Home', folder: path.join(HOME, 'other') });
   check('in a known project', inProject.ok);
+  w1.answer = () => undefined;
   const third = await a.call('start_agent', { account: 'Work', folder: '~/proj' });
   const fourth = await a.call('start_agent', { account: 'Work', folder: '~/proj' });
-  check('a fourth start is refused', third.ok && !fourth.ok && /started 3 agents/.test(fourth.text), [third.text, fourth.text]);
+  check('at a fourth start the user is asked; no answer refuses', third.ok && !fourth.ok && /started 3 agents/.test(fourth.text) && w1.questions.includes('Deli Recep has started 3 agents. Let it start more?'), [third.text, fourth.text, w1.questions]);
+  w1.answer = (text, buttons) => buttons.find((b) => b === 'Allow');
+  const fourthAllowed = await a.call('start_agent', { account: 'Work', folder: '~/proj' });
+  w1.answer = () => undefined;
+  check('Allow starts the fourth', fourthAllowed.ok, fourthAllowed.text);
   await settle();
   const grandchild = await child.mcp().call('start_agent', { account: 'Work', folder: recep.cwd });
-  check('an agent started by an agent starts none', !grandchild.ok && /started by another agent/.test(grandchild.text));
+  check('an agent started by an agent asks the user before it starts one; no answer refuses', !grandchild.ok && /started by another agent/.test(grandchild.text) && w1.questions.some((q) => /was started by another agent and wants to start an agent itself\. Allow\?/.test(q)), [grandchild.text, w1.questions]);
+  w1.answer = (text, buttons) => buttons.find((b) => b === 'Allow');
+  const grandchildAllowed = await child.mcp().call('start_agent', { account: 'Work', folder: recep.cwd });
+  check('...and Allow lets it', grandchildAllowed.ok, grandchildAllowed.text);
+  await settle();
+  // ---- a phone answers "Allow?": the question goes to the hub, and an answer from there counts
+  // The hub takes 30 calls in 10 seconds from one client; the checks above have used most of them.
+  await sleep(10500);
+  userWrites(w1, recep);
+  recep.mcpStarted = 3;
+  const toHub = w1.remote.toHub;
+  const sentAsks = [];
+  w1.remote.toHub = (msg) => { if (msg && (msg.t === 'ask' || msg.t === 'askDone')) { sentAsks.push(msg); if (msg.t === 'ask') { setTimeout(() => w1.agentLink.answered(msg.id, true), 50); } } return toHub(msg); };
+  const savedAnswer = w1.answer;
+  w1.answer = () => new Promise(() => {}); // nobody at the computer
+  const byPhone = await a.call('start_agent', { account: 'Work', folder: '~/proj' });
+  w1.answer = savedAnswer;
+  w1.remote.toHub = toHub;
+  check('the question goes to the hub for the phones, with the buttons\' words', sentAsks.length >= 1 && sentAsks[0].t === 'ask' && /has started 3 agents/.test(sentAsks[0].text) && sentAsks[0].allow === 'Allow' && sentAsks[0].deny === 'Deny', JSON.stringify(sentAsks));
+  check('Allow from a phone lets the agent go on with nobody at the computer', byPhone.ok, byPhone.text);
+  check('...and the question is then taken off the phones', sentAsks.some((x) => x.t === 'askDone' && x.id === sentAsks[0].id));
+
+  // ---- account groups: an agent starts agents only with accounts of its ownGroup group
+  userWrites(w1, recep);
+  const workAcc = w1.accounts.find((x) => x.id === 'acc-claude');
+  const homeAcc = w1.accounts.find((x) => x.id === 'acc-codex');
+  check('the test\'s agent runs on the Work account', recep.account.id === 'acc-claude', recep.account.id);
+  workAcc.group = 'İş';
+  homeAcc.group = 'Şahsi';
+  const listedGroups = await a.call('list_accounts', {});
+  check('list_accounts says each account\'s group', listedGroups.ok && listedGroups.data.accounts.find((x) => x.id === 'acc-claude').group === 'İş' && listedGroups.data.accounts.find((x) => x.id === 'acc-codex').group === 'Şahsi', listedGroups.text);
+  const startsBefore = w1.open.size;
+  const otherGroup = await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd });
+  check('an account of another group: the start is refused, naming both groups and what it may use', !otherGroup.ok && /is in the group "Şahsi" and your account is in the group "İş"/.test(otherGroup.text) && /Accounts you may use: Work\./.test(otherGroup.text) && w1.open.size === startsBefore, otherGroup.text);
+  check('...and nobody is asked: it is the user\'s rule, not an amount', !w1.questions.some((q) => /Şahsi|group/i.test(q)));
+  const ownGroup = await a.call('start_agent', { account: 'Work', folder: recep.cwd });
+  check('an account of its ownGroup group starts', ownGroup.ok, ownGroup.text);
+  const acrossGroups = await a.call('send_message', { chat: child.nickname, text: 'still there?', wait: true });
+  check('agents of different groups still message each other', acrossGroups.ok && acrossGroups.data.status === 'replied', acrossGroups.text);
+  homeAcc.group = ' iş ';
+  check('a group\'s name is compared without case or outer spaces', (await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd })).ok);
+  userWrites(w1, recep);
+  delete workAcc.group;
+  homeAcc.group = 'Şahsi';
+  const fromNone = await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd });
+  check('accounts with no group are a group of their own', !fromNone.ok && /your account is in no group/.test(fromNone.text), fromNone.text);
+  delete homeAcc.group;
+  check('with no groups set, any account starts, as before', (await a.call('start_agent', { account: 'acc-codex', folder: recep.cwd })).ok);
+  await settle();
   w1.settings['faustian.mcp.agentsMayStart'] = false;
   userWrites(w1, recep);
   const off = await a.call('start_agent', { account: 'Work', folder: recep.cwd });
@@ -274,6 +338,14 @@ async function main() {
   w1.closeChat(slow);
   const closedReply = await waiting;
   check('a chat closed while a message waits: the caller is told', closedReply.ok && closedReply.data.status === 'closed', closedReply);
+
+  // ---- a chat that cannot take the message after all (its agent could not be woken)
+  const broken = w1.openChat('Kırık Kemal', { brain: async () => 'never' });
+  broken.refuse = 'the chat could not be woken';
+  await sleep(400);
+  userWrites(w1, recep);
+  const failedReply = await a.call('send_message', { chat: 'Kırık Kemal', text: 'hello?', wait: true, timeoutSeconds: 5 });
+  check('a message a chat could not take after all (a failed wake): the caller is told why, not left waiting', failedReply.ok && failedReply.data.status === 'failed' && /could not be woken/.test(failedReply.data.note), failedReply);
 
   // ---- what is logged
   await sleep(300);
