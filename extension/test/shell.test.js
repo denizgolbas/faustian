@@ -110,6 +110,17 @@ async function main() {
     check('a file tab coming to the front is Kod', shell.area === 'kod', shell.area);
     ed.addTab('Chat', 'faustianChat');
     check('a chat tab coming to the front is Ajanlar', shell.area === 'ajanlar', shell.area);
+    // Kod's own parts (shell/kod.js) come with Kod, picked or reached by a file tab.
+    let kod = 0;
+    shell.onKod = () => { kod++; };
+    ed.ran.length = 0;
+    await shell.setArea('kod');
+    check('Kod shows its own parts instead of the explorer', kod === 1 && !ed.ran.includes('workbench.view.explorer'), [kod, ed.ran]);
+    await shell.setArea('pano');
+    await sleep(250);
+    ed.addTab('other.md');
+    check('a file tab bringing Kod shows its parts too', shell.area === 'kod' && kod === 2, [shell.area, kod]);
+    shell.onKod = null;
   }
   // ---- the chats of last time come back at start without moving the window off Pano
   {
@@ -147,7 +158,8 @@ async function main() {
     // colour comes as data and is checked by the frame's schema, not written here.
     const panelFiles = fs.readdirSync(path.join(ROOT, 'media', 'shell', 'panels')).filter((f) => /\.(js|css)$/.test(f)).map((f) => `extension/media/shell/panels/${f}`);
     const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js',
-      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', 'extension/media/shell/states.css', 'extension/media/shell/states.js', 'extension/media/shell/pages/notlar.css', 'extension/media/shell/pages/notlar.js', 'extension/media/shell/pages/ilk-acilis.css', 'extension/media/shell/pages/ilk-acilis.js', ...panelFiles];
+      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', 'extension/media/shell/states.css', 'extension/media/shell/states.js', 'extension/media/shell/pages/notlar.css', 'extension/media/shell/pages/notlar.js', 'extension/media/shell/pages/ilk-acilis.css', 'extension/media/shell/pages/ilk-acilis.js', ...panelFiles,
+      'extension/media/shell/kod/kod.css', 'extension/media/shell/kod/dock.js', 'extension/media/shell/kod/head.js', 'extension/media/shell/kod/dock-chat.css'];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);

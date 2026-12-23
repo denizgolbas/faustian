@@ -75,8 +75,10 @@ class ChatHost {
   }
 
   /** Shown in Ajanlar while the shell's tab is shown (its frame lives on while another area is). */
-  get visible() { return this.area.shown === this && this.area.shell.shown(); }
-  get active() { return this.visible && this.area.shell.area === 'ajanlar'; }
+  get visible() { return (this.area.shown === this && this.area.shell.shown()) || this.docked(); }
+  get active() { return (this.area.shown === this && this.area.shell.shown() && this.area.shell.area === 'ajanlar') || this.docked(); }
+  /** Shown in Kod's agent dock (shell/kod.js) while Kod is shown. */
+  docked() { return !!this.area.dock && this.area.dock.showing(this.id); }
   reveal() { this.area.show(this, true); }
   onDidChangeViewState(cb) { this.viewHandlers.push(cb); return { dispose() {} }; }
   viewChanged() { for (const cb of this.viewHandlers) { try { cb({ webviewPanel: this }); } catch { /* a listener's error is its own */ } } }
@@ -181,6 +183,8 @@ class Ajanlar {
     this.framesAsked = new Set();
     this.media = path.join(shell.context.extensionUri.fsPath, 'media');
     this.mdRender = null;
+    /** Kod's agent dock (shell/kod.js), which shows the chats too: it gets every message a chat's page gets. */
+    this.dock = null;
   }
 
   log(what, data) { this.deps.log(what, data); }
@@ -205,6 +209,8 @@ class Ajanlar {
     });
     const focus = !this.shell.quiet;
     if (focus || !this.shown) { this.shown = host; }
+    // Started from Kod, a chat shows in Kod's agent dock, beside the code.
+    if (focus && this.dock && this.dock.takes(host)) { setTimeout(() => this.shell.refresh(), 0); return host; }
     if (focus) { this.route = 'chat'; setTimeout(() => this.shell.setArea('ajanlar'), 0); } else { setTimeout(() => this.shell.refresh(), 0); }
     return host;
   }
@@ -231,7 +237,11 @@ class Ajanlar {
     setTimeout(() => this.shell.refresh(), 0);
   }
 
-  toChat(host, msg) { if (this.hosts.get(host.id) === host) { this.shell.postArea('ajanlar', { op: 'chatMsg', id: host.id, msg }); } }
+  toChat(host, msg) {
+    if (this.hosts.get(host.id) !== host) { return; }
+    this.shell.postArea('ajanlar', { op: 'chatMsg', id: host.id, msg });
+    if (this.dock) { this.dock.toChat(host.id, msg); }
+  }
 
   entry(id) { return this.deps.entries().find((o) => o.session.id === id) || null; }
 

@@ -228,3 +228,47 @@ html.faustian-dim .faustian-left, html.faustian-dim .faustian-right, html.fausti
 .monaco-workbench.faustian-shell-on.faustian-area-kod .part.sidebar .monaco-list-row.selected .explorer-item .label-name { color: var(--vscode-faustian-tx); }
 /* No minimap in the drawing. */
 .monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .monaco-editor .minimap { visibility: hidden; }
+
+/* Kod's own parts (extension/shell/kod.js). The files' head and tree have no title of their own: the
+   head draws the project's name, as drawn. */
+.monaco-workbench.faustian-shell-on.faustian-area-kod #workbench\.view\.extension\.faustian-kod .split-view-view:nth-child(-n+2) > .pane > .pane-header { display: none !important; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod #workbench\.view\.extension\.faustian-kod .split-view-view:nth-child(2) > .pane { border-top: 1px solid var(--vscode-faustian-line); }
+.monaco-workbench.faustian-shell-on.faustian-area-kod #workbench\.view\.extension\.faustian-kod .pane-header h3.title { text-transform: uppercase; font-size: 11px; letter-spacing: .06em; color: var(--vscode-faustian-tx3); }
+
+/* The bottom panel holds Terminal, Docker, Simülatör and Sorunlar, in that order. The debug console,
+   the output and the ports stay a command away (⇧⌘Y, ⇧⌘U); the editor names their tabs only in its
+   own words, so they are found by their shortcut, and the ports by name. */
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.panel > .title .composite-bar .action-item:has(> .action-label:is([aria-label$="(⇧⌘Y)"], [aria-label$="(Ctrl+Shift+Y)"], [aria-label$="(⇧⌘U)"], [aria-label$="(Ctrl+Shift+U)"], [aria-label^="Bağlantı Noktaları"], [aria-label^="Ports"])) { display: none !important; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.panel > .title .composite-bar .action-item:has(> .action-label[aria-label^="Terminal"]) { order: -4; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.panel > .title .composite-bar .action-item:has(> .action-label[aria-label^="Docker"]) { order: -3; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.panel > .title .composite-bar .action-item:has(> .action-label:is([aria-label^="Simülatör"], [aria-label^="Simulator"])) { order: -2; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.panel > .title .composite-bar .action-item:has(> .action-label:is([aria-label$="(⇧⌘M)"], [aria-label$="(Ctrl+Shift+M)"])) { order: -1; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.panel > .title .composite-bar .badge .badge-content { background: transparent; color: var(--vscode-faustian-tx3); font-weight: 400; }
+
+/* Kod, Fark, Geçmiş in the editor's title (faustian.kod.view*): one switch, the open view raised (the
+   command of the view shown is the one turned off). */
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .editor-actions .action-item.menu-entry:has(> .action-label:not(.codicon)) { background: var(--vscode-faustian-bg2); box-shadow: 0 1px 0 var(--vscode-faustian-line) inset, 0 -1px 0 var(--vscode-faustian-line) inset; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .editor-actions .action-item.menu-entry:has(> .action-label:not(.codicon)):not(.menu-entry:has(> .action-label:not(.codicon)) + .menu-entry) { border-radius: 9px 0 0 9px; box-shadow: 0 1px 0 var(--vscode-faustian-line) inset, 0 -1px 0 var(--vscode-faustian-line) inset, 1px 0 0 var(--vscode-faustian-line) inset; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .editor-actions .action-item.menu-entry:has(> .action-label:not(.codicon)):not(:has(+ .menu-entry > .action-label:not(.codicon))) { border-radius: 0 9px 9px 0; box-shadow: 0 1px 0 var(--vscode-faustian-line) inset, 0 -1px 0 var(--vscode-faustian-line) inset, -1px 0 0 var(--vscode-faustian-line) inset; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .editor-actions .action-label:not(.codicon) { font-size: 12px; color: var(--vscode-faustian-tx2); border-radius: 6px; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .editor-actions .action-label:not(.codicon):hover { color: var(--vscode-faustian-tx); }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .part.editor .editor-actions .action-item.disabled > .action-label.disabled:not(.codicon) { opacity: 1; background: var(--vscode-faustian-bg4); color: var(--vscode-faustian-tx); }
+
+/* The ask box under the selected lines (the comments widget of faustian.ask): a floating card with
+   its actions as chips, Sor first and "Yeni ajanla" at the end. */
+.monaco-workbench.faustian-shell-on.faustian-area-kod {
+  --vscode-editorCommentsWidget-unresolvedBorder: var(--vscode-faustian-line2);
+  --vscode-editorCommentsWidget-resolvedBorder: var(--vscode-faustian-line2);
+  --vscode-editorCommentsWidget-rangeBackground: transparent;
+  --vscode-editorCommentsWidget-rangeActiveBackground: transparent;
+  --vscode-peekViewTitle-background: var(--vscode-faustian-bg2);
+}
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget { background: var(--vscode-faustian-bg2); border-radius: 13px; box-shadow: 0 0 0 1px var(--vscode-faustian-line2), 0 24px 60px -12px var(--vscode-faustian-shadow); }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .head { background: transparent; border: 0; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .review-title .filename { font-size: 12px; font-weight: 400; color: var(--vscode-faustian-tx3); }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .comment-form .monaco-editor { border-radius: 8px; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .form-actions .other-actions { display: flex; gap: 6px; align-items: center; float: none; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .form-actions .other-actions::before { content: ""; order: 8; flex: 1; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .form-actions .other-actions > .monaco-button { float: none; order: 1; background: var(--vscode-faustian-bg3); color: var(--vscode-faustian-tx2); border: 1px solid var(--vscode-faustian-line); border-radius: 7px; font-size: 12px; }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .form-actions .other-actions > .monaco-button:hover { color: var(--vscode-faustian-tx); background: var(--vscode-faustian-bg4); }
+.monaco-workbench.faustian-shell-on.faustian-area-kod .review-widget .form-actions .other-actions > .monaco-button:last-child { order: 9; background: transparent; border-color: transparent; color: var(--vscode-faustian-tx3); }

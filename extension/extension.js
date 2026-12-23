@@ -1921,7 +1921,7 @@ function attachPanel(context, session, panel) {
   });
   session.onFileTouched = (file, tool) => {
     addProduced(open.get(session.id), file);
-    agentmarks.noteEdit(file, tool && tool.diffs, { name: session.nickname, color: colorOf() });
+    agentmarks.noteEdit(file, tool && tool.diffs, { name: session.nickname, color: colorOf(), topic: session.topic() || '' });
   };
   session.onFileShown = (file) => addProduced(open.get(session.id), file);
   // A sign-in page the agent hands over opens in this account's own browser window, where it stays signed in.
@@ -2423,6 +2423,16 @@ function activate(context) {
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
   ajanlar = require('./shell/areas/ajanlar').register(shell, shellAjanlarDeps(context));
+  // Kod's parts around the editor: the agent dock, the files, the ask box, Docker and the simulators (shell/kod.js).
+  require('./shell/kod').register(context, shell, ajanlar, {
+    log, topicOf: (ss) => ss.topic() || '',
+    colorOf: (ss) => (/^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d'),
+    newChat: () => (ajanlar && ajanlar.openNew()) || newChat(context),
+    startChat: (account, cwd, prompt) => startChat(context, account, cwd, prompt),
+    dockerView: (view) => dockerui.kodView(view),
+    devices: () => devicesui.listForShow(),
+    showDevice: (d) => devicesui.showDevice(d).catch((err) => vscode.window.showErrorMessage(t('devFailed', err.message))),
+  });
   registerShellPages(context);
   shell.activate();
   context.subscriptions.push(workitems.onChange(() => { if (shell) { shell.refresh(); } }));

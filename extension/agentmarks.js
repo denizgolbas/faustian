@@ -18,6 +18,19 @@ let signType = null;
 const changed = new vscode.EventEmitter();
 let drawTimer = null;
 
+/** Theme colours a file badge may take (a FileDecoration takes theme colours only), with their dark values. */
+const BADGE_COLORS = [['faustian.aViolet', '#a78bfa'], ['faustian.aTeal', '#2dd4bf'], ['faustian.aBlue', '#6ea8fe'], ['faustian.aPink', '#f472b6'], ['faustian.aLime', '#a3e635'], ['faustian.aAmber', '#fbbf24'], ['faustian.ember', '#ff6a3d']];
+
+/** The account colour (theme colour) nearest to an agent's colour, for its file badge. */
+function badgeColor(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) { return 'faustian.agentEdit'; }
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [r, g, b] = rgb(hex);
+  let best = null;
+  for (const [id, h] of BADGE_COLORS) { const [x, y, z] = rgb(h); const d = (r - x) ** 2 + (g - y) ** 2 + (b - z) ** 2; if (!best || d < best[1]) { best = [id, d]; } }
+  return best[0];
+}
+
 function initials(name) {
   const words = String(name || '').trim().split(/\s+/).filter(Boolean);
   return words.slice(0, 2).map((w) => w[0].toLocaleUpperCase('tr')).join('') || '•';
@@ -38,7 +51,8 @@ function changedBlock(oldText, newText) {
 function noteEdit(file, diffs, agent) {
   const list = (marks.get(file) || []).filter((m) => Date.now() - m.time < LIFETIME);
   const color = /^#[0-9a-f]{6}$/i.test(agent.color || '') ? agent.color : '#ff6a3d';
-  const base = { who: agent.name, initials: initials(agent.name), color, time: Date.now() };
+  const topic = String(agent.topic || '').replace(/\s+/g, ' ').trim();
+  const base = { who: agent.name, initials: initials(agent.name), color, time: Date.now(), topic: topic.length > 48 ? `${topic.slice(0, 47)}…` : topic };
   let added = false;
   for (const d of diffs || []) {
     if (d.path && d.path !== file && !file.endsWith(d.path)) { continue; }
@@ -61,7 +75,7 @@ function lineType(color) {
     lineTypes.set(color, vscode.window.createTextEditorDecorationType({
       isWholeLine: true,
       backgroundColor: `${color}14`,
-      borderWidth: '0 0 0 2px',
+      borderWidth: '0 0 0 3px',
       borderStyle: 'solid',
       borderColor: color,
       overviewRulerColor: `${color}b0`,
@@ -101,7 +115,8 @@ function draw(editor) {
       if (!byColor.has(mark.color)) { byColor.set(mark.color, []); }
       byColor.get(mark.color).push({ range, hoverMessage: t('markHover', mark.who, ago(mark.time)) });
       const end = editor.document.lineAt(last).range.end;
-      signs.push({ range: new vscode.Range(end, end), renderOptions: { after: { contentText: `${mark.who} · ${ago(mark.time)}` } } });
+      // As drawn (5-kod): "<agent> · 3 dk önce · “<its task>”", in the agent's colour.
+      signs.push({ range: new vscode.Range(end, end), renderOptions: { after: { contentText: `${mark.who} · ${ago(mark.time)}${mark.topic ? ` · “${mark.topic}”` : ''}`, color: `${mark.color}c0` } } });
     }
   }
   for (const color of byColor.keys()) { lineType(color); }
@@ -121,7 +136,7 @@ function scheduleDraw() {
 /** Registers the drawing, the file badges and the clean-up. */
 function activate(context) {
   signType = vscode.window.createTextEditorDecorationType({
-    after: { margin: '0 0 0 2.5em', color: new vscode.ThemeColor('editorCodeLens.foreground'), fontStyle: 'normal' },
+    after: { margin: '0 0 0 2.5em', color: new vscode.ThemeColor('editorCodeLens.foreground'), fontStyle: 'italic' },
   });
   context.subscriptions.push(
     signType,
@@ -135,7 +150,7 @@ function activate(context) {
         const list = live(uri.fsPath);
         if (!list.length) { return undefined; }
         const newest = list[list.length - 1];
-        return { badge: newest.initials, tooltip: t('markHover', newest.who, ago(newest.time)), color: new vscode.ThemeColor('faustian.agentEdit') };
+        return { badge: newest.initials, tooltip: t('markHover', newest.who, ago(newest.time)), color: new vscode.ThemeColor(badgeColor(newest.color)) };
       },
     }),
   );
@@ -147,4 +162,4 @@ function activate(context) {
   context.subscriptions.push({ dispose: () => clearInterval(tick) });
 }
 
-module.exports = { activate, noteEdit, changedBlock };
+module.exports = { activate, noteEdit, changedBlock, badgeColor };
