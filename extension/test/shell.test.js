@@ -335,6 +335,14 @@ async function main() {
     check('an older state without the windows keeps its one percentage', ringTitle({ label: 'Claude · İş', used: 40 }) === 'Claude · İş · %40');
   }
 
+  // ---- Pano's controls do what they say
+  {
+    const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
+    check('Pano: "Tümü →" of the next jobs goes to İşler', /el\('button', 'linkbtn faint', 'Tümü →'\)/.test(shellPage) && /allJobs\.addEventListener\('click', \(\) => vscode\.postMessage\(\{ type: 'area', area: 'isler' \}\)\)/.test(shellPage));
+    check('Pano: a click on an agent\'s card opens its chat (not on its buttons)', /card\.addEventListener\('click', \(e\) => \{\s*if \(e\.target\.closest\('button'\)[^}]*\}\s*vscode\.postMessage\(\{ type: 'openChat', chat: c\.id \}\)/.test(shellPage));
+    check('the page can open the command bar (for keys pressed in a chat\'s frame)', /commandBar\(\) \{ vscode\.postMessage\(\{ type: 'commandBar' \}\); \}/.test(shellPage));
+  }
+
   // ---- usage percentages beside the bars: Pano's Hesaplar card, the new agent dialog, ⌘K
   {
     const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
