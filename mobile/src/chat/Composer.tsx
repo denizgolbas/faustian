@@ -67,7 +67,7 @@ export function Composer(p: ComposerProps) {
           accessibilityLabel={CW.message}
           disabled={!can}
           onPress={p.onSend}
-          style={({ pressed }) => [s.round, s.send, (pressed || !can) && { opacity: can ? 0.8 : 0.45 }]}
+          style={({ pressed }) => [s.round, s.send, pressed && can && { opacity: 0.8 }]}
         >
           <Icon name="up" size={22} color={EMBER.on} weight={2.4} />
         </Pressable>

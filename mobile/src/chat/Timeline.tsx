@@ -365,11 +365,14 @@ export function PermissionCard({ item, w, onDecide, big }: { item: Item; w: Word
   const deny = options.find((o) => o.kind === 'reject_once');
   const rest = options.filter((o) => o !== allow && o !== deny);
   if (item.decision) {
+    // The decision is the chosen option's label or id; say it in the app's words.
+    const chosen = options.find((o) => o.label === item.decision || o.id === item.decision);
+    const said = chosen ? optionWord(chosen) : String(item.decision);
     return (
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Icon name="term" size={16} color={p.tx3} />
         <Text style={{ color: p.tx2, fontSize: 15, flexShrink: 1 }} numberOfLines={1}>{command || question}</Text>
-        <Text style={{ color: p.tx3, fontSize: 15 }}>{`· ${say(w, 'decision', String(item.decision))}`}</Text>
+        <Text style={{ color: p.tx3, fontSize: 15 }}>{`· ${say(w, 'decision', said)}`}</Text>
       </View>
     );
   }
