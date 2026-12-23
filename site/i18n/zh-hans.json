@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "Faustian 自带的深色主题，界面中为演示数据。"
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "Faustian 的新窗口，界面中为演示数据。它默认关闭，目前界面只有土耳其语：<a href=\"#shell\">如何开启</a>。"
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "功能"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustian 就是内置了智能体工作区的 VSCodium，所以文件、搜索、git 和语言支持都和以前一样。"
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "为智能体打造的窗口"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano（仪表板）显示正在运行的、等你处理的，以及每个账号还剩多少额度。智能体、项目、任务和代码都只需点一下。"
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "compose 项目、日志，以及显示内存被谁占用的 RAM 仪表。"
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "对话旁的浏览器"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "任意网站或你的本地开发服务器都能显示在智能体旁边，登录状态也会保留。"
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "对话旁的预览"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "智能体写出或指向的图片、Markdown、PDF、表格和代码。"
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "围绕智能体打造的窗口"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Faustian 的新窗口把智能体放在首位。顶部的栏可以在 Pano 和各个工作区之间切换：Pano 是一个仪表板，显示正在运行的、等你处理的和已完成的；Ajanlar 是对话，Projeler 是项目，İşler 是任务，Kod 是编辑器。"
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>用量一目了然：</b>每个账号的 5 小时和每周用量以百分比显示在 Pano 上，为新智能体选择账号时也能看到。"
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b> 可以查找智能体、对话、文件或命令，也可以直接给新智能体布置任务。"
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b> 让智能体待在编辑器旁边，还能看到智能体改过的文件，以及每一行是谁改的。"
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>铃铛</b>汇集权限请求、已完成的任务和编辑器自己的通知。"
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "新窗口默认关闭，目前界面只有土耳其语。要开启它，请在设置中添加 <code>\"faustian.shell.enabled\": true</code>，然后重启 Faustian。"
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar：所有智能体及其对话。"
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler：拆分成工作项的项目。"
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler：任务及其运行记录。"
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod：编辑器，智能体就在旁边。"
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar：每个账号的用量，以及何时用满。"
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K：查找任何东西，或给新智能体布置任务。"
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "铃铛：你离开期间发生的事。"
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "首次启动，只需三步。"
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>预览也能看：</b>电脑上对话旁显示的图片、PDF 和文档。"
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "手机 App"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "Faustian App 用同样的方式配对，并把等你处理的事放在最前面。Now 列出所有智能体的提问和权限请求，Projects 跟进每个项目的各个步骤，Jobs 和 Accounts 显示其余内容。它跟随手机的浅色或深色设置，界面为英语或土耳其语。"
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>滑动即可回答：</b>右滑允许，左滑拒绝，几秒内还能撤销。"
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>关键操作需要 Face ID：</b>接受已审查的工作项，或永久允许某条命令时，会先要求 Face ID。"
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>从手机启动智能体，</b>选择账号时就能看到每个账号的 5 小时和每周用量。"
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustian 会识别你的项目怎么运行（Xcode、Expo、React Native 或 Gradle），一键在 iOS 模拟器上运行。屏幕实时显示在对话旁的预览中，你可以直接在里面点按和输入。Android 模拟器也能用，只是目前工具少一些。"
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>不再单独开窗口：</b>由智能体、终端或 Run 启动的模拟器，只会显示在启动它的对话旁的预览中。设置 <code>faustian.devices.inPreview</code> 可以恢复原来的窗口。"
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "容器与内存，一目了然"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "查看 compose 项目及其容器，启动、停止、重启它们，并在对话旁阅读日志。任何会删除数据的操作都会先询问。状态栏中的仪表显示内存用量，Resources 视图则显示内存都用在了哪里：智能体、容器、模拟器、编辑器。"
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "对话旁的浏览器"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "在对话旁的预览中打开任意网页：你的本地开发服务器、文档、你正在开发的网站。网页由编辑器自带的浏览器绘制，所以拒绝被嵌入的网站也能正常显示，重启后登录状态依然保留。"
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>就像浏览器标签页：</b>地址栏、后退和前进、Open In Browser，还能把截图发送到对话中。"
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>智能体也能使用网页。</b>智能体可以在自己对话的预览中打开网页、阅读内容、截图、点击和输入；它使用独立的会话，永远看不到你的登录信息。"
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>一切由你掌控：</b>智能体正在使用的网页会标出 <i>Agent is using this</i>，点击 <i>Stop Agent</i> 即可收回。设置 <code>faustian.browser.agents</code> 可以关闭智能体使用网页的功能。"
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "完整的编辑器：Faustian 是内置了 Faustian 扩展的 VSCodium，所以文件、标签页、搜索、git 和语言支持都和 VS Code 中一样，智能体的改动也会在它的 diff 视图中打开。"
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "如何开启新窗口？"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "把 <code>\"faustian.shell.enabled\": true</code> 添加到用户设置（<i>Preferences: Open User Settings (JSON)</i>）中，然后重启 Faustian。新窗口仍在完善中，因此默认关闭，目前界面只有土耳其语。删除这一行即可恢复原来的窗口。"
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Faustian 能看到我的密码吗？"
@@ -665,9 +797,17 @@
     "en": "53de38de",
     "text": "报告问题"
   },
+  "footer.support": {
+    "en": "be91940b",
+    "text": "支持"
+  },
   "footer.privacy": {
     "en": "54a57c31",
     "text": "隐私"
+  },
+  "footer.terms": {
+    "en": "ede54899",
+    "text": "条款"
   },
   "meta.description": {
     "en": "7f76ffd9",
@@ -693,9 +833,45 @@
     "en": "69241fbd",
     "text": "Faustian 的标签页中有三个智能体：左侧是账号，中间是带有 diff 和权限卡片的对话，右侧是该对话的预览"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Faustian 新窗口中的 Pano：等你处理的智能体和正在工作的智能体、即将运行的任务，以及每个账号的限额用了多少"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "新增："
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar：等你处理、正在工作或已完成的智能体，以及一个智能体的对话和其中的编辑"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler：一个项目的工作项，每项都显示状态和进度"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler：一个任务的一周、运行记录、计划，以及无需询问即可执行的操作"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod：打开了一个 Swift 文件的编辑器，右侧是修改它的智能体"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar：每个账号的套餐、5 小时和每周用量，以及按当前速度何时用满"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "⌘K 命令栏：输入的文字可以成为新智能体的任务，也可以用来查找智能体和项目"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "铃铛：一个等待权限的智能体、一个等待审查的工作项，以及今天完成的内容"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "首次启动：Faustian 在这台电脑上找到的内容、分组显示的账号，以及给第一个智能体的任务"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -728,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "视频：在手机上回应一个权限请求，Faustian 窗口中的同一张卡片同时发生变化"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "手机上的 Now：两个请求运行命令的智能体，带有 Deny 和 Allow，下方是正在工作的智能体"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "手机上的权限面板：命令、它运行的文件夹，以及 Allow、Always 和 Deny"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "深色模式下手机上的对话：带 diff 的编辑、一个子智能体和一条排队中的消息"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "手机上的 Projects：每个项目的进度和等待审查的内容"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "手机上一个等待审查的工作项，带有 Reopen，以及需要 Face ID 的 Accept"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "在手机上新建智能体：任务、显示用量的账号、项目和电脑"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "手机上的 Jobs：一次请求权限的运行、一个正在运行的任务，以及即将运行的任务"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "手机上的 Accounts：按分组显示账号，每个账号的 5 小时和每周用量以百分比表示"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "深色模式下手机上的 Now"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -772,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Docker 视图，显示一个 compose 项目及其容器"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "对话旁的预览：浏览器卡片中的本地开发服务器，标注为智能体正在使用并带有停止按钮，下方是模拟器"
   },
   "previews.alt": {
     "en": "502f69bf",

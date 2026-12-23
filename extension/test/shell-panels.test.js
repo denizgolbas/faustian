@@ -659,6 +659,38 @@ async function main() {
     check('an unknown text stays as written', notices.toastOf({ text: 'Git: fetch failed', source: 'Git', level: 'error' }).text === 'Git: fetch failed');
   }
 
+  // ---- Hesaplar's cards, drawn by the page code in a small stand-in for the page's document
+  {
+    const vm = require('vm');
+    const text = (n) => (n.nodeType === 3 ? n.data : n.childNodes.map(text).join(''));
+    class Node {
+      constructor(tag) { this.tagName = tag; this.childNodes = []; this.className = ''; this.attrs = {}; this.style = { setProperty() {} }; }
+      get classList() { const n = this; return { add: (c) => { n.className = `${n.className} ${c}`.trim(); }, remove() {}, contains: (c) => n.className.split(/\s+/).includes(c) }; }
+      set textContent(s) { this.childNodes = [{ nodeType: 3, data: String(s), childNodes: [] }]; }
+      get textContent() { return text(this); }
+      append(...kids) { for (const k of kids) { this.childNodes.push(typeof k === 'string' ? { nodeType: 3, data: k, childNodes: [] } : k); } }
+      addEventListener() {}
+      setAttribute(k, v) { this.attrs[k] = v; }
+    }
+    const all = (n, cls, out = []) => { if (n.className && n.className.split(/\s+/).includes(cls)) { out.push(n); } (n.childNodes || []).forEach((k) => all(k, cls, out)); return out; };
+    let draw = null;
+    const el = (tag, cls, t) => { const e = new Node(tag); if (cls) { e.className = cls; } if (t != null) { e.textContent = String(t); } return e; };
+    const S = { el, svg: (tag) => new Node(tag), logo: () => new Node('img'), initials: (s) => String(s).slice(0, 2), hhmm: () => '10:00', postPanel() {}, redraw() {}, registerPanel: (name, p) => { draw = p.draw; } };
+    const document = { createTextNode: (s) => ({ nodeType: 3, data: String(s), childNodes: [] }) };
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'accounts.js'), 'utf8'), { window: { FaustianShell: S }, document });
+    const card = (over) => ({ id: 'a', tool: 'opencode', toolName: 'OpenCode', label: 'Ev', plan: '', signedIn: true, full: false, isDefault: false, windows: [], agents: [], models: [], ...over });
+    const page = (loose) => draw({ now: Date.now(), counts: { accounts: loose.length, groups: 0, running: 0, full: 0 }, groups: [], loose, switchOnFull: true, lines: [], add: [], palette: [], updated: 0 });
+    const lines = (a) => all(page([a]), 'p').map(text);
+    check('Hesaplar: a model and unread usage have " · " between them', lines(card({ models: ['Big Pickle'] }))[0] === 'Big Pickle · kullanımı okunamıyor', lines(card({ models: ['Big Pickle'] })));
+    check('Hesaplar: a plan, its models and unread usage, each once separated', lines(card({ plan: 'Pro', models: ['Opus 4.5', 'Sonnet 4.5'] }))[0] === 'Pro · Opus 4.5, Sonnet 4.5 · kullanımı okunamıyor', lines(card({ plan: 'Pro', models: ['Opus 4.5', 'Sonnet 4.5'] })));
+    check('Hesaplar: unread usage alone has no separator in front', lines(card({}))[0] === 'kullanımı okunamıyor', lines(card({})));
+    check('Hesaplar: signed out, the plan then the sign-in hint', lines(card({ plan: 'Max', signedIn: false }))[0] === 'Max · Giriş yapınca kullanımı burada görünür', lines(card({ plan: 'Max', signedIn: false })));
+    const unread = page([card({ models: ['Big Pickle'] })]);
+    check('Hesaplar: unread usage shows "—" where the percentage goes', all(unread, 'r').map(text).join() === '—', all(unread, 'r').map(text));
+    const read = page([card({ tool: 'codex', plan: 'Pro', windows: [{ name: '5 saat', percent: 42, resetsAt: 0 }, { name: 'Haftalık', percent: 100, resetsAt: 0 }] })]);
+    check('Hesaplar: read windows show their percentages, no "—"', all(read, 'r').map(text).join() === '%42,%100', all(read, 'r').map(text));
+  }
+
   check('the frame script is in the repo', fs.existsSync(path.join(REPO, 'build', 'frame', 'faustian-frame.js')));
 
   console.log(`\nshell panels: ${passed} passed, ${failed} failed`);

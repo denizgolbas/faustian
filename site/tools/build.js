@@ -14,7 +14,9 @@
 // - site/index.html is the English page. Every element with data-t="key" is translated from
 //   site/i18n/<code>.json, which also keeps a hash of the English it was translated from: a missing
 //   or stale key fails the build, so no language falls behind.
-// - It also writes /changelog/ (from the release notes), /privacy/ (site/privacy.html), llms.txt, sitemap.xml and the JSON-LD,
+// - A release whose notes have no "What's new" section of their own (GitHub's own list) gets
+//   site/notes/<tag>.md put before them, for the changelog and the hero's strip.
+// - It also writes /changelog/ (from the release notes), /privacy/, /terms/ and /support/ (site/<name>.html), llms.txt, sitemap.xml and the JSON-LD,
 //   and checks links, images and budgets.
 //
 // Plain Node, no dependencies. GH_TOKEN (or GITHUB_TOKEN) is used for the GitHub API when set.
@@ -170,6 +172,8 @@ function eachElement(html, name, fn) {
 
 // ---------------------------------------------------------------- strings and languages
 
+/** The plain English pages next to the home page: site/<name>.html becomes /<name>/. The Microsoft Store listing links all three (build/windows/STORE.md). */
+const PAGES = ['privacy', 'terms', 'support'];
 const hash = (english) => crypto.createHash('sha256').update(squash(english)).digest('hex').slice(0, 8);
 
 /** Every translatable string of the English page: key → English HTML. */
@@ -259,6 +263,20 @@ function whatsNew(body) {
   const m = /^##+\s*What['’]s new[^\n]*\n([\s\S]*?)(?=^##\s|(?![\s\S]))/im.exec(String(body || '').replace(/\r\n/g, '\n'));
   if (!m) { return []; }
   return [...m[1].matchAll(/^[-*]\s+\*\*(.+?)\*\*/gm)].map((x) => x[1].replace(/[.:]\s*$/, '')).slice(0, 3);
+}
+
+/**
+ * Releases with the repository's own notes (site/notes/<tag>.md) put before a body that has no
+ * "What's new" section of its own, such as the list GitHub writes by itself. A release's notes
+ * show only once the release is published: a file for a tag with no release does nothing.
+ */
+function withNotes(releases, dir) {
+  return (releases || []).map((r) => {
+    const file = path.join(dir, `${r.tag_name}.md`);
+    if (!r.tag_name || /^##+\s*What['’]s new/im.test(String(r.body || '')) || !fs.existsSync(file)) { return r; }
+    const own = fs.readFileSync(file, 'utf8').trim();
+    return { ...r, body: r.body ? `${own}\n\n${r.body}` : own };
+  });
 }
 
 // ---------------------------------------------------------------- images
@@ -506,7 +524,7 @@ function renderSitemap(site, langs, lastmod) {
     .concat(`    <xhtml:link rel="alternate" hreflang="x-default" href="${site}"/>`).join('\n');
   const urls = langs.map((l) => `  <url>\n    <loc>${l.code === 'en' ? site : `${site}${l.code}/`}</loc>\n    <lastmod>${lastmod}</lastmod>\n${alts}\n  </url>`);
   urls.push(`  <url>\n    <loc>${site}changelog/</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`);
-  urls.push(`  <url>\n    <loc>${site}privacy/</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`);
+  for (const page of PAGES) { urls.push(`  <url>\n    <loc>${site}${page}/</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`); }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
@@ -605,9 +623,10 @@ function build(out, data, options = {}) {
   problems.push(...budgetProblems(imagesDir));
   if (problems.length) { throw new Error(`the site was not built:\n- ${problems.join('\n- ')}`); }
 
-  const offered = offeredRelease(data.releases);
+  const releases = withNotes(data.releases, path.join(site, 'notes'));
+  const offered = offeredRelease(releases);
   const now = data.now || Date.now();
-  const states = featureStates(config, { releases: data.releases, offered, prs: data.prs, isAncestor: data.isAncestor, now });
+  const states = featureStates(config, { releases, offered, prs: data.prs, isAncestor: data.isAncestor, now });
   const notes = offered ? whatsNew(offered.body) : [];
   const facts = releaseFacts(offered, data.buildInfo, notes, config.macosNotarizedSince);
   const assets = releaseAssets(offered);
@@ -622,9 +641,11 @@ function build(out, data, options = {}) {
   }
   const style = /<style>[\s\S]*?<\/style>/.exec(template)[0];
   fs.mkdirSync(path.join(out, 'changelog'), { recursive: true });
-  fs.writeFileSync(path.join(out, 'changelog', 'index.html'), renderChangelog(fs.readFileSync(path.join(site, 'changelog.html'), 'utf8'), style, data.releases, config.repo));
-  fs.mkdirSync(path.join(out, 'privacy'), { recursive: true });
-  fs.writeFileSync(path.join(out, 'privacy', 'index.html'), fs.readFileSync(path.join(site, 'privacy.html'), 'utf8').replace('<!--style-->', style).replace(/\{\{repo\}\}/g, config.repo));
+  fs.writeFileSync(path.join(out, 'changelog', 'index.html'), renderChangelog(fs.readFileSync(path.join(site, 'changelog.html'), 'utf8'), style, releases, config.repo));
+  for (const page of PAGES) {
+    fs.mkdirSync(path.join(out, page), { recursive: true });
+    fs.writeFileSync(path.join(out, page, 'index.html'), fs.readFileSync(path.join(site, `${page}.html`), 'utf8').replace('<!--style-->', style).replace(/\{\{repo\}\}/g, config.repo));
+  }
   fs.writeFileSync(path.join(out, 'llms.txt'), renderLlms(fs.readFileSync(path.join(site, 'llms.txt'), 'utf8'), config, states, ctx));
   fs.writeFileSync(path.join(out, 'sitemap.xml'), renderSitemap(config.site, langs, data.lastmod || new Date(now).toISOString().slice(0, 10)));
   if (fs.existsSync(imagesDir)) { fs.cpSync(imagesDir, path.join(out, 'images'), { recursive: true }); }
@@ -717,7 +738,7 @@ async function main(argv) {
 
 module.exports = {
   parseVersion, compareVersions, offeredRelease, featureStates, sourceStrings, checkStrings, hash, skeleton,
-  cleanNotes, whatsNew, markdown, imageSize, budgetProblems, releaseAssets, releaseFacts, applyConditions, build, checkSite,
+  cleanNotes, whatsNew, withNotes, markdown, imageSize, budgetProblems, releaseAssets, releaseFacts, applyConditions, build, checkSite,
 };
 
 if (require.main === module) {

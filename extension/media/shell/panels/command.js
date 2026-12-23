@@ -183,7 +183,7 @@
       chip.type = 'button';
       if (a.color) { chip.style.setProperty('--c', a.color); }
       chip.disabled = a.full;
-      chip.append(S.logo(a.tool), document.createTextNode(a.label === 'Varsayılan' || a.label === 'Default' ? a.toolName : `${shortTool(a)} · ${a.label}`), el('span', 'u', a.full ? 'dolu' : `%${a.used}`));
+      chip.append(S.logo(a.tool), document.createTextNode(a.label === 'Varsayılan' || a.label === 'Default' ? a.toolName : `${shortTool(a)} · ${a.label}`), el('span', 'u', a.full ? 'dolu' : a.read === false ? '—' : `%${a.used}`));
       chip.addEventListener('click', (e) => { e.stopPropagation(); account = a.id; drawList(); drawPreview(); ui.input.focus(); });
       accs.append(chip);
     }

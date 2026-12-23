@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "Faustian dengan data demo, dalam tema gelapnya sendiri."
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "Jendela baru Faustian, dengan data demo. Jendela ini mati secara bawaan dan untuk saat ini masih berbahasa Turki: <a href=\"#shell\">cara menyalakannya</a>."
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "Apa yang bisa dilakukan"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustian adalah VSCodium dengan ruang kerja agen bawaan, jadi file, pencarian, git, dan dukungan bahasa bekerja seperti biasa."
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "Jendela yang dibuat untuk agen"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano menampilkan apa yang sedang berjalan, apa yang menunggu Anda, dan sisa batas setiap akun. Agen, proyek, tugas, dan kode cukup sekali klik."
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "Proyek compose, log, dan pengukur RAM yang menunjukkan apa saja yang memakai memori."
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "Browser di samping chat"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "Situs apa pun atau server dev lokal Anda di samping agen, dengan login Anda tetap tersimpan."
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "Pratinjau di samping chat"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "Gambar, Markdown, PDF, spreadsheet, dan kode yang ditulis atau ditunjuk oleh agen."
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "Jendela yang dibangun di sekitar agen Anda"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Jendela baru Faustian mengutamakan agen. Bilah di bagian atas berpindah antara Pano, dasbor berisi apa yang sedang berjalan, apa yang menunggu Anda, dan apa yang sudah selesai, dan tempat-tempat Anda bekerja: Ajanlar untuk chat, Projeler untuk proyek, İşler untuk tugas, dan Kod untuk editor."
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>Pemakaian dalam angka:</b> pemakaian 5 jam dan mingguan setiap akun, dalam persen di Pano dan saat Anda memilih akun untuk agen baru."
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b> mencari agen, chat, file, atau perintah, atau memberi agen baru tugasnya."
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b> menempatkan agen di samping editor, lengkap dengan file yang diubah agen dan siapa yang mengubah setiap baris."
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>Lonceng</b> mengumpulkan permintaan izin, tugas yang sudah selesai, dan notifikasi dari editor sendiri."
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "Jendela baru ini mati secara bawaan, dan untuk saat ini layarnya masih berbahasa Turki. Untuk menyalakannya, tambahkan <code>\"faustian.shell.enabled\": true</code> ke pengaturan Anda lalu mulai ulang Faustian."
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar: setiap agen dan chat-nya."
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler: sebuah proyek, dipecah menjadi item pekerjaan."
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler: tugas dan eksekusinya."
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod: editor, dengan agen di sampingnya."
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar: pemakaian setiap akun, dan kapan batasnya habis."
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K: cari apa saja, atau beri agen baru tugasnya."
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "Lonceng: apa yang terjadi selama Anda pergi."
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "Saat pertama dijalankan, dalam tiga langkah."
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>Pratinjau juga:</b> gambar, PDF, dan dokumen yang ditampilkan di samping chat di komputer."
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "Aplikasi ponsel"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "Aplikasi Faustian ditautkan dengan cara yang sama dan menaruh apa yang menunggu Anda di urutan pertama. Layar Now memuat pertanyaan dan permintaan izin dari setiap agen, Projects mengikuti langkah-langkah setiap proyek, serta Jobs dan Accounts menampilkan sisanya. Aplikasi ini mengikuti setelan terang atau gelap ponsel, dalam bahasa Inggris atau Turki."
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>Jawab dengan menggeser:</b> ke kanan untuk mengizinkan, ke kiri untuk menolak, dengan beberapa detik untuk membatalkan."
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>Face ID saat memang penting:</b> menerima item pekerjaan yang sudah ditinjau, atau mengizinkan perintah untuk seterusnya, meminta Face ID lebih dulu."
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>Mulai agen dari ponsel,</b> dan lihat pemakaian 5 jam dan mingguan setiap akun saat Anda memilihnya."
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustian mengenali cara proyek Anda dijalankan (Xcode, Expo, React Native, atau Gradle) dan menjalankannya di simulator iOS dengan sekali klik. Layarnya tampil langsung di pratinjau di samping chat, tempat Anda bisa mengetuk dan mengetik. Emulator Android juga didukung, untuk saat ini dengan alat yang lebih sedikit."
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>Tanpa jendela sendiri:</b> simulator atau emulator yang dijalankan oleh agen, terminal, atau Run hanya tampil di pratinjau di samping chat yang menjalankannya. Pengaturan <code>faustian.devices.inPreview</code> mengembalikan jendela lama."
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "Kontainer dan memori, selalu terlihat"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "Lihat proyek compose dan kontainernya, jalankan, hentikan, dan mulai ulang, serta baca log-nya di samping chat. Apa pun yang menghapus data akan bertanya dulu. Pengukur di status bar menunjukkan berapa banyak memori yang terpakai, dan tampilan Resources menunjukkan ke mana perginya: agen, kontainer, simulator, editor."
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "Browser di samping chat"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "Buka halaman web apa pun di pratinjau di samping chat: server dev lokal Anda, dokumentasi, situs yang sedang Anda buat. Halaman digambar oleh browser milik editor sendiri, jadi situs yang menolak ditampilkan dalam frame pun tetap berfungsi, dan login masih ada setelah dimulai ulang."
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>Seperti tab browser:</b> bilah alamat, mundur dan maju, Open In Browser, dan tangkapan layar yang dikirim ke chat."
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>Agen juga memakai halaman.</b> Agen bisa membuka halaman di pratinjau chat-nya, membacanya, mengambil tangkapan layar, mengklik, dan mengetik, dalam sesinya sendiri yang tidak pernah melihat login Anda."
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>Kendali tetap di tangan Anda:</b> halaman yang dipakai agen ditandai <i>Agent is using this</i>, dan <i>Stop Agent</i> mengambilnya kembali. Pengaturan <code>faustian.browser.agents</code> mematikan halaman untuk agen."
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "Editor utuh: Faustian adalah VSCodium dengan ekstensi Faustian bawaan, jadi file, tab, pencarian, git, dan dukungan bahasa bekerja seperti di VS Code, dan perubahan dari agen terbuka di tampilan diff-nya."
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "Bagaimana cara menyalakan jendela baru?"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "Tambahkan <code>\"faustian.shell.enabled\": true</code> ke pengaturan pengguna Anda (<i>Preferences: Open User Settings (JSON)</i>) lalu mulai ulang Faustian. Jendela baru ini mati secara bawaan selama masih diselesaikan, dan untuk saat ini layarnya masih berbahasa Turki. Hapus baris itu untuk kembali ke jendela seperti semula."
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Apakah Faustian melihat kata sandi saya?"
@@ -665,9 +797,17 @@
     "en": "53de38de",
     "text": "Laporkan masalah"
   },
+  "footer.support": {
+    "en": "be91940b",
+    "text": "Dukungan"
+  },
   "footer.privacy": {
     "en": "54a57c31",
     "text": "Privasi"
+  },
+  "footer.terms": {
+    "en": "ede54899",
+    "text": "Ketentuan"
   },
   "meta.description": {
     "en": "7f76ffd9",
@@ -693,9 +833,45 @@
     "en": "69241fbd",
     "text": "Faustian dengan tiga agen di tab: akun di kiri, chat dengan diff dan kartu izin di tengah, pratinjau chat di kanan"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Jendela baru Faustian di Pano: agen yang menunggu Anda dan yang sedang bekerja, tugas yang akan datang, dan seberapa banyak batas setiap akun yang sudah terpakai"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "Baru:"
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar: agen yang menunggu Anda, sedang bekerja, atau sudah selesai, dan chat satu agen dengan editnya"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler: item pekerjaan sebuah proyek, masing-masing dengan status dan progresnya"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler: satu minggu dari sebuah tugas, eksekusinya, jadwalnya, dan apa yang boleh dilakukannya tanpa bertanya"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod: editor dengan file Swift, dan agen yang mengubahnya di sebelah kanan"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar: setiap akun dengan paketnya, pemakaian 5 jam dan mingguannya, dan kapan batasnya habis dengan laju seperti ini"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "Bilah perintah ⌘K: sebuah kata menjadi tugas agen baru, atau mencari agen dan proyek"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "Lonceng: agen yang menunggu izin, item pekerjaan yang menunggu ditinjau, dan apa yang selesai hari ini"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "Saat pertama dijalankan: apa yang ditemukan Faustian di komputer ini, akun-akun dalam grup, dan tugas untuk agen pertama"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -728,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "Video: permintaan izin dijawab di ponsel, dan kartu yang sama di jendela Faustian berubah pada saat itu juga"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "Layar Now di ponsel: dua agen meminta izin menjalankan perintah, dengan Deny dan Allow, dan agen yang sedang bekerja di bawahnya"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "Lembar izin di ponsel: perintahnya, folder tempat perintah itu berjalan, serta Allow, Always, dan Deny"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "Chat di ponsel dalam mode gelap: edit dengan diff-nya, subagen, dan pesan dalam antrean"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "Layar Projects di ponsel: setiap proyek dengan progresnya dan apa yang menunggu ditinjau"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "Item pekerjaan yang menunggu ditinjau di ponsel, dengan Reopen, dan Accept di balik Face ID"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "Agen baru di ponsel: tugasnya, akun dengan pemakaiannya, proyek, dan komputer"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "Layar Jobs di ponsel: eksekusi yang meminta izin, tugas yang sedang berjalan, dan tugas yang akan datang"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "Layar Accounts di ponsel, per grup, dengan pemakaian 5 jam dan mingguan setiap akun dalam persen"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "Layar Now di ponsel dalam mode gelap"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -772,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Tampilan Docker dengan proyek compose dan kontainernya"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "Pratinjau di samping chat: server dev lokal dalam kartu browser, ditandai sedang dipakai agen dengan tombol untuk menghentikannya, dan simulator di bawahnya"
   },
   "previews.alt": {
     "en": "502f69bf",

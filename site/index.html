@@ -187,6 +187,10 @@
   .frame.span { grid-column: 1 / -1; order: 3; }
   .phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; max-width: 900px; margin-inline: auto; }
   @media (max-width: 620px) { .phones { grid-template-columns: repeat(3, 70%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; } .phones .phone { scroll-snap-align: center; } }
+  .gallery { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
+  @media (max-width: 760px) { .gallery { grid-template-columns: 1fr; } }
+  .gallery figure { margin: 0; min-width: 0; }
+  .gallery figcaption { margin-top: 10px; font-size: 14px; color: var(--dim); }
   .phone { border-radius: 30px; overflow: hidden; border: 6px solid #202026; background: #000; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
   .term {
     margin: 0; padding: 20px 22px; border-radius: 14px; border: 1px solid var(--line-strong); background: #070708;
@@ -322,8 +326,10 @@
       <li>Claude Code</li><li>Codex</li><li>Gemini CLI</li><li>Antigravity</li><li>Grok</li><li>OpenCode</li>
     </ul>
     <figure class="shot">
-      <div class="frame"><img src="{{root}}images/overview-1x.webp" srcset="{{root}}images/overview-1x.webp 1x, {{root}}images/overview.webp 2x" width="1600" height="900" fetchpriority="high" data-ld="screenshot" data-t-alt="hero.shotAlt" alt="Faustian with three agents in tabs: accounts on the left, a chat with a diff and a permission card in the middle, the chat's preview on the right"></div>
-      <figcaption class="caption" data-t="hero.caption">Faustian with demo data, in its own dark theme.</figcaption>
+      <div class="frame" data-feature="!shell"><img src="{{root}}images/overview-1x.webp" srcset="{{root}}images/overview-1x.webp 1x, {{root}}images/overview.webp 2x" width="1600" height="900" fetchpriority="high" data-ld="screenshot" data-t-alt="hero.shotAlt" alt="Faustian with three agents in tabs: accounts on the left, a chat with a diff and a permission card in the middle, the chat's preview on the right"></div>
+      <figcaption class="caption" data-feature="!shell" data-t="hero.caption">Faustian with demo data, in its own dark theme.</figcaption>
+      <div class="frame" data-feature="shell"><img src="{{root}}images/overview-shell-1x.webp" srcset="{{root}}images/overview-shell-1x.webp 1x, {{root}}images/overview-shell.webp 2x" width="1600" height="900" fetchpriority="high" data-ld="screenshot" data-t-alt="hero.shellAlt" alt="Faustian's new window on Pano: the agents waiting for you and those at work, the jobs coming up, and how much of each account's limits is used"></div>
+      <figcaption class="caption" data-feature="shell" data-t="hero.shellCaption">Faustian's new window, with demo data. It is off by default and in Turkish for now: <a href="#shell">how to turn it on</a>.</figcaption>
     </figure>
     <ul class="news" data-if="whatsnew" data-t-data-label="hero.news" data-label="New:"><!--whatsnew--></ul>
   </div>
@@ -336,6 +342,7 @@
     <h2 data-t="features.title">Every agent, every account, in one editor you know</h2>
     <p class="sub" data-t="features.sub">Faustian is VSCodium with an agent workspace built in, so files, search, git and language support work the way they always have.</p>
     <div class="grid">
+      <a class="card" href="#shell" data-feature="shell"><h3 data-ld="feature" data-new="shell"><span data-t="card.shell.title">A window built for agents</span></h3><p data-t="card.shell.text">Pano shows what runs, what waits for you and what each account has left. Agents, projects, jobs and code are one click away.</p></a>
       <a class="card" href="#tabs" data-feature="tabs"><h3 data-ld="feature" data-new="tabs"><span data-t="card.tabs.title">Any agent in any tab</span></h3><p data-t="card.tabs.text">One chat screen for every agent: steps, diffs, permission questions and a composer.</p></a>
       <a class="card" href="#accounts" data-feature="accounts"><h3 data-ld="feature" data-new="accounts"><span data-t="card.accounts.title">As many accounts as you have</span></h3><p data-t="card.accounts.text">Several Claude, Codex or Gemini sign-ins side by side, with plan and usage on each.</p></a>
       <a class="card" href="#phone" data-feature="phone"><h3 data-ld="feature" data-new="phone"><span data-t="card.phone.title">Your agents on your phone</span></h3><p data-t="card.phone.text">Pair with a QR code, then follow chats and answer agents from anywhere. No app needed.</p></a>
@@ -346,7 +353,34 @@
       <a class="card" href="#projects" data-feature="projects"><h3 data-ld="feature" data-new="projects"><span data-t="card.projects.title">Projects, broken into work</span></h3><p data-t="card.projects.text">A tree of work items, each started in its own worktree, reviewed and rolled up.</p></a>
       <a class="card" href="#simulators" data-feature="sims-run"><h3 data-ld="feature" data-new="sims-run"><span data-t="card.simulators.title">Apps on a simulator</span></h3><p data-t="card.simulators.text">Run iOS and Android apps with one click, and tap the screen beside the chat.</p></a>
       <a class="card" href="#docker" data-feature="docker"><h3 data-ld="feature" data-new="docker"><span data-t="card.docker.title">Containers and memory</span></h3><p data-t="card.docker.text">Compose projects, logs and a RAM gauge that shows what is using memory.</p></a>
+      <a class="card" href="#browser" data-feature="browser"><h3 data-ld="feature" data-new="browser"><span data-t="card.browser.title">A browser beside the chat</span></h3><p data-t="card.browser.text">Any site or your local dev server next to the agent, with your sign-ins kept.</p></a>
       <a class="card" href="#previews" data-feature="previews"><h3 data-ld="feature" data-new="previews"><span data-t="card.previews.title">Previews beside the chat</span></h3><p data-t="card.previews.text">Images, Markdown, PDFs, spreadsheets and code that the agent writes or points at.</p></a>
+    </div>
+  </div>
+</section>
+
+<section id="shell" data-feature="shell">
+  <div class="wrap feature wide">
+    <div class="text">
+      <h2 data-new="shell"><span data-t="shell.title">A window built around your agents</span></h2>
+      <p data-t="shell.text">Faustian's new window puts the agents first. A bar at the top switches between Pano, a dashboard of what runs, what waits for you and what is done, and the places you work in: Ajanlar for chats, Projeler, İşler for jobs, and Kod for the editor.</p>
+      <ul class="points">
+        <li data-feature="shell-usage" data-t="shell.usage"><b>Usage as numbers:</b> the 5-hour and weekly use of each account, as a percentage on Pano and when you pick an account for a new agent.</li>
+        <li data-t="shell.palette"><b>⌘K</b> finds an agent, a chat, a file or a command, or gives a new agent its task.</li>
+        <li data-t="shell.code"><b>Kod</b> keeps the agent beside the editor, with the files agents changed and who changed each line.</li>
+        <li data-t="shell.bell"><b>The bell</b> collects permission questions, finished jobs and the editor's own notices.</li>
+      </ul>
+      <p class="note" data-t="shell.howto">The new window is off by default, and its screens are in Turkish for now. To turn it on, add <code>"faustian.shell.enabled": true</code> to your settings and restart Faustian.</p>
+    </div>
+    <div class="gallery">
+      <figure><div class="frame"><img src="{{root}}images/shell-agents-1x.webp" srcset="{{root}}images/shell-agents-1x.webp 1x, {{root}}images/shell-agents.webp 2x" width="1600" height="900" loading="lazy" data-ld="screenshot" data-t-alt="shell.agentsAlt" alt="Ajanlar: the agents that wait for you, work or are done, and one agent's chat with its edit"></div><figcaption data-t="shell.agentsCap">Ajanlar: every agent and its chat.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-projects-1x.webp" srcset="{{root}}images/shell-projects-1x.webp 1x, {{root}}images/shell-projects.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.projectsAlt" alt="Projeler: a project's work items, each with its state and progress"></div><figcaption data-t="shell.projectsCap">Projeler: a project, broken into work.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-jobs-1x.webp" srcset="{{root}}images/shell-jobs-1x.webp 1x, {{root}}images/shell-jobs.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.jobsAlt" alt="İşler: a job's week, its runs, its schedule and what it may do without asking"></div><figcaption data-t="shell.jobsCap">İşler: jobs and their runs.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-code-1x.webp" srcset="{{root}}images/shell-code-1x.webp 1x, {{root}}images/shell-code.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.codeAlt" alt="Kod: the editor with a Swift file, and the agent that changed it on the right"></div><figcaption data-t="shell.codeCap">Kod: the editor, with the agent beside it.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-accounts-1x.webp" srcset="{{root}}images/shell-accounts-1x.webp 1x, {{root}}images/shell-accounts.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.accountsAlt" alt="Hesaplar: each account with its plan, its 5-hour and weekly use, and when it fills up at this pace"></div><figcaption data-t="shell.accountsCap">Hesaplar: each account's use, and when it fills up.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-palette-1x.webp" srcset="{{root}}images/shell-palette-1x.webp 1x, {{root}}images/shell-palette.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.paletteAlt" alt="The ⌘K command bar: a word becomes a new agent's task, or finds agents and projects"></div><figcaption data-t="shell.paletteCap">⌘K: find anything, or give a new agent its task.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-alerts-1x.webp" srcset="{{root}}images/shell-alerts-1x.webp 1x, {{root}}images/shell-alerts.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.alertsAlt" alt="The bell: an agent waiting for permission, a work item waiting for review, and what finished today"></div><figcaption data-t="shell.alertsCap">The bell: what happened while you were away.</figcaption></figure>
+      <figure><div class="frame"><img src="{{root}}images/shell-welcome-1x.webp" srcset="{{root}}images/shell-welcome-1x.webp 1x, {{root}}images/shell-welcome.webp 2x" width="1600" height="900" loading="lazy" data-t-alt="shell.welcomeAlt" alt="The first start: what Faustian found on this computer, the accounts in groups, and a task for the first agent"></div><figcaption data-t="shell.welcomeCap">The first start, in three steps.</figcaption></figure>
     </div>
   </div>
 </section>
@@ -404,6 +438,26 @@
       <div class="phone"><img src="{{root}}images/phone-permission-1x.webp" srcset="{{root}}images/phone-permission-1x.webp 1x, {{root}}images/phone-permission.webp 2x" width="390" height="844" loading="lazy" data-t-alt="phone.permissionAlt" alt="A permission question on the phone, with Allow and Reject buttons"></div>
     </div>
     <div class="frame"><video controls muted loop playsinline preload="none" width="1178" height="700" poster="{{root}}images/phone-poster-1x.webp" data-poster2x="{{root}}images/phone-poster.webp" data-t-aria-label="phone.videoAlt" aria-label="Video: a permission question answered on the phone, and the same card in the Faustian window changing at that moment"><source src="{{root}}images/phone.mp4" type="video/mp4"><source src="{{root}}images/phone.webm" type="video/webm"></video></div>
+    <div class="text" data-feature="phone-app">
+      <h3 data-new="phone-app"><span data-t="phone.appTitle">The phone app</span></h3>
+      <p data-t="phone.appText">The Faustian app pairs the same way and puts what waits for you first. Now lists the questions and permissions of every agent, Projects follows each project's steps, and Jobs and Accounts show the rest. It follows the phone's light or dark setting, in English or Turkish.</p>
+      <ul class="points">
+        <li data-t="phone.appSwipe"><b>Answer with a swipe:</b> right to allow, left to deny, with a few seconds to undo.</li>
+        <li data-t="phone.appFaceId"><b>Face ID where it counts:</b> accepting a reviewed work item, or allowing a command for good, asks for Face ID first.</li>
+        <li data-t="phone.appNew"><b>Start an agent from the phone,</b> and see each account's 5-hour and weekly use as you pick one.</li>
+      </ul>
+    </div>
+    <div class="phones" data-feature="phone-app">
+      <div class="phone"><img src="{{root}}images/phone-app-now-1x.webp" srcset="{{root}}images/phone-app-now-1x.webp 1x, {{root}}images/phone-app-now.webp 2x" width="390" height="848" loading="lazy" data-ld="screenshot" data-t-alt="phone.appNowAlt" alt="Now on the phone: two agents asking to run a command, with Deny and Allow, and the agents at work below"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-sheet-1x.webp" srcset="{{root}}images/phone-app-sheet-1x.webp 1x, {{root}}images/phone-app-sheet.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appSheetAlt" alt="A permission sheet on the phone: the command, the folder it runs in, and Allow, Always and Deny"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-chat-1x.webp" srcset="{{root}}images/phone-app-chat-1x.webp 1x, {{root}}images/phone-app-chat.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appChatAlt" alt="A chat on the phone in dark mode: an edit with its diff, a subagent and a queued message"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-projects-1x.webp" srcset="{{root}}images/phone-app-projects-1x.webp 1x, {{root}}images/phone-app-projects.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appProjectsAlt" alt="Projects on the phone: each project with its progress and what waits for review"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-review-1x.webp" srcset="{{root}}images/phone-app-review-1x.webp 1x, {{root}}images/phone-app-review.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appReviewAlt" alt="A work item waiting for review on the phone, with Reopen, and Accept behind Face ID"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-new-1x.webp" srcset="{{root}}images/phone-app-new-1x.webp 1x, {{root}}images/phone-app-new.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appNewAlt" alt="A new agent on the phone: the task, the account with its usage, the project and the computer"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-jobs-1x.webp" srcset="{{root}}images/phone-app-jobs-1x.webp 1x, {{root}}images/phone-app-jobs.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appJobsAlt" alt="Jobs on the phone: a run asking for permission, a job at work and the jobs coming up"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-accounts-1x.webp" srcset="{{root}}images/phone-app-accounts-1x.webp 1x, {{root}}images/phone-app-accounts.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appAccountsAlt" alt="Accounts on the phone, by group, with each account's 5-hour and weekly use as percentages"></div>
+      <div class="phone"><img src="{{root}}images/phone-app-now-dark-1x.webp" srcset="{{root}}images/phone-app-now-dark-1x.webp 1x, {{root}}images/phone-app-now-dark.webp 2x" width="390" height="848" loading="lazy" data-t-alt="phone.appDarkAlt" alt="Now on the phone in dark mode"></div>
+    </div>
   </div>
 </section>
 
@@ -545,6 +599,9 @@ Studio    online  now        steer               none</pre>
     <div class="text">
       <h2 data-new="sims-run"><span data-t="simulators.title">Run your app on a simulator</span></h2>
       <p data-t="simulators.text">Faustian finds how your project runs (Xcode, Expo, React Native or Gradle) and runs it on an iOS simulator with one click. The screen shows live in the preview beside the chat, where you can tap and type. Android emulators work too, with fewer tools for now.</p>
+      <ul class="points" data-feature="devices-in-preview">
+        <li data-t="simulators.inPreview"><b>No windows of their own:</b> a simulator or emulator that an agent, a terminal or Run starts shows only in the preview beside the chat that started it. The setting <code>faustian.devices.inPreview</code> brings the old windows back.</li>
+      </ul>
     </div>
     <div class="frame narrow"><img src="{{root}}images/simulator-1x.webp" srcset="{{root}}images/simulator-1x.webp 1x, {{root}}images/simulator.webp 2x" width="531" height="591" loading="lazy" data-ld="screenshot" data-t-alt="simulators.alt" alt="The preview with a run's card and a running iOS app on a simulator"></div>
     <div class="frame span"><video controls muted loop playsinline preload="none" width="1120" height="660" poster="{{root}}images/simulator-poster-1x.webp" data-poster2x="{{root}}images/simulator-poster.webp" data-t-aria-label="simulators.videoAlt" aria-label="Video: one click on Run, the build, the app on an iOS simulator in the preview beside the chat, and two taps on its screen"><source src="{{root}}images/simulator.mp4" type="video/mp4"><source src="{{root}}images/simulator.webm" type="video/webm"></video></div>
@@ -558,6 +615,21 @@ Studio    online  now        steer               none</pre>
       <p data-t="docker.text">See your compose projects and their containers, start, stop and restart them, and read their logs beside the chat. Anything that deletes data asks first. A gauge in the status bar shows how much memory is in use, and the Resources view shows where it goes: agents, containers, simulators, the editor.</p>
     </div>
     <div class="frame"><img src="{{root}}images/docker-1x.webp" srcset="{{root}}images/docker-1x.webp 1x, {{root}}images/docker.webp 2x" width="1248" height="833" loading="lazy" data-ld="screenshot" data-t-alt="docker.alt" alt="The Docker view with a compose project and its containers"></div>
+  </div>
+</section>
+
+<section id="browser" data-feature="browser">
+  <div class="wrap feature">
+    <div class="text">
+      <h2 data-new="browser"><span data-t="browser.title">A browser beside the chat</span></h2>
+      <p data-t="browser.text">Open any web page in the preview beside a chat: your local dev server, the docs, the site you are building. The editor's own browser draws it, so sites that refuse to be framed work too, and a sign-in is still there after a restart.</p>
+      <ul class="points">
+        <li data-t="browser.tools"><b>Like a browser tab:</b> an address bar, back and forward, Open In Browser, and a screenshot sent to the chat.</li>
+        <li data-feature="agent-browser" data-t="browser.agents"><b>Agents use pages too.</b> An agent can open pages in its chat's preview, read them, take screenshots, click and type, in a session of its own that never sees your sign-ins.</li>
+        <li data-feature="agent-browser" data-t="browser.stop"><b>You stay in charge:</b> a page an agent uses is marked <i>Agent is using this</i>, and <i>Stop Agent</i> takes it back. The setting <code>faustian.browser.agents</code> turns agents' pages off.</li>
+      </ul>
+    </div>
+    <div class="frame"><img src="{{root}}images/browser-1x.webp" srcset="{{root}}images/browser-1x.webp 1x, {{root}}images/browser.webp 2x" width="669" height="791" loading="lazy" data-ld="screenshot" data-t-alt="browser.alt" alt="The preview beside a chat: a local dev server in a browser card, marked as used by the agent with a button to stop it, and the simulators below it"></div>
   </div>
 </section>
 
@@ -719,6 +791,10 @@ Studio    online  now        steer               none</pre>
         <summary data-ld="q" data-t="faq.editor.q">Is it a whole editor or an extension?</summary>
         <p data-ld="a" data-t="faq.editor.a">A whole editor: Faustian is VSCodium with the Faustian extension built in, so files, tabs, search, git and language support work as in VS Code, and the agents' changes open in its diff view.</p>
       </details>
+      <details data-feature="shell">
+        <summary data-ld="q" data-t="faq.shell.q">How do I turn on the new window?</summary>
+        <p data-ld="a" data-t="faq.shell.a">Add <code>"faustian.shell.enabled": true</code> to your user settings (<i>Preferences: Open User Settings (JSON)</i>) and restart Faustian. The new window is off by default while it is being finished, and its screens are in Turkish for now. Remove the line to go back to the window as it was.</p>
+      </details>
       <details>
         <summary data-ld="q" data-t="faq.passwords.q">Does Faustian see my passwords?</summary>
         <p data-ld="a" data-t="faq.passwords.a">No. Each account signs in on the provider's own page, in a browser window kept for that account. The agent's own tool keeps the sign-in on your computer, in that account's folder. Faustian never asks for a password.</p>
@@ -764,7 +840,9 @@ Studio    online  now        steer               none</pre>
       <a href="https://github.com/{{repo}}">GitHub</a>
       <a href="https://github.com/{{repo}}/releases" data-t="footer.releases">Releases</a>
       <a href="https://github.com/{{repo}}/issues" data-t="footer.issues">Report a problem</a>
+      <a href="{{root}}support/" data-t="footer.support">Support</a>
       <a href="{{root}}privacy/" data-t="footer.privacy">Privacy</a>
+      <a href="{{root}}terms/" data-t="footer.terms">Terms</a>
     </div>
   </div>
 </footer>

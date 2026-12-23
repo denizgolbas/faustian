@@ -14,7 +14,9 @@ const GRANTS = Object.keys(DEFAULT_GRANTS);
  * here because a chat token is bound to its chat: the projects service checks each call against
  * the item that chat works on (workitems/model.js), and an agent with no item may only read.
  */
-const AGENT_GRANTS = ['read', 'message', 'start', 'items', 'jobs'];
+// `browser`: an agent's own web pages in its chat's preview (link/browser.js); an agent's only, as
+// outside clients and the terminal have no chat to show them in.
+const AGENT_GRANTS = ['read', 'message', 'start', 'items', 'jobs', 'browser'];
 /**
  * The user's own terminal (the faustian command, no token and no chat): trusted as the editor is,
  * so it may do all an outside client may, and set chat options and automatic approval (`control`),
@@ -369,8 +371,22 @@ function create(hub) {
     return { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...answer.data } };
   }
 
+  /**
+   * An agent's own web pages (link/browser.js): only an agent inside Faustian, only in its own chat's
+   * preview, in its own window; the window checks faustian.browser.agents and that the page is the
+   * agent's. A job's headless run has no preview.
+   */
+  async function browse(w, name, args) {
+    if (w.kind !== 'chat') { return { ok: false, error: `${name}: only an agent inside Faustian has a browser (its pages show in its chat's preview)` }; }
+    if (w.win.runner) { return { ok: false, error: `${name}: a job's run has no preview to show pages in` }; }
+    const answer = await ask(w.win, { kind: 'browser', chat: w.chat, op: name, args }, 90000);
+    if (!answer.ok) { return refuse(w, name, answer.error); }
+    return answer;
+  }
+
   /** Runs the operations of this module; null for one it does not have. */
   function run(w, client, name, args) {
+    if (name.startsWith('browser.')) { return browse(w, name, args); }
     switch (name) {
       case 'chat.send': return send(w, client, args);
       case 'reply.wait': return waitReply(w, client, args);

@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "Faustian z przykładowymi danymi, we własnym ciemnym motywie."
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "Nowe okno Faustiana z przykładowymi danymi. Domyślnie jest wyłączone i na razie działa tylko po turecku: <a href=\"#shell\">jak je włączyć</a>."
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "Co potrafi"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustian to VSCodium z wbudowanym środowiskiem dla agentów, więc pliki, wyszukiwanie, git i obsługa języków działają tak jak zawsze."
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "Okno stworzone dla agentów"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano pokazuje, co działa, co czeka na ciebie i ile zostało na każdym koncie. Agenci, projekty, zlecenia i kod są o jedno kliknięcie dalej."
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "Projekty compose, logi i wskaźnik RAM, który pokazuje, co zajmuje pamięć."
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "Przeglądarka obok czatu"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "Dowolna strona albo twój lokalny serwer deweloperski obok agenta, a zalogowane konta zostają."
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "Podgląd obok czatu"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "Obrazy, Markdown, PDF-y, arkusze i kod, które agent pisze albo wskazuje."
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "Okno zbudowane wokół twoich agentów"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Nowe okno Faustiana stawia agentów na pierwszym miejscu. Pasek u góry przełącza między Pano, pulpitem z tym, co działa, co czeka na ciebie i co jest gotowe, a miejscami, w których pracujesz: Ajanlar dla czatów, Projeler, İşler dla zleceń i Kod dla edytora."
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>Zużycie w liczbach:</b> 5-godzinne i tygodniowe zużycie każdego konta, w procentach na Pano i przy wyborze konta dla nowego agenta."
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b> znajduje agenta, czat, plik albo polecenie lub zleca pracę nowemu agentowi."
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b> trzyma agenta obok edytora, razem z plikami zmienionymi przez agentów i informacją, kto zmienił każdą linię."
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>Dzwonek</b> zbiera prośby o zgodę, zakończone zlecenia i powiadomienia samego edytora."
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "Nowe okno jest domyślnie wyłączone, a jego ekrany są na razie tylko po turecku. Aby je włączyć, dodaj <code>\"faustian.shell.enabled\": true</code> do ustawień i uruchom Faustian ponownie."
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar: każdy agent i jego czat."
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler: projekt podzielony na zadania."
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler: zlecenia i ich uruchomienia."
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod: edytor z agentem obok."
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar: zużycie każdego konta i to, kiedy dojdzie do limitu."
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K: znajdź cokolwiek albo zleć pracę nowemu agentowi."
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "Dzwonek: co się działo, gdy cię nie było."
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "Pierwsze uruchomienie w trzech krokach."
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>Także podgląd:</b> obrazy, PDF-y i dokumenty, które czat pokazuje obok siebie na komputerze."
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "Aplikacja na telefon"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "Aplikację Faustian paruje się tak samo, a to, co czeka na ciebie, pokazuje na początku. Now zbiera pytania i prośby o zgodę od wszystkich agentów, Projects śledzi kroki każdego projektu, a Jobs i Accounts pokazują resztę. Aplikacja dopasowuje się do jasnego lub ciemnego motywu telefonu i działa po angielsku lub po turecku."
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>Odpowiadaj przesunięciem:</b> w prawo, aby zezwolić, w lewo, aby odmówić, z kilkoma sekundami na cofnięcie."
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>Face ID tam, gdzie to ważne:</b> zaakceptowanie przejrzanego zadania albo zezwolenie na polecenie na stałe najpierw wymaga Face ID."
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>Uruchom agenta z telefonu,</b> a przy wyborze konta zobaczysz jego 5-godzinne i tygodniowe zużycie."
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustian sam ustala, jak uruchamia się twój projekt (Xcode, Expo, React Native lub Gradle), i odpala go w symulatorze iOS jednym kliknięciem. Ekran widać na żywo w podglądzie obok czatu, gdzie możesz stukać i pisać. Emulatory Androida też działają, na razie z mniejszą liczbą narzędzi."
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>Bez osobnych okien:</b> symulator lub emulator uruchomiony przez agenta, terminal albo Run pojawia się tylko w podglądzie obok czatu, który go uruchomił. Ustawienie <code>faustian.devices.inPreview</code> przywraca dawne okna."
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "Kontenery i pamięć na widoku"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "Przeglądaj projekty compose i ich kontenery, uruchamiaj, zatrzymuj i restartuj je oraz czytaj ich logi obok czatu. Wszystko, co usuwa dane, najpierw pyta. Wskaźnik na pasku stanu pokazuje, ile pamięci jest w użyciu, a widok zasobów pokazuje, na co idzie: agentów, kontenery, symulatory, edytor."
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "Przeglądarka obok czatu"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "Otwórz dowolną stronę w podglądzie obok czatu: lokalny serwer deweloperski, dokumentację, stronę, którą budujesz. Wyświetla ją wbudowana przeglądarka edytora, więc działają też strony, które nie dają się osadzić w ramce, a zalogowanie przetrwa restart."
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>Jak karta przeglądarki:</b> pasek adresu, wstecz i dalej, Open In Browser oraz zrzut ekranu wysyłany do czatu."
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>Agenci też korzystają ze stron.</b> Agent może otwierać strony w podglądzie swojego czatu, czytać je, robić zrzuty ekranu, klikać i pisać, we własnej sesji, która nigdy nie widzi twoich zalogowanych kont."
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>To ty decydujesz:</b> strona, której używa agent, jest oznaczona jako <i>Agent is using this</i>, a <i>Stop Agent</i> ją odbiera. Ustawienie <code>faustian.browser.agents</code> wyłącza strony agentów."
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "Pełny edytor: Faustian to VSCodium z wbudowanym rozszerzeniem Faustian, więc pliki, karty, wyszukiwanie, git i obsługa języków działają jak w VS Code, a zmiany agentów otwierają się w jego widoku różnic."
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "Jak włączyć nowe okno?"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "Dodaj <code>\"faustian.shell.enabled\": true</code> do ustawień użytkownika (<i>Preferences: Open User Settings (JSON)</i>) i uruchom Faustian ponownie. Dopóki trwają nad nim prace, nowe okno jest domyślnie wyłączone, a jego ekrany są na razie tylko po turecku. Usuń tę linię, aby wrócić do dotychczasowego okna."
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Czy Faustian widzi moje hasła?"
@@ -665,9 +797,17 @@
     "en": "53de38de",
     "text": "Zgłoś problem"
   },
+  "footer.support": {
+    "en": "be91940b",
+    "text": "Pomoc"
+  },
   "footer.privacy": {
     "en": "54a57c31",
     "text": "Prywatność"
+  },
+  "footer.terms": {
+    "en": "ede54899",
+    "text": "Warunki"
   },
   "meta.description": {
     "en": "7f76ffd9",
@@ -693,9 +833,45 @@
     "en": "69241fbd",
     "text": "Faustian z trzema agentami w kartach: konta po lewej, czat z diffem i kartą zgody pośrodku, podgląd czatu po prawej"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Nowe okno Faustiana na Pano: agenci, którzy czekają na ciebie, i ci przy pracy, nadchodzące zlecenia oraz to, jaka część limitów każdego konta jest zużyta"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "Nowość:"
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar: agenci, którzy czekają na ciebie, pracują albo skończyli, i czat jednego agenta z jego zmianą"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler: zadania projektu, każde ze stanem i postępem"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler: tydzień zlecenia, jego uruchomienia, harmonogram i to, co może robić bez pytania"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod: edytor z plikiem Swift, a po prawej agent, który go zmienił"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar: każde konto z planem, 5-godzinnym i tygodniowym zużyciem oraz tym, kiedy w tym tempie dojdzie do limitu"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "Pasek poleceń ⌘K: wpisane słowo staje się pracą dla nowego agenta albo wyszukuje agentów i projekty"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "Dzwonek: agent czekający na zgodę, zadanie czekające na przegląd i to, co dziś się zakończyło"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "Pierwsze uruchomienie: co Faustian znalazł na tym komputerze, konta w grupach i praca dla pierwszego agenta"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -728,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "Wideo: prośba o zgodę, na którą odpowiedziano w telefonie, i ta sama karta zmieniająca się w tej samej chwili w oknie Faustian"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "Now w telefonie: dwaj agenci proszą o uruchomienie polecenia, z Deny i Allow, a niżej agenci przy pracy"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "Arkusz zgody w telefonie: polecenie, folder, w którym się uruchomi, oraz Allow, Always i Deny"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "Czat w telefonie w trybie ciemnym: zmiana z diffem, subagent i wiadomość w kolejce"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "Projects w telefonie: każdy projekt z postępem i tym, co czeka na przegląd"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "Zadanie czekające w telefonie na przegląd, z Reopen oraz Accept zabezpieczonym Face ID"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "Nowy agent w telefonie: opis pracy, konto z jego zużyciem, projekt i komputer"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "Jobs w telefonie: uruchomienie, które prosi o zgodę, zlecenie w toku i nadchodzące zlecenia"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "Accounts w telefonie, według grup, z 5-godzinnym i tygodniowym zużyciem każdego konta w procentach"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "Now w telefonie w trybie ciemnym"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -772,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Widok Dockera z projektem compose i jego kontenerami"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "Podgląd obok czatu: lokalny serwer deweloperski w karcie przeglądarki, oznaczony jako używany przez agenta, z przyciskiem do zatrzymania go, a pod nim symulatory"
   },
   "previews.alt": {
     "en": "502f69bf",

@@ -18,6 +18,8 @@ const jobsWindow = require('./jobs/window');
 // Faustian across computers: its screens and the window's part (docs/plans/multi-machine.md).
 const machinesui = require('./machinesui');
 const { PreviewPanel } = require('./preview');
+const { BrowserCards } = require('./previewbrowser');
+const agentBrowser = require('./agentbrowser');
 const devicesui = require('./devicesui');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
@@ -590,8 +592,8 @@ function syncPreview(select) {
   if (ajanlar && ajanlar.hosts.get(entry.session.id) === entry.panel) { shell.refresh(); return; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
-  const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|run|dk):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
-  preview.show({ id: entry.session.id, title: titleOf(entry.session), color, cwd: entry.session.cwd }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
+  const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|run|dk|web):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
+  preview.show({ id: entry.session.id, sessionId: entry.session.sessionId || '', title: titleOf(entry.session), color, cwd: entry.session.cwd }, entry.files, entry.panel.viewColumn, valid ? entry.select : null, sub);
 }
 
 /** The preview panel's name for a chat's subagent, next to the paths of its files. */
@@ -644,7 +646,7 @@ function addProduced(entry, file) {
   log('file added', { file, chat: entry.session.nickname, files: entry.files.length, front: frontChat() === entry });
   // A file a running subagent writes joins the list without taking the panel away from it.
   // Nor does it take the panel away from a simulator being watched.
-  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || /^(sim|run|dk):/.test(String(entry.select || '')) ? undefined : file); }
+  if (frontChat() === entry) { syncPreview(watchingSubagent(entry) || /^(sim|run|dk|web):/.test(String(entry.select || '')) ? undefined : file); }
 }
 
 /** Shows a Docker card (logs, compose output, inspect) in the preview beside the chat in front, or on its own. */
@@ -654,6 +656,66 @@ function showDockerCard(key) {
   if (entry) { entry.select = key; syncPreview(); }
   else { preview.show({ id: 'docker', title: 'Docker', color: '' }, [], vscode.ViewColumn.One, key); }
   preview.reveal();
+}
+
+/**
+ * A browser card's screenshot: kept in the chat's folder like a dropped file, and put into that
+ * chat's message box. False when the chat is not open here (the preview saves it to the Desktop).
+ */
+function browserShotToChat(chatId, name, data) {
+  const entry = open.get(chatId);
+  if (!entry) { return false; }
+  const saved = saveDropped(entry.session.cwd, name, 'image/png', data);
+  if (!saved) { return true; }
+  entry.panel.webview.postMessage({ type: 'insert', text: `@${saved} ` });
+  entry.panel.reveal(entry.panel.viewColumn, false);
+  vscode.window.setStatusBarMessage(t('browserShotAdded', path.basename(saved)), 5000);
+  return true;
+}
+
+/**
+ * Opens a new browser card in the preview, beside the chat in front; with no chat open, the
+ * preview shows it on its own.
+ */
+function newBrowserCard(url) {
+  if (!preview) { return; }
+  const address = typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
+  const entry = frontChat();
+  // On its own the preview keeps its cards as one more "chat" of its own.
+  const chat = entry ? { id: entry.session.id, sessionId: entry.session.sessionId || '' } : { id: 'browser', sessionId: 'browser' };
+  const key = address ? preview.openBrowser(chat, address) : preview.browsers.add(chat, '');
+  if (!key) { if (!address) { vscode.window.showWarningMessage(t('browserTooMany')); } return; }
+  if (entry) { entry.select = key; syncPreview(key); }
+  else { preview.show({ id: 'browser', sessionId: 'browser', title: t('browserTitle'), color: '', cwd: (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath || '' }, [], vscode.ViewColumn.Active, key); }
+  preview.reveal();
+}
+
+/**
+ * Agents' own web pages in their chat's preview (agentbrowser.js, link/browser.js): set up in
+ * activate, called by the faustian MCP server's browser tools through the hub.
+ */
+let agentPages = null;
+
+function startAgentPages() {
+  agentPages = agentBrowser.create({
+    cards: preview.browsers,
+    enabled: () => vscode.workspace.getConfiguration('faustian.browser').get('agents', true),
+    // The page relays to the editor's browser: opened beside the chat in front when it is not open.
+    bridge: () => { if (!preview.panel) { syncPreview(); } const f = frontChat(); return preview.browserBridge(f ? f.panel.viewColumn + 1 : vscode.ViewColumn.Beside); },
+    relay: (step, timeout) => preview.relayAgent(step, timeout),
+    // A page an agent opened shows at once when its chat is in front; behind, it waits in its strip.
+    shown: (chat, key) => {
+      const entry = open.get(chat.id);
+      if (!entry) { return; }
+      entry.select = key;
+      if (frontChat() === entry) { syncPreview(key); preview.reveal(); }
+    },
+    changed: (chat) => { const f = frontChat(); if (f && f.session.id === chat.id) { preview.post(); } },
+    log,
+  });
+  preview.onAgentStop = (chat, id) => {
+    agentPages.stop(chat, id).then((done) => { if (done) { vscode.window.setStatusBarMessage(t('browserAgentReleased'), 5000); } });
+  };
 }
 
 /** Puts text into the message box of the chat in front, for the user to add to and send; false when no chat is open. */
@@ -754,6 +816,27 @@ function showDeviceCard(device) {
   showDeviceKey(`sim:${device.id}`);
 }
 
+/**
+ * A command wanted a device on screen (faustian.devices.inPreview: the shims, devices/shims.js): it
+ * shows in the preview beside the chat that ran the command, without taking the focus. A chat of
+ * another window is that window's; a terminal's command (no chat) goes to the focused window. A
+ * chat not in front keeps the device picked, so it is there when the chat comes to the front.
+ */
+function surfaceDevice(device, chatId) {
+  if (!preview) { return; }
+  const entry = chatId ? open.get(chatId) : null;
+  if (chatId && !entry) { return; }
+  if (!chatId && !vscode.window.state.focused) { return; }
+  preview.setSims([...preview.sims.filter((s) => s.udid !== device.id).map((s) => ({ ...s, id: s.udid, state: 'booted' })), device]);
+  log('device surfaced', { name: device.name, chat: entry ? entry.session.nickname : '' });
+  const key = `sim:${device.id}`;
+  // A run's card of the same device already shows its screen: it stays picked.
+  const target = entry || frontChat();
+  if (target && /^run:/.test(String(target.select || '')) && (preview.runs.get(String(target.select).slice(4)) || { device: {} }).device.id === device.id) { return; }
+  if (entry && frontChat() !== entry) { entry.select = key; return; }
+  showDeviceKey(key);
+}
+
 /** Shows a run's card in the preview, so its progress and then its screen show there. */
 function showRunCard(run) {
   if (!preview) { return; }
@@ -819,6 +902,15 @@ async function openLink(entry, url, how) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) { return; }
   if (how === 'copy') { await vscode.env.clipboard.writeText(url); vscode.window.setStatusBarMessage(t('linkCopied'), 2000); return; }
   if (how !== 'preview' || !entry) { browser.openUsual(url); return; }
+  // A browser card beside the chat (previewbrowser.js): the page is shown by the editor's own browser.
+  const card = preview && preview.openBrowser({ id: entry.session.id, sessionId: entry.session.sessionId || '' }, url);
+  if (card) {
+    log('link previewed', { chat: entry.session.nickname, card: true });
+    entry.select = card;
+    if (frontChat() === entry) { syncPreview(card); }
+    preview.reveal();
+    return;
+  }
   entry.files = [url, ...entry.files.filter((f) => f !== url)].slice(0, 60);
   log('link previewed', { chat: entry.session.nickname, host: (() => { try { return new URL(url).host; } catch { return ''; } })() });
   if (frontChat() === entry) { syncPreview(url); }
@@ -2108,6 +2200,8 @@ function attachPanel(context, session, panel) {
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
     refreshChatViews();
+    // A reopened chat finds its browser cards by its session (previewbrowser.js).
+    if (preview && preview.browsers && frontChat() === open.get(session.id)) { syncPreview(); }
   };
   // Every turn goes into the token log with the account and the tab it ran in. A turn the agent
   // refused (a limit, a lost connection) used nothing and is left out.
@@ -2815,6 +2909,9 @@ function activate(context) {
   // New previews show up without a manual refresh while the panel is on screen.
   const previewTimer = setInterval(() => panels.previews.refresh(), 30000);
   preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log, previewAction);
+  preview.browsers = new BrowserCards(context.globalState);
+  preview.onShot = browserShotToChat;
+  startAgentPages();
   selfTest(context);
   // Docker and memory (docs/plans/docker.md) live in their own modules; their logs, compose output
   // and inspect views are cards of the preview panel.
@@ -2826,6 +2923,7 @@ function activate(context) {
     { dispose: () => preview.dispose() },
     vscode.commands.registerCommand('faustian.toggleAutoPreview', toggleAutoPreview),
     vscode.commands.registerCommand('faustian.showSimulator', showSimulator),
+    vscode.commands.registerCommand('faustian.previewBrowser', (url) => newBrowserCard(url)),
     restoreChats(context),
     vscode.window.registerWebviewViewProvider('faustian.previews', panels.previews),
     vscode.window.registerWebviewViewProvider('faustian.mcp', panels.mcp),
@@ -2888,6 +2986,7 @@ function activate(context) {
     toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     projects: () => projects.list(),
     startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
+    browse: (session, op, args) => agentPages.run({ id: session.id, sessionId: session.sessionId || '' }, op, args),
   });
   mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
@@ -2945,6 +3044,7 @@ function activate(context) {
   });
   // Devices and runs (devicesui.js; the work is done by the hub's device service).
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
+  remote.devEvents.on('devEvent', (m) => { if (m.kind === 'show' && m.device) { surfaceDevice(m.device, m.chat || ''); } });
   context.subscriptions.push(
     vscode.commands.registerCommand('faustian.remote.pair', () => remote.pair()),
     vscode.commands.registerCommand('faustian.remote.menu', () => remote.menu()),
