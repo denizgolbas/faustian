@@ -22,6 +22,8 @@ function reasonWords(outcome, reason, t) {
   if (!raw) { return ''; }
   if (outcome === 'cancelled') { const m = /^by (.+?)( before it started)?$/.exec(raw); return m ? t('jobCancelledBy', m[1]) : raw; }
   if (/^the runner /.test(raw)) { return t('jobRunnerGone'); }
+  // Out of balance or credit: said in words, with the provider's own reason after it.
+  if (/^balance: /.test(raw)) { return t('jobFailBalance', raw.replace(/^balance: /, '')); }
   return raw.replace(/^the agent: /, '');
 }
 

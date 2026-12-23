@@ -32,8 +32,10 @@ function readJSON(file) {
 
 /**
  * @typedef {{name: string, percent: number, resetsAt: number|null}} UsageWindow
- * @typedef {{auth: 'ok'|'missing'|'expired', email: string|null, plan: string|null, windows: UsageWindow[], note: string|null, updatedAt: number|null, empty?: boolean}} AccountStatus
+ * @typedef {{auth: 'ok'|'missing'|'expired', email: string|null, plan: string|null, windows: UsageWindow[], note: string|null, updatedAt: number|null, empty?: boolean, balanceEmpty?: boolean, balance?: string}} AccountStatus
  * `empty`: the tool is usable but has no sign-in yet (a tool that also works without one).
+ * `balanceEmpty`: the account's balance is used up (DeepSeek's `0.00 USD`, in `balance`). It is
+ * information, not a block: the account stays usable on free models (see balance.js).
  */
 
 /**
@@ -437,13 +439,15 @@ async function deepseek(account, s, opts = {}) {
 function deepseekStatus(read) {
   if (read.status === 401 || read.status === 403) { return { auth: 'expired', note: 'dsKeyInvalid' }; }
   if (!read.body) { return { auth: 'ok', plan: 'DeepSeek API', note: 'usageUnreadable' }; }
-  const balances = (Array.isArray(read.body.balance_infos) ? read.body.balance_infos : [])
-    .filter((b) => b && b.currency && b.total_balance !== undefined)
-    .map((b) => `${b.total_balance} ${b.currency}`);
+  const infos = (Array.isArray(read.body.balance_infos) ? read.body.balance_infos : []).filter((b) => b && b.currency && b.total_balance !== undefined);
+  const balances = infos.map((b) => `${b.total_balance} ${b.currency}`);
+  // Used up when DeepSeek says so, or when every balance it lists is zero or less.
+  const empty = read.body.is_available === false || (infos.length > 0 && infos.every((b) => !(Number(b.total_balance) > 0)));
   return {
     auth: 'ok',
     plan: balances.length ? balances.join(' · ') : 'DeepSeek API',
-    note: read.body.is_available === false ? 'dsBalanceEmpty' : 'dsBalance',
+    note: empty ? 'dsBalanceEmpty' : 'dsBalance',
+    ...(empty ? { balanceEmpty: true, balance: balances.join(' · ') || '0.00 USD' } : {}),
     updatedAt: read.at,
   };
 }
@@ -471,6 +475,8 @@ function shownStatus(st) {
     signedIn: st ? st.auth === 'ok' : true,
     plan: st && st.plan ? String(st.plan) : '',
     note: st && st.note ? String(st.note) : '',
+    // A zero balance, and its amount: shown as information; the account stays usable on free models.
+    ...(st && st.balanceEmpty ? { balanceEmpty: true, balance: String(st.balance || st.plan || '').slice(0, 60) } : {}),
     updatedAt: st && st.updatedAt ? Number(st.updatedAt) : 0,
     usage: st && Array.isArray(st.windows) ? st.windows.slice(0, 8).map((w) => ({ name: String(w.name), ...(w.group ? { group: String(w.group) } : {}), percent: Number(w.percent) || 0, resetsAt: Number(w.resetsAt) || 0 })) : [],
   };

@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { ACPConnection } = require('./acp');
 const { t } = require('./i18n');
+const balance = require('./balance');
 
 // Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
 const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
@@ -93,6 +94,12 @@ class AgentSession {
     this.policy = null;
     /** Called when a permission card waits for a person. @type {(item: object, call: object) => void} */
     this.onPermission = () => {};
+    /**
+     * Called when a turn failed because the account has no balance or credit left (balance.js): the
+     * chat shows a `balance` card with the way on (a free model, another account).
+     * @type {(item: object) => void}
+     */
+    this.onBalance = () => {};
     /** The chat's running cost, when the agent reports one (OpenCode, for paid models). */
     this.cost = null;
     this.usage = null;
@@ -199,12 +206,80 @@ class AgentSession {
       }
       this.onSessionId(this.sessionId);
       this.options = parseOptions(session.configOptions);
+      // A new chat of an account whose balance is used up starts on a free model, when the agent has one.
+      if (!resumeId || !this.sessionId || this.sessionId !== resumeId) { await this.freeModelForBalance(); }
       this.setState('idle');
       if (prompt) { this.send(prompt); } else { this.sendNextQueued(); }
     } catch (err) {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
     }
+  }
+
+  /**
+   * When the account's balance is used up (AgentSession.balanceOf), a new chat picks the free model
+   * the agent offers (OpenCode Zen's), and says so; with no free model on offer it only says the
+   * balance is 0. A zero balance never stops the chat from starting.
+   */
+  async freeModelForBalance() {
+    let st = null;
+    try { st = AgentSession.balanceOf(this.account); } catch { st = null; }
+    if (!balance.isEmpty(st)) { return; }
+    const amount = balance.amountText(st);
+    const free = balance.freeModel(this.options);
+    if (!free) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); return; }
+    if (!free.current) {
+      await this.setOption(free.id, free.value);
+      const now = this.options.find((o) => o.id === free.id);
+      if (!now || now.current !== free.value) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); return; }
+    }
+    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value });
+    this.append({ kind: 'notice', text: t('balanceFreePicked', amount, free.name) });
+  }
+
+  /**
+   * A turn failed for want of balance or credit: a card in the chat says so in the user's words, with
+   * "Continue on a free model" when the agent offers one, and "Pick another account". The provider's
+   * own words are kept in `reason`.
+   */
+  balanceFailed(reason, retry, opts = {}) {
+    // An agent that has exited takes no model change: only another account is offered then.
+    const free = opts.exited ? null : balance.freeModel(this.options);
+    const offer = free && !free.current ? { id: free.id, value: free.value, name: free.name } : null;
+    const item = this.append({
+      kind: 'balance', state: 'ask', reason: balance.shortError(reason, 300), retry: typeof retry === 'string' ? retry : '', free: offer,
+      text: `${t('balanceFailed')} ${t(offer ? 'balanceFailedHint' : 'balanceFailedNoFree')}`,
+    });
+    AgentSession.log('balance used up', { chat: this.nickname, free: !!offer });
+    try { this.onBalance(item); } catch { /* never breaks the chat */ }
+    return item;
+  }
+
+  /** "Continue on a free model" on a balance card: the free model is picked and the failed message sent again. */
+  async continueFree(itemId) {
+    const item = this.items.find((i) => i.id === itemId && i.kind === 'balance');
+    if (!item || item.state !== 'ask' || !item.free) { return false; }
+    item.state = 'switching';
+    this.touch(item);
+    await this.setOption(item.free.id, item.free.value);
+    const now = this.options.find((o) => o.id === item.free.id);
+    if (!now || now.current !== item.free.value) {
+      item.state = 'ask';
+      this.touch(item);
+      this.append({ kind: 'notice', text: t('balanceFreeRefused') });
+      return false;
+    }
+    item.state = 'free';
+    this.touch(item);
+    this.append({ kind: 'notice', text: t('balanceFreeOn', item.free.name) });
+    if (item.retry) { this.send(item.retry); }
+    return true;
+  }
+
+  /** A balance card was answered by handing the chat to another account. */
+  balanceHandedOver(itemId) {
+    const item = this.items.find((i) => i.id === itemId && i.kind === 'balance');
+    if (item && item.state === 'ask') { item.state = 'other'; this.touch(item); }
   }
 
   /**
@@ -303,7 +378,11 @@ class AgentSession {
         // must stay, so "Start again" shows and nothing goes to the dead connection.
         if (this.state === 'failed') { used(null, 'error'); finish(); return; }
         // The process's end is told by exited(), in the user's language; its raw error is not shown too.
-        if (!err || err.code !== 'AGENT_EXITED') { this.append({ kind: 'notice', text: t('error', err && err.message) }); }
+        // Out of balance or credit: a card with the way on instead of the provider's raw words.
+        if (!err || err.code !== 'AGENT_EXITED') {
+          const why = err && (err.message || (err.data && JSON.stringify(err.data)));
+          if (balance.isBalanceError(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`)) { this.balanceFailed(why, text); } else { this.append({ kind: 'notice', text: t('error', err && err.message) }); }
+        }
         used(null, 'error');
         // A turn cut short because the agent's process exited stays failed (exited() set it).
         this.setState(this.state === 'failed' ? 'failed' : 'idle');
@@ -982,6 +1061,9 @@ class AgentSession {
     for (const sub of this.items) {
       if (sub.kind === 'subagent' && sub.state === 'running') { sub.state = 'failed'; sub.stopReason = 'exited'; this.touch(sub); }
     }
+    // An agent that quit for want of balance or credit: the same card, so the way on is offered.
+    const lastUser = [...this.items].reverse().find((i) => i.kind === 'user');
+    if (balance.isBalanceError(stderr)) { this.balanceFailed(reason || stderr, lastUser ? lastUser.text : '', { exited: true }); }
     this.setState('failed');
     // What waited for this agent will not go: handed back, never kept in silence.
     this.unsent(this.queued.splice(0), t('notSentChat'));
@@ -1111,6 +1193,13 @@ function parseOptions(raw) {
  * → servers. Set by the extension; a session on its own gets none.
  */
 AgentSession.mcpFor = () => [];
+
+/**
+ * The account's last read status (usage.js), for its balance (balance.js): a new chat of an account
+ * whose balance is used up starts on a free model. Set by the extension and by a job's runner.
+ * @type {(account: object) => object|null}
+ */
+AgentSession.balanceOf = () => null;
 
 /** What Faustian adds to an agent's instructions when a chat opens (given the session); set by the extension. */
 AgentSession.systemNote = () => '';

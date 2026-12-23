@@ -830,7 +830,8 @@
     return e;
   }
   function accountPick(it) {
-    const chosen = picked.get(it.id) || (it.runtime && it.runtime.account) || (D.accounts.slice().sort((a, c) => (a.used || 0) - (c.used || 0))[0] || {}).id || '';
+    // The emptiest account by default; one with a zero balance after those with credit (it stays on the list).
+    const chosen = picked.get(it.id) || (it.runtime && it.runtime.account) || (D.accounts.slice().sort((a, c) => Number(!!a.noCredit) - Number(!!c.noCredit) || (a.used || 0) - (c.used || 0))[0] || {}).id || '';
     if (chosen && !picked.has(it.id)) { picked.set(it.id, chosen); }
     const acc = accountOf(chosen);
     const wrap = d('acc2');
@@ -840,7 +841,7 @@
     sel.addEventListener('change', () => { picked.set(it.id, sel.value); draw(); });
     sel.addEventListener('click', (e) => e.stopPropagation());
     wrap.append(sel);
-    if (acc) { wrap.append(s('faint', acc.used >= 100 ? '· dolu' : acc.used ? `· %${acc.used}` : '· boşta')); }
+    if (acc) { wrap.append(s('faint', acc.used >= 100 ? '· dolu' : acc.noCredit ? `· ${acc.balance || 'bakiye 0 · ücretsiz modeller kullanılabilir'}` : acc.used ? `· %${acc.used}` : '· boşta')); }
     return wrap;
   }
   function mapColumn(f) {
@@ -1305,6 +1306,8 @@
   function limitCell(acc) {
     if (!acc) { return d('lim'); }
     const full = acc.used >= 100;
+    // A zero balance is not a limit: the account works on free models, and says so.
+    if (!full && acc.noCredit) { return d('lim', d('bar', h('i', { style: `width:2%;background:${acc.color}` })), h('span', { title: acc.balance || '' }, acc.balance || 'bakiye 0 · ücretsiz modeller kullanılabilir')); }
     const when = acc.opens ? new Date(acc.opens) : null;
     const DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
     return d('lim', d('bar', h('i', { style: `width:${Math.max(2, acc.used || 0)}%;background:${full ? 'var(--err)' : acc.color}` })), h('span', { style: full ? 'color:var(--err)' : null }, full ? `dolu${when ? ` · ${DAYS[when.getDay()]} ${hhmm(acc.opens)}` : ''}` : `%${acc.used || 0}${acc.h5 != null ? ' · 5 saat' : ''}`));
@@ -1312,7 +1315,7 @@
   /** Limit dolarsa: Faustian does not switch by itself; the emptiest other account is where you hand over to. */
   function fallbackCell(acc) {
     if (!acc) { return d('iflim'); }
-    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100 && gkey(a.group) === gkey(acc.group)).sort((x, y) => (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
+    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100 && gkey(a.group) === gkey(acc.group)).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit) || (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
     const to = others[0];
     const e = d('iflim', to ? s('faint', 'devret → ') : s('faint', acc.group ? 'bekle; grupta boş hesap yok' : 'bekle; boş hesap yok'));
     if (to) { e.append(logo(to.tool), to.tool === acc.tool ? to.label : `${to.toolName} ${to.label}`); }
@@ -1387,8 +1390,8 @@
       blk.append(d('grp', g, s('faint', ` · ${list.length} hesap`)));
       for (const a of list) {
         const full = a.used >= 100;
-        const row = d(`ga clk${full ? ' full' : ''}`, logo(a.tool), d(null, `${a.toolName} ${a.label}`, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`));
-        row.title = 'Grubunu değiştir';
+        const row = d(`ga clk${full ? ' full' : ''}`, logo(a.tool), d(null, `${a.toolName} ${a.label}`, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.noCredit ? 'bakiye 0' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`));
+        row.title = a.noCredit && a.balance ? `${a.balance} · Grubunu değiştir` : 'Grubunu değiştir';
         row.addEventListener('click', () => post({ op: 'group', account: a.id }));
         blk.append(row);
       }

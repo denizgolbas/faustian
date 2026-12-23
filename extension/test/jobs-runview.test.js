@@ -38,6 +38,7 @@ check('skip reasons in Turkish', skipReason('runsPerDay: 3 today', t) === 'günl
 check('an unknown skip reason is still Turkish', skipReason('something new', t) === 'başlatılamadı');
 check('a stop names who stopped it', reasonWords('cancelled', 'by Ada before it started', t) === 'Ada durdurdu');
 check('a lost runner is Faustian\'s words', reasonWords('failed', 'the runner ended unexpectedly', t) === 'Faustian çalışmayı bitiremedi');
+check('a balance failure is said in words, the provider reason kept', reasonWords('failed', 'balance: Insufficient Balance', t) === 'hesabın bakiyesi yetmedi (Insufficient Balance)');
 check('a skipped page says why in Turkish', runHtml({ ...rec, outcome: 'skipped', reason: 'paused', transcript: null }, { t, when, accounts, toolName }).includes('atlandı: görev duraklatılmış'));
 
 i18n.setLanguage('en');

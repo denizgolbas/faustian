@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const vscode = require('vscode');
 const modes = require('../link/modes');
 const groups = require('../accountgroups');
+const balance = require('../balance');
 
 const HOME = os.homedir();
 const SERVER = path.join(__dirname, 'server.js');
@@ -581,7 +582,9 @@ async function startAgent(m) {
       deliver(session, m.prompt, fromLabel(m.from), m.messageId);
     }
   }
-  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder } };
+  // A zero balance never refuses a start: the agent runs on a free model, and the caller is told so.
+  const broke = host.statusOf ? balance.line(host.statusOf(account.id), { lang: 'en', tool: account.tool }) : '';
+  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder, ...(broke ? { balance: `${broke}: the new agent starts on a free model when its tool offers one` } : {}) } };
 }
 
 /**
