@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "Demo verileriyle, kendi koyu temasında Faustian."
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "Demo verileriyle Faustian'ın yeni penceresi. Şimdilik varsayılan olarak kapalı ve yalnızca Türkçe: <a href=\"#shell\">nasıl açılır</a>."
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "Neler yapar"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustian, içine ajan çalışma alanı yerleştirilmiş bir VSCodium'dur; dosyalar, arama, git ve dil desteği her zamanki gibi çalışır."
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "Ajanlar için yapılmış bir pencere"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano neyin çalıştığını, neyin sizi beklediğini ve her hesabın ne kadar hakkı kaldığını gösterir. Ajanlar, projeler, işler ve kod bir tık uzakta."
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "Compose projeleri, günlükler ve belleği neyin kullandığını gösteren bir RAM göstergesi."
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "Sohbetin yanında bir tarayıcı"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "Herhangi bir site ya da yerel geliştirme sunucunuz ajanın hemen yanında; girişleriniz de saklanır."
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "Sohbetin yanında önizleme"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "Ajanın yazdığı ya da gösterdiği resimler, Markdown, PDF'ler, tablolar ve kod."
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "Ajanlarınızın etrafında kurulmuş bir pencere"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Faustian'ın yeni penceresi ajanları öne koyar. Üstteki çubuk, neyin çalıştığını, neyin sizi beklediğini ve neyin bittiğini gösteren Pano ile çalıştığınız yerler arasında geçiş yapar: sohbetler için Ajanlar, Projeler, işler için İşler ve editör için Kod."
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>Kullanım rakamlarla:</b> her hesabın 5 saatlik ve haftalık kullanımı, Pano'da ve yeni bir ajana hesap seçerken yüzde olarak."
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b> bir ajanı, sohbeti, dosyayı ya da komutu bulur; ya da yeni bir ajana işini verir."
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b> ajanı editörün yanında tutar; ajanların değiştirdiği dosyalar ve her satırı kimin değiştirdiği de oradadır."
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>Zil</b> izin sorularını, biten işleri ve editörün kendi bildirimlerini bir araya toplar."
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "Yeni pencere varsayılan olarak kapalıdır ve ekranları şimdilik yalnızca Türkçedir. Açmak için ayarlarınıza <code>\"faustian.shell.enabled\": true</code> ekleyin ve Faustian'ı yeniden başlatın."
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar: her ajan ve sohbeti."
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler: işlere bölünmüş bir proje."
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler: işler ve çalışmaları."
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod: yanında ajanla birlikte editör."
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar: her hesabın kullanımı ve ne zaman dolacağı."
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K: her şeyi bulun ya da yeni bir ajana işini verin."
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "Zil: siz yokken olanlar."
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "Üç adımda ilk açılış."
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>Önizlemeler de:</b> bir sohbetin bilgisayarda yanında gösterdiği resimler, PDF'ler ve belgeler."
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "Telefon uygulaması"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "Faustian uygulaması aynı yolla eşleşir ve sizi bekleyenleri öne koyar. Şimdi her ajanın sorularını ve izinlerini listeler, Projeler her projenin adımlarını izler, İşler ve Hesaplar da gerisini gösterir. Telefonun açık ya da koyu ayarına uyar; Türkçe ya da İngilizce."
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>Kaydırarak yanıtlayın:</b> sağa izin verir, sola reddeder; geri almak için birkaç saniyeniz olur."
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>Gereken yerde Face ID:</b> incelenen bir işi kabul etmek ya da bir komuta her zaman izin vermek önce Face ID ister."
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>Telefondan ajan başlatın;</b> hesap seçerken her hesabın 5 saatlik ve haftalık kullanımını görün."
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustian projenizin nasıl çalıştığını kendisi bulur (Xcode, Expo, React Native ya da Gradle) ve tek tıkla bir iOS simülatöründe çalıştırır. Ekran, sohbetin yanındaki önizlemede canlı görünür; orada dokunabilir ve yazabilirsiniz. Android emülatörleri de çalışır, şimdilik daha az araçla."
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>Ayrı pencere yok:</b> bir ajanın, bir terminalin ya da Çalıştır'ın başlattığı simülatör veya emülatör yalnızca onu başlatan sohbetin yanındaki önizlemede görünür. <code>faustian.devices.inPreview</code> ayarı eski pencereleri geri getirir."
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "Konteynerler ve bellek, göz önünde"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "Compose projelerinizi ve konteynerlerini görün; onları başlatın, durdurun, yeniden başlatın ve günlüklerini sohbetin yanında okuyun. Veri silen her işlem önce sorar. Durum çubuğundaki gösterge ne kadar belleğin kullanımda olduğunu, Kaynaklar görünümü de belleğin nereye gittiğini gösterir: ajanlar, konteynerler, simülatörler, editör."
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "Sohbetin yanında bir tarayıcı"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "Herhangi bir web sayfasını sohbetin yanındaki önizlemede açın: yerel geliştirme sunucunuzu, belgeleri, yaptığınız siteyi. Sayfayı editörün kendi tarayıcısı çizer; bu yüzden çerçeve içinde açılmayı reddeden siteler de çalışır, bir giriş de yeniden başlattıktan sonra yerinde durur."
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>Bir tarayıcı sekmesi gibi:</b> adres çubuğu, geri ve ileri, Tarayıcıda Aç ve sohbete gönderilen bir ekran görüntüsü."
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>Ajanlar da sayfa kullanır.</b> Bir ajan, sohbetinin önizlemesinde sayfa açabilir, okuyabilir, ekran görüntüsü alabilir, tıklayabilir ve yazabilir; bunu sizin girişlerinizi asla görmeyen kendi oturumunda yapar."
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>Kontrol sizde:</b> bir ajanın kullandığı sayfada <i>Ajan kullanıyor</i> yazar, <i>Ajanı Durdur</i> sayfayı geri alır. <code>faustian.browser.agents</code> ayarı ajanların sayfalarını kapatır."
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "Tam bir editör: Faustian, Faustian eklentisi içine yerleştirilmiş bir VSCodium'dur. Dosyalar, sekmeler, arama, git ve dil desteği VS Code'daki gibi çalışır; ajanların değişiklikleri de editörün fark görünümünde açılır."
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "Yeni pencereyi nasıl açarım?"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "Kullanıcı ayarlarınıza (<i>Preferences: Open User Settings (JSON)</i>) <code>\"faustian.shell.enabled\": true</code> ekleyin ve Faustian'ı yeniden başlatın. Yeni pencere bitene kadar varsayılan olarak kapalıdır ve ekranları şimdilik yalnızca Türkçedir. Eski pencereye dönmek için satırı silin."
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Faustian parolalarımı görür mü?"
@@ -701,9 +833,45 @@
     "en": "69241fbd",
     "text": "Sekmelerde üç ajanla Faustian: solda hesaplar, ortada bir fark ve bir izin kartı içeren sohbet, sağda sohbetin önizlemesi"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Faustian'ın yeni penceresinde Pano: sizi bekleyen ve çalışan ajanlar, sıradaki işler ve her hesabın limitlerinin ne kadarının kullanıldığı"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "Yeni:"
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar: sizi bekleyen, çalışan ya da işi biten ajanlar ve bir ajanın düzenlemesiyle birlikte sohbeti"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler: bir projenin iş öğeleri, her biri durumu ve ilerlemesiyle"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler: bir işin haftası, çalışmaları, zamanlaması ve sormadan neler yapabileceği"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod: bir Swift dosyası açık editör ve sağda onu değiştiren ajan"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar: her hesap planı, 5 saatlik ve haftalık kullanımı ve bu hızla ne zaman dolacağıyla"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "⌘K komut çubuğu: bir kelime yeni bir ajanın işi olur ya da ajanları ve projeleri bulur"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "Zil: izin bekleyen bir ajan, incelenmeyi bekleyen bir iş öğesi ve bugün bitenler"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "İlk açılış: Faustian'ın bu bilgisayarda bulduğu araçlar ve hesaplar, gruplanmış hesaplar ve ilk ajana verilecek iş"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -736,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "Video: telefonda yanıtlanan bir izin sorusu ve aynı anda Faustian penceresinde değişen aynı kart"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "Telefonda Şimdi: komut çalıştırmak isteyen iki ajan, Reddet ve İzin ver düğmeleri ve altta çalışan ajanlar"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "Telefonda bir izin sayfası: komut, çalışacağı klasör ve İzin ver, Her zaman ve Reddet"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "Telefonda koyu modda bir sohbet: farkıyla bir düzenleme, bir alt ajan ve sırada bekleyen bir mesaj"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "Telefonda Projeler: her proje ilerlemesi ve incelenmeyi bekleyenlerle"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "Telefonda incelenmeyi bekleyen bir iş öğesi: Yeniden aç ve Face ID ile Kabul et"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "Telefonda yeni ajan: iş, kullanımıyla birlikte hesap, proje ve bilgisayar"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "Telefonda İşler: izin isteyen bir çalışma, çalışan bir iş ve sıradaki işler"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "Telefonda Hesaplar: grup grup, her hesabın 5 saatlik ve haftalık kullanımı yüzde olarak"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "Telefonda koyu modda Şimdi"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -780,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Bir compose projesi ve konteynerleriyle Docker görünümü"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "Sohbetin yanındaki önizleme: bir tarayıcı kartında yerel geliştirme sunucusu, ajanın kullandığı işaretli ve durdurma düğmesiyle; altında simülatörler"
   },
   "previews.alt": {
     "en": "502f69bf",

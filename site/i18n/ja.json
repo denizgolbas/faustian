@@ -77,6 +77,10 @@
     "en": "9dc1deb6",
     "text": "デモデータを表示したFaustian。専用のダークテーマです。"
   },
+  "hero.shellCaption": {
+    "en": "e352aaef",
+    "text": "デモデータを表示したFaustianの新しいウィンドウ。初期設定ではオフで、今のところ画面はトルコ語のみです：<a href=\"#shell\">オンにする方法</a>。"
+  },
   "features.eyebrow": {
     "en": "c74ea9dc",
     "text": "できること"
@@ -88,6 +92,14 @@
   "features.sub": {
     "en": "89b32559",
     "text": "Faustianは、エージェントワークスペースを組み込んだVSCodiumです。ファイル、検索、git、言語サポートはこれまでどおりに動きます。"
+  },
+  "card.shell.title": {
+    "en": "ca79617d",
+    "text": "エージェントのためのウィンドウ"
+  },
+  "card.shell.text": {
+    "en": "4405c87f",
+    "text": "Pano（ダッシュボード）には、実行中のもの、あなたを待っているもの、各アカウントの残りが表示されます。エージェント、プロジェクト、ジョブ、コードへはワンクリックで移動できます。"
   },
   "card.tabs.title": {
     "en": "7accf2ab",
@@ -169,6 +181,14 @@
     "en": "3c6531d0",
     "text": "Composeプロジェクト、ログ、そして何がメモリを使っているかを示すRAMゲージ。"
   },
+  "card.browser.title": {
+    "en": "00591703",
+    "text": "チャットの横にブラウザ"
+  },
+  "card.browser.text": {
+    "en": "aa855b08",
+    "text": "どんなサイトでも、ローカルの開発サーバーでも、エージェントの隣に表示できます。サインイン状態もそのまま保たれます。"
+  },
   "card.previews.title": {
     "en": "ee86def4",
     "text": "チャットの横にプレビュー"
@@ -176,6 +196,66 @@
   "card.previews.text": {
     "en": "dba731f3",
     "text": "エージェントが書いたファイルや示したファイルを表示します。画像、Markdown、PDF、スプレッドシート、コードに対応しています。"
+  },
+  "shell.title": {
+    "en": "b191b7ed",
+    "text": "エージェントを中心にしたウィンドウ"
+  },
+  "shell.text": {
+    "en": "84a75aad",
+    "text": "Faustianの新しいウィンドウは、エージェントを第一に考えた作りです。上部のバーで、実行中のもの、あなたを待っているもの、完了したものをまとめたダッシュボードのPanoと、作業する場所を切り替えます。チャットはAjanlar、プロジェクトはProjeler、ジョブはİşler、エディタはKodです。"
+  },
+  "shell.usage": {
+    "en": "d585d764",
+    "text": "<b>使用量を数字で：</b>各アカウントの5時間枠と週間の使用量を、Panoと、新しいエージェントのアカウントを選ぶときにパーセントで表示します。"
+  },
+  "shell.palette": {
+    "en": "78472dac",
+    "text": "<b>⌘K</b>で、エージェント、チャット、ファイル、コマンドを探したり、新しいエージェントにタスクを渡したりできます。"
+  },
+  "shell.code": {
+    "en": "f1bb940e",
+    "text": "<b>Kod</b>では、エディタの横にエージェントがいて、エージェントが変更したファイルと、各行を誰が変更したかがわかります。"
+  },
+  "shell.bell": {
+    "en": "81a6b45e",
+    "text": "<b>ベル</b>には、許可の確認、完了したジョブ、エディタ自身の通知が集まります。"
+  },
+  "shell.howto": {
+    "en": "6527fc98",
+    "text": "新しいウィンドウは初期設定ではオフで、今のところ画面はトルコ語のみです。オンにするには、設定に<code>\"faustian.shell.enabled\": true</code>を追加してFaustianを再起動します。"
+  },
+  "shell.agentsCap": {
+    "en": "27d6da26",
+    "text": "Ajanlar：すべてのエージェントとそのチャット。"
+  },
+  "shell.projectsCap": {
+    "en": "7e69e6f1",
+    "text": "Projeler：作業に分割されたプロジェクト。"
+  },
+  "shell.jobsCap": {
+    "en": "84d25a5e",
+    "text": "İşler：ジョブとその実行。"
+  },
+  "shell.codeCap": {
+    "en": "ed189d61",
+    "text": "Kod：エディタと、その横のエージェント。"
+  },
+  "shell.accountsCap": {
+    "en": "5321f051",
+    "text": "Hesaplar：各アカウントの使用量と、上限に達する時期。"
+  },
+  "shell.paletteCap": {
+    "en": "6c0497e4",
+    "text": "⌘K：何でも探せて、新しいエージェントにタスクを渡せます。"
+  },
+  "shell.alertsCap": {
+    "en": "83b621b8",
+    "text": "ベル：離れている間に起きたこと。"
+  },
+  "shell.welcomeCap": {
+    "en": "cbe8cddc",
+    "text": "初回起動は3ステップ。"
   },
   "tabs.title": {
     "en": "7accf2ab",
@@ -244,6 +324,26 @@
   "phone.previews": {
     "en": "f3cd3f1b",
     "text": "<b>プレビューも表示：</b>コンピューター上でチャットの横に表示される画像、PDF、ドキュメントも見られます。"
+  },
+  "phone.appTitle": {
+    "en": "a7ac4da5",
+    "text": "スマートフォンアプリ"
+  },
+  "phone.appText": {
+    "en": "15b10c80",
+    "text": "Faustianアプリも同じ方法でペアリングでき、あなたを待っているものを先頭に表示します。Nowにはすべてのエージェントからの質問と許可の確認が並び、Projectsでは各プロジェクトのステップを追え、JobsとAccountsでその他を確認できます。スマートフォンのライト／ダーク設定に合わせて表示され、言語は英語かトルコ語です。"
+  },
+  "phone.appSwipe": {
+    "en": "85dd7d7c",
+    "text": "<b>スワイプで回答：</b>右で許可、左で拒否。数秒間は取り消せます。"
+  },
+  "phone.appFaceId": {
+    "en": "589989e7",
+    "text": "<b>大事な場面ではFace ID：</b>レビュー済みの作業項目を承認するときや、コマンドを常に許可するときは、先にFace IDを求めます。"
+  },
+  "phone.appNew": {
+    "en": "b3945dd7",
+    "text": "<b>スマートフォンからエージェントを起動でき、</b>アカウントを選ぶときに各アカウントの5時間枠と週間の使用量も確認できます。"
   },
   "terminal.title": {
     "en": "7058bbf6",
@@ -381,6 +481,10 @@
     "en": "00bde73c",
     "text": "Faustianはプロジェクトの実行方法（Xcode、Expo、React Native、Gradle）を見つけ、ワンクリックでiOSシミュレーター上で実行します。画面はチャットの横のプレビューにリアルタイムで表示され、そこでタップや入力ができます。Androidエミュレーターにも対応していますが、今のところ使えるツールは少なめです。"
   },
+  "simulators.inPreview": {
+    "en": "9dc1e69a",
+    "text": "<b>専用のウィンドウは開きません：</b>エージェント、ターミナル、Runが起動したシミュレーターやエミュレーターは、起動元のチャットの横のプレビューにだけ表示されます。設定<code>faustian.devices.inPreview</code>で、以前のウィンドウに戻せます。"
+  },
   "docker.title": {
     "en": "c2c05e2f",
     "text": "コンテナとメモリをひと目で"
@@ -388,6 +492,26 @@
   "docker.text": {
     "en": "e06a15ce",
     "text": "Composeプロジェクトとそのコンテナを確認し、起動・停止・再起動したり、チャットの横でログを読んだりできます。データを削除する操作は、必ず事前に確認します。ステータスバーのゲージでメモリの使用量がわかり、Resourcesビューでは、エージェント、コンテナ、シミュレーター、エディタのどこで使われているかがわかります。"
+  },
+  "browser.title": {
+    "en": "00591703",
+    "text": "チャットの横にブラウザ"
+  },
+  "browser.text": {
+    "en": "568c8909",
+    "text": "チャットの横のプレビューで、どんなウェブページでも開けます。ローカルの開発サーバー、ドキュメント、制作中のサイトなど。表示はエディタ自身のブラウザが行うので、埋め込みを拒否するサイトも動作し、再起動してもサインインは残ります。"
+  },
+  "browser.tools": {
+    "en": "8cb96430",
+    "text": "<b>ブラウザのタブと同じ感覚で：</b>アドレスバー、戻る・進む、Open In Browser、そしてチャットに送れるスクリーンショット。"
+  },
+  "browser.agents": {
+    "en": "f5cdf01c",
+    "text": "<b>エージェントもページを使えます。</b>エージェントはチャットのプレビューでページを開き、読み、スクリーンショットを撮り、クリックや入力ができます。使うのはエージェント専用のセッションなので、あなたのサインイン情報に触れることはありません。"
+  },
+  "browser.stop": {
+    "en": "0efceace",
+    "text": "<b>主導権はあなたに：</b>エージェントが使っているページには<i>Agent is using this</i>と表示され、<i>Stop Agent</i>で取り戻せます。設定<code>faustian.browser.agents</code>で、エージェントによるページの使用をオフにできます。"
   },
   "previews.title": {
     "en": "5b0cdf9e",
@@ -593,6 +717,14 @@
     "en": "ed572a0b",
     "text": "エディタそのものです。FaustianはFaustian拡張機能を組み込んだVSCodiumなので、ファイル、タブ、検索、git、言語サポートはVS Codeと同じように動き、エージェントによる変更はそのdiffビューで開きます。"
   },
+  "faq.shell.q": {
+    "en": "9e55c79b",
+    "text": "新しいウィンドウはどうやってオンにしますか？"
+  },
+  "faq.shell.a": {
+    "en": "3117755c",
+    "text": "<code>\"faustian.shell.enabled\": true</code>をユーザー設定（<i>Preferences: Open User Settings (JSON)</i>）に追加し、Faustianを再起動します。新しいウィンドウは仕上げの途中のため初期設定ではオフで、今のところ画面はトルコ語のみです。元のウィンドウに戻すには、その行を削除します。"
+  },
   "faq.passwords.q": {
     "en": "acb59de9",
     "text": "Faustianにパスワードを見られることはありますか？"
@@ -701,9 +833,45 @@
     "en": "69241fbd",
     "text": "3つのエージェントをタブで開いたFaustian。左にアカウント、中央にdiffと許可カードのあるチャット、右にチャットのプレビュー"
   },
+  "hero.shellAlt": {
+    "en": "b5900230",
+    "text": "Panoを表示したFaustianの新しいウィンドウ：あなたを待っているエージェントと作業中のエージェント、今後のジョブ、各アカウントの上限の使用状況"
+  },
   "hero.news": {
     "en": "46dafc1f",
     "text": "新機能："
+  },
+  "shell.agentsAlt": {
+    "en": "02ed2259",
+    "text": "Ajanlar：あなたを待っている、作業中、完了したエージェントと、あるエージェントのチャットとその編集"
+  },
+  "shell.projectsAlt": {
+    "en": "720bc25d",
+    "text": "Projeler：プロジェクトの作業項目と、それぞれの状態と進捗"
+  },
+  "shell.jobsAlt": {
+    "en": "39a33f63",
+    "text": "İşler：ジョブの1週間、実行、スケジュール、確認なしで行ってよいこと"
+  },
+  "shell.codeAlt": {
+    "en": "38ea7559",
+    "text": "Kod：Swiftファイルを開いたエディタと、右側にそのファイルを変更したエージェント"
+  },
+  "shell.accountsAlt": {
+    "en": "3baff446",
+    "text": "Hesaplar：各アカウントのプラン、5時間枠と週間の使用量、このペースで上限に達する時期"
+  },
+  "shell.paletteAlt": {
+    "en": "5ff2776c",
+    "text": "⌘Kのコマンドバー：入力した言葉が新しいエージェントのタスクになるか、エージェントやプロジェクトを探す"
+  },
+  "shell.alertsAlt": {
+    "en": "6cbd1993",
+    "text": "ベル：許可を待つエージェント、レビューを待つ作業項目、今日完了したもの"
+  },
+  "shell.welcomeAlt": {
+    "en": "176e3fd9",
+    "text": "初回起動：Faustianがこのコンピューターで見つけたもの、グループ分けされたアカウント、最初のエージェントへのタスク"
   },
   "tabs.chatAlt": {
     "en": "4c75aea1",
@@ -736,6 +904,42 @@
   "phone.videoAlt": {
     "en": "57c5fdd8",
     "text": "動画：スマートフォンで許可の確認に答えると、同じ瞬間にFaustianのウィンドウの同じカードが変わる"
+  },
+  "phone.appNowAlt": {
+    "en": "845f4293",
+    "text": "スマートフォンのNow：コマンドの実行許可を求める2つのエージェントとDenyとAllow、その下に作業中のエージェント"
+  },
+  "phone.appSheetAlt": {
+    "en": "8a43e56f",
+    "text": "スマートフォンの許可シート：コマンド、それを実行するフォルダ、Allow、Always、Deny"
+  },
+  "phone.appChatAlt": {
+    "en": "26b9073d",
+    "text": "ダークモードのスマートフォンのチャット：diff付きの編集、サブエージェント、送信待ちのメッセージ"
+  },
+  "phone.appProjectsAlt": {
+    "en": "b9accc42",
+    "text": "スマートフォンのProjects：各プロジェクトの進捗と、レビュー待ちのもの"
+  },
+  "phone.appReviewAlt": {
+    "en": "cdb8c924",
+    "text": "スマートフォンでレビューを待つ作業項目。Reopenと、Face IDが必要なAccept"
+  },
+  "phone.appNewAlt": {
+    "en": "74431222",
+    "text": "スマートフォンでの新しいエージェント：タスク、使用量付きのアカウント、プロジェクト、コンピューター"
+  },
+  "phone.appJobsAlt": {
+    "en": "8afdffb4",
+    "text": "スマートフォンのJobs：許可を求める実行、作業中のジョブ、今後のジョブ"
+  },
+  "phone.appAccountsAlt": {
+    "en": "1c981aea",
+    "text": "スマートフォンのAccounts：グループごとのアカウントと、各アカウントの5時間枠と週間の使用量（パーセント）"
+  },
+  "phone.appDarkAlt": {
+    "en": "3dea00c8",
+    "text": "ダークモードのスマートフォンのNow"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -780,6 +984,10 @@
   "docker.alt": {
     "en": "299f0abf",
     "text": "Composeプロジェクトとそのコンテナを表示したDockerビュー"
+  },
+  "browser.alt": {
+    "en": "867fab1c",
+    "text": "チャットの横のプレビュー：ブラウザカードに表示されたローカルの開発サーバー。エージェントが使用中である表示と停止ボタンがあり、その下にシミュレーター"
   },
   "previews.alt": {
     "en": "502f69bf",
