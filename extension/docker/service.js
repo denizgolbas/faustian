@@ -20,9 +20,11 @@ class DockerService extends EventEmitter {
   /**
    * @param {{home?: string, env?: object, searchPath?: string[], log?: Function, folders?: () => string[], setting?: () => string}} o
    */
-  constructor({ home = os.homedir(), env = process.env, searchPath = [], log = () => {}, folders = () => [], setting = () => 'auto' } = {}) {
+  /** `system: false`: no engine outside `home` but DOCKER_HOST's (a test's own engine only; see engines.candidates). */
+  constructor({ home = os.homedir(), env = process.env, searchPath = [], log = () => {}, folders = () => [], setting = () => 'auto', system = true } = {}) {
     super();
     this.home = home;
+    this.system = system;
     this.env = env;
     this.searchPath = searchPath;
     this.log = log;
@@ -50,7 +52,7 @@ class DockerService extends EventEmitter {
     if (this.searching) { return this.searching; }
     this.searching = (async () => {
       if (!this.shellEnv) { this.shellEnv = process.platform === 'win32' ? {} : await engines.shellDockerEnv(this.env).catch(() => ({})); }
-      const found = await engines.find({ home: this.home, env: this.env, shellEnv: this.shellEnv, searchPath: this.searchPath });
+      const found = await engines.find({ home: this.home, env: this.env, shellEnv: this.shellEnv, searchPath: this.searchPath, system: this.system });
       for (const e of this.engines) { if (e.api && e !== this.engine) { e.api.close(); } }
       this.engines = found;
       const keep = this.engine && found.find((e) => e.id === this.engine.id);

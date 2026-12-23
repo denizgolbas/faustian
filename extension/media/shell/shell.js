@@ -613,8 +613,8 @@
     }
     // A frame of this page (a chat): only to the area that made it, never taken as the extension.
     if (e.source && [...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) { for (const fn of frameListeners) { try { fn(e); } catch (err) { console.error(err); } } return; }
-    // The extension (through the webview's host page).
-    if (e.source === window.top) { return; }
+    // The extension (through the webview's host page, of this page's own origin; never a frame's frame).
+    if (e.source === window.top || e.origin !== location.origin) { return; }
     if (d.type === 'state') { state = d; draw(); tellFrame(); }
     if (d.type === 'panelMsg' && typeof d.panel === 'string' && panels[d.panel] && panels[d.panel].onMessage && shown.name === d.panel) { try { panels[d.panel].onMessage(d.msg); } catch (err) { console.error(err); } }
     if (d.type === 'areaMsg' && listeners[d.area]) { try { listeners[d.area](d.msg || {}); } catch (err) { console.error(err); } }

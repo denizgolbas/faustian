@@ -204,7 +204,7 @@ async function main() {
     const ajanlar = fs.readFileSync(path.join(dir, 'ajanlar.js'), 'utf8');
     const projeler = fs.readFileSync(path.join(dir, 'projeler.js'), 'utf8');
     check('Projeler\'s page puts its root class on both its pages', (projeler.match(/d\(`projeler pj v-/g) || []).length === 2 && !/document\.body\.append/.test(projeler));
-    check('Ajanlar\'s page puts its root class on its pages, its chat frames\' box and the new agent dialog', /el\('div', `ajanlar \$\{cls\}`\)/.test(ajanlar) && /el\('div', 'ajanlar a-chatbox'\)/.test(ajanlar) && /el\('div', 'ajanlar na-scrim'\)/.test(ajanlar) && !/document\.body\.append\((?!box\)|scrim\))/.test(ajanlar));
+    check('Ajanlar\'s page puts its root class on its pages, its chat frames\' box, the preview\'s box and the new agent dialog', /el\('div', `ajanlar \$\{cls\}`\)/.test(ajanlar) && /el\('div', 'ajanlar a-chatbox'\)/.test(ajanlar) && /el\('div', 'ajanlar a-pvbox off'\)/.test(ajanlar) && /el\('div', 'ajanlar na-scrim'\)/.test(ajanlar) && !/document\.body\.append\((?!box\)|scrim\)|pvbox\))/.test(ajanlar));
   }
 
   // ---- Kod: the editor's own parts restyled by the frame, only while the shell shows Kod

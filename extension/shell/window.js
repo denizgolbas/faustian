@@ -198,7 +198,9 @@ class Shell {
     this.panel = panel;
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'activity.svg');
     const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
-    panel.webview.options = { enableScripts: true, localResourceRoots: ['shell', 'shared', 'tools'].map((d) => vscode.Uri.joinPath(media, d)) };
+    // The extension's media: the shell's own, and the preview's page code, which Ajanlar's right
+    // column mounts (shell/preview.js; its scripts sit at the top of media, and a root must be a folder).
+    panel.webview.options = { enableScripts: true, localResourceRoots: [media] };
     panel.webview.html = this.html(panel.webview);
     vscode.commands.executeCommand('setContext', 'faustian.shellOn', true);
     panel.webview.onDidReceiveMessage((m) => this.onMessage(m));
@@ -211,6 +213,7 @@ class Shell {
     panel.onDidDispose(() => {
       this.panel = null;
       this.dropLayer();
+      this.tellAreas('onClose');
       vscode.commands.executeCommand('setContext', 'faustian.shellOn', false);
       this.area = 'kod';
       vscode.commands.executeCommand('setContext', 'faustian.area', 'kod');
@@ -346,7 +349,7 @@ class Shell {
     }
   }
 
-  /** Calls an optional hook of every registered area (onArea when the area shown changed, onReady when the page loaded). */
+  /** Calls an optional hook of every registered area (onArea when the area shown changed, onReady when the page loaded, onClose when the shell's tab closed). */
   tellAreas(hook, ...args) {
     for (const [area, provider] of this.areas) {
       if (typeof provider[hook] !== 'function') { continue; }

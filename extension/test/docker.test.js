@@ -127,6 +127,14 @@ function discovery() {
   const withHost = engines.candidates({ home, env: { DOCKER_HOST: 'tcp://127.0.0.1:2375' }, ...posix });
   check('DOCKER_HOST comes first and is the current one', withHost[0].source === 'env' && withHost[0].current && !withHost.find((c) => c.id === 'context:desktop-linux').current);
   const viaShell = engines.candidates({ home, env: {}, shellEnv: { DOCKER_CONTEXT: 'server' }, ...posix });
+  // A socket outside the home (as /var/run/docker.sock is): left out with system: false.
+  const runDir = path.join(TMP, 'run1');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, 'docker.sock'), '');
+  const everywhere = engines.candidates({ home, env: { XDG_RUNTIME_DIR: runDir }, ...posix });
+  const homeOnly = engines.candidates({ home, env: { XDG_RUNTIME_DIR: runDir }, ...posix, system: false });
+  const outside = (l) => l.some((c) => c.endpoint.path === path.join(runDir, 'docker.sock'));
+  check('system: false: no socket outside the home, the home\'s still', outside(everywhere) && !outside(homeOnly) && homeOnly.some((c) => c.id === 'context:desktop-linux'), homeOnly.map((c) => c.id));
   check('Windows: the Docker Desktop and Podman named pipes are known', engines.knownSockets(home, {}, 'win32').includes('\\\\.\\pipe\\docker_engine') && engines.knownSockets(home, {}, 'win32').every((p) => p.startsWith('\\\\.\\pipe\\')));
   check('DOCKER_CONTEXT from the login shell picks the context', viaShell[0].id === 'context:server');
   check('parseHost', engines.parseHost('unix:///var/run/docker.sock').path === '/var/run/docker.sock' && engines.parseHost('tcp://h:1').port === 1 && engines.parseHost('ssh://u@h').target === 'u@h' && engines.parseHost('npipe:////./pipe/x').path === '\\\\.\\pipe\\x');
@@ -404,7 +412,9 @@ async function withFakeEngine() {
   const sock = process.platform === 'win32' ? `\\\\.\\pipe\\faustian-docker-test-${process.pid}` : path.join(TMP, 'fake.sock');
   const host = process.platform === 'win32' ? `npipe://${sock.replace(/\\/g, '/')}` : `unix://${sock}`;
   const { server, state } = await fakeEngine(sock);
-  const svc = new DockerService({ home, env: { DOCKER_HOST: host, PATH: '' }, log: () => {} });
+  // Only the fake engine: this computer's own (Docker Desktop's socket or the default context's, the
+  // named pipe on a Windows runner) would be asked too and waited for, and a busy one is slow.
+  const svc = new DockerService({ home, env: { DOCKER_HOST: host, PATH: '' }, log: () => {}, system: false });
   svc.shellEnv = {};
   const t0 = Date.now();
   await svc.refreshEngines();

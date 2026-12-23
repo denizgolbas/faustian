@@ -197,6 +197,17 @@ async function charge(session, pending, to) {
   return '';
 }
 
+/**
+ * When an agent's messages still waiting for a reply were sent, in this window's clock: the hub
+ * gives their ages (`pendingAges`), since its clock can be some milliseconds off this one (on
+ * Windows each process reads the time its own way); a hub of an older build gives its own times.
+ */
+function pendingTimes(m) {
+  if (!Array.isArray(m.pendingAges)) { return m.pending; }
+  const now = Date.now();
+  return m.pendingAges.map((age) => now - age);
+}
+
 /** Gives a message to a chat; its reply goes to the hub when the turn for it ends. */
 function deliver(target, text, label, messageId) {
   const status = target.state === 'idle' ? 'delivered' : 'queued';
@@ -222,7 +233,7 @@ async function answer(m) {
     case 'outgoing': {
       const session = sessionNamed(m.chat);
       if (!session) { return closed(); }
-      const no = await charge(session, m.pending, m.to);
+      const no = await charge(session, pendingTimes(m), m.to);
       if (no) { return { ok: false, error: no }; }
       log('mcp message sent', { from: session.nickname, to: m.to, count: session.autoRelays });
       return { ok: true, data: { hops: session.autoRelays, nickname: session.nickname, toolName: host.toolName(session.account.tool) } };
@@ -365,7 +376,7 @@ async function startAgent(m) {
     // Compared as the system does: on Windows case and slashes do not matter.
     const allowed = [caller.cwd, ...host.projects().map((p) => p.path)].filter(Boolean);
     if (!allowed.some((p) => require('../platform').samePath(p, folder))) { return { ok: false, error: 'An agent may start agents only in its own folder or a known project (list_projects).' }; }
-    if (m.prompt) { const no = await charge(caller, m.pending, 'a new agent'); if (no) { return { ok: false, error: no }; } }
+    if (m.prompt) { const no = await charge(caller, pendingTimes(m), 'a new agent'); if (no) { return { ok: false, error: no }; } }
   }
   const terminal = m.from.kind === 'terminal';
   const session = host.startChat(account, folder, terminal && m.sessionId ? m.sessionId : undefined);

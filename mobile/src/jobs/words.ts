@@ -1,7 +1,7 @@
 // The words of the jobs, accounts, more, job, computer, history, notifications, new agent and code
 // screens, in English and Turkish (docs/plans/redesign/10c, 10d, 10e). Kept beside the screens, so
 // the shared word list (src/i18n.ts) is not touched by every screen at once.
-import { LOCALE } from '../i18n';
+import { LOCALE, percent } from '../i18n';
 import { readingsOf } from './model';
 
 const en = {
@@ -194,6 +194,8 @@ const en = {
   everyDayAt: 'Every day at {0}',
   weekdaysAt: 'Weekdays at {0}',
   onDaysAt: '{0} at {1}',
+  /** A schedule's own time when its zone differs from the phone's: the zone (or computer), the time. */
+  zoneAt: '{1} in {0}',
   once: 'Once',
   runsTitle: 'Runs',
   definedOnDesktop: 'The job is changed on the computer.',
@@ -402,6 +404,7 @@ const tr: Words = {
   everyDayAt: 'Her gün {0}',
   weekdaysAt: 'Hafta içi her gün {0}',
   onDaysAt: '{0} {1}',
+  zoneAt: '{0} saatiyle {1}',
   once: 'Bir kez',
   runsTitle: 'Çalışmalar',
   definedOnDesktop: 'İşin tanımı masaüstünde değişir.',
@@ -438,7 +441,7 @@ export const say = (text: string, ...args: (string | number)[]) => text.replace(
 export const upper = (text: string) => text.toLocaleUpperCase(IS_TR ? 'tr-TR' : 'en-US');
 
 /** "%64" in Turkish, "64%" in English; "—" when the usage could not be read. */
-export const pct = (n: number | null | undefined) => (typeof n !== 'number' || !Number.isFinite(n) ? '—' : IS_TR ? `%${Math.round(n)}` : `${Math.round(n)}%`);
+export const pct = percent;
 
 /** A limit's short name: "5 saat", "Hafta". */
 export const meterName = (name: string) => J.meter[name] || J.winNames[name] || name;

@@ -24,8 +24,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
@@ -35,7 +35,7 @@ jobs:
 
       - name: VSCodium download cache
         if: ${{ !cancelled() }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache
           key: vscodium-win32-x64-${{ hashFiles('build/VSCODIUM_VERSION') }}-rcedit-2.0.0
@@ -89,7 +89,7 @@ jobs:
 
       - name: Upload the build
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: faustian-win32-x64
           path: |
@@ -99,7 +99,7 @@ jobs:
 
       - name: Upload the smoke launch
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smoke-launch
           path: |
@@ -123,13 +123,13 @@ jobs:
       MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER }}
       MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: VSCodium download cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache
           key: vscodium-win32-x64-${{ hashFiles('build/VSCODIUM_VERSION') }}-rcedit-2.0.0
@@ -364,7 +364,7 @@ jobs:
 
       - name: Upload the packages
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: faustian-msix-x64
           path: |
@@ -376,7 +376,7 @@ jobs:
 
       - name: Upload the smoke launch
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: msix-smoke-launch
           path: |
