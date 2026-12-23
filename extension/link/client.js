@@ -8,6 +8,7 @@
 const net = require('net');
 const os = require('os');
 const { EventEmitter } = require('events');
+const { lineReader } = require('../remote/lines');
 
 const SOCK = require('../platform').hubSocket(os.homedir());
 
@@ -38,25 +39,19 @@ class LinkClient extends EventEmitter {
     if (this.ready) { return this.ready; }
     this.ready = new Promise((resolve, reject) => {
       const conn = net.connect(this.opts.socket);
-      let buffer = '';
       let welcomed = false;
       conn.once('error', () => { this.ready = null; reject(new NotRunning()); });
       conn.on('connect', () => {
         conn.on('error', () => {});
         conn.write(JSON.stringify({ t: 'hello', role: 'client', ...(this.opts.token ? { token: this.opts.token } : {}), ...(this.opts.chat ? { chat: this.opts.chat } : {}), client: { name: this.opts.name, version: this.opts.version || '' } }) + '\n');
       });
-      conn.on('data', (chunk) => {
-        buffer += chunk.toString('utf8');
-        let at;
-        while ((at = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, at);
-          buffer = buffer.slice(at + 1);
-          let m;
-          try { m = JSON.parse(line); } catch { continue; }
-          if (m.t === 'welcome' && !welcomed) { welcomed = true; this.conn = conn; this.id = m.client; resolve(this); continue; }
-          this.onMessage(m);
-        }
-      });
+      // Read in linear time: an answer can be megabytes (see remote/lines.js).
+      conn.on('data', lineReader((line) => {
+        let m;
+        try { m = JSON.parse(line); } catch { return; }
+        if (m.t === 'welcome' && !welcomed) { welcomed = true; this.conn = conn; this.id = m.client; resolve(this); return; }
+        this.onMessage(m);
+      }));
       conn.on('close', () => {
         if (!welcomed) { this.ready = null; reject(new NotRunning()); return; }
         // A connection let go already (the hub said why it closes it): a newer one may be open.

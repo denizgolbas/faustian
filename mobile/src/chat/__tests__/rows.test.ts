@@ -3,7 +3,7 @@
 import fixture from '../fixtures/all-kinds.json';
 import { handoverTargets, transcriptOf } from '../handover';
 import { apply, EMPTY, itemsOf, type Item, type Meta } from '../model';
-import { liveOf, rowsOf, stepsOf, stepsText, trAccusative } from '../rows';
+import { liveOf, rowsOf, sameRow, stepsOf, stepsText, trAccusative } from '../rows';
 import { words } from '../text';
 
 const chat = apply(EMPTY, fixture);
@@ -56,4 +56,32 @@ test('the hand-over: the words of the chat and the files changed; signed-in othe
   expect(text).toMatch(/FILES CHANGED:\n- \/Users\/me\/shop\/src\/Settings\.tsx/);
   const a = (id: string, percent: number, signedIn = true) => ({ id, tool: 'claude', toolName: 'Claude Code', label: id, color: '', signedIn, usage: [{ percent }] });
   expect(handoverTargets([a('own', 10), a('full', 100), a('out', 5, false), a('ok', 40)], 'own').map((x) => x.id)).toEqual(['ok']);
+});
+
+test('a row of items that did not change draws the same after an update', () => {
+  const before = rowsOf(itemsOf(chat), chat.meta);
+  // A new answer streams in at the end: the items before it keep their objects.
+  const later = apply(chat, { type: 'update', meta: chat.meta, order: [...chat.order, 'zz'], items: [{ id: 'zz', kind: 'agent', text: 'more' }] });
+  const after = rowsOf(itemsOf(later), later.meta);
+  const old = new Map(before.map((r) => [r.id, r]));
+  const unchanged = after.filter((r) => old.has(r.id) && sameRow(old.get(r.id)!, r));
+  expect(unchanged.length).toBeGreaterThanOrEqual(before.length - 2);
+  expect(after.some((r) => r.id === 'zz' && !old.has('zz'))).toBe(true);
+  // A changed item makes its row draw again; so does a steps row whose run changed.
+  const firstItem = after.find((r) => r.kind === 'item')!;
+  const changed = apply(later, { type: 'update', meta: chat.meta, order: later.order, items: [{ ...later.items.get(firstItem.id)!, text: 'edited' }] });
+  const again = rowsOf(itemsOf(changed), changed.meta).find((r) => r.id === firstItem.id)!;
+  expect(sameRow(firstItem, again)).toBe(false);
+  const steps = after.find((r) => r.kind === 'steps');
+  if (steps && steps.kind === 'steps') {
+    expect(sameRow(steps, { ...steps, items: [...steps.items] })).toBe(true);
+    expect(sameRow(steps, { ...steps, running: !steps.running })).toBe(false);
+    expect(sameRow(steps, { ...steps, items: [...steps.items, steps.items[0]] })).toBe(false);
+  }
+  const diff = after.find((r) => r.kind === 'diff');
+  if (diff && diff.kind === 'diff') {
+    expect(sameRow(diff, { ...diff, diffs: diff.diffs.map((d) => ({ ...d })) })).toBe(true);
+    expect(sameRow(diff, { ...diff, diffs: diff.diffs.map((d) => ({ ...d, newText: d.newText + 'x' })) })).toBe(false);
+  }
+  expect(sameRow(firstItem, { ...firstItem, id: 'other' })).toBe(false);
 });

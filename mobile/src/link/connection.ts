@@ -218,9 +218,10 @@ export class Connection {
       this.drop();
       if (!this.closed) { this.setStatus('offline'); this.again(3000); }
     };
-    // `z`: long messages may come compressed. `tail`: a long chat's end comes first and the rest
-    // after it (an update with `earlier`), so the chat is on the screen at once.
-    this.send({ t: 'auth', z: true, tail: true });
+    // `z`: long messages may come compressed. `page`: a long chat comes as its end only, and its
+    // earlier items in pages as the chat is scrolled up to them (`earlier`, model.ts). `tail`: for a
+    // computer from before pages, a long chat's end comes first and the rest after it.
+    this.send({ t: 'auth', z: true, tail: true, page: true });
   }
 
   private failed() {

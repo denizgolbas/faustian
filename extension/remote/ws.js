@@ -36,6 +36,10 @@ class Connection extends EventEmitter {
     this.socket = socket;
     this.client = !!opts.client;
     this.buffer = Buffer.alloc(0);
+    /** Chunks of a frame not all here yet, and how many more bytes it needs: joined once, when they are. */
+    this.waiting = [];
+    this.waitingLen = 0;
+    this.need = 0;
     this.parts = [];
     this.closed = false;
     this.alive = true;
@@ -50,7 +54,15 @@ class Connection extends EventEmitter {
   }
 
   onData(chunk) {
-    this.buffer = Buffer.concat([this.buffer, chunk]);
+    // A long frame (a photo, a chat from another computer) comes in many chunks; joining them all
+    // again at each one would copy megabytes a thousand times over.
+    this.waiting.push(chunk);
+    this.waitingLen += chunk.length;
+    if (this.waitingLen < this.need) { return; }
+    this.buffer = Buffer.concat([this.buffer, ...this.waiting]);
+    this.waiting = [];
+    this.waitingLen = 0;
+    this.need = 0;
     for (;;) {
       if (this.buffer.length < 2) { return; }
       const b0 = this.buffer[0], b1 = this.buffer[1];
@@ -61,7 +73,7 @@ class Connection extends EventEmitter {
       // Browsers (and clients) always mask what they send; a server never does.
       if (masked === this.client || len > MAX_MESSAGE) { this.close(1002); return; }
       const maskLen = masked ? 4 : 0;
-      if (this.buffer.length < at + maskLen + len) { return; }
+      if (this.buffer.length < at + maskLen + len) { this.need = at + maskLen + len - this.buffer.length; return; }
       const payload = Buffer.from(this.buffer.subarray(at + maskLen, at + maskLen + len));
       if (masked) { const mask = this.buffer.subarray(at, at + 4); for (let i = 0; i < payload.length; i++) { payload[i] ^= mask[i & 3]; } }
       this.buffer = this.buffer.subarray(at + maskLen + len);

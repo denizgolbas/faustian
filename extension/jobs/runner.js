@@ -12,6 +12,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const platform = require('../platform');
+const { lineReader } = require('../remote/lines');
+const pages = require('../remote/pages');
 const i18n = require('../i18n');
 const { AgentSession } = require('../session');
 const agents = require('../core/agents');
@@ -93,7 +95,6 @@ function sendChats(now) {
 /** Joins the hub (starting it when none runs, as a window would); joins again when it goes away. */
 function connect(attempt = 0) {
   const s = net.connect(SOCK);
-  let buffer = '';
   s.once('connect', () => {
     conn = s;
     s.write(JSON.stringify({ t: 'hello', role: 'runner', label: `⏱ ${job.name}`, run: { run: record.run, job: job.id, account: record.account, folder: record.folder, pid: process.pid, start: record.start, trigger: record.trigger } }) + '\n');
@@ -101,16 +102,10 @@ function connect(attempt = 0) {
     send({ t: 'chatToken', chat: chatId, token: chatToken });
     if (ended) { send({ t: 'runEnd', run: record.run, job: job.id, line: store.lineOf(ended) }); }
   });
-  s.on('data', (chunk) => {
-    buffer += chunk.toString('utf8');
-    let at;
-    while ((at = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, at);
-      buffer = buffer.slice(at + 1);
-      let m; try { m = JSON.parse(line); } catch { continue; }
-      onHub(m).catch((err) => log('message failed', { run: record.run, error: err.message }));
-    }
-  });
+  s.on('data', lineReader((line) => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    onHub(m).catch((err) => log('message failed', { run: record.run, error: err.message }));
+  }));
   s.on('error', () => {});
   s.on('close', () => {
     const was = conn === s;
@@ -146,6 +141,8 @@ async function reply(m) {
   if (!session) { return no(i18n.t('jobStarting')); }
   switch (m.kind) {
     case 'full': return { ok: true, data: { type: 'update', full: true, ...snapshot(true) } };
+    case 'tail': return { ok: true, data: pages.tailOf(snapshot(true), m.n) };
+    case 'earlier': { const page = pages.pageBefore(session.items, m.before, m.n); return page ? { ok: true, data: page } : no('gone'); }
     case 'transcript': return { ok: true, data: transcript(session, m) };
     case 'post': return post(m.msg || {}, m.device ? `phone ${m.device}` : m.by || 'phone');
     case 'decide': {

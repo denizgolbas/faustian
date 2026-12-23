@@ -10,6 +10,8 @@ const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
+const { lineReader } = require('./lines');
+const pages = require('./pages');
 const { transcript } = require('../link/transcript');
 const platform = require('../platform');
 const { shownStatus } = require('../usage');
@@ -123,17 +125,10 @@ async function join(start) {
   }
   if (!s) { return false; }
   conn = s;
-  let buffer = '';
-  s.on('data', (chunk) => {
-    buffer += chunk.toString('utf8');
-    let at;
-    while ((at = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, at);
-      buffer = buffer.slice(at + 1);
-      let m; try { m = JSON.parse(line); } catch { continue; }
-      onHub(m).catch((err) => log('remote message failed', { error: err.message }));
-    }
-  });
+  s.on('data', lineReader((line) => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    onHub(m).catch((err) => log('remote message failed', { error: err.message }));
+  }));
   s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); statusChanged(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
   // `strings` are in the editor's language; `languages` holds every language's, so that the hub can
@@ -241,6 +236,19 @@ async function answer(m) {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
         return { ok: true, data: { type: 'update', full: true, ...session.snapshot(true) } };
+      }
+      // A phone opening a chat: its end only, which costs the same however long the chat is;
+      // the earlier items come in pages when the phone scrolls up to them (remote/pages.js).
+      case 'tail': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        return { ok: true, data: pages.tailOf(session.snapshot(true), m.n) };
+      }
+      case 'earlier': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        const page = pages.pageBefore(session.items, m.before, m.n);
+        return page ? { ok: true, data: page } : { ok: false, error: 'gone' };
       }
       case 'post': {
         const session = host.sessionOf(m.chat);
