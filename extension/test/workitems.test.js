@@ -310,7 +310,18 @@ async function service() {
   const kids = await must(agent, 'items.create', { items: [{ title: 'Remember me checkbox' }] });
   check('agent: creates children of its own item', item('Login page') && snap().items.find((x) => x.id === kids.items[0].id).parent === ids['Login page'] && snap().items.find((x) => x.id === kids.items[0].id).createdBy === 'agent');
   const many = await run(agent, 'items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `x${i}` })) });
-  check('agent: at most 50 items per call', !many.ok && /50/.test(many.error));
+  check('agent: more than 50 items in one call is refused with nobody to ask', !many.ok && /50/.test(many.error));
+  const asked = [];
+  svc.askMore = async (who, what, n) => { asked.push([who.sessionId, what, n]); return asked.length > 1; };
+  const manyDenied = await run(agent, 'items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `y${i}` })) });
+  check('agent: ...the user is asked, and no refuses', !manyDenied.ok && /did not allow/.test(manyDenied.error) && asked.length === 1 && asked[0][1] === 'call' && asked[0][2] === 51, [manyDenied.error, asked]);
+  const before51 = snap().items.length;
+  const manyAllowed = await run(agent, 'items.create', { items: Array.from({ length: 51 }, (_, i) => ({ title: `z${i}` })) });
+  check('agent: ...and Allow creates them all', manyAllowed.ok && snap().items.length === before51 + 51, manyAllowed.error);
+  svc.createdBy.set(agent.sessionId, 190);
+  const pastChat = await run(agent, 'items.create', { items: Array.from({ length: 11 }, (_, i) => ({ title: `w${i}` })) });
+  check('agent: past 200 items in a chat the user is asked, and Allow starts the count again', pastChat.ok && asked[asked.length - 1][1] === 'chat' && svc.createdBy.get(agent.sessionId) === 11, [pastChat.error, asked]);
+  svc.askMore = null;
   const noSummary = await run(agent, 'item.setStatus', { status: 'done' });
   check('agent: done needs a summary', !noSummary.ok && /summary/.test(noSummary.error));
   live.set('sess-worker', 'permission');
@@ -349,6 +360,8 @@ async function service() {
   check('planner: cannot create outside the item it plans', !plannerOutside.ok);
   const plannerEdit = await run(planner, 'items.update', { items: [{ item: ids.Deploy, title: 'Renamed' }] });
   check('planner: changes drafts only', !plannerEdit.ok);
+  const ps = await must(user, 'plan.start', { item: ids.Ops, account: 'claude-work' });
+  check('plan: the start says the account, so a window can open the chat (CLI, Link)', ps.account === 'claude-work' && ps.role === 'planner');
   await must(user, 'plan.accept', { item: ids.Ops });
   check('plan: accepting turns drafts into todo', snap().items.filter((x) => x.draft).length === 0 && snap().items.find((x) => x.title === 'Monitoring').status === 'todo' && item('Ops').progress.total === 4);
   await must(planner, 'items.create', { items: [{ title: 'Throwaway', children: [{ title: 'Child' }] }] });

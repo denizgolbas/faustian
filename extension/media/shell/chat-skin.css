@@ -12,12 +12,13 @@
   --you: color-mix(in srgb, var(--tx2) 80%, var(--tx3));
 }
 body { background: var(--bg1); color: var(--tx); font: 13px/1.45 var(--sans); letter-spacing: -.005em; -webkit-font-smoothing: antialiased; }
-#log { padding: 18px 28px 0; display: flex; flex-wrap: wrap; align-content: flex-start; }
-#log > * { max-width: none; margin: 16px 0 0 38px; flex: 0 0 calc(100% - 38px); min-width: 0; }
-#log > .more { margin-left: 0; flex-basis: 100%; }
+/* Everything sits right of the avatars (38px); a row of step chips wraps under itself. */
+#log { padding: 18px 28px 0 66px; display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 6px; }
+#log > * { max-width: none; margin: 16px 0 0; flex: 0 0 100%; min-width: 0; }
+#log > .more { margin-left: -38px; flex-basis: calc(100% + 38px); }
 
 /* You: an avatar, "Sen" and the time, then the message in a box */
-#log > .user { display: block; position: relative; margin: 16px 0 0; padding-left: 38px; flex-basis: 100%; }
+#log > .user { display: block; position: relative; margin: 16px 0 0 -38px; padding-left: 38px; flex-basis: calc(100% + 38px); }
 #log > .user:first-child { margin-top: 0; }
 .user::before { content: "SN"; position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; font: 600 10.5px var(--sans); color: var(--you); background: color-mix(in srgb, var(--you) 16%, var(--bg2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--you) 35%, transparent); }
 .user time { text-align: left; margin: 0; font-size: 11.5px; color: var(--tx3); letter-spacing: 0; }
@@ -40,17 +41,20 @@ button.copy { background: var(--bg3); }
 .md a { color: var(--syn-function); }
 
 /* A tool call that changed nothing: a small step chip, several on a line */
-#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { flex: 0 1 auto; margin: 8px 0 0 38px; max-width: calc(100% - 38px); display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; color: var(--tx2); background: var(--bg1); border: 1px solid var(--line); }
-#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) + .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { margin-left: 6px; }
+#log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) { flex: 0 1 auto; margin: 8px 0 0; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; font-size: 12px; color: var(--tx2); background: var(--bg1); border: 1px solid var(--line); }
 #log > .step:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: "•"; position: static; width: auto; height: auto; background: none; color: var(--wait); font-size: 12px; }
 #log > .step.ok:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: "✓"; color: var(--ok); }
 #log > .step.bad:has(> .head:not(.sub-head)):not(:has(> .diff))::before { content: "✕"; color: var(--err); }
 #log > .step:has(> .head:not(.sub-head)):not(:has(> .diff)) > :not(.head):not(button.copy) { display: none; }
 #log > .step > .head { align-items: center; gap: 6px; min-width: 0; }
 #log > .step > .head b { font-weight: 400; color: var(--tx2); }
-#log > .step > .head .sum, #log > .step > .head .path { color: var(--tx); font: 500 11.5px var(--mono); max-width: 320px; text-decoration: none; }
+#log > .step > .head:not(.sub-head) .sum, #log > .step > .head .path { color: var(--tx); font: 500 11.5px var(--mono); max-width: 320px; text-decoration: none; }
 #log > .step > .head .fail { font-size: 11px; }
 #log > .step > button.copy { display: none; }
+/* Consecutive chips of one kind are one chip (shell/chat-skin.js): the others hide, its names follow */
+#log > .step.merged { display: none !important; }
+#log > .step > .head .skin-more { color: var(--tx); font: 500 11.5px var(--mono); white-space: nowrap; }
+#log > .step > .head .skin-more { word-spacing: 4px; }
 
 /* A change: the diff box with its own head */
 #log > .step:has(> .diff) { margin-top: 10px; }
@@ -59,6 +63,23 @@ button.copy { background: var(--bg3); }
 .diff .dh { padding: 8px 10px 8px 13px; background: var(--bg2); border-bottom: 1px solid var(--line); font: 12.5px var(--sans); gap: 8px; }
 .diff .dh > span:first-child { font: 12px var(--mono); color: var(--tx); }
 .diff .dh .add { color: var(--ok); font: 11.5px var(--mono); } .diff .dh .del { color: var(--err); font: 11.5px var(--mono); }
+/* The shell's head of a change (shell/chat-skin.js): the file, its counts, Geri al and Kodda aç */
+.diff .dh.skin { display: flex; align-items: center; }
+.diff .dh.skin .f { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font: 12px var(--mono); color: var(--tx); }
+.diff .dh.skin .f .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff .dh.skin .ficon { width: 11px; height: 13px; flex: none; border: 1.5px solid var(--tx3); border-radius: 2px 5px 2px 2px; box-sizing: border-box; }
+.diff .dh.skin .grow { flex: 1; }
+.diff .sb { all: unset; height: 24px; display: inline-flex; align-items: center; padding: 0 9px; font: 500 12px var(--sans); border-radius: 7px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); cursor: default; }
+.diff .sb:hover { background: var(--bg4); }
+.diff .sb.ghost { background: transparent; border-color: transparent; color: var(--tx2); }
+.diff .sb.ghost:hover { color: var(--tx); background: var(--bg3); }
+.diff .lines.skin { padding: 6px 0; font: 12px/1.75 var(--mono); max-height: none; overflow: visible; }
+.diff .lines.skin .l { display: flex; padding: 0 12px 0 0; white-space: pre; }
+.diff .lines.skin .ln { width: 34px; flex: none; text-align: right; margin-right: 14px; color: var(--line-number); user-select: none; }
+.diff .lines.skin .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diff .lines.skin .gap { padding-left: 48px; color: var(--line-number); }
+.diff .lines.skin .gap.more { font: 11.5px var(--sans); color: var(--tx3); padding: 4px 0 2px 48px; }
+.tk { color: var(--syn-keyword); } .tf { color: var(--syn-function); } .ts { color: var(--syn-string); } .tc { color: var(--syn-comment); } .tn { color: var(--syn-number); }
 .diff .dh a { height: 24px; display: inline-flex; align-items: center; padding: 0 9px; font: 500 12px var(--sans); border-radius: 7px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); text-decoration: none; }
 .diff .lines { padding: 6px 0; font: 12px/1.75 var(--mono); max-height: 320px; }
 .diff .l { padding: 0 12px 0 16px; }
@@ -104,7 +125,11 @@ button.copy { background: var(--bg3); }
 .btn:hover { background: var(--bg4); }
 .btn.pri { background: linear-gradient(180deg, var(--ember2), var(--ember)); border-color: transparent; color: var(--ember-on); font-weight: 600; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ember) 40%, transparent), 0 6px 18px -6px color-mix(in srgb, var(--ember) 60%, transparent); }
 .btn.pri:hover { background: linear-gradient(180deg, var(--ember2), var(--ember)); }
-.perm .btns .btn:last-child:not(.pri) { background: transparent; border-color: transparent; color: var(--tx2); }
+.perm .btns { display: flex; align-items: center; flex-wrap: wrap; }
+.perm .btns .btn:not(.pri):last-of-type { background: transparent; border-color: transparent; color: var(--tx2); }
+.perm .keys { margin-left: auto; display: flex; align-items: center; gap: 5px; color: var(--tx3); font-size: 11.5px; }
+.perm .keys .kt { margin-right: 6px; }
+.perm .keys .kbd { font: 11px var(--sans); color: var(--tx3); border: 1px solid var(--line2); border-radius: 5px; padding: 1px 6px; background: var(--bg1); }
 
 /* Thoughts, notices, the plan, the working row */
 .thought, .notice { font-size: 12px; color: var(--tx3); }
@@ -121,6 +146,10 @@ button.copy { background: var(--bg3); }
 #queue .q { margin: 0; padding: 8px 12px; gap: 8px; border-radius: 0; background: var(--bg2); border: 1px solid var(--line2); border-bottom: 0; font-size: 12.5px; color: var(--tx2); }
 #queue .q:first-child { border-radius: 16px 16px 0 0; }
 #queue .q + .q { border-top: 1px solid var(--line); }
+#queue .q { font-size: 0; }
+#queue .q > * { font-size: 12.5px; }
+#queue .q button { width: auto; min-width: 20px; padding: 0 4px; color: var(--tx3); font-size: 13px; }
+#queue .q button[data-act="steerQueued"]::after { content: " tura ekle"; font-size: 12.5px; }
 #queue .q::before { content: "SIRADA"; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px; letter-spacing: .02em; color: var(--ember); background: var(--ember-soft); flex: none; }
 #queue .q span { color: var(--tx); font-weight: 500; }
 #dock:has(#queue .q) #composer { border-radius: 0 0 16px 16px; border-top-color: var(--line); }
@@ -134,8 +163,15 @@ button.copy { background: var(--bg3); }
 .pill { height: 24px; padding: 0 9px; border-radius: 7px; background: var(--bg3); border: 1px solid var(--line); color: var(--tx2); font-size: 12px; }
 .pill:hover { background: var(--bg4); border-color: var(--line2); }
 .pill b, .pill strong { color: var(--tx); font-weight: 500; }
-#bar .mode { color: var(--tx2); }
-#bar .ctx { color: var(--tx3); font-size: 11.5px; }
+/* The bar as drawn: + / subagents, the work mode, the model; on the right a phone's note and the button */
+#bar .skin-hide { display: none !important; }
+#bar .pill[data-act="settings"] { color: var(--tx); font-weight: 500; }
+#bar .pill[data-act="settings"] .dim { color: var(--tx2); font-weight: 400; }
+#bar .ctx { display: none; }
+#bar .left .mode { height: 24px; padding: 0 9px; gap: 5px; border-radius: 7px; background: var(--bg3); border: 1px solid var(--line); color: var(--tx); font-size: 12px; font-weight: 500; flex: none; }
+#bar .left .mode:hover { background: var(--bg4); border-color: var(--line2); }
+#bar .left .mode .bolt { color: var(--wait); font-weight: 400; }
+#bar .skin-phone { color: var(--tx3); font-size: 11.5px; margin-right: 6px; white-space: nowrap; }
 #go { width: 32px; height: 32px; border-radius: 10px; background: var(--ember); color: var(--ember-on); box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--ember) 70%, transparent); }
 #go .sq { background: var(--ember-on); }
 #go[disabled] { background: var(--bg3); color: var(--tx3); box-shadow: none; }

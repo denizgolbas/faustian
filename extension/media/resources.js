@@ -47,7 +47,7 @@
       const end = g.kind === 'agent' && c.pid ? ` <button class="link danger" data-end="${c.pid}" data-group="${esc(g.id)}">${esc(T('rsEnd'))}</button>` : '';
       return `<div class="kid"><span title="${esc(c.name)}">${esc(c.name)}${c.count > 1 ? ` ×${c.count}` : ''}${end}</span><span>${c.cpu ? `${Math.round(c.cpu)}%` : ''}</span><span>${size(c.mem)}</span></div>`;
     }).join('') : '';
-    const sub = g.kind === 'agent' ? (g.top ? T('rsBiggest', g.top) : '') : g.kind === 'docker' ? T('rsDockerSub', size(g.containers || 0), g.children.length) : '';
+    const sub = g.kind === 'agent' ? [g.top ? T('rsBiggest', g.top) : '', g.note || ''].filter(Boolean).join(' · ') : g.kind === 'docker' ? T('rsDockerSub', size(g.containers || 0), g.children.length) : '';
     const acts = isOpen && g.kind === 'simulator' && g.id.startsWith('sim:') ? `<div class="acts"><button class="link danger" data-sim="${esc(g.id)}">${esc(T('rsSimDo'))}</button></div>`
       : isOpen && g.kind === 'docker' ? `<div class="acts"><button class="link" data-a="openDocker">${esc(T('rsOpenDocker'))}</button></div>` : '';
     return `<div class="grp">
@@ -67,7 +67,10 @@
     const base = Math.max(sample.used, s.groups.reduce((n, g) => n + g.mem, 0) + s.rest);
     const groups = s.groups.map((g) => group(g, base)).join('');
     const rest = `<div class="grp"><div class="row"><span class="chev"></span><b class="grow">${esc(T('rsEverythingElse'))}</b>${spark(s.restSpark)}<span class="fig">${size(s.rest)} · ${base ? Math.round((s.rest / base) * 100) : 0}%</span></div><small style="margin-left:13px" class="wrap">${esc(T(s.platform === 'darwin' && !s.footprint ? 'rsRestNoteMac' : 'rsRestNote'))}</small></div>`;
-    root.innerHTML = `${wide ? '' : `<div class="tools" style="margin:0 0 4px"><button class="link" data-a="openTab">⤢ ${esc(T('dkOpenTab'))}</button></div>`}${gauge(sample, docker && s.docker ? { ...s.docker, vm: docker.vm, containers: docker.containers } : null)}<div class="day">${esc(T('rsByOwner'))}</div>${s.footprint ? `<small class="wrap" style="display:block;margin:0 2px 6px">${esc(T('rsFootprintNote'))}</small>` : ''}<div class="card plain">${groups}${rest}</div>`;
+    // Chats asleep: their agents were stopped; what they held is free again.
+    const asleep = s.sleeping || [];
+    const sleepCard = asleep.length ? `<div class="day">${esc(T('rsSleeping'))}</div><div class="card plain"><div class="grp"><div class="row"><span class="chev"></span><b class="grow">${esc(T('rsSleepingLine', asleep.length, size(asleep.reduce((n, a) => n + (a.freed || 0), 0))))}</b></div>${asleep.map((a) => `<div class="kid"><span><i class="dot" style="background:${esc(a.color || '')}"></i> ${esc(a.name)}</span><span></span><span>${a.freed ? esc(T('rsSleepFreed', size(a.freed))) : ''}</span></div>`).join('')}</div></div>` : '';
+    root.innerHTML = `${wide ? '' : `<div class="tools" style="margin:0 0 4px"><button class="link" data-a="openTab">⤢ ${esc(T('dkOpenTab'))}</button></div>`}${gauge(sample, docker && s.docker ? { ...s.docker, vm: docker.vm, containers: docker.containers } : null)}<div class="day">${esc(T('rsByOwner'))}</div>${s.footprint ? `<small class="wrap" style="display:block;margin:0 2px 6px">${esc(T('rsFootprintNote'))}</small>` : ''}<div class="card plain">${groups}${rest}</div>${sleepCard}`;
   }
 
   let last = null;

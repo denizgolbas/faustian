@@ -40,6 +40,30 @@ const CHAT_KINDS = {
 /** A message from a chat's frame, as it may be passed to the chat: a known kind with fields of the right types. */
 const validChatMsg = (m) => !!m && typeof m === 'object' && !Array.isArray(m) && Object.prototype.hasOwnProperty.call(CHAT_KINDS, m.type) && CHAT_KINDS[m.type](m);
 
+/** What the shell page itself adds to a chat's frame (shell/chat-skin.js), checked the same way. */
+const SKIN_KINDS = {
+  revert: (m) => str(m.item) && int(m.index),
+  openAt: (m) => str(m.path, 4096) && (m.line == null || int(m.line)),
+};
+const validSkinMsg = (m) => !!m && typeof m === 'object' && !Array.isArray(m) && Object.prototype.hasOwnProperty.call(SKIN_KINDS, m.type) && SKIN_KINDS[m.type](m);
+
+/**
+ * Model families, by the names their tools give them. A model of a family the tool does not run is
+ * not that tool's (a stand-in agent's or a mixed-up log line's) and is not shown on its card.
+ */
+const FAMILIES = { claude: /\b(claude|opus|sonnet|haiku|fable)\b/i, openai: /\b(gpt|codex|o\d)\b|^gpt/i, gemini: /gemini/i, grok: /grok/i };
+const TOOL_FAMILIES = { claude: ['claude'], codex: ['openai'], gemini: ['gemini'], grok: ['grok'], antigravity: ['gemini', 'claude', 'openai'] };
+/** Whether a model name can be the given tool's: true unless it is plainly another family's. */
+function modelOfTool(tool, name) {
+  const allowed = TOOL_FAMILIES[tool];
+  if (!name || !allowed) { return !!name; }
+  return !Object.entries(FAMILIES).some(([family, re]) => !allowed.includes(family) && re.test(name));
+}
+
+/** Whether a session option is the model, or the thinking level (effort). */
+const isModelOpt = (o) => o.category === 'model' || (!o.category && /model/i.test(o.id));
+const isLevelOpt = (o) => o.category === 'thought_level' || /thought|effort|reason/i.test(`${o.category} ${o.id}`);
+
 const ROUTES = ['chat', 'review', 'history'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan' };
 const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
@@ -73,6 +97,9 @@ class ChatHost {
       onDidReceiveMessage: (cb) => { host.handlers.push(cb); return { dispose() {} }; },
     };
   }
+
+  /** Its page lives on while hidden (attachPanel keeps sending it changes). */
+  get keepsPage() { return true; }
 
   /** Shown in Ajanlar while the shell's tab is shown (its frame lives on while another area is). */
   get visible() { return (this.area.shown === this && this.area.shell.shown()) || this.docked(); }
@@ -150,6 +177,17 @@ function branchOf(dir) {
 function readStart(file, max) {
   const fd = fs.openSync(file, 'r');
   try { const buf = Buffer.alloc(max); const n = fs.readSync(fd, buf, 0, max, 0); return buf.subarray(0, n).toString('utf8'); } finally { fs.closeSync(fd); }
+}
+
+/**
+ * The emptiest account to start with ("EN BOŞ"): signed in, not at a limit, with usage read, the one
+ * whose fullest window is lowest. None when fewer than two could be picked from, or none was read.
+ */
+function bestAccount(accounts) {
+  const fill = (a) => Math.max(a.h5 || 0, a.week || 0, ...(a.windows || []).map((w) => w.percent || 0));
+  const free = accounts.filter((a) => a.signedIn && !a.full && !a.opens && (a.h5 != null || a.week != null || (a.windows || []).length));
+  if (free.length < 2) { return null; }
+  return free.reduce((x, y) => (fill(y) < fill(x) ? y : x)).id;
 }
 
 const dayStart = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -249,7 +287,8 @@ class Ajanlar {
   frameOf(id) {
     const read = (f) => fs.readFileSync(path.join(this.media, f), 'utf8');
     return {
-      op: 'chatOpen', id, strings: this.deps.strings(), agent: this.agentOf(id),
+      // A subagent's tool calls are its steps, as 2-ajan.html counts them.
+      op: 'chatOpen', id, strings: { ...this.deps.strings(), ...(this.deps.strings().lang === 'tr' ? { subTool1: '1 adım', subTools: '{0} adım' } : {}) }, agent: this.agentOf(id),
       css: [read('shared/tokens.css'), read('steps.css'), read('chat.css'), read('shell/chat-skin.css')],
       js: [read('md.js'), read('steps.js'), read('chat.js'), read('shell/chat-skin.js')],
     };
@@ -294,7 +333,76 @@ class Ajanlar {
       subagents: subs.slice(-20).reverse().map((i) => ({ title: String(i.title || i.agentType || '').slice(0, 80), state: i.state, steps: (i.tools || []).length })),
       terminal: runs.reverse().map((i) => ({ cmd: String(i.input || i.title || '').slice(0, 160), status: i.status })),
       phones: this.deps.phonesOn ? !!this.deps.phonesOn(ss) : false,
+      reach: this.reachOf(ss),
+      level: String(((ss.options || []).find((o) => !isModelOpt(o) && isLevelOpt(o)) || {}).currentName || '').slice(0, 20),
+      lines: this.editLines(ss),
     };
+  }
+
+  /**
+   * Whom the chat's agent can message through the faustian MCP server (2-ajan's "Konuşabilir"): the
+   * other open chats it may reach, by the rule list_chats gives as canMessage. null when the agent
+   * has no faustian server (turned off, or off for this agent).
+   */
+  reachOf(ss) {
+    const r = this.deps.reach ? this.deps.reach(ss) : null;
+    if (!r) { return null; }
+    const names = r.filter((x) => x.can).slice(0, 12).map((x) => ({ name: String(x.name).slice(0, 40), ask: x.can === 'ask' }));
+    return { n: names.length, names };
+  }
+
+  /**
+   * Where each of the chat's latest edits stands in its file now: its first line, for the diff's line
+   * numbers in the chat. An edit changed since has none. Files are read again only when they change.
+   */
+  editLines(ss) {
+    const out = {};
+    this.fileCache = this.fileCache || new Map();
+    const edits = ss.items.filter((i) => i.kind === 'tool' && Array.isArray(i.diffs) && i.diffs.length).slice(-20);
+    for (const item of edits) {
+      item.diffs.forEach((d, index) => {
+        if (!d.path || !d.newText || index > 4) { return; }
+        const full = path.isAbsolute(d.path) ? d.path : path.join(ss.cwd, d.path);
+        let text = null;
+        try {
+          const st = fs.statSync(full);
+          const hit = this.fileCache.get(full);
+          if (hit && hit.mtime === st.mtimeMs) { text = hit.text; } else if (st.size < 2e6) { text = fs.readFileSync(full, 'utf8'); this.fileCache.set(full, { mtime: st.mtimeMs, text }); }
+        } catch { /* gone */ }
+        const pos = text ? text.indexOf(d.newText) : -1;
+        if (pos >= 0) { out[`${item.id}|${index}`] = text.slice(0, pos).split('\n').length; }
+      });
+    }
+    if (this.fileCache.size > 60) { this.fileCache.clear(); }
+    return out;
+  }
+
+  /**
+   * "Geri al" on a change in the chat: puts the edit's old text back in the file, after asking. Only
+   * an edit of this chat, only while the file still holds the edit's text exactly once; a new file is
+   * left alone (deleting it is for the user to do in Kod).
+   */
+  async revert(host, itemId, index) {
+    const entry = this.entry(host.id);
+    const item = entry && entry.session.findItem ? entry.session.findItem(itemId) : entry && entry.session.items.find((i) => i.id === itemId);
+    const d = item && item.kind === 'tool' && Array.isArray(item.diffs) ? item.diffs[index] : null;
+    if (!d || !d.path) { return { error: 'Değişiklik bulunamadı.' }; }
+    const ss = entry.session;
+    const full = path.isAbsolute(d.path) ? d.path : path.join(ss.cwd, d.path);
+    const name = path.basename(full);
+    if (!d.oldText) { return { error: `${name} bu sohbette yeni yazıldı; geri almak için Kodda açıp sil.` }; }
+    let text;
+    try { text = fs.readFileSync(full, 'utf8'); } catch { return { error: `${name} artık yok.` }; }
+    const at = text.indexOf(d.newText);
+    if (at < 0 || text.indexOf(d.newText, at + 1) >= 0) { return { error: `${name} bu değişiklikten sonra değişti; geri alınamadı. Kodda açıp elle düzelt.` }; }
+    const yes = 'Geri al';
+    const pick = await vscode.window.showWarningMessage(`${name} dosyasındaki bu değişiklik geri alınsın mı?`, { modal: true, detail: `${ss.nickname} bunu bilmez; gerekirse ona sen yaz.` }, yes);
+    if (pick !== yes) { return { cancelled: true }; }
+    fs.writeFileSync(full, text.slice(0, at) + d.oldText + text.slice(at + d.newText.length));
+    if (ss.append) { ss.append({ kind: 'notice', text: `${name} dosyasındaki bir değişiklik geri alındı.` }); }
+    this.log('shell revert', { chat: ss.nickname });
+    this.shell.refresh();
+    return { ok: true };
   }
 
   /** Every file a chat's agent changed, newest first, with its lines added and removed and its edits. */
@@ -533,35 +641,70 @@ class Ajanlar {
   /** What the new agent dialog offers: accounts with their limits, places, computers, a name. */
   newAgentData() {
     const entries = this.deps.entries();
-    const accounts = this.deps.loadAccounts().map((a) => {
-      const u = this.deps.usageOf(a);
-      const mine = entries.filter((o) => o.session.account.id === a.id);
-      const running = mine.filter((o) => ['running', 'permission', 'starting'].includes(o.session.state)).length;
-      const model = mine.map((o) => (o.session.modelName ? o.session.modelName() : '')).find(Boolean) || this.deps.lastModel(a.id) || '';
-      return {
-        id: a.id, tool: a.tool, label: this.deps.accountName(a).slice(0, 40), plan: u.plan, h5: u.h5, week: u.week, opens: u.opens, signedIn: u.signedIn,
-        color: HEX.test(a.color || '') ? a.color : this.deps.toolColor(a.tool), running, model: String(model).slice(0, 30),
-      };
-    }).slice(0, 12);
-    const free = accounts.filter((a) => a.signedIn && !a.opens);
-    const fill = (a) => Math.max(a.h5 || 0, a.week || 0);
-    const best = free.length > 1 ? free.reduce((x, y) => (fill(y) < fill(x) ? y : x)) : null;
+    const accounts = this.accountCards(entries);
     const places = this.deps.places().slice(0, 6).map((p) => {
       const branch = branchOf(p.path);
       return { path: p.path, name: path.basename(p.path).slice(0, 40), shown: p.path.replace(HOME, '~').slice(-80), branch, agents: entries.filter((o) => o.session.cwd === p.path).length };
     });
     const m = this.deps.machines();
+    const team = this.deps.team ? this.deps.team() : { agents: true, mayStart: true };
     return {
-      accounts, best: best ? best.id : null, places, nickname: this.deps.nextNickname(),
+      accounts, best: bestAccount(accounts), places, nickname: this.deps.nextNickname(),
       machines: m ? m.list.filter((x) => x.online && x.canThere === 'start').map((x) => ({ id: String(x.id).slice(0, 80), name: String(x.name).slice(0, 40) })).slice(0, 4) : [],
       here: os.hostname().replace(/\.local$/, '').slice(0, 40),
+      team: { agents: team.agents !== false, mayStart: team.mayStart !== false },
     };
+  }
+
+  /**
+   * The accounts as the dialog's cards draw them: the usage the Accounts panel reads (the same status,
+   * the same windows), the agents at work, the tool's own model and levels, and the account's group.
+   */
+  accountCards(entries) {
+    this.optionsSeen = this.optionsSeen || new Map();
+    // The choices of model and level the agents gave lately, per account and per tool: offered before
+    // the new agent has started (its own list comes once it runs).
+    for (const o of entries) {
+      const opts = o.session.options || [];
+      const model = opts.find(isModelOpt);
+      const level = opts.find((x) => !isModelOpt(x) && isLevelOpt(x));
+      if (!model && !level) { continue; }
+      const seen = { model: model ? { current: model.current, choices: model.choices.slice(0, 30) } : null, level: level ? { current: level.current, choices: level.choices.slice(0, 10) } : null };
+      this.optionsSeen.set(`a:${o.session.account.id}`, seen);
+      this.optionsSeen.set(`t:${o.session.account.tool}`, seen);
+    }
+    return this.deps.loadAccounts().map((a) => {
+      const u = this.deps.usageOf(a);
+      const mine = entries.filter((o) => o.session.account.id === a.id);
+      const running = mine.filter((o) => ['running', 'permission', 'starting'].includes(o.session.state)).length;
+      const said = [...mine.map((o) => (o.session.modelName ? o.session.modelName() : '')), this.deps.lastModel(a.id) || ''].filter((x) => modelOfTool(a.tool, x));
+      const fallback = this.deps.defaultModel ? this.deps.defaultModel(a) || '' : '';
+      const seen = this.optionsSeen.get(`a:${a.id}`) || this.optionsSeen.get(`t:${a.tool}`) || null;
+      const clip = (c) => ({ value: String(c.value).slice(0, 60), name: String(c.name || c.value).slice(0, 40) });
+      const choices = seen && seen.model ? seen.model.choices.filter((c) => modelOfTool(a.tool, c.name)).map(clip) : [];
+      return {
+        id: a.id, tool: a.tool, label: this.deps.accountName(a).slice(0, 40), plan: u.plan, h5: u.h5, week: u.week, windows: (u.windows || []).slice(0, 2),
+        opens: u.opens, full: !!u.full, signedIn: u.signedIn, read: u.read !== false, expired: !!u.expired,
+        color: HEX.test(a.color || '') ? a.color : this.deps.toolColor(a.tool), running, group: String(a.group || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+        model: String(said[0] || fallback).slice(0, 30), modelKnown: !!(said[0] || fallback),
+        models: choices, levels: seen && seen.level ? seen.level.choices.map(clip) : [], level: seen && seen.level ? String(seen.level.current || '').slice(0, 60) : '',
+      };
+    }).slice(0, 12);
+  }
+
+  /** The accounts' usage was read again: an open dialog's cards follow. */
+  accountsChanged() {
+    if (!this.newData || !this.newOpen) { return; }
+    const accounts = this.accountCards(this.deps.entries());
+    this.newData = { ...this.newData, accounts, best: bestAccount(accounts) };
+    this.shell.postArea('ajanlar', { op: 'newAccounts', accounts, best: this.newData.best });
   }
 
   /** Opens the new agent dialog in the shell page; false when the shell cannot show it now. */
   openNew(text) {
     if (!this.shell.panel || !this.shell.drawn().includes(this.shell.area)) { return false; }
     this.newData = this.newAgentData();
+    this.newOpen = true;
     this.shell.postArea('ajanlar', { op: 'newAgent', data: this.newData, text: typeof text === 'string' ? text.slice(0, 4000) : '' });
     this.shell.panel.reveal(this.shell.panel.viewColumn, false);
     return true;
@@ -613,6 +756,12 @@ class Ajanlar {
     if (cwd !== HOME) { this.deps.remember(cwd); }
     this.deps.openPanel(session);
     const mode = Object.prototype.hasOwnProperty.call(MODES, m.mode) ? m.mode : m.mode === 'auto' ? 'auto' : 'ask';
+    // The team: with it off, this agent gets no faustian server (no messages to others, no helpers).
+    if (m.team === false) { session.noTeam = true; }
+    const card = offered.accounts.find((a) => a.id === account.id) || { models: [], levels: [] };
+    const pickOf = (want, list) => (typeof want === 'string' && want ? list.find((c) => c.value === want || c.name === want) || null : null);
+    const model = pickOf(m.model, card.models);
+    const level = pickOf(m.level, card.levels);
     session.start().then(() => {
       if (mode === 'auto') { session.setAutoApprove(true); } else {
         // The agent's own modes, when it has them (Claude: default, acceptEdits, plan).
@@ -620,9 +769,15 @@ class Ajanlar {
         const want = MODES[mode];
         if (opt && opt.current !== want && opt.choices.some((c) => c.value === want)) { session.setOption(opt.id, want); }
       }
+      // The model and level picked, by the agent's own choices (matched by value, else by name).
+      for (const [picked, is] of [[model, isModelOpt], [level, (o) => !isModelOpt(o) && isLevelOpt(o)]]) {
+        const opt = picked && (session.options || []).find(is);
+        const choice = opt && (opt.choices.find((c) => c.value === picked.value) || opt.choices.find((c) => c.name === picked.name));
+        if (choice && opt.current !== choice.value) { session.setOption(opt.id, choice.value); }
+      }
       if (text) { session.send(text); }
     }, (err) => this.log('shell new agent failed', { error: String(err && err.message || err) }));
-    this.log('shell new agent', { account: account.id, place: cwd === HOME ? 'home' : 'folder', mode, files: files.length });
+    this.log('shell new agent', { account: account.id, place: cwd === HOME ? 'home' : 'folder', mode, files: files.length, model: !!model, level: !!level, team: m.team !== false });
     return { ok: true };
   }
 
@@ -642,6 +797,12 @@ class Ajanlar {
       }
       case 'chatMsg': {
         const host = held(m.id);
+        // The shell's own buttons in the chat: undo a change, open a file at a line in Kod.
+        if (host && validSkinMsg(m.msg)) {
+          if (m.msg.type === 'revert') { this.revert(host, m.msg.item, m.msg.index).then((r) => { if (r && r.error) { vscode.window.showWarningMessage(r.error); } }, () => {}); return; }
+          this.openFile(host.id, m.msg.path, m.msg.line);
+          return;
+        }
         if (!host || !validChatMsg(m.msg)) { this.log('shell chat message dropped', { type: String(m.msg && m.msg.type).slice(0, 30) }); return; }
         const msg = m.msg;
         if (msg.type === 'showSubagent') { this.show(host, true); this.shell.postArea('ajanlar', { op: 'rightTab', tab: 'subs' }); return; }
@@ -695,10 +856,12 @@ class Ajanlar {
       case 'newAgent': this.openNew(typeof m.text === 'string' ? m.text : ''); return;
       case 'newEarlier': {
         if (!str(m.account) || !str(m.cwd, 4096)) { return; }
-        const list = this.deps.pastChats([m.account]).filter((c) => c.cwd === m.cwd).slice(0, 20).map((c) => ({ id: c.sessionId, title: String(c.title || 'Adsız sohbet').slice(0, 80), at: c.updatedAt || 0 }));
+        const cwd = m.cwd || HOME;
+        const list = this.deps.pastChats([m.account]).filter((c) => c.cwd === cwd).slice(0, 20).map((c) => ({ id: c.sessionId, title: String(c.title || 'Adsız sohbet').slice(0, 80), at: c.updatedAt || 0 }));
         this.shell.postArea('ajanlar', { op: 'newEarlier', account: m.account, cwd: m.cwd, list });
         return;
       }
+      case 'newClosed': this.newOpen = false; return;
       case 'newAttach': this.pickFiles(); return;
       case 'newFolder': this.pickFolder(); return;
       case 'newStart': this.startNew(m).then((r) => this.shell.postArea('ajanlar', { op: 'newDone', ...r }), (err) => this.shell.postArea('ajanlar', { op: 'newDone', error: String(err && err.message || err).slice(0, 300) })); return;
@@ -740,12 +903,14 @@ class Ajanlar {
   }
 
   /** "Kodda aç" on a file of the shown chat: only a file this chat made, showed or changed. */
-  async openFile(chatId, file) {
+  async openFile(chatId, file, line) {
     const entry = typeof chatId === 'string' && this.hosts.has(chatId) ? this.entry(chatId) : null;
     if (!entry || typeof file !== 'string') { return; }
-    if (!entry.files.includes(file) && !this.changesOf(entry.session).some((c) => c.path === file)) { return; }
+    const ss = entry.session;
+    const full = path.isAbsolute(file) ? file : path.join(ss.cwd, file);
+    if (!entry.files.includes(full) && !this.changesOf(ss).some((c) => c.path === full)) { return; }
     await this.shell.setArea('kod');
-    this.deps.showFile(file);
+    this.deps.showFile(full, Number.isInteger(line) && line > 0 ? line : undefined);
   }
 
   /** A file of a chat for the right column's preview: Markdown as HTML (shown without scripts), images as data, text as text. */
@@ -776,4 +941,4 @@ class Ajanlar {
   }
 }
 
-module.exports = { register, validChatMsg, lineCounts, diffLines, branchOf, ChatHost, Ajanlar };
+module.exports = { register, validChatMsg, validSkinMsg, modelOfTool, bestAccount, lineCounts, diffLines, branchOf, ChatHost, Ajanlar };

@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 const files = require('./files');
+const { shownStatus } = require('../usage');
 
 /**
  * @param {{t: Function, log: Function, toHub: Function, accounts: Function, toolName: Function,
@@ -95,14 +96,10 @@ function create(host) {
 
   /** The accounts another computer may see: id, tool, label, colour, signed in, usage left. */
   function accountsForMachine() {
-    return host.accounts().map((a) => {
-      const st = host.statusOf ? host.statusOf(a.id) : null;
-      return {
-        id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '',
-        signedIn: st ? st.auth === 'ok' : true, plan: st && st.plan ? st.plan : '',
-        usage: st && Array.isArray(st.windows) ? st.windows.map((w) => ({ name: w.name, percent: w.percent, resetsAt: w.resetsAt || 0 })) : [],
-      };
-    });
+    return host.accounts().map((a) => ({
+      id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '',
+      ...shownStatus(host.statusOf ? host.statusOf(a.id) : null),
+    }));
   }
 
   /** A folder of a chat for another computer: inside the chat's own folder only, secrets left out. */

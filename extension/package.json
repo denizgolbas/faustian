@@ -1,7 +1,7 @@
 {
   "name": "faustian",
   "displayName": "Faustian",
-  "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode and Gemini agents, each started with the account you pick.",
+  "description": "One shared chat screen for Claude, Codex, Antigravity, Grok, OpenCode, DeepSeek and Gemini agents, each started with the account you pick.",
   "version": "0.1.79",
   "icon": "media/icon.png",
   "publisher": "faustian",
@@ -1958,6 +1958,12 @@
           "default": true,
           "description": "%cfg.resources.gauge%"
         },
+        "faustian.chats.sleepAfterMinutes": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "description": "%cfg.chats.sleepAfterMinutes%"
+        },
         "faustian.jobs.enabled": {
           "type": "boolean",
           "default": true,
@@ -2607,6 +2613,26 @@
           "light": "#18161e14",
           "highContrast": "#00000000",
           "highContrastLight": "#18161e14"
+        }
+      },
+      {
+        "id": "faustian.modeSeq",
+        "description": "Faustian shell: An item whose children start one after another (Sırayla).",
+        "defaults": {
+          "dark": "#8fb8ff",
+          "light": "#2f6fdb",
+          "highContrast": "#8fb8ff",
+          "highContrastLight": "#2f6fdb"
+        }
+      },
+      {
+        "id": "faustian.modePar",
+        "description": "Faustian shell: An item whose children start together (Birlikte).",
+        "defaults": {
+          "dark": "#f0c27b",
+          "light": "#a8741a",
+          "highContrast": "#f0c27b",
+          "highContrastLight": "#a8741a"
         }
       }
     ],

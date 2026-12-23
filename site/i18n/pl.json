@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "Zgłoś problem"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Prywatność"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Faustian to darmowy edytor kodu open source: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity i Grok obok siebie, każdy w swojej karcie i na swoim koncie."
@@ -701,13 +705,13 @@
     "en": "3291e173",
     "text": "Edytor po zmianie wprowadzonej przez agenta: zmienione linie w kolorze agenta z jego nazwą i jego inicjały przy pliku"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "Karta statystyk: tokeny w tym tygodniu i w tym miesiącu oraz tygodniowy wykres według kont"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Karty kont z planem, limitami zużycia i przyciskami"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "Karta statystyk: tokeny w tym tygodniu i w tym miesiącu oraz tygodniowy wykres według kont"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -720,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Prośba o zgodę w telefonie, z przyciskami Zezwól i Odrzuć"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Wideo: prośba o zgodę, na którą odpowiedziano w telefonie, i ta sama karta zmieniająca się w tej samej chwili w oknie Faustian"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -748,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Projekt jako drzewo zadań ze statusem i postępem"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Wideo: Start przy zadaniu, otwiera się jego czat, agent kończy pracę, potem Review i Accept, a zadanie nadrzędne robi się zielone"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "Podgląd z kartą uruchomienia i działającą aplikacją iOS na symulatorze"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Wideo: jedno kliknięcie Run, kompilacja, aplikacja na symulatorze iOS w podglądzie obok czatu i dwa dotknięcia jej ekranu"
   },
   "docker.alt": {
     "en": "299f0abf",

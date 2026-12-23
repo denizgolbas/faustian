@@ -4,7 +4,7 @@
 //   - the download section: notarized or not (build-info.json, or the version fallback), Windows
 //     only with Windows assets;
 //   - translations: missing, stale and extra keys, changed tags;
-//   - image budgets, release notes cleaning, and the finished-site check.
+//   - image and video budgets, release notes cleaning, and the finished-site check (videos too).
 // Run: node site/tools/test/build.test.js
 const fs = require('fs');
 const os = require('os');
@@ -96,6 +96,9 @@ const rel = (tag, days, extra = {}) => ({ tag_name: tag, prerelease: /-/.test(ta
     check('every language has a page', ['tr', 'ar', 'ja'].every((c) => fs.existsSync(path.join(plain.out, c, 'index.html'))));
     check('Arabic is right to left', /<html[^>]*dir="rtl"/.test(fs.readFileSync(path.join(plain.out, 'ar', 'index.html'), 'utf8')));
     check('the sitemap and llms.txt are written', fs.existsSync(path.join(plain.out, 'sitemap.xml')) && fs.existsSync(path.join(plain.out, 'llms.txt')));
+    const privacy = fs.existsSync(path.join(plain.out, 'privacy', 'index.html')) ? fs.readFileSync(path.join(plain.out, 'privacy', 'index.html'), 'utf8') : '';
+    check('the privacy page is written, styled, with the repository filled in', /no telemetry/.test(privacy) && /<style>/.test(privacy) && !/\{\{repo\}\}|<!--style-->/.test(privacy));
+    check('the sitemap lists the privacy page', /privacy\/<\/loc>/.test(fs.readFileSync(path.join(plain.out, 'sitemap.xml'), 'utf8')));
   }
   try {
     const signed = run('signed', [...mac, ...win], { macos: 'notarized' });
@@ -127,6 +130,16 @@ const rel = (tag, days, extra = {}) => ({ tag_name: tag, prerelease: /-/.test(ta
   fs.writeFileSync(path.join(dir, 'og.png'), Buffer.alloc(320e3));
   const problems = b.budgetProblems(dir);
   check('a still over 150 KB and og.png over 300 KB fail', problems.length === 2 && problems.some((p) => p.includes('big.webp')) && problems.some((p) => p.includes('og.png')));
+  fs.rmSync(path.join(dir, 'big.webp'));
+  fs.rmSync(path.join(dir, 'og.png'));
+  fs.writeFileSync(path.join(dir, 'clip.mp4'), Buffer.alloc(1.9e6));
+  fs.writeFileSync(path.join(dir, 'clip.webm'), Buffer.alloc(1.9e6));
+  fs.writeFileSync(path.join(dir, 'clip-poster.webp'), Buffer.alloc(140e3));
+  check('videos under 2 MB and a poster under 150 KB pass', b.budgetProblems(dir).length === 0, b.budgetProblems(dir).join('; '));
+  fs.writeFileSync(path.join(dir, 'clip.mp4'), Buffer.alloc(2.1e6));
+  fs.writeFileSync(path.join(dir, 'clip.webm'), Buffer.alloc(2.1e6));
+  fs.writeFileSync(path.join(dir, 'clip-poster.webp'), Buffer.alloc(160e3));
+  check('videos over 2 MB and a poster over 150 KB fail', b.budgetProblems(dir).length === 3, b.budgetProblems(dir).join('; '));
 }
 
 // ------------------------------------------------------------------ release notes
@@ -154,6 +167,27 @@ const rel = (tag, days, extra = {}) => ({ tag_name: tag, prerelease: /-/.test(ta
   check('a link to a missing anchor fails', b.checkSite(out, 'https://example.github.io/faustian/').length > 0);
   fs.writeFileSync(path.join(out, 'index.html'), page('<img src="x.png">'));
   check('an image without alt, width and height fails', b.checkSite(out, 'https://example.github.io/faustian/').length > 0);
+  // Videos: silent, fetched only when played, a poster, and an MP4 first (Safari on the iPhone plays no VP9 WebM).
+  for (const f of ['v.mp4', 'v.webm']) { fs.writeFileSync(path.join(out, f), 'x'); }
+  // A 4×2 PNG: the poster's shape is checked against width and height.
+  const png = Buffer.alloc(24);
+  png.write('\x89PNG', 0, 'latin1');
+  png.writeUInt32BE(4, 16);
+  png.writeUInt32BE(2, 20);
+  fs.writeFileSync(path.join(out, 'p.png'), png);
+  const video = (attrs, sources) => `<video ${attrs}>${sources}</video>`;
+  const good = 'controls muted loop playsinline preload="none" width="400" height="200" poster="p.png" aria-label="A video"';
+  const both = '<source src="v.mp4" type="video/mp4"><source src="v.webm" type="video/webm">';
+  const problemsOf = (html) => { fs.writeFileSync(path.join(out, 'index.html'), page(html)); return b.checkSite(out, 'https://example.github.io/faustian/'); };
+  check('a silent video with a poster and an MP4 first passes', problemsOf(video(good, both)).length === 0, problemsOf(video(good, both)).join('; '));
+  check('a video that is not muted fails', problemsOf(video(good.replace('muted ', ''), both)).some((p) => p.includes('without muted')));
+  check('a video with autoplay fails', problemsOf(video(`autoplay ${good}`, both)).some((p) => p.includes('autoplay')));
+  check('a video that preloads fails', problemsOf(video(good.replace(' preload="none"', ''), both)).some((p) => p.includes('preload')));
+  check('a video without a poster fails', problemsOf(video(good.replace(' poster="p.png"', ''), both)).some((p) => p.includes('without poster')));
+  check('a video without a label fails', problemsOf(video(good.replace(' aria-label="A video"', ''), both)).some((p) => p.includes('aria-label')));
+  check('a video with only a WebM fails', problemsOf(video(good, '<source src="v.webm" type="video/webm">')).some((p) => p.includes('MP4 first')));
+  check('a video whose file is missing fails', problemsOf(video(good, '<source src="gone.mp4" type="video/mp4">')).some((p) => p.includes('missing video')));
+  check('a poster of another shape fails', problemsOf(video(good.replace('height="200"', 'height="400"'), both)).some((p) => p.includes('ratio')));
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

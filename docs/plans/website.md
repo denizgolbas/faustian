@@ -318,7 +318,7 @@ site/tools/shots/
 
 - **Window:** 1600×900 CSS pixels at 2× (3200×1800), cropped per image. **Phone:** 390×844 at 2× (780×1688).
 - **Stills as WebP** (quality 80), captured straight from CDP (`Page.captureScreenshot` with `format: "webp"`), with a 1× and a 2× size for `srcset`. Budgets: hero at most 250 KB, any other still at most 150 KB. `og.png` stays PNG, at most 300 KB.
-- **Videos as MP4** (H.264, `-crf 28 -pix_fmt yuv420p -movflags +faststart -an`), 1280 pixels wide, with a WebP poster. Frames from CDP's screencast of the workbench (no menu bar, no notifications, no other windows), or Playwright's video for the phone. On the page: `muted loop playsinline preload="none"`, played only while in view, and only the poster under `prefers-reduced-motion`.
+- **Videos as MP4** (H.264) with a WebM (VP9) beside it, about 1120 pixels wide, with a WebP poster, encoded by Chrome itself (see [site-media.md](site-media.md)). Frames from CDP's screencast of the workbench (no menu bar, no notifications, no other windows) and of the phone page. On the page: `muted loop playsinline preload="none"`, played only while in view, and only the poster under `prefers-reduced-motion`.
 - **One set of images.** They live in `site/images/`; the README switches to them and `docs/images/` is removed, so the README and the site never disagree.
 - **Dark only.** Faustian Dark is the app's only theme and the site is dark. If a light theme ships, capture both and choose with `<picture>` and `prefers-color-scheme`.
 
