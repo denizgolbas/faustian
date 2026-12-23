@@ -444,6 +444,13 @@ async function main() {
     check('Ayarlar: the settings scroll in the window and show it', /overflow-y: auto/.test(rule(set, '.layer-settings .s-scroll')) && /height: 100vh/.test(rule(set, '.layer-settings .s-main')) && /scrollbar-color: auto/.test(set) && /mask-image: linear-gradient\(to bottom/.test(set));
   }
 
+  {
+    // The new window is what people get unless they turn it off.
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const props = pkg.contributes.configuration.reduce ? pkg.contributes.configuration.reduce((all, c) => ({ ...all, ...(c.properties || {}) }), {}) : pkg.contributes.configuration.properties;
+    check('the new window is on by default', props['faustian.shell.enabled'] && props['faustian.shell.enabled'].default === true, props['faustian.shell.enabled']);
+  }
+
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
