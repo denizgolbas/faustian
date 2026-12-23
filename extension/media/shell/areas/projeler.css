@@ -321,6 +321,7 @@
 .fn.you { --c: var(--wait); border-color: color-mix(in srgb, var(--wait) 40%, transparent); } .fn.you .ic2 { color: var(--wait); }
 .fn.rev { --c: var(--a-violet); } .fn.rev .ic2 { color: var(--a-violet); }
 .fn.wait { background: color-mix(in srgb, var(--bg2) 60%, transparent); border-style: dashed; } .fn.wait .t { color: var(--tx2); }
+.mini-gap { width: 10px; flex: none; }
 .mini-arr { width: 18px; flex: none; color: var(--tx3); display: grid; place-items: center; }
 .mini-arr svg { width: 16px; height: 10px; }
 .mini-arr.ok { color: var(--ok); }

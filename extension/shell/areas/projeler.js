@@ -107,6 +107,8 @@ class ProjelerArea {
     /** item id -> its log lines (item.get), asked for the item shown in detail. */
     this.logs = new Map();
     this.loading = new Set();
+    this.follow = null;
+    this.followed = -1;
   }
 
   projects() { return this.deps.workitems.projects; }
@@ -141,6 +143,12 @@ class ProjelerArea {
       const chat = node && node.runtime && [...(node.runtime.chats || [])].reverse().find((c) => c.role === 'planner');
       const s = chat && sessions.find((x) => x.sessionId === chat.sessionId);
       planner = chat ? { sessionId: chat.sessionId, nickname: clip(chat.nickname, 60), account: clip(chat.account, 200), open: !!s, messages: s ? messagesOut(s) : [] } : null;
+      // The shell redraws when a chat's state changes; the planner's words arrive in between, so
+      // while it works the column is drawn again shortly (once more after it stopped).
+      if (s && !this.follow && (s.state !== 'idle' || this.followed !== s.items.length)) {
+        this.followed = s.items.length;
+        this.follow = setTimeout(() => { this.follow = null; if (this.shell.area === 'projeler') { this.shell.refresh(); } }, 700);
+      }
     }
     const shown = this.sel.item || (p && this.sel.view === 'pano' ? boardPick(p, this.sel.node) : '') || this.sel.node;
     if (p && shown && (this.sel.view === 'pano' || this.sel.view === 'sohbet')) { this.fetchLog(p, this.sel.view === 'sohbet' ? p.rootId : shown); }

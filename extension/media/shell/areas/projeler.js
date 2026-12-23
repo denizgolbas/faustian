@@ -62,6 +62,8 @@
 
   let D = null; // the provider's data
   let P = null; // the selected project, indexed
+  // Akış and Harita draw the plan as it runs: draft items (a plan not yet accepted) stay out of them.
+  let hideDrafts = false;
   const byOrder = (a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1);
 
   function indexProject(p) {
@@ -74,7 +76,7 @@
       kids.get(parent).push(it);
     }
     for (const l of kids.values()) { l.sort(byOrder); }
-    const children = (id, withDropped) => (kids.get(id) || []).filter((c) => withDropped || c.status !== 'dropped');
+    const children = (id, withDropped) => (kids.get(id) || []).filter((c) => (withDropped || c.status !== 'dropped') && !(hideDrafts && c.draft));
     const root = byId.get(p.rootId) || { id: p.rootId, title: p.title, status: 'todo', number: '', progress: null, blockedBy: [], blocked: [], criteria: [], runtime: null };
     const ancestors = (id) => { const out = []; let at = byId.get(id); const seen = new Set(); while (at && at.parent && byId.has(at.parent) && !seen.has(at.parent)) { seen.add(at.parent); at = byId.get(at.parent); out.unshift(at); } return out; };
     const under = (id) => { const out = []; const walk = (x) => { for (const c of children(x)) { out.push(c); walk(c.id); } }; walk(id); return out; };
@@ -552,8 +554,8 @@
       card.append(f);
     } else if (kind === 'run') {
       const f = d('f', chat ? av(chat, 'sm', true) : null, miniBar(it), s('grow'));
-      const ask = it.needsYou || (live && live.ask);
-      f.append(s(`tag ${ask ? 'wait' : 'run'}`, ask ? 'İZİN' : it.status === 'reopened' ? 'YENİDEN' : 'ÇALIŞIYOR'));
+      const ask = live && live.ask ? 'İZİN' : it.needsYou ? 'SORU' : '';
+      f.append(s(`tag ${ask ? 'wait' : 'run'}`, ask || (it.status === 'reopened' ? 'YENİDEN' : 'ÇALIŞIYOR')));
       card.append(f);
       const where = it.branch || (it.runtime && it.runtime.worktree);
       if (where) { card.append(s('chip', icon('branch'), tail(it.branch || '') || tail(where))); }
@@ -777,7 +779,7 @@
     if (kind === 'rdy') { a.append(s('tag ember', 'HAZIR')); }
     e.append(a, d('t', n.title));
     if (kind === 'ok') { e.append(s('s st ok', h('i'), '✓')); }
-    else if (kind === 'you') { e.append(s('s st you', h('i'), 'İzin')); }
+    else if (kind === 'you') { e.append(s('s st you', h('i'), n.runtime && n.runtime.question ? 'Soru' : 'İzin')); }
     else if (kind === 'rev') { e.append(s('s st rev', h('i'), n.pr ? prNum(n.pr) : 'İnceleme')); }
     e.title = `${numText(n)} ${n.title} · ${statusOf(n)[1]}`;
     e.addEventListener('click', () => ui({ item: D.sel.item === n.id ? '' : n.id }));
@@ -885,7 +887,7 @@
     send.disabled = !pl;
     const bar = d(wide ? 'cbar' : 'b', s('grow'), send);
     if (live && live.model) { bar.insertBefore(s('chip', b(live.model)), bar.firstChild); }
-    col.append(d(wide ? 'composer' : 'comp', ta, bar));
+    col.append(tl, d(wide ? 'composer' : 'comp', ta, bar));
     return col;
   }
   let staffTableFor = null;
@@ -930,8 +932,10 @@
     const dh = d('dh', top, d('row', h('h1', { class: 'grow' }, f.id === P.rootId ? P.title : f.title)));
     dh.children[1].style.marginTop = '4px';
     if (f.description) { dh.append(d('goal', f.description.split('\n').filter((l) => l.trim()).slice(0, 2).join(' '))); } else { dh.append(h('div', { style: 'height:8px' })); }
-    const m = modeOf({ id: f.id });
-    dh.append(d('row', s('chip', icon('branch'), b(f.branch || P.baseBranch), f.id === P.rootId ? '' : ` ← ${P.baseBranch}`), s('chip', b(list.length), ` öğe · ${heads.length} başlık`), m ? s('chip', 'Başlıklar ', modeChip(m)) : null, list.length ? s('chip', b(list.filter((x) => !(x.blockedBy || []).length && !P.children(x.id).some((k) => k.draft)).length), ' öğe hemen başlar, gerisi sırayla açılır') : null, s('chip', 'Ölçütler ', b(crit))));
+    // The heads' mode among the drafts only: in order when one waits for another, else together.
+    const headIds = new Set(heads.map((x) => x.id));
+    const m = heads.some((x) => (x.blockedBy || []).some((id) => headIds.has(id))) ? 'seq' : heads.length > 1 ? 'par' : null;
+    dh.append(d('row', s('chip', icon('branch'), b(f.branch || P.baseBranch), f.branch ? ` ← ${(f.runtime && f.runtime.base) || P.baseBranch}` : ''), s('chip', b(list.length), ` öğe · ${heads.length} başlık`), m ? s('chip', 'Başlıklar ', modeChip(m)) : null, list.length ? s('chip', b(list.filter((x) => !(x.blockedBy || []).length && !P.children(x.id).some((k) => k.draft)).length), ' öğe hemen başlar, gerisi sırayla açılır') : null, s('chip', 'Ölçütler ', b(crit))));
     panel.append(dh, d('dr-head', s(null, 'Öğe'), s(null, 'Ölçüt'), s(null, 'Bekler'), s(null, '')));
     const body = keepScroll(d('pj-scroll'), `draft-${f.id}`);
     body.style.flex = '1';
@@ -961,7 +965,7 @@
     const a = d('a', numText(it));
     const chat = lastChat(it);
     if (chat && kind !== 'ok' && kind !== 'wait') { a.append(av(chat, 'xxs')); }
-    a.append(s(`ic2${kind === 'wait' ? ' faint' : ''}`, kind === 'ok' ? '✓' : kind === 'run' ? '●' : kind === 'you' ? 'izin' : kind === 'rev' ? '◐' : it.draft ? 'taslak' : (it.blocked || []).length ? 'sırada' : 'hazır'));
+    a.append(s(`ic2${kind === 'wait' ? ' faint' : ''}`, kind === 'ok' ? '✓' : kind === 'run' ? '●' : kind === 'you' ? (it.runtime && it.runtime.question ? 'soru' : 'izin') : kind === 'rev' ? '◐' : it.draft ? 'taslak' : (it.blocked || []).length ? 'sırada' : 'hazır'));
     e.append(a, d('t', it.title));
     e.title = `${numText(it)} ${it.title} · ${statusOf(it)[1]}`;
     e.addEventListener('click', (ev) => { ev.stopPropagation(); ui({ item: it.id }); });
@@ -989,7 +993,8 @@
     let wrap;
     if (m === 'seq' && !nested) {
       wrap = d('seqrow');
-      kids.forEach((k, n) => { if (n) { wrap.append(d(`mini-arr${['accepted'].includes(kids[n - 1].status) ? ' ok' : ''}`, arrow())); } wrap.append(fnNode(k)); });
+      // An arrow only where the item really waits for the one before it; a gap where it does not.
+      kids.forEach((k, n) => { if (n) { const waits = (k.blockedBy || []).includes(kids[n - 1].id); wrap.append(waits ? d(`mini-arr${['accepted'].includes(kids[n - 1].status) ? ' ok' : ''}`, arrow()) : d('mini-gap')); } wrap.append(fnNode(k)); });
     } else if (m === 'seq') {
       wrap = d('flow col');
       kids.forEach((k, n) => { if (n) { wrap.append(d('varr', varrow())); } wrap.append(P.children(k.id).length ? flowBox(k, depth + 1) : fnNode(k)); });
@@ -1070,7 +1075,7 @@
     const m = modeOf(f);
     const runningAt = kids.findIndex((k) => boxState(k) === 'run');
     const doneN = kids.filter((k) => k.progress && k.progress.complete).length;
-    ph.append(f.id === P.rootId ? d('crumb', `${P.title} ›`) : crumb(f), d('row', h('h1', null, f.id === P.rootId ? P.title : f.title), m ? h('span', { style: 'margin-left:6px;display:inline-flex' }, modeChip(m, true)) : null, runningAt >= 0 ? h('span', { class: 'st run', style: 'margin-left:4px' }, h('i'), `Çalışıyor · adım ${m === 'seq' ? runningAt + 1 : doneN + 1} / ${kids.length}`) : null, s('grow'), views('akis')), storyOf(f));
+    ph.append(f.id === P.rootId ? d('crumb', `${P.title} ›`) : crumb(f), d('row', h('h1', null, f.id === P.rootId ? P.title : f.title), m ? h('span', { style: 'margin-left:6px;display:inline-flex' }, modeChip(m, true)) : null, runningAt >= 0 ? h('span', { class: 'st run', style: 'margin-left:4px' }, h('i'), m === 'seq' ? `Çalışıyor · adım ${runningAt + 1} / ${kids.length}` : `Çalışıyor · ${doneN} / ${kids.length} bitti`) : null, s('grow'), views('akis')), storyOf(f));
     cen.append(ph);
     const canvas = keepScroll(d('fcanvas'), `flow-${f.id}`);
     const flow = d('flow');
@@ -1124,8 +1129,10 @@
         const inner = P.children(k.id).length;
         const name = s('grow', k.title);
         if (km && inner > 1) { name.append(h('span', { class: `md ${km}`, style: 'height:18px;font-size:10.5px;margin-left:4px' }, `${inner} iş ${km === 'seq' ? 'sırayla' : 'birlikte'}`)); }
-        const [cls, word] = statusOf(k);
-        const right = ['you', 'run', 'rev', 'ok'].includes(cls) ? h('span', { class: `st ${cls}`, style: 'height:20px' }, h('i'), cls === 'you' ? 'İzin' : word) : h('span', { class: 'faint', style: 'font-size:11.5px' }, cls === 'lock' ? 'sırada' : 'hazır');
+        // A part with items under it reads from them: done, someone waits on you, or at work.
+        const bs = inner ? boxState(k) : '';
+        const [cls, word] = !inner ? statusOf(k) : bs === 'done' ? ['ok', 'Bitti'] : P.under(k.id).some((x) => x.needsYou) ? ['you', 'Seni bekliyor'] : bs === 'run' ? ['run', 'Çalışıyor'] : bs === 'lock' ? ['lock', ''] : ['todo', ''];
+        const right = ['you', 'run', 'rev', 'ok'].includes(cls) ? h('span', { class: `st ${cls}`, style: 'height:20px' }, h('i'), cls === 'you' ? (inner ? word : k.runtime && k.runtime.question ? 'Soru' : 'İzin') : word) : h('span', { class: 'faint', style: 'font-size:11.5px' }, cls === 'lock' ? 'sırada' : 'hazır');
         const row = d('ord clk', d('mv', up, down), s('k', n + 1), name, right);
         row.addEventListener('click', () => ui({ item: k.id }));
         ord.append(row);
@@ -1240,20 +1247,25 @@
     const card = d('staff', d('sh', h('b', { style: 'font-weight:600' }, 'Kim ne kullanacak'), h('span', { class: 'faint' }, ` · ${P.title}`), s('grow')));
     const table = h('table');
     table.append(h('tr', null, ...['Öğe', 'Ajan', 'Hesap', 'Model'].map((x) => h('th', null, x))));
+    // Each sub-project, then the items under it that have their own agent; the rest is in Kadro.
     let n = 0;
-    const walk = (id, depth) => {
-      for (const it of P.children(id)) {
-        if (n++ > 14) { return; }
-        const st = staffOf(it);
-        const acc = st && accountOf(st.account);
-        const live = st && st.chat && liveOf(st.chat);
-        const inh = st && !st.own ? 'inh3' : null;
-        table.append(h('tr', depth > 1 ? 'sub' : null, h('td', null, s('num', numText(it)), it.title), h('td', inh, st && st.chat ? st.chat.nickname : '—'), h('td', inh, acc ? logo(acc.tool) : null, acc ? `${acc.toolName} ${acc.label}` : st ? st.account : '—'), h('td', inh, live && live.model ? live.model : '—')));
-        if (depth < 2) { walk(it.id, depth + 1); }
-      }
+    let hidden = 0;
+    const row = (it, sub) => {
+      if (n >= 16) { hidden++; return; }
+      n++;
+      const st = staffOf(it);
+      const own = st && st.own;
+      const acc = own && accountOf(st.account);
+      const live = own && st.chat && liveOf(st.chat);
+      const under = own ? [] : [...new Set(P.under(it.id).map((x) => lastChat(x)).filter(Boolean).map((c) => c.nickname).filter(Boolean))];
+      const who = own ? (st.chat ? st.chat.nickname : '—') : under.length ? `${under.slice(0, 2).join(', ')}${under.length > 2 ? ` +${under.length - 2}` : ''}` : '—';
+      table.append(h('tr', sub ? 'sub' : null, h('td', null, s('num', numText(it)), it.title), h('td', own ? null : 'inh3', who), h('td', own ? null : 'inh3', acc ? logo(acc.tool) : null, acc ? `${acc.toolName} ${acc.label}` : own ? st.account : '—'), h('td', own ? null : 'inh3', live && live.model ? live.model : '—')));
     };
-    walk(P.rootId, 1);
-    card.append(table, d('sf', btn('Projede aç · Kadro', 'sm', () => ui({ view: 'kadro' })), s('grow'), h('span', { class: 'faint', style: 'font-size:11.5px' }, 'Gri olanlar üst satırdan geliyor')));
+    for (const top of P.children(P.rootId)) {
+      row(top, false);
+      for (const x of P.under(top.id)) { if (lastChat(x)) { row(x, true); } }
+    }
+    card.append(table, d('sf', btn('Projede aç · Kadro', 'sm', () => ui({ view: 'kadro' })), s('grow'), h('span', { class: 'faint', style: 'font-size:11.5px' }, `Gri olanlar altındaki ajanlar${hidden ? ` · ${hidden} satır daha gizli` : ''}`)));
     return card;
   }
   function sohbet() {
@@ -1264,8 +1276,10 @@
     right.append(tabs);
     if (rightTab === 'mcp') {
       const blk = d('blk', h('h3', null, 'Bu sohbetin araçları'));
-      const LV = { read: ['read', 'okur'], message: ['write', 'mesaj'], start: ['ask', 'başlatır'], permissions: ['ask', 'izin'], control: ['write', 'ayar'], projects: ['write', 'proje'], items: ['write', 'öğe'] };
-      for (const t of D.tools) { const [cls, word] = LV[t.grant] || ['write', t.grant]; blk.append(d('mt', h('code', null, t.tool), s(`lv ${cls}`, word), d('d', t.about))); }
+      const LV = { read: ['read', 'okur'], message: ['write', 'mesaj'], start: ['ask', 'başlatır'], permissions: ['ask', 'izin'], control: ['write', 'ayar'], projects: ['write', 'proje'], items: ['write', 'öğe'], jobs: ['ask', 'işler'], jobsAdmin: ['write', 'iş ayarı'] };
+      // The tools' own descriptions are written for agents, in English; the page says them in Turkish.
+      const ABOUT = { list_chats: 'Açık sohbetler ve durumları', read_chat: 'Bir sohbetin yazışması', list_accounts: 'Hesaplar ve araçları', list_projects: 'Projeler ve sohbet klasörleri', send_message: 'Bir sohbete mesaj yollar', wait_reply: 'Yollanan mesajın cevabını bekler', stop: 'Çalışan turu durdurur', answer_permission: 'Bir izin sorusunu cevaplar', start_agent: 'Bir hesapla yeni ajan başlatır', create_project: 'Bir klasörde yeni proje kurar', list_machines: 'Bağlı bilgisayarlar', list_jobs: 'İşler ve sıradaki çalışmaları', create_job: 'Yeni iş tanımlar', update_job: 'Bir işi değiştirir', run_job: 'Bir işi şimdi çalıştırır', job_history: 'Bir işin geçmiş çalışmaları', get_run: 'Bir çalışmanın ayrıntısı', cancel_run: 'Bir çalışmayı durdurur' };
+      for (const t of D.tools) { const [cls, word] = LV[t.grant] || ['write', t.grant]; blk.append(d('mt', h('code', null, t.tool), s(`lv ${cls}`, word), ABOUT[t.tool] ? d('d', ABOUT[t.tool]) : null)); }
       if (!D.tools.length) { blk.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Araç listesi alınamadı.')); }
       blk.append(d('note', 'Faustian\'ın MCP sunucusu her sohbete bu araçları verir; öğe işlemleri ajanın sohbetinden metin satırlarıyla da yapılır.'));
       right.append(blk);
@@ -1308,6 +1322,7 @@
     P = indexProject(p);
     if (!lastState) { lastState = {}; }
     lastState.redraw = () => { const e = F_draw(); if (e) { const root = document.getElementById('root'); root.replaceChildren(e); restore(); } };
+    hideDrafts = view === 'akis' || view === 'harita';
     page.append(...VIEWS[view]());
     restore(active, caret);
     return page;
@@ -1323,6 +1338,7 @@
     P = indexProject(p);
     const view = VIEWS[D.sel.view] ? D.sel.view : 'agac';
     const page = d(`pj v-${view}`);
+    hideDrafts = view === 'akis' || view === 'harita';
     page.append(...VIEWS[view]());
     restore(active, caret);
     return page;
