@@ -16,6 +16,8 @@ export interface ComposerProps {
   onUnqueue(index: number): void;
   onSteer(index: number): void;
   disabled?: boolean;
+  /** Out of reach: a message can be written (it waits in the outbox), photos cannot be sent. */
+  offline?: boolean;
 }
 
 export function Composer(p: ComposerProps) {
@@ -44,7 +46,7 @@ export function Composer(p: ComposerProps) {
         </Glass>
       ))}
       <Glass style={s.field} radius={28}>
-        <Pressable testID="composer-attach" accessibilityRole="button" accessibilityLabel={CW.attach} onPress={p.onAttach} disabled={p.disabled} style={[s.round, { backgroundColor: c.s3 }]}>
+        <Pressable testID="composer-attach" accessibilityRole="button" accessibilityLabel={CW.attach} onPress={p.onAttach} disabled={p.disabled || p.offline} style={[s.round, { backgroundColor: c.s3 }, p.offline && { opacity: 0.45 }]}>
           <Icon name="plus" size={24} color={c.tx} />
         </Pressable>
         <TextInput

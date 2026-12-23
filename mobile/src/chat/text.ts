@@ -12,6 +12,8 @@ const en = {
   queued: 'Queued · goes when this step ends',
   sendNow: 'Send now',
   unqueue: 'Remove from the queue',
+  /** A message written while the computer is out of reach (chat/outbox.ts). */
+  waitsOffline: 'Queued · goes when connected',
   // Steps folded into one row
   readFiles: 'read {0} files',
   readFile: 'read 1 file',
@@ -106,6 +108,7 @@ const tr: Words = {
   queued: 'Sırada · bu adım bitince gider',
   sendNow: 'Şimdi gönder',
   unqueue: 'Sıradan çıkar',
+  waitsOffline: 'Sırada · bağlanınca gider',
   readFiles: '{0} dosya okudu',
   readFile: '1 dosya okudu',
   changedFiles: '{0}’ini değiştirdi',

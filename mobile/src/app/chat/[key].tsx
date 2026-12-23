@@ -9,11 +9,13 @@ import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
-import { Avatar, Button, GlassButton, Icon, Txt, usePalette } from '../../b';
+import { Avatar, Banner, Button, Card, GlassButton, Icon, Kind, Txt, usePalette } from '../../b';
+import { ek } from '../../b/ek';
 import { confirmOwner } from '../../b/faceid';
 import { currentPrefs } from '../../b/prefs';
 import { B } from '../../b/words';
 import { Composer } from '../../chat/Composer';
+import { outbox, useOutbox, type Waiting } from '../../chat/outbox';
 import { handoverTargets, transcriptOf } from '../../chat/handover';
 import { ahead, apply, EMPTY, isAutomatic, itemsOf, modeOption, running, settingOptions, TOOL_NAMES, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
 import { rowsOf, type Row } from '../../chat/rows';
@@ -22,6 +24,8 @@ import { CommandBlock, optionWord, questionOf, RowView, Tail } from '../../chat/
 import { CW, fill } from '../../chat/text';
 import { LOCALE, W } from '../../i18n';
 import { accountName, accountsFrom, type Account } from '../../jobs/model';
+import { ago } from '../../now/model';
+import { useLastSeen } from '../../now/hooks';
 import { useLink } from '../../state';
 
 const WORDS = wordsFor(/^tr\b/i.test(LOCALE) ? 'tr' : 'en');
@@ -54,6 +58,9 @@ export default function Chat() {
     return () => { up.remove(); down.remove(); };
   }, []);
   const summary = link.chats.find((c) => c.key === chatKey);
+  /** Messages written while the computer was out of reach: they go once it is back (OutboxSender). */
+  const waitingOut = useOutbox({ chat: chatKey });
+  const seen = useLastSeen();
   const { connection: conn, status, onUpdate, follow } = link;
   const meta = chat?.meta || null;
 
@@ -114,6 +121,13 @@ export default function Chat() {
   const send = async () => {
     const body = text.trim();
     if (!body || sending) { return; }
+    if (status !== 'online') {
+      if (!link.current) { return; }
+      outbox.add(link.current.fp, chatKey, body);
+      setText('');
+      Haptics.selectionAsync();
+      return;
+    }
     setSending(true);
     const ok = await post({ type: 'send', text: body });
     setSending(false);
@@ -215,38 +229,56 @@ export default function Chat() {
             </View>
           </Pressable>
           {isRunning
-            ? <GlassButton testID="chat-stop" icon="stop" label={CW.stop} onPress={stop} />
+            ? <View style={status !== 'online' && { opacity: 0.4 }} pointerEvents={status === 'online' ? 'auto' : 'none'}><GlassButton testID="chat-stop" icon="stop" label={CW.stop} onPress={stop} /></View>
             : <GlassButton testID="chat-more" icon="more" label={CW.menu} onPress={() => setSheet('menu')} />}
         </View>
-        {status !== 'online' ? <Text style={{ color: p.tx2, backgroundColor: p.s1, padding: 8, textAlign: 'center' }}>{status === 'connecting' ? W.connecting : W.offline}</Text> : null}
+        {status !== 'online' ? (
+          <View style={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 6 }}>
+            {status === 'connecting'
+              ? <Banner icon="cloudoff" title={fill(B.now.connecting, ek(computer, 'dat'))} />
+              : <Banner testID="chat-offline" icon="cloudoff" title={fill(B.now.offlineTitle, ek(computer, 'dat'))} text={seen ? fill(B.now.offlineSince, ago(seen, B.since)) : B.now.offlineNow} onPress={link.retry} />}
+          </View>
+        ) : null}
         {ahead(chat) ? <Text style={{ color: p.wait, backgroundColor: p.s1, padding: 8, textAlign: 'center', fontSize: 13 }}>{W.ahead}</Text> : null}
         <FlatList
           inverted
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 18 }}
+          // A short chat starts at the top, as drawn (the list is upside down: its end is the top).
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', paddingHorizontal: 20, paddingVertical: 16, gap: 18 }}
           data={rows}
           keyExtractor={(r) => r.id}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={<Tail meta={meta} items={items} w={WORDS} />}
+          ListHeaderComponent={(
+            <View style={{ gap: 18 }}>
+              {meta.state === 'error' ? <Crashed name={name} onRestart={() => post({ type: 'restart' })} onSee={() => { const last = items.slice().reverse().find((i) => i.kind === 'notice' && i.text); Alert.alert(fill(B.now.crashedTitle, name), last ? String(last.text) : undefined); }} /> : null}
+              {/* Out of reach, what the agent does now is not known: no live line (07-durumlar.html, offline). */}
+              {status === 'online' ? <Tail meta={meta} items={items} w={WORDS} /> : null}
+              {waitingOut.map((m) => <WaitingOut key={m.id} message={m} />)}
+            </View>
+          )}
           renderItem={({ item }: { item: Row }) => <RowView row={item} w={WORDS} locale={LOCALE} onDecide={decide} onOpenFile={openFile} />}
           initialNumToRender={20}
           maxToRenderPerBatch={20}
           windowSize={11}
         />
+        {/* A stopped agent takes no messages: Start again is in its card (07-durumlar.html, crashed). */}
+        {meta.state === 'error' ? <View style={{ height: Math.max(insets.bottom, 12) }} /> : (
         <View style={{ paddingBottom: keyboard ? 8 : Math.max(insets.bottom, 12) }}>
           <Composer
             meta={meta}
             w={WORDS}
             text={text}
             setText={setText}
-            disabled={status !== 'online'}
+            disabled={!link.current}
+            offline={status !== 'online'}
             onSend={send}
             onAttach={() => setSheet('attach')}
             onUnqueue={(index) => post({ type: 'unqueue', index })}
             onSteer={(index) => post({ type: 'steerQueued', index })}
           />
         </View>
+        )}
         <Sheet testID="chat-sheet" open={sheet === 'menu' || sheet === 'attach' || sheet === 'handover'} onClose={() => setSheet(null)} sections={sheet ? sheets[sheet] : []} />
         <Sheet open={permOpen} onClose={() => { if (waiting) { setLater(new Set([...later, waiting.id])); } }}>
           {waiting ? <PermissionSheetBody item={waiting} name={name} color={meta.account.color} tool={meta.account.tool} where={[meta.project || summary?.project, computer, `${TOOL_NAMES[meta.account.tool] || meta.account.tool} ${meta.account.label}`].filter(Boolean).join(' · ')} onDecide={decide} onLater={() => setLater(new Set([...later, waiting.id]))} /> : null}
@@ -289,5 +321,36 @@ function PermissionSheetBody({ item, name, color, tool, where, onDecide, onLater
         {rest.map((o) => <Button key={o.id} testID={`sheet-option-${o.id}`} title={o.label} kind={/reject/.test(o.kind) ? 'danger' : 'plain'} onPress={() => decide(o)} />)}
       </View>
     </View>
+  );
+}
+
+/** An agent stopped by an error (07-durumlar.html, crashed): what happened, Start again, and what it said. */
+function Crashed({ name, onRestart, onSee }: { name: string; onRestart(): void; onSee(): void }) {
+  const p = usePalette();
+  return (
+    <Card tone="err" testID="chat-crashed">
+      <Kind icon="warn" text={B.now.kindStopped} tone="err" />
+      <Txt v="t2" style={{ marginTop: 10 }}>{fill(B.now.crashedTitle, name)}</Txt>
+      <Txt v="co" color={p.tx2} style={{ marginTop: 8 }}>{B.now.crashedText}</Txt>
+      <Button testID="chat-restart" kind="primary" size="wide" icon="retry" title={B.now.restart} style={{ marginTop: 20 }} onPress={onRestart} />
+      <Button kind="ghost" size="wide" title={B.now.seeWhat} style={{ marginTop: 4, height: 44 }} onPress={onSee} />
+    </Card>
+  );
+}
+
+/** A message written while out of reach (07-durumlar.html, offline): the bubble, and that it waits; a tap takes it back. */
+function WaitingOut({ message }: { message: Waiting }) {
+  const p = usePalette();
+  const takeBack = () => Alert.alert(CW.unqueue, message.text, [{ text: W.cancel, style: 'cancel' }, { text: CW.unqueue, style: 'destructive', onPress: () => outbox.remove(message.id) }]);
+  return (
+    <Pressable testID="chat-waiting-out" accessibilityRole="button" accessibilityHint={CW.unqueue} onPress={takeBack} style={{ alignItems: 'flex-end', gap: 8 }}>
+      <View style={{ maxWidth: '82%', backgroundColor: p.dark ? p.s3 : '#e9e7e2', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderBottomRightRadius: 8, borderBottomLeftRadius: 24, paddingHorizontal: 16, paddingVertical: 12 }}>
+        <Text style={{ color: p.tx, fontSize: 17, lineHeight: 24, letterSpacing: -0.17 }}>{message.text}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Icon name="clock" size={16} color={p.tx2} />
+        <Text style={{ color: p.tx2, fontSize: 14 }}>{CW.waitsOffline}</Text>
+      </View>
+    </Pressable>
   );
 }
