@@ -356,6 +356,23 @@ async function main() {
     check('topic: other chats go by the first message typed, as before', plain.topic() === 'Testleri düzelt', plain.topic());
   }
 
+  // Audit follow-ups: the review page after a decision, a parent's tag, the left nav's count.
+  {
+    const page = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
+    check('review: a decided item says what happened, not "Kabul edilince…"', /if \(!can\) \{ nx\.append\(DECIDED\[it\.status\]/.test(page) && /accepted: 'Kabul edildi;/.test(page));
+    check('review: "Yeniden açılırsa" only while it can still be reopened', /if \(can\) \{ nx\.append\(h\('br'\), s\('faint', `Yeniden açılırsa/.test(page));
+    check('review: no "İnceleyen ajan başlat" once the item is not waiting for review', /\} else if \(!\['done', 'toReview'\]\.includes\(it\.status\)\) \{\s*blk\.append\(d\('rvbox', d\('sum', it\.status === 'accepted'/.test(page));
+    const body = page.slice(page.indexOf('function groupTag(pr)'), page.indexOf('function detailColumn(it)'));
+    const COLUMN_TAG = { todo: ['idle', 'PLANLANDI'], running: ['run', 'AJANDA'], toReview: ['wait', 'İNCELEMEDE'], accepted: ['run', 'BİTTİ'] };
+    // eslint-disable-next-line no-new-func
+    const groupTag = new Function('COLUMN_TAG', `${body}; return groupTag;`)(COLUMN_TAG);
+    check('parent tag: a child in review shows İNCELEMEDE, not PLANLANDI', groupTag({ leaves: 2, bar: { accepted: 1, review: 1, running: 0, todo: 0 } })[1] === 'İNCELEMEDE');
+    check('parent tag: a child with an agent shows AJANDA', groupTag({ leaves: 2, bar: { accepted: 0, review: 0, running: 1, todo: 1 } })[1] === 'AJANDA');
+    check('parent tag: all accepted shows BİTTİ, nothing started PLANLANDI', groupTag({ leaves: 2, bar: { accepted: 2 } })[1] === 'BİTTİ' && groupTag({ leaves: 2, bar: { todo: 2 } })[1] === 'PLANLANDI');
+    check('parent tag: the detail column uses it for a parent', /const \[tone, word\] = kids\.length \? groupTag\(pr\)/.test(page));
+    check('left nav: only children with children count as sub-projects', /const groups = subs\.filter\(\(x\) => q\.children\(x\.id\)\.length\)\.length;/.test(page) && /groups \? `\$\{groups\} alt proje/.test(page));
+  }
+
   console.log(`\nshell-projeler: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

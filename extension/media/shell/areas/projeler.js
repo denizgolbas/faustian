@@ -264,7 +264,9 @@
       const q = on ? P : indexProject(p0);
       const subs = q.children(q.rootId);
       const count = q.items.filter((x) => x.id !== q.rootId && x.status !== 'dropped').length;
-      const line = subs.length ? `${subs.length} alt proje · ${count} öğe` : `${count} öğe`;
+      // A child with no children of its own is an item, not a sub-project.
+      const groups = subs.filter((x) => q.children(x.id).length).length;
+      const line = groups ? `${groups} alt proje · ${count} öğe` : `${count} öğe`;
       if (n && !on && nav.lastChild && nav.lastChild.classList.contains('sp')) { nav.append(d('gap')); }
       const row = d(`pj-p clk${on && fid === q.rootId ? ' on' : ''}`, (() => { const saved = P; P = q; const r = bigring(q.root); P = saved; return r; })(), d('grow', d('nm', p0.title), d('s', line)));
       if (on && fid !== q.rootId) { row.classList.add('on'); row.style.background = 'transparent'; row.style.boxShadow = 'none'; }
@@ -617,11 +619,20 @@
   }
 
   const COLUMN_TAG = { todo: ['idle', 'PLANLANDI'], running: ['run', 'AJANDA'], reopened: ['run', 'AJANDA'], done: ['wait', 'İNCELEMEDE'], toReview: ['wait', 'İNCELEMEDE'], accepted: ['run', 'BİTTİ'], dropped: ['idle', 'BIRAKILDI'] };
+  /** A parent's tag, from where its items are (its own status stays "todo" while they move). */
+  function groupTag(pr) {
+    const bar = pr.bar || {};
+    if (bar.running) { return COLUMN_TAG.running; }
+    if (bar.review) { return COLUMN_TAG.toReview; }
+    if (pr.leaves && bar.accepted >= pr.leaves) { return COLUMN_TAG.accepted; }
+    if (bar.accepted) { return ['run', 'SÜRÜYOR']; }
+    return COLUMN_TAG.todo;
+  }
   function detailColumn(it) {
     const col = h('aside', 'panel det');
     const kids = P.children(it.id);
     const pr = it.progress || { done: 0, total: 0 };
-    const [tone, word] = COLUMN_TAG[it.status] || COLUMN_TAG.todo;
+    const [tone, word] = kids.length ? groupTag(pr) : COLUMN_TAG[it.status] || COLUMN_TAG.todo;
     const path0 = [P.title, ...P.ancestors(it.id).filter((x) => x.id !== P.rootId).map((x) => x.title)].join(' › ');
     const hd = d('hd', d('row', h('span', { class: 'faint', style: 'font-size:12px' }, it.id === P.rootId ? P.title : path0), s('grow'), s(`tag ${tone}`, word)), h('h2', null, it.id === P.rootId ? P.title : it.title));
     if (kids.length) { const bar = d('bar grow', h('i', { style: `width:${pr.total ? (pr.done / pr.total) * 100 : 0}%;background:var(--ok)` })); hd.append(d('prog', bar, h('span', { class: 'muted', style: 'font-size:12px' }, `${pr.done} / ${pr.total}`))); }
@@ -1631,9 +1642,9 @@
     const notes = lineNotes.get(it.id) || [];
     const key = `reopen-${it.id}`;
     const nx = d('nx grow');
-    if (R.waiting.length) { nx.append('Kabul edilince sırada bekleyen ', b(R.waiting.map((x) => `${x.number} ${x.title}`.trim()).join(', ')), ' başlayabilir.'); } else { nx.append('Kabul edilince öğe biter; dalı birleştirmek sana kalır.'); }
-    nx.append(h('br'), s('faint', `Yeniden açılırsa yorumlar ${worker ? worker.nickname || 'ajana' : 'ajana'}${worker ? '\'e' : ''} gider.`));
     const can = ['done', 'toReview'].includes(it.status);
+    if (!can) { nx.append(DECIDED[it.status] || DECIDED.todo); } else if (R.waiting.length) { nx.append('Kabul edilince sırada bekleyen ', b(R.waiting.map((x) => `${x.number} ${x.title}`.trim()).join(', ')), ' başlayabilir.'); } else { nx.append('Kabul edilince öğe biter; dalı birleştirmek sana kalır.'); }
+    if (can) { nx.append(h('br'), s('faint', `Yeniden açılırsa yorumlar ${worker ? worker.nickname || 'ajana' : 'ajana'}${worker ? '\'e' : ''} gider.`)); }
     const reopenText = () => [...notes.map((x) => `- ${x.file}:${x.line} ${x.text}`), (texts.get(key) || '').trim()].filter(Boolean).join('\n');
     const reopen = btn(notes.length ? `Yeniden aç · ${notes.length} yorumla` : 'Yeniden aç', '', (e) => {
       const text = reopenText();
@@ -1647,6 +1658,8 @@
     return [reviewQueueColumn(), cen, reviewRight(it, R)];
   }
 
+  /** What the review page says once the item is no longer waiting for a decision. */
+  const DECIDED = { accepted: 'Kabul edildi; dalı birleştirmek sana kalır.', reopened: 'Yeniden açıldı; ajan üzerinde çalışıyor.', running: 'Ajan üzerinde çalışıyor; bitince burada incelenir.', dropped: 'Bu öğe bırakıldı.', todo: 'Henüz başlamadı; bitince burada incelenir.' };
   function reviewRight(it, R) {
     const col = keepScroll(h('aside', 'panel rp4'), 'review-right');
     const blk = d('blk', h('h3', null, 'İnceleyici ajan'));
@@ -1670,6 +1683,8 @@
       }
       box.append(d('row', s('grow'), btn('Sohbeti aç', 'sm ghost', () => post({ op: 'openChat', project: P.id, item: it.id, role: 'reviewer' }))));
       blk.append(box);
+    } else if (!['done', 'toReview'].includes(it.status)) {
+      blk.append(d('rvbox', d('sum', it.status === 'accepted' ? 'Öğe kabul edildi; inceleme gerekmiyor.' : 'İnceleme, ajan işini bitirince başlatılabilir.')));
     } else {
       blk.append(d('rvbox', d('sum', 'Başka bir ajan bu öğeyi ölçütlerine göre inceleyebilir; bulduklarını burada ve satırların altında görürsün.'), d('row', s('grow'), btn('İnceleyen ajan başlat', 'sm primary', () => act('askReviewer', it)))));
     }
