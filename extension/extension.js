@@ -1004,6 +1004,8 @@ async function refreshUsage(force) {
     refreshUsage.retry = setTimeout(() => { refreshUsage.retry = null; refreshUsage(); }, 75000);
   }
   if (panels) { panels.accounts.refresh(); }
+  // The new agent dialog in the shell shows the same usage.
+  if (ajanlar) { ajanlar.accountsChanged(); }
   // Jobs check an account's usage before a run starts (jobs/service.js).
   jobsWindow.quota(statuses);
   // A Claude account unused for hours shows its old reading until its key is renewed: renew it in
@@ -2294,13 +2296,31 @@ function shellAjanlarDeps(context) {
   return {
     log, strings: () => ({ lang: i18n.language(), ...i18n.all() }), entries: () => [...open.values()], topicOf: (ss) => ss.topic() || '',
     toolColor: (tool) => TOOL_COLORS[tool] || '#ff6a3d', accountName: (a) => `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, loadAccounts,
+    // The same reading the Accounts panel draws (shell/panels/common.js accountRows over statuses).
     usageOf: (a) => {
-      const status = statuses.get(a.id) || {};
-      const wins = status.windows || [];
-      const pct = (name) => { const w = wins.find((x) => x.name === name && !x.group); return w ? Math.min(100, Math.round(Number(w.percent) || 0)) : null; };
-      const full = wins.find((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt);
-      return { plan: String(status.plan || '').slice(0, 30), h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null, opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok' };
+      const status = statuses.get(a.id) || null;
+      const row = require('./shell/panels/common').accountRows({ accounts: () => [{ ...a, status }], toolName: (tool) => (TOOLS[tool] || {}).name || tool })[0] || { windows: [] };
+      const h5 = row.windows.find((w) => w.key === 'win5h' && w.name === '5 saat');
+      const week = row.windows.find((w) => w.weekly);
+      return {
+        plan: row.plan || '', h5: h5 ? h5.percent : null, week: week ? week.percent : null, windows: row.windows.slice(0, 2).map((w) => ({ name: w.name, percent: w.percent })),
+        opens: row.opens || null, full: !!row.full, signedIn: !!row.signedIn, read: !!status, expired: !!(status && status.auth === 'expired'),
+      };
     },
+    // The tool's own default model, from its settings in the account's folder.
+    defaultModel: (a) => toolDefaultModel(a),
+    // Agents' team: the faustian MCP server for agents, and whether they may start agents.
+    team: () => { const c = vscode.workspace.getConfiguration('faustian.mcp'); return { agents: c.get('agents', true), mayStart: c.get('agentsMayStart', true) }; },
+    // Whom a chat's agent may message, by list_chats' canMessage rule (remote/agents.js canReach).
+    reach: (ss) => {
+      if (ss.noTeam || ss.mcpGiven === false || !vscode.workspace.getConfiguration('faustian.mcp').get('agents', true)) { return null; }
+      const rule = vscode.workspace.getConfiguration('faustian.mcp').get('agentReach', 'ask');
+      const linked = new Set(linkedTo(ss).map((x) => x.id));
+      return [...open.values()].map((o) => o.session).filter((x) => x !== ss && ['idle', 'running', 'permission', 'starting'].includes(x.state))
+        .map((x) => ({ name: x.nickname, can: linked.has(x.id) ? true : rule === 'all' ? true : rule === 'linked' ? false : 'ask' }));
+    },
+    // "telefonda da açık": phone access is on and a phone is connected.
+    phonesOn: () => { const st = remote.statusNow ? remote.statusNow() || {} : {}; return !!st.on && (st.phones || 0) > 0; },
     lastModel: (accountId) => {
       if (!models || Date.now() - models.at > 60000) { const m = new Map(); for (const r of tokenlog.readAll()) { if (r.model) { m.set(r.account, r.model); } } models = { at: Date.now(), m }; }
       return models.m.get(accountId) || '';
@@ -2324,8 +2344,35 @@ function shellAjanlarDeps(context) {
       const pick = await vscode.window.showQuickPick(loadAccounts().filter((a) => a.id !== session.account.id).map((a) => ({ label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, id: a.id })), { placeHolder: t('chMoveAsk') });
       if (pick) { handOver(context, session, pick.id); }
     },
-    showFile: (file) => showFile(file, { preview: false }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))),
+    showFile: (file, line) => {
+      const pos = line ? new vscode.Position(line - 1, 0) : null;
+      return showFile(file, { preview: false, ...(pos ? { selection: new vscode.Range(pos, pos) } : {}) }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file)));
+    },
   };
+}
+
+/**
+ * The model a tool uses when none is picked, as its own settings in the account's folder say
+ * (Claude's settings.json, Codex's config.toml, Gemini's settings.json); '' when they say none.
+ */
+function toolDefaultModel(account) {
+  const home = account.isDefault || !account.directory ? path.join(HOME, { claude: '.claude', codex: '.codex', gemini: '.gemini', antigravity: '.gemini' }[account.tool] || '.none') : account.directory;
+  const json = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  let model = '';
+  if (account.tool === 'claude') { const j = json(path.join(home, 'settings.json')); model = j && typeof j.model === 'string' ? j.model : ''; }
+  else if (account.tool === 'codex') {
+    try {
+      const top = fs.readFileSync(path.join(home, 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
+      const m = /^\s*model\s*=\s*"([^"]+)"/m.exec(top);
+      model = m ? m[1] : '';
+    } catch { /* no settings */ }
+  } else if (account.tool === 'gemini' || account.tool === 'antigravity') {
+    const j = json(path.join(home, account.isDefault || account.tool === 'antigravity' ? '' : '.gemini', 'settings.json'));
+    model = j && j.model ? (typeof j.model === 'string' ? j.model : String(j.model.name || '')) : '';
+  }
+  // Claude's aliases as its own picker names them.
+  if (/^(opus|sonnet|haiku|fable)$/i.test(model)) { model = model[0].toUpperCase() + model.slice(1).toLowerCase(); }
+  return model.replace(/[^\w .:/-]/g, '').slice(0, 30);
 }
 
 /** The shell's pages over its areas: notes and memory (16-notlar), the first start (11-ilk-acilis). */
