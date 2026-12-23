@@ -2318,6 +2318,7 @@ function activate(context) {
     answer: (project, item, text) => { const p = workitems.projects.get(project); const it = p && p.items.find((x) => x.id === item); if (it) { workitems.act('answer', { p, it, text }); } },
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
   });
+  require('./shell/areas/isler').register(shell, { request: (...a) => jobsWindow.request(...a), onChange: jobsWindow.onChange, answer: jobsWindow.answerRun, accounts: () => loadAccounts(), toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), command: (...a) => vscode.commands.executeCommand(...a), warn: (text) => vscode.window.showWarningMessage(text), log });
   shell.activate();
   context.subscriptions.push(workitems.onChange(() => { if (shell) { shell.refresh(); } }));
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.

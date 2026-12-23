@@ -145,12 +145,32 @@ async function main() {
     check('--ember-ink is there, #c8461c in light (README open item 9)', ink && colors.get(ink.id).light === '#c8461c', ink);
     // Colours written by hand: hex colours and rgb()/rgba() outside tokens.css. An account's own
     // colour comes as data and is checked by the frame's schema, not written here.
-    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js'];
+    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js'];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);
     });
     check('no colour is written by hand in the shell or the frame', handWritten.length === 0, handWritten);
+  }
+
+  // ---- Kod: the editor's own parts restyled by the frame, only while the shell shows Kod
+  {
+    const css = fs.readFileSync(path.join(REPO, 'build', 'frame', 'faustian-frame.css'), 'utf8');
+    const kod = css.slice(css.indexOf('/* ---------- Kod'));
+    const rules = [...kod.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+    check('Kod has its own rules in the frame', rules.length >= 20, rules.length);
+    const topLevel = (sel) => { const out = ['']; let depth = 0; for (const c of sel) { if (c === '(') { depth++; } if (c === ')') { depth--; } if (c === ',' && !depth) { out.push(''); } else { out[out.length - 1] += c; } } return out; };
+    const loose = rules.filter((r) => topLevel(r.sel).some((one) => !/^\.monaco-workbench\.faustian-shell-on\.faustian-area-kod\b/.test(one.trim())));
+    check('every Kod rule needs the shell on and Kod shown, so the editor without the shell is as before', loose.length === 0, loose.map((r) => r.sel));
+    // The editor lays its parts out in script: moving or resizing them cuts off its scroll bars.
+    const sizing = rules.filter((r) => /(^|[;\s])(margin[a-z-]*|width|height|padding[a-z-]*|clip-path|--modern-ui-floating-card-[a-z-]*margin)\s*:/.test(r.body));
+    check('Kod changes no size, margin or clip of the editor\'s parts', sizing.length === 0, sizing.map((r) => r.sel));
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const dark = (id) => pkg.contributes.colors.find((c) => c.id === id).defaults.dark;
+    const theme = JSON.parse(fs.readFileSync(path.join(ROOT, 'themes', 'faustian-dark.json'), 'utf8'));
+    const colorOf = (scope) => theme.tokenColors.find((t) => [].concat(t.scope).includes(scope)).settings.foreground;
+    const syn = [['keyword', 'faustian.synKeyword'], ['string', 'faustian.synString'], ['comment', 'faustian.synComment'], ['constant.numeric', 'faustian.synNumber'], ['entity.name.function', 'faustian.synFunction']];
+    check('Faustian Dark writes code in the drawings\' syntax colours', syn.every(([scope, id]) => colorOf(scope) === dark(id)), syn.map(([scope, id]) => [scope, colorOf(scope), dark(id)]));
   }
 
   // ---- a narrow window: the bar and Pano give way in steps instead of running over each other
