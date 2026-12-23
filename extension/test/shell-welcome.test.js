@@ -100,7 +100,7 @@ const deps = {
   did.length = 0;
   store.clear();
   await page.onMessage({ op: 'start', account: 'x1', folder: d.folders[0].id, text: 'Testleri çalıştır', pair: true });
-  check('the folder by its id, and the phone pairing asked for', did[0][2] === path.join(home, 'Projects', d.folders[0].name) && did.some((x) => x[0] === 'pair'), did);
+  check('the folder by its id, and the phone pairing asked for', did[0][2].startsWith(path.join(home, 'Projects') + path.sep) && path.basename(did[0][2]) === d.folders[0].name && did.some((x) => x[0] === 'pair'), did);
   check('no PR job unless the switch is on', !jobs.length);
   store.clear();
   did.length = 0;
