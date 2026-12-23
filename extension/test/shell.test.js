@@ -147,7 +147,7 @@ async function main() {
     // colour comes as data and is checked by the frame's schema, not written here.
     const panelFiles = fs.readdirSync(path.join(ROOT, 'media', 'shell', 'panels')).filter((f) => /\.(js|css)$/.test(f)).map((f) => `extension/media/shell/panels/${f}`);
     const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js',
-      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', ...panelFiles];
+      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', 'extension/media/shell/states.css', 'extension/media/shell/states.js', 'extension/media/shell/pages/notlar.css', 'extension/media/shell/pages/notlar.js', 'extension/media/shell/pages/ilk-acilis.css', 'extension/media/shell/pages/ilk-acilis.js', 'extension/media/shell/areas/projeler.css', 'extension/media/shell/areas/projeler.js', 'extension/shell/areas/projeler.js', ...panelFiles];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);
@@ -207,6 +207,51 @@ async function main() {
     check('Pano: one column of agents under 900 px', /\.grid, \.right \{ grid-template-columns: 1fr; \}/.test(media(900)), media(900));
   }
 
+  // ---- Windows, Linux (custom title bar): the editor's menus fold into its menu button, still reachable
+  {
+    const frame = require('../../build/frame/faustian-frame.js');
+    const css = fs.readFileSync(path.join(REPO, 'build', 'frame', 'faustian-frame.css'), 'utf8');
+    const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+    const menuRules = rules.filter((r) => r.sel.split(',').some((s) => /\.menubar\s*$/.test(s.trim())));
+    check('the menu bar is never hidden with the shell (its menus would be out of reach)', menuRules.length > 0 && menuRules.every((r) => !/display:\s*none/.test(r.body) && !/visibility:\s*hidden/.test(r.body)), menuRules);
+    const cap = menuRules.map((r) => /max-width:\s*(\d+)px/.exec(r.body)).find(Boolean);
+    // The editor shows only its menu button when a quarter of its menus or fewer fit; one button is 34-40 px.
+    check('the menu bar is held to one button, so the editor folds its menus', cap && Number(cap[1]) >= 34 && Number(cap[1]) < 60, cap && cap[1]);
+    check('the hold is keyed on html.faustian-frame-on (there before the editor first lays out)', menuRules.some((r) => /^html\.faustian-frame-on /.test(r.sel) && /max-width/.test(r.body)));
+    const after = rules.find((r) => /\.menubar\s*~\s*\.faustian-left/.test(r.sel));
+    check('Faustian\'s logo and tabs come after the menu button', after && /order:\s*[3-9]/.test(after.body), after);
+    // relayoutTitleBar: the editor lays out only parts whose size changed, so the window is laid out
+    // once 1 px narrower, then at its width; the window's own innerWidth is given back as it was.
+    const win = new EventTarget();
+    let real = 1400;
+    const getter = () => real;
+    Object.defineProperty(win, 'innerWidth', { configurable: true, enumerable: true, get: getter, set: (v) => { real = v; } });
+    const seen = [];
+    win.addEventListener('resize', () => seen.push(win.innerWidth));
+    frame.relayoutTitleBar(win);
+    const back = Object.getOwnPropertyDescriptor(win, 'innerWidth');
+    check('the title bar is laid out at 1 px less, then at the real width', seen.join() === '1399,1400', seen);
+    check('the window\'s innerWidth is given back as it was', back.get === getter && back.configurable && win.innerWidth === 1400);
+    const plain = new EventTarget();
+    let n = 0;
+    plain.addEventListener('resize', () => n++);
+    frame.relayoutTitleBar(plain);
+    check('without an innerWidth to hold, one plain resize', n === 1);
+    // The menu button stands before the tabs: the left part ends further in, and the bar gives up sooner.
+    const MENU = 46;
+    const without = frame.fitBar(1400, 400, 500, 4);
+    const withMenu = frame.fitBar(1400, 400 + MENU, 500, 4);
+    check('fitBar: with the menu button the command bar moves right by half of it', withMenu.level === without.level && withMenu.shift - without.shift === MENU / 2, [without, withMenu]);
+    const clash = [1600, 1400, 1200, 1100, 1000, 900].filter((w) => {
+      const f = frame.fitBar(w, 400 + MENU, 500, 4);
+      const l = 400 + MENU - (f.level >= 3 ? 100 : 0);
+      const r = 500 - (f.level >= 1 ? 64 : 0) - Math.max(0, 4 - frame.RINGS_SHOWN[f.level]) * 28;
+      const at = w / 2 + f.shift - f.cmd / 2;
+      return at < l || at + f.cmd > w - r;
+    });
+    check('fitBar: from 900 px on the command bar clears the menu button, the tabs and the right part', clash.length === 0, clash);
+  }
+
   // ---- the bar's schema (the review's criteria): only the shell's own state is drawn
   {
     const { valid } = require('../../build/frame/faustian-frame.js');
@@ -242,6 +287,14 @@ async function main() {
     check('Kod and Pano cannot be registered', !shell.registerArea('kod', { data: () => ({}) }) && !shell.registerArea('pano', { data: () => ({}) }));
     check('an area is registered once', shell.registerArea('projeler', { data: () => ({ n: 7 }), onMessage: (m) => { got = m; } }) && !shell.registerArea('projeler', { data: () => ({}) }));
     check('a registered area is drawn', shell.drawn().join() === 'pano,projeler', shell.drawn());
+    {
+      const html = ed.panels[0].webview.html;
+      check('the shared states load before the shell page, which uses them', html.indexOf('states.js') > 0 && html.indexOf('states.js') < html.indexOf('shell.js') && /states\.css/.test(html));
+      const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'states.js'), 'utf8');
+      check('the states never build markup from text', !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(page));
+      const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
+      check('Pano draws its empty places with the shared states', !/el\('div', 'empty'/.test(shellPage) && /S\.line\(/.test(shellPage) && /S\.tile\(/.test(shellPage) && /S\.loading\(/.test(shellPage));
+    }
     check('the page loads the area file only when it exists', !/areas\/projeler\.js/.test(ed.panels[0].webview.html) === !fs.existsSync(path.join(ROOT, 'media', 'shell', 'areas', 'projeler.js')));
     ed.ran.length = 0;
     await shell.setArea('projeler');

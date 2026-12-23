@@ -2124,7 +2124,9 @@ function shellSummary() {
     const lastTool = [...ss.items].reverse().find((i) => i.kind === 'tool');
     const first = ss.items[0];
     return {
-      id: ss.id, sessionId: ss.sessionId, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state,
+      id: ss.id, sessionId: ss.sessionId, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state, accountId: String(ss.account.id || ''),
+      // Why a chat stopped (the agent's process ended or could not start): its last notice.
+      failure: ss.state === 'failed' ? String(([...ss.items].reverse().find((i) => i.kind === 'notice') || {}).text || '').slice(0, 200) : null,
       tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
@@ -2170,7 +2172,7 @@ function shellSummary() {
     return {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
       used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
-      opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok',
+      opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok', expired: status.auth === 'expired', id: String(a.id || ''),
     };
   }).slice(0, 8);
   // Today's turns and tokens, and turns per hour over the last eight hours (Pano's small charts).
@@ -2326,6 +2328,44 @@ function shellAjanlarDeps(context) {
   };
 }
 
+/** The shell's pages over its areas: notes and memory (16-notlar), the first start (11-ilk-acilis). */
+function registerShellPages(context) {
+  const { NotesPage } = require('./shell/notes');
+  const notes = new NotesPage({
+    accounts: () => loadAccounts(),
+    chats: () => [...open.values()].map(({ session: ss }) => ({
+      id: ss.id, name: ss.nickname, tool: ss.account.tool, toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
+      account: String(ss.account.label || '').slice(0, 30), color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
+      cwd: ss.cwd, startedAt: ss.items.length ? ss.items[0].time || null : null,
+      edits: ss.items.filter((i) => i.kind === 'tool' && i.toolKind === 'edit' && i.diffs && i.diffs.length).slice(-40)
+        .flatMap((i) => i.diffs.map((d) => ({ path: d.path, time: i.time || 0, added: String(d.newText).split('\n').length - (d.oldText ? String(d.oldText).split('\n').length : 0) }))),
+    })),
+    folders: () => workspacePaths(),
+    ask: (prompt) => vscode.window.showInputBox({ prompt, ignoreFocusOut: true }),
+    openChat: (id) => shellOpenChat(id),
+    refresh: () => { if (shell) { shell.refresh(); } },
+    log,
+  });
+  shell.registerPage('notlar', { label: 'Notlar ve hafıza', area: 'projeler', data: () => notes.data(), onMessage: (m) => notes.onMessage(m) });
+  const { WelcomePage } = require('./shell/welcome');
+  const welcome = new WelcomePage({
+    state: context.globalState, tools: TOOLS, which, binaryOf,
+    accounts: () => loadAccounts(), status: (id) => statuses.get(id) || {},
+    machines: () => { const m = machinesui.forChats(); return m ? m.list.map((x) => ({ name: String(x.name).slice(0, 40), online: !!x.online })) : []; },
+    folders: () => workspacePaths(),
+    start: (accountId, cwd, prompt) => { const account = loadAccounts().find((a) => a.id === accountId); return !!(account && startChat(context, account, cwd, prompt)); },
+    signIn: (accountId) => { const account = loadAccounts().find((a) => a.id === accountId); if (account) { signIn(account); } },
+    addAccount: () => addAccount(), pair: () => vscode.commands.executeCommand('faustian.remote.pair'),
+    openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+    close: () => { if (shell && shell.page === 'ilk-acilis') { shell.page = null; shell.refresh(); } },
+    refresh: () => { if (shell) { shell.refresh(); } },
+    log,
+  });
+  shell.registerPage('ilk-acilis', { label: 'İlk açılış: bulduklarım, hesaplar, ilk iş', data: () => welcome.data(), onMessage: (m) => welcome.onMessage(m) });
+  // The first start: once, with no chat open, after the shell is up.
+  if (!welcome.seen()) { setTimeout(() => { if (shell && shell.panel && !open.size && !welcome.seen()) { shell.openPage('ilk-acilis'); } }, 6500); }
+}
+
 function activate(context) {
   // In the snap, what the agents and tools start with is the user's environment, not the snap's.
   require('./snap').restoreEnv();
@@ -2383,6 +2423,8 @@ function activate(context) {
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
   ajanlar = require('./shell/areas/ajanlar').register(shell, shellAjanlarDeps(context));
+  registerShellPages(context);
+  require('./shell/areas/projeler').register(shell, { workitems, sessions: () => [...open.values()].map((o) => o.session), accounts: () => loadAccounts(), usage: () => shellSummary().accounts, decide: shellDecide, toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), log });
   shell.activate();
   context.subscriptions.push(workitems.onChange(() => { if (shell) { shell.refresh(); } }));
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.

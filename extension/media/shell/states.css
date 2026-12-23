@@ -1,0 +1,82 @@
+/* The shell's states (media/shell/states.js), as drawn in docs/plans/redesign/13-durumlar.html.
+   Colours only through the tokens of media/shared/tokens.css. */
+
+.st-tile { border-radius: 14px; border: 1px solid var(--line); background: var(--bg1); padding: 16px; position: relative; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.st-tile.ghosted::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--tx) 1.5%, transparent) 0 10px, transparent 10px 20px); }
+.st-hd { display: flex; gap: 12px; align-items: flex-start; position: relative; }
+.st-hd b { font-weight: 600; font-size: 14px; display: block; }
+.st-hd span { font-size: 12.5px; color: var(--tx2); line-height: 1.45; display: block; margin-top: 2px; }
+.st-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; font-size: 17px; flex: none; }
+.st-ic.n { background: var(--bg3); color: var(--tx2); }
+.st-ic.e { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.st-ic.w { background: color-mix(in srgb, var(--wait) 12%, transparent); color: var(--wait); }
+.st-ic.v { background: color-mix(in srgb, var(--a-violet) 13%, transparent); color: var(--a-violet); }
+.st-ic.ok { background: var(--tag-run); color: var(--ok); }
+
+.st-big { all: unset; box-sizing: border-box; margin-top: 12px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line2); padding: 11px 12px; font-size: 13.5px; color: var(--tx3); display: flex; align-items: center; gap: 8px; cursor: text; }
+.st-big:hover { border-color: color-mix(in srgb, var(--tx) 16%, transparent); }
+.st-big:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+.st-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.st-way { all: unset; box-sizing: border-box; border-radius: 11px; border: 1px solid var(--line); background: var(--bg2); padding: 10px; font-size: 12px; color: var(--tx2); line-height: 1.4; cursor: default; }
+.st-way b { display: block; color: var(--tx); font-weight: 550; font-size: 12.5px; margin-bottom: 2px; }
+.st-way.p { border-color: color-mix(in srgb, var(--ember) 45%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--ember) 8%, transparent), transparent), var(--bg2); }
+.st-way:hover { border-color: var(--line2); }
+.st-way:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+.st-lst { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; position: relative; }
+.st-li { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 6px 9px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); min-width: 0; }
+.st-li.click:hover { border-color: var(--line2); }
+.st-li.click:focus-visible { outline: 1px solid var(--ember); }
+.st-li .st-tx { flex: 1; min-width: 0; }
+.st-li .st-tx b { font-weight: 550; }
+.st-li .st-r { margin-left: auto; font: 11px var(--mono); color: var(--tx3); white-space: nowrap; }
+.st-lead { color: var(--tx2); }
+
+.st-log { margin-top: 10px; font: 11px/1.6 var(--mono); color: var(--tx3); background: var(--bg0); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; overflow-wrap: anywhere; }
+.st-log .x { color: var(--err); }
+
+.st-bars { display: grid; gap: 5px; margin-top: 10px; }
+.st-op { display: grid; grid-template-columns: 16px 110px 1fr 100px; gap: 8px; align-items: center; font-size: 12px; }
+.st-op img { width: 14px; height: 14px; }
+.st-op .bar { height: 5px; }
+.st-op .st-when { font: 11px var(--mono); color: var(--tx2); text-align: right; }
+
+.st-acts { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; align-items: center; position: relative; }
+.st-acts .btn { height: 30px; padding: 0 12px; font-size: 12.5px; }
+.st-note { color: var(--tx3); font-size: 11.5px; }
+.st-note.right { margin-left: auto; }
+.st-none { color: var(--tx3); }
+
+.st-page { padding: 18px; max-width: 720px; }
+.st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+/* Loading: grey blocks in the page's shape, a slow shine over them. */
+.st-loading { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 16px; padding: 18px; }
+.st-loading.one { grid-template-columns: minmax(0, 1fr); }
+.st-sk-col, .st-sk-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.st-sk { border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); position: relative; overflow: hidden; }
+.st-sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tx) 4%, transparent), transparent); animation: st-shine 1.6s ease-in-out infinite; }
+@keyframes st-shine { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .st-sk::after { animation: none; } }
+.st-sk-title { display: flex; flex-direction: column; gap: 8px; }
+.st-sk.h1 { width: 230px; height: 26px; border-radius: 7px; }
+.st-sk.p { width: 320px; height: 14px; border-radius: 6px; }
+.st-sk-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.st-sk.stat { height: 68px; }
+.st-sk.sec { width: 140px; height: 16px; border-radius: 6px; border: 0; }
+.st-sk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.st-sk-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.st-sk.card { height: 150px; }
+.st-sk.card.tall { height: 190px; }
+.st-sk.panel { border-radius: var(--r3); background: var(--bg1); }
+.st-sk.p1 { height: 230px; } .st-sk.p2 { height: 150px; } .st-sk.p3 { height: 120px; }
+
+@media (max-width: 1120px) { .st-loading { grid-template-columns: minmax(0, 1fr); } .st-sk-side { display: none; } }
+@media (max-width: 900px) {
+  .st-grid, .st-ways, .st-sk-two, .st-sk-three { grid-template-columns: 1fr; }
+  .st-sk-stats { grid-template-columns: repeat(2, 1fr); }
+  .st-op { grid-template-columns: 16px 90px 1fr 80px; }
+}
+.st-li .av.xs .tool { display: none; }
+.st-grid { align-items: start; }
