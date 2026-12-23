@@ -1,7 +1,8 @@
 // What the jobs, accounts, history and code screens work out from the computer's answers.
 import {
-  accountName, accountsFrom, askText, bars, byGroup, clock, emptiest, fileChanges, fillsAt, firstToFill, historyFrom,
-  jobsFrom, markOf, money, numbered, okShare, ruleText, runsFrom, todayRows, untilText, weekStrip,
+  accountName, accountsFrom, askText, bars, byGroup, clock, dayLabel, describeCron, emptiest, fileChanges, fillsAt, firstToFill,
+  freeOrder, historyFrom, jobsFrom, markOf, money, nextRows, numbered, okShare, ruleText, runsFrom, shortSchedule, todayRows,
+  trAtTime, trLocative, untilText, weekStrip,
 } from '../model';
 
 const H = 3600000;
@@ -179,4 +180,38 @@ describe('code', () => {
     expect(text).toContain('+ four');
     expect(text.endsWith('Why four?')).toBe(true);
   });
+});
+
+// ---- Direction B ----
+
+const TR = { everyDay: 'Her gün', weekdays: 'Hafta içi', everyMinutes: 'Her {0} dakikada', everyHours: 'Her {0} saatte', everyDayAt: 'Her gün {0}', weekdaysAt: 'Hafta içi her gün {0}', onDaysAt: '{0} {1}', once: 'Bir kez', daysLong: ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'] };
+
+test('a schedule in words: short for the lists, long with the time', () => {
+  expect(describeCron('0 9 * * 1-5', TR)).toEqual({ short: 'Hafta içi', long: 'Hafta içi her gün 09:00' });
+  expect(describeCron('0 2 * * *', TR)).toEqual({ short: 'Her gün', long: 'Her gün 02:00' });
+  expect(describeCron('30 17 * * 5', TR)).toEqual({ short: 'Cuma', long: 'Cuma 17:30' });
+  expect(describeCron('0 9 * * 1,3', TR).short).toBe('Pazartesi, Çarşamba');
+  expect(describeCron('*/15 * * * *', TR).long).toBe('Her 15 dakikada');
+  expect(describeCron('0 9 1 * *', TR, 'zamanlı').long).toBe('zamanlı');
+  expect(shortSchedule({ schedule: 'every weekday at 09:00', scheduleTr: 'Pzt-Cum' }, true, TR)).toBe('Hafta içi');
+  expect(shortSchedule({ schedule: 'at 18:00 on Friday', scheduleTr: 'Cum' }, true, TR)).toBe('Cuma');
+  expect(shortSchedule({ schedule: 'at 18:00 on Friday', scheduleTr: 'Cum' }, false, TR)).toBe('Friday');
+});
+
+test('the runs to come, soonest first, without paused jobs; their day in words', () => {
+  const list = jobsFrom([{ id: 'a', next: NOW + 5 * H }, { id: 'b', next: NOW + H }, { id: 'c', next: NOW + H, paused: true }]);
+  expect(nextRows(list, new Map([['a', [NOW - H, NOW + 2 * H]]]), NOW).map((r) => [r.job.id, r.at])).toEqual([['b', NOW + H], ['a', NOW + 2 * H]]);
+  const w = { todayLower: 'bugün', tomorrowLower: 'yarın', daysLower: ['pazar', 'pazartesi', 'salı', 'çarşamba', 'perşembe', 'cuma', 'cumartesi'] };
+  expect([NOW + H, NOW + DAY, NOW + 2 * DAY].map((t) => dayLabel(t, NOW, w))).toEqual(['bugün', 'yarın', 'cuma']);
+});
+
+test('Turkish endings: where, and at what time', () => {
+  expect(trLocative('Mac mini')).toBe('’de');
+  expect(trLocative('MacBook')).toBe('’ta');
+  expect(['15:00', '09:00', '08:02', '10:30', '00:00'].map(trAtTime)).toEqual(['15:00’te', '09:00’da', '08:02’de', '10:30’da', '00:00’da']);
+});
+
+test('the order of a group\'s accounts when one fills: the most free first, full ones left out', () => {
+  const list = accountsFrom([acc('a', { usage: [{ name: 'winWeek', percent: 64 }] }), acc('b', { usage: [{ name: 'winWeek', percent: 100 }] }), acc('c', { usage: [{ name: 'winWeek', percent: 22 }] })]);
+  expect(freeOrder(list).map((a) => a.id)).toEqual(['c', 'a']);
 });

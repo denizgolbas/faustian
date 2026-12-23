@@ -1,13 +1,17 @@
-// A sheet from the bottom of the screen: a menu of choices in sections, or any content.
+// A sheet from the bottom of the screen, as iOS 26 draws them (b.css .sheet): inset 8 from the
+// screen's edges, 46 round, on the raised surface, with the grab bar. A menu of choices in
+// sections, or any content. Local to B3's screens until the shared src/b/Sheet.tsx lands.
 import { useRef, type ReactNode } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { T } from '../theme';
+import { usePalette } from '../b/tokens';
+import { Icon } from './b/Icon';
 
 export interface Choice { label: string; hint?: string; checked?: boolean; danger?: boolean; pick(): void }
 export interface Section { title?: string; choices: Choice[] }
 
-export function Sheet({ open, onClose, sections, children, title }: { open: boolean; onClose(): void; sections?: Section[]; children?: ReactNode; title?: string }) {
+export function Sheet({ open, onClose, sections, children, title, testID }: { open: boolean; onClose(): void; sections?: Section[]; children?: ReactNode; title?: string; testID?: string }) {
+  const p = usePalette();
   const insets = useSafeAreaInsets();
   // On iOS what a choice opens (the photo picker, a question) cannot come up while the sheet is
   // still going down: the choice is acted on once the sheet is gone.
@@ -17,30 +21,33 @@ export function Sheet({ open, onClose, sections, children, title }: { open: bool
   };
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} onDismiss={() => { const c = picked.current; picked.current = null; c?.pick(); }}>
-      <Pressable style={sh.backdrop} onPress={onClose} accessibilityLabel="Close" />
-      <View style={[sh.sheet, { paddingBottom: insets.bottom + 12 }]}>
-        <View style={sh.grip} />
-        {title ? <Text style={sh.title}>{title}</Text> : null}
-        <ScrollView style={{ maxHeight: 520 }} contentContainerStyle={{ paddingHorizontal: 16 }}>
+      <Pressable style={[sh.backdrop, { backgroundColor: p.dark ? 'rgba(0,0,0,0.52)' : 'rgba(20,16,12,0.28)' }]} onPress={onClose} accessibilityLabel="Close" />
+      <View testID={testID} style={[sh.sheet, { backgroundColor: p.s2, borderColor: p.hair2, paddingBottom: Math.max(insets.bottom, 22) }]}>
+        <View style={[sh.grab, { backgroundColor: p.hair2 }]} />
+        {title ? <Text style={[sh.title, { color: p.tx }]}>{title}</Text> : null}
+        <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ paddingHorizontal: 22 }} bounces={false}>
           {children}
           {(sections || []).map((s, i) => (
-            <View key={i} style={{ marginBottom: 10 }}>
-              {s.title ? <Text style={sh.section}>{s.title}</Text> : null}
-              {s.choices.map((c, j) => (
-                <Pressable
-                  key={j}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: !!c.checked }}
-                  onPress={() => pick(c)}
-                  style={({ pressed }) => [sh.row, pressed && { backgroundColor: T.card }]}
-                >
-                  <Text style={[sh.check, { color: T.emberHi }]}>{c.checked ? '✓' : ''}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[sh.label, c.danger && { color: T.bad }]}>{c.label}</Text>
-                    {c.hint ? <Text style={sh.hint}>{c.hint}</Text> : null}
-                  </View>
-                </Pressable>
-              ))}
+            <View key={i} style={{ marginBottom: 12 }}>
+              {s.title ? <Text style={[sh.section, { color: p.tx2 }]}>{s.title}</Text> : null}
+              <View style={{ backgroundColor: p.s3, borderRadius: 20, overflow: 'hidden' }}>
+                {s.choices.map((c, j) => (
+                  <Pressable
+                    key={j}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: !!c.checked }}
+                    onPress={() => pick(c)}
+                    style={({ pressed }) => [sh.row, pressed && { backgroundColor: p.hair }]}
+                  >
+                    {j > 0 ? <View style={[sh.line, { backgroundColor: p.hair }]} /> : null}
+                    <View style={{ flex: 1 }}>
+                      <Text style={[sh.label, { color: c.danger ? p.err : p.tx }]}>{c.label}</Text>
+                      {c.hint ? <Text style={[sh.hint, { color: p.tx2 }]}>{c.hint}</Text> : null}
+                    </View>
+                    {c.checked ? <Icon name="check" size={22} color={p.emberTx} weight={2.4} /> : null}
+                  </Pressable>
+                ))}
+              </View>
             </View>
           ))}
         </ScrollView>
@@ -50,13 +57,13 @@ export function Sheet({ open, onClose, sections, children, title }: { open: bool
 }
 
 const sh = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: { backgroundColor: T.raise, borderTopLeftRadius: 18, borderTopRightRadius: 18, borderWidth: 1, borderColor: T.line2, paddingTop: 8 },
-  grip: { alignSelf: 'center', width: 38, height: 5, borderRadius: 3, backgroundColor: T.line2, marginBottom: 10 },
-  title: { color: T.text, fontSize: 17, fontWeight: '700', paddingHorizontal: 16, marginBottom: 8 },
-  section: { color: T.dim, fontSize: 12, fontWeight: '600', letterSpacing: 0.6, marginTop: 6, marginBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 10 },
-  check: { width: 18, fontSize: 16, fontWeight: '700' },
-  label: { color: T.text, fontSize: 16 },
-  hint: { color: T.muted, fontSize: 13, marginTop: 2 },
+  backdrop: { flex: 1 },
+  sheet: { marginHorizontal: 8, marginBottom: 8, borderRadius: 46, borderWidth: 1, paddingTop: 14, boxShadow: '0 -20px 60px -20px rgba(0,0,0,0.7)' },
+  grab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, marginBottom: 14 },
+  title: { fontSize: 22, lineHeight: 28, fontWeight: '600', fontFamily: Platform.select({ ios: 'ui-rounded' }), letterSpacing: -0.33, paddingHorizontal: 22, marginBottom: 14 },
+  section: { fontSize: 15, fontWeight: '500', marginTop: 4, marginBottom: 8, marginHorizontal: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 52, paddingVertical: 12, paddingHorizontal: 18 },
+  line: { position: 'absolute', top: 0, left: 18, right: 0, height: 1 },
+  label: { fontSize: 17, lineHeight: 22 },
+  hint: { fontSize: 14, lineHeight: 19, marginTop: 2 },
 });

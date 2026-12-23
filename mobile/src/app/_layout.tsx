@@ -58,8 +58,9 @@ export default function Layout() {
         <Stack.Screen name="permission" options={sheetOptions(p, 'fit')} />
         <Stack.Screen name="question" options={sheetOptions(p, 'full')} />
         <Stack.Screen name="full" options={sheetOptions(p, 'full')} />
-        <Stack.Screen name="chat/[key]" options={header} />
-        <Stack.Screen name="new" options={header} />
+        <Stack.Screen name="chat/[key]" />
+        <Stack.Screen name="new" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="job/[id]" />
         <Stack.Screen name="previews/[key]" options={header} />
         <Stack.Screen name="file" options={header} />
       </Stack>
