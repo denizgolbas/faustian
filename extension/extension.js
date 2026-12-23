@@ -2729,7 +2729,7 @@ function activate(context) {
   });
   ajanlar = require('./shell/areas/ajanlar').register(shell, shellAjanlarDeps(context));
   registerShellPages(context);
-  require('./shell/areas/projeler').register(shell, { workitems, sessions: () => [...open.values()].map((o) => o.session), accounts: () => loadAccounts(), usage: () => shellSummary().accounts, decide: shellDecide, toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), log });
+  require('./shell/areas/projeler').register(shell, { workitems, sessions: () => [...open.values()].map((o) => o.session), accounts: () => loadAccounts(), usage: () => shellSummary().accounts, decide: shellDecide, toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), setGroup: (id) => { const a = loadAccounts().find((x) => x.id === id); return a ? setAccountGroup(a) : undefined; }, log });
   shell.activate();
   context.subscriptions.push(workitems.onChange(() => { if (shell) { shell.refresh(); } }));
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.

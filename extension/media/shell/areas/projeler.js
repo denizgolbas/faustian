@@ -175,6 +175,8 @@
     const acc = chat && accountOf(chat.account);
     return acc ? acc.color : 'var(--a-violet)';
   }
+  /** The drawn plus of states.js (the fullwidth plus has no glyph in a plain Linux's fonts), or a plain "+". */
+  const plusIcon = () => (window.FaustianStates && window.FaustianStates.icon('plus', 14)) || '+';
   function av(chat, size, withTool) {
     const e = d(`av ${size || 'xs'}`, initials(chat.nickname || '?'));
     e.style.setProperty('--c', colorOf(chat));
@@ -252,7 +254,7 @@
   function pnav() {
     const nav = h('aside', 'panel pnav');
     keepScroll(nav, 'pnav');
-    nav.append(d('hd', s('h-label grow', 'Projeler'), h('button', { class: 'add', type: 'button', title: 'Yeni proje', onclick: () => post({ op: 'newProject' }) }, '＋')));
+    nav.append(d('hd', s('h-label grow', 'Projeler'), h('button', { class: 'add', type: 'button', title: 'Yeni proje', onclick: () => post({ op: 'newProject' }) }, plusIcon())));
     const fid = focus().id;
     const chainIds = new Set([...P.ancestors(fid).map((x) => x.id), fid]);
     D.projects.forEach((p0, n) => {
@@ -275,7 +277,7 @@
       }
       if (subs.length) { nav.append(d('gap')); }
     });
-    if (!D.projects.length) { nav.append(d('pj-empty', 'Henüz proje yok. ＋ ile bir klasörden proje başlat.')); }
+    if (!D.projects.length) { nav.append(d('pj-empty', 'Henüz proje yok. + ile bir klasörden proje başlat.')); }
     return nav;
   }
   function spRow(it, depth, on) {
@@ -292,7 +294,7 @@
   /** Left column of 4-projeler: the projects, the sub-projects of the selected one as plain lines. */
   function plist() {
     const nav = h('aside', 'panel plist');
-    nav.append(d('row', s('h-label grow', 'Projeler'), h('button', { class: 'btn ghost sm', type: 'button', onclick: () => post({ op: 'newProject' }) }, '＋')));
+    nav.append(d('row', s('h-label grow', 'Projeler'), h('button', { class: 'btn ghost sm', type: 'button', onclick: () => post({ op: 'newProject' }) }, plusIcon())));
     nav.firstChild.style.padding = '2px 10px 10px';
     const fid = focus().id;
     for (const p0 of D.projects) {
@@ -490,7 +492,7 @@
       if (P.branching === 'nested' && P.children(f.id).length) { goal.append(', her biri kendi dalında'); }
     } else if (f.branch) { goal.append(`${desc ? ' · ' : ''}dal `, s('mono', f.branch)); }
     titleBox.append(goal);
-    ph.append(d('row', titleBox, headTools('agac', isRoot ? '＋ Alt proje' : '＋ Öğe')));
+    ph.append(d('row', titleBox, headTools('agac', isRoot ? '+ Alt proje' : '+ Öğe')));
     ph.firstChild.style.alignItems = 'flex-start';
     ph.append(ruBar(f, 'margin-top:12px'), legend(f, crewText(f)));
     cen.append(ph);
@@ -515,8 +517,8 @@
     openFirst = P.under(f.id).length > 14 ? ((top.find(needsLook) || top.find((x) => P.children(x.id).length)) || {}).id || null : null;
     const walk = (id, depth) => { for (const c of P.children(id, true)) { body.append(treeRow(c, depth)); if (P.children(c.id).length && isOpen(c, depth)) { walk(c.id, depth + 1); } } };
     walk(f.id, 1);
-    if (!P.children(f.id, true).length) { body.append(d('pj-empty', `Henüz öğe yok. ${isRoot ? '＋ Alt proje' : '＋ Öğe'} ile ekle, ya da ✦ Planla ile bir planlayıcı ajana böldür.`)); }
-    const addRow = d('tr dim add clk', d('ti', s('tw'), s('num'), s('tx', isRoot ? '＋ Alt proje ya da öğe ekle…' : '＋ Öğe ekle…')), s(''), s(''), s(''), s(''));
+    if (!P.children(f.id, true).length) { body.append(d('pj-empty', `Henüz öğe yok. ${isRoot ? '+ Alt proje' : '+ Öğe'} ile ekle, ya da ✦ Planla ile bir planlayıcı ajana böldür.`)); }
+    const addRow = d('tr dim add clk', d('ti', s('tw'), s('num'), s('tx', isRoot ? '+ Alt proje ya da öğe ekle…' : '+ Öğe ekle…')), s(''), s(''), s(''), s(''));
     addRow.addEventListener('click', () => act('addChild', f));
     body.append(addRow);
     cen.append(body);
@@ -590,7 +592,7 @@
     const prs = leafs.filter((x) => x.pr).length;
     const rd = leafs.filter(ready);
     const pick = selected() || leafs.find((x) => ['running', 'reopened'].includes(x.status)) || f;
-    const plus = btn('＋ Öğe', 'sm primary', () => act('addChild', f));
+    const plus = btn('+ Öğe', 'sm primary', () => act('addChild', f));
     const all = btn('Hepsini ajanlara dağıt', 'sm', () => post({ op: 'startMany', project: P.id, items: rd.map((x) => ({ item: x.id })) }));
     all.disabled = !rd.length;
     const seg = d('seg2');
@@ -604,7 +606,7 @@
       const shown = kind === 'ok' && list.length > 4 ? list.slice(0, 3) : list;
       for (const it of shown) { col.append(boardCard(it, kind, pick.id)); }
       if (shown.length < list.length) { col.append(d('it more', d('t faint', `+${list.length - shown.length} öğe daha`))); }
-      if (kind === 'todo') { const a = h('button', { class: 'additem', type: 'button', onclick: () => act('addChild', f) }, '＋ Öğe ekle'); col.append(a); }
+      if (kind === 'todo') { const a = h('button', { class: 'additem', type: 'button', onclick: () => act('addChild', f) }, '+ Öğe ekle'); col.append(a); }
       cols.append(col);
     }
     board.append(cols);
@@ -705,7 +707,7 @@
     const cen = h('section', 'panel cen');
     const ph = d('ph sub');
     ph.append(f.id === P.rootId ? d('crumb', `${P.title} ›`) : crumb(f, false));
-    ph.append(d('row', h('h1', { class: 'grow' }, f.id === P.rootId ? P.title : f.title), headTools('harita', '＋ Öğe')));
+    ph.append(d('row', h('h1', { class: 'grow' }, f.id === P.rootId ? P.title : f.title), headTools('harita', '+ Öğe')));
     if (f.description) { ph.append(d('goal', f.description.split('\n').filter((l) => l.trim()).slice(0, 2).join(' '))); } else { ph.append(h('div', { style: 'height:8px' })); }
     const chips = d('row');
     if (f.branch || f.id === P.rootId) { chips.append(s('chip', icon('branch'), b(f.branch || P.baseBranch), f.runtime && f.runtime.base ? ` ← ${f.runtime.base}` : f.id === P.rootId ? '' : ` ← ${P.baseBranch}`)); }
@@ -725,7 +727,7 @@
   function mapCanvas(f) {
     const canvas = keepScroll(d('canvas'), `map-${f.id}`);
     const lanesOf = P.children(f.id);
-    if (!lanesOf.length) { canvas.append(d('pj-empty', 'Bu öğenin altında öğe yok. ＋ Öğe ile ekle ya da ✦ Planla ile böldür.')); return canvas; }
+    if (!lanesOf.length) { canvas.append(d('pj-empty', 'Bu öğenin altında öğe yok. + Öğe ile ekle ya da ✦ Planla ile böldür.')); return canvas; }
     const lanes = lanesOf.map((ln) => ({ ln, nodes: isLeaf(ln) ? [ln] : leaves(ln.id) }));
     const inMap = new Map();
     for (const l of lanes) { for (const n of l.nodes) { inMap.set(n.id, l); } }
@@ -1051,7 +1053,7 @@
       body.append(d('h-label rmh', 'Önceki sürümde vardı'));
       for (const x of pv.removed) { body.append(d('dr gone', d('ti', s('grip'), s('tw'), s('num'), s('tx', x.title), s('pmark rm', 'ÇIKARILDI')), s(''), s(''), s(''), s(''))); }
     }
-    const addRow = d('dr', d('ti', s('grip'), s('tw'), s('num'), h('span', { class: 'tx faint' }, '＋ Öğe ekle')), s(''), s(''), s(''), s(''));
+    const addRow = d('dr', d('ti', s('grip'), s('tw'), s('num'), h('span', { class: 'tx faint' }, '+ Öğe ekle')), s(''), s(''), s(''), s(''));
     addRow.classList.add('clk');
     addRow.addEventListener('click', () => act('addChild', f));
     body.append(addRow);
@@ -1261,7 +1263,7 @@
     }
     if (!extra.length) { wait.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Sıranın dışında beklenen bir öğe yok.')); }
     wait.append(d('note', 'Sıranın dışından bir öğeyi beklemek gerektiğinde. Haritada kesik çizgiyle görünür.'));
-    const addWait = btn(`＋ ${numText(target) || 'Öğe'} için bekleme ekle`, 'ghost', () => act('blockedBy', target));
+    const addWait = btn(`+ ${numText(target) || 'Öğe'} için bekleme ekle`, 'ghost', () => act('blockedBy', target));
     addWait.style.marginTop = '10px';
     if (target.id !== P.rootId) { wait.append(d('row', addWait)); }
     col.append(wait);
@@ -1291,13 +1293,15 @@
   /** Limit dolarsa: Faustian does not switch by itself; the emptiest other account is where you hand over to. */
   function fallbackCell(acc) {
     if (!acc) { return d('iflim'); }
-    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100).sort((x, y) => (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
+    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100 && gkey(a.group) === gkey(acc.group)).sort((x, y) => (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
     const to = others[0];
-    const e = d('iflim', to ? s('faint', 'devret → ') : s('faint', 'bekle; boş hesap yok'));
+    const e = d('iflim', to ? s('faint', 'devret → ') : s('faint', acc.group ? 'bekle; grupta boş hesap yok' : 'bekle; boş hesap yok'));
     if (to) { e.append(logo(to.tool), to.tool === acc.tool ? to.label : `${to.toolName} ${to.label}`); }
     e.title = 'Limit dolunca ajan durur; sohbeti bu hesaba sen devredersin (Özetle ya da Dökümle).';
     return e;
   }
+  /** What two group names are compared by, as accountgroups.js does ("İş" is "iş"). */
+  const gkey = (g) => String(g || '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('tr-TR');
   const toolDefault = () => h('span', { class: 'inh' }, 'aracın varsayılanı');
   function kadroRows(body) {
     const tool = P.defaults.tool;
@@ -1353,23 +1357,30 @@
     const col = keepScroll(h('aside', 'panel rp3'), 'accounts');
     const ho = handoverCard();
     if (ho) { col.append(d('blk', ho)); }
-    // Faustian has no account groups: the accounts go by their tool, as Hesaplar shows them (8).
+    // The accounts by the group the user put them in (Hesaplar sets it; an agent starts agents only
+    // with accounts of its own group). Accounts with no group come last; a click changes the group.
     const blk = d('blk', h('h3', null, 'Gruplar ve limitler', h('span', { class: 'faint', style: 'font-weight:400;font-size:11.5px;margin-left:auto' }, '5 saat · hafta')));
-    const tools = [...new Set(D.accounts.map((a) => a.tool))];
-    for (const t of tools) {
-      const list = D.accounts.filter((a) => a.tool === t);
-      blk.append(d('grp', list[0].toolName));
+    const names = [...new Map(D.accounts.filter((a) => a.group).map((a) => [gkey(a.group), a.group])).values()].sort((x, y) => x.localeCompare(y, 'tr'));
+    const sets = names.map((g) => [g, D.accounts.filter((a) => gkey(a.group) === gkey(g))]);
+    const loose = D.accounts.filter((a) => !a.group);
+    if (loose.length) { sets.push([names.length ? 'Grubu yok' : 'Hesaplar', loose]); }
+    for (const [g, list] of sets) {
+      blk.append(d('grp', g, s('faint', ` · ${list.length} hesap`)));
       for (const a of list) {
         const full = a.used >= 100;
-        blk.append(d(`ga${full ? ' full' : ''}`, logo(a.tool), d(null, a.label, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`)));
+        const row = d(`ga clk${full ? ' full' : ''}`, logo(a.tool), d(null, `${a.toolName} ${a.label}`, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`));
+        row.title = 'Grubunu değiştir';
+        row.addEventListener('click', () => post({ op: 'group', account: a.id }));
+        blk.append(row);
       }
     }
+    if (D.accounts.length && !names.length) { blk.append(d('gnote faint', 'Hesapları gruplara ayırırsan (iş, kişisel), ajanlar yalnız kendi grubundaki hesaplarla ajan başlatır. Bir hesaba tıkla.')); }
     if (!D.accounts.length) { blk.append(h('div', { class: 'faint', style: 'font-size:12px' }, 'Hesap yok.')); }
     col.append(blk);
     const rules = d('blk', h('h3', null, 'Limit dolunca'));
-    [['Ajan durur', '; sohbet ve öğesi olduğu gibi kalır.'], ['Sohbeti başka hesaba devredersin', ': Özetle (ajan devir notu yazar, bu hesaptan düşer) ya da Dökümle (kullanım harcamaz, limitteyken de çalışır).'], ['Yeni ajan devir notuyla devam eder', '; Kadro\'da Limit dolarsa sütunu en boş hesabı gösterir.']].forEach(([x, y], n) => rules.append(d('rule', s('rn', String(n + 1)), d(null, b(x), y))));
+    [['Ajan durur', '; sohbet ve öğesi olduğu gibi kalır.'], ['Sohbeti başka hesaba devredersin', ': Özetle (ajan devir notu yazar, bu hesaptan düşer) ya da Dökümle (kullanım harcamaz, limitteyken de çalışır).'], ['Yeni ajan devir notuyla devam eder', '; Kadro\'da Limit dolarsa sütunu aynı gruptaki en boş hesabı gösterir.']].forEach(([x, y], n) => rules.append(d('rule', s('rn', String(n + 1)), d(null, b(x), y))));
     col.append(rules);
-    const who = d('blk', h('h3', null, 'Kim ayarlayabilir'), d('kv2', s(null, 'Sen'), s('faint', 'hesabı, modeli, devri'), s(null, 'Planlayıcı ajan'), s('faint', 'yalnız taslağı; hesap atayamaz'), s(null, 'Ajanlar (MCP)'), s('faint', 'hesapları okur, izinle ajan başlatır')));
+    const who = d('blk', h('h3', null, 'Kim ayarlayabilir'), d('kv2', s(null, 'Sen'), s('faint', 'hesabı, grubu, modeli, devri'), s(null, 'Planlayıcı ajan'), s('faint', 'yalnız taslağı; hesap atayamaz'), s(null, 'Ajanlar (MCP)'), s('faint', 'hesapları okur; yalnız kendi grubundaki hesapla ajan başlatır')));
     who.style.borderBottom = '0';
     col.append(who);
     return col;
@@ -1706,7 +1717,7 @@
       P = null;
       page.style.gridTemplateColumns = 'minmax(0, 1fr)';
       const box = h('section', 'panel cen');
-      box.append(d('ph', h('h1', null, 'Projeler'), d('goal', 'Bir proje, bir klasördeki işi öğelere böler: her öğe kendi dalında, kendi ajanıyla yapılır; sen inceler ve kabul edersin.')), d('pj-empty', 'Henüz proje yok. Bir klasör seçip başla; istersen bir planlayıcı ajan işi senin için böler.'), d('row', btn('＋ Yeni proje', 'primary', () => post({ op: 'newProject' }))));
+      box.append(d('ph', h('h1', null, 'Projeler'), d('goal', 'Bir proje, bir klasördeki işi öğelere böler: her öğe kendi dalında, kendi ajanıyla yapılır; sen inceler ve kabul edersin.')), d('pj-empty', 'Henüz proje yok. Bir klasör seçip başla; istersen bir planlayıcı ajan işi senin için böler.'), d('row', btn('+ Yeni proje', 'primary', () => post({ op: 'newProject' }))));
       box.lastChild.style.padding = '0 14px';
       page.append(box);
       return page;

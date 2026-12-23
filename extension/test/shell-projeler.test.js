@@ -55,7 +55,7 @@ function setup() {
   let refreshed = 0;
   const shell = { area: 'projeler', areas: new Map(), registerArea(name, a) { this.areas.set(name, a); return true; }, refresh: () => { refreshed++; } };
   const deps = {
-    workitems, sessions: () => [session], accounts: () => [{ id: 'acc1', label: 'İş', tool: 'claude' }, { id: 'acc2', label: 'Ekip', tool: 'mystery' }],
+    workitems, sessions: () => [session], accounts: () => [{ id: 'acc1', label: 'İş', tool: 'claude', group: '  İş  ekibi ' }, { id: 'acc2', label: 'Ekip', tool: 'mystery' }],
     usage: () => [{ used: 3, h5: 20, week: 40 }], decide: (chat, ask, kind) => decided.push([chat, ask, kind]), toolName: (t) => (t === 'claude' ? 'Claude Code' : t), log: () => {},
   };
   const area = register(shell, deps);
@@ -266,6 +266,17 @@ async function main() {
     check('mergeUp: the draft goes into the one above, then is deleted', merge && t.calls.some((c) => c[1] === 'item.delete' && c[2].item === 'b'), t.calls);
     check('copy: only text goes to the clipboard', copied.length === 1 && copied[0] === '| a |');
     check('draft tree: drafts nested with their criteria', draftTree(t.p, 'r').length === 2 && draftTree(t.p, 'r')[0].criteria.length === 2);
+
+    // Gruplar ve limitler: each account's group, and a click opens the extension's group picker.
+    const grouped = [];
+    t.deps.setGroup = async (id) => { grouped.push(id); };
+    const gd = t.shell.areas.get('projeler').data();
+    check('kadro: each account comes with its group, as Hesaplar keeps it', gd.accounts[0].group === 'İş ekibi' && gd.accounts[1].group === '', gd.accounts);
+    send({ op: 'group', account: 'acc2' });
+    send({ op: 'group', account: 'nobody' });
+    send({ op: 'group', account: 7 });
+    await sleep(10);
+    check('group: only a known account opens the picker', grouped.length === 1 && grouped[0] === 'acc2', grouped);
 
     // A handover noted in an item's chat shows in Kadro.
     const t2 = setup();

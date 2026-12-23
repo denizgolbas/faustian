@@ -5,6 +5,7 @@
 const fs = require('fs');
 const vscode = require('vscode');
 const gitm = require('../../workitems/git');
+const groups = require('../../accountgroups');
 
 const VIEWS = ['agac', 'pano', 'harita', 'akis', 'kadro', 'planla', 'sohbet', 'inceleme'];
 /** act() names the page may ask for (workitems/window.js act). */
@@ -244,7 +245,8 @@ class ProjelerArea {
   /**
    * @param {{ refresh: () => void }} shell
    * @param {{ workitems: object, sessions: () => object[], accounts: () => object[], usage: () => object[],
-   *   decide: (chatId: string, item: string, kind: string) => void, toolName: (tool: string) => string, log: Function }} deps
+   *   decide: (chatId: string, item: string, kind: string) => void, toolName: (tool: string) => string,
+   *   setGroup?: (accountId: string) => Promise<void>, log: Function }} deps
    */
   constructor(shell, deps) {
     this.shell = shell;
@@ -287,7 +289,7 @@ class ProjelerArea {
     const usage = this.deps.usage();
     const accounts = this.deps.accounts().slice(0, 12).map((a, i) => {
       const u = usage[i] || {};
-      return { id: clip(a.id, 200), label: clip(a.label, 60), tool: a.tool, toolName: clip(toolName(a.tool), 40), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : `var(${TOOL_TOKENS[a.tool] || '--a-violet'})`, used: u.used || 0, h5: u.h5 ?? null, week: u.week ?? null, opens: u.opens || null, plan: clip(u.plan, 30) };
+      return { id: clip(a.id, 200), label: clip(a.label, 60), tool: a.tool, toolName: clip(toolName(a.tool), 40), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : `var(${TOOL_TOKENS[a.tool] || '--a-violet'})`, used: u.used || 0, h5: u.h5 ?? null, week: u.week ?? null, opens: u.opens || null, plan: clip(u.plan, 30), group: groups.clean(a.group) };
     });
     let planner = null;
     if (p && (this.sel.view === 'planla' || this.sel.view === 'sohbet')) {
@@ -696,6 +698,11 @@ class ProjelerArea {
       case 'copy': {
         // Markdown olarak kopyala: the staff table as the page wrote it.
         if (typeof m.text === 'string' && m.text.length <= 20000) { vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage('Kadro panoya kopyalandı', 2500); }
+        return;
+      }
+      case 'group': {
+        // Gruplar ve limitler: the account's group is set where Hesaplar sets it (the extension's picker).
+        if (typeof m.account === 'string' && this.deps.setGroup && this.deps.accounts().some((a) => a.id === m.account)) { Promise.resolve(this.deps.setGroup(m.account)).then(() => { if (this.shell.area === 'projeler') { this.shell.refresh(); } }, () => {}); }
         return;
       }
       case 'tell': {
