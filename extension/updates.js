@@ -9,7 +9,8 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
-const { t } = require('./i18n');
+const { t, language } = require('./i18n');
+const progress = require('./updateprogress');
 const snap = require('./snap');
 const msstore = require('./msstore');
 
@@ -57,7 +58,7 @@ function newerRelease(list, version, channel = 'build') {
 /** The download for this machine in a release, by the names the release workflow gives its files. */
 function assetFor(release) {
   const want = `-${process.platform}-${process.arch}.`;
-  const asset = (release.assets || []).find((a) => a.name.includes(want));
+  const asset = (release.assets || []).find((a) => a.name.includes(want) && !a.name.endsWith('.sha256'));
   return asset ? asset.browser_download_url : release.html_url;
 }
 
@@ -65,6 +66,103 @@ function assetFor(release) {
 function appBundle() {
   const at = vscode.env.appRoot.indexOf('.app/');
   return at < 0 ? '/Applications/Faustian.app' : vscode.env.appRoot.slice(0, at + 4);
+}
+
+/**
+ * Puts a release in place from the editor (Windows and macOS): downloads it while the progress is
+ * shown (a cancellable notification, the status bar, and the shell's bell and Ayarlar through
+ * updateprogress.js), stages it, then quits so the script can swap it in. Asked again while it
+ * runs, it brings the progress forward instead of starting a second download; asked again after
+ * the quit was called off (unsaved files), it quits again, since the script still waits.
+ * @param {{
+ *   log: (what: string, data?: object) => void, updater: () => {prepare: Function}, appRoot: string,
+ *   quit: () => Promise<any>, failed: (release: object, error: Error) => Promise<any>,
+ *   item?: vscode.StatusBarItem, restartWait?: number,
+ * }} deps `item` is the offer's status bar item, used for the progress while it runs.
+ */
+function installer(deps) {
+  const { log, appRoot } = deps;
+  const lang = () => (language() === 'tr' ? 'tr' : 'en');
+  let running = false;
+  let idleLater = null;
+  // The editor's own way to show the progress again: its notification list (the shell adds its bell).
+  const own = progress.addFocuser(async () => { await vscode.commands.executeCommand('notifications.showList'); return true; }, true);
+
+  async function install(release) {
+    const v = versionOf(release);
+    if (running) {
+      log('update already downloading: progress shown', { to: v });
+      await progress.focus();
+      return 'focused';
+    }
+    if (progress.get().phase === 'restarting' && progress.get().version === v) {
+      log('update quits again', { to: v });
+      await deps.quit();
+      return 'quit';
+    }
+    running = true;
+    clearTimeout(idleLater);
+    const ctl = new AbortController();
+    progress.setCanceller(() => ctl.abort());
+    progress.set({ phase: 'downloading', version: v, received: 0, total: 0, speed: 0, eta: null, error: '', retry: 0, wait: 0 });
+    const item = deps.item || vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 997);
+    const before = { text: item.text, tooltip: item.tooltip, command: item.command };
+    const showItem = (st) => {
+      const p = progress.percent(st);
+      item.text = st.phase === 'retrying' ? `$(sync~spin) ${v}` : `$(cloud-download) ${p == null ? progress.mb(st.received) + ' MB' : `${p}%`}${st.eta ? ` · ${progress.eta(st.eta, lang())}` : ''}`;
+      item.tooltip = progress.text(st, lang());
+      item.command = 'faustian.showUpdate';
+      item.show();
+    };
+    showItem(progress.get());
+    const watch = progress.onChange(showItem);
+    try {
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true }, async (report, token) => {
+        token.onCancellationRequested(() => ctl.abort());
+        let done = 0;
+        const tell = (st) => {
+          const p = progress.percent(st);
+          const increment = p == null ? undefined : Math.max(0, p - done);
+          if (p != null) { done = Math.max(done, p); }
+          report.report({ message: progress.text(st, lang()), increment });
+        };
+        tell(progress.get());
+        const sub = progress.onChange(tell);
+        try {
+          return await deps.updater().prepare(release, appRoot, log, {
+            signal: ctl.signal,
+            onProgress: (p) => progress.set({ phase: p.state, received: p.received, total: p.total, speed: p.speed, eta: p.eta, retry: p.retry || 0, wait: p.wait || 0, error: p.error || '' }),
+            onPhase: (phase) => progress.set({ phase }),
+          });
+        } finally { sub.dispose(); }
+      });
+    } catch (error) {
+      if (error && error.cancelled) {
+        log('update download stopped', { to: v, received: progress.get().received });
+        progress.set({ phase: 'cancelled' });
+        vscode.window.showInformationMessage(t('updateStopped', v));
+      } else {
+        log('update install failed', { error: error.message });
+        progress.set({ phase: 'failed', error: String(error.message || error) });
+        deps.failed(release, error);
+      }
+      return 'failed';
+    } finally {
+      running = false;
+      watch.dispose();
+      progress.setCanceller(null);
+      Object.assign(item, before);
+      if (!deps.item) { item.dispose(); } else if (!before.text) { item.hide(); }
+    }
+    progress.set({ phase: 'restarting' });
+    // A quit that was called off: the script gives up by itself after ten minutes, and the offer may be taken again.
+    idleLater = setTimeout(() => { if (progress.get().phase === 'restarting') { progress.set({ phase: 'idle' }); } }, deps.restartWait || 11 * 60 * 1000);
+    if (idleLater.unref) { idleLater.unref(); }
+    await deps.quit();
+    return 'installed';
+  }
+
+  return { install, busy: () => running, dispose: () => { own.dispose(); clearTimeout(idleLater); } };
 }
 
 function start(context, log) {
@@ -108,27 +206,24 @@ function start(context, log) {
 
   /** Windows and macOS: download now, replace after quit, start again. */
   const selfInstalls = process.platform === 'win32' || process.platform === 'darwin';
-  let installing = false;
-  const installItself = async (release) => {
-    if (installing) { return; }
-    installing = true;
-    log('update install', { from: version, to: versionOf(release) });
-    try {
-      const updater = require(process.platform === 'darwin' ? './macupdate' : './winupdate');
-      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: t('updateWinDownloading', versionOf(release)) }, () => updater.prepare(release, vscode.env.appRoot, log));
-    } catch (error) {
-      installing = false;
-      log('update install failed', { error: error.message });
+  const setup = selfInstalls ? installer({
+    log, item, appRoot: vscode.env.appRoot,
+    updater: () => require(process.platform === 'darwin' ? './macupdate' : './winupdate'),
+    quit: () => vscode.commands.executeCommand('workbench.action.quit'),
+    failed: async (release, error) => {
       const pick = await vscode.window.showWarningMessage(t('updateWinFailed', error.message), t('updateDownload'));
       if (pick) { await vscode.env.openExternal(vscode.Uri.parse(assetFor(release))); if (process.platform === 'darwin') { await howToInstall(); } }
-      return;
-    }
-    await vscode.commands.executeCommand('workbench.action.quit');
-    // A quit that was called off (unsaved files): the script gives up by itself, and the offer may be taken again.
-    setTimeout(() => { installing = false; }, 11 * 60 * 1000);
+    },
+  }) : null;
+  if (setup) { context.subscriptions.push(setup); }
+  const installItself = (release) => {
+    log('update install', { from: version, to: versionOf(release) });
+    return setup.install(release);
   };
 
   const offer = async () => {
+    // A download running: the click brings its progress forward, it does not ask again.
+    if (setup && setup.busy()) { await progress.focus(); return; }
     if (!found) { return; }
     if (selfInstalls) {
       const pick = await vscode.window.showInformationMessage(t('updateReady', versionOf(found), version), t('updateWinInstall'), t('updateNotes'));
@@ -150,6 +245,11 @@ function start(context, log) {
    * the answer on its own page) says only a newer release. Returns what was found, in words.
    */
   const check = async (byHand, quiet) => {
+    // While a release is being downloaded nothing is looked for: the answer is where it stands.
+    if (setup && setup.busy()) {
+      if (byHand && !quiet) { await progress.focus(); }
+      return { state: 'busy', text: progress.text(progress.get(), language() === 'tr' ? 'tr' : 'en') };
+    }
     if (!byHand && !vscode.workspace.getConfiguration('faustian').get('checkForUpdates', true)) { item.hide(); return undefined; }
     let result;
     try {
@@ -189,4 +289,4 @@ function start(context, log) {
   );
 }
 
-module.exports = { start, newerRelease, installed };
+module.exports = { start, newerRelease, installed, installer, assetFor };
