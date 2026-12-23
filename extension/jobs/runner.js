@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const platform = require('../platform');
 const { lineReader } = require('../remote/lines');
+const pages = require('../remote/pages');
 const i18n = require('../i18n');
 const { AgentSession } = require('../session');
 const agents = require('../core/agents');
@@ -139,6 +140,8 @@ async function reply(m) {
   if (!session) { return no(i18n.t('jobStarting')); }
   switch (m.kind) {
     case 'full': return { ok: true, data: { type: 'update', full: true, ...snapshot(true) } };
+    case 'tail': return { ok: true, data: pages.tailOf(snapshot(true), m.n) };
+    case 'earlier': { const page = pages.pageBefore(session.items, m.before, m.n); return page ? { ok: true, data: page } : no('gone'); }
     case 'transcript': return { ok: true, data: transcript(session, m) };
     case 'post': return post(m.msg || {}, m.device ? `phone ${m.device}` : m.by || 'phone');
     case 'decide': {

@@ -11,6 +11,7 @@ const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
 const { lineReader } = require('./lines');
+const pages = require('./pages');
 const { transcript } = require('../link/transcript');
 const platform = require('../platform');
 const { shownStatus } = require('../usage');
@@ -234,6 +235,19 @@ async function answer(m) {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
         return { ok: true, data: { type: 'update', full: true, ...session.snapshot(true) } };
+      }
+      // A phone opening a chat: its end only, which costs the same however long the chat is;
+      // the earlier items come in pages when the phone scrolls up to them (remote/pages.js).
+      case 'tail': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        return { ok: true, data: pages.tailOf(session.snapshot(true), m.n) };
+      }
+      case 'earlier': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        const page = pages.pageBefore(session.items, m.before, m.n);
+        return page ? { ok: true, data: page } : { ok: false, error: 'gone' };
       }
       case 'post': {
         const session = host.sessionOf(m.chat);

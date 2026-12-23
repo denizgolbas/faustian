@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const zlib = require('zlib');
 const ws = require('./ws');
 const { lineReader } = require('./lines');
+const pages = require('./pages');
 const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
@@ -69,7 +70,9 @@ const PHONE_API = 2;
  * (mobile/src/chat/model.ts KNOWN_UI) says when the computer is ahead of what it draws.
  */
 const PHONE_UI = 1;
-const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history'];
+// `earlier`: a phone that says `page` in `auth` gets a chat's end only, and asks for earlier items
+// in pages (`{ t: 'earlier', chat, before, n }`) as it scrolls up to them.
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history', 'earlier'];
 /**
  * The job operations a phone may ask for (`job`), as docs/plans/jobs.md's "Who may do what" table
  * has it: list, read, history, run now, cancel, pause and resume; never create, change or delete.
@@ -382,7 +385,10 @@ function onUpgrade(req, socket, head) {
 
 /** Messages longer than this go compressed to a phone that can unpack them. */
 const PACK_FROM = 4096;
-/** A chat longer than this goes to a phone in two parts: this many of its last items, then the rest. */
+/**
+ * For a phone that says `tail` but not `page` (an older page or app): a chat longer than this goes
+ * in two parts, this many of its last items, then the rest.
+ */
 const TAIL_FIRST = 60;
 
 /**
@@ -420,6 +426,8 @@ function onPhone(conn) {
       phone.packs = m.z === true;
       // ...and one whose chat screen takes a chat's end first and the rest after it.
       phone.tails = m.tail === true;
+      // ...and one that takes only a chat's end, and asks for the items before it page by page.
+      phone.pages = m.page === true;
       phone.device.lastSeen = Date.now();
       if (phone.client) { phone.device.client = phone.client; }
       saveDevices();
@@ -571,6 +579,30 @@ function unfollow(chatKey) {
   if (n <= 0) { w.win.follows.delete(w.chat); toWindow(w.win, { t: 'follow', chat: w.chat, on: false }); } else { w.win.follows.set(w.chat, n); }
 }
 
+/** Whether a window's answer says it does not know what it was asked (a window of an older build). */
+const unknownAsk = (answer) => !answer.ok && answer.error !== 'the window did not answer' && answer.error !== 'no such chat';
+
+/**
+ * A chat's end for a phone (remote/pages.js tailOf). A window of an older build does not know
+ * `tail`: its whole chat is asked for and cut here, so the phone gets the same either way.
+ */
+async function chatTail(w, n) {
+  const answer = await ask(w.win, { kind: 'tail', chat: w.chat, n });
+  if (answer.ok || !unknownAsk(answer)) { return answer; }
+  const full = await ask(w.win, { kind: 'full', chat: w.chat });
+  return full.ok ? { ok: true, data: pages.tailOf(full.data, n) } : full;
+}
+
+/** A page of a chat's items before the item `before` (remote/pages.js pageBefore), the same way. */
+async function chatEarlier(w, before, n) {
+  const answer = await ask(w.win, { kind: 'earlier', chat: w.chat, before, n });
+  if (answer.ok || !unknownAsk(answer) || answer.error === 'gone') { return answer; }
+  const full = await ask(w.win, { kind: 'full', chat: w.chat });
+  if (!full.ok) { return full; }
+  const page = pages.pageBefore(Array.isArray(full.data.items) ? full.data.items : [], before, n);
+  return page ? { ok: true, data: page } : { ok: false, error: 'gone' };
+}
+
 async function onPhoneMessage(phone, m) {
   // A window's answer carries its own request id; the phone's id goes last so it is the one kept.
   const reply = (data) => sendPhone(phone, { ...data, t: 'reply', id: m.id });
@@ -580,7 +612,8 @@ async function onPhoneMessage(phone, m) {
   phone.posts = phone.posts.filter((t) => now - t < 10000);
   // Reading a project is not counted: a project shown on the phone is read again when it changes.
   const reading = m.t === 'op' && workitems.PHONE_OPS[m.name] === 'see';
-  if (m.t !== 'follow' && m.t !== 'unfollow' && m.t !== 'list' && m.t !== 'simAck' && !reading) {
+  // Pages of a chat's earlier items are reading too: scrolling up a long chat asks for many.
+  if (m.t !== 'follow' && m.t !== 'unfollow' && m.t !== 'list' && m.t !== 'simAck' && m.t !== 'earlier' && !reading) {
     if (phone.posts.length >= 30) { reply({ ok: false, error: 'too many requests' }); return; }
     phone.posts.push(now);
   }
@@ -606,25 +639,52 @@ async function onPhoneMessage(phone, m) {
       if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
       if (!phone.follows.has(m.chat)) { phone.follows.add(m.chat); follow(m.chat); }
       const asked = Date.now();
+      // A phone that pages gets the chat's end only: the window reads nothing of the rest, and the
+      // phone has something to show at once however long the chat is.
+      if (phone.pages) {
+        const part = await chatTail(w, pages.TAIL);
+        const windowMs = Date.now() - asked;
+        if (part.ok) {
+          const bytes = sendPhone(phone, { t: 'update', chat: m.chat, msg: part.data });
+          log('phone chat opened', { device: phone.device.id, items: part.data.order.length, sent: part.data.items.length, bytes, first: bytes, firstMs: Date.now() - asked, packed: !!phone.packs, paged: true, windowMs });
+        }
+        reply({ ok: part.ok, error: part.error });
+        return;
+      }
       const full = await ask(w.win, { kind: 'full', chat: w.chat });
+      const windowMs = Date.now() - asked;
       if (full.ok) {
         const all = Array.isArray(full.data.items) ? full.data.items : [];
         const order = Array.isArray(full.data.order) ? full.data.order : [];
         let first = 0;
+        let firstMs = 0;
         let bytes = 0;
         if (phone.tails && all.length > TAIL_FIRST && order.length === all.length) {
           // The end of the chat first, which is what the phone shows, so it is there at once; the
           // items before it follow as an ordinary round of changes that says how many it puts above.
           const cut = all.length - TAIL_FIRST;
           first = sendPhone(phone, { t: 'update', chat: m.chat, msg: { ...full.data, order: order.slice(cut), items: all.slice(cut) } });
+          firstMs = Date.now() - asked;
           bytes = first + sendPhone(phone, { t: 'update', chat: m.chat, msg: { type: 'update', full: false, meta: full.data.meta, order, items: all.slice(0, cut), earlier: cut } });
         } else {
-          bytes = sendPhone(phone, { t: 'update', chat: m.chat, msg: full.data });
+          bytes = first = sendPhone(phone, { t: 'update', chat: m.chat, msg: full.data });
+          firstMs = Date.now() - asked;
         }
-        // How long the window took and how much went out: what a slow opening is made of.
-        log('phone chat opened', { device: phone.device.id, items: all.length, bytes, ...(first ? { first } : {}), packed: !!phone.packs, windowMs: Date.now() - asked });
+        // How long the window took, how much went out, and how long until the first of it did:
+        // what a slow opening is made of.
+        log('phone chat opened', { device: phone.device.id, items: all.length, bytes, first, firstMs, packed: !!phone.packs, paged: false, windowMs });
       }
       reply({ ok: full.ok, error: full.error });
+      return;
+    }
+    // A page of the items before the ones a paging phone has (`before`: the id of its earliest).
+    case 'earlier': {
+      const w = windowOf(m.chat);
+      if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
+      const asked = Date.now();
+      const part = await chatEarlier(w, String(m.before || ''), pages.count(m.n, pages.PAGE));
+      const bytes = reply({ ok: part.ok, error: part.error, data: part.data });
+      if (part.ok) { log('phone chat page', { device: phone.device.id, sent: part.data.items.length, before: part.data.before, bytes, windowMs: Date.now() - asked }); }
       return;
     }
     case 'unfollow': if (phone.follows.delete(m.chat)) { unfollow(m.chat); } reply({ ok: true }); return;
