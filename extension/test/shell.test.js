@@ -157,8 +157,8 @@ async function main() {
 
   // ---- every area's CSS is loaded into the one shell page: its rules stay under the area's root
   {
-    // TODO: remove each exception once that area scopes its rules (the Projeler and Ajanlar branches).
-    const UNSCOPED = new Set(['projeler.css', 'ajanlar.css']);
+    // TODO: remove the exception once Projeler scopes its rules (the Projeler branch).
+    const UNSCOPED = new Set(['projeler.css']);
     const dir = path.join(ROOT, 'media', 'shell', 'areas');
     const loose = [];
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.css'))) {
@@ -189,6 +189,8 @@ async function main() {
     check('the check finds loose rules (the known exceptions have some)', loose.length > 0 || UNSCOPED.size === 0);
     const page = fs.readFileSync(path.join(dir, 'isler.js'), 'utf8');
     check('İşler\'s page puts its root class on what it draws', /el\('div', '[^']*\bisler\b[^']*'\)/.test(page));
+    const ajanlar = fs.readFileSync(path.join(dir, 'ajanlar.js'), 'utf8');
+    check('Ajanlar\'s page puts its root class on its pages, its chat frames\' box and the new agent dialog', /el\('div', `ajanlar \$\{cls\}`\)/.test(ajanlar) && /el\('div', 'ajanlar a-chatbox'\)/.test(ajanlar) && /el\('div', 'ajanlar na-scrim'\)/.test(ajanlar) && !/document\.body\.append\((?!box\)|scrim\))/.test(ajanlar));
   }
 
   // ---- Kod: the editor's own parts restyled by the frame, only while the shell shows Kod
