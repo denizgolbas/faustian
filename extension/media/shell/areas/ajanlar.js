@@ -1026,21 +1026,24 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
       // The bars: the 5-hour window and the week, as the Accounts panel reads them; else the first two it has.
       const bars = el('div', 'b');
       const vals = a.h5 != null || a.week != null ? [a.h5, a.week] : (a.windows || []).map((w) => w.percent);
+      // Each bar with its percentage beside it; "—" where it cannot be read.
       for (const v of [vals[0], vals[1]]) {
+        const w = el('div', 'bw');
         const bar = el('div', `bar${v == null ? ' none' : ''}`);
         const i = el('i');
         i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
         i.style.background = v >= 100 ? 'var(--err)' : a.color;
         bar.append(i);
-        if (v != null) { bar.title = `%${v}`; }
-        bars.append(bar);
+        w.append(bar, el('span', `pc${v == null ? ' none' : v >= 100 ? ' full' : ''}`, v == null ? '—' : `%${v}`));
+        bars.append(w);
       }
       const m = el('div', 'm');
       const opens = a.opens ? `${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}` : '';
       const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
         : a.read === false ? el('span', null, 'Okunuyor…')
           : !a.signedIn ? el('span', null, a.expired ? 'Oturum süresi doldu' : 'Oturum yok')
-            : el('span', null, a.running ? `${a.running} ajan çalışıyor` : 'Boşta');
+            : vals[0] == null && vals[1] == null ? el('span', null, 'kullanımı okunamıyor')
+              : el('span', null, a.running ? `${a.running} ajan çalışıyor` : 'Boşta');
       const right = LIMIT_FULL(a) ? el('span', null, opens) : el('span', a.modelKnown === false ? 'faint' : null, a.model || 'varsayılan model');
       m.append(left, right);
       card.append(t, bars, m);

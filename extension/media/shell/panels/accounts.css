@@ -25,7 +25,13 @@
 .layer-accounts .a-lg i { width: 10px; height: 3px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: middle; }
 .layer-accounts .a-fcempty { color: var(--tx3); font-size: 12px; padding: 18px 0 8px; }
 
-.layer-accounts .a-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 20px; flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+.layer-accounts .a-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 20px 28px; flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+/* The list and the right column scroll inside the window: a scroll bar that stays, and the last line
+   fades out at the bottom edge instead of being cut there (the bottom padding clears the fade at the end).
+   The page's inherited scrollbar-color would make the bar an overlay that shows only while scrolling. */
+.layer-accounts .a-groups, .layer-accounts .a-rp { mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent); scrollbar-color: auto; }
+.layer-accounts .a-groups::-webkit-scrollbar, .layer-accounts .a-rp::-webkit-scrollbar { width: 8px; background: transparent; }
+.layer-accounts .a-groups::-webkit-scrollbar-thumb, .layer-accounts .a-rp::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 4px; }
 .layer-accounts .a-grp { --g: var(--a-blue); border-radius: 14px; border: 1px solid color-mix(in srgb, var(--g) 25%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--g) 5%, transparent), transparent 120px), var(--bg1); display: flex; flex-direction: column; gap: 8px; padding: 12px; align-self: start; }
 .layer-accounts .a-gh { display: flex; align-items: center; gap: 8px; padding: 2px 2px 4px; }
 .layer-accounts .a-gh b { font-weight: 600; }
@@ -45,6 +51,7 @@
 .layer-accounts .a-win .bar { height: 5px; }
 .layer-accounts .a-win .r { font: 11px var(--mono); color: var(--tx2); text-align: right; white-space: nowrap; }
 .layer-accounts .a-win .r.full { color: var(--err); }
+.layer-accounts .a-win .r.none { color: var(--tx3); }
 .layer-accounts .a-ags { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 11.5px; color: var(--tx3); }
 .layer-accounts .a-agn { margin-left: 4px; }
 .layer-accounts .a-ac .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -52,7 +59,7 @@
 .layer-accounts .a-ac.out { opacity: .62; }
 .layer-accounts .tag.a-err { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
 
-.layer-accounts .a-rp { display: flex; flex-direction: column; overflow-y: auto; min-height: 0; }
+.layer-accounts .a-rp { display: flex; flex-direction: column; overflow-y: auto; min-height: 0; padding-bottom: 20px; }
 .layer-accounts .a-blk { padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .layer-accounts .a-blk:last-child { border-bottom: 0; }
 .layer-accounts .a-blk h3 { font-size: 12.5px; font-weight: 600; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
@@ -68,7 +75,9 @@
 .layer-accounts .a-swb.on { box-shadow: 0 0 0 2px var(--bg1), 0 0 0 3px var(--tx); }
 .layer-accounts .a-read { font-size: 12.5px; }
 
-@media (max-width: 1200px) { .layer-accounts .a-main { grid-template-columns: minmax(0, 1fr); height: auto; } .layer-accounts .a-cen { overflow: visible; } }
+@media (max-width: 1200px) { .layer-accounts .a-main { grid-template-columns: minmax(0, 1fr); height: auto; } .layer-accounts .a-cen { overflow: visible; } .layer-accounts .a-groups, .layer-accounts .a-rp { mask-image: none; } }
+/* A laptop's height (900 px and less): tighter around the title and the forecast, so more of the accounts show. */
+@media (max-height: 940px) { .layer-accounts .a-fc { margin-top: 10px; padding: 10px 14px 6px; } .layer-accounts .a-ph { padding: 12px 20px 10px; } }
 @media (max-width: 900px) { .layer-accounts .a-groups { grid-template-columns: 1fr; } }
 
 /* groups: columns to drag accounts between, the group's rules on the right */
