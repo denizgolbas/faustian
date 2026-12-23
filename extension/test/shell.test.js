@@ -403,6 +403,13 @@ async function main() {
     check('Hesaplar: the right column scrolls', /overflow-y: auto/.test(rule(acc, '.layer-accounts .a-rp')) && /min-height: 0/.test(rule(acc, '.layer-accounts .a-rp')));
     const cue = rule(acc, '.layer-accounts .a-groups, .layer-accounts .a-rp');
     check('Hesaplar: the scroll shows (a bar that stays, the bottom fades instead of a cut card)', /scrollbar-color: auto/.test(cue) && /mask-image: linear-gradient\(to bottom/.test(cue) && /::-webkit-scrollbar-thumb/.test(acc), cue);
+    const w = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'pages', 'ilk-acilis.css'), 'utf8');
+    check('first start: the page is the window\'s height, not at least it', /(^|[;\s])height: max\(100vh, \d+px\)/.test(rule(w, '.w-wrap')), rule(w, '.w-wrap'));
+    const cols = rule(w, '.w-cols');
+    check('first start: the columns take what is left, with no fixed minimum', /flex: 1 1 0/.test(cols) && /min-height: 0/.test(cols) && !/min-height: [1-9]/.test(cols), cols);
+    check('first start: a column scrolls when its content is taller', /overflow-y: auto/.test(rule(w, '.w-st')) && /min-height: 0/.test(rule(w, '.w-st')));
+    check('first start: only the lists give up height, their boxes keep theirs', /flex: none/.test(rule(w, '.w-st > *')) && /flex: 0 1 auto/.test(rule(w, '.w-st > .w-list, .w-st > .w-gbs')) && /flex: none/.test(rule(w, '.w-wrap .w-gbs > *')));
+    check('first start: one column under 1100 px goes back to the page scrolling', /@media \(max-width: 1100px\) \{[^\n]*height: auto; min-height: 100vh;/.test(w));
   }
 
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
