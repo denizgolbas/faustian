@@ -11,7 +11,7 @@ import { alpha, Button, Card, Glass, GlassButton, Group, Icon, Note, Pill, Pulse
 import { Sheet } from '../../chat/Sheet';
 import { CW } from '../../chat/text';
 import { errorOf, jobOp, useAccounts, useJob } from '../../jobs/api';
-import { accountName, clock, describeCron, jobsFrom, money, weekStrip, whenOf, type DayCell, type RunLine } from '../../jobs/model';
+import { accountName, clock, jobsFrom, localSchedule, money, weekStrip, whenOf, type DayCell, type RunLine } from '../../jobs/model';
 import { IS_TR, J, say } from '../../jobs/words';
 import { useLink } from '../../state';
 
@@ -34,8 +34,10 @@ export default function Job() {
   const summary = job ? jobsFrom([job])[0] : null;
   const account = summary ? (accounts || []).find((a) => a.id === summary.account) || null : null;
   const cron = job && job.definition && job.definition.schedule ? String(job.definition.schedule.cron || '') : '';
-  const kicker = summary ? describeCron(cron, J, IS_TR ? summary.scheduleTr : summary.schedule).long : '';
+  const tz = job && job.definition && job.definition.schedule ? String(job.definition.schedule.tz || 'local') : 'local';
   const nextRuns: number[] = job && Array.isArray(job.nextRuns) ? job.nextRuns.filter((t: unknown) => typeof t === 'number') : [];
+  // On this phone's clock, as İşler shows the runs; the schedule's own zone follows when it differs.
+  const kicker = summary ? localSchedule(cron, tz, nextRuns[0] || summary.next, J, { fallback: IS_TR ? summary.scheduleTr : summary.schedule, computer: current?.name, now }) : '';
   const week = weekStrip(now, runs || [], nextRuns);
   const liveChat = summary ? summary.running.find((r) => r.chat)?.chat || null : null;
 
@@ -50,7 +52,7 @@ export default function Job() {
       const skipped = r.data && r.data.status === 'skipped';
       Alert.alert(summary.name, skipped ? say(J.runSkipped, String(r.data.reason || '')) : J.runAsked);
     }
-    setNow(Date.now());
+    setNow(() => Date.now());
     refresh();
   };
 

@@ -370,6 +370,78 @@ export function describeCron(cron: string, w: ScheduleWords, fallback = ''): { s
   return { short: fallback, long: fallback };
 }
 
+/** A zone's offset from UTC at `t`, in minutes (Intl); null for a zone this phone does not know. */
+export function zoneOffset(tz: string, t: number): number | null {
+  try {
+    const p: Record<string, number> = {};
+    for (const part of new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(new Date(t))) { p[part.type] = Number(part.value); }
+    const wall = Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute);
+    if (!Number.isFinite(wall)) { return null; }
+    return Math.round((wall - Math.floor(t / 60000) * 60000) / 60000);
+  } catch {
+    return null;
+  }
+}
+
+/** This phone's offset from UTC at `t`, in minutes. */
+const phoneOffset = (t: number) => -new Date(t).getTimezoneOffset();
+
+/**
+ * How many minutes this phone's clock is ahead of a schedule's zone (jobs.get `definition.schedule`):
+ * from the zone's offset when it is a named zone, else (`local`, the computer's own clock, which
+ * the phone cannot name) from `at`, a run the computer worked out, against the cron's time of day.
+ * 0 when they agree or nothing tells.
+ */
+export function zoneGap(cron: string, tz: string, at: number | null, now = Date.now(), local: (t: number) => number = phoneOffset): number {
+  if (tz && tz !== 'local') {
+    const t = at || now;
+    const zone = zoneOffset(tz, t);
+    if (zone !== null) { return local(t) - zone; }
+  }
+  const [mi, h] = String(cron || '').trim().split(/\s+/);
+  if (!at || !/^\d+$/.test(mi || '') || !/^\d+$/.test(h || '')) { return 0; }
+  const wall = Math.floor(at / 60000) + local(at);
+  const gap = ((wall - (Number(h) * 60 + Number(mi))) % 1440 + 1440) % 1440;
+  return gap > 720 ? gap - 1440 : gap;
+}
+
+/**
+ * A cron line moved by `gap` minutes onto this phone's clock: the time of day, and the weekdays
+ * when the move crosses midnight. Lines with no single time of day (every 15 minutes) stay.
+ */
+export function shiftCron(cron: string, gap: number): string {
+  const f = String(cron || '').trim().split(/\s+/);
+  if (!gap || f.length !== 5) { return cron; }
+  const [mi, h, d, mo, wd] = f;
+  if (!/^\d+$/.test(mi) || !/^\d+$/.test(h) || d !== '*' || mo !== '*') { return cron; }
+  const at = Number(h) * 60 + Number(mi) + gap;
+  const day = Math.floor(at / 1440);
+  const m = ((at % 1440) + 1440) % 1440;
+  let days = wd;
+  if (day && !['*', '0-6', '1-7'].includes(wd)) {
+    const list = daysOf(wd === 'MON-FRI' ? '1-5' : wd);
+    if (!list) { return cron; }
+    days = list.map((x) => (((x + day) % 7) + 7) % 7).sort((a, b) => a - b).join(',');
+  }
+  return `${m % 60} ${Math.floor(m / 60)} * * ${days}`;
+}
+
+/**
+ * The long schedule of a job on this phone's clock, as the lists show its runs; when the schedule's
+ * own zone keeps another time, that time and the zone's name follow (`zoneAt`: "{0} saatiyle {1}").
+ */
+export function localSchedule(cron: string, tz: string, at: number | null, w: ScheduleWords & { zoneAt: string }, opts: { fallback?: string; computer?: string; now?: number; local?: (t: number) => number } = {}): string {
+  const gap = zoneGap(cron, tz, at, opts.now, opts.local);
+  const own = describeCron(cron, w, opts.fallback || '').long;
+  if (!gap) { return own; }
+  const here = describeCron(shiftCron(cron, gap), w, '').long;
+  const [mi, h] = cron.trim().split(/\s+/);
+  if (!here) { return own; }
+  const zone = tz && tz !== 'local' ? tz.split('/').pop()!.replace(/_/g, ' ') : opts.computer || '';
+  const fill = (t: string, ...a: string[]) => t.replace(/\{(\d)\}/g, (_, i) => a[Number(i)] ?? '');
+  return zone ? `${here} · ${fill(w.zoneAt, zone, `${pad2(h)}:${pad2(mi)}`)}` : here;
+}
+
 /** The weekdays of a cron field ("5", "1,3", "1-3"), Sunday 0; null when it is something else. */
 function daysOf(field: string): number[] | null {
   const out: number[] = [];
