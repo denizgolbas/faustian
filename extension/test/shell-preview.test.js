@@ -105,7 +105,8 @@ async function main() {
     preview.show(chat, [], undefined, null, null);
     check('a chat with nothing to show still gets the preview in the column (its + Tarayıcı), and no tab is made', !!preview.panel && preview.panel instanceof PreviewHost && created.length === 0);
     const mount = shell.posted.find((m) => m.op === 'pvMount');
-    check('the shell page is told to mount it: scoped styles, the scripts in order, the module, words, pdf.js', mount && mount.css.includes(BOX) && mount.scripts.length === SCRIPTS.length && mount.scripts[0].endsWith('/media/md.js') && mount.scripts[4].endsWith('/media/browsercard.js') && mount.module.endsWith('/media/previewview.js') && mount.strings.lang === 'tr' && typeof mount.strings.browserTitle === 'string' && mount.globals.PDFJS_URL.endsWith('pdf.min.mjs'), mount && { ...mount, css: mount.css.length });
+    const fw = (u) => String(u).replace(/\\/g, '/'); // the fake vscode keeps Windows separators in file URIs
+    check('the shell page is told to mount it: scoped styles, the scripts in order, the module, words, pdf.js', mount && mount.css.includes(BOX) && mount.scripts.length === SCRIPTS.length && fw(mount.scripts[0]).endsWith('/media/md.js') && fw(mount.scripts[4]).endsWith('/media/browsercard.js') && fw(mount.module).endsWith('/media/previewview.js') && mount.strings.lang === 'tr' && typeof mount.strings.browserTitle === 'string' && mount.globals.PDFJS_URL.endsWith('pdf.min.mjs'), mount && { ...mount, css: mount.css.length });
     shell.posted.length = 0;
     shell.provider.onMessage({ op: 'pv', msg: { type: 'ready' } });
     const state = shell.posted.find((m) => m.op === 'pv' && m.msg.type === 'state');
