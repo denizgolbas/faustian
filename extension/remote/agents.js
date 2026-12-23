@@ -379,6 +379,34 @@ function create(hub) {
     return answer;
   }
 
+  /** Agents started by agents: `{folder, project, at}`, kept an hour, for the cap per work group. */
+  let starts = [];
+  const STARTS_KEPT = 60 * 60 * 1000;
+
+  /**
+   * The work group a start by an agent goes into, counted across all its chats and windows: the
+   * caller's work-item project when the folder is one of its folders, else the folder tree. Gives
+   * the group's key, the ages of the starts into it in the last hour, and how many of its agents
+   * are busy now (running, waiting for permission, starting).
+   */
+  function groupOf(w, folder) {
+    const me = entry(w.key);
+    const work = me ? workOf(me.sessionId) : null;
+    const project = work && work.folders.some((f) => platform.isInside(folder, f)) ? work.project : '';
+    const inGroup = (cwd, sessionId) => {
+      if (project) { const other = workOf(sessionId); if (other && other.project === project) { return true; } }
+      return platform.sameWorkFolder(cwd, folder);
+    };
+    // A folder tree's key: the widest folder of it that holds the start's folder.
+    const tops = [folder, ...allChats().map((x) => x.cwd).filter((c) => c && platform.sameWorkFolder(c, folder) && platform.isInside(folder, c))];
+    const key = project ? `project:${project}` : `folder:${platform.pathKey(tops.sort((a, b) => a.length - b.length)[0])}`;
+    const now = Date.now();
+    starts = starts.filter((x) => now - x.at < STARTS_KEPT);
+    const startAges = starts.filter((x) => (project && x.project === project) || platform.sameWorkFolder(x.folder, folder)).map((x) => now - x.at);
+    const running = allChats().filter((x) => ['running', 'permission', 'starting'].includes(x.state) && inGroup(x.cwd, x.sessionId)).length;
+    return { key, project, startAges, running };
+  }
+
   /** The folders of the work-item project an agent's chat is bound to (its own new agents there are the same work). */
   function workFoldersOf(w) {
     const me = entry(w.key);
@@ -391,16 +419,18 @@ function create(hub) {
     const editors = [...windows.values()].filter((x) => !x.runner);
     const win = w.kind === 'chat' ? w.win : editors.find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || editors[0];
     if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+    const group = w.kind === 'chat' && typeof args.folder === 'string' && args.folder ? groupOf(w, require('path').resolve(platform.expandHome(args.folder, require('os').homedir()))) : null;
     const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait } : null;
     if (msg) { messages.set(msg.id, msg); }
     const answer = await ask(win, {
       kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
-      from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w), pendingAges: pendingAges(w), workFolders: workFoldersOf(w) } : {}),
+      from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w), pendingAges: pendingAges(w), workFolders: workFoldersOf(w), ...(group ? { group: { key: group.key, startAges: group.startAges, running: group.running } } : {}) } : {}),
       ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
       // An agent past its usual amounts waits for the user's "Allow?" (two questions at most).
     }, w.kind === 'chat' ? REACH_ASK + 15000 : 30000);
     if (!answer.ok) { if (msg) { messages.delete(msg.id); } return refuse(w, 'agent.start', answer.error); }
     const key = `${win.id}:${answer.data.chat}`;
+    if (group) { starts.push({ folder: answer.data.folder, project: group.project, at: Date.now() }); }
     log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key, folder: answer.data.folder });
     const result = { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder };
     if (!msg) { return { ok: true, data: result }; }

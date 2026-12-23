@@ -3,7 +3,7 @@
 // Covers chats in the same folder (no question, no cap), bound to the same work-item project, a
 // chain of starts, chats of different folders (still asked, one grouped question per pair or
 // starter, Deny kept, Always allow remembered), the setting off (the old questions), and the guard
-// against loops (held, one note). Run: node test/mcp-same-work.test.js
+// against loops (held, one note), also for a whole work group's starts. Run: node test/mcp-same-work.test.js
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,7 +19,7 @@ const asked = (win, re) => win.questions.filter((q) => re.test(q)).length;
 const breathe = () => sleep(10500);
 
 async function main() {
-  for (const dir of ['proj/web', 'shop', 'far/one', 'far/two', 'known', 'old']) { fs.mkdirSync(path.join(HOME, dir), { recursive: true }); }
+  for (const dir of ['proj/web', 'shop', 'far/one', 'far/two', 'known', 'old', 'crew/api']) { fs.mkdirSync(path.join(HOME, dir), { recursive: true }); }
   const hub = await startHub();
   process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing */ } });
 
@@ -210,6 +210,47 @@ async function main() {
   const s1 = await a.call('start_agent', { account: 'Work', folder: recep.cwd });
   const s2 = await a.call('start_agent', { account: 'Work', folder: recep.cwd });
   check('starts in its own folder are held past the guard too, with one note', !s1.ok && !s2.ok && /looks like a loop/.test(s1.text) && asked(w1, /started \d+ agents in the last hour/) === startNotes + 1, [s1.text, s2.text]);
+
+  // ---- a work group's cap: agents busy at once, and starts an hour across all its chats
+  const crew = path.join(HOME, 'crew');
+  const api = path.join(crew, 'api');
+  w1.answer = () => undefined;
+  const leyla = w1.openChat('Lider Leyla', { cwd: crew });
+  const lale = w1.openChat('Lider Lale', { cwd: api });
+  const busy = [];
+  for (let i = 0; i < w1.agentLink.GROUP_RUNNING; i++) { const s = w1.openChat(`Meşgul ${i}`, { cwd: api, brain: () => new Promise(() => {}) }); s.send('work'); busy.push(s); }
+  await settle();
+  const L = leyla.mcp();
+  const runNotes = () => asked(w1, /already busy on the work/);
+  const r1 = await L.call('start_agent', { account: 'Work', folder: crew });
+  check(`${w1.agentLink.GROUP_RUNNING} agents busy in the folder tree: a start into it is held`, !r1.ok && /already busy on this work/.test(r1.text) && runNotes() === 1, [r1.text, runNotes()]);
+  const r2 = await lale.mcp().call('start_agent', { account: 'Work', folder: api });
+  check('...also for another chat of the same work, with no second note and no question', !r2.ok && runNotes() === 1 && !w1.questions.some((q) => /Lider/.test(q) && /Allow\?/.test(q)), [r2.text, runNotes()]);
+  check('...and the chat says why, once', leyla.items.filter((i) => i.kind === 'notice' && /already busy/.test(i.text)).length === 1);
+  for (const s of busy) { s.cancel(); }
+  await settle();
+  check('when they finish, starts go again', (await L.call('start_agent', { account: 'Work', folder: crew })).ok);
+  // Starts an hour: 30 across the group's chats (each under its own guard of 20), then held.
+  const maxStarts = w1.agentLink.GROUP_STARTS;
+  let made2 = 1;
+  for (let i = 1; i < maxStarts / 2; i++) { if ((await L.call('start_agent', { account: 'Work', folder: crew })).ok) { made2++; } }
+  const M = lale.mcp();
+  for (let i = 0; i < maxStarts / 2; i++) { if ((await M.call('start_agent', { account: 'Work', folder: api })).ok) { made2++; } }
+  check(`${maxStarts} starts into one work from two of its chats go`, made2 === maxStarts, made2);
+  let goOnLater = null;
+  w1.answer = (text, b) => (/runaway chain/.test(text) ? new Promise((r) => { goOnLater = () => r(b.find((x) => x === 'Let it go on')); }) : undefined);
+  const chainNotes = () => asked(w1, /runaway chain/);
+  await breathe();
+  const over1 = await M.call('start_agent', { account: 'Work', folder: api });
+  const over2 = await L.call('start_agent', { account: 'Work', folder: crew });
+  check('the next start into that work is held, from any of its chats', !over1.ok && !over2.ok && /runaway chain/.test(over1.text) && /runaway chain/.test(over2.text), [over1.text, over2.text]);
+  check('...with one note for the group, not one per start', chainNotes() === 1, w1.questions.filter((q) => /runaway/.test(q)));
+  check('...offering "Let it go on" (Devam etsin)', typeof goOnLater === 'function');
+  goOnLater();
+  await sleep(100);
+  const afterGoOn = await M.call('start_agent', { account: 'Work', folder: api });
+  check('...whose button lets the work start agents again', afterGoOn.ok, afterGoOn.text);
+  w1.answer = () => undefined;
 
   // ---- the setting off: the old questions, for chats in the same folder too
   await breathe();

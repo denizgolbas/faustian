@@ -35,6 +35,10 @@ const SAME_WORK_HOURLY = 200;
 /** Agents one agent starts an hour in its own folder or project, past which it is held. */
 const SAME_WORK_STARTS = 20;
 const HOUR = 3600 * 1000;
+/** Agents started by agents an hour into one work group (a folder tree or a project), counted across its chats. */
+const GROUP_STARTS = 30;
+/** Agents busy at once in one work group, past which agents' starts into it are held. */
+const GROUP_RUNNING = 12;
 /** How long a Deny (or no answer) to a grouped question stands before the same question is asked again. */
 const DENY_FOR = 10 * 60 * 1000;
 /** How long "Allow" (not "Always allow") lets one chat reach another. */
@@ -52,6 +56,10 @@ let host = null;
 const asking = new Map();
 /** Grouped questions answered Deny (or not answered): key -> until when they are refused without asking. */
 const denied = new Map();
+/** Work groups whose starts are held and the user has had their one note: `key|why` -> until when. */
+const heldGroups = new Map();
+/** Work groups the user let go on past their limits ("Let it go on"): key -> until when. */
+const groupGoOn = new Map();
 /** Chat pairs the user allowed for a while ("Allow", not "Always allow"): `from>to` -> until when. */
 const allowedPairs = new Map();
 
@@ -230,6 +238,39 @@ function held(session, what, text) {
     session.mcpHeld[what] = false;
     log('mcp held: go on', { chat: session.nickname, what });
   }, () => {});
+}
+
+/**
+ * The cap of a work group (the hub counts it across chats and windows): past GROUP_STARTS starts
+ * an hour or GROUP_RUNNING agents busy at once, an agent's start into it is held, with one note
+ * for the whole group whose "Let it go on" lifts the cap for an hour. '' when it may start.
+ */
+function groupHold(caller, group) {
+  if (!group || typeof group.key !== 'string') { return ''; }
+  const now = Date.now();
+  if ((groupGoOn.get(group.key) || 0) > now) { return ''; }
+  const recent = (Array.isArray(group.startAges) ? group.startAges : []).filter((age) => age < HOUR).length;
+  const running = Number(group.running) || 0;
+  // Back under its limits: a later hold gets a note again.
+  if (recent < GROUP_STARTS && running < GROUP_RUNNING) { heldGroups.delete(`${group.key}|starts`); heldGroups.delete(`${group.key}|running`); return ''; }
+  const why = recent >= GROUP_STARTS ? 'starts' : 'running';
+  const noteKey = `${group.key}|${why}`;
+  log('mcp refused', { from: caller.nickname, why: `work group ${why}` });
+  if (!((heldGroups.get(noteKey) || 0) > now)) {
+    heldGroups.set(noteKey, now + HOUR);
+    const text = why === 'starts' ? t('mcpGroupStartsHeld', caller.nickname, GROUP_STARTS) : t('mcpGroupRunningHeld', caller.nickname, GROUP_RUNNING);
+    caller.append({ kind: 'notice', text });
+    const goOn = t('mcpSameWorkGoOn');
+    Promise.resolve(vscode.window.showInformationMessage(text, goOn)).then((pick) => {
+      if (pick !== goOn) { return; }
+      groupGoOn.set(group.key, Date.now() + HOUR);
+      heldGroups.delete(noteKey);
+      log('mcp held: go on', { chat: caller.nickname, what: 'work group' });
+    }, () => {});
+  }
+  return why === 'starts'
+    ? `${GROUP_STARTS} agents have been started on this work in the last hour, which looks like a runaway chain; Faustian holds more starts until the user lets it go on.`
+    : `${GROUP_RUNNING} agents are already busy on this work; Faustian holds more starts until some finish or the user lets it go on.`;
 }
 
 /** Counts a message to an agent on the same work: '' when it may go, else why not (a loop, held). */
@@ -503,6 +544,8 @@ async function startAgent(m) {
           log('mcp refused', { from: caller.nickname, why: 'same-work start guard' });
           return { ok: false, error: `You have started ${SAME_WORK_STARTS} agents in the last hour, which looks like a loop; Faustian holds more until the user writes to your chat.` };
         }
+        const groupNo = groupHold(caller, m.group);
+        if (groupNo) { return { ok: false, error: groupNo }; }
         if (m.prompt) { const no = sameWorkCharge(caller, 'a new agent'); if (no) { return { ok: false, error: no }; } }
         caller.mcpSameStarts.push(now);
         sameStart = true;
@@ -632,4 +675,4 @@ async function control(m) {
   return { ok: true, data: { option: option.id, current: now ? now.current : m.value } };
 }
 
-module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more, answered, sameWorkCharge, SAME_WORK_HOURLY, SAME_WORK_STARTS };
+module.exports = { init, settings, chatInfo, attach, detach, joined, userWrote, server, note, answer, automatic, more, answered, sameWorkCharge, SAME_WORK_HOURLY, SAME_WORK_STARTS, GROUP_STARTS, GROUP_RUNNING };
