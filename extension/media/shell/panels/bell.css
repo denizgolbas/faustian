@@ -1,0 +1,97 @@
+/* The bell's notification centre, as drawn in docs/plans/redesign/15-bildirimler.html (its n- classes). */
+
+.layer-bell .n-root { position: absolute; inset: 0; }
+.layer-bell .n-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg0) 55%, transparent); }
+.layer-bell .n-pop { position: absolute; right: 14px; top: 6px; width: min(540px, calc(100vw - 28px)); max-height: calc(100vh - 14px);
+  background: color-mix(in srgb, var(--bg2) 98%, transparent); border: 1px solid var(--line2); border-radius: 16px;
+  box-shadow: 0 40px 100px -20px var(--shadow); display: flex; flex-direction: column; }
+.layer-bell .n-pop::before { content: ""; position: absolute; top: -7px; right: 56px; width: 12px; height: 12px; background: var(--bg2); border-left: 1px solid var(--line2); border-top: 1px solid var(--line2); transform: rotate(45deg); }
+.layer-bell .n-hd { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.layer-bell .n-hd h2 { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.layer-bell .n-hd h2 .c { font-size: 11px; color: var(--tx3); font-weight: 500; }
+.layer-bell .n-tabs { display: flex; gap: 2px; margin-top: 10px; }
+.layer-bell .n-tab { all: unset; font-size: 12px; color: var(--tx2); padding: 4px 9px; border-radius: 7px; display: flex; align-items: center; gap: 5px; cursor: default; }
+.layer-bell .n-tab:hover { color: var(--tx); }
+.layer-bell .n-tab.on { background: var(--bg4); color: var(--tx); }
+.layer-bell .n-tab em { font-style: normal; font-size: 10.5px; color: var(--tx3); }
+.layer-bell .n-tab.on em { color: var(--wait); }
+.layer-bell .n-tab:focus-visible, .layer-bell .n-mute:focus-visible, .layer-bell .n-link:focus-visible { outline: 1px solid var(--ember); }
+.layer-bell .n-mute { all: unset; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg2); font-size: 12px; color: var(--tx2); cursor: default; box-sizing: border-box; }
+.layer-bell .n-mute svg { width: 13px; height: 13px; }
+
+.layer-bell .n-body { padding: 4px 0 14px; overflow-y: auto; min-height: 0; flex: 1; }
+.layer-bell .n-grp { display: flex; align-items: center; gap: 8px; padding: 10px 16px 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tx3); }
+.layer-bell .n-grp .grow { height: 1px; background: var(--line); }
+.layer-bell .n-it { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 11px; padding: 10px 16px; position: relative; }
+.layer-bell .n-main { min-width: 0; }
+.layer-bell .n-it.unread::before { content: ""; position: absolute; left: 6px; top: 22px; width: 5px; height: 5px; border-radius: 50%; background: var(--ember); }
+.layer-bell .n-it .h { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--tx3); min-width: 0; }
+.layer-bell .n-it .h b { color: var(--tx); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.layer-bell .n-it .h .tm { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.layer-bell .n-it .w { font-size: 13px; margin-top: 3px; line-height: 1.45; overflow-wrap: anywhere; }
+.layer-bell .n-box { margin-top: 7px; padding: 7px 10px; border-radius: 8px; background: var(--bg0); border: 1px solid var(--line); font: 12px var(--mono); color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layer-bell .n-box .p { color: var(--tx3); margin-right: 8px; }
+.layer-bell .n-acts { display: flex; align-items: center; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+.layer-bell .n-it.perm { background: linear-gradient(90deg, color-mix(in srgb, var(--wait) 7%, transparent), transparent 70%); box-shadow: inset 2px 0 0 var(--wait); }
+.layer-bell .n-it.errr { box-shadow: inset 2px 0 0 var(--err); }
+.layer-bell .n-it.rev { box-shadow: inset 2px 0 0 var(--a-violet); }
+.layer-bell .n-it.lim { box-shadow: inset 2px 0 0 var(--a-pink); }
+.layer-bell .n-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+.layer-bell .n-ic svg { width: 15px; height: 15px; }
+.layer-bell .n-ic.sm { width: 26px; height: 26px; }
+.layer-bell .n-ic.n-lim { background: color-mix(in srgb, var(--a-pink) 13%, transparent); color: var(--a-pink); }
+.layer-bell .n-ic.n-vi { background: color-mix(in srgb, var(--a-violet) 14%, transparent); color: var(--a-violet); }
+.layer-bell .n-ic.n-ok { background: color-mix(in srgb, var(--ok) 10%, transparent); color: var(--ok); }
+.layer-bell .n-ic.n-er { background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+.layer-bell .n-ic.n-jb { background: color-mix(in srgb, var(--wait) 12%, transparent); color: var(--wait); }
+.layer-bell .n-lt { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 700; letter-spacing: .03em; padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
+.layer-bell .n-lt:empty { display: none; }
+.layer-bell .n-lt.p { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
+.layer-bell .n-lt.r { color: var(--a-violet); background: color-mix(in srgb, var(--a-violet) 14%, transparent); }
+.layer-bell .n-lt.l { color: var(--a-pink); background: color-mix(in srgb, var(--a-pink) 13%, transparent); }
+.layer-bell .n-lt.e { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+.layer-bell .n-lt.d { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.layer-bell .n-meter { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 11.5px; color: var(--tx3); }
+.layer-bell .n-meter .bar { flex: 1; }
+
+/* the finished chats, one stack */
+.layer-bell .n-stack { margin: 2px 16px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); position: relative; }
+.layer-bell .n-stack::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -5px; height: 5px; border-radius: 0 0 10px 10px; background: var(--bg3); border: 1px solid var(--line); border-top: 0; z-index: -1; }
+.layer-bell .n-srow { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px; font-size: 12.5px; border-top: 1px solid var(--line); }
+.layer-bell .n-srow:first-child { border-top: 0; }
+.layer-bell .n-srow b { font-weight: 600; }
+.layer-bell .n-srow .s { font-size: 11.5px; color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layer-bell .n-srow .t { font-size: 11px; color: var(--tx3); }
+.layer-bell .n-srow.go:hover { background: var(--bg3); }
+.layer-bell .n-sm { min-width: 0; }
+.layer-bell .n-more { all: unset; box-sizing: border-box; width: 100%; padding: 7px 12px; font-size: 12px; color: var(--tx2); border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; cursor: default; }
+
+.layer-bell .n-menu { position: absolute; right: 150px; top: 44px; width: 248px; border-radius: 12px; background: var(--bg3); border: 1px solid var(--line2); box-shadow: 0 24px 60px -10px var(--shadow); padding: 5px; z-index: 5; }
+.layer-bell .n-mi { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 7px; font-size: 12.5px; color: var(--tx); cursor: default; }
+.layer-bell .n-mi:hover { background: var(--bg4); }
+.layer-bell .n-mi .k { margin-left: auto; font-size: 11px; color: var(--tx3); }
+.layer-bell .n-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 2px; }
+.layer-bell .n-empty { margin: 14px 16px 0; padding: 14px; border-radius: 10px; border: 1px dashed var(--line2); font-size: 12.5px; color: var(--tx3); line-height: 1.5; }
+.layer-bell .n-ft { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--bg1); font-size: 12px; color: var(--tx3); border-radius: 0 0 16px 16px; }
+.layer-bell .n-link { all: unset; color: var(--tx2); cursor: default; }
+.layer-bell .n-link:hover { color: var(--tx); }
+
+/* a row's "…" menu, the project filter, the quieted line, ×N */
+.layer-bell .n-dots { all: unset; width: 22px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; color: var(--tx3); font-size: 13px; line-height: 1; cursor: default; opacity: 0; }
+.layer-bell .n-it:hover .n-dots, .layer-bell .n-srow:hover .n-dots, .layer-bell .n-dots.on, .layer-bell .n-dots:focus-visible { opacity: 1; background: var(--bg3); }
+.layer-bell .n-dots:focus-visible { outline: 1px solid var(--ember); }
+.layer-bell .n-dw { position: relative; display: inline-flex; }
+.layer-bell .n-rmenu { right: 0; top: 24px; width: 270px; }
+.layer-bell .n-srow .t { display: flex; align-items: center; gap: 8px; }
+.layer-bell .n-x { font: 11px var(--mono); color: var(--tx3); }
+.layer-bell .n-pfw { position: relative; }
+.layer-bell .n-pf { all: unset; font-size: 12.5px; color: var(--tx2); padding: 4px 8px; border-radius: 7px; cursor: default; }
+.layer-bell .n-pf:hover:not(:disabled), .layer-bell .n-pf.on { color: var(--tx); background: var(--bg2); }
+.layer-bell .n-pf:disabled { color: var(--tx3); }
+.layer-bell .n-pf:focus-visible { outline: 1px solid var(--ember); }
+.layer-bell .n-pmenu { right: 0; top: 28px; width: 220px; max-height: 300px; overflow-y: auto; }
+.layer-bell .n-mi.on { background: var(--bg4); }
+.layer-bell .n-quiet { display: flex; align-items: center; gap: 10px; margin: 10px 16px; padding: 9px 12px; border-radius: 10px; border: 1px dashed var(--line2); font-size: 12px; color: var(--tx2); }
+.layer-bell .n-quiet svg { width: 14px; height: 14px; color: var(--tx3); flex: none; }
+.layer-bell .n-ft .s-tg { margin-right: 2px; }
+.layer-bell .n-ft .grow { cursor: default; }

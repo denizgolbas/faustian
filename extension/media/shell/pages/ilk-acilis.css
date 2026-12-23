@@ -1,0 +1,98 @@
+/* The first start, as drawn in docs/plans/redesign/11-ilk-acilis.html. Colours only through tokens. */
+
+.w-wrap { min-height: 100vh; padding: 36px 44px 28px; display: flex; flex-direction: column;
+  background: radial-gradient(900px 500px at 50% -5%, color-mix(in srgb, var(--ember) 14%, transparent), transparent 65%), var(--bg0); }
+.w-hero { text-align: center; }
+.w-hero img { width: 56px; height: 56px; margin: 0 auto 12px; filter: drop-shadow(0 8px 24px color-mix(in srgb, var(--ember) 50%, transparent)); }
+.w-hero h1 { font-size: 30px; font-weight: 700; letter-spacing: -.03em; }
+.w-hero p { color: var(--tx2); font-size: 14px; margin-top: 6px; }
+.w-steps { display: flex; justify-content: center; gap: 8px; margin: 18px 0; }
+.w-steps button { all: unset; display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--tx3); padding: 5px 12px 5px 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg1); cursor: default; }
+.w-steps button b { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font: 600 11px var(--mono); background: var(--bg3); color: var(--tx2); }
+.w-steps button.done { color: var(--tx2); }
+.w-steps button.done b { background: var(--tag-run); color: var(--ok); }
+.w-steps button.on { color: var(--tx); border-color: color-mix(in srgb, var(--ember) 50%, transparent); background: var(--ember-soft); }
+.w-steps button.on b { background: var(--ember); color: var(--ember-on); }
+.w-steps button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+.w-cols { display: grid; grid-template-columns: 1fr 1.1fr 1fr; gap: 14px; flex: 1; max-height: 640px; min-height: 520px; }
+.w-st { border-radius: 18px; border: 1px solid var(--line); background: var(--bg1); padding: 16px; display: flex; flex-direction: column; min-width: 0; min-height: 0; transition: opacity .15s; }
+.w-st.on { border-color: color-mix(in srgb, var(--ember) 45%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ember) 7%, transparent), 0 30px 60px -20px var(--shadow); }
+.w-st.later { opacity: .55; }
+.w-st h2 { font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.w-st h2 .n { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font: 600 11.5px var(--mono); background: var(--bg3); }
+.w-st h2 .n.done { background: var(--tag-run); color: var(--ok); }
+.w-st h2 .n.on { background: var(--ember); color: var(--ember-on); }
+.w-st .sub { font-size: 12.5px; color: var(--tx3); margin: 4px 0 12px; }
+
+.w-list { overflow-y: auto; min-height: 0; }
+.w-fd { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+.w-fd:first-child { border-top: 0; }
+.w-fd .ic { width: 30px; height: 30px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); display: grid; place-items: center; font-size: 14px; }
+.w-fd .ic img { width: 15px; height: 15px; }
+.w-fd .ic.tailscale { color: var(--a-violet); }
+.w-fd .s { font-size: 11.5px; color: var(--tx3); }
+.w-fd .ok { color: var(--ok); font-size: 12px; font-weight: 600; }
+
+.w-gb { border-radius: 14px; padding: 12px; min-height: 150px; border: 1.5px solid color-mix(in srgb, var(--info) 35%, transparent); background: color-mix(in srgb, var(--info) 4%, transparent); }
+.w-gb .row b { font-weight: 600; }
+.w-gb .row .faint { font-size: 11.5px; }
+.w-gb .gt { position: static; flex: none; height: auto; font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 5px; letter-spacing: .03em; color: var(--info); background: color-mix(in srgb, var(--info) 13%, transparent); }
+.w-acs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.w-ac { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px 0 9px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line2); font-size: 12.5px; cursor: default; }
+.w-ac img { width: 14px; height: 14px; }
+.w-ac i { width: 8px; height: 8px; border-radius: 50%; }
+.w-ac small { color: var(--tx3); font-size: 11px; }
+.w-ac.off { opacity: .6; }
+.w-ac.off:hover { opacity: 1; }
+.w-ac.add { color: var(--tx2); border-style: dashed; }
+.w-ac:focus-visible { outline: 1px solid var(--ember); }
+.w-why { margin-top: 12px; padding: 10px 12px; border-radius: 11px; background: var(--bg2); font-size: 12px; color: var(--tx2); line-height: 1.5; }
+.w-why b { color: var(--tx); font-weight: 550; }
+
+.w-cmp { border-radius: 14px; background: var(--bg2); border: 1px solid var(--line2); padding: 12px; }
+.w-cmp .tx { all: unset; display: block; width: 100%; box-sizing: border-box; font-size: 13.5px; color: var(--tx); min-height: 54px; resize: none; white-space: pre-wrap; }
+.w-cmp .tx::placeholder { color: var(--tx3); }
+.w-cmp .ctl { display: flex; gap: 6px; flex-wrap: wrap; }
+.w-cmp .chip { cursor: default; }
+.w-cmp .chip:focus-visible { outline: 1px solid var(--ember); }
+.w-sug { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.w-idea { all: unset; box-sizing: border-box; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg1); font-size: 12.5px; color: var(--tx2); display: flex; gap: 8px; cursor: default; }
+.w-idea:hover { border-color: var(--line2); }
+.w-idea:focus-visible { outline: 1px solid var(--ember); }
+.w-idea b { color: var(--tx); font-weight: 500; }
+.w-opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; margin-top: 12px; font-size: 12.5px; border-top: 1px solid var(--line); }
+.w-opt .d { display: block; font-size: 11.5px; color: var(--tx3); }
+.w-tog { appearance: none; width: 28px; height: 16px; border-radius: 9px; background: var(--bg4); position: relative; flex: none; margin-top: 2px; }
+.w-tog::after { content: ""; position: absolute; left: 2px; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--tx3); }
+.w-tog:checked { background: var(--ember); }
+.w-tog:checked::after { left: auto; right: 2px; background: var(--bg2); }
+.w-tog:focus-visible { outline: 1px solid var(--ember); outline-offset: 2px; }
+
+.w-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; }
+.w-foot .btn { height: 32px; font-size: 13px; }
+.w-keys { font-size: 11.5px; }
+.w-foot .btn:disabled { opacity: .5; box-shadow: none; }
+
+@media (max-width: 1100px) { .w-cols { grid-template-columns: 1fr; max-height: none; } .w-st { min-height: 0; } .w-wrap { padding: 24px; } }
+/* The switches stand under each other; one not offered yet is dimmed. Drawn icons. */
+.w-opt + .w-opt { border-top: 0; margin-top: 0; }
+.w-opt.off { opacity: .55; }
+.w-idea .w-spark { flex: none; margin-top: 3px; color: var(--tx3); }
+.w-fd .ic .st-svg { color: var(--tx2); }
+.w-fd .ic.tailscale .st-svg { color: var(--a-violet); }
+.w-fd .ic.vscode .st-svg { color: var(--a-blue); }
+.w-fd .ok .st-svg { vertical-align: -2px; }
+
+/* Gruplar: a box per group to drag accounts between */
+.w-wrap .w-gbs { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
+.w-wrap .w-gbs .w-gb { --g: var(--info); min-height: 96px; border-color: color-mix(in srgb, var(--g) 35%, transparent); background: color-mix(in srgb, var(--g) 4%, transparent); }
+.w-wrap .w-gbs .w-gb .gt { position: static; flex: none; height: auto; color: var(--g); background: color-mix(in srgb, var(--g) 13%, transparent); }
+.w-wrap .w-gbs .w-gb.none { border-style: dashed; }
+.w-wrap .w-gbs .w-gb.over, .w-wrap .w-newg.over { border-color: var(--ember); background: var(--ember-soft); }
+.w-wrap .w-gbs .w-ac[draggable="true"] { cursor: grab; }
+.w-wrap .w-gbs .w-ac.drag { opacity: .45; }
+.w-wrap .w-dropto { font-size: 12px; padding: 8px 0; }
+.w-wrap .w-newg { all: unset; box-sizing: border-box; border: 1.5px dashed var(--line2); border-radius: 14px; padding: 12px; text-align: center; font-size: 12px; color: var(--tx3); cursor: default; }
+.w-wrap .w-newg:focus-visible { outline: 1px solid var(--ember); }
+.w-wrap .w-gbs .w-ac.add { align-self: flex-start; }

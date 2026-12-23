@@ -85,7 +85,7 @@ function commandFor(account) {
   // editor's own Node. Ignored unless the variable is set.
   // With faustian.devices.inPreview the device shims come first on the agent's PATH (devices/shims.js).
   const PATH = shims.prependTo(PATH_VALUE);
-  if (process.env.FAUSTIAN_TEST_AGENT) { return { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', PATH, ...accountEnv(account) } }; }
+  if (process.env.FAUSTIAN_TEST_AGENT) { return { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', PATH, STUB_AGENT_TOOL: account.tool, ...accountEnv(account) } }; }
   const binary = which(binaryOf(account.tool));
   if (!binary) { throw new Error(notInstalledText(account.tool)); }
   const env = { PATH, ...(tool.toolEnv || {}), ...accountEnv(account) };

@@ -16,6 +16,8 @@ const { shownStatus } = require('../usage');
 const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
+/** An access time that does not end (expiryHours 0): the latest time a Date holds. */
+const NEVER = 8.64e15;
 const SOCK = platform.hubSocket(HOME);
 const SECRET = 'faustian.remote.namedTunnelToken';
 /** The hub protocol this window speaks; an older hub is replaced (see remote/hub.js). */
@@ -158,7 +160,9 @@ async function sendConfig(turningOn) {
     namedHostname: cfg.get('namedTunnelHostname', ''),
     namedToken: (await host.context.secrets.get(SECRET)) || '',
   };
-  if (turningOn) { config.expiresAt = Date.now() + Math.max(1, cfg.get('expiryHours', 12)) * 3600 * 1000; }
+  config.whenExpired = cfg.get('whenExpired', 'pairing') === 'pairing' ? 'pairing' : 'all';
+  // 0 hours: on until it is turned off (the latest time a Date holds).
+  if (turningOn) { const hours = Number(cfg.get('expiryHours', 12)); config.expiresAt = hours === 0 ? NEVER : Date.now() + Math.max(1, hours || 12) * 3600 * 1000; }
   send({ t: 'config', config });
 }
 
@@ -190,8 +194,10 @@ async function onHub(m) {
     // A phone answered an "Allow?" question of this window (mcp-server/window.js).
     case 'askAnswer': if (host.agentLink && host.agentLink.answered) { host.agentLink.answered(String(m.id || ''), m.allow === true); } break;
     case 'pairing': showPairing(m.link, m.expires, m.method || ''); break;
-    case 'paired': closePairing(); statusChanged(); vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
+    case 'paired': closePairing(); statusChanged(); if (pairHook) { try { pairHook({ paired: String(m.name || '') }); } catch { /* the hook's own problem */ } } vscode.window.showInformationMessage(t('remotePaired', m.name)); break;
     case 'approve': {
+      // The shell's pairing dialog (shell/panels/pair.js) asks it when it is open; else a dialog of the editor.
+      if (pairHook && pairHook({ approve: { name: String(m.name || ''), compare: String(m.compare || '') }, answer: (ok) => send({ t: 'approveAnswer', id: m.id, ok: !!ok }) })) { break; }
       const yes = t('remoteApproveYes');
       const pick = await vscode.window.showWarningMessage(t('remoteApprove', m.name), { modal: true, detail: t('remoteApproveDetail', m.compare) }, yes);
       send({ t: 'approveAnswer', id: m.id, ok: pick === yes });
@@ -387,7 +393,7 @@ function showStatus() {
   // Phones, then other computers (docs/plans/multi-machine.md): "📱 1 · 🖥 2".
   item.text = [status.on ? `$(device-mobile)${status.phones ? ` ${status.phones}` : ''}` : '', status.machines || status.computers ? `$(vm)${status.computers ? ` ${status.computers}` : ''}` : ''].filter(Boolean).join(' · ');
   const methods = (status.methods || []).map((x) => `${t(`remoteMethod.${x.name}`)}: ${t(`remoteState.${x.state}`)}${x.error ? ` (${methodError(x.error)})` : ''}`);
-  item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
+  item.tooltip = [status.on ? t('remoteOnTip', status.phones || 0) : t('remoteOffTip'), status.machines || status.computers ? t('mcStatusTip', status.computers || 0) : '', ...methods, status.expiresAt && status.expiresAt < NEVER ? t('remoteUntil', new Date(status.expiresAt).toLocaleTimeString()) : ''].filter(Boolean).join('\n');
   item.show();
 }
 
@@ -396,6 +402,13 @@ async function pair() {
   send({ t: 'pairStart', method: pairPanel ? pairShown.method : '' });
 }
 
+/**
+ * The shell's pairing dialog, while it is open: it is given the link to show (as a QR code), the
+ * phone's approval with the digits to compare, and "paired". It returns true when it showed it.
+ */
+let pairHook = null;
+function onPairing(fn) { pairHook = typeof fn === 'function' ? fn : null; }
+
 /** The ways that are up, as one word: to see when they change. */
 const readyMethods = (s) => (s.methods || []).filter((x) => x.state === 'ready').map((x) => x.name).join();
 /** What the pairing page shows now: the way chosen ('' for every way) and the ways that were up. */
@@ -403,6 +416,12 @@ let pairShown = { method: '', ready: '' };
 
 function showPairing(link, expires, method) {
   pairShown = { method: method || '', ready: readyMethods(status) };
+  if (pairHook && pairHook({ link, expires, method: method || '' })) {
+    // A code lasts two minutes; a new one is asked for before it runs out, while the dialog shows it.
+    clearTimeout(pairTimer);
+    pairTimer = setTimeout(() => { if (pairHook && conn) { send({ t: 'pairStart', ...(method ? { method } : {}) }); } }, Math.max(10000, expires - Date.now() - 15000));
+    return;
+  }
   if (!pairPanel) {
     pairPanel = vscode.window.createWebviewPanel('faustian.remotePair', t('remotePairTitle'), vscode.ViewColumn.Active, { enableScripts: true });
     pairPanel.onDidDispose(() => { pairPanel = null; clearTimeout(pairTimer); });
@@ -439,6 +458,8 @@ const end=${Number(expires)};const el=document.getElementById('left');const tick
 }
 
 function closePairing() { clearTimeout(pairTimer); if (pairPanel) { pairPanel.dispose(); } }
+/** The shell's dialog closed: no new codes for it. */
+function stopPairing() { pairHook = null; clearTimeout(pairTimer); }
 
 /** The paired phones; two askers at once (the sidebar and Phone Devices) share one question. */
 let devicesAsked = null;
@@ -580,4 +601,7 @@ const onStatus = (fn) => { statusListeners.add(fn); return { dispose: () => stat
 /** True while a phone, another computer, a Link client or another window's tab follows the chat live. */
 function followed(chatId) { return following.has(chatId); }
 
-module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest };
+/** The hub's status as last told: phone access on, its ways in (methods), phones connected. */
+const statusNow = () => status;
+
+module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };

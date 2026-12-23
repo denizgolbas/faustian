@@ -6,6 +6,7 @@
 //   HANG                           never ends the turn, and ignores session/cancel
 //   USAGE: n                       reports n tokens for the turn
 //   FAIL: reason                   ends its reply with OUTCOME: failed: reason
+//   UPDATE: {json}                 sends that session update as it is (a tool call with a diff, …)
 //   SPAWN                          starts a long-running child process (a stand-in dev server)
 //   TOOL: status                   reports a tool call left in that status (pending, in_progress)
 //   SCHEDULE: {json}               reports a completed Claude Code tool call: {name, input, output}
@@ -23,6 +24,14 @@
 // chat that cannot be woken); STUB_AGENT_RESUME_DELAY delays their answer by that many ms.
 // It logs what it saw (its pid, the system note, prompts, permission answers) as JSON lines to
 // $STUB_AGENT_LOG, so a test can check it.
+//
+// A scenario file keeps the script out of the message, so a scene's chats and jobs read as a person
+// wrote them: $STUB_AGENT_SCENARIOS names a JSON file, read at each prompt, of
+//   { "<text in the message>": [<line>, …], … }   or   [{ "match": "<text>", "script": [<line>, …] }, …]
+// A message that contains a match (the longest one wins) is played as if those lines followed it.
+// A line is a string ("REPLY: Tamam", "HANG") or an object of one instruction, whose value is sent
+// as JSON when it is not a string ({ "PERMIT": { "title": "git push", "kind": "execute" } }).
+// Instructions written in the message itself still work, before the scenario's.
 const fs = require('fs');
 const { spawn } = require('child_process');
 
@@ -43,8 +52,31 @@ const options = {
   mode: { id: 'mode', name: 'Mode', category: 'mode', currentValue: 'default', options: [{ value: 'default', name: 'Default' }, { value: 'plan', name: 'Plan' }, { value: 'bypassPermissions', name: 'Bypass Permissions' }] },
   model: { id: 'model', name: 'Model', category: 'model', currentValue: 'sonnet', options: [{ value: 'sonnet', name: 'Sonnet' }, { value: 'opus', name: 'Opus' }] },
 };
+// Run in a window for a tool other than Claude (STUB_AGENT_TOOL), it offers that tool's kind of models.
+const OTHER_MODELS = { codex: ['gpt-5-codex', 'GPT-5 Codex'], gemini: ['gemini-2.5-pro', 'Gemini 2.5 Pro'], grok: ['grok-4', 'Grok 4'], antigravity: ['gemini-3-pro', 'Gemini 3 Pro'], opencode: ['default', 'OpenCode'] };
+if (OTHER_MODELS[process.env.STUB_AGENT_TOOL]) {
+  const [value, name] = OTHER_MODELS[process.env.STUB_AGENT_TOOL];
+  options.model = { ...options.model, currentValue: value, options: [{ value, name }] };
+}
 const configOptions = () => Object.values(options);
 let turn = null; // { id, cancelled, hang }
+
+/** The scenario's lines for a message ($STUB_AGENT_SCENARIOS), or [] when none matches. */
+function scenarioLines(text) {
+  const file = process.env.STUB_AGENT_SCENARIOS;
+  if (!file) { return []; }
+  let table;
+  try { table = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) { log('scenarios unreadable', { error: err.message }); return []; }
+  const entries = Array.isArray(table) ? table : Object.entries(table || {}).map(([match, script]) => ({ match, script }));
+  const hit = entries.filter((e) => e && typeof e.match === 'string' && e.match.trim() && text.includes(e.match.trim())).sort((a, b) => b.match.length - a.match.length)[0];
+  if (!hit) { return []; }
+  const script = Array.isArray(hit.script) ? hit.script : [hit.script];
+  return script.flatMap((l) => {
+    if (typeof l === 'string') { return [l]; }
+    if (!l || typeof l !== 'object') { return []; }
+    return Object.entries(l).map(([cmd, arg]) => (arg === true || arg === null ? cmd : `${cmd}: ${typeof arg === 'string' ? arg : JSON.stringify(arg)}`));
+  });
+}
 
 log('started', { cwd: process.cwd(), env: { FAUSTIAN_CHAT: process.env.FAUSTIAN_CHAT || '' } });
 
@@ -56,13 +88,15 @@ async function prompt(id, params) {
   const sessionId = params.sessionId;
   let usage = 10;
   let fail = '';
-  for (const line of text.split('\n')) {
+  const lines = [...text.split('\n'), ...scenarioLines(text)];
+  for (const line of lines) {
     if (me.cancelled) { break; }
     const [, cmd, arg] = /^(\w+)(?::\s*([\s\S]*))?$/.exec(line.trim()) || [];
     if (cmd === 'REPLY') { say(sessionId, arg + '\n'); }
     if (cmd === 'USAGE') { usage = Number(arg) || 0; }
     if (cmd === 'FAIL') { fail = arg || 'stub failure'; }
     if (cmd === 'SLEEP') { await new Promise((r) => setTimeout(r, Number(arg) || 0)); }
+    if (cmd === 'UPDATE') { write({ method: 'session/update', params: { sessionId, update: JSON.parse(arg) } }); }
     if (cmd === 'SPAWN') {
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
       children.push(child);

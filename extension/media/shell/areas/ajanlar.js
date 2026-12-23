@@ -1,0 +1,1154 @@
+// Ajanlar in the shell page, as drawn in docs/plans/redesign/2-ajan.html (an agent's chat), 3-yeni-ajan.html
+// (the new agent dialog), 9-inceleme.html (review of an agent's changes) and 12-gecmis.html (history).
+// The extension's side is shell/areas/ajanlar.js. Everything is built with el()/textContent: no data
+// goes through innerHTML. A chat runs in a sandboxed frame (scripts only, an opaque origin) laid over
+// the middle column; its messages are passed on only from its own frame and only of known kinds.
+(function () {
+  'use strict';
+  const FS = window.FaustianShell;
+  if (!FS) { return; }
+  const { el, svg, logo, initials, hhmm, tokensText, MAC } = FS;
+  const NONCE = document.currentScript && document.currentScript.nonce;
+  const post = (msg) => FS.post('ajanlar', msg);
+  const redraw = () => FS.redraw();
+  const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
+  const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+  const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  let state = null;
+  let data = {};
+
+  // ---------------------------------------------------------------- small parts
+  const ICONS = {
+    search: [['circle', { cx: 11, cy: 11, r: 7 }], ['line', { x1: 21, y1: 21, x2: 16.5, y2: 16.5 }]],
+    hand: [['path', { d: 'M17 1l4 4-4 4' }], ['path', { d: 'M3 11V9a4 4 0 0 1 4-4h14' }], ['path', { d: 'M7 23l-4-4 4-4' }], ['path', { d: 'M21 13v2a4 4 0 0 1-4 4H3' }]],
+    code: [['polyline', { points: '16 18 22 12 16 6' }], ['polyline', { points: '8 6 2 12 8 18' }]],
+    branch: [['line', { x1: 6, y1: 3, x2: 6, y2: 15 }], ['circle', { cx: 18, cy: 6, r: 3 }], ['circle', { cx: 6, cy: 18, r: 3 }], ['path', { d: 'M18 9a9 9 0 0 1-9 9' }]],
+    file: [['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }], ['polyline', { points: '14 2 14 8 20 8' }]],
+    term: [['polyline', { points: '4 17 10 11 4 5' }], ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }]],
+    clock: [['circle', { cx: 12, cy: 12, r: 9 }], ['polyline', { points: '12 7 12 12 15 14' }]],
+    clip: [['path', { d: 'M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5' }]],
+    mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
+    x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
+    back: [['polyline', { points: '15 18 9 12 15 6' }]],
+  };
+  const icon = (name, size) => svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
+  const btn = (text, cls, onClick) => { const b = el('button', `btn ${cls || ''}`.trim()); b.type = 'button'; if (text) { b.append(document.createTextNode(text)); } if (onClick) { b.addEventListener('click', onClick); } return b; };
+  const kbd = (t) => el('span', 'kbd', t);
+  const ago = (ms) => { if (!ms) { return ''; } const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'şimdi' : m < 60 ? `${m} dk` : m < 24 * 60 ? `${Math.floor(m / 60)} sa` : hhmm(ms); };
+  const agoLong = (ms) => { const a = ago(ms); return !a || a === 'şimdi' || /:/.test(a) ? a : `${a} önce`; };
+  const dur = (ms) => { const m = Math.round((ms || 0) / 60000); if (m < 1) { return `${Math.max(0, Math.round((ms || 0) / 1000))} sn`; } return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa${m % 60 ? ` ${m % 60} dk` : ''}`; };
+  const money = (n) => `$${n >= 100 ? Math.round(n) : n.toFixed(2).replace('.', ',')}`;
+  const avatar = (name, color, tool, size) => {
+    const a = el('div', `av ${size || 'sm'}`, initials(name || '?'));
+    if (color) { a.style.setProperty('--c', color); }
+    if (tool && size !== 'xs') { const t = el('span', 'tool'); t.append(logo(tool)); a.append(t); }
+    return a;
+  };
+  const chip = (...kids) => { const c = el('span', 'chip'); c.append(...kids); return c; };
+  const b = (t) => el('b', null, t);
+
+  // ---------------------------------------------------------------- the chats' frames
+  /** id -> { frame, used }: a frame per chat seen lately; the shown one lies over the middle column. */
+  const frames = new Map();
+  const box = el('div', 'ajanlar a-chatbox');
+  box.classList.add('off');
+  document.body.append(box);
+  const SCRIPT_END = /<\/script/gi;
+  const STYLE_END = /<\/style/gi;
+  const MAX_FRAMES = 6;
+
+  function openFrame(d) {
+    if (typeof d.id !== 'string' || !Array.isArray(d.css) || !Array.isArray(d.js)) { return; }
+    const was = frames.get(d.id);
+    if (was) { was.frame.remove(); }
+    const shim = `window.STR = ${JSON.stringify(d.strings || {}).replace(/</g, '\\u003c')};
+window.AGENT = ${JSON.stringify(d.agent || {}).replace(/</g, '\\u003c')};
+window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessage({ faustianChat: true, msg }, '*'), getState: () => null, setState: () => {} });`;
+    // The editor's theme variables (--vscode-*, the tokens' colours), as this page has them.
+    const vars = (document.documentElement.getAttribute('style') || '').replace(/[<>"&]/g, '');
+    const doc = `<!DOCTYPE html><html lang="tr" style="${vars}"><head><meta charset="utf-8"><style>${d.css.map(String).join('\n').replace(STYLE_END, '<\\/style')}</style></head><body>
+<div id="log"></div><div id="dock"><div id="queue"></div><div id="composer"><textarea id="input" rows="1"></textarea><div id="bar"></div></div></div><div id="menu" hidden></div>
+<script nonce="${NONCE}">${shim}<\/script>${d.js.map((j) => `<script nonce="${NONCE}">${String(j).replace(SCRIPT_END, '<\\/script')}<\/script>`).join('')}</body></html>`;
+    const frame = document.createElement('iframe');
+    // No allow-same-origin: an opaque origin, with no reach into this page, its storage or acquireVsCodeApi.
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.className = 'a-chatframe';
+    frame.title = 'Sohbet';
+    frame.srcdoc = doc;
+    box.append(frame);
+    frames.set(d.id, { frame, used: Date.now() });
+    // A few frames are kept, for switching at once; the one not used longest goes (it is made again when shown).
+    while (frames.size > MAX_FRAMES) {
+      const [oldId, old] = [...frames.entries()].filter(([id]) => id !== shownChat()).sort((x, y) => x[1].used - y[1].used)[0] || [];
+      if (!old) { break; }
+      old.frame.remove();
+      frames.delete(oldId);
+      asked.delete(oldId);
+    }
+    placeChat();
+  }
+  const asked = new Set();
+  const shownChat = () => (state && data && data.route === 'chat' ? data.chat : null);
+
+  FS.onFrameMessage((e) => {
+    for (const [id, f] of frames) {
+      if (e.source !== f.frame.contentWindow) { continue; }
+      const d = e.data;
+      // The chat: its own frame only, its known kinds only, tagged here with its chat id.
+      if (d && d.faustianChat === true && d.msg && typeof d.msg === 'object' && KINDS.has(d.msg.type)) {
+        // A frame (made again) is ready: it gets what the shell adds to it.
+        if (d.msg.type === 'ready') { skinSent.delete(id); setTimeout(() => sendSkin(id), 0); }
+        post({ op: 'chatMsg', id, msg: d.msg });
+      }
+      return;
+    }
+  });
+
+  /**
+   * What the shell adds to a chat's frame (shell/chat-skin.js): where the agent's edits stand in their
+   * files (the diffs' line numbers) and whether the chat is open on a phone too. Sent when it changes.
+   */
+  const skinSent = new Map();
+  function skinTo(id, msg) { const f = frames.get(id); if (f && f.frame.contentWindow) { f.frame.contentWindow.postMessage({ faustianSkin: msg }, '*'); } }
+  function sendSkin(id) {
+    const d = data.detail && data.detail.id === id ? data.detail : null;
+    if (!d || !frames.has(id)) { return; }
+    const msg = { op: 'info', lines: d.lines || {}, phones: !!d.phones };
+    const key = JSON.stringify(msg);
+    if (skinSent.get(id) === key) { return; }
+    skinSent.set(id, key);
+    skinTo(id, msg);
+  }
+
+  /** The shown chat's frame lies over the middle column's slot (a frame moved in the page would load again). */
+  function placeChat() {
+    const id = shownChat();
+    const slot = id && state.area === 'ajanlar' && !document.body.classList.contains('na-open') ? document.querySelector('#root .ajan .slot') : null;
+    for (const [fid, f] of frames) { f.frame.classList.toggle('off', fid !== id); }
+    if (!slot || !frames.has(id)) { box.classList.add('off'); return; }
+    frames.get(id).used = Date.now();
+    const r = slot.getBoundingClientRect();
+    box.classList.remove('off');
+    Object.assign(box.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+  }
+  window.addEventListener('resize', placeChat);
+  window.addEventListener('scroll', placeChat, true);
+  new MutationObserver(() => placeChat()).observe(document.getElementById('root'), { childList: true, subtree: true });
+
+  // ---------------------------------------------------------------- the extension's messages
+  /** Previews asked of the extension, by path: { at, p }. */
+  const previews = new Map();
+  let rightTab = 'preview';
+  let shownPreview = null;
+  let rawPreview = false;
+
+  FS.listen('ajanlar', (m) => {
+    if (m.op === 'chatOpen') { skinSent.delete(m.id); openFrame(m); return; }
+    if (m.op === 'chatMsg' && typeof m.id === 'string') { const f = frames.get(m.id); if (f) { f.frame.contentWindow.postMessage(m.msg, '*'); } return; }
+    if (m.op === 'chatGone' && typeof m.id === 'string') { const f = frames.get(m.id); if (f) { f.frame.remove(); frames.delete(m.id); } asked.delete(m.id); placeChat(); if (state && state.area === 'ajanlar') { redraw(); } return; }
+    if (m.op === 'preview' && typeof m.path === 'string') { previews.set(`${m.raw ? 'raw:' : ''}${m.path}`, { at: Date.now(), p: m }); if (state && state.area === 'ajanlar') { redraw(); } return; }
+    if (m.op === 'rightTab' && ['preview', 'changes', 'subs', 'term'].includes(m.tab)) { rightTab = m.tab; redraw(); return; }
+    if (m.op === 'newAgent') { openNew(m.data || {}, m.text || ''); return; }
+    if (m.op === 'newAccounts') { if (nw && Array.isArray(m.accounts)) { nw.data.accounts = m.accounts; nw.data.best = m.best || null; drawNew(); } return; }
+    if (m.op === 'newEarlier') { if (nw) { nw.earlier = { key: `${m.account}|${m.cwd || ''}`, list: Array.isArray(m.list) ? m.list : [] }; drawNew(); } return; }
+    if (m.op === 'newFiles') { if (nw && Array.isArray(m.files)) { nw.files = [...nw.files, ...m.files].slice(0, 20); drawNew(); } return; }
+    if (m.op === 'newPlace') { if (nw && m.place) { nw.data.places = [m.place, ...nw.data.places.filter((p) => p.path !== m.place.path)]; nw.cwd = m.place.path; nw.worktree = false; drawNew(); } return; }
+    if (m.op === 'newDone') { if (!nw) { return; } if (m.ok) { closeNew(); } else { nw.busy = false; nw.error = m.error || 'Başlatılamadı.'; drawNew(); } }
+  });
+
+  // ---------------------------------------------------------------- Ajanlar: the chat (2-ajan.html)
+  let inboxQuery = '';
+
+  function inboxItem(c, on) {
+    const it = el('div', `it${on ? ' on' : ''}`);
+    const g = el('div', 'grow');
+    const l1 = el('div', 'l1');
+    l1.append(el('span', 'nm ell', c.name), el('span', 'tm', ago(c.last || c.since)));
+    const l3 = el('div', 'l3 ell');
+    if (c.ask) { l3.append(el('span', 'dot wait'), document.createTextNode(`İzin: ${c.ask.title || c.ask.detail}`)); }
+    else if (c.asking) { l3.append(el('span', 'dot wait'), document.createTextNode('Soru soruyor')); }
+    else if (c.state === 'running' || c.state === 'starting') { l3.append(el('span', 'dot run'), document.createTextNode([c.live ? [c.live.verb, c.live.what].filter(Boolean).join(' ') : c.state === 'starting' ? 'Başlıyor' : 'Düşünüyor', c.subagents ? `${c.subagents} alt ajan` : ''].filter(Boolean).join(' · '))); }
+    else if (c.state === 'failed') { l3.append(el('span', 'dot err'), document.createTextNode('Hata')); }
+    else if (c.state === 'sleeping') { l3.append(el('span', 'dot idle'), document.createTextNode('Uyuyor')); }
+    else { l3.textContent = c.title ? '✓ Bitti' : 'Mesajını bekliyor'; if (on && c.title) { l3.classList.add('ok'); } }
+    g.append(l1, el('div', `l2 ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), l3);
+    const close = el('button', 'x');
+    close.type = 'button';
+    close.title = 'Sohbeti kapat';
+    close.append(icon('x', 11));
+    close.addEventListener('click', (e) => { e.stopPropagation(); post({ op: 'close', chat: c.id }); });
+    it.append(avatar(c.name, c.color, c.tool), g, close);
+    it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
+    return it;
+  }
+
+  function inbox(s) {
+    const col = el('aside', 'panel inbox');
+    const top = el('div', 'searchrow');
+    const search = el('label', 'search');
+    const input = el('input');
+    input.placeholder = 'Ajanlarda ve sohbetlerde ara';
+    input.value = inboxQuery;
+    input.addEventListener('input', () => { inboxQuery = input.value; redraw(); const again = document.querySelector('#root .ajan .search input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
+    search.append(icon('search'), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
+    const hist = el('button', 'iconbtn');
+    hist.type = 'button';
+    hist.title = 'Geçmiş ve istatistik';
+    hist.append(icon('clock', 15));
+    hist.addEventListener('click', () => post({ op: 'route', route: 'history' }));
+    top.append(search, hist);
+    const list = el('div', 'list');
+    const q = inboxQuery.trim().toLocaleLowerCase('tr');
+    const chats = (s.chats || []).filter((c) => !q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q))
+      .sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
+    const busy = (c) => c.state === 'running' || c.state === 'starting';
+    const groups = [
+      ['Seni bekliyor', 'wait', chats.filter((c) => c.ask || c.asking)],
+      ['Çalışıyor', '', chats.filter((c) => !c.ask && !c.asking && busy(c))],
+      ['Bugün', '', chats.filter((c) => !c.ask && !c.asking && !busy(c))],
+    ];
+    for (const [title, tone, items] of groups) {
+      if (!items.length) { continue; }
+      const g = el('div', 'grp');
+      g.append(el('span', `h-label${tone ? ` ${tone}` : ''}`, title === 'Bugün' ? title : `${title} · ${items.length}`));
+      list.append(g);
+      for (const c of items) { list.append(inboxItem(c, c.id === data.chat)); }
+    }
+    if (!chats.length) { list.append(el('div', 'empty', q ? 'Aramaya uyan sohbet yok.' : 'Açık sohbet yok.')); }
+    const foot = el('div', 'foot');
+    const add = btn('', 'primary', () => post({ op: 'newAgent' }));
+    add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘J' : 'Ctrl+J'));
+    foot.append(add);
+    col.append(top, list, foot);
+    return col;
+  }
+
+  function chatColumn(s, c) {
+    const col = el('section', 'panel chat');
+    if (!c) {
+      const none = el('div', 'none');
+      none.append(el('h1', null, 'Açık sohbet yok'), el('div', null, 'Bir ajan başlat; sohbeti burada açılır.'), btn('+ Yeni ajan', 'primary', () => post({ op: 'newAgent' })));
+      col.append(none);
+      return col;
+    }
+    const d = data.detail && data.detail.id === c.id ? data.detail : null;
+    const head = el('div', 'chead');
+    const r1 = el('div', 'row');
+    const act = (text, iconName, cls, what) => { const x = btn('', `sm ${cls}`, () => post({ op: 'act', chat: c.id, act: what })); x.prepend(icon(iconName)); x.append(document.createTextNode(text)); return x; };
+    r1.append(el('h1', `grow ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
+    const r2 = el('div', 'row chips');
+    const who = chip(logo(c.tool), b(c.name), document.createTextNode(`· ${c.account || c.toolName}`));
+    who.style.borderColor = `color-mix(in srgb, ${c.color} 40%, transparent)`;
+    r2.append(who);
+    if (c.model) { r2.append(chip(b(c.model), ...(d && d.level ? [document.createTextNode(d.level)] : []))); }
+    if (c.project) { r2.append(chip(icon('branch', 12), b(c.project), ...(d && d.branch ? [document.createTextNode(d.branch)] : []))); }
+    // How full the agent's context is, when its agent reports it.
+    if (c.ctx != null) { r2.append(chip(document.createTextNode('Bağlam '), b(`${c.ctx}%`))); }
+    // The other open agents it may message through Faustian (list_chats' canMessage); a click opens
+    // the chat's own "Şununla konuşur" menu, where links are made.
+    if (d && d.reach && d.reach.n) {
+      const talk = el('button', 'chip link');
+      talk.type = 'button';
+      talk.append(document.createTextNode('Konuşabilir: '), b(`${d.reach.n} ajan`));
+      talk.title = d.reach.names.map((x) => `${x.name}${x.ask ? ' (önce sana sorulur)' : ''}`).join('\n');
+      talk.addEventListener('click', () => { const slot = document.querySelector('#root .ajan .slot'); const r = talk.getBoundingClientRect(); skinTo(c.id, { op: 'links', x: slot ? Math.max(8, r.left - slot.getBoundingClientRect().left) : 8 }); });
+      r2.append(talk);
+    }
+    head.append(r1, r2);
+    const slot = el('div', 'slot');
+    if (!frames.has(c.id)) { slot.append(el('div', 'loading', 'Sohbet açılıyor…')); }
+    col.append(head, slot);
+    return col;
+  }
+
+  function askPreview(chatId, p, raw) {
+    const key = `${raw ? 'raw:' : ''}${p}`;
+    const had = previews.get(key);
+    if (had && Date.now() - had.at < 3000) { return had.p; }
+    previews.set(key, { at: Date.now(), p: had ? had.p : null });
+    post({ op: 'preview', chat: chatId, path: p, raw: !!raw });
+    return had ? had.p : null;
+  }
+
+  function csvTable(text, tab) {
+    const rows = String(text).split(/\r?\n/).filter(Boolean).slice(0, 40).map((l) => (tab ? l.split('\t') : (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) || []).map((x) => x.replace(/,$/, '').replace(/^"|"$/g, '').replace(/""/g, '"'))).slice(0, 12));
+    const t = el('table');
+    rows.forEach((r, i) => { const tr = el('tr'); for (const v of r) { tr.append(el(i ? 'td' : 'th', null, v)); } t.append(tr); });
+    return t;
+  }
+
+  /** The document frame's styles: the tokens' values as this page has them, so the frame needs no variables of its own. */
+  function docCss() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (n) => css.getPropertyValue(n).trim().replace(/[^#0-9a-zA-Z(),.%\s-]/g, '');
+    return `body{margin:0;background:${v('--bg0')};color:${v('--bubble-text')};font:13px/1.6 -apple-system,"SF Pro Text","Inter","Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3{color:${v('--tx')};font-weight:650;letter-spacing:-.02em;margin:0 0 8px}h1,h2{font-size:19px}h3{font-size:15px;margin-top:14px}
+p{margin:0 0 10px}b,strong{color:${v('--tx')};font-weight:600}a{color:${v('--syn-function')};text-decoration:none}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:12.5px}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid ${v('--line')}}th{color:${v('--tx3')};font-weight:500}
+code{font:12px "SF Mono","JetBrains Mono",Menlo,monospace;background:${v('--bg3')};border:1px solid ${v('--line')};border-radius:5px;padding:1px 5px;color:${v('--inline-code')}}
+pre{background:${v('--bg1')};border:1px solid ${v('--line')};border-radius:10px;padding:10px 12px;overflow:auto}pre code{background:none;border:0;padding:0;color:${v('--bubble-text')}}
+ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 12px;border-left:2px solid ${v('--ember')};color:${v('--tx2')}}hr{border:0;border-top:1px solid ${v('--line')}}`;
+  }
+
+  function previewBody(chatId, f) {
+    const body = el('div', 'body');
+    const p = askPreview(chatId, f.path, rawPreview);
+    if (!p) { return body; }
+    if (p.kind === 'image') { const i = document.createElement('img'); i.src = p.data; i.alt = ''; body.append(i); }
+    else if (p.kind === 'md') {
+      // What the agent wrote: in a frame without scripts and without this page's reach.
+      const fr = document.createElement('iframe');
+      fr.setAttribute('sandbox', '');
+      fr.title = f.name;
+      fr.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${docCss()}</style></head><body>${String(p.html)}</body></html>`;
+      body.append(fr);
+    }
+    else if (p.kind === 'csv' || p.kind === 'tsv') { body.append(csvTable(p.text, p.kind === 'tsv')); }
+    else if (p.kind === 'text') { body.append(el('pre', null, p.text)); }
+    else { const big = el('div', 'big', (p.ext || f.kind || '?').toLocaleUpperCase('tr')); big.append(el('p', null, p.kind === 'gone' ? 'Dosya artık yok.' : p.kind === 'big' ? 'Önizleme için büyük. Kodda aç.' : 'Bu tür burada önizlenmiyor. Kodda aç.')); body.append(big); body.classList.add('center'); }
+    return body;
+  }
+
+  function fileRow(chatId, ch, on) {
+    const row = el('div', `file${on ? ' on' : ''}`);
+    const name = el('span', 'grow ell');
+    name.append(el('span', 'p', ch.dir), document.createTextNode(ch.name));
+    row.append(icon('file'), name, el('span', 'plus', `+${ch.add}`), el('span', 'minus', `−${ch.del}`));
+    row.title = 'Kodda aç';
+    row.addEventListener('click', () => post({ op: 'openFile', chat: chatId, path: ch.path }));
+    return row;
+  }
+
+  function thumb(f, on, onClick) {
+    const th = el('div', `th${on ? ' on' : ''}`);
+    const img = el('div', 'img');
+    const cached = previews.get(f.path);
+    if (f.kind === 'image' && cached && cached.p && cached.p.data) { const i = document.createElement('img'); i.src = cached.p.data; i.alt = ''; img.append(i); }
+    else if (f.kind === 'md' && cached && cached.p && cached.p.kind === 'md') { img.classList.add('txt'); img.textContent = String(cached.p.html).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90); }
+    else { img.textContent = f.kind === 'image' ? 'IMG' : (f.kind || '?').toLocaleUpperCase('tr'); }
+    th.append(img, el('div', 'nm', f.name));
+    th.addEventListener('click', onClick);
+    return th;
+  }
+
+  function contextColumn(c) {
+    const col = el('aside', 'panel ctxp');
+    const d = c && data.detail && data.detail.id === c.id ? data.detail : { files: [], changes: [], subagents: [], terminal: [], select: null };
+    const tabs = el('div', 'aj-tabs');
+    for (const [key, label, n] of [['preview', 'Önizleme', d.files.length], ['changes', 'Değişiklikler', d.changes.length], ['subs', 'Alt ajanlar', d.subagents.length], ['term', 'Terminal', null]]) {
+      const a = el('a', rightTab === key ? 'on' : '', label);
+      if (n) { a.append(el('span', 'c', n)); }
+      a.addEventListener('click', () => { rightTab = key; redraw(); });
+      tabs.append(a);
+    }
+    col.append(tabs);
+    if (rightTab === 'preview') {
+      const sel = d.files.find((f) => f.path === shownPreview) || d.files.find((f) => f.path === d.select) || d.files[0];
+      if (d.files.length) {
+        const thumbs = el('div', 'thumbs');
+        for (const f of d.files) { thumbs.append(thumb(f, sel && f.path === sel.path, () => { shownPreview = f.path; rawPreview = false; redraw(); })); }
+        col.append(thumbs);
+      }
+      const doc = el('div', `doc${sel ? '' : ' none'}`);
+      if (sel) {
+        const bar = el('div', 'bar2');
+        bar.append(chip(icon('file', 12), document.createTextNode(sel.name)), el('span', 'grow'));
+        if (sel.kind === 'md' || sel.kind === 'csv') { bar.append(btn(rawPreview ? 'Görünüm' : 'Kaynak', 'sm ghost', () => { rawPreview = !rawPreview; redraw(); })); }
+        bar.append(btn('Kodda aç', 'sm ghost', () => post({ op: 'openFile', chat: c.id, path: sel.path })));
+        doc.append(bar, previewBody(c.id, sel));
+        // Thumbnails of images and documents are asked too, a few at a time.
+        for (const f of d.files.filter((x) => x.kind === 'image' || x.kind === 'md').slice(0, 6)) { askPreview(c.id, f.path, false); }
+      } else {
+        doc.append(el('div', 'empty', c ? 'Ajanın yazdığı ya da gösterdiği belgeler, görseller ve tablolar burada açılır.' : 'Bir sohbet seç.'));
+      }
+      col.append(doc);
+      const files = el('div', 'files');
+      const hd = el('div', 'row hd');
+      hd.append(el('span', 'h-label grow', 'Değişen dosyalar'));
+      if (d.changes.length) { hd.append(btn('Hepsini incele', 'sm', () => post({ op: 'act', chat: c.id, act: 'reviewAll' }))); }
+      files.append(hd);
+      d.changes.slice(0, 6).forEach((ch, i) => files.append(fileRow(c.id, ch, i === 0)));
+      if (!d.changes.length) { files.append(el('div', 'faint nofiles', 'Henüz değişen dosya yok.')); }
+      col.append(files);
+      return col;
+    }
+    const pane = el('div', 'pane');
+    if (rightTab === 'changes') {
+      d.changes.forEach((ch) => pane.append(fileRow(c.id, ch, false)));
+      if (d.changes.length) { const r = el('div', 'row'); r.style.marginTop = '8px'; r.append(btn('Hepsini incele', 'sm', () => post({ op: 'act', chat: c.id, act: 'reviewAll' }))); pane.append(r); }
+      else { pane.append(el('div', 'empty', 'Bu sohbette değişen dosya yok.')); }
+    } else if (rightTab === 'subs') {
+      d.subagents.forEach((x, i) => {
+        const row = el('div', 'file');
+        const a = el('div', 'av xs', `A${d.subagents.length - i}`);
+        if (c) { a.style.setProperty('--c', c.color); }
+        const g = el('span', 'grow ell');
+        g.append(el('b', null, 'Alt ajan'), document.createTextNode(` · ${x.title}`));
+        row.append(a, g, el('span', 'faint', `${x.steps} adım`), el('span', `tag ${x.state === 'running' ? 'wait' : x.state === 'failed' ? 'idle' : 'run'}`, x.state === 'running' ? 'ÇALIŞIYOR' : x.state === 'failed' ? 'DURDU' : 'BİTTİ'));
+        pane.append(row);
+      });
+      if (!d.subagents.length) { pane.append(el('div', 'empty', 'Bu sohbette alt ajan çalışmadı.')); }
+    } else {
+      d.terminal.forEach((x) => {
+        const row = el('div', 'file');
+        row.append(icon('term'), el('span', 'grow ell cmd', `$ ${x.cmd}`), el('span', `dot ${x.status === 'completed' ? 'run' : x.status === 'failed' ? 'err' : 'wait'}`));
+        pane.append(row);
+      });
+      if (!d.terminal.length) { pane.append(el('div', 'empty', 'Bu sohbette komut çalışmadı.')); }
+    }
+    col.append(pane);
+    return col;
+  }
+
+  /**
+   * The page is redrawn column by column, and a column only when what it shows changed: the state comes
+   * many times a second while an agent writes, and a redrawn preview frame would load again.
+   */
+  const pages = {};
+  function columns(name, cls, makers, keys) {
+    const p = pages[name];
+    if (!p) {
+      const main = el('div', `ajanlar ${cls}`);
+      main.append(...makers.map((f) => f()));
+      pages[name] = { main, keys };
+      return main;
+    }
+    keys.forEach((k, i) => { if (k !== p.keys[i]) { p.main.children[i].replaceWith(makers[i]()); } });
+    p.keys = keys;
+    return p.main;
+  }
+
+  function chatPage(s) {
+    const c = (s.chats || []).find((x) => x.id === data.chat) || null;
+    if (c && !frames.has(c.id) && !asked.has(c.id)) { asked.add(c.id); post({ op: 'frame', chat: c.id }); }
+    if (c) { sendSkin(c.id); }
+    const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
+    const sel = d && (d.files.find((f) => f.path === shownPreview) || d.files.find((f) => f.path === d.select) || d.files[0]);
+    const pv = (p) => { const x = previews.get(p); return x && x.p ? [x.p.kind, (x.p.html || x.p.text || x.p.data || '').length, x.at] : null; };
+    const keys = [
+      JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since)]), data.chat, inboxQuery, s.logoBase]),
+      JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
+      JSON.stringify([c && c.id, c && c.color, d, rightTab, shownPreview, rawPreview, sel && pv(`${rawPreview ? 'raw:' : ''}${sel.path}`), d && d.files.filter((f) => f.kind === 'image' || f.kind === 'md').map((f) => pv(f.path))]),
+    ];
+    return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c), () => contextColumn(c)], keys);
+  }
+
+  // ---------------------------------------------------------------- review (9-inceleme.html)
+  let reviewTab = 'changes';
+  /** chat id -> [{ file, line, text }]: the comments written on the diff, sent to the agent together. */
+  const comments = new Map();
+  let commentAt = null;
+
+  function reviewList(queue, r) {
+    const col = el('aside', 'panel rv-list');
+    const hd = el('div', 'row hd');
+    hd.append(el('span', 'h-label grow', 'İnceleme kuyruğu'), el('span', 'faint', queue.length));
+    col.append(hd);
+    const list = el('div', 'items');
+    for (const q of queue) {
+      const it = el('div', `qi${r && q.id === r.id ? ' on' : ''}`);
+      const g = el('div', 'grow');
+      const sub = el('div', 's');
+      if (q.criteria) { sub.append(el('span', `cr ${q.criteria.done === q.criteria.total ? 'ok' : 'part'}`, `${q.criteria.done}/${q.criteria.total} ölçüt`)); }
+      sub.append(document.createTextNode([`${q.files} dosya`, q.project || 'proje dışı', ago(q.last)].filter(Boolean).join(' · ')));
+      g.append(el('div', `n ell${q.title ? '' : ' faint'}`, q.title || 'Henüz mesaj yok'), sub);
+      it.append(avatar(q.name, q.color, q.tool), g);
+      it.addEventListener('click', () => post({ op: 'route', route: 'review', chat: q.id }));
+      list.append(it);
+    }
+    if (!queue.length) { list.append(el('div', 'empty', 'İncelenecek değişiklik yok.')); }
+    col.append(list);
+    const keys = el('div', 'keys');
+    keys.append(kbd('J'), kbd('K'), document.createTextNode(' gez'));
+    if (r && r.item && r.item.canDecide) { keys.append(document.createTextNode(' · '), kbd('A'), document.createTextNode(' kabul · '), kbd('R'), document.createTextNode(' yeniden aç')); }
+    else { keys.append(document.createTextNode(' · '), kbd('C'), document.createTextNode(' sohbet')); }
+    col.append(keys);
+    return col;
+  }
+
+  function codeLines(chatId, f, e) {
+    const code = el('div', 'code');
+    const mine = (comments.get(chatId) || []).filter((x) => x.file === f.path);
+    e.lines.forEach((l, i) => {
+      const row = el('div', l.m === '+' ? 'add' : l.m === '-' ? 'del' : '');
+      row.append(el('span', 'ln', l.n == null ? '' : l.n), document.createTextNode(l.t || ' '));
+      const at = `${f.path}|${e.item}|${e.index}|${i}`;
+      row.title = 'Tıkla, yorum bırak';
+      row.addEventListener('click', () => { commentAt = commentAt === at ? null : at; redraw(); });
+      code.append(row);
+      for (const cm of mine.filter((x) => x.at === at)) {
+        const th = el('div', 'thread');
+        const who = el('div', 'who');
+        who.append(avatar('Sen', 'var(--ember)', null, 'xs'), b('Sen'), document.createTextNode(` · ${agoLong(cm.time)}`));
+        const del = el('button', 'x'); del.type = 'button'; del.title = 'Yorumu sil'; del.append(icon('x', 10));
+        del.addEventListener('click', (ev) => { ev.stopPropagation(); comments.set(chatId, (comments.get(chatId) || []).filter((x) => x !== cm)); redraw(); });
+        who.append(el('span', 'grow'), del);
+        th.append(who, document.createTextNode(cm.text));
+        code.append(th);
+      }
+      if (commentAt === at) {
+        const th = el('div', 'thread edit');
+        const ta = el('textarea');
+        ta.rows = 2;
+        ta.placeholder = 'Bu satır için ajana not… (⌘⏎ ekle)';
+        const add = () => { const text = ta.value.trim(); if (!text) { return; } comments.set(chatId, [...(comments.get(chatId) || []), { at, file: f.path, line: l.n, code: l.t, text, time: Date.now() }]); commentAt = null; redraw(); };
+        ta.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); add(); } if (ev.key === 'Escape') { commentAt = null; redraw(); } });
+        const row2 = el('div', 'row');
+        row2.append(el('span', 'grow'), btn('Vazgeç', 'sm ghost', () => { commentAt = null; redraw(); }), btn('Yorum ekle', 'sm', add));
+        th.append(ta, row2);
+        code.append(th);
+        setTimeout(() => ta.focus(), 0);
+      }
+    });
+    return code;
+  }
+
+  function reviewCenter(r) {
+    const col = el('section', 'panel rv-cen');
+    if (!r) { const none = el('div', 'none'); none.append(el('h1', null, 'İncelenecek bir şey yok'), el('div', null, 'Bir ajan dosya değiştirdiğinde değişiklikleri burada incelersin.')); col.append(none); return col; }
+    const ph = el('div', 'aj-ph');
+    const crumb = el('div', 'crumb', r.item ? [r.item.project, r.project].filter(Boolean).join(' › ') + ' ›' : `${r.project || 'Ev klasörü'} ›`);
+    const r1 = el('div', 'row');
+    const status = r.item ? (r.item.status === 'toReview' || r.item.status === 'done' ? ['wait', 'İNCELEMEDE'] : r.item.status === 'accepted' ? ['run', 'KABUL EDİLDİ'] : ['idle', String(r.item.status).toLocaleUpperCase('tr')]) : r.state === 'permission' ? ['wait', 'SENİ BEKLİYOR'] : r.state === 'running' ? ['wait', 'ÇALIŞIYOR'] : ['run', 'BİTTİ'];
+    r1.append(el('h1', `grow ell${r.item || r.title ? '' : ' faint'}`, r.item ? `${r.item.number ? `${r.item.number} ` : ''}${r.item.title}` : r.title || 'Henüz mesaj yok'), el('span', `tag ${status[0]}`, status[1]));
+    const meta = el('div', 'meta');
+    meta.append(avatar(r.name, r.color, null, 'xs'), el('span', 'who', r.name), chip(logo(r.tool), b(r.account), ...(r.model ? [document.createTextNode(`· ${r.model}`)] : [])));
+    if (r.project) { meta.append(chip(icon('branch', 13), b(r.branch || r.project), ...(r.branch ? [document.createTextNode(`· ${r.project}`)] : []))); }
+    meta.append(chip(el('span', 'plus', `+${r.add}`), el('span', 'minus', `−${r.del}`), document.createTextNode(`· ${r.count} dosya`)));
+    if (r.ms) { meta.append(chip(document.createTextNode([dur(r.ms), r.cost ? money(r.cost.amount) : ''].filter(Boolean).join(' · ')))); }
+    ph.append(crumb, r1, meta);
+    col.append(ph);
+    const crit = r.item && r.item.criteria.length ? r.item.criteria : null;
+    if (!crit && reviewTab === 'crit') { reviewTab = 'changes'; }
+    const tabs = el('div', 'aj-tabs');
+    const tab = (key, label, n) => { const a = el('a', reviewTab === key ? 'on' : '', label); if (n != null) { a.append(el('small', null, n)); } a.addEventListener('click', () => { if (key === 'chat') { post({ op: 'show', chat: r.id }); return; } reviewTab = key; redraw(); }); tabs.append(a); };
+    if (crit) { tab('crit', 'Ölçütler', `${crit.filter((x) => x.done).length}/${crit.length}`); }
+    tab('changes', 'Değişiklikler', r.count);
+    tab('preview', 'Önizleme', r.previews);
+    tab('tests', 'Testler', r.tests.length);
+    tab('chat', 'Sohbet');
+    col.append(tabs);
+    const body = el('div', 'rv-body');
+    if (reviewTab === 'crit' && crit) {
+      const list = el('div', 'aj-crit');
+      for (const x of crit) {
+        const ci = el('div', `ci${x.done ? '' : ' warn'}`);
+        ci.append(el('span', `ck ${x.done ? 'ok' : 'no'}`, x.done ? '✓' : '!'), el('div', null, x.text));
+        list.append(ci);
+      }
+      body.append(list);
+    }
+    if (reviewTab === 'changes' || reviewTab === 'crit') {
+      for (const f of r.files) {
+        f.edits.forEach((e) => {
+          const box2 = el('div', 'diff');
+          const dh = el('div', 'aj-dh');
+          const n = (comments.get(r.id) || []).filter((x) => x.file === f.path).length;
+          dh.append(el('span', 'f grow ell', `${f.dir}${f.name}`), el('span', 'plus', `+${f.add}`), el('span', 'minus', `−${f.del}`));
+          if (n) { dh.append(el('span', 'faint', `· ${n} yorum`)); }
+          const open = btn('Kodda aç', 'sm ghost', () => post({ op: 'openFile', chat: r.id, path: f.path }));
+          dh.append(open);
+          box2.append(dh);
+          if (e.long) { box2.append(el('div', 'gap', 'Bu değişiklik burada gösterilemeyecek kadar uzun. Kodda aç.')); } else { box2.append(codeLines(r.id, f, e)); }
+          if (e.more) { box2.append(el('div', 'gap', '⋯')); }
+          body.append(box2);
+        });
+      }
+      if (r.more) { body.append(el('div', 'faint more', `ve ${r.more} dosya daha`)); }
+    }
+    if (reviewTab === 'preview') {
+      const d = data.detail && data.detail.id === r.id ? data.detail : null;
+      const f = d && (d.files.find((x) => x.path === shownPreview) || d.files[0]);
+      if (f) {
+        const thumbs = el('div', 'thumbs');
+        for (const x of d.files) { thumbs.append(thumb(x, x.path === f.path, () => { shownPreview = x.path; redraw(); })); }
+        const doc = el('div', 'doc');
+        doc.append(previewBody(r.id, f));
+        body.append(thumbs, doc);
+      } else { body.append(el('div', 'empty', 'Ajan önizlenecek bir belge göstermedi.')); }
+    }
+    if (reviewTab === 'tests') {
+      const list = el('div', 'aj-crit');
+      for (const t of r.tests) {
+        const ci = el('div', `ci${t.status === 'failed' ? ' warn' : ''}`);
+        const cmd = el('div', 'mono', t.cmd);
+        ci.append(el('span', `ck ${t.status === 'completed' ? 'ok' : 'no'}`, t.status === 'completed' ? '✓' : t.status === 'failed' ? '✕' : '…'), cmd);
+        list.append(ci);
+      }
+      if (!r.tests.length) { list.append(el('div', 'empty', 'Bu sohbette test komutu çalışmadı.')); }
+      body.append(list);
+    }
+    col.append(body);
+    // The decision: a work item is accepted or reopened; any chat gets the comments as one message.
+    const mine = comments.get(r.id) || [];
+    const note = () => mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n');
+    const decide = el('div', 'decide');
+    const nx = el('div', 'nx grow');
+    if (r.item && r.item.canDecide) {
+      nx.append(document.createTextNode('Kabul edilince '), b(r.item.title), document.createTextNode(' kabul edilir; ona bağlı işler başlayabilir.'), el('br'), el('span', 'faint', `Yeniden açılırsa yorumlar ${r.name}'e gider.`));
+      decide.append(nx, btn(mine.length ? `Yeniden aç · ${mine.length} yorumla` : 'Yeniden aç', '', () => post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: note() })), btn('Kabul et', 'primary', () => post({ op: 'reviewDecide', chat: r.id, decision: 'accept' })));
+    } else {
+      nx.append(document.createTextNode('Bir satıra tıkla, yorum bırak. Yorumlar '), b(r.name), document.createTextNode('\'e tek mesaj olarak gider.'), el('br'), el('span', 'faint', r.item ? 'Öğe incelemeye gelince kabul edebilirsin.' : 'Bu sohbet bir işe bağlı değil: kabul yerine ajana yazarsın.'));
+      const send = btn(mine.length ? `Ajana gönder · ${mine.length} yorum` : 'Ajana gönder', 'primary', () => { post({ op: 'reviewSend', chat: r.id, text: `İnceleme notlarım:\n${note()}` }); comments.delete(r.id); });
+      send.disabled = !mine.length;
+      decide.append(nx, btn('Sohbete dön', '', () => post({ op: 'show', chat: r.id })), send);
+    }
+    col.append(decide);
+    return col;
+  }
+
+  function reviewRight(r) {
+    const col = el('aside', 'panel rv-rp');
+    if (!r) { return col; }
+    const blk = (title, ...kids) => { const x = el('div', 'aj-blk'); const h = el('h3', null, title); x.append(h, ...kids); return x; };
+    const d = data.detail && data.detail.id === r.id ? data.detail : null;
+    const f = d && d.files[0];
+    if (f) {
+      const doc = el('div', 'doc small');
+      doc.append(previewBody(r.id, f));
+      const h = blk('Önizleme', doc);
+      h.firstChild.append(el('span', 'faint', `· ${f.name}`), el('span', 'grow'));
+      const go = el('a', 'faint', 'Büyüt'); go.addEventListener('click', () => { reviewTab = 'preview'; shownPreview = f.path; redraw(); }); h.firstChild.append(go);
+      col.append(h);
+    }
+    const tst = el('div', 'tst');
+    for (const t of r.tests) { tst.append(el('span', 'mono ell', t.cmd), el('span', t.status === 'completed' ? 'okc' : t.status === 'failed' ? 'errc' : 'wc', t.status === 'completed' ? 'geçti' : t.status === 'failed' ? 'kaldı' : 'sürüyor')); }
+    if (!r.tests.length) { tst.append(el('span', 'faint', 'Test komutu çalışmadı.')); }
+    col.append(blk('Testler', tst));
+    const ch = el('div', 'tst');
+    for (const x of r.files.slice(0, 8)) {
+      const name = el('span', 'mono ell link', x.name); name.title = x.dir + x.name;
+      name.addEventListener('click', () => post({ op: 'openFile', chat: r.id, path: x.path }));
+      const n = el('span'); n.append(el('span', 'plus', `+${x.add}`), document.createTextNode(' '), ...(x.del ? [el('span', 'minus', `−${x.del}`)] : []));
+      ch.append(name, n);
+    }
+    const rest = r.files.length - Math.min(8, r.files.length) + r.more;
+    if (rest) { ch.append(el('span', 'faint', `ve ${rest} dosya daha`), el('span')); }
+    const last = blk('Değişen dosyalar', ch);
+    last.classList.add('end');
+    col.append(last);
+    return col;
+  }
+
+  function reviewPage() {
+    const r = data.review;
+    const queue = data.queue || [];
+    const keys = [JSON.stringify([queue, r && r.id, r && r.item, data.chat]), JSON.stringify([r, reviewTab, [...(comments.get(r && r.id) || [])].length, commentAt, reviewTab === 'preview' ? [shownPreview, [...previews.values()].map((x) => x.at)] : 0]), JSON.stringify([r && [r.id, r.tests, r.files.map((x) => [x.path, x.add, x.del]), r.more], data.detail && data.detail.files, [...previews.values()].map((x) => x.at)])];
+    return columns('review', 'rv', [() => reviewList(queue, r), () => reviewCenter(r), () => reviewRight(r)], keys);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!state || state.area !== 'ajanlar' || document.body.classList.contains('na-open')) { return; }
+    if (e.key.toLowerCase() === 'j' && e.altKey && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      const input = document.querySelector('#root .ajan .search input, #root .hs .srch input');
+      if (input) { input.focus(); }
+      return;
+    }
+    if (data.route !== 'review' || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) { return; }
+    const queue = data.queue || [];
+    const r = data.review;
+    const i = r ? queue.findIndex((q) => q.id === r.id) : -1;
+    const k = e.key.toLowerCase();
+    if ((k === 'j' || k === 'k') && queue.length) { const next = queue[Math.max(0, Math.min(queue.length - 1, i + (k === 'j' ? 1 : -1)))]; if (next) { post({ op: 'route', route: 'review', chat: next.id }); } }
+    if (k === 'c' && r) { post({ op: 'show', chat: r.id }); }
+    if (k === 'a' && r && r.item && r.item.canDecide) { post({ op: 'reviewDecide', chat: r.id, decision: 'accept' }); }
+    if (k === 'r' && r && r.item && r.item.canDecide) { const mine = comments.get(r.id) || []; post({ op: 'reviewDecide', chat: r.id, decision: 'reopen', text: mine.map((x) => `${x.file.split('/').pop()}${x.line ? `:${x.line}` : ''} — ${x.text}`).join('\n') }); }
+  });
+
+  // ---------------------------------------------------------------- history (12-gecmis.html)
+  let histQuery = '';
+  let histAccount = '';
+  let histProject = '';
+  let tip = null;
+
+  function dayLabel(ms) {
+    const d = new Date(ms);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const diff = Math.round((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    return diff <= 0 ? 'Bugün' : diff === 1 ? 'Dün' : diff < 7 ? DAYS[d.getDay()] : `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  }
+
+  /** An account's name, short: the tool alone when it has one account here, else tool and label. */
+  function shortName(h, name) {
+    const tool = String(name).split(' · ')[0];
+    const same = new Set([...h.accounts, ...h.legend].filter((x) => String(x.name).split(' · ')[0] === tool).map((x) => x.name));
+    return same.size > 1 ? name : tool;
+  }
+
+  function historyList(h) {
+    const col = el('aside', 'panel hs-list');
+    const srch = el('label', 'srch');
+    const input = el('input');
+    input.placeholder = 'Eski sohbetlerde ara…';
+    input.value = histQuery;
+    input.addEventListener('input', () => { histQuery = input.value; redraw(); const again = document.querySelector('#root .hs .srch input'); if (again) { again.focus(); again.setSelectionRange(input.selectionStart, input.selectionEnd); } });
+    srch.append(icon('search', 13), input, kbd(MAC ? '⌘⌥J' : 'Ctrl+Alt+J'));
+    const flt = el('div', 'flt');
+    const fchip = (label, on, color, onClick) => { const s = el('span', on ? 'on' : ''); if (color) { const i = el('i'); i.style.background = color; s.append(i); } s.append(document.createTextNode(label)); s.addEventListener('click', onClick); return s; };
+    flt.append(fchip(`Hepsi · ${h.chats.length}`, !histAccount, '', () => { histAccount = ''; redraw(); }));
+    for (const a of h.accounts.sort((x, y) => y.n - x.n).slice(0, 4)) { flt.append(fchip(shortName(h, a.name), histAccount === a.id, a.color, () => { histAccount = histAccount === a.id ? '' : a.id; redraw(); })); }
+    const projects = [...new Set(h.chats.map((c) => c.project).filter(Boolean))].slice(0, 30);
+    if (projects.length) {
+      const sel = el('select', 'proj');
+      const all = el('option', null, 'Tüm projeler'); all.value = '';
+      sel.append(all, ...projects.map((p) => { const o = el('option', null, p); o.value = p; return o; }));
+      sel.value = histProject;
+      sel.addEventListener('change', () => { histProject = sel.value; redraw(); });
+      flt.append(sel);
+    }
+    const list = el('div', 'items');
+    const q = histQuery.trim().toLocaleLowerCase('tr');
+    const shown = h.chats.filter((c) => (!histAccount || c.account === histAccount) && (!histProject || c.project === histProject) && (!q || `${c.title} ${c.name} ${c.project} ${c.accountName}`.toLocaleLowerCase('tr').includes(q)));
+    let day = '';
+    for (const c of shown.slice(0, 150)) {
+      const label = dayLabel(c.at);
+      if (label !== day) { day = label; list.append(el('div', 'day', label)); }
+      const hc = el('div', `hc${h.pick && h.pick.id === c.id ? ' on' : ''}`);
+      const bar = el('i', 'c'); if (c.color) { bar.style.background = c.color; }
+      const g = el('div', 'grow');
+      g.append(el('div', 'n', c.title), el('div', 's', [c.name || c.accountName.split(' · ').pop(), c.project, c.ms ? dur(c.ms) : '', c.open ? 'açık' : ''].filter(Boolean).join(' · ')));
+      hc.append(bar, g, el('span', 't', hhmm(c.at)));
+      hc.addEventListener('click', () => post({ op: 'historyPick', id: c.id }));
+      hc.addEventListener('dblclick', () => post({ op: 'resume', id: c.id }));
+      list.append(hc);
+    }
+    if (!shown.length) { list.append(el('div', 'empty', q || histAccount || histProject ? 'Uyan sohbet yok.' : 'Henüz eski sohbet yok.')); }
+    col.append(srch, flt, list);
+    return col;
+  }
+
+  function historyCenter(h) {
+    const col = el('section', 'panel hs-cen');
+    const ph = el('div', 'aj-ph');
+    const row = el('div', 'row');
+    const back = el('button', 'iconbtn');
+    back.type = 'button'; back.title = 'Sohbetlere dön'; back.append(icon('back', 16));
+    back.addEventListener('click', () => post({ op: 'route', route: 'chat' }));
+    const seg = el('span', 'seg');
+    for (const [d, label] of [[1, 'Bugün'], [7, '7 gün'], [30, '30 gün']]) { const a = el('a', h.days === d ? 'on' : '', label); a.addEventListener('click', () => post({ op: 'historyDays', days: d })); seg.append(a); }
+    row.append(back, el('h1', 'grow', 'Geçmiş ve istatistik'), seg, chip(icon('mon', 12), document.createTextNode(h.here)));
+    ph.append(row);
+    col.append(ph);
+    const val = (n) => (h.money ? money(n) : tokensText(Math.round(n)));
+    const tiles = el('div', 'tiles');
+    const tile = (v, l, ...d) => { const t = el('div', 'aj-tl'); const dd = el('div', 'd'); dd.append(...d); t.append(el('div', 'v', v), el('div', 'l', l), dd); return t; };
+    tiles.append(
+      tile(val(h.total), h.money ? 'harcama' : 'token', ...(h.top ? [b(`%${h.top.share}`), document.createTextNode(`'i ${h.top.name}`)] : []), document.createTextNode(`${h.top ? ' · ' : ''}önceki dönem ${val(h.before)}`)),
+      tile(dur(h.ms).replace(/ \d+ dk$/, ''), 'ajan çalışma süresi', document.createTextNode('aynı anda en çok '), b(h.most), document.createTextNode(' ajan')),
+      h.accepted != null ? tile(String(h.accepted), 'kabul edilen öğe', ...(h.reopened ? [b(h.reopened), document.createTextNode('\'ü yeniden açılıp sonra kabul')] : [document.createTextNode(`${h.chatsInPeriod} sohbette ${h.turns} tur`)])) : tile(String(h.turns), 'biten tur', document.createTextNode(`${h.chatsInPeriod} sohbette`)),
+      tile(h.turns ? dur(h.ms / h.turns) : '—', 'bir turun süresi, ort.', document.createTextNode(`${h.turns} tur · ${tokensText(h.tokens)} token`)),
+    );
+    col.append(tiles);
+    // Daily spending by account: stacked bars, a legend, direct labels and a tip on hover.
+    const chart = el('div', 'chart');
+    const hd = el('div', 'hd');
+    const lgd = el('span', 'lgd');
+    for (const a of h.legend) { const s = el('span'); const i = el('i'); if (a.color) { i.style.background = a.color; } s.append(i, document.createTextNode(shortName(h, a.name))); lgd.append(s); }
+    const now = new Date();
+    hd.append(b(h.days === 1 ? (h.money ? 'Bugünkü harcama, hesaba göre' : 'Bugünkü token, hesaba göre') : (h.money ? 'Günlük harcama, hesaba göre' : 'Günlük token, hesaba göre')), el('span', 'faint', `· ${h.money ? '$' : 'token'} · bugün ${hhmm(now)}'e kadar`), lgd);
+    chart.append(hd);
+    const totals = h.bars.map((x) => Object.values(x.byAccount).reduce((n, v) => n + v, 0));
+    const max = Math.max(...totals, 0);
+    if (!max) { chart.append(el('div', 'empty', 'Bu dönemde kayıtlı tur yok.')); }
+    else {
+      const step = (() => { const raw = max / 2; const p = 10 ** Math.floor(Math.log10(raw)); return Math.ceil(raw / p) * p; })();
+      const top = step * 2;
+      const plot = el('div', 'plot');
+      const yax = el('div', 'yax');
+      for (const [v, pos] of [[top, 0], [step, 50], [0, 100]]) { const s = el('span', null, h.money ? `$${Math.round(v)}` : tokensText(v)); s.style.top = `${pos}%`; yax.append(s); }
+      const grid = el('div', 'aj-gr');
+      for (const pos of [0, 50]) { const gl = el('i', 'aj-gl'); gl.style.top = `${pos}%`; grid.append(gl); }
+      const bars = el('div', 'bcs');
+      const order = h.legend.map((a) => a.id);
+      const color = (id) => (h.legend.find((a) => a.id === id) || {}).color || '';
+      h.bars.forEach((x, i) => {
+        const bc = el('div', `bc${i === h.bars.length - 1 ? ' tod' : ''}`);
+        const ids = Object.keys(x.byAccount).sort((p, q) => order.indexOf(p) - order.indexOf(q));
+        for (const id of ids) { const seg2 = el('i'); seg2.style.height = `${(x.byAccount[id] / top) * 100}%`; if (color(id)) { seg2.style.background = color(id); } bc.append(seg2); }
+        bc.addEventListener('mouseenter', () => { tip = i; drawTip(chart, h, top); });
+        bc.addEventListener('mouseleave', () => { tip = null; drawTip(chart, h, top); });
+        bars.append(bc);
+      });
+      grid.append(bars);
+      const dl = el('div', 'dl');
+      const lastBar = h.bars[h.bars.length - 1];
+      let acc = 0;
+      for (const id of Object.keys(lastBar.byAccount).sort((p, q) => order.indexOf(p) - order.indexOf(q))) {
+        const v = lastBar.byAccount[id];
+        const s = el('span');
+        s.append(el('em', 'nm', shortName(h, (h.legend.find((a) => a.id === id) || { name: id }).name)), el('b', null, val(v)));
+        s.style.top = `${100 - ((acc + v / 2) / top) * 100}%`;
+        acc += v;
+        if ((v / top) > 0.06) { dl.append(s); }
+      }
+      const xax = el('div', 'xax');
+      h.bars.forEach((x, i) => {
+        const d = new Date(x.at);
+        const label = h.days === 1 ? hhmm(x.at) : i === h.bars.length - 1 ? 'Bugün' : h.days === 30 ? (i % 5 === 0 ? `${d.getDate()}` : '') : SHORT_DAYS[d.getDay()];
+        xax.append(el('span', i === h.bars.length - 1 && h.days !== 1 ? 'tod' : '', label));
+      });
+      plot.append(yax, grid, dl, xax);
+      plot.classList.toggle('dense', h.bars.length > 10);
+      chart.append(plot);
+    }
+    col.append(chart);
+    const two = el('div', 'two');
+    const pbox = el('div', 'aj-box');
+    pbox.append(el('h3', null, 'Projeye göre'));
+    const pt = (cls, ...cells) => { const r = el('div', `pt${cls ? ` ${cls}` : ''}`); r.append(...cells.map((c) => (c instanceof Node ? c : el('span', null, c)))); return r; };
+    pbox.append(pt('h', 'Proje', 'Ajan sa', 'Kabul', h.money ? '$' : 'Token'));
+    for (const p of h.projects) { pbox.append(pt('', el('span', p.name === 'Klasörsüz' ? 'faint ell' : 'ell', p.name), String(Math.round(p.ms / 360000) / 10).replace('.', ','), p.accepted == null ? '—' : String(p.accepted), h.money ? String(Math.round(p.value)) : tokensText(p.value))); }
+    if (!h.projects.length) { pbox.append(el('div', 'faint', 'Bu dönemde tur yok.')); }
+    const tbox = el('div', 'aj-box');
+    tbox.append(el('h3', null, 'En çok kullanan sohbetler'));
+    const maxv = Math.max(1, ...h.topChats.map((x) => x.value));
+    for (const x of h.topChats) {
+      const r = el('div', 'wy');
+      const bar = el('span', 'bar'); const i = el('i'); i.style.width = `${Math.round((x.value / maxv) * 100)}%`; bar.append(i);
+      const name = el('span', 'ell', x.title || x.name || 'Adsız sohbet');
+      name.addEventListener('click', () => post({ op: 'historyPick', id: x.id }));
+      r.append(name, bar, el('span', null, val(x.value)));
+      tbox.append(r);
+    }
+    if (!h.topChats.length) { tbox.append(el('div', 'faint', 'Bu dönemde tur yok.')); }
+    two.append(pbox, tbox);
+    col.append(two);
+    return col;
+  }
+
+  function drawTip(chart, h, top) {
+    const old = chart.querySelector('.tip');
+    if (old) { old.remove(); }
+    chart.querySelectorAll('.bc').forEach((x, i) => x.classList.toggle('hov', i === tip));
+    if (tip == null) { return; }
+    const x = h.bars[tip];
+    const ids = Object.keys(x.byAccount);
+    if (!ids.length) { return; }
+    const t = el('div', 'tip');
+    const d = new Date(x.at);
+    const total = ids.reduce((n, id) => n + x.byAccount[id], 0);
+    const hh = el('div', 'h');
+    hh.append(el('span', null, h.days === 1 ? `${hhmm(x.at)}–${hhmm(x.at + h.bucket)}` : `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`), el('span', 'mono', h.money ? money(total) : tokensText(total)));
+    t.append(hh);
+    for (const id of ids.sort((p, q) => x.byAccount[q] - x.byAccount[p])) {
+      const a = h.legend.find((y) => y.id === id) || { name: id, color: '' };
+      const r = el('div', 'r'); const i = el('i'); if (a.color) { i.style.background = a.color; }
+      r.append(i, el('span', 'ell', a.name), b(h.money ? money(x.byAccount[id]) : tokensText(x.byAccount[id])));
+      t.append(r);
+    }
+    const bc = chart.querySelectorAll('.bc')[tip];
+    const cr = chart.getBoundingClientRect();
+    const br = bc.getBoundingClientRect();
+    t.style.left = `${Math.min(cr.width - 190, Math.max(8, br.right - cr.left + 10))}px`;
+    t.style.top = `${Math.max(8, br.top - cr.top - 10)}px`;
+    chart.append(t);
+    void top;
+  }
+
+  function historyRight(h) {
+    const col = el('aside', 'panel hs-rp');
+    const c = h.pick;
+    if (!c) { col.append(el('div', 'empty', 'Bir sohbet seç.')); return col; }
+    const blk = (...kids) => { const x = el('div', 'aj-blk'); x.append(...kids); return x; };
+    const kv = el('div', 'aj-kv');
+    const pair = (k, v) => { kv.append(el('span', null, k), v instanceof Node ? v : el('span', null, v)); };
+    if (c.name) { const r = el('span', 'row'); r.append(avatar(c.name, c.color, null, 'xs'), document.createTextNode(c.name)); pair('Ajan', r); }
+    const acc = el('span', 'row'); acc.append(logo(c.tool), document.createTextNode([c.accountName, c.models[0]].filter(Boolean).join(' · '))); pair('Hesap', acc);
+    pair('Klasör', el('span', 'mono ell', c.cwd || '~'));
+    pair('Bilgisayar', h.here);
+    pair('Süre', [c.ms ? dur(c.ms) : '—', c.cost ? money(c.cost) : ''].filter(Boolean).join(' · '));
+    const res = c.open ? ['', 'Açık · Ajanlar\'da'] : c.stop === 'end_turn' ? ['okc', 'Bitti'] : c.stop === 'cancelled' ? ['wc', 'Durduruldu'] : c.stop === 'error' ? ['errc', 'Hata ile bitti'] : c.stop ? ['', c.stop] : ['faint', 'Bu bilgisayarda tur kaydı yok'];
+    pair('Sonuç', el('span', res[0], res[1]));
+    col.append(blk(el('h3', 'ell', c.title), kv));
+    col.append(blk(el('h3', null, 'İlk mesaj'), el('div', 'first', c.first || 'İlk mesaj okunamadı.')));
+    const used = el('div', 'used');
+    for (const u of [c.turns ? `${c.turns} tur` : '', c.tokens ? `${tokensText(c.tokens)} token` : '', ...c.models.map((m) => m), c.project ? c.project : '']) { if (u) { used.append(el('span', null, u)); } }
+    if (used.childNodes.length) { col.append(blk(el('h3', null, 'Faustian\'da ne kullandı'), used)); }
+    const acts = el('div', 'col acts');
+    const go = btn(c.open ? 'Sohbete git' : 'Kaldığı yerden devam et', 'primary wide', () => post({ op: 'resume', id: c.id }));
+    acts.append(go, btn('Başka hesapla devam et ▾', 'wide', () => post({ op: 'resumeOther', id: c.id })), btn('İş olarak kaydet', 'ghost wide', () => post({ op: 'saveJob' })));
+    const last = blk(acts, el('div', 'faint aj-note', 'Başka hesapla devam edince sohbet açılır ve seçtiğin hesaba devredilir; yeni ajan sohbetin özetini alır.'));
+    last.classList.add('end');
+    col.append(last);
+    return col;
+  }
+
+  function historyPage() {
+    const h = data.history;
+    if (!h) { return el('div', 'ajanlar hs'); }
+    const keys = [JSON.stringify([h.chats.map((c) => [c.id, c.title, c.at, c.open, c.ms]), h.pick && h.pick.id, histQuery, histAccount, histProject]), JSON.stringify([h.days, h.total, h.bars, h.legend, h.projects, h.topChats, h.accepted, h.most, h.turns]), JSON.stringify(h.pick)];
+    return columns('history', 'hs', [() => historyList(h), () => historyCenter(h), () => historyRight(h)], keys);
+  }
+
+  // ---------------------------------------------------------------- the new agent (3-yeni-ajan.html)
+  /** The dialog's state while it is open. */
+  let nw = null;
+  const scrim = el('div', 'ajanlar na-scrim');
+  scrim.hidden = true;
+  document.body.append(scrim);
+  const LIMIT_FULL = (a) => !!(a.full || a.opens);
+
+  function openNew(d, text) {
+    const accounts = Array.isArray(d.accounts) ? d.accounts : [];
+    const usable = accounts.filter((a) => a.signedIn && !LIMIT_FULL(a));
+    nw = {
+      data: { accounts, places: Array.isArray(d.places) ? d.places : [], machines: Array.isArray(d.machines) ? d.machines : [], here: d.here || '', nickname: d.nickname || '', best: d.best || null, team: d.team || { agents: true, mayStart: true } },
+      task: text || (nw && nw.task) || '', files: [], account: d.best || (usable[0] || accounts[0] || {}).id || null,
+      cwd: (d.places && d.places[0] && d.places[0].path) || null, worktree: false, branch: '', where: 'here', mode: 'ask', resume: null, earlier: null, menu: false, busy: false, error: '',
+      model: null, level: null, team: !d.team || d.team.agents !== false,
+    };
+    document.body.classList.add('na-open');
+    scrim.hidden = false;
+    placeChat();
+    drawNew(true);
+  }
+  function closeNew() {
+    if (nw) { post({ op: 'newClosed' }); }
+    nw = null;
+    scrim.hidden = true;
+    scrim.replaceChildren();
+    document.body.classList.remove('na-open');
+    placeChat();
+  }
+  scrim.addEventListener('mousedown', (e) => { if (e.target === scrim && nw && !nw.busy) { closeNew(); } });
+  document.addEventListener('keydown', (e) => {
+    if (!nw) { return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (nw.menu) { nw.menu = false; drawNew(); } else if (!nw.busy) { closeNew(); } }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); startNew(); }
+    if (e.key.toLowerCase() === 'o' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); post({ op: 'newFolder' }); }
+  }, true);
+
+  const slugOf = (t) => String(t).toLowerCase().replace(/[çÇ]/g, 'c').replace(/[ğĞ]/g, 'g').replace(/[ıİ]/g, 'i').replace(/[öÖ]/g, 'o').replace(/[şŞ]/g, 's').replace(/[üÜ]/g, 'u')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').split('-').slice(0, 4).join('-').slice(0, 40);
+
+  function startNew() {
+    if (!nw || nw.busy) { return; }
+    if (!nw.account) { nw.error = 'Bir hesap seç.'; drawNew(); return; }
+    nw.busy = true;
+    nw.error = '';
+    post({ op: 'newStart', task: nw.task, files: nw.files.map((f) => f.path), account: nw.account, cwd: nw.cwd, branch: nw.worktree ? (nw.branch || `feat/${slugOf(nw.task) || 'is'}`) : '', where: nw.where, mode: nw.mode, resume: nw.resume, nickname: nw.data.nickname, model: nw.model, level: nw.level, team: nw.team });
+    drawNew();
+  }
+
+  /**
+   * The model and level of the new agent, as its tool offers them (the choices its agents gave lately):
+   * a menu when there are choices, else the model it will use.
+   */
+  function modelPicker(account) {
+    const wrap = el('span', 'menuwrap');
+    const models = account.models || [];
+    const levels = account.levels || [];
+    const model = models.find((x) => x.value === nw.model) || null;
+    const level = levels.find((x) => x.value === nw.level) || levels.find((x) => x.value === account.level) || null;
+    const pick = el('button', `chip${models.length || levels.length ? '' : ' still'}`);
+    pick.type = 'button';
+    pick.append(b(model ? model.name : account.model || 'Varsayılan model'));
+    if (level) { pick.append(document.createTextNode(level.name)); }
+    if (models.length || levels.length) {
+      pick.append(document.createTextNode('▾'));
+      pick.addEventListener('click', () => { nw.menu = nw.menu === 'model' ? false : 'model'; drawNew(); });
+    } else { pick.title = 'Modeller, bu araçla bir ajan açılınca burada seçilebilir.'; }
+    wrap.append(pick);
+    if (nw.menu === 'model') {
+      const menu = el('div', 'menu na-up');
+      const opt = (label, on, fn) => { const o = el('div', `o${on ? ' on' : ''}`); o.append(el('span', 'grow ell', label), el('span', 'faint', on ? '✓' : '')); o.addEventListener('click', () => { fn(); nw.menu = false; drawNew(); }); return o; };
+      if (models.length) { menu.append(el('div', 'h', 'Model'), ...models.map((x) => opt(x.name, model ? model.value === x.value : x.name === account.model, () => { nw.model = x.value; }))); }
+      if (levels.length) { menu.append(el('div', 'h', 'Düzey'), ...levels.map((x) => opt(x.name, level && level.value === x.value, () => { nw.level = x.value; }))); }
+      wrap.append(menu);
+    }
+    return wrap;
+  }
+
+  function drawNew(focus) {
+    if (!nw) { return; }
+    const D = nw.data;
+    const place = D.places.find((p) => p.path === nw.cwd) || null;
+    const account = D.accounts.find((a) => a.id === nw.account) || null;
+    const earlierKey = account ? `${account.id}|${nw.cwd || ''}` : '';
+    if (earlierKey && (!nw.earlier || nw.earlier.key !== earlierKey) && nw.askedEarlier !== earlierKey) { nw.askedEarlier = earlierKey; post({ op: 'newEarlier', account: account.id, cwd: nw.cwd || '' }); }
+    const earlier = nw.earlier && nw.earlier.key === earlierKey ? nw.earlier.list : [];
+    if (nw.resume && !earlier.some((x) => x.id === nw.resume)) { nw.resume = null; }
+    const modal = el('div', 'na-modal');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-label', 'Yeni ajan');
+    // The task
+    const ask = el('div', 'na-task');
+    const lbl = el('div', 'lbl');
+    lbl.append(el('span', 'ember', '✦'), document.createTextNode('Yeni ajan · ne yapılsın?'));
+    const ta = el('textarea', 'txt');
+    ta.rows = 2;
+    ta.placeholder = 'Ajana ne yapacağını yaz…';
+    ta.value = nw.task;
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(220, Math.max(56, ta.scrollHeight))}px`; };
+    ta.addEventListener('input', () => { nw.task = ta.value; fit(); });
+    const att = el('div', 'att');
+    for (const f of nw.files) {
+      const c = chip(icon('clip', 12), document.createTextNode(f.name));
+      const x = el('button', 'x'); x.type = 'button'; x.title = 'Çıkar'; x.append(icon('x', 10));
+      x.addEventListener('click', () => { nw.files = nw.files.filter((y) => y !== f); drawNew(); });
+      c.append(x);
+      att.append(c);
+    }
+    const addf = el('button', 'chip'); addf.type = 'button'; addf.textContent = '+ Dosya ya da görsel ekle'; addf.addEventListener('click', () => post({ op: 'newAttach' }));
+    att.append(addf, el('span', 'grow'));
+    // Carry on from an earlier chat of this account in this folder, instead of a new one.
+    if (account) {
+      const wrap = el('span', 'menuwrap');
+      const pick = el('button', 'chip'); pick.type = 'button';
+      const cur = earlier.find((x) => x.id === nw.resume);
+      pick.append(document.createTextNode('Şuradan devam: '), b(cur ? cur.title : 'Yeni sohbet'), document.createTextNode(' ▾'));
+      pick.addEventListener('click', () => { nw.menu = nw.menu === 'resume' ? false : 'resume'; drawNew(); });
+      wrap.append(pick);
+      if (nw.menu === 'resume') {
+        const menu = el('div', 'menu');
+        const opt = (id, title, at) => { const o = el('div', `o${nw.resume === id ? ' on' : ''}`); o.append(el('span', 'grow ell', title), el('span', 'faint', at ? agoLong(at) : '')); o.addEventListener('click', () => { nw.resume = id; nw.menu = false; if (id) { nw.worktree = false; } drawNew(); }); return o; };
+        menu.append(opt(null, 'Yeni sohbet', 0), ...earlier.map((x) => opt(x.id, x.title, x.at)));
+        if (!earlier.length) { menu.append(el('div', 'none', `${account.label} hesabının ${place ? place.name : 'ev klasöründe'}${place ? '\'da' : ''} eski sohbeti yok.`)); }
+        wrap.append(menu);
+      }
+      att.append(wrap);
+    }
+    ask.append(lbl, ta, att);
+    modal.append(ask);
+    // Which account
+    const s1 = el('div', 'nsec');
+    const h1 = el('div', 'hd');
+    h1.append(el('span', 'h-label', 'Hangi hesapla'), el('span', 'faint', 'çubuklar: 5 saat · hafta'));
+    const accs = el('div', 'accs');
+    for (const a of D.accounts) {
+      const off = (a.read !== false && !a.signedIn) || LIMIT_FULL(a);
+      const card = el('div', `nacc${a.id === nw.account ? ' on' : ''}${off ? ' off' : ''}`);
+      if (a.id === D.best) { card.append(el('span', 'best', 'EN BOŞ')); }
+      const t = el('div', 't');
+      t.append(logo(a.tool), el('span', 'ell', a.label), el('span', 'pl', a.plan || ''));
+      // The bars: the 5-hour window and the week, as the Accounts panel reads them; else the first two it has.
+      const bars = el('div', 'b');
+      const vals = a.h5 != null || a.week != null ? [a.h5, a.week] : (a.windows || []).map((w) => w.percent);
+      for (const v of [vals[0], vals[1]]) {
+        const bar = el('div', `bar${v == null ? ' none' : ''}`);
+        const i = el('i');
+        i.style.width = `${v == null ? 0 : Math.max(2, Math.min(100, v))}%`;
+        i.style.background = v >= 100 ? 'var(--err)' : a.color;
+        bar.append(i);
+        if (v != null) { bar.title = `%${v}`; }
+        bars.append(bar);
+      }
+      const m = el('div', 'm');
+      const opens = a.opens ? `${SHORT_DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}` : '';
+      const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
+        : a.read === false ? el('span', null, 'Okunuyor…')
+          : !a.signedIn ? el('span', null, a.expired ? 'Oturum süresi doldu' : 'Oturum yok')
+            : el('span', null, a.running ? `${a.running} ajan çalışıyor` : 'Boşta');
+      const right = LIMIT_FULL(a) ? el('span', null, opens) : el('span', a.modelKnown === false ? 'faint' : null, a.model || 'varsayılan model');
+      m.append(left, right);
+      card.append(t, bars, m);
+      card.addEventListener('click', () => { if (nw.account !== a.id) { nw.model = null; nw.level = null; } nw.account = a.id; nw.resume = null; drawNew(); });
+      accs.append(card);
+    }
+    if (!D.accounts.length) { accs.append(el('div', 'empty', 'Hesap yok. Önce bir hesap ekle.')); }
+    s1.append(h1, accs);
+    modal.append(s1);
+    // Where
+    const s2 = el('div', 'nsec');
+    const h2 = el('div', 'hd');
+    const choose = el('button', 'linkbtn'); choose.type = 'button';
+    choose.append(document.createTextNode('Klasör seç… '), kbd(MAC ? '⌘O' : 'Ctrl+O'));
+    choose.addEventListener('click', () => post({ op: 'newFolder' }));
+    h2.append(el('span', 'h-label', 'Nerede'), choose);
+    const where = el('div', 'where');
+    const tones = ['--a-blue', '--ember', '--ok', '--a-pink', '--a-violet', '--a-amber'];
+    D.places.forEach((p, i) => {
+      const card = el('div', `proj${p.path === nw.cwd ? ' on' : ''}`);
+      card.title = p.shown;
+      const fi = el('div', 'fi', initials(p.name).slice(0, 1) || '?');
+      fi.style.setProperty('--c', `var(${tones[i % tones.length]})`);
+      const g = el('div', 'grow');
+      g.append(el('div', 'nm ell', p.name), el('div', 's ell', [p.branch === null ? 'git yok' : p.branch || 'git', p.agents ? `${p.agents} ajan` : ''].filter(Boolean).join(' · ')));
+      card.append(fi, g);
+      if (p.agents) { card.append(el('span', 'dot run')); }
+      card.addEventListener('click', () => { nw.cwd = p.path; nw.resume = null; if (p.branch === null) { nw.worktree = false; } drawNew(); });
+      where.append(card);
+    });
+    const home = el('div', `proj${!nw.cwd ? ' on' : ''}`);
+    const hfi = el('div', 'fi', '~'); hfi.style.setProperty('--c', 'var(--tx2)');
+    const hg = el('div', 'grow'); hg.append(el('div', 'nm', 'Ev klasörü'), el('div', 's', 'proje dışı'));
+    home.append(hfi, hg);
+    home.addEventListener('click', () => { nw.cwd = null; nw.worktree = false; nw.resume = null; drawNew(); });
+    where.append(home);
+    const opts = el('div', 'opts');
+    const seg = (items, on, pick) => { const sg = el('span', 'seg'); for (const [id, ...kids] of items) { const a = el('a', id === on ? 'on' : ''); a.append(...kids); a.addEventListener('click', () => pick(id)); sg.append(a); } return sg; };
+    if (place && place.branch !== null && !nw.resume) {
+      const wt = el('div', 'wt');
+      wt.append(seg([[false, document.createTextNode('Ana klasör')], [true, icon('branch', 12), document.createTextNode('Yeni worktree')]], nw.worktree, (v) => { nw.worktree = v; drawNew(); }));
+      if (nw.worktree) {
+        const inp = el('label', 'in');
+        const bi = el('input');
+        bi.value = nw.branch;
+        bi.placeholder = `feat/${slugOf(nw.task) || 'is'}`;
+        bi.spellcheck = false;
+        bi.addEventListener('input', () => { nw.branch = bi.value; });
+        inp.append(icon('branch', 12), bi);
+        wt.append(inp, el('span', 'faint', `${place.branch || 'HEAD'}'den`));
+      }
+      opts.append(el('span', 'k', 'Çalışma yeri'), wt);
+    }
+    opts.append(el('span', 'k', 'Bilgisayar'), el('div', null));
+    opts.lastChild.append(seg([['here', icon('mon', 12), document.createTextNode(`Bu ${D.here || 'bilgisayar'}`)], ...D.machines.map((m) => [m.id, icon('mon', 12), document.createTextNode(m.name), el('span', 'dot run')])], nw.where, (v) => { nw.where = v; drawNew(); }));
+    const modeRow = el('div', 'row');
+    const claude = account && account.tool === 'claude';
+    modeRow.append(seg([['ask', document.createTextNode('Her şeyi sor')], ...(claude ? [['edits', document.createTextNode('Düzenlemeleri onayla')]] : []), ['auto', document.createTextNode('Otomatik')], ...(claude ? [['plan', document.createTextNode('Önce plan')]] : [])], nw.mode, (v) => { nw.mode = v; drawNew(); }));
+    if (account) { modeRow.append(modelPicker(account)); }
+    if (nw.where !== 'here') { opts.append(el('span', 'k', ''), el('div', 'faint small', 'Diğer bilgisayarda hesap ve klasör orada sorulur.')); }
+    else {
+      opts.append(el('span', 'k', 'Çalışma şekli'), modeRow);
+      // The team: the agent may message the other agents and start helpers (the faustian MCP server).
+      const team = D.team || { agents: true, mayStart: true };
+      const tg = el('div', 'team');
+      const sw = el('button', `switch${nw.team && team.agents ? ' on' : ''}`);
+      sw.type = 'button';
+      sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-checked', String(!!(nw.team && team.agents)));
+      sw.disabled = !team.agents;
+      sw.append(el('i'));
+      sw.addEventListener('click', () => { nw.team = !nw.team; drawNew(); });
+      tg.append(sw, el('span', null, team.mayStart ? 'Diğer ajanlara yazabilir ve yardımcı ajan başlatabilir' : 'Diğer ajanlara yazabilir'));
+      if (!team.agents) { tg.append(el('span', 'faint', '· ajanlar arası araç ayarlarda kapalı')); }
+      else if (team.mayStart && account && account.group) { tg.append(el('span', 'faint', `· yalnız ${account.group} grubu hesaplarıyla`)); }
+      opts.append(el('span', 'k', 'Ekip'), tg);
+    }
+    s2.append(h2, where, opts);
+    modal.append(s2);
+    // The foot
+    const foot = el('div', 'foot');
+    const job = btn('', 'ghost', () => { post({ op: 'saveJob' }); closeNew(); });
+    job.append(icon('clock', 13), document.createTextNode('İş olarak kaydet, zamanla…'));
+    const name = el('span', 'faint nm');
+    name.append(document.createTextNode('Ajanın adı: '), b(D.nickname));
+    const go = btn('', 'primary', startNew);
+    go.append(document.createTextNode(nw.busy ? 'Başlıyor…' : 'Başlat '), ...(nw.busy ? [] : [el('span', 'k', MAC ? '⌘⏎' : 'Ctrl+⏎')]));
+    go.disabled = nw.busy || !nw.account;
+    foot.append(job, el('span', 'grow'));
+    if (nw.error) { foot.append(el('span', 'err', nw.error)); }
+    foot.append(name, btn('Vazgeç', '', closeNew), go);
+    modal.append(foot);
+    const keep = document.activeElement && scrim.contains(document.activeElement) ? document.activeElement.className : '';
+    scrim.replaceChildren(modal);
+    fit();
+    requestAnimationFrame(fit);
+    if (focus || keep === 'txt') { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+
+  // ---------------------------------------------------------------- the area
+  FS.register('ajanlar', (areaData, s) => {
+    state = s;
+    data = areaData || {};
+    let page;
+    if (data.route === 'review') { page = reviewPage(); }
+    else if (data.route === 'history') { page = historyPage(); }
+    else { page = chatPage(s); }
+    setTimeout(placeChat, 0);
+    return page;
+  });
+})();

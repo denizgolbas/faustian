@@ -1,0 +1,66 @@
+/* Kod's own pages (shell/kod.js): the agent dock and the head of the files, as drawn in
+   docs/plans/redesign/5-kod.html. Colours only through media/shared/tokens.css. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { background: var(--bg1); color: var(--tx); font: 13px/1.45 var(--sans); -webkit-font-smoothing: antialiased; letter-spacing: -.005em; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: default; }
+button:focus-visible { outline: 1px solid var(--ember); outline-offset: 1px; }
+img { display: block; }
+body.vscode-dark img.mono, body.vscode-high-contrast:not(.vscode-high-contrast-light) img.mono { filter: invert(1); }
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faint { color: var(--tx3); }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 7px; background: var(--bg3); border: 1px solid var(--line); color: var(--tx2); font-size: 12px; white-space: nowrap; min-width: 0; }
+.tag { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 5px; letter-spacing: .02em; flex: none; }
+.tag.wait { color: var(--wait); background: var(--tag-wait); }
+.tag.run { color: var(--ok); background: var(--tag-run); }
+.tag.idle { color: var(--tx3); background: var(--bg3); }
+.tag.err { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; display: inline-block; }
+.dot.run { background: var(--ok); }
+.dot.wait { background: var(--wait); }
+.dot.idle { background: var(--dot-idle); }
+.btn { height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); font: 500 12.5px var(--sans); display: inline-flex; align-items: center; gap: 6px; }
+.btn.primary { background: linear-gradient(180deg, var(--ember2), var(--ember)); border-color: transparent; color: var(--ember-on); font-weight: 600; }
+.btn.sm { height: 26px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.av { --c: var(--a-violet); width: 34px; height: 34px; border-radius: 10px; position: relative; flex: none; display: grid; place-items: center; font: 600 12px var(--sans); color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--bg2)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 35%, transparent); }
+.av .tool { position: absolute; right: -3px; bottom: -3px; width: 13px; height: 13px; border-radius: 4px; background: var(--bg1); display: grid; place-items: center; box-shadow: 0 0 0 2px var(--bg1); }
+.av .tool img { width: 9px; height: 9px; }
+.av.sm { width: 26px; height: 26px; border-radius: 8px; font-size: 10.5px; }
+.av.xs { width: 18px; height: 18px; border-radius: 5px; font-size: 8.5px; }
+
+/* ---------- the head of the files (.fh, .seg) ---------- */
+body.k-head { background: var(--bg1); overflow: hidden; }
+.k-head #root { padding: 12px 12px 10px; }
+.k-proj { font-weight: 600; font-size: 13px; min-width: 0; }
+.k-branch { margin-left: auto; max-width: 62%; }
+.k-branch svg { flex: none; }
+.seg { display: flex; padding: 3px; gap: 2px; background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; margin-top: 10px; width: 100%; }
+.seg button { flex: 1; text-align: center; padding: 4px 8px; border-radius: 6px; color: var(--tx2); font-size: 12px; line-height: 1.35; }
+.seg button:hover { color: var(--tx); }
+.seg button.on { background: var(--bg4); color: var(--tx); }
+
+/* ---------- the agent dock (.dock) ---------- */
+body.k-dock { display: flex; flex-direction: column; }
+.k-dock #root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.k-dh { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 10px; flex: none; }
+body.none .k-dh { display: none; }
+.k-name { font-weight: 600; font-size: 12.5px; }
+.k-topic { font-size: 11.5px; color: var(--tx3); }
+.k-icon { width: 22px; height: 22px; border-radius: 6px; color: var(--tx3); font-size: 12px; flex: none; }
+.k-icon:hover { background: var(--bg3); color: var(--tx); }
+.k-chats { display: flex; gap: 4px; padding: 6px 10px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; scrollbar-width: none; }
+.k-chats::-webkit-scrollbar { display: none; }
+.k-chats.off { display: none; }
+.k-chat { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 4px; border-radius: 7px; color: var(--tx2); font-size: 11.5px; flex: none; max-width: 132px; }
+.k-chat:hover { background: var(--bg2); color: var(--tx); }
+.k-chat.on { background: var(--bg3); color: var(--tx); box-shadow: inset 0 0 0 1px var(--line2); }
+.k-chat.add { padding: 0 8px; color: var(--tx3); font-size: 14px; }
+.k-slot { flex: 1; min-height: 0; position: relative; }
+body.none .k-slot { display: none; }
+.k-chatframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg1); }
+.k-chatframe.off { visibility: hidden; pointer-events: none; }
+.k-empty { display: none; }
+body.none .k-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; padding: 24px; text-align: center; font-size: 12.5px; }
+.k-empty-t { font-weight: 600; font-size: 13px; }

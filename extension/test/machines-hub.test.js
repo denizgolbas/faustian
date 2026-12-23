@@ -200,6 +200,25 @@ async function main() {
   const expired = await wa.machine('add', { link: acc.data.link });
   check('after expiry the desktop accepts no computer', !expired.ok, expired);
   check('the expiry is logged', /computer access off.*expired/.test(B.log()));
+  // With whenExpired 'pairing' the time's end closes only the taking of new computers: a paired one stays.
+  await wb.machine('settings', { settings: { whenExpired: 'pairing' } });
+  const kept = await pair(wa, wb);
+  check('paired for the kept-access check', kept.added && kept.added.ok, kept.added);
+  await until(async () => (await wb.machine('list')).data.list.some((l) => l.online));
+  await wb.machine('access', { on: true, ms: 800 });
+  const pending = await wb.machine('accept', { owner: 'self' });
+  await sleep(1100);
+  check('a pairing was under way', pending.ok && (await wb.machine('list')).data.access.pairing === true);
+  // The time is looked at when something knocks on the hub's port (listening()).
+  await new Promise((r) => { const sock = net.connect(port, '127.0.0.1', () => { sock.write('GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'); setTimeout(() => { sock.destroy(); r(); }, 300); }); sock.on('error', r); });
+  check('after the time no new computer is taken: the pairing is closed', (await wb.machine('list')).data.access.pairing === false && !(await wb.machine('list')).data.access.on);
+  check('the expiry with whenExpired pairing is logged as kept', /computer access off.*"kept":true/.test(B.log()), B.log().split('\n').slice(-4).join('\n'));
+  await sleep(300);
+  check('the paired computer stays connected', (await wa.machine('list')).data.list.some((l) => l.online));
+  await wb.machine('access', { on: false });
+  await until(async () => !(await wa.machine('list')).data.list.some((l) => l.online), 3000);
+  check('turned off by hand, the kept computer goes too', !(await wa.machine('list')).data.list.some((l) => l.online));
+  await wb.machine('settings', { settings: { whenExpired: 'all' } });
   // An expired pairing link (shorter in this hub? no: refuse by time is covered with a short-lived hub below).
   const C = await computer('Server', { FAUSTIAN_MACHINES_PAIR_MS: '500' });
   process.on('exit', () => C.clean());

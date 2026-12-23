@@ -302,9 +302,11 @@ class AgentSession {
         // The agent died under the turn: the chat already says so and is `failed` (exited), which
         // must stay, so "Start again" shows and nothing goes to the dead connection.
         if (this.state === 'failed') { used(null, 'error'); finish(); return; }
-        this.append({ kind: 'notice', text: t('error', err.message) });
+        // The process's end is told by exited(), in the user's language; its raw error is not shown too.
+        if (!err || err.code !== 'AGENT_EXITED') { this.append({ kind: 'notice', text: t('error', err && err.message) }); }
         used(null, 'error');
-        this.setState('idle');
+        // A turn cut short because the agent's process exited stays failed (exited() set it).
+        this.setState(this.state === 'failed' ? 'failed' : 'idle');
         finish();
       },
     );
@@ -802,6 +804,7 @@ class AgentSession {
       kind: 'permission',
       title: call.title || '',
       detail: INPUT_KEYS.map((k) => raw[k]).find((v) => typeof v === 'string') || '',
+      toolKind: typeof call.kind === 'string' ? call.kind.slice(0, 20) : '',
       options,
       decision,
       ...(decisionKey ? { decisionKey } : {}),
