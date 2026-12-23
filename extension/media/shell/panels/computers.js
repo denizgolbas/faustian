@@ -133,10 +133,10 @@
     stats.append(stat(m.chats.length, 'açık sohbet'), stat(m.outbox.length, 'mesaj sırada', m.outbox.length ? 'wait' : 'ok'), stat(m.startedHere, 'buradan başlatılan'), stat(m.version || '—', 'Faustian sürümü'));
     ph.append(row, stats);
     box.append(ph);
-    if (m.error) { box.append(el('div', 'm-err', m.error)); }
+    if (m.error) { box.append(el('div', 'm-err', `Bağlanamadı · ${m.error}`)); }
     box.append(sec('Şu an hangi yoldan', m.online ? 'en hızlı yol kullanılır, gidince öbürü denenir' : 'bağlanınca burada görünür'));
     const name = VIA[m.via] ? { lan: 'Aynı ağ', tailscale: 'Tailscale', tunnel: 'Tünel' }[m.via] : 'Doğrudan';
-    box.append(pathBox(['laptop', d.here.name, 'bu bilgisayar'], ['server', m.name, m.host || ''], [m.online ? lane('use', [name, m.host]) : lane('off', ['Bağlantı yok', ago(m.lastSeen) ? `son görülme ${ago(m.lastSeen)}` : 'hiç bağlanmadı'])]));
+    box.append(pathBox(['laptop', d.here.name, 'bu bilgisayar'], ['server', m.name, m.host || (m.online ? 'eşli bilgisayar' : 'bağlı değil')], [m.online ? lane('use', [name, m.host]) : lane('off', ['Bağlantı yok', ago(m.lastSeen) ? `son görülme ${ago(m.lastSeen)}` : 'hiç bağlanmadı'])]));
     box.append(sec('Sohbetleri', `${m.chats.length} açık · ${d.levels[m.canThere] || ''}`));
     const chats = el('div', 'm-chats');
     for (const ch of m.chats) {

@@ -2,7 +2,7 @@
 
 .e-root { position: absolute; inset: 0; outline: 0; }
 .e-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg0) 62%, transparent); backdrop-filter: blur(3px) saturate(.7); }
-.e-modal { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); width: min(1080px, calc(100vw - 32px)); max-height: calc(100vh - 90px); display: flex; flex-direction: column;
+.e-modal { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); width: min(1080px, calc(100vw - 32px)); max-height: calc(100vh - 20px); display: flex; flex-direction: column;
   background: color-mix(in srgb, var(--bg1) 97%, transparent); border: 1px solid var(--line2); border-radius: 18px;
   box-shadow: 0 40px 120px -20px var(--shadow), 0 0 0 1px color-mix(in srgb, var(--ember) 8%, transparent); overflow: hidden; }
 .e-hd { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
