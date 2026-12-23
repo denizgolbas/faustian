@@ -2,9 +2,11 @@
 // hub sends them to workitems/window.js, drawn by media/shell/areas/projeler.js. Every button is a
 // work item operation: the same act() the Projects sidebar uses, or a hub operation through call().
 // The page only says what was clicked; everything it sends is checked here first.
+const fs = require('fs');
 const vscode = require('vscode');
+const gitm = require('../../workitems/git');
 
-const VIEWS = ['agac', 'pano', 'harita', 'akis', 'kadro', 'planla', 'sohbet'];
+const VIEWS = ['agac', 'pano', 'harita', 'akis', 'kadro', 'planla', 'sohbet', 'inceleme'];
 /** act() names the page may ask for (workitems/window.js act). */
 const ACTS = ['open', 'start', 'continue', 'review', 'askReviewer', 'accept', 'reopen', 'addChild', 'breakDown', 'setStatus', 'drop', 'acceptPlan', 'discardPlan', 'answer', 'blockedBy', 'openWorktree'];
 const STATUSES = ['todo', 'running', 'done', 'toReview', 'accepted', 'reopened', 'dropped'];
@@ -81,6 +83,39 @@ function mcpTools() {
   } catch { return []; }
 }
 
+/** Commands that run tests, for a review's Testler (the worker's own runs). */
+const TEST_CMD = /\b(test|tests|jest|vitest|mocha|pytest|phpunit|pest|rspec|go test|cargo test|npm (run )?test|yarn test|pnpm test|node test)\b/i;
+
+/**
+ * A unified diff (git diff base...branch) as files of numbered lines, cut to size:
+ * `[{ path, from, status, add, del, lines: [{ m: ' '|'+'|'-'|'@', n, t }], more }]`.
+ */
+function parseDiff(text, maxFiles = 30, maxLines = 300) {
+  const files = [];
+  let f = null;
+  let n = 0;
+  for (const line of String(text || '').split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      const m = / b\/(.+)$/.exec(line);
+      f = { path: m ? m[1] : '', from: '', status: 'M', add: 0, del: 0, lines: [], more: 0 };
+      files.push(f);
+      continue;
+    }
+    if (!f) { continue; }
+    if (line.startsWith('new file')) { f.status = 'A'; continue; }
+    if (line.startsWith('deleted file')) { f.status = 'D'; continue; }
+    if (line.startsWith('rename from ')) { f.from = line.slice(12); f.status = 'R'; continue; }
+    if (line.startsWith('+++ ') || line.startsWith('--- ') || line.startsWith('index ') || line.startsWith('similarity') || line.startsWith('rename to') || line.startsWith('Binary')) { continue; }
+    const h = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
+    const keep = (row) => { if (f.lines.length < maxLines) { f.lines.push(row); } else { f.more++; } };
+    if (h) { n = Number(h[1]); keep({ m: '@', n: null, t: clip(h[2].trim(), 200) }); continue; }
+    if (line.startsWith('+')) { f.add++; keep({ m: '+', n: n++, t: clip(line.slice(1), 400) }); continue; }
+    if (line.startsWith('-')) { f.del++; keep({ m: '-', n: null, t: clip(line.slice(1), 400) }); continue; }
+    if (line.startsWith(' ')) { keep({ m: ' ', n: n++, t: clip(line.slice(1), 400) }); }
+  }
+  return files.slice(0, maxFiles).map((x) => ({ ...x, path: clip(x.path, 300), from: clip(x.from, 300) }));
+}
+
 /** The item the board shows first when none is picked: the first running leaf under the node. */
 function boardPick(p, node) {
   const kids = new Map();
@@ -109,6 +144,8 @@ class ProjelerArea {
     this.loading = new Set();
     this.follow = null;
     this.followed = -1;
+    /** item id -> what its review page needs from the hub and git (claims, the reviewer's findings, the diff). */
+    this.reviews = new Map();
   }
 
   projects() { return this.deps.workitems.projects; }
@@ -153,6 +190,15 @@ class ProjelerArea {
     const shown = this.sel.item || (p && this.sel.view === 'pano' ? boardPick(p, this.sel.node) : '') || this.sel.node;
     if (p && shown && (this.sel.view === 'pano' || this.sel.view === 'sohbet')) { this.fetchLog(p, this.sel.view === 'sohbet' ? p.rootId : shown); }
     const logId = this.sel.view === 'sohbet' && p ? p.rootId : shown;
+    let review = null;
+    if (p && this.sel.view === 'inceleme') {
+      const it = p.items.find((i) => i.id === this.sel.item && !i.error) || reviewQueue(this.projects()).map((q) => q.p.id === p.id && q.it).find(Boolean);
+      if (it) {
+        if (this.sel.item !== it.id) { this.sel.item = it.id; }
+        this.fetchReview(p, it);
+        review = this.reviewOut(p, it, sessions);
+      }
+    }
     return {
       projects: [...this.projects().values()].map(projectOut),
       sel: { ...this.sel },
@@ -161,6 +207,8 @@ class ProjelerArea {
       planner,
       log: logId && this.logs.has(logId) ? { item: logId, lines: this.logs.get(logId) } : null,
       tools: this.sel.view === 'sohbet' ? mcpTools() : [],
+      review,
+      queue: this.sel.view === 'inceleme' ? this.queueOut() : [],
       now: Date.now(),
     };
   }
@@ -183,6 +231,77 @@ class ProjelerArea {
     } finally {
       this.loading.delete(key);
     }
+  }
+
+  /**
+   * Asks the hub for the item's log (the worker's claims, the reviewer's findings) and git for the
+   * branch's diff; again when the item changed, and every 20 seconds while it is shown.
+   */
+  async fetchReview(p, it) {
+    const key = `${it.id}:${it.updated}:${it.branch}:${Math.floor(Date.now() / 20000)}`;
+    const had = this.reviews.get(it.id);
+    if (this.loading.has(key) || (had && had.key === key)) { return; }
+    this.loading.add(key);
+    try {
+      const out = { key, claims: [], review: null, reviews: 0, files: null, diffError: '' };
+      const r = await this.deps.workitems.call('item.get', { project: p.id, item: it.id });
+      const log = r && r.ok && r.data ? r.data.log || [] : [];
+      const claims = log.filter((e) => e.kind === 'claims').pop();
+      out.claims = claims && Array.isArray(claims.criteria) ? claims.criteria.slice(0, 50).map((c) => ({ met: !!c.met, evidence: clip(c.evidence, 300) })) : [];
+      const reviews = log.filter((e) => e.kind === 'review');
+      const last = reviews[reviews.length - 1];
+      out.reviews = reviews.length;
+      out.review = last ? {
+        by: clip(last.by, 80), at: Date.parse(last.at || '') || 0, verdict: ['accept', 'reopen'].includes(last.verdict) ? last.verdict : '', comment: clip(last.comment, 2000), applied: !!last.applied,
+        findings: (last.findings || []).slice(0, 30).map((x) => ({ severity: ['high', 'medium', 'low'].includes(x.severity) ? x.severity : 'medium', file: clip(x.file, 300), line: Number.isInteger(x.line) ? x.line : null, text: clip(x.text, 600) })),
+        criteria: Array.isArray(last.criteria) ? last.criteria.slice(0, 50).map((c) => ({ met: !!c.met, evidence: clip(c.evidence, 300) })) : [],
+      } : null;
+      const base = (it.runtime && it.runtime.base) || (p.config && p.config.baseBranch) || 'main';
+      if (it.branch && p.folder && fs.existsSync(p.folder)) {
+        const diff = await gitm.branchDiff(p.folder, base, it.branch);
+        out.files = parseDiff(diff);
+      } else {
+        out.diffError = it.branch ? 'Projenin klasörü bu bilgisayarda yok.' : 'Bu öğenin henüz dalı yok.';
+      }
+      this.reviews.set(it.id, out);
+      if (this.shell.area === 'projeler') { this.shell.refresh(); }
+    } catch (err) {
+      this.deps.log('shell projeler review failed', { error: String(err && err.message || err) });
+    } finally {
+      this.loading.delete(key);
+    }
+  }
+
+  /** The review queue with each item's criteria met (as the review page counts them) and its changed files. */
+  queueOut() {
+    return reviewQueue(this.projects()).slice(0, 30).map(({ p: qp, it }, n) => {
+      if (n < 12) { this.fetchReview(qp, it); }
+      const got = this.reviews.get(it.id);
+      const crit = it.criteria || [];
+      return { project: qp.id, projectTitle: clip(qp.title, 80), item: it.id, total: crit.length, met: metCount(crit, got), files: got && got.files ? got.files.length : null };
+    });
+  }
+
+  /** The review page of a work item (9-inceleme): criteria with claims, the reviewer, tests and the diff. */
+  reviewOut(p, it, sessions) {
+    const got = this.reviews.get(it.id) || null;
+    const chats = (it.runtime && it.runtime.chats) || [];
+    const lastOf = (role) => [...chats].reverse().find((c) => c.role === role) || null;
+    const worker = lastOf('worker');
+    const reviewer = lastOf('reviewer');
+    const ws = worker && sessions.find((x) => x.sessionId === worker.sessionId);
+    const tests = ws ? ws.items.filter((i) => i.kind === 'tool' && i.toolKind === 'execute' && TEST_CMD.test(String(i.input || i.title || ''))).slice(-8).map((i) => ({ cmd: clip(String(i.input || i.title || '').split('\n')[0], 160), status: i.status || '' })) : [];
+    const started = chats.length ? Math.min(...chats.map((c) => c.started || Date.now())) : 0;
+    const waiting = p.items.filter((x) => !x.error && (x.blockedBy || []).includes(it.id)).map((x) => ({ id: x.id, number: x.number || '', title: clip(x.title, 120) })).slice(0, 4);
+    const files = got && got.files;
+    return {
+      item: it.id, base: clip((it.runtime && it.runtime.base) || (p.config && p.config.baseBranch) || 'main', 200),
+      loading: !got, claims: got ? got.claims : [], review: got ? got.review : null, reviews: got ? got.reviews : 0, diffError: got ? got.diffError : '',
+      files: files || [], add: files ? files.reduce((n, f) => n + f.add, 0) : 0, del: files ? files.reduce((n, f) => n + f.del, 0) : 0,
+      worker: worker ? { sessionId: worker.sessionId, nickname: clip(worker.nickname, 60), account: clip(worker.account, 200) } : null,
+      reviewer: reviewer ? { sessionId: reviewer.sessionId, nickname: clip(reviewer.nickname, 60), account: clip(reviewer.account, 200), mayAccept: !!reviewer.mayAccept } : null,
+      messages: ws ? messagesOut(ws).slice(-12) : [], tests, since: started, waiting,
+    };
   }
 
   /** The project and item a message names, or null. */
@@ -215,6 +334,8 @@ class ProjelerArea {
         if (!tg || !ACTS.includes(m.name)) { return; }
         const node = { p: tg.p, it: tg.it || undefined };
         if (m.name === 'answer') { if (typeof m.text !== 'string' || !m.text.trim()) { return; } node.text = m.text.slice(0, 8000); }
+        // Yeniden aç from the review page brings its comment; without one the window asks for it.
+        if (m.name === 'reopen' && typeof m.text === 'string' && m.text.trim()) { node.comment = m.text.slice(0, 8000); }
         run(() => wi.act(m.name, node));
         return;
       }
@@ -346,6 +467,19 @@ class ProjelerArea {
 }
 
 const byOrder = (a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : a.id < b.id ? -1 : 1);
+/** How many criteria count as met: the reviewer's word first, then the box, then the worker's claim. */
+function metCount(crit, got) {
+  const rv = got && got.review ? got.review.criteria : [];
+  const claims = got ? got.claims : [];
+  return crit.filter((c, n) => (rv[n] ? rv[n].met : c.done || !!(claims[n] && claims[n].met))).length;
+}
+
+/** Items waiting for a look (done or in review), in every project, the longest waiting first. */
+function reviewQueue(projects) {
+  const out = [];
+  for (const p of projects.values()) { for (const it of p.items || []) { if (!it.error && ['done', 'toReview'].includes(it.status)) { out.push({ p, it }); } } }
+  return out.sort((a, b) => String(a.it.updated || '').localeCompare(String(b.it.updated || '')));
+}
 const siblings = (p, it) => p.items.filter((i) => !i.error && i.id !== p.rootId && (i.parent || p.rootId) === (it.parent || p.rootId)).sort(byOrder);
 
 /** Registers the area with the shell (extension.js refreshes the shell when a project changes). */
@@ -355,4 +489,4 @@ function register(shell, deps) {
   return area;
 }
 
-module.exports = { register, ProjelerArea, itemOut, projectOut, chatOut, messagesOut, ACTS, VIEWS };
+module.exports = { register, ProjelerArea, itemOut, projectOut, chatOut, messagesOut, parseDiff, reviewQueue, ACTS, VIEWS };

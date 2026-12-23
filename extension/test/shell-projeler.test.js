@@ -20,7 +20,7 @@ const FAKE = path.join(__dirname, '__vscode_projeler__.js');
 Module._resolveFilename = function (request, ...rest) { return request === 'vscode' ? FAKE : resolve.call(this, request, ...rest); };
 require.cache[FAKE] = { id: FAKE, filename: FAKE, loaded: true, exports: vscode };
 
-const { register, ProjelerArea, itemOut, projectOut, messagesOut, ACTS, VIEWS } = require('../shell/areas/projeler');
+const { register, ProjelerArea, itemOut, projectOut, messagesOut, parseDiff, ACTS, VIEWS } = require('../shell/areas/projeler');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ------------------------------------------------------------ a project and the work items
@@ -42,7 +42,7 @@ function setup() {
   const calls = [];
   const workitems = {
     projects: new Map([[p.id, p]]),
-    act: (name, node) => { calls.push(['act', name, node.p.id, node.it && node.it.id, node.text]); },
+    act: (name, node) => { calls.push(['act', name, node.p.id, node.it && node.it.id, node.text, node.comment]); },
     call: async (op, args) => { calls.push(['call', op, args]); return { ok: true, data: { log: [{ at: '2026-01-01T10:00:00Z', by: 'user', kind: 'status', from: 'todo', to: 'running' }] } }; },
     startMany: async (pp, list) => { calls.push(['startMany', pp.id, list.map((x) => [x.it.id, x.account])]); },
     openRoleChat: async (pp, it, role) => { calls.push(['openRoleChat', it.id, role]); },
@@ -88,7 +88,7 @@ async function main() {
     check('data: a chat says its model and account', d.chats.s1.model === 'Sonnet' && d.chats.s1.account === 'İş');
     check('data: an unknown tool does not break the accounts', d.accounts[1].toolName === 'mystery' && /^var\(--/.test(d.accounts[1].color));
     check('data: usage is zipped onto the accounts', d.accounts[0].week === 40 && d.accounts[0].h5 === 20);
-    check('views: the seven views are known', VIEWS.length === 7 && VIEWS[0] === 'agac');
+    check('views: the eight views are known', VIEWS.length === 8 && VIEWS[0] === 'agac' && VIEWS.includes('inceleme'));
   }
 
   // ---------------------------------------------------------- messages the page may send
@@ -191,6 +191,43 @@ async function main() {
     check('pano: with nothing picked, the log of the first running item is asked for', get && get[2].item === 'a1', get);
     const d = t.shell.areas.get('projeler').data();
     check('pano: the log comes back in words the page knows', d.log && d.log.item === 'a1' && d.log.lines[0].text === 'todo→running', d.log);
+  }
+
+  // ---------------------------------------------------------- İnceleme: a work item's review
+  {
+    const diff = [
+      'diff --git a/src/a.js b/src/a.js', 'index 1..2 100644', '--- a/src/a.js', '+++ b/src/a.js', '@@ -10,3 +10,4 @@ function f() {',
+      ' const x = 1;', '-const y = 2;', '+const y = 3;', '+const z = 4;', ' return x;',
+      'diff --git a/new.txt b/new.txt', 'new file mode 100644', '--- /dev/null', '+++ b/new.txt', '@@ -0,0 +1 @@', '+hello',
+      'diff --git a/old.js b/moved.js', 'similarity index 100%', 'rename from old.js', 'rename to moved.js',
+    ].join('\n');
+    const files = parseDiff(diff);
+    check('diff: three files are read', files.length === 3, files.map((f) => f.path));
+    const a = files[0];
+    check('diff: counts and new-side line numbers', a.add === 2 && a.del === 1 && a.lines.find((l) => l.t === 'const z = 4;').n === 12 && !a.lines.find((l) => l.m === '-').n, a.lines);
+    check('diff: a new file and a rename are told apart', files[1].status === 'A' && files[2].status === 'R' && files[2].from === 'old.js' && files[2].path === 'moved.js');
+    const long = parseDiff(['diff --git a/b b/b', '--- a/b', '+++ b/b', '@@ -1 +1,9 @@', ...Array.from({ length: 9 }, (_, i) => `+l${i}`)].join('\n'), 30, 5);
+    check('diff: long files are cut with a count of the rest', long[0].lines.length === 5 && long[0].more === 5 && long[0].add === 9, long[0]);
+
+    const t = setup();
+    const send = (m) => t.shell.areas.get('projeler').onMessage(m);
+    send({ op: 'ui', view: 'inceleme' });
+    let d = t.shell.areas.get('projeler').data();
+    check('inceleme: with nothing to review there is no review and an empty queue', d.review === null && d.queue.length === 0, [d.review, d.queue]);
+    const it = t.p.items.find((i) => i.id === 'a2');
+    it.status = 'done'; it.criteria = [{ text: 'Çalışır', done: false }];
+    t.calls.length = 0;
+    d = t.shell.areas.get('projeler').data();
+    check('inceleme: a done item is in the queue and picked', d.queue.length === 1 && d.queue[0].item === 'a2' && d.review && d.review.item === 'a2', d.queue);
+    await sleep(20);
+    check('inceleme: the item log is read for its claims and review', t.calls.some((c) => c[1] === 'item.get' && c[2].item === 'a2'));
+    d = t.shell.areas.get('projeler').data();
+    check('inceleme: no branch yet is said plainly', d.review.diffError && d.review.files.length === 0, d.review);
+    send({ op: 'act', project: 'p1', item: 'a2', name: 'reopen', text: 'src/a.js:12 z gereksiz' });
+    send({ op: 'act', project: 'p1', item: 'a2', name: 'reopen', text: 42 });
+    await sleep(10);
+    const re = t.calls.filter((c) => c[0] === 'act' && c[1] === 'reopen');
+    check('inceleme: Yeniden aç carries the comments; a non-text comment is not passed', re.length === 2 && re[0][5] === 'src/a.js:12 z gereksiz' && re[1][5] === undefined, re);
   }
 
   console.log(`\nshell-projeler: ${passed} passed, ${failed} failed`);
