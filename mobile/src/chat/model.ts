@@ -70,11 +70,14 @@ export const ahead = (c: Chat) => c.ui > KNOWN_UI;
 
 /**
  * Applies an `update`: a whole chat (`full`) or the items that changed, with the whole order and
- * the header each time. Items the order no longer names are dropped.
+ * the header each time. Items the order no longer names are dropped. A long chat comes as its end
+ * only (`full` with `before`, the count of earlier items left out; hub.js `page`): the earlier
+ * items already here are kept, and the rest are asked for page by page (`addEarlier`).
  */
 export function apply(prev: Chat, msg: any): Chat {
   if (!msg || typeof msg !== 'object') { return prev; }
-  const items = msg.full ? new Map<string, Item>() : new Map(prev.items);
+  const whole = !!msg.full && typeof msg.before !== 'number';
+  const items = whole ? new Map<string, Item>() : new Map(prev.items);
   for (const it of Array.isArray(msg.items) ? msg.items : []) {
     if (it && typeof it === 'object' && it.id !== undefined && typeof it.kind === 'string') { items.set(String(it.id), { ...it, id: String(it.id) }); }
   }
@@ -97,6 +100,34 @@ function normalMeta(m: any): Meta {
     commands: Array.isArray(m.commands) ? m.commands : [],
     queued: Array.isArray(m.queued) ? m.queued.map(String) : [],
   };
+}
+
+/** How many of the chat's first items are not here yet: they are on the computer, a page away. */
+export function missing(c: Chat): number {
+  let i = 0;
+  while (i < c.order.length && !c.items.has(c.order[i])) { i++; }
+  return i;
+}
+
+/** Items in a page of earlier ones asked for at a time. */
+export const PAGE = 100;
+
+/** The request for the page before the earliest item here, or null when every item is here. */
+export function earlierRequest(c: Chat, chat: string, n = PAGE): { t: 'earlier'; chat: string; before: string; n: number } | null {
+  const at = missing(c);
+  return at > 0 && at < c.order.length ? { t: 'earlier', chat, before: c.order[at], n } : null;
+}
+
+/** A page of earlier items (the reply to `earlierRequest`) put in; items the order does not name are left out. */
+export function addEarlier(prev: Chat, page: any): Chat {
+  const list = page && Array.isArray(page.items) ? page.items : [];
+  const named = new Set(prev.order);
+  const items = new Map(prev.items);
+  let added = 0;
+  for (const it of list) {
+    if (it && typeof it === 'object' && it.id !== undefined && typeof it.kind === 'string' && named.has(String(it.id)) && !items.has(String(it.id))) { items.set(String(it.id), { ...it, id: String(it.id) }); added++; }
+  }
+  return added ? { ...prev, items } : prev;
 }
 
 /** The items in order. */

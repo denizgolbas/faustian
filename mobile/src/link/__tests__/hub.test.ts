@@ -6,7 +6,7 @@ import * as net from 'net';
 import { Connection, pair, PairError, type ChatSummary, type ClientInfo, type Status } from '../connection';
 import { parsePairLink } from '../pairlink';
 import { accountsOf } from '../usage';
-import { apply, EMPTY, itemsOf, KNOWN_UI } from '../../chat/model';
+import { addEarlier, apply, earlierRequest, EMPTY, itemsOf, KNOWN_UI, missing } from '../../chat/model';
 import { cardsOf, fileView, foldersOf } from '../../files/model';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -157,18 +157,29 @@ test('pairing, the handshake, chats, following, posting, reconnecting and revoki
   // Every update says which version of the item kinds it carries: the one this app draws.
   expect(updates.every((u) => u.msg.ui === KNOWN_UI)).toBe(true);
 
-  // A long chat comes compressed, its end first and the rest after it; together they are the chat.
+  // A long chat comes compressed, as its end only; the earlier items come in pages when asked
+  // for (this window is of a build without `tail` and `earlier`: the hub cuts its whole chat).
+  expect(connection.features).toContain('earlier');
   const long = `${win.id}:c2`;
   const packedBefore = connection.packed;
   expect((await connection.request({ t: 'follow', chat: long })).ok).toBe(true);
   const parts = updates.filter((u) => u.chat === long).map((u) => u.msg);
-  expect(parts).toHaveLength(2);
-  expect(connection.packed - packedBefore).toBe(2);
+  expect(parts).toHaveLength(1);
+  expect(connection.packed - packedBefore).toBe(1);
   expect(parts[0].full).toBe(true);
-  expect(parts[0].items).toHaveLength(60);
-  expect(parts[0].items[59].id).toBe('l199');
-  expect(parts[1].earlier).toBe(140);
-  const whole = itemsOf(apply(apply(EMPTY, parts[0]), parts[1]));
+  expect(parts[0].items).toHaveLength(80);
+  expect(parts[0].items[79].id).toBe('l199');
+  expect(parts[0].before).toBe(120);
+  let longChat = apply(EMPTY, parts[0]);
+  expect(missing(longChat)).toBe(120);
+  for (let ask = earlierRequest(longChat, long); ask; ask = earlierRequest(longChat, long)) {
+    const page = await connection.request(ask);
+    expect(page.ok).toBe(true);
+    longChat = addEarlier(longChat, page.data);
+  }
+  await sleep(200);
+  expect(updates.filter((u) => u.chat === long)).toHaveLength(1);
+  const whole = itemsOf(longChat);
   expect(whole.map((x) => x.id)).toEqual(Array.from({ length: 200 }, (_, i) => `l${i}`));
   expect(whole[0].text).toContain('Line 0. The same words');
   connection.send({ t: 'unfollow', chat: long });
