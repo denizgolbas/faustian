@@ -1,0 +1,125 @@
+// Ayarlar, the page under the top bar's sliders (docs/plans/redesign/17-ayarlar.html): Faustian's
+// real settings on one page. Only the settings listed here can be changed from the page, and only
+// to the values listed; the rest of the drawing that has no setting behind it is left out.
+const os = require('os');
+const vscode = require('vscode');
+const c = require('./common');
+const { commandList, keyText } = require('./command');
+
+/** The MCP client grants (remote/agents.js GRANTS) as the page names them. */
+const GRANT_NAMES = { read: 'okur', message: 'mesaj atar', autoChats: 'otomatik sohbet', start: 'ajan başlatır', permissions: 'izin verir', jobs: 'işleri görür', jobsAdmin: 'iş yazar' };
+
+/**
+ * The settings the page may change: section.key → the values it may take, with their labels.
+ * `hours` sets both access lengths (phones and computers) together.
+ */
+const CONTROLS = {
+  zoom: { key: 'window.zoomLevel', kind: 'seg', options: [[-1, 'Küçük'], [0, 'Orta'], [1, 'Büyük']] },
+  names: { key: 'faustian.agentNames', kind: 'select', options: [['auto', 'Dile göre'], ['turkish', 'Karadenizli tipler'], ['english', 'Lucky Jack, Grumpy Fred…'], ['german', 'Almanca'], ['spanish', 'İspanyolca'], ['italian', 'İtalyanca'], ['french', 'Fransızca'], ['japanese', 'Japonca'], ['mythology', 'Mitoloji'], ['custom', 'Kendi listen']] },
+  preview: { key: 'faustian.autoPreview', kind: 'seg', options: [['off', 'Hiç'], ['media', 'Resim ve Markdown'], ['all', 'Her dosya']] },
+  reach: { key: 'faustian.mcp.agents', kind: 'toggle' },
+  mayStart: { key: 'faustian.mcp.agentsMayStart', kind: 'toggle' },
+  updates: { key: 'faustian.checkForUpdates', kind: 'toggle' },
+  quiet: { key: 'faustian.jobs.quietHours', kind: 'seg', options: [['', 'Kapalı'], ['22:00-07:00', '22:00–07:00'], ['23:00-08:00', '23:00–08:00']] },
+  jobsAwake: { key: 'faustian.jobs.keepAwake', kind: 'toggle' },
+  remoteAwake: { key: 'faustian.remote.keepAwake', kind: 'toggle' },
+  hours: { key: ['faustian.remote.expiryHours', 'faustian.machines.expiryHours'], kind: 'seg', options: [[1, '1 saat'], [12, '12 saat'], [24, '1 gün'], [168, '7 gün']] },
+  machineReach: { key: 'faustian.machines.agentReach', kind: 'seg', options: [['ask', 'Sor'], ['linked', 'Bağlı olanlar'], ['none', 'Hiç']] },
+  tailnet: { key: 'faustian.machines.privateNetworks', kind: 'toggle' },
+};
+const THEMES = { dark: 'Faustian Dark', light: 'Default Light Modern' };
+
+const get = (key) => { const at = key.lastIndexOf('.'); return vscode.workspace.getConfiguration(key.slice(0, at)).get(key.slice(at + 1)); };
+const set = (key, value) => { const at = key.lastIndexOf('.'); return vscode.workspace.getConfiguration(key.slice(0, at)).update(key.slice(at + 1), value, vscode.ConfigurationTarget.Global); };
+
+/** A control's current value, for the page. */
+function current(name) {
+  const ctl = CONTROLS[name];
+  const key = Array.isArray(ctl.key) ? ctl.key[0] : ctl.key;
+  const v = get(key);
+  if (ctl.kind === 'toggle') { return !!v; }
+  if (name === 'zoom') { const z = Number(v) || 0; return z < 0 ? -1 : z > 0 ? 1 : 0; }
+  return v == null ? '' : v;
+}
+
+/** True when `value` is one the control offers. */
+function allowed(name, value) {
+  if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(CONTROLS, name)) { return false; }
+  const ctl = CONTROLS[name];
+  if (ctl.kind === 'toggle') { return typeof value === 'boolean'; }
+  return ctl.options.some(([v]) => v === value);
+}
+
+function register(shell, deps) {
+  const context = deps.context;
+  let clients = null;
+  let clientsAt = 0;
+  const readClients = () => {
+    if (!deps.mcpClientsList || Date.now() - clientsAt < 10000) { return; }
+    clientsAt = Date.now();
+    Promise.resolve(deps.mcpClientsList()).then((r) => { clients = r && r.ok && Array.isArray(r.data) ? r.data : []; shell.refresh(); }, () => { clients = []; });
+  };
+  let commands = null;
+
+  function data() {
+    readClients();
+    const lang = (vscode.env && vscode.env.language) || 'en';
+    const theme = get('window.autoDetectColorScheme') ? 'system' : /light/i.test(String(get('workbench.colorTheme') || '')) ? 'light' : 'dark';
+    if (!commands) { commands = commandList(context ? context.extensionPath || (context.extensionUri && context.extensionUri.fsPath) : '', lang); }
+    const keys = commands.filter((x) => x.key).map((x) => ({ title: x.title, key: keyText(x.key) }));
+    const pkg = context && context.extension && context.extension.packageJSON;
+    return {
+      controls: Object.fromEntries(Object.entries(CONTROLS).map(([name, ctl]) => [name, { kind: ctl.kind, value: current(name), options: ctl.options ? ctl.options.map(([value, label]) => ({ value, label })) : null }])),
+      language: lang.startsWith('tr') ? 'Türkçe' : lang.startsWith('en') ? 'English' : lang,
+      theme,
+      keys: keys.slice(0, 7), keyCount: keys.length,
+      version: c.str(pkg ? pkg.version : '', 20),
+      clients: clients === null ? null : clients.slice(0, 12).map((x) => ({ id: c.str(x.id, 80), name: c.str(x.name, 60), online: !!x.online, lastSeen: c.num(x.lastSeen), grants: Object.keys(GRANT_NAMES).map((g) => ({ g, name: GRANT_NAMES[g], on: !!(x.grants && x.grants[g]) })) })),
+      here: c.str(os.hostname().replace(/\.local$/, ''), 40),
+    };
+  }
+
+  async function onMessage(m) {
+    if (!m || typeof m !== 'object') { return; }
+    if (m.op === 'set' && typeof m.name === 'string' && allowed(m.name, m.value)) {
+      const ctl = CONTROLS[m.name];
+      for (const key of [].concat(ctl.key)) { await set(key, m.value); }
+      deps.log('shell settings set', { setting: m.name });
+      shell.refresh();
+      return;
+    }
+    if (m.op === 'theme' && ['dark', 'light', 'system'].includes(m.theme)) {
+      if (m.theme === 'system') { await set('workbench.preferredDarkColorTheme', THEMES.dark); await set('workbench.preferredLightColorTheme', THEMES.light); await set('window.autoDetectColorScheme', true); }
+      else { await set('window.autoDetectColorScheme', false); await set('workbench.colorTheme', THEMES[m.theme]); }
+      shell.refresh();
+      return;
+    }
+    if (m.op === 'grant' && typeof m.client === 'string' && Object.prototype.hasOwnProperty.call(GRANT_NAMES, m.grant) && clients) {
+      const client = clients.find((x) => x.id === m.client);
+      if (!client || !deps.mcpClientsUpdate) { return; }
+      const grants = { ...client.grants, [m.grant]: !(client.grants && client.grants[m.grant]) };
+      const r = await deps.mcpClientsUpdate(client.id, grants);
+      if (r && r.ok) { client.grants = (r.data && r.data.grants) || grants; } else { vscode.window.showErrorMessage((r && r.error) || 'MCP istemcisi değişmedi'); }
+      shell.refresh();
+      return;
+    }
+    const RUN = {
+      language: ['workbench.action.configureLocale'],
+      keys: ['workbench.action.openGlobalKeybindings', 'faustian'],
+      checkUpdates: ['faustian.checkForUpdates'],
+      connectClient: ['faustian.mcp.connectClient'],
+      manageClients: ['faustian.mcp.clients'],
+      allSettings: ['workbench.action.openSettings', '@ext:faustian.faustian'],
+    };
+    if (m.op === 'run' && Object.prototype.hasOwnProperty.call(RUN, m.what)) { const [cmd, ...args] = RUN[m.what]; await vscode.commands.executeCommand(cmd, ...args); return; }
+    if (m.op === 'panel' && ['accounts', 'computers', 'pair'].includes(m.panel)) { shell.openLayer(m.panel); }
+  }
+
+  shell.registerPanel('settings', {
+    data,
+    opened() { clientsAt = 0; },
+    onMessage: (m) => { onMessage(m).catch((err) => deps.log('shell settings failed', { error: String(err && err.message || err) })); },
+  });
+}
+
+module.exports = { register, CONTROLS, allowed, GRANT_NAMES };
