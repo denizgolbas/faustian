@@ -1,20 +1,26 @@
-// Pairing: the QR scanner (the camera is asked for only here), or a pasted link when the camera
-// is refused or not wanted. Then the six digits to compare with the computer's screen, while the
-// computer's user approves.
+// Pairing (direction B, pair-qr and pair-code): the camera full screen with the frame in the middle
+// (the camera is asked for only here), and pasting the link always at the bottom. Then the six
+// digits, large, to compare with the computer's screen while its user approves there; nothing to
+// press on the phone. After the first pairing, the notification question comes once.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
-import { pair, PairError } from '../link/connection';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { pair, PairError, type Connection } from '../link/connection';
 import { parsePairLink, type PairLink } from '../link/pairlink';
-import { W } from '../i18n';
+import { fill, W } from '../i18n';
 import { CLIENT, deviceName, useLink } from '../state';
-import { T } from '../theme';
-import { Button, Center, s, Spinner } from '../ui';
+import { Button, computerIcon, GlassButton, Icon, Spin, Txt, usePalette, DARK, TYPE } from '../b';
+import { ek } from '../b/ek';
+import { currentPrefs } from '../b/prefs';
+import { B } from '../b/words';
 
-type Step = { kind: 'scan' } | { kind: 'paste'; error?: string } | { kind: 'pairing' } | { kind: 'compare'; code: string } | { kind: 'failed'; message: string };
+const P = B.pair;
+
+type Step = { kind: 'scan' } | { kind: 'paste'; error?: string } | { kind: 'pairing'; name: string } | { kind: 'compare'; code: string; name: string } | { kind: 'failed'; message: string };
 
 const MESSAGES: Record<PairError['reason'], string> = { 'wrong-key': W.wrongKey, offline: W.offline, rejected: W.rejected, code: W.badCode, paired: W.paired };
 
@@ -28,6 +34,19 @@ function givenLink(params: Record<string, string | string[] | undefined>): strin
   return link && hash && !link.includes('#') ? `${link}#${hash}` : link;
 }
 
+/** The computer's name as its local address says it ("Mac mini.local" → "Mac mini"), or ''. */
+function nameOf(link: PairLink): string {
+  for (const a of link.addresses) {
+    try {
+      const host = decodeURIComponent(new URL(a).hostname);
+      if (/\.local$/i.test(host)) { return host.replace(/\.local$/i, ''); }
+    } catch {
+      // Not an address with a name.
+    }
+  }
+  return '';
+}
+
 export default function Pair() {
   const params = useLocalSearchParams<{ mode?: string; link?: string; '#'?: string }>();
   const given = givenLink(params);
@@ -35,7 +54,11 @@ export default function Pair() {
   const [text, setText] = useState('');
   const [permission, requestPermission] = useCameraPermissions();
   const busy = useRef(false);
+  const cancelled = useRef(false);
   const link = useLink();
+  const insets = useSafeAreaInsets();
+
+  const close = () => { cancelled.current = true; if (router.canGoBack()) { router.back(); } else { router.replace('/welcome'); } };
 
   const start = useCallback(async (parsed: PairLink) => {
     if (busy.current) { return; }
@@ -47,18 +70,23 @@ export default function Pair() {
       if (known) { link.select(known.fp); router.dismissTo('/'); } else { setStep({ kind: 'failed', message: W.badCode }); }
       return;
     }
-    setStep({ kind: 'pairing' });
+    const name = nameOf(parsed);
+    const first = !link.computers.length;
+    setStep({ kind: 'pairing', name });
+    let conn: Connection | null = null;
     try {
-      const { computer, connection } = await pair(parsed, {
+      const done = await pair(parsed, {
         name: deviceName(),
         client: CLIENT,
-        onCompare: (code) => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); setStep({ kind: 'compare', code }); },
+        onCompare: (code) => { Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}); setStep({ kind: 'compare', code, name }); },
       });
+      conn = done.connection;
+      if (cancelled.current) { conn.close(); return; }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      await link.addPaired(computer, connection);
-      router.dismissTo('/');
+      await link.addPaired(done.computer, done.connection);
+      if (first && !currentPrefs().notifyAsked) { router.dismissTo('/'); router.push('/notify'); } else { router.dismissTo('/'); }
     } catch (err) {
-      setStep({ kind: 'failed', message: err instanceof PairError ? MESSAGES[err.reason] : W.offline });
+      if (!cancelled.current) { setStep({ kind: 'failed', message: err instanceof PairError ? MESSAGES[err.reason] : W.offline }); }
     } finally {
       busy.current = false;
     }
@@ -84,69 +112,122 @@ export default function Pair() {
     start(parsed);
   };
 
-  if (step.kind === 'pairing') { return <Spinner label={W.pairing} />; }
-  if (step.kind === 'compare') {
-    return (
-      <Center>
-        <Text style={s.h2}>{W.pairing}</Text>
-        <Text accessibilityLabel={step.code.split('').join(' ')} style={s.code}>{step.code}</Text>
-        <Text style={s.note}>{W.compare}</Text>
-      </Center>
-    );
-  }
-  if (step.kind === 'failed') {
-    return (
-      <Center>
-        <Text style={[s.body, { textAlign: 'center' }]}>{step.message}</Text>
-        <Button title={W.retry} onPress={() => setStep({ kind: 'scan' })} />
-        <Button kind="plain" title={W.paste} onPress={() => setStep({ kind: 'paste' })} />
-      </Center>
-    );
-  }
-  if (step.kind === 'paste') {
-    return (
-      <KeyboardAvoidingView style={s.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Center>
-          <Text style={s.h2}>{W.paste}</Text>
-          <TextInput
-            style={s.input}
-            value={text}
-            onChangeText={setText}
-            placeholder={W.pasteHint}
-            placeholderTextColor={T.dim}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="go"
-            onSubmitEditing={() => submit(text)}
-          />
-          {step.error ? <Text style={[s.note, { color: T.bad, marginTop: 8 }]}>{step.error}</Text> : null}
-          <Button title={W.pasteGo} onPress={async () => { const v = text || (await Clipboard.getStringAsync()); setText(v); submit(v); }} />
-          <Button kind="plain" title={W.scan} onPress={() => setStep({ kind: 'scan' })} />
-        </Center>
-      </KeyboardAvoidingView>
-    );
-  }
-  // Scanning.
-  if (!permission) { return <Spinner />; }
-  if (!permission.granted) {
-    return (
-      <Center>
-        <Text testID={permission.canAskAgain ? 'camera-why' : 'camera-denied'} style={[s.body, { textAlign: 'center' }]}>{permission.canAskAgain ? W.cameraWhy : W.cameraDenied}</Text>
-        {permission.canAskAgain
-          ? <Button title={W.cameraAllow} onPress={requestPermission} />
-          : <Button title={W.openSettings} onPress={() => Linking.openSettings()} />}
-        <Button testID="pair-paste" kind="plain" title={W.paste} onPress={() => setStep({ kind: 'paste' })} />
-      </Center>
-    );
-  }
+  const scanning = step.kind === 'scan' && !!permission?.granted;
   return (
-    <View style={s.screen}>
-      <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={onScanned} />
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, paddingBottom: 36, backgroundColor: 'rgba(11,11,13,0.82)' }}>
-        <Text style={s.note}>{W.aim}</Text>
-        <Button kind="plain" title={W.paste} onPress={() => setStep({ kind: 'paste' })} />
+    <View style={{ flex: 1, backgroundColor: '#121110' }}>
+      {/* The camera, or its warm dark stand-in, behind every step. */}
+      {scanning || step.kind === 'pairing' || step.kind === 'compare'
+        ? <CameraView style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={scanning ? onScanned : undefined} />
+        : null}
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundImage: 'radial-gradient(300px 260px at 20% 85%, rgba(255,140,80,0.18), transparent 70%)', backgroundColor: scanning ? 'transparent' : 'rgba(18,17,16,0.55)' }} />
+      <View style={{ paddingTop: insets.top, height: insets.top + 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingHorizontal: 16, zIndex: 2 }}>
+        {step.kind !== 'compare' ? <GlassButton testID="pair-close" icon="x" label={P.close} onPress={close} /> : null}
       </View>
+      {step.kind === 'scan' ? <Scan permission={permission} requestPermission={requestPermission} onPaste={() => setStep({ kind: 'paste' })} /> : null}
+      {step.kind === 'paste' ? (
+        <Paste text={text} setText={setText} error={step.error} onSubmit={submit} onScan={() => setStep({ kind: 'scan' })} />
+      ) : null}
+      {step.kind === 'pairing' || step.kind === 'compare' ? <Compare step={step} onCancel={close} /> : null}
+      {step.kind === 'failed' ? (
+        <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 28, gap: 12 }}>
+          <Txt v="t1" color="#fff" style={{ textAlign: 'center' }}>{P.failedTitle}</Txt>
+          <Txt v="co" color="rgba(255,255,255,0.75)" style={{ textAlign: 'center', marginBottom: 12 }}>{step.message}</Txt>
+          <Button kind="primary" size="wide" title={P.retry} onPress={() => setStep({ kind: 'scan' })} />
+          <Button size="wide" icon="link" title={P.paste} onPress={() => setStep({ kind: 'paste' })} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** The viewfinder, what to open on the computer, and the paste button (pair-qr). */
+function Scan({ permission, requestPermission, onPaste }: { permission: ReturnType<typeof useCameraPermissions>[0]; requestPermission: () => void; onPaste: () => void }) {
+  const insets = useSafeAreaInsets();
+  const asked = permission && !permission.granted;
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={{ alignItems: 'center', marginTop: 98 }}>
+        <Frame />
+        {asked ? (
+          <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 60, gap: 16 }}>
+            <Text testID={permission.canAskAgain ? 'camera-why' : 'camera-denied'} style={[TYPE.co, { color: 'rgba(255,255,255,0.8)', textAlign: 'center' }]}>{permission.canAskAgain ? W.cameraWhy : W.cameraDenied}</Text>
+            <Button size="sm" title={permission.canAskAgain ? W.cameraAllow : W.openSettings} onPress={() => (permission.canAskAgain ? requestPermission() : Linking.openSettings())} />
+          </View>
+        ) : null}
+      </View>
+      <View style={{ position: 'absolute', left: 28, right: 28, bottom: Math.max(insets.bottom, 14) + 116, alignItems: 'center' }}>
+        <Txt v="t1" color="#fff">{P.scanTitle}</Txt>
+        <Txt v="co" color="rgba(255,255,255,0.75)" style={{ marginTop: 8, textAlign: 'center' }}>{P.scanText}</Txt>
+      </View>
+      <View style={{ position: 'absolute', left: 28, right: 28, bottom: Math.max(insets.bottom, 14) + 14 }}>
+        <Button testID="pair-paste" size="wide" icon="link" title={P.paste} onPress={onPaste} style={{ backgroundColor: 'rgba(40,40,44,0.55)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }} />
+      </View>
+    </View>
+  );
+}
+
+/** The four white corners around where the code goes (b.css .vf). */
+function Frame() {
+  const S = 289;
+  const corner = (pos: object, radii: object) => <View style={[{ position: 'absolute', width: 54, height: 54, borderColor: '#fff' }, pos, radii]} />;
+  return (
+    <View style={{ width: S, height: S }}>
+      {corner({ top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4 }, { borderTopLeftRadius: 34 })}
+      {corner({ top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4 }, { borderTopRightRadius: 34 })}
+      {corner({ bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4 }, { borderBottomLeftRadius: 34 })}
+      {corner({ bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4 }, { borderBottomRightRadius: 34 })}
+    </View>
+  );
+}
+
+/** Pasting the pairing link, for whoever cannot or will not use the camera. */
+function Paste({ text, setText, error, onSubmit, onScan }: { text: string; setText: (v: string) => void; error?: string; onSubmit: (v: string) => void; onScan: () => void }) {
+  return (
+    <KeyboardAvoidingView style={{ flex: 1, justifyContent: 'center', paddingHorizontal: 24 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Txt v="t1" color="#fff">{P.pasteTitle}</Txt>
+      <TextInput
+        style={[TYPE.bd, { marginTop: 20, minHeight: 56, borderRadius: 17, paddingHorizontal: 16, paddingVertical: 14, color: '#fff', backgroundColor: DARK.s3 }]}
+        value={text}
+        onChangeText={setText}
+        placeholder={P.pasteHint}
+        placeholderTextColor={DARK.tx3}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        returnKeyType="go"
+        onSubmitEditing={() => onSubmit(text)}
+      />
+      {error ? <Txt v="sub" color={DARK.err} style={{ marginTop: 10 }}>{error}</Txt> : null}
+      <Button testID="pair-go" kind="primary" size="wide" title={P.pasteGo} style={{ marginTop: 20 }} onPress={async () => { const v = text || (await Clipboard.getStringAsync()); setText(v); onSubmit(v); }} />
+      <Button size="wide" kind="ghost" icon="qr" title={P.scanInstead} style={{ marginTop: 6 }} onPress={onScan} />
+    </KeyboardAvoidingView>
+  );
+}
+
+/** The six digits to compare (pair-code), on a sheet over the blurred camera. */
+function Compare({ step, onCancel }: { step: { kind: 'pairing' | 'compare'; name: string; code?: string }; onCancel: () => void }) {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  const code = step.kind === 'compare' && step.code ? `${step.code.slice(0, 3)} ${step.code.slice(3)}` : '';
+  return (
+    <View style={{ position: 'absolute', left: 8, right: 8, bottom: 8, borderRadius: 46, backgroundColor: p.s2, borderWidth: 1, borderColor: p.hair2, paddingTop: 14, paddingHorizontal: 22, paddingBottom: Math.max(insets.bottom, 20) + 6, boxShadow: '0 -20px 60px -20px rgba(0,0,0,0.7)' }}>
+      <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: p.hair2, marginBottom: 18 }} />
+      <View style={{ alignItems: 'center' }}>
+        <View style={{ width: 64, height: 64, borderRadius: 20, backgroundColor: p.s3, alignItems: 'center', justifyContent: 'center', marginTop: 6 }}>
+          <Icon name={computerIcon(step.name)} size={28} color={p.tx} />
+        </View>
+        <Txt v="sub" style={{ marginTop: 14 }}>{step.name ? fill(P.found, step.name) : P.foundAny}</Txt>
+        <Txt v="t1" style={{ marginTop: 4 }}>{P.same}</Txt>
+      </View>
+      <View style={{ marginTop: 22, paddingVertical: 24, paddingHorizontal: 10, borderRadius: 26, backgroundColor: p.s3, borderWidth: 1, borderColor: p.hair, alignItems: 'center', minHeight: 100, justifyContent: 'center' }}>
+        {code ? <Text testID="pair-code" accessibilityLabel={step.code?.split('').join(' ')} style={{ fontSize: 52, lineHeight: 56, fontWeight: '700', fontFamily: 'ui-rounded', letterSpacing: 2, color: p.tx, fontVariant: ['tabular-nums'] }}>{code}</Text> : <Spin />}
+      </View>
+      <Txt v="co" color={p.tx2} style={{ textAlign: 'center', marginTop: 16 }}>{step.name ? fill(P.compare, ek(step.name, 'gen')) : P.compareAny}</Txt>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, marginTop: 22 }}>
+        <Spin />
+        <Txt v="co">{code ? P.waiting : P.connecting}</Txt>
+      </View>
+      <Button testID="pair-cancel" kind="ghost" size="wide" title={P.cancel} style={{ marginTop: 12 }} onPress={onCancel} />
     </View>
   );
 }
