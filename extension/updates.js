@@ -145,22 +145,27 @@ function start(context, log) {
     }
   };
 
-  const check = async (byHand) => {
-    if (!byHand && !vscode.workspace.getConfiguration('faustian').get('checkForUpdates', true)) { item.hide(); return; }
+  /**
+   * Looks for a newer release. By hand the answer is said; `quiet` (the shell's Ayarlar, which shows
+   * the answer on its own page) says only a newer release. Returns what was found, in words.
+   */
+  const check = async (byHand, quiet) => {
+    if (!byHand && !vscode.workspace.getConfiguration('faustian').get('checkForUpdates', true)) { item.hide(); return undefined; }
     let result;
     try {
       result = newerRelease(await fetchReleases(repo), version, vscode.workspace.getConfiguration('faustian').get('updateChannel', 'build'));
     } catch (error) {
       log('update check failed', { error: error.message });
-      if (byHand) { vscode.window.showWarningMessage(t('updateFailed', error.message)); }
-      return;
+      if (byHand && !quiet) { vscode.window.showWarningMessage(t('updateFailed', error.message)); }
+      return { state: 'failed', text: t('updateFailed', error.message) };
     }
     found = result.newer;
     log('update check', { version, newer: found && versionOf(found) });
     if (!found) {
       item.hide();
-      if (byHand) { vscode.window.showInformationMessage(result.mine ? t('updateNone', version) : t('updateLocal', version || '?')); }
-      return;
+      const text = result.mine ? t('updateNone', version) : t('updateLocal', version || '?');
+      if (byHand && !quiet) { vscode.window.showInformationMessage(text); }
+      return { state: result.mine ? 'none' : 'local', text };
     }
     item.text = `$(cloud-download) ${versionOf(found)}`;
     item.tooltip = t('updateTip', versionOf(found), version);
@@ -170,6 +175,7 @@ function start(context, log) {
       context.globalState.update(SEEN_KEY, found.tag_name);
       offer();
     }
+    return { state: 'newer', text: t('updateReady', versionOf(found), version) };
   };
 
   const first = setTimeout(() => check(false), FIRST_CHECK);
@@ -177,7 +183,7 @@ function start(context, log) {
   context.subscriptions.push(
     item,
     { dispose: () => { clearTimeout(first); clearInterval(timer); } },
-    vscode.commands.registerCommand('faustian.checkForUpdates', () => check(true)),
+    vscode.commands.registerCommand('faustian.checkForUpdates', (how) => check(true, !!(how && how.quiet))),
     vscode.commands.registerCommand('faustian.showUpdate', offer),
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.checkForUpdates') || e.affectsConfiguration('faustian.updateChannel')) { check(false); } }),
   );
