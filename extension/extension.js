@@ -2115,8 +2115,8 @@ function shellSummary() {
     const lastTool = [...ss.items].reverse().find((i) => i.kind === 'tool');
     const first = ss.items[0];
     return {
-      id: ss.id, name: ss.nickname, title: titleOf(ss), state: ss.sleeping ? 'sleeping' : ss.state,
-      tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: TOOLS[ss.account.tool].name,
+      id: ss.id, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state,
+      tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
       project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
@@ -2138,8 +2138,8 @@ function shellSummary() {
     const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : TOOL_COLORS[a.tool] || '#ff6a3d';
     const full = wins.find((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt);
     return {
-      tool: a.tool, label: `${TOOLS[a.tool].name} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
-      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('win7d') ?? pct('weekly') ?? null,
+      tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
+      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
       opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok',
     };
   }).slice(0, 8);
@@ -2155,11 +2155,24 @@ function shellSummary() {
     chats: chatsNow,
     accounts,
     badges: { ajanlar: chatsNow.filter((c) => c.state === 'permission').length },
-    stats: { turns: rows.length, tokens, accountsUsed: new Set(rows.map((r) => r.account)).size, hours, tokenHours },
+    stats: { turns: rows.length, tokens, accountsUsed: new Set(rows.map((r) => r.account)).size, hours, tokenHours, busyHours: shellHistory('busy', chatsNow.filter((c) => c.state === 'running' || c.state === 'permission').length), waitHours: shellHistory('wait', chatsNow.filter((c) => c.ask).length) },
     machines: { here: os.hostname().replace(/\.local$/, '').slice(0, 40), others: machines ? machines.list.map((m) => ({ name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere })) : [] },
-    memory: { total: os.totalmem(), free: os.freemem() },
+    memory: { total: os.totalmem(), free: os.freemem(), parts: resourcesui.breakdown() },
     jobs: shellJobs,
   };
+}
+
+/**
+ * Pano's small charts of running and waiting agents: the highest count seen in each of the last eight
+ * hours (kept while the window is open), the current hour ending on the count now.
+ */
+const shellCounts = { busy: new Map(), wait: new Map() };
+function shellHistory(kind, now) {
+  const hour = Math.floor(Date.now() / 3600000);
+  const seen = shellCounts[kind];
+  seen.set(hour, Math.max(now, seen.get(hour) || 0));
+  for (const h of seen.keys()) { if (h <= hour - 8) { seen.delete(h); } }
+  return Array.from({ length: 8 }, (_, i) => (i === 7 ? now : seen.get(hour - 7 + i) || 0));
 }
 
 /** The next jobs for Pano, asked from the hub now and then (it answers asynchronously). */
