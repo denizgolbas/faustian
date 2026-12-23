@@ -7,12 +7,14 @@ import { useGroupPlace } from './Group';
 import { Icon, type IconName } from './Icon';
 import { TRACK, usePalette } from './tokens';
 
-export function Row({ icon, leading, title, sub, value, chevron, toggle, right, onPress, disabled, testID }: {
+export function Row({ icon, leading, title, bold, sub, value, chevron, toggle, right, onPress, disabled, testID }: {
   /** An icon in a small grey tile. */
   icon?: IconName;
   /** Anything else on the left instead (an avatar, a logo). */
   leading?: ReactNode;
   title: string;
+  /** The title in semibold (a name), not regular (a setting). */
+  bold?: boolean;
   sub?: string;
   /** Grey text on the right ("Sistem", "3"). */
   value?: string;
@@ -36,7 +38,7 @@ export function Row({ icon, leading, title, sub, value, chevron, toggle, right, 
         </View>
       ) : leading}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, color: p.tx, letterSpacing: TRACK.body }}>{title}</Text>
+        <Text numberOfLines={1} style={{ fontSize: 17, lineHeight: 22, fontWeight: bold ? '600' : '400', color: p.tx, letterSpacing: TRACK.body }}>{title}</Text>
         {sub ? <Text numberOfLines={2} style={{ fontSize: 15, lineHeight: 20, color: p.tx2, marginTop: 1 }}>{sub}</Text> : null}
       </View>
       {value ? <Text style={{ fontSize: 17, color: p.tx2 }}>{value}</Text> : null}

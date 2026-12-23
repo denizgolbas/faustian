@@ -39,7 +39,7 @@ export default function Full() {
         </>
       )}
     >
-      <GlassButton icon="x" label={F.close} solid onPress={() => router.back()} />
+      <View style={{ alignItems: 'flex-start' }}><GlassButton icon="x" label={F.close} solid onPress={() => router.back()} /></View>
       <View style={{ alignItems: 'center', paddingHorizontal: 4, marginTop: 20 }}>
         <EmptyMark icon="hour" color={p.wait} glow="255,181,71" size={96} />
         <Txt v="t1" style={{ marginTop: 24, textAlign: 'center' }}>{all ? F.title : full[0] ? fill(B.now.fullTitle, full[0].name) : F.title}</Txt>
@@ -58,6 +58,7 @@ export default function Full() {
                 </View>
               )}
               title={c.name}
+              bold
               value={c.at ? clock(c.at) : '—'}
             />
           ))}

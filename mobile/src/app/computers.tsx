@@ -24,7 +24,7 @@ export default function Computers() {
     <View style={{ flex: 1 }}>
       <Nav kicker={K.kicker} title={K.title} backLabel={B.tabs.now} right={<GlassButton testID="settings" icon="sliders" label={K.settings} onPress={() => router.push('/settings')} />} />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 22, paddingBottom: insets.bottom + 120, gap: 14 }}>
-        {link.computers.map((c) => <ComputerCard key={c.fp} computer={c} />)}
+        {[...link.computers].sort((a, b) => Number(b.fp === link.current?.fp) - Number(a.fp === link.current?.fp)).map((c) => <ComputerCard key={c.fp} computer={c} />)}
       </ScrollView>
       <View style={{ position: 'absolute', left: 20, right: 20, bottom: Math.max(insets.bottom, 20) }}>
         <Button testID="computer-add" kind="primary" size="wide" icon="qr" title={K.add} onPress={() => router.push('/pair')} />
