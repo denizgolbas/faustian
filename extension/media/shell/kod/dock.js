@@ -36,6 +36,8 @@
   /** id -> { frame, used } */
   const frames = new Map();
   const asked = new Set();
+  // The editor's copy, cut, paste and select all, and its right-click menu, for the chat (shell/clip.js).
+  if (window.FaustianClip) { window.FaustianClip(() => [...frames.values()].map((f) => f.frame)); }
 
   function openFrame(d) {
     if (typeof d.id !== 'string' || !Array.isArray(d.css) || !Array.isArray(d.js)) { return; }

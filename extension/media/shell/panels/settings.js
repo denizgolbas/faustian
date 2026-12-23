@@ -98,6 +98,8 @@
       themes.append(th);
     }
     c.append(themes);
+    // Back to the classic window: the window opens again without the top bar.
+    if (data.controls.shell) { c.append(row('Yeni Faustian penceresi', 'Kapatınca klasik pencereye dönülür; pencere yeniden açılır, sohbetler kaldığı yerden sürer', toggle('shell', 'Yeni Faustian penceresi'))); }
     return c;
   }
 
@@ -119,8 +121,10 @@
     const c = card('update', 'Güncelleme');
     const v = el('div', 's-ver');
     v.append(el('span', 'big', data.version || '—'), el('span', 'grow faint', 'Faustian’ın bu sürümü'), btn('Şimdi bak', '', () => post({ op: 'run', what: 'checkUpdates' })));
+    c.append(v);
+    // What the last "Şimdi bak" found, said here rather than only in the bell.
+    if (data.checked) { c.append(el('div', `s-note s-checked${data.checked.busy ? ' faint' : ''}`, data.checked.busy ? data.checked.text : `${data.checked.text} · ${S.hhmm(data.checked.at)}`)); }
     c.append(
-      v,
       row('Kanal', 'Beta her yeni sürümü duyar; kararlı yalnız kararlı sürümleri', seg('channel')),
       row('Yeni sürüme kendiliğinden bak', 'Birkaç saatte bir bakar ve haber verir; kendi kendine bir şey kurmaz', toggle('updates', 'Yeni sürüme bak')),
       row('Arka planda indir, kapanınca kur', 'Henüz yok: indirmeyi ve kurmayı Faustian sana bırakıyor (Windows’ta kapanınca kendisi kurar)', soon()),

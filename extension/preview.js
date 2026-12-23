@@ -345,6 +345,18 @@ class PreviewPanel {
     this.post();
   }
 
+  /**
+   * A chat was closed: when the preview showed it, it shows no chat now (not the closed chat's files),
+   * still watching a device, run or Docker card picked in it. Another chat in front shows itself after.
+   */
+  forgetChat(id) {
+    if (!id || !this.current.chat || this.current.chat.id !== id) { return; }
+    const keep = /^(sim|run|dk):/.test(String(this.current.select || '')) ? this.current.select : null;
+    this.current = { chat: null, files: [], select: keep, sub: null };
+    this.subMark = '';
+    if (this.panel) { this.post(); }
+  }
+
   /** Creates the tab (in `column`), showing what `current` holds. */
   openPanel(column) {
     if (this.panel) { return; }

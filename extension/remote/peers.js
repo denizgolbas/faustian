@@ -139,6 +139,7 @@ function create(hub) {
     return access.on || (access.kept && links.length > 0) || links.some((l) => l.keepAccepting);
   }
 
+  let expiryTimer = null;
   function accessOn(hours, ms) {
     const wasOn = access.on;
     // `ms`: a shorter time, for tests of the expiry.
@@ -146,6 +147,9 @@ function create(hub) {
     const h = hours === undefined || hours === null ? Number(settings.expiryHours) : Number(hours);
     access = { on: true, kept: false, expiresAt: Number(ms) > 0 ? now() + Number(ms) : h === 0 ? NEVER : now() + Math.max(1, h || 12) * 3600 * 1000 };
     if (!wasOn) { log('computer access on', { until: new Date(access.expiresAt).toISOString() }); }
+    // Off when the time is over, to the second (the half-minute check alone left it shown as on).
+    clearTimeout(expiryTimer);
+    if (access.expiresAt < NEVER) { expiryTimer = setTimeout(() => { if (access.on && now() >= access.expiresAt) { accessOff('expired'); } }, Math.min(access.expiresAt - now() + 50, 2 ** 31 - 1)); expiryTimer.unref(); }
     hub.syncMethods();
     changed();
   }
@@ -474,7 +478,16 @@ function create(hub) {
       const peer = attach(conn, c.channel(k.channelKeys), { pairingWith: pending });
       const theirs = new Promise((resolve) => { pending.answer = resolve; pending.fail = () => resolve(false); });
       send(peer, { t: 'pairAsk', name: myName(), compare });
-      const [here, there] = await Promise.all([askUser(asked.window, { side: 'target', name, compare }), Promise.race([theirs, new Promise((r) => setTimeout(() => r(false), APPROVE_FOR))])]);
+      // The first no ends it on both sides: the question still shown here is closed with it.
+      const hereAsk = askUser(asked.window, { side: 'target', name, compare });
+      const thereAnswer = Promise.race([theirs, new Promise((r) => setTimeout(() => r(false), APPROVE_FOR))]);
+      const [here, there] = await new Promise((done) => {
+        const got = [undefined, undefined];
+        const settle = () => { if (got.includes(false) || (got[0] !== undefined && got[1] !== undefined)) { done(got); } };
+        hereAsk.then((ok) => { got[0] = !!ok; settle(); });
+        thereAnswer.then((ok) => { got[1] = !!ok; settle(); });
+      });
+      if (here === undefined) { hereAsk.cancel(); }
       if (!here || !there || peer.closed) {
         log('computer pairing refused', { name, here, there });
         send(peer, { t: 'pairRefused', by: !here ? 'target' : 'caller' });
@@ -509,8 +522,8 @@ function create(hub) {
 
   /** Asks the user of this computer (the window that started it, else every window); false after two minutes. */
   function askUser(windowId, question) {
-    return new Promise((resolve) => {
-      const id = newId();
+    const id = newId();
+    const asking = new Promise((resolve) => {
       const timer = setTimeout(() => { asks.delete(id); hub.toWindows({ t: 'machineEvent', event: 'pairDone', id }); resolve(false); }, APPROVE_FOR);
       asks.set(id, (ok) => { clearTimeout(timer); asks.delete(id); askedClients.delete(id); hub.toWindows({ t: 'machineEvent', event: 'pairDone', id }); resolve(!!ok); });
       // A terminal (`faustian machine accept` or `add`) is asked as a Link event, answered with machine.answer.
@@ -523,6 +536,9 @@ function create(hub) {
       const win = hub.windows.get(windowId);
       if (win) { hub.toWindow(win, msg); } else { hub.toWindows(msg); }
     });
+    /** The other side ended the pairing: the question is closed as a no (pairDone to the windows). */
+    asking.cancel = () => { const a = asks.get(id); if (a) { a(false); } };
+    return asking;
   }
 
   // ------------------------------------------------------------ pairing, as the caller
@@ -591,11 +607,14 @@ function create(hub) {
       if (!conf || conf.t !== 'confirm' || !hs.confirmed(k.theirs, conf.m)) { conn.close(1008); throw new Error('the other computer\'s key did not match'); }
       return new Promise((resolve, reject) => {
         const pending = {
-          fail: (why) => reject(new Error(why || 'pairing failed')),
+          // The other side said no, or the connection closed: a question still shown here is closed.
+          fail: (why) => { if (pending.asking) { pending.asking.cancel(); } reject(new Error(why || 'pairing failed')); },
           ask: async (m) => {
             const compare = c.compareCode(key.pub, hub.hubPub);
             if (m.compare !== compare) { send(peer, { t: 'pairAnswer', ok: false }); conn.close(1008); reject(new Error('the compare codes differ')); return; }
-            const ok = await askUser(windowId, { side: 'caller', name: String(m.name || key.name || 'Computer').slice(0, 60), compare });
+            pending.asking = askUser(windowId, { side: 'caller', name: String(m.name || key.name || 'Computer').slice(0, 60), compare });
+            const ok = await pending.asking;
+            pending.asking = null;
             send(peer, { t: 'pairAnswer', ok });
           },
           done: (m) => {

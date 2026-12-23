@@ -115,12 +115,71 @@
   function later(text) { return el('div', 'm-later', text); }
   function sec(title, sub) { const s = el('div', 'msec'); s.append(el('h2', null, title)); if (sub) { s.append(el('span', 'faint', `· ${sub}`)); } return s; }
 
+  /** Why each way that is not up is not: one line per way, in Turkish; the hub's words in its tooltip. */
+  function whyList(methods) {
+    const down = methods.filter((x) => x.state !== 'ready' && x.why);
+    if (!down.length) { return null; }
+    const box = el('div', 'm-why');
+    for (const x of down) {
+      const r = el('div', 'r');
+      r.append(el('b', null, `${METHOD[x.name] || x.name}: `), document.createTextNode(x.why));
+      if (x.raw) { r.title = x.raw; }
+      box.append(r);
+    }
+    return box;
+  }
+
+  /**
+   * Bağlantı yolları: which ways a phone may use (faustian.remote.methods; Otomatik is Same Wi-Fi
+   * plus the quick tunnel when cloudflared is installed), and the named tunnel's hostname and token.
+   */
+  function waysBox(w) {
+    const box = el('div', 'm-ways');
+    const sw = (on, label, fn) => {
+      const t = el('button', `s-tg${on ? ' on' : ''}`);
+      t.type = 'button';
+      t.setAttribute('role', 'checkbox');
+      t.setAttribute('aria-checked', on ? 'true' : 'false');
+      t.setAttribute('aria-label', label);
+      t.addEventListener('click', fn);
+      return t;
+    };
+    const row = (name, title, desc, on) => {
+      const o = el('div', 'opt');
+      const tx = el('div', 'grow');
+      tx.append(document.createTextNode(title), el('span', 'd', desc));
+      o.append(sw(on, title, () => post({ op: 'way', name, on: !on })), tx);
+      return o;
+    };
+    box.append(
+      row('auto', 'Otomatik', 'Aynı Wi-Fi; cloudflared kuruluysa hızlı tünel de', w.auto),
+      row('lan', 'Aynı Wi-Fi', 'Telefon aynı ağdayken doğrudan bu bilgisayara bağlanır', w.on.lan),
+      row('cloudflareQuick', 'Hızlı tünel', 'Cloudflare üzerinden her yerden; hesap gerekmez, her açılışta yeni adres', w.on.cloudflareQuick),
+      row('cloudflareNamed', 'Adlı tünel', 'Cloudflare üzerinden her yerden, sabit adresle; bir adres ve anahtar gerekir', w.on.cloudflareNamed),
+    );
+    const named = el('form', 'm-named');
+    const input = el('input', 'in m-host');
+    input.type = 'text';
+    input.placeholder = 'tunel.ornek.com';
+    input.value = w.hostname || '';
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', 'Adlı tünelin adresi');
+    const save = el('button', 'btn sm', 'Kaydet');
+    save.type = 'submit';
+    named.append(el('span', 'faint', 'Adlı tünelin adresi'), input, save, btn('Token gir', '', () => post({ op: 'namedToken' })));
+    named.addEventListener('submit', (e) => { e.preventDefault(); post({ op: 'hostname', value: input.value }); });
+    box.append(named, el('div', 'm-note', 'Token editörün gizli deposunda tutulur; burada gösterilmez, ayarlara yazılmaz. Silmek için Token gir’de boş bırak.'));
+    return box;
+  }
+
   function hereView(d) {
     const box = el('section', 'panel m-cen');
     const ph = el('div', 'm-ph');
     const row = el('div', 'row');
     const pill = el('span', 'chip');
-    pill.append(el('span', `dot ${d.here.access.on ? 'run' : 'idle'}`), document.createTextNode(d.here.access.on ? `Bilgisayar erişimi açık${d.here.access.expiresAt ? ` · ${S.hhmm(d.here.access.expiresAt)}'e kadar` : ''}` : 'Bilgisayar erişimi kapalı'));
+    // No end time (0 hours): süresiz.
+    pill.append(el('span', `dot ${d.here.access.on ? 'run' : 'idle'}`), document.createTextNode(d.here.access.on ? `Bilgisayar erişimi ${d.here.access.expiresAt ? `açık · ${S.hhmm(d.here.access.expiresAt)}'e kadar` : 'süresiz açık'}` : 'Bilgisayar erişimi kapalı'));
     row.append(el('h1', 'grow', `${d.here.name}`), pill, btn(d.here.access.on ? 'Kapat' : 'Aç', '', () => post({ op: 'access', on: !d.here.access.on })));
     const stats = el('div', 'stats');
     stats.append(stat(d.here.agents, 'açık sohbet'), stat(d.here.running, 'çalışan ajan', d.here.running ? 'ok' : ''), stat(d.machines.length, 'eşli bilgisayar'), stat(d.phones.length, 'eşli telefon'));
@@ -130,9 +189,12 @@
     const lanes = ph2.methods.length ? ph2.methods.map((x) => lane(x.state === 'ready' ? 'use' : x.state === 'starting' || x.state === 'installing' ? 'warm' : 'off', [METHOD[x.name] || x.name, x.url ? x.url.replace(/^\w+:\/\//, '') : '', METHOD_STATE[x.state] || x.state].filter(Boolean)))
       : [lane('off', ['Telefon erişimi kapalı', 'açınca yollar burada görünür'])];
     box.append(pathBox(['phone', 'Telefon', ph2.on ? `${d.phones.filter((p) => p.online).length} bağlı` : 'erişim kapalı'], ['laptop', d.here.name, 'bu bilgisayar'], lanes));
+    const whys = whyList(ph2.methods);
+    if (whys) { box.append(whys); }
     const acts = el('div', 'm-acts');
     acts.append(btn(ph2.on ? 'Telefon erişimini kapat' : 'Telefon erişimini aç', '', () => post({ op: 'phoneAccess', on: !ph2.on })), btn('Telefon eşleştir', 'primary', () => post({ op: 'pair', tab: 'phone' })), btn('Bilgisayar eşleştir', '', () => post({ op: 'pair', tab: 'computer' })));
     box.append(acts);
+    box.append(sec('Bağlantı yolları', 'telefonun kullanabileceği yollar'), waysBox(d.here.ways));
     box.append(sec('Bugünkü yolculuk'), later('Yol değişiklikleri, kesintiler ve kaybolan mesajlar henüz kaydedilmiyor. Kaydedilince günün yolları ve kesintileri burada çizilir.'));
     return box;
   }
@@ -194,6 +256,8 @@
     box.append(ph, sec('Hangi yoldan ulaşır', 'telefon sırayla dener'));
     const lanes = d.here.phone.methods.length ? d.here.phone.methods.map((x) => lane(x.state === 'ready' ? (p.online ? 'use' : 'warm') : 'off', [METHOD[x.name] || x.name, METHOD_STATE[x.state] || x.state])) : [lane('off', ['Telefon erişimi kapalı'])];
     box.append(pathBox(['phone', p.name, 'telefon'], ['laptop', d.here.name, 'bu bilgisayar'], lanes));
+    const whys = whyList(d.here.phone.methods);
+    if (whys) { box.append(whys); }
     return box;
   }
 
@@ -285,7 +349,17 @@
     main.append(list(d), m ? machineView(d, m) : p ? phoneView(d, p) : hereView(d), right(d));
     return main;
   }
-  function redraw() { if (!root || !data) { return; } const next = view(data); root.replaceWith(next); root = next; }
+  function redraw() {
+    if (!root || !data) { return; }
+    // The hostname being typed stays as it is (the page is drawn again on every status change).
+    const typing = root.querySelector ? root.querySelector('input.m-host') : null;
+    const keep = typing && document.activeElement === typing ? typing.value : null;
+    const next = view(data);
+    root.replaceWith(next);
+    root = next;
+    const again = keep !== null && root.querySelector ? root.querySelector('input.m-host') : null;
+    if (again) { again.value = keep; again.focus(); }
+  }
 
   S.registerPanel(NAME, {
     kind: 'page',

@@ -12,7 +12,7 @@ istiyor. Yapman gerekenler sırasıyla:
 2. Bir sürüm etiketi bas ve Release çalışmasından **microsoft-store** dosyasını indir.
 3. Partner Center'da yeni bir gönderim aç. Paketi yükle, adresleri gir. Aşağıdaki metinleri
    kopyala: yetki gerekçesi ve sertifika notu. Açıklamaya "Windows 11 gerekir" satırını ekle.
-4. `store-screenshots/` klasöründeki 6 ekran görüntüsünü sırasıyla yükle, altyazıları
+4. `store-screenshots/` klasöründeki 7 ekran görüntüsünü sırasıyla yükle, altyazıları
    aşağıdaki tablodan al. Yeni tasarım (`faustian.shell.enabled`) main'de olduğu için yeni bir
    sürüm etiketinden yapılan pakette var.
 5. Gönder. Yine sorarlarsa `STORE-justification.md` dosyasındaki ilgili maddeyi gösterirsin. Yine
@@ -176,12 +176,14 @@ checked in December 2026):
 
 ### What is in `store-screenshots/`
 
-Six screenshots of the new Faustian window, 3200 × 1800 PNG. They were taken on a Mac from a
-build of main (with PR #65 and PR #67), at 1600 × 900 points and 2× scale, which is inside the
+Seven screenshots of the new Faustian window, 3200 × 1800 PNG. They were taken on a Mac from a
+build of main (with PR #71, #72 and #74), at 1600 × 900 points and 2× scale, which is inside the
 desktop limits. They come from a demo setup: sample project, scripted agent, no real names, email
 addresses or computer names (the computer is called "MacBook Pro"), and a demo memory reading
 (12.8 of 32 GB) instead of the Mac's own. The macOS window frame is not in them, only the app's
-content, which looks the same on Windows.
+content, which looks the same on Windows. In shot 3 the page inside the browser card is the demo
+shop as the agent's browser drew it, added to the picture afterwards: the screen capture cannot
+record the browser's own view.
 
 The new window only shows when the setting `faustian.shell.enabled` is on. It is off by default,
 and the window is in Turkish only for now, so the screenshots show Turkish UI.
@@ -205,12 +207,13 @@ Upload them in this order. Each caption is under 200 characters.
 
 | # | File | Caption (English) | Caption (Turkish) |
 |---|---|---|---|
-| 1 | `01-dashboard-every-agent-at-a-glance.png` | Every agent at a glance: what each one is doing, what is waiting for you, and how much of each account is used. | Bütün ajanlar tek bakışta: her biri ne yapıyor, seni ne bekliyor ve her hesabın ne kadarı kullanıldı. |
+| 1 | `01-dashboard-agents-and-account-usage.png` | Every agent at a glance: what each one is doing, what is waiting for you, and how much of each account is used. | Bütün ajanlar tek bakışta: her biri ne yapıyor, seni ne bekliyor ve her hesabın ne kadarı kullanıldı. |
 | 2 | `02-approve-agent-commands-in-one-click.png` | Approve or refuse an agent's command in one click, before it runs. | Bir ajanın komutuna, çalışmadan önce tek tıkla izin ver ya da reddet. |
-| 3 | `03-agent-chat-with-changed-files.png` | One chat screen for every agent, with the files it changed and their diffs. | Her ajan için aynı sohbet ekranı; değiştirdiği dosyalar ve farkları yanında. |
+| 3 | `03-agent-tests-your-app-in-its-own-browser.png` | An agent opens your dev server in its own browser, right beside the chat. You see what it sees and can stop it at any time. | Ajan, geliştirme sunucunu sohbetin hemen yanında kendi tarayıcısında açar. Onun gördüğünü görürsün, istediğin an durdurabilirsin. |
 | 4 | `04-one-bar-for-tasks-chats-and-files.png` | One bar for everything: give a new agent a task, or find a chat, a file or a project. | Her şey için tek çubuk: yeni bir ajana iş ver ya da bir sohbet, dosya veya proje bul. |
 | 5 | `05-project-plan-and-review-queue.png` | Split a project into tasks, let agents work on them, and review what they did. | Bir projeyi işlere böl, ajanlara yaptır ve yaptıklarını gözden geçir. |
 | 6 | `06-scheduled-jobs.png` | Scheduled jobs: an agent runs a task every weekday morning, even while Faustian is closed. | Zamanlanmış işler: bir ajan her hafta içi sabah bir işi yapar, Faustian kapalıyken bile. |
+| 7 | `07-accounts-and-usage-forecast.png` | Several accounts side by side, with their usage and when each one will run out at this pace. | Birden çok hesap yan yana; kullanımları ve bu hızla ne zaman dolacakları. |
 
 The first one matters most: it is the one people see first on the product page.
 

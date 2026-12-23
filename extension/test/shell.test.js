@@ -335,6 +335,17 @@ async function main() {
     check('an older state without the windows keeps its one percentage', ringTitle({ label: 'Claude · İş', used: 40 }) === 'Claude · İş · %40');
   }
 
+  // ---- Pano's controls do what they say
+  {
+    const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
+    check('Pano: "Tümü →" of the next jobs goes to İşler', /el\('button', 'linkbtn faint', 'Tümü →'\)/.test(shellPage) && /allJobs\.addEventListener\('click', \(\) => vscode\.postMessage\(\{ type: 'area', area: 'isler' \}\)\)/.test(shellPage));
+    check('Pano: a click on an agent\'s card opens its chat (not on its buttons)', /card\.addEventListener\('click', \(e\) => \{\s*if \(e\.target\.closest\('button'\)[^}]*\}\s*vscode\.postMessage\(\{ type: 'openChat', chat: c\.id \}\)/.test(shellPage));
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    const summary = ext.slice(ext.indexOf('function shellSummary()'), ext.indexOf('function shellBranch('));
+    check('Pano: "Telefona da gönderildi" has the phones it reads (the summary says whether a phone is on)', /s\.phones \? 'Telefona da gönderildi'/.test(shellPage) && /\n    phones: /.test(summary));
+    check('the page can open the command bar (for keys pressed in a chat\'s frame)', /commandBar\(\) \{ vscode\.postMessage\(\{ type: 'commandBar' \}\); \}/.test(shellPage));
+  }
+
   // ---- usage percentages beside the bars: Pano's Hesaplar card, the new agent dialog, ⌘K
   {
     const shellPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.js'), 'utf8');
@@ -442,6 +453,13 @@ async function main() {
     check('first start: one column under 1100 px goes back to the page scrolling', /@media \(max-width: 1100px\) \{[^\n]*height: auto; min-height: 100vh;/.test(w));
     const set = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'settings.css'), 'utf8');
     check('Ayarlar: the settings scroll in the window and show it', /overflow-y: auto/.test(rule(set, '.layer-settings .s-scroll')) && /height: 100vh/.test(rule(set, '.layer-settings .s-main')) && /scrollbar-color: auto/.test(set) && /mask-image: linear-gradient\(to bottom/.test(set));
+  }
+
+  {
+    // The new window is what people get unless they turn it off.
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const props = pkg.contributes.configuration.reduce ? pkg.contributes.configuration.reduce((all, c) => ({ ...all, ...(c.properties || {}) }), {}) : pkg.contributes.configuration.properties;
+    check('the new window is on by default', props['faustian.shell.enabled'] && props['faustian.shell.enabled'].default === true, props['faustian.shell.enabled']);
   }
 
   console.log(`\nshell: ${passed} passed, ${failed} failed`);

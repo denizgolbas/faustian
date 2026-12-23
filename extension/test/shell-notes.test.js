@@ -71,12 +71,31 @@ const page = new NotesPage({
   check('a known id is saved', r && r.ok && fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8').endsWith('- yeni\n'));
   const stale = await page.onMessage({ op: 'save', id: d.file.id, text: 'eski kopya', mtime: d.file.mtime - 5000 });
   check('a file changed on disk since the page read it is not overwritten', stale && stale.ok === false && !fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8').startsWith('eski'));
+  check('the refused save is said on the page, not dropped silently', page.data().file.refused === true);
+  const forced = await page.onMessage({ op: 'save', id: d.file.id, text: `${before}- yine de\n`, mtime: d.file.mtime - 5000, force: true });
+  check('"Yine de kaydet" writes it, and the notice goes', forced && forced.ok && fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8').endsWith('- yine de\n') && !page.data().file.refused);
+  fs.writeFileSync(path.join(P, 'CLAUDE.md'), `${before}- yeni\n`);
+  await page.onMessage({ op: 'save', id: d.file.id, text: 'eski kopya', mtime: d.file.mtime - 5000 });
+  await page.onMessage({ op: 'dropRefused' });
+  check('"Diskteki sürümü aç" drops the notice', !page.data().file.refused);
+  // A file made outside the page (an agent's new memory note) shows without switching scope.
+  w(path.join(mem, 'yeni.md'), '---\nname: Yeni\ntype: project\n---\nx\n');
+  page.scannedAt = 0;
+  check('a new file shows once the list is a few seconds old', page.data().groups.find((x) => x.id === 'memory').items.some((i) => i.name === 'yeni.md'));
+  fs.rmSync(path.join(mem, 'yeni.md'));
+  page.scannedAt = 0;
+  page.data();
+  const npage = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'pages', 'notlar.js'), 'utf8');
+  check('the page shows the refused save with both ways out', /Yine de kaydet/.test(npage) && /Diskteki sürümü aç/.test(npage) && /op: 'dropRefused'/.test(npage));
+  check('the preview shows a note\'s front matter as fields, not paragraphs', /const fm = \/\^---/.test(npage));
   const agentsId = page.data().groups[0].items.find((i) => i.name === 'AGENTS.md').id;
   await page.onMessage({ op: 'open', id: agentsId });
   check('another file opens by its id', page.data().file.name === 'AGENTS.md' && Object.fromEntries(page.data().file.tools.map((t) => [t.tool, t.how])).claude === 'AGENTS.md');
 
   await page.onMessage({ op: 'scope', scope: 'general' });
   const g = page.data();
+  check('general: the project button keeps its name, so the way back is open', g.home === path.basename(P) && g.project === null);
+  check('and the page names it by home, not only by the scope\'s project', /data\.home \|\| data\.project \|\| 'Proje'/.test(require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'pages', 'notlar.js'), 'utf8')));
   check('general: the user\'s own instruction files, no project memory', g.groups[0].items.some((i) => i.name === 'CLAUDE.md') && !g.groups.some((x) => x.id === 'memory'));
   await page.onMessage({ op: 'scope', scope: 'evil' });
   check('an unknown scope is ignored', page.data().scope === 'general');

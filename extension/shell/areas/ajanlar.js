@@ -260,8 +260,11 @@ class Ajanlar {
       this.hosts.delete(sessionId);
       this.framesAsked.delete(sessionId);
       this.shell.postArea('ajanlar', { op: 'chatGone', id: sessionId });
-      if (this.shown === host) { this.shown = null; const next = [...this.hosts.values()].pop(); if (next) { this.show(next, false); return; } }
-      this.shell.refresh();
+      const next = this.shown === host ? [...this.hosts.values()].pop() || null : undefined;
+      if (next !== undefined) { this.shown = null; }
+      // The extension forgets the chat in its own listener (attachPanel's), which runs after this one:
+      // drawn now, the closed chat would stay in the lists (Ajanlar's, Pano's) until something else changed.
+      setTimeout(() => { if (next && this.hosts.has(next.id) && !this.shown) { this.show(next, false); } else { this.shell.refresh(); } }, 0);
     });
     const focus = !this.shell.quiet;
     if (focus || !this.shown) { this.shown = host; }
@@ -309,7 +312,7 @@ class Ajanlar {
       // A subagent's tool calls are its steps, as 2-ajan.html counts them.
       op: 'chatOpen', id, strings: { ...this.deps.strings(), ...(this.deps.strings().lang === 'tr' ? { subTool1: '1 adım', subTools: '{0} adım' } : {}) }, agent: this.agentOf(id),
       css: [read('shared/tokens.css'), read('steps.css'), read('chat.css'), read('shell/chat-skin.css')],
-      js: [read('md.js'), read('steps.js'), read('chat.js'), read('shell/chat-skin.js')],
+      js: [read('md.js'), read('steps.js'), read('chat.js'), read('shell/chat-skin.js'), read('shell/chat-clip.js')],
     };
   }
 
@@ -739,6 +742,9 @@ class Ajanlar {
       this.deps.startThere(m.where);
       return { ok: true };
     }
+    // A signed-out account would only fail in its chat: the dialog offers its sign-in instead.
+    const u = this.deps.usageOf(account) || {};
+    if (u.read !== false && u.signedIn === false) { return { error: 'Bu hesabın oturumu kapalı: önce giriş yap.' }; }
     const places = new Set([...offered.places.map((p) => p.path), ...(this.pickedFolders || [])]);
     let cwd = typeof m.cwd === 'string' && places.has(m.cwd) ? m.cwd : HOME;
     try { if (!fs.statSync(cwd).isDirectory()) { cwd = HOME; } } catch { cwd = HOME; }
@@ -850,6 +856,8 @@ class Ajanlar {
         if (p) { this.shell.postArea('ajanlar', { op: 'preview', chat: host.id, ...p }); }
         return;
       }
+      // Text copied in a frame of the page that has no way to the editor (the review's document).
+      case 'copy': if (str(m.text, MAX.text) && m.text) { vscode.env.clipboard.writeText(m.text); } return;
       case 'openFile': this.openFile(m.chat, m.path); return;
       case 'reviewSend': {
         const entry = held(m.chat) && this.entry(m.chat);
@@ -874,7 +882,7 @@ class Ajanlar {
         if (m.op === 'resume') { this.deps.resumeChat(c.account, c.id, cwd); } else { this.deps.resumeWithOther(c.account, c.id, cwd); }
         return;
       }
-      case 'saveJob': vscode.commands.executeCommand('faustian.jobs.new'); return;
+      case 'saveJob': vscode.commands.executeCommand('faustian.jobs.new', this.jobDraft(m) || undefined); return;
       case 'newAgent': this.openNew(typeof m.text === 'string' ? m.text : ''); return;
       case 'newEarlier': {
         if (!str(m.account) || !str(m.cwd, 4096)) { return; }
@@ -886,9 +894,36 @@ class Ajanlar {
       case 'newClosed': this.newOpen = false; return;
       case 'newAttach': this.pickFiles(); return;
       case 'newFolder': this.pickFolder(); return;
+      case 'newSignIn': {
+        const account = str(m.account) && this.deps.loadAccounts().find((a) => a.id === m.account);
+        if (account && this.deps.signIn) { this.deps.signIn(account); }
+        return;
+      }
       case 'newStart': this.startNew(m).then((r) => this.shell.postArea('ajanlar', { op: 'newDone', ...r }), (err) => this.shell.postArea('ajanlar', { op: 'newDone', error: String(err && err.message || err).slice(0, 300) })); return;
       default:
     }
+  }
+
+  /**
+   * "İş olarak kaydet": what the job starts from, so its steps are not asked again. From the new agent
+   * dialog its task, account and folder (only a folder it offered); from the history the chosen past
+   * chat's account, folder and first message. null when there is nothing of it.
+   */
+  jobDraft(m) {
+    if (typeof m.id === 'string') {
+      const c = this.history.cache && this.history.cache.chats.find((x) => x.id === m.id);
+      if (!c) { return null; }
+      let first = '';
+      try { first = this.deps.firstMessage(c.account, c.id) || ''; } catch { /* unreadable */ }
+      if (!first && this.deps.chatNotes) { const note = this.deps.chatNotes().get(c.id); first = (note && note.first) || ''; }
+      return { nickname: c.title !== 'Adsız sohbet' ? c.title : c.name, accountId: c.account, cwd: c.cwd.replace(/^~/, HOME), prompt: String(first).slice(0, 20000) };
+    }
+    const account = str(m.account) ? this.deps.loadAccounts().find((a) => a.id === m.account) : null;
+    const offered = this.newData ? [...this.newData.places.map((p) => p.path), ...(this.pickedFolders || [])] : [];
+    const cwd = typeof m.cwd === 'string' && offered.includes(m.cwd) ? m.cwd : m.cwd == null && account ? HOME : '';
+    const prompt = typeof m.task === 'string' ? m.task.trim().slice(0, 20000) : '';
+    if (!account && !prompt) { return null; }
+    return { nickname: this.newData ? this.newData.nickname : '', accountId: account ? account.id : '', cwd, prompt };
   }
 
   async pickFiles() {

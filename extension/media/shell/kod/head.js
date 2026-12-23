@@ -26,6 +26,7 @@
     for (const [value, text] of [['agents', `Ajanların değiştirdikleri · ${Number(m.count) || 0}`], ['all', 'Tümü']]) {
       const a = el('button', value === m.filter ? 'on' : '', text);
       a.type = 'button';
+      a.title = text;
       a.setAttribute('aria-pressed', String(value === m.filter));
       a.addEventListener('click', () => vscode.postMessage({ op: 'filter', value }));
       seg.append(a);

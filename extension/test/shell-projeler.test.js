@@ -70,6 +70,8 @@ async function main() {
     check('item: an unknown status reads as todo', out.status === 'todo');
     check('item: a PR that is not a web address is dropped', out.pr === '');
     check('item: chats keep their role', out.runtime.chats[0].role === 'worker');
+    const finished = itemOut({ id: 'z', title: 'Z', status: 'toReview', blockedBy: [], runtime: { chats: [{ sessionId: 's', role: 'worker', closed: 1700000000000 }, { sessionId: 't', role: 'worker' }] } });
+    check('item: a chat closed when its work was finished says so (Sohbeti aç)', finished.runtime.chats[0].closed === 1700000000000 && finished.runtime.chats[1].closed === null);
     const bad = itemOut({ id: 'y', error: 'broken file' });
     check('item: a broken item keeps its error and empty lists', bad.error === 'broken file' && Array.isArray(bad.blocked) && bad.blocked.length === 0);
     const po = projectOut(project());
@@ -299,6 +301,78 @@ async function main() {
     const d2 = t2.shell.areas.get('projeler').data();
     check('kadro: the handover and the assignments', d2.staffing.handover && d2.staffing.handover.to === 'Claude Code · Kişisel' && d2.staffing.handover.toNickname === 'Uyanık Rıza' && d2.staffing.changes[0].item === 'a1', d2.staffing);
     check('chats: the last steps for the board\'s bars', Array.isArray(d2.chats.s1.steps));
+  }
+
+  // ---------------------------------------------------------- audit: Planla keeps the window, counts, chat names
+  {
+    // Planla draws the planner's chat itself: starting it does not take the window to Ajanlar.
+    const t = setup();
+    const quiet = [];
+    t.shell.quietly = (fn) => { quiet.push('on'); const out = fn(); Promise.resolve(out).finally(() => quiet.push('off')); return out; };
+    const acted = [];
+    t.deps.workitems.act = async (name, node) => { acted.push([name, quiet.length, node.it && node.it.id]); };
+    const send = (m) => t.shell.areas.get('projeler').onMessage(m);
+    send({ op: 'plan', project: 'p1', item: 'b' });
+    await sleep(10);
+    check('planla: the planner starts quietly, the window stays in Projeler', acted.length === 1 && acted[0][0] === 'breakDown' && acted[0][1] === 1 && quiet.join() === 'on,off', { acted, quiet });
+    send({ op: 'act', project: 'p1', item: 'b', name: 'breakDown' });
+    await sleep(10);
+    check('planla: its own "Planlayıcı başlat" too', acted.length === 2 && acted[1][1] === 3, acted);
+    send({ op: 'ui', view: 'agac' });
+    send({ op: 'act', project: 'p1', item: 'a2', name: 'start' });
+    await sleep(10);
+    check('other acts (Başlat) are not made quiet', acted.length === 3 && acted[2][0] === 'start' && quiet.length === 4, { acted, quiet });
+    const wsrc = require('fs').readFileSync(path.join(__dirname, '..', 'workitems', 'window.js'), 'utf8');
+    check('breakDown waits for the planner to start (so the quiet lasts through the account picker)', /case 'breakDown': await plan\(/.test(wsrc));
+
+    // Pano and the review read git again on their own pace, but only when drawn: they are redrawn on a timer.
+    const tt = setup();
+    const ar = tt.shell.areas.get('projeler');
+    tt.area.sel.view = 'inceleme';
+    check('timer: no panel, no redraw', tt.area.ticks() === false);
+    tt.shell.panel = {};
+    check('timer: the review shown is redrawn on a timer', tt.area.ticks() === true && typeof tt.area.timer === 'object');
+    tt.area.sel.view = 'agac';
+    check('timer: Ağaç (no git reads) is not', tt.area.ticks() === false);
+    tt.area.sel.view = 'pano';
+    tt.shell.area = 'ajanlar';
+    check('timer: nor Pano while another area is shown', tt.area.ticks() === false && !!ar);
+    clearInterval(tt.area.timer);
+
+    // A project without items has nothing to do: its bar and legend do not count the goal as "1 yapılacak".
+    const page = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
+    check('legend: the goal of an empty project is not counted as an item', /if \(!pr\.leaves && it\.id === P\.rootId\) \{ return \{ n: 0,/.test(page));
+
+    // The review page had no way back: its path kept the view on the review, and it had no views.
+    check('review: its path leads back to the view it was opened from, and it shows the views', /crumb\(it, false, \{ item: '', view: backView \}\)/.test(page) && /views\(''\)\), d\('row', h\('h1'/.test(page) && /if \(view !== 'inceleme'\) \{ backView = view; \}/.test(page));
+
+    // A work item's chat is named by its item, not "Henüz mesaj yok" (its first message is Faustian's, labelled).
+    const { AgentSession } = require('../session');
+    const ss = new AgentSession({ account: { id: 'a', tool: 'claude', label: 'İş' }, nickname: 'Ajan', cwd: process.cwd(), command: {} });
+    ss.items.push({ kind: 'user', label: '▣ 1 Giriş ekranı', text: 'You are working on item 1 "Giriş ekranı"…' });
+    check('topic: an item chat is named by its item', ss.topic() === '1 Giriş ekranı', ss.topic());
+    ss.items.push({ kind: 'user', text: 'Şunu da ekle' });
+    check('topic: and stays so after the user writes in it', ss.topic() === '1 Giriş ekranı', ss.topic());
+    const plain = new AgentSession({ account: { id: 'a', tool: 'claude', label: 'İş' }, nickname: 'Ajan', cwd: process.cwd(), command: {} });
+    plain.items.push({ kind: 'user', label: 'Hasan → Recep', text: 'relay' }, { kind: 'user', text: 'Testleri düzelt\nayrıntı' });
+    check('topic: other chats go by the first message typed, as before', plain.topic() === 'Testleri düzelt', plain.topic());
+  }
+
+  // Audit follow-ups: the review page after a decision, a parent's tag, the left nav's count.
+  {
+    const page = require('fs').readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'projeler.js'), 'utf8');
+    check('review: a decided item says what happened, not "Kabul edilince…"', /if \(!can\) \{ nx\.append\(DECIDED\[it\.status\]/.test(page) && /accepted: 'Kabul edildi;/.test(page));
+    check('review: "Yeniden açılırsa" only while it can still be reopened', /if \(can\) \{ nx\.append\(h\('br'\), s\('faint', `Yeniden açılırsa/.test(page));
+    check('review: no "İnceleyen ajan başlat" once the item is not waiting for review', /\} else if \(!\['done', 'toReview'\]\.includes\(it\.status\)\) \{\s*blk\.append\(d\('rvbox', d\('sum', it\.status === 'accepted'/.test(page));
+    const body = page.slice(page.indexOf('function groupTag(pr)'), page.indexOf('function detailColumn(it)'));
+    const COLUMN_TAG = { todo: ['idle', 'PLANLANDI'], running: ['run', 'AJANDA'], toReview: ['wait', 'İNCELEMEDE'], accepted: ['run', 'BİTTİ'] };
+    // eslint-disable-next-line no-new-func
+    const groupTag = new Function('COLUMN_TAG', `${body}; return groupTag;`)(COLUMN_TAG);
+    check('parent tag: a child in review shows İNCELEMEDE, not PLANLANDI', groupTag({ leaves: 2, bar: { accepted: 1, review: 1, running: 0, todo: 0 } })[1] === 'İNCELEMEDE');
+    check('parent tag: a child with an agent shows AJANDA', groupTag({ leaves: 2, bar: { accepted: 0, review: 0, running: 1, todo: 1 } })[1] === 'AJANDA');
+    check('parent tag: all accepted shows BİTTİ, nothing started PLANLANDI', groupTag({ leaves: 2, bar: { accepted: 2 } })[1] === 'BİTTİ' && groupTag({ leaves: 2, bar: { todo: 2 } })[1] === 'PLANLANDI');
+    check('parent tag: the detail column uses it for a parent', /const \[tone, word\] = kids\.length \? groupTag\(pr\)/.test(page));
+    check('left nav: only children with children count as sub-projects', /const groups = subs\.filter\(\(x\) => q\.children\(x\.id\)\.length\)\.length;/.test(page) && /groups \? `\$\{groups\} alt proje/.test(page));
   }
 
   console.log(`\nshell-projeler: ${passed} passed, ${failed} failed`);

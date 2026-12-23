@@ -299,6 +299,19 @@ function isInside(child, parent, platform = process.platform) {
   return c === p || c.startsWith(p.endsWith(sep) ? p : p + sep);
 }
 
+/**
+ * Whether two chats' folders say they work on the same thing: the same folder, or one inside the
+ * other. The home folder and a disk's root are too wide to say so: a chat opened there would count
+ * as working on everything under it.
+ */
+function sameWorkFolder(a, b, home = os.homedir(), platform = process.platform) {
+  if (!a || !b) { return false; }
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  const wide = (x) => samePath(x, home, platform) || samePath(x, P.parse(P.resolve(String(x))).root, platform);
+  if (wide(a) || wide(b)) { return false; }
+  return isInside(a, b, platform) || isInside(b, a, platform);
+}
+
 /** `~`, `~/x` and `~\x` with the home folder in place of the tilde. */
 function expandHome(p, home = os.homedir()) {
   const s = String(p || '');
@@ -331,5 +344,5 @@ module.exports = {
   IS_WIN, hubSocket, isPipe, hubUp, clearStaleSocket, protectSocket, pipeExists, protectDir,
   searchPath, envValue, programExts, which, withPath,
   cmdArg, readShim, spawnSpec, spawnProgram, killTree, killPid, killOne, openDefault, keepAwake,
-  pathKey, samePath, isInside, expandHome, tildePath, baseName, linkPath,
+  pathKey, samePath, isInside, sameWorkFolder, expandHome, tildePath, baseName, linkPath,
 };

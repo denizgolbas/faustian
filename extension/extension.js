@@ -1053,6 +1053,14 @@ async function autoRelay(session, reply) {
     const said = match && match[1].trim().toLocaleLowerCase('tr-TR');
     const target = match && peers.find((p) => { const name = p.nickname.toLocaleLowerCase('tr-TR'); return name === said || name.split(' ').pop() === said; });
     if (!target) { continue; }
+    // Linked agents work on the same thing: with faustian.mcp.sameWorkFree on, only the guard
+    // against loops counts their lines, and the hop counter is left for agents of other work.
+    if (agentLink.settings().sameWorkFree) {
+      if (agentLink.sameWorkCharge(session, target.nickname)) { return; }
+      log('relay sent', { from: session.nickname, to: target.nickname, toState: target.state, chars: match[2].length, sameWork: true });
+      relay(session, target.id, match[2]);
+      continue;
+    }
     if (session.autoRelays >= AUTO_RELAY_LIMIT) {
       // Not a stop: the user is asked, and Allow starts the count again.
       if (!await agentLink.more(session, 'hops', t('mcpMoreHops', session.nickname, session.autoRelays))) {
@@ -1626,6 +1634,7 @@ async function signInWindow(account, BROWSER) {
   const status = await readStatus(account, { force: true, binary });
   statuses.set(account.id, status);
   if (panels) { panels.accounts.refresh(); }
+  if (ajanlar) { ajanlar.accountsChanged(); }
   if (run.ok && status.auth === 'ok') { vscode.window.showInformationMessage(t('siDone', account.label, status.email ? ` · ${status.email}` : '')); }
   else if (!run.ok) { vscode.window.showWarningMessage(t('siFailed', account.label, run.output.trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 200) || '—')); }
 }
@@ -1686,6 +1695,8 @@ function watchSignIn(account) {
     const next = await readStatus(stored, { binary: which(binaryOf(stored.tool)) });
     statuses.set(stored.id, next);
     if (panels) { panels.accounts.refresh(); }
+    // An open new agent dialog offers this card's start again once it is signed in.
+    if (ajanlar) { ajanlar.accountsChanged(); }
     if (next.auth === 'ok' && key(next) !== before) { clearInterval(timer); }
   }, 5000);
   signInWatchers.set(account.id, timer);
@@ -2297,6 +2308,8 @@ function attachPanel(context, session, panel) {
     session.close();
     agentLink.detach(session);
     open.delete(session.id);
+    // The preview showed this chat: it lets go of its files (the chat in front, if any, shows its own).
+    if (preview) { preview.forgetChat(session.id); syncPreview(); }
     remote.chatsChanged();
     saveOpenChats();
     syncTabColor();
@@ -2519,6 +2532,8 @@ function shellSummary() {
       return { id: String(m.id || '').slice(0, 80), name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere, lastSeen: Number(m.lastSeen) || null, error: String(full.error || '').slice(0, 200), outbox: (full.outbox || []).length, address: String(full.address || '').slice(0, 80), last: (m.chats || [])[0] ? { name: String(m.chats[0].nickname || '').slice(0, 40), title: String(m.chats[0].title || '').slice(0, 80) } : null };
     }) : [] },
     later: shellFixes ? shellFixes.later() : [],
+    // Pano's "Telefona da gönderildi": phone access is on and a phone is connected (questions go to it too).
+    phones: (() => { try { const st = remote.statusNow ? remote.statusNow() || {} : {}; return !!st.on && (st.phones || 0) > 0; } catch { return false; } })(),
     memory: { total: os.totalmem(), free: os.freemem(), parts: resourcesui.breakdown() },
     jobs: shellJobs,
   };
@@ -2652,6 +2667,8 @@ function shellAjanlarDeps(context) {
       if (!models || Date.now() - models.at > 60000) { const m = new Map(); for (const r of tokenlog.readAll()) { if (r.model) { m.set(r.account, r.model); } } models = { at: Date.now(), m }; }
       return models.m.get(accountId) || '';
     },
+    // The Accounts panel's sign-in, for a signed-out card picked in the new agent dialog.
+    signIn: (account) => signIn(account),
     turns: () => tokenlog.readAll(), chatNotes: () => tokenlog.chatNotes(), pastChats: (ids) => chats.all(ids),
     firstMessage: (accountId, id) => { const a = loadAccounts().find((x) => x.id === accountId); const text = a ? chats.firstMessage(a, id) : ''; chats.flush(); return text; },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
@@ -2837,7 +2854,7 @@ function activate(context) {
     startChat: (account, cwd, prompt) => { if (cwd !== HOME) { projects.remember(cwd); } return startChat(context, account, cwd, prompt); },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     openChat: shellOpenChat, decide: shellDecide, newChat: (account) => newChat(context, account),
-    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
+    accountAction: { add: addAccount, signIn, rename: renameAccount, remove: removeAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
     handOver: (sessionId, accountId) => { const o = [...open.values()].find((x) => x.session.id === sessionId); return o ? handOver(context, o.session, accountId) : undefined; },
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
@@ -3067,6 +3084,8 @@ function activate(context) {
     canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     sessions: () => [...open.values()].map((o) => o.session),
+    // A finished item's chat (faustian.projects.closeFinishedChats): closed as the user closes it, its tab or frame and its agent.
+    closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
     knownFolders: () => projects.list().map((p) => p.path),
   });
 }

@@ -26,14 +26,43 @@ function localName() {
   return name.includes('.') ? name : `${name}.local`;
 }
 
+/** How many ports after the one set are tried when it is taken (another Faustian, another app). */
+const PORT_TRIES = 10;
+
 /**
  * Serves `handle` (an HTTP handler, with `upgrade` for the socket) on every LAN address at `port`.
+ * When `port` is taken on an address (another Faustian with its own home, another app), every
+ * address moves to the next port together, up to PORT_TRIES ports on: the phones are told the new
+ * addresses (`update`), instead of the same failure every half minute.
  * Calls `update({ state, urls, error })`; returns `{ stop }`.
  */
 function serve({ port, handle, upgrade, update, log, overlay = false }) {
   const servers = new Map();
   let stopped = false;
+  /** The port served now: `port`, or one after it when that one is taken. */
+  let current = port;
+  /** Why the last listen failed, until one works again. */
+  let lastError = '';
 
+  const close = () => { for (const server of servers.values()) { server.close(); } servers.clear(); };
+  const listenFailed = (address, server, err) => {
+    // A server already dropped (the port moved, the address went) says nothing more.
+    if (stopped || servers.get(address) !== server) { return; }
+    log('lan listen failed', { address, port: current, error: err.code || err.message });
+    if (err.code === 'EADDRINUSE') {
+      const from = current;
+      close();
+      current = current + 1 < port + PORT_TRIES ? current + 1 : port;
+      if (current !== port) { log('lan port in use, trying the next', { from, to: current }); lastError = ''; sync(); return; }
+      // Every port tried is taken: said once, and tried again from the first at the next check.
+      lastError = `ports ${port}-${port + PORT_TRIES - 1} are in use`;
+      report(lastError);
+      return;
+    }
+    servers.delete(address);
+    lastError = err.message;
+    report(lastError);
+  };
   const sync = () => {
     if (stopped) { return; }
     const want = new Set(lanAddresses(overlay));
@@ -44,18 +73,20 @@ function serve({ port, handle, upgrade, update, log, overlay = false }) {
       if (servers.has(address)) { continue; }
       const server = http.createServer(handle);
       server.on('upgrade', upgrade);
-      server.on('error', (err) => { log('lan listen failed', { address, error: err.code || err.message }); servers.delete(address); report(err.code === 'EADDRINUSE' ? `port ${port} is in use` : err.message); });
-      server.listen(port, address, () => report());
+      server.on('error', (err) => listenFailed(address, server, err));
+      server.listen(current, address, () => { if (servers.get(address) === server) { lastError = ''; report(); } });
       servers.set(address, server);
     }
-    report();
+    report(lastError || undefined);
   };
   const report = (error) => {
-    const addresses = [...servers.keys()];
+    // Only addresses that listen: a link made while a port is still being tried leads nowhere.
+    const addresses = [...servers].filter(([, s]) => s.listening).map(([a]) => a);
+    if (!addresses.length && servers.size) { update({ state: 'starting', urls: [], error }); return; }
     if (!addresses.length) { update({ state: 'failed', urls: [], error: error || 'not connected to a local network' }); return; }
     // Addresses first: not every phone resolves .local names (Android often does not). The name
     // comes after them, for when the computer gets a new address later.
-    update({ state: 'ready', urls: [...addresses.map((a) => `http://${a}:${port}`), `http://${localName()}:${port}`], error });
+    update({ state: 'ready', urls: [...addresses.map((a) => `http://${a}:${current}`), `http://${localName()}:${current}`], error });
   };
   sync();
   const timer = setInterval(sync, 30000);
@@ -63,10 +94,11 @@ function serve({ port, handle, upgrade, update, log, overlay = false }) {
     stop() {
       stopped = true;
       clearInterval(timer);
-      for (const server of servers.values()) { server.close(); }
-      servers.clear();
+      close();
       update({ state: 'off', urls: [] });
     },
+    /** The port served now (tests). */
+    port: () => current,
   };
 }
 

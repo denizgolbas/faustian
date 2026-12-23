@@ -40,6 +40,10 @@ module.exports = {
     mcAccessExpired: 'Computer access turned off after {0} hours.', mcNoAddresses: 'No address is ready yet; turn on a connection method (Same Wi-Fi, or a Cloudflare tunnel) in the phone access settings.',
     mcNotThere: 'This is not available for a chat on another computer.', mcFoldersProjects: 'Known projects only', mcNoReport: 'Do not report back',
     mcTreeAccessOn: 'access on until {0}', mcTreeAccessOff: 'access off', mcTreeCan: '{0} there', mcTreeNoChats: 'No chats', mcTreePhones: 'Phones',
+    mcTreeAccessOnEver: 'access on, no end time', mcAccessOnEverTip: 'Accepting other computers, with no end time',
+    'mcWhy.timeout': 'did not answer', 'mcWhy.refused': 'refused the connection', 'mcWhy.unreachable': 'not reachable on the network', 'mcWhy.notFound': 'its address was not found',
+    'mcWhy.reset': 'the connection dropped', 'mcWhy.off': 'not accepting other computers now', 'mcWhy.revoked': 'the pairing was removed there', 'mcWhy.badAddress': 'its address is not a Faustian',
+    'mcWhy.identity': 'its identity could not be verified', 'mcWhy.version': 'its version does not match', 'mcWhy.unknown': 'an unknown problem',
   },
   tr: {
     mcNoHub: 'Faustian\'ın merkezi çalışmıyor; birazdan yeniden dene.',
@@ -80,5 +84,9 @@ module.exports = {
     mcAccessExpired: 'Bilgisayar erişimi {0} saat sonra kapandı.', mcNoAddresses: 'Henüz hazır bir adres yok; telefon erişimi ayarlarından bir bağlantı yöntemi aç (Aynı Wi-Fi ya da bir Cloudflare tüneli).',
     mcNotThere: 'Başka bir bilgisayardaki sohbet için bu kullanılamaz.', mcFoldersProjects: 'Yalnız bilinen projeler', mcNoReport: 'Geri bildirme',
     mcTreeAccessOn: '{0} saatine kadar erişim açık', mcTreeAccessOff: 'erişim kapalı', mcTreeCan: 'orada {0}', mcTreeNoChats: 'Sohbet yok', mcTreePhones: 'Telefonlar',
+    mcTreeAccessOnEver: 'erişim süresiz açık', mcAccessOnEverTip: 'Başka bilgisayarlar süresiz kabul ediliyor',
+    'mcWhy.timeout': 'yanıt vermedi', 'mcWhy.refused': 'bağlantıyı kabul etmedi', 'mcWhy.unreachable': 'ağdan ulaşılamıyor', 'mcWhy.notFound': 'adresi bulunamadı',
+    'mcWhy.reset': 'bağlantı koptu', 'mcWhy.off': 'şu an başka bilgisayar kabul etmiyor', 'mcWhy.revoked': 'eşleşme orada kaldırılmış', 'mcWhy.badAddress': 'adresi bir Faustian değil',
+    'mcWhy.identity': 'kimliği doğrulanamadı', 'mcWhy.version': 'sürümü uyuşmuyor', 'mcWhy.unknown': 'bilinmeyen bir hata',
   },
 };

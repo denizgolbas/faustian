@@ -35,6 +35,8 @@
     if (mode !== 'review') {
       if (!it.draft && !blocked && it.status === 'todo' && !(it.progress && it.progress.complete)) { add('start', 'wiStart', true); }
       if (hasChat && ['running', 'reopened', 'todo'].includes(it.status)) { add('continue', 'wiContinue', it.status !== 'todo'); }
+      const worker = (it.runtime && it.runtime.chats || []).filter((c) => c.role === 'worker').pop();
+      if (worker && worker.closed && !worker.live) { add('openChat', 'wiOpenChat'); }
       if (['done', 'toReview'].includes(it.status)) { add('review', 'wiOpenReview'); }
       if (drafts) { add('acceptPlan', 'wiAcceptPlan', true); add('discardPlan', 'wiDiscardPlan'); }
       add('breakDown', state.project.isRoot ? 'wiPlanWithAgent' : 'wiBreakDown');

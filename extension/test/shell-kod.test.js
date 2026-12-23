@@ -270,6 +270,14 @@ function started(area = 'kod') {
     check('in Kod the debug console, output and ports tabs make way (their shortcuts stay)', /\(⇧⌘Y\)/.test(kodCss) && /\(⇧⌘U\)/.test(kodCss) && /Bağlantı Noktaları/.test(kodCss) && /order: -4/.test(kodCss));
   }
 
+  // The head's two buttons stay on one line: "Ajanların değiştirdikleri · 0" wrapped in a narrow side bar.
+  {
+    const css = fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'kod', 'kod.css'), 'utf8');
+    const head = fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'kod', 'head.js'), 'utf8');
+    check('head buttons do not wrap; the long one gives way with …', /\.seg button \{ min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(css) && /\.seg button:last-child \{ flex: 0 0 auto; \}/.test(css));
+    check('a cut label is still readable on hover', /a\.title = text;/.test(head));
+  }
+
   fs.rmSync(DIR, { recursive: true, force: true });
   console.log(`\nshell-kod: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
