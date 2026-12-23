@@ -1,19 +1,21 @@
 // The preview panel: the files the agent of the chat in front has produced. One file is shown in
 // full; with several, a strip of small previews sits beside it and picks which one is shown.
-const vscodeApi = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : { postMessage() {} };
+// The same page runs in its own tab (preview.js) and inside the shell's Ajanlar column
+// (media/shell/areas/ajanlar.js mounts it there with FaustianPreview.mount, see the end).
 const STR = window.STR || {};
 const { esc, markdown } = window.FaustianMarkdown;
 const T = (key, ...args) => args.reduce((s, a, i) => s.split(`{${i}}`).join(String(a)), STR[key] ?? key);
-const head = document.getElementById('head');
-const strip = document.getElementById('strip');
-const main = document.getElementById('main');
+/** Where the page draws (#head, #strip, #main inside `box`) and its way to the extension: set by mount(). */
+let vscodeApi = { postMessage() {} };
+let box = document.documentElement;
+let head = null;
+let strip = null;
+let main = null;
 let state = { chat: null, files: [], sub: null, sims: [], runs: [], docker: [], browsers: [] };
 /** Docker's cards (logs, inspect): drawn by dockerview.js. */
 const DK = window.FaustianDocker;
 /** Browser cards: drawn by browsercard.js (the editor's preview only; not on the phone). */
 const BC = window.FaustianBrowser;
-// Agents' steps (agentbrowser.js) pass through the cards to the editor's browser, from the start.
-if (BC && BC.init) { BC.init(vscodeApi); }
 let selected = null;
 /** The newest picture of a device, drawn again when its view is rebuilt. */
 let lastFrame = null;
@@ -45,7 +47,9 @@ async function showPdf(src, token) {
   const pages = main.firstChild;
   try {
     const lib = await pdfjs();
-    const doc = await lib.getDocument({ data: new Uint8Array(await (await fetch(src)).arrayBuffer()) }).promise;
+    // In the shell a file comes as a data: address (its page may not fetch): read here.
+    const bytes = String(src).startsWith('data:') ? Uint8Array.from(atob(String(src).slice(String(src).indexOf(',') + 1)), (ch) => ch.charCodeAt(0)) : new Uint8Array(await (await fetch(src)).arrayBuffer());
+    const doc = await lib.getDocument({ data: bytes }).promise;
     for (let n = 1; n <= doc.numPages && token === drawing; n++) {
       const page = await doc.getPage(n);
       const fit = Math.min((main.clientWidth - 28) / page.getViewport({ scale: 1 }).width, 1.8);
@@ -410,6 +414,8 @@ function select(file) {
   const run = (state.runs || []).find((r) => r.key === file);
   const dk = (state.docker || []).find((d) => d.key === file);
   const web = (state.browsers || []).find((b) => b.key === file);
+  // A browser card's page goes at once when another card is picked (its content comes later).
+  if (BC && !web) { BC.leave(); }
   const openButton = head.querySelector('[data-act="open"]');
   // A browser card has its own buttons in its bar.
   if (openButton) { openButton.style.display = sub || dk || web || (sim && sim.platform === 'android') ? 'none' : ''; openButton.textContent = T(run ? 'runLog' : sim ? 'simFront' : f && f.kind === 'web' ? 'previewBrowser' : 'previewOpen'); }
@@ -419,7 +425,7 @@ function select(file) {
 
 function draw() {
   const chat = state.chat || {};
-  document.documentElement.style.setProperty('--accent', chat.color || '');
+  box.style.setProperty('--accent', chat.color || '');
   const sims = state.sims || [];
   const runs = state.runs || [];
   const docker = DK ? state.docker || [] : [];
@@ -450,7 +456,8 @@ function draw() {
   vscodeApi.postMessage({ type: 'select', file: null });
 }
 
-strip.addEventListener('click', (e) => {
+/** Clicks in the strip: a card, its close button, the "+". */
+function onStrip(e) {
   const close = e.target.closest('[data-dkclose]');
   if (close) { vscodeApi.postMessage({ type: 'dockerCloseCard', file: close.dataset.dkclose }); return; }
   const bclose = e.target.closest('[data-bclose]');
@@ -458,12 +465,19 @@ strip.addEventListener('click', (e) => {
   if (e.target.closest('[data-act="newBrowser"]')) { vscodeApi.postMessage({ type: 'browserNew' }); return; }
   const card = e.target.closest('[data-file]');
   if (card) { select(card.dataset.file); }
-});
-head.addEventListener('click', (e) => {
+}
+function onHead(e) {
   if (e.target.closest('[data-act="newBrowser"]')) { vscodeApi.postMessage({ type: 'browserNew' }); return; }
   if (e.target.closest('[data-act="open"]') && selected && !selected.startsWith('sub:')) { vscodeApi.postMessage({ type: 'open', file: selected }); }
-});
-window.addEventListener('message', (e) => {
+}
+
+/**
+ * A message from the extension. `e` is the page's message event in its own tab, checked here; in the
+ * shell the shell page has checked already that the extension sent it (FaustianShell.listen).
+ */
+function receive(data, e) {
+  if (!data || typeof data !== 'object') { return; }
+  e = e || { data, origin: location.origin, source: null };
   if (e.data.type === 'state') { state = e.data; draw(); }
   else if (e.data.type === 'content' && e.data.file === selected) { showContent(e.data); }
   else if (e.data.type === 'frame') {
@@ -487,5 +501,32 @@ window.addEventListener('message', (e) => {
     else { draw(); }
     if (selected === subKey(e.data.sub) && shownSub) { showSub(e.data.sub); }
   }
-});
-vscodeApi.postMessage({ type: 'ready' });
+}
+
+/**
+ * Starts the page in `root` (which holds #head, #strip and #main), talking to the extension
+ * through `api.postMessage`. Once per page.
+ */
+function mount(root, api) {
+  if (head) { return { receive }; }
+  vscodeApi = api;
+  box = root === document ? document.documentElement : root;
+  const find = (id) => (root === document ? document.getElementById(id) : root.querySelector(`#${id}`));
+  head = find('head');
+  strip = find('strip');
+  main = find('main');
+  strip.addEventListener('click', onStrip);
+  head.addEventListener('click', onHead);
+  // Agents' steps (agentbrowser.js) pass through the cards to the editor's browser, from the start.
+  if (BC && BC.init) { BC.init(vscodeApi, root); }
+  vscodeApi.postMessage({ type: 'ready' });
+  return { receive };
+}
+
+if (window.FaustianShell) {
+  // Inside the shell's page: Ajanlar mounts it in its column and hands it the extension's messages.
+  window.FaustianPreview = { mount };
+} else {
+  mount(document, typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : { postMessage() {} });
+  window.addEventListener('message', (e) => receive(e.data, e));
+}
