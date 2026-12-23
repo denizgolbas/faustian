@@ -78,8 +78,8 @@
     "text": "Faustian 使用自己的深色主題，畫面中為示範資料。"
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Faustian 的新視窗，畫面中為示範資料。預設為關閉，目前介面只有土耳其文：<a href=\"#shell\">如何開啟</a>。"
+    "en": "f5372d73",
+    "text": "Faustian 的新視窗，畫面中為示範資料。Faustian 現在預設以這個視窗開啟，目前介面只有土耳其文；只要一個設定就能回到<a href=\"#shell\">傳統視窗</a>。"
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>鈴鐺</b>會集中顯示權限請求、已完成的任務，以及編輯器本身的通知。"
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "新視窗預設為關閉，目前介面只有土耳其文。若要開啟，請在設定中加入 <code>\"faustian.shell.enabled\": true</code>，然後重新啟動 Faustian。"
+    "en": "747ac87a",
+    "text": "Faustian 預設以新視窗開啟，目前介面只有土耳其文。若要回到傳統視窗，請在 Ayarlar 中關閉 <i>Yeni Faustian penceresi</i>，或設定 <code>\"faustian.shell.enabled\": false</code> 後重新啟動 Faustian。"
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>同一個 Wi-Fi 或任何地方。</b>在家時手機直接連線到電腦；外出時則透過 Faustian 建立的 Cloudflare 通道連線。"
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>自己選擇連線方式。</b>配對時可選擇 Same Wi-Fi、快速通道、命名通道，或其中任一種。QR 碼只會通往你選的方式；尚未就緒的方式會說明原因。"
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>端對端加密。</b>網路和通道只看得到加密過的資料。"
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>你的 MCP 伺服器，所有代理都能用。</b>Claude、Codex 和 Gemini 設定中的伺服器會被自動找到並共用；你可以關閉其中任何一個，或只開放給指定的帳號。"
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>同一項工作的代理不再詢問。</b>同一資料夾或專案中的對話，或由對方啟動的對話，可以不經詢問互相傳訊息、等待回覆並啟動代理；陷入迴圈的代理會被保護機制擋下。其他詢問每對對話只會出現一次，並附有 <i>Always allow</i>。設定 <code>faustian.mcp.sameWorkFree</code> 可以關閉此功能。"
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "無人值守的任務"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>無人值守，但不是毫無管控。</b>任務只做允許清單允許的事；其他任何操作都會讓執行停下，並通知你它 <i>needs you</i>。每次執行都有時間、回合數、token 數和費用的上限，而且代理永遠無法建立或變更任務。"
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>事後查看一次執行。</b>結束的執行會以唯讀頁面開啟：它如何開始、用了哪個帳號、回合數與 token 數，以及每個權限決定的文字說明。"
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "把專案規劃成工作項目的樹狀結構，或交給代理來規劃。用你選擇的代理和帳號啟動任何一項，它會在自己的 git worktree 和分支中進行；<i>Continue</i> 會接續它上一次的對話。代理表示完成後，由你審查變更，接受或退回。上層項目會顯示進度（例如 3/5），底下所有項目都被接受後就會變成綠色。"
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>完成的工作項目會關閉它的對話。</b>當工作項目的代理完成工作、且沒有等你處理的事時，它的對話會關閉，代理也會停止。<i>Open Chat</i> 可以接續同一段對話，而你自己的對話絕不會被關閉。"
   },
   "simulators.title": {
     "en": "60345901",

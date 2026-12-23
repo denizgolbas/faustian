@@ -494,7 +494,8 @@ async function startThere(id) {
   if (!accounts.ok) { fail(accounts); return null; }
   const account = await vscode.window.showQuickPick((accounts.data || []).filter((a) => a.canStart !== false).map((a) => ({
     label: `${a.toolName || a.tool} · ${a.label}`,
-    description: a.signedIn === false ? t('mcSignedOut') : (a.usage || []).map((u) => `${u.name} ${Math.round(u.percent)}%`).join(' · '),
+    // A zero balance is said, never hidden or refused: the account runs free models there.
+    description: a.signedIn === false ? t('mcSignedOut') : a.balanceEmpty ? t('balanceZeroFree', String(a.balance || '0.00 USD')) : (a.usage || []).map((u) => `${u.name} ${Math.round(u.percent)}%`).join(' · '),
     detail: t('mcUsageThere', m.name), account: a,
   })), { placeHolder: t('mcPickAccount', m.name) });
   if (!account) { return null; }

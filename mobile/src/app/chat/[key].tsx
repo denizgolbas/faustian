@@ -199,7 +199,7 @@ export default function Chat() {
       { label: CW.autoApprove, hint: CW.autoApproveHint, checked: !!meta.autoApprove, pick: autoApprove },
     ] },
     { choices: [
-      { label: CW.files, pick: () => router.push({ pathname: '/previews/[key]', params: { key: chatKey } }) },
+      { label: CW.files, testID: 'chat-files', pick: () => router.push({ pathname: '/previews/[key]', params: { key: chatKey } }) },
       { label: CW.handOver, hint: targets.length ? CW.handOverHint : CW.handOverNone, pick: () => { if (targets.length) { setTimeout(() => setSheet('handover'), 350); } } },
       ...(meta.restartable ? [{ label: CW.startAgain, pick: () => post({ type: 'restart' }) }] : []),
     ] },

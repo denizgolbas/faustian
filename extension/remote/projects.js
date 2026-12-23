@@ -216,4 +216,20 @@ async function itemDiff(caller, args) {
   return { ok: true, data: { base, branch: it.branch, files } };
 }
 
-module.exports = { init, handles, mayCreate, chatsChanged, fromWindow, fromClient, fromPhone, PHONE_OPS, service };
+/**
+ * The work-item project a chat is bound to (by its agent's session id), with the folders its work
+ * happens in: the project's folder and the item's worktree. null for a chat bound to no item, and
+ * for one whose item's chat has ended. For "same work" (remote/agents.js).
+ */
+function workOf(sessionId) {
+  if (!sessionId) { return null; }
+  for (const p of service.projects.values()) {
+    for (const r of Object.values(p.runtime.items || {})) {
+      const chat = (r.chats || []).find((c) => c.sessionId === sessionId && !c.ended);
+      if (chat) { return { project: p.id, folders: [p.folder, r.worktree].filter((f) => typeof f === 'string' && f) }; }
+    }
+  }
+  return null;
+}
+
+module.exports = { init, handles, mayCreate, chatsChanged, fromWindow, fromClient, fromPhone, workOf, PHONE_OPS, service };

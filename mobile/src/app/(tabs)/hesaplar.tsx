@@ -9,7 +9,7 @@ import { accountColor, Card, Icon, LargeTitle, Note, Pill, SPACE, ToolLogo, Txt,
 import { useDockInset } from '../../b/Dock';
 import { useAccounts } from '../../jobs/api';
 import { accountName, byGroup, clock, dayLabel, freeOrder, isFull, trAtTime, type AccountRow, type Limit } from '../../jobs/model';
-import { IS_TR, J, meterName, pct, say } from '../../jobs/words';
+import { balanceLine, IS_TR, J, meterName, pct, say } from '../../jobs/words';
 import { useLink } from '../../state';
 
 export default function Hesaplar() {
@@ -104,6 +104,8 @@ function AccountCard({ row, computer, now }: { row: AccountRow; computer: string
         {full ? <Pill tone="wait" text={J.full} /> : null}
       </View>
       {!a.signedIn ? <Txt v="co" color={p.wait} style={{ marginTop: 14 }}>{J.signInThere}</Txt> : null}
+      {/* A zero balance is said as it is: the account still runs free models, never shown as full. */}
+      {a.signedIn && a.noCredit ? <Txt v="co" color={p.tx2} style={{ marginTop: 14 }} testID="account-balance">{balanceLine(a)}</Txt> : null}
       <View style={{ marginTop: 4 }}>
         {a.usage.length
           ? a.usage.map((w, i) => <Meter key={`${w.name}${w.group || ''}${i}`} limit={w} color={color} />)

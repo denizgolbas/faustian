@@ -56,7 +56,7 @@ const OPS = [
     name: 'accounts.list',
     tool: 'list_accounts',
     grant: 'read',
-    description: 'The agent accounts set up in Faustian, with each one\'s group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account\'s group.',
+    description: 'The agent accounts set up in Faustian, with each one\'s group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account\'s group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models.',
     args: {},
   },
   {

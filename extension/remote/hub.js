@@ -84,7 +84,7 @@ function openAsks() {
   return [...asks].map(([id, a]) => ({ t: 'ask', id, text: a.text, allow: a.allow, deny: a.deny }));
 }
 function toPhones(msg) { for (const phone of phones) { if (phone.authed) { sendPhone(phone, msg); } } }
-const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
+const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart', 'balanceFree', 'balanceOther']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 platform.protectDir(path.dirname(DIR));
@@ -128,7 +128,7 @@ const methods = new Map(); // name -> { handle, state, urls, error }
 let localServer = null;
 let localPort = 0;
 /** Agents and outside MCP clients: who calls, messages and their replies, client tokens (agents.js). */
-const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson });
+const mcpHub = agents.create({ windows, clients, ask, toWindow, allChats, findChat, log, readJson, writeJson, workOf: (sessionId) => workitems.workOf(sessionId) });
 /** Simulators, emulators, runs and screens: owned here so every window, client and phone shares them. */
 /** Other computers linked to this one: their connections, pairing, and requests both ways (peers.js). */
 const peers = peersModule.create({

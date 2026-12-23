@@ -68,7 +68,8 @@ function register(shell, deps) {
     const saved = stored();
     const groupOf = (id) => groups.clean((saved.find((a) => a.id === id) || {}).group);
     const ready = rows.filter((a) => a.signedIn && !a.full);
-    const emptiest = ready.length > 1 ? ready.slice().sort((x, y) => x.used - y.used)[0].id : null;
+    // A zero balance ranks after any account with credit (it still counts as ready).
+    const emptiest = ready.length > 1 ? ready.slice().sort((x, y) => Number(x.noCredit) - Number(y.noCredit) || x.used - y.used)[0].id : null;
     const sessions = deps.sessions ? deps.sessions() : [];
     const models = modelsBy(deps);
     const rules = rulesOf.read(store);

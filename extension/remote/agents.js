@@ -5,6 +5,7 @@
 // clients' tokens and grants. The windows keep the rules only they can apply (the hop counter, the
 // caps per chat, the question to the user); this module keeps the ones that span windows.
 const crypto = require('crypto');
+const platform = require('../platform');
 
 /** What an outside client may do until the user changes it (see the plan's grant table). */
 const DEFAULT_GRANTS = { read: true, message: true, autoChats: false, start: false, permissions: false, jobs: false, jobsAdmin: false };
@@ -48,6 +49,8 @@ const newId = (n = 8) => crypto.randomBytes(n).toString('hex');
  */
 function create(hub) {
   const { windows, clients, ask, toWindow, allChats, findChat, log } = hub;
+  /** The work-item project a chat is bound to, by its session id (remote/projects.js workOf). */
+  const workOf = hub.workOf || (() => null);
   /** Outside clients: `{id, name, hash, grants, created, lastSeen}`; the token itself is never kept. */
   let records = hub.readJson('clients.json', []);
   if (!Array.isArray(records)) { records = []; }
@@ -127,6 +130,42 @@ function create(hub) {
 
   const entry = (key) => allChats().find((x) => x.key === key) || null;
 
+  /** Whether a window lets agents on the same work reach each other freely (faustian.mcp.sameWorkFree). */
+  const sameWorkOn = (win) => !(win && win.mcp && win.mcp.sameWorkFree === false);
+
+  /** Whether `up` started `chat`, itself or through agents it started (in one window: a start opens there). */
+  function startedBy(chat, up) {
+    const all = allChats();
+    const seen = new Set();
+    let at = chat;
+    while (at && at.startedBy && !seen.has(at.key)) {
+      seen.add(at.key);
+      if (at.window === up.window && at.startedBy === up.id) { return true; }
+      const parent = at.startedBy;
+      at = all.find((x) => x.window === at.window && x.id === parent) || null;
+    }
+    return false;
+  }
+
+  /**
+   * Why two chats count as working on the same thing, or '': (a) the same folder, or one inside
+   * the other; (b) bound to items of the same work-item project; (c) one started the other, also
+   * through a chain; (d) linked, either way (Talks With, or the user's Always across windows).
+   */
+  function sameWork(fromKey, toKey) {
+    const from = entry(fromKey);
+    const to = entry(toKey);
+    if (!from || !to || fromKey === toKey) { return ''; }
+    if (crossLinks.has(`${fromKey}>${toKey}`) || crossLinks.has(`${toKey}>${fromKey}`)) { return 'linked'; }
+    if (from.window === to.window && ((Array.isArray(from.links) && from.links.includes(to.id)) || (Array.isArray(to.links) && to.links.includes(from.id)))) { return 'linked'; }
+    if (startedBy(from, to) || startedBy(to, from)) { return 'started'; }
+    if (platform.sameWorkFolder(from.cwd, to.cwd)) { return 'folder'; }
+    const a = workOf(from.sessionId);
+    const b = a && workOf(to.sessionId);
+    if (a && b && a.project === b.project) { return 'project'; }
+    return '';
+  }
+
   /** Whether the chat of `w` may reach `targetKey`: true, false, or 'ask' (the user is asked). */
   function canReach(w, targetKey) {
     if (w.kind !== 'chat') { return true; }
@@ -137,6 +176,8 @@ function create(hub) {
     if (crossLinks.has(`${w.key}>${targetKey}`)) { return true; }
     if (from.window === to.window && Array.isArray(from.links) && from.links.includes(to.id)) { return true; }
     const toWin = windows.get(to.window);
+    // Agents on the same work are free: no question, whatever agentReach says.
+    if (sameWorkOn(toWin) && sameWork(w.key, targetKey)) { return true; }
     const reach = (toWin && toWin.mcp && toWin.mcp.reach) || 'ask';
     return reach === 'all' ? true : reach === 'linked' ? false : 'ask';
   }
@@ -165,7 +206,8 @@ function create(hub) {
     if (w.kind !== 'chat') { return list; }
     return list.map((x) => {
       const can = canReach(w, x.key);
-      return { ...x, you: x.key === w.key, canMessage: x.key === w.key ? false : can };
+      const same = x.key !== w.key && sameWorkOn(windows.get(x.window)) ? sameWork(w.key, x.key) : '';
+      return { ...x, you: x.key === w.key, canMessage: x.key === w.key ? false : can, ...(same ? { sameWork: same } : {}) };
     });
   }
 
@@ -270,8 +312,10 @@ function create(hub) {
    * Counts a message of an agent in its own window: the hop counter it shares with `@Name:` lines,
    * and its caps. Gives the sender's nickname and tool, or why it may not send.
    */
-  async function outgoing(w, toName, starting) {
-    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, starting: !!starting, pending: pendingOf(w), pendingAges: pendingAges(w) }, REACH_ASK + 5000);
+  async function outgoing(w, toName, starting, toKey) {
+    // `sameWork`: the sender's window then counts it against the loop guard only, not its caps.
+    const same = toKey ? sameWork(w.key, toKey) : '';
+    const answer = await ask(w.win, { kind: 'outgoing', chat: w.chat, to: toName, toKey: toKey || '', ...(same ? { sameWork: same } : {}), starting: !!starting, pending: pendingOf(w), pendingAges: pendingAges(w) }, REACH_ASK + 5000);
     return answer;
   }
 
@@ -288,7 +332,7 @@ function create(hub) {
       const no = await reach(w, target, 'message');
       if (no) { return refuse(w, 'chat.send', no); }
       if (args.wait && closesCircle(w.key, targetKey)) { return refuse(w, 'chat.send', `${toName} is waiting for your reply; answer in your reply instead`); }
-      const out = await outgoing(w, toName, false);
+      const out = await outgoing(w, toName, false, targetKey);
       if (!out.ok) { return refuse(w, 'chat.send', out.error); }
       from = { ...from, nickname: out.data.nickname, toolName: out.data.toolName };
       hops = out.data.hops;
@@ -335,21 +379,58 @@ function create(hub) {
     return answer;
   }
 
+  /** Agents started by agents: `{folder, project, at}`, kept an hour, for the cap per work group. */
+  let starts = [];
+  const STARTS_KEPT = 60 * 60 * 1000;
+
+  /**
+   * The work group a start by an agent goes into, counted across all its chats and windows: the
+   * caller's work-item project when the folder is one of its folders, else the folder tree. Gives
+   * the group's key, the ages of the starts into it in the last hour, and how many of its agents
+   * are busy now (running, waiting for permission, starting).
+   */
+  function groupOf(w, folder) {
+    const me = entry(w.key);
+    const work = me ? workOf(me.sessionId) : null;
+    const project = work && work.folders.some((f) => platform.isInside(folder, f)) ? work.project : '';
+    const inGroup = (cwd, sessionId) => {
+      if (project) { const other = workOf(sessionId); if (other && other.project === project) { return true; } }
+      return platform.sameWorkFolder(cwd, folder);
+    };
+    // A folder tree's key: the widest folder of it that holds the start's folder.
+    const tops = [folder, ...allChats().map((x) => x.cwd).filter((c) => c && platform.sameWorkFolder(c, folder) && platform.isInside(folder, c))];
+    const key = project ? `project:${project}` : `folder:${platform.pathKey(tops.sort((a, b) => a.length - b.length)[0])}`;
+    const now = Date.now();
+    starts = starts.filter((x) => now - x.at < STARTS_KEPT);
+    const startAges = starts.filter((x) => (project && x.project === project) || platform.sameWorkFolder(x.folder, folder)).map((x) => now - x.at);
+    const running = allChats().filter((x) => ['running', 'permission', 'starting'].includes(x.state) && inGroup(x.cwd, x.sessionId)).length;
+    return { key, project, startAges, running };
+  }
+
+  /** The folders of the work-item project an agent's chat is bound to (its own new agents there are the same work). */
+  function workFoldersOf(w) {
+    const me = entry(w.key);
+    const work = me ? workOf(me.sessionId) : null;
+    return work ? work.folders : [];
+  }
+
   async function start(w, client, args) {
     // An agent's new agent opens next to it; others open in a window already working in that folder.
     const editors = [...windows.values()].filter((x) => !x.runner);
     const win = w.kind === 'chat' ? w.win : editors.find((x) => (x.chats || []).some((c) => c.cwd === args.folder)) || editors[0];
     if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+    const group = w.kind === 'chat' && typeof args.folder === 'string' && args.folder ? groupOf(w, require('path').resolve(platform.expandHome(args.folder, require('os').homedir()))) : null;
     const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait } : null;
     if (msg) { messages.set(msg.id, msg); }
     const answer = await ask(win, {
       kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
-      from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w), pendingAges: pendingAges(w) } : {}),
+      from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w), pendingAges: pendingAges(w), workFolders: workFoldersOf(w), ...(group ? { group: { key: group.key, startAges: group.startAges, running: group.running } } : {}) } : {}),
       ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
       // An agent past its usual amounts waits for the user's "Allow?" (two questions at most).
     }, w.kind === 'chat' ? REACH_ASK + 15000 : 30000);
     if (!answer.ok) { if (msg) { messages.delete(msg.id); } return refuse(w, 'agent.start', answer.error); }
     const key = `${win.id}:${answer.data.chat}`;
+    if (group) { starts.push({ folder: answer.data.folder, project: group.project, at: Date.now() }); }
     log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key, folder: answer.data.folder });
     const result = { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder };
     if (!msg) { return { ok: true, data: result }; }
@@ -492,7 +573,7 @@ function create(hub) {
     if (w.kind === 'client' && Date.now() - (w.record.lastSeen || 0) > 60000) { w.record.lastSeen = Date.now(); saveRecords(); }
   }
 
-  return { who, joined, refusal, decorate, reach, run, onWindowMessage, windowGone, clientGone, seen, messages, waits, NOT_CONNECTED,
+  return { who, joined, refusal, decorate, reach, sameWork, run, onWindowMessage, windowGone, clientGone, seen, messages, waits, NOT_CONNECTED,
     // For messages to another computer's chats (remote/peers.js), kept here like the others.
     replied, waitFor };
 }
