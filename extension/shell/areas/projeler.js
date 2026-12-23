@@ -30,7 +30,7 @@ function itemOut(it) {
     runtime: rt ? {
       account: clip(rt.account, 200), worktree: clip(rt.worktree, 500), base: clip(rt.base, 200),
       question: rt.question ? { text: clip(rt.question.text, 1000), at: rt.question.at || 0 } : null,
-      chats: (rt.chats || []).slice(-6).map((c) => ({ sessionId: clip(c.sessionId, 200), account: clip(c.account, 200), nickname: clip(c.nickname, 60), role: c.role || 'worker', started: c.started || 0, ended: c.ended || null, live: c.live || null })),
+      chats: (rt.chats || []).slice(-6).map((c) => ({ sessionId: clip(c.sessionId, 200), account: clip(c.account, 200), nickname: clip(c.nickname, 60), role: c.role || 'worker', started: c.started || 0, ended: c.ended || null, closed: c.closed || null, live: c.live || null })),
     } : null,
   };
 }
