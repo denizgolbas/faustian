@@ -135,6 +135,14 @@
     }
     if (!a.signedIn) { side.append(btn('Giriş yap', '', () => post({ op: 'signIn', id: a.id }))); }
     else if (!a.full) { side.append(btn('Ajan başlat', '', () => post({ op: 'start', id: a.id }))); }
+    // Renaming and removing, as on the classic Accounts list; the editor asks for the name and to confirm.
+    const more = el('div', 'a-acts');
+    const rename = btn('Adını değiştir', 'ghost', () => post({ op: 'rename', id: a.id }));
+    rename.title = `${a.toolName} · ${a.label} hesabının adını değiştir`;
+    const remove = btn('Kaldır', 'ghost', () => post({ op: 'remove', id: a.id }));
+    remove.title = `${a.toolName} · ${a.label} hesabını listeden kaldır`;
+    more.append(rename, remove);
+    side.append(more);
     card.append(lg, mid, side);
     return card;
   }

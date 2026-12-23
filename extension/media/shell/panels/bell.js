@@ -233,7 +233,10 @@
     tg.setAttribute('role', 'switch');
     tg.setAttribute('aria-checked', d.phone ? 'true' : 'false');
     tg.addEventListener('click', (e) => { e.stopPropagation(); post({ op: 'phone', on: !d.phone }); });
-    const lab = el('span', 'grow', 'İzin ve hatalar telefona da gitsin');
+    // Faustian sends nothing to the phone yet: the choice is kept for when it does, and the row says so.
+    const lab = el('span', 'grow ell');
+    lab.append(document.createTextNode('İzin ve hatalar telefona da gitsin'), el('span', 'faint', ' · henüz gönderilmiyor, seçimin saklanır'));
+    lab.title = 'Telefona bildirim henüz gönderilmiyor; seçimin saklanır, gelince buna göre çalışır.';
     lab.addEventListener('click', () => tg.click());
     ft.append(tg, lab);
     const set = el('button', 'n-link', 'Bildirim ayarları →');

@@ -995,13 +995,16 @@ class AgentSession {
 
   /**
    * What the chat is about: the agent's own session title when it reports one, otherwise the first
-   * line of the first message the user typed. Empty until there is something to go by.
+   * line of the first message the user typed; a work item's chat, whose first message Faustian wrote,
+   * goes by that message's label ("▣ 1 Giriş ekranı"). Empty until there is something to go by.
    */
   topic() {
     if (this.title) { return this.title; }
-    const first = this.items.find((i) => i.kind === 'user' && !i.label);
-    if (!first) { return ''; }
-    const line = first.text.trim().split('\n')[0];
+    const opener = this.items.find((i) => i.kind === 'user');
+    const item = opener && /^▣ ./.test(String(opener.label || '')) ? opener.label.slice(2).trim() : '';
+    const first = item ? null : this.items.find((i) => i.kind === 'user' && !i.label);
+    if (!first && !item) { return ''; }
+    const line = item || first.text.trim().split('\n')[0];
     return line.length > 42 ? line.slice(0, 40).trimEnd() + '…' : line;
   }
 

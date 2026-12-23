@@ -206,7 +206,7 @@ async function main() {
     check('select, run, pause, resume, edit take a known job', ['select', 'run', 'pause', 'resume', 'edit'].every((op) => (isler.check({ op, job: 'sabah' }, known) || {}).job === 'sabah'));
     check('an unknown job is dropped', isler.check({ op: 'run', job: 'other' }, known) === null);
     check('a job id that is not an id is dropped', isler.check({ op: 'run', job: '../x' }, known) === null);
-    check('an unknown op is dropped', isler.check({ op: 'delete', job: 'sabah' }, known) === null && isler.check({ op: 'eval' }, known) === null);
+    check('an unknown op is dropped', isler.check({ op: 'rename', job: 'sabah' }, known) === null && isler.check({ op: 'eval' }, known) === null);
     check('not an object is dropped', isler.check('run', known) === null && isler.check(null, known) === null);
     check('a run opens only when known', (isler.check({ op: 'openRun', run: 'r-tue' }, known) || {}).run === 'r-tue' && isler.check({ op: 'openRun', run: 'r-x' }, known) === null);
     const ok = isler.check({ op: 'decide', run: 'r-you', option: 'allow' }, known);
@@ -255,6 +255,17 @@ async function main() {
     shell.provider.onMessage({ op: 'openRun', run: 'r-tue' });
     await sleep(20);
     check('a run opens in Kod, where its tab is', ran[0] === 'area kod' && ran[1] === 'faustian.jobs.openRun {"run":{"run":"r-tue"}}', ran);
+    // Sil and Durdur: the old Jobs view's delete and cancel, missing from İşler before.
+    ran.length = 0;
+    shell.area = 'isler';
+    shell.provider.onMessage({ op: 'delete', job: 'sabah' });
+    shell.provider.onMessage({ op: 'cancel', run: 'r-you' });
+    shell.provider.onMessage({ op: 'delete', job: 'nope' });
+    shell.provider.onMessage({ op: 'cancel', run: 'r-x' });
+    await sleep(20);
+    check('Sil deletes the job through the jobs command (which asks first); Durdur cancels the run', ran.length === 2 && ran[0] === 'faustian.jobs.delete {"job":{"id":"sabah","name":"Sabah PR özeti"}}' && ran[1] === 'faustian.jobs.cancelRun {"run":{"run":"r-you"}}', ran);
+    const islerPage = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'isler.js'), 'utf8');
+    check('the page has Sil for the job and Durdur for a run going on', /btn\('Sil'[^\n]*op: 'delete'/.test(islerPage) && /btn\('Durdur'[^\n]*op: 'cancel'/.test(islerPage));
     shell.area = 'isler';
     shell.provider.onMessage({ op: 'decide', run: 'r-you', option: 'reject' });
     await sleep(20);

@@ -22,7 +22,10 @@ async function main() {
   fs.mkdirSync(path.join(HOME, 'proj'), { recursive: true });
   fs.mkdirSync(path.join(HOME, 'other'), { recursive: true });
   // The hub's clock a little behind the windows', as two processes' clocks can be on Windows.
-  const hub = await startHub({ NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${path.join(__dirname, 'fixtures', 'clock-behind.js')}"`.trim() });
+  // NODE_OPTIONS reads a backslash in quotes as an escape: the path goes with forward slashes, which
+  // Node takes on Windows too (D:\a\… would arrive as D:a…).
+  const behind = path.join(__dirname, 'fixtures', 'clock-behind.js').replace(/\\/g, '/');
+  const hub = await startHub({ NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require "${behind}"`.trim() });
   const extra = [];
   process.on('exit', () => { for (const c of extra) { try { c.child.kill(); } catch { /* gone */ } } try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
 
