@@ -107,3 +107,9 @@
 .layer-computers .m-tag.warn { color: var(--wait); background: color-mix(in srgb, var(--wait) 12%, transparent); }
 .layer-computers .m-soon { font-size: 9.5px; font-weight: 700; letter-spacing: .02em; padding: 1px 5px; border-radius: 5px; color: var(--tx3); background: var(--bg3); flex: none; margin-top: 2px; }
 .layer-computers .m-dev .mid .btn { margin-top: 6px; }
+.layer-computers .m-why { margin: 10px 20px 0; padding: 9px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5; color: var(--tx2); background: var(--bg1); border: 1px solid var(--line); }
+.layer-computers .m-why .r + .r { margin-top: 4px; }
+.layer-computers .m-ways { margin: 0 20px 14px; }
+.layer-computers .m-named { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0 0 40px; font-size: 12px; }
+.layer-computers .m-named .in { flex: 1 1 180px; min-width: 0; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line2); background: var(--bg1); color: inherit; font: inherit; }
+.layer-computers .m-note { margin: 6px 0 0 40px; font-size: 11.5px; color: var(--tx3); line-height: 1.45; }
