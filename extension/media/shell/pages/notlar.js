@@ -24,10 +24,18 @@
   const dirty = () => doc.id && doc.text !== doc.base;
   const plural = (n, w) => `${n} ${w}`;
   const thousands = (n) => n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')} bin` : String(n);
+  /** When, as a line's note says it: "3 dk önce", "dün", or the day. */
+  const ago = (ms) => {
+    if (!ms) { return ''; }
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    if (ms >= today.getTime()) { const s = since(ms); return s === 'şimdi' ? s : `${s} önce`; }
+    if (ms >= today.getTime() - 86400000) { return 'dün'; }
+    return new Date(ms).toLocaleDateString('tr', { day: 'numeric', month: 'short' });
+  };
 
   function icon(item) {
     const i = el('span', `m-fi ${item.kind === 'claude' ? 'cl' : item.kind === 'agents' ? 'cx' : item.kind === 'gemini' ? 'gm' : item.kind === 'skill' ? 'sk' : item.kind === 'command' ? 'cm' : 'md'}`);
-    if (item.kind === 'claude') { i.append(logo('claude')); } else if (item.kind === 'agents') { i.append(logo('codex')); } else if (item.kind === 'gemini') { i.append(logo('gemini')); } else { i.textContent = item.kind === 'skill' ? '✦' : item.kind === 'command' ? '/' : item.index ? '≡' : 'md'; }
+    if (item.kind === 'claude') { i.append(logo('claude')); } else if (item.kind === 'agents') { i.append(logo('codex')); } else if (item.kind === 'gemini') { i.append(logo('gemini')); } else if (item.kind === 'skill' || item.index) { i.append(S.icon(item.kind === 'skill' ? 'spark' : 'lines', 11)); } else { i.textContent = item.kind === 'command' ? '/' : 'md'; }
     return i;
   }
 
@@ -38,7 +46,7 @@
     nm.append(el('span', item.kind === 'skill' ? null : 'mono', item.name));
     if (item.index) { nm.append(el('span', 'faint', ' · dizin')); }
     r.append(icon(item), nm);
-    if (item.type) { r.append(el('span', `m-ty ${item.type}`, TYPE_TEXT[item.type])); } else { r.append(el('span', 'x', data.selected === item.id && dirty() ? 'düzenleniyor' : item.kind === 'memory' ? '' : item.x || '')); }
+    if (item.type) { r.append(el('span', `m-ty ty-${item.type}`, TYPE_TEXT[item.type])); } else { r.append(el('span', 'x', data.selected === item.id && dirty() ? 'düzenleniyor' : item.kind === 'memory' ? '' : item.x || '')); }
     r.title = item.description || item.x || item.name;
     r.addEventListener('click', () => {
       if (dirty() && doc.id !== item.id && !window.confirm('Kaydedilmemiş değişiklikler gidecek. Yine de açılsın mı?')) { return; }
@@ -73,9 +81,10 @@
     const list = el('div', 'm-list');
     box.append(list);
     const nw = el('div', 'm-new');
-    for (const [kind, text] of [['note', '＋ Not'], ['skill', '＋ Skill'], ['command', '＋ Komut']]) {
-      const b = el('button', 'btn sm', text);
+    for (const [kind, text] of [['note', 'Not'], ['skill', 'Skill'], ['command', 'Komut']]) {
+      const b = el('button', 'btn sm');
       b.type = 'button';
+      b.append(S.icon('plus', 12), document.createTextNode(text));
       if (kind === 'note' && data.scope !== 'project') { b.disabled = true; b.title = 'Hafıza notu bir projenin'; }
       b.addEventListener('click', () => post({ op: 'new', kind }));
       nw.append(b);
@@ -118,10 +127,15 @@
 
   function paintCode() {
     const lines = doc.text.split('\n');
+    // The lines an open agent added, named at their end while they read as saved.
+    const marks = new Map(data.file ? (data.file.marks || []).map((m) => [m.line, m]) : []);
+    const saved = doc.base.split('\n');
     const rows = lines.map((line, i) => {
       const r = el('div');
       r.append(el('span', 'no', i + 1), ...highlight(line));
       if (line === '') { r.append(document.createTextNode('​')); }
+      const m = marks.get(i + 1);
+      if (m && line === saved[i]) { r.classList.add('ins'); r.append(el('span', 'm-by', `${m.name} · ${ago(m.time)}`)); }
       return r;
     });
     parts.hl.replaceChildren(...rows);
@@ -236,7 +250,7 @@
     if (!f) {
       d.crumb.replaceChildren(); d.title.textContent = ''; d.meta.replaceChildren(); d.agent.hidden = true;
       d.code.hidden = true; d.saveBtn.hidden = true;
-      d.body.replaceChildren(S.tile({ tone: 'n', icon: '≡', title: data.scope === 'project' ? 'Bu projede not yok' : 'Genel not yok', text: 'Ajanların her oturumda okuduğu talimatlar, Claude\'un hafızası, skill\'ler ve komutlar burada görünür.', actions: [{ text: '＋ Skill', onClick: () => post({ op: 'new', kind: 'skill' }) }, { text: '＋ Komut', ghost: true, onClick: () => post({ op: 'new', kind: 'command' }) }] }));
+      d.body.replaceChildren(S.tile({ tone: 'n', icon: 'lines', title: data.scope === 'project' ? 'Bu projede not yok' : 'Genel not yok', text: 'Ajanların her oturumda okuduğu talimatlar, Claude\'un hafızası, skill\'ler ve komutlar burada görünür.', actions: [{ icon: 'plus', text: 'Skill', onClick: () => post({ op: 'new', kind: 'skill' }) }, { icon: 'plus', text: 'Komut', ghost: true, onClick: () => post({ op: 'new', kind: 'command' }) }] }));
       return;
     }
     d.saveBtn.hidden = false;
@@ -256,11 +270,28 @@
       a.style.setProperty('--c', e.color);
       const t = el('span', 'tool'); t.append(logo(e.tool)); a.append(t);
       const g = el('div', 'grow');
-      g.append(el('b', null, e.name), document.createTextNode(e.added > 0 ? ` bu dosyaya ${e.added} satır ekledi` : ' bu dosyayı değiştirdi'), el('span', 'faint', ` · ${since(e.time)} önce`));
-      const go = el('button', 'btn sm', 'Sohbete git');
-      go.type = 'button';
-      go.addEventListener('click', () => post({ op: 'openChat', chat: e.chat }));
-      d.agent.replaceChildren(a, g, go);
+      const who = el('button', 'm-who', e.name);
+      who.type = 'button';
+      who.title = 'Sohbete git';
+      who.addEventListener('click', () => post({ op: 'openChat', chat: e.chat }));
+      g.append(who, document.createTextNode(` ${ago(e.time)} bu dosyaya ${e.added > 0 ? `${e.added} satır ekledi` : 'dokundu'}`));
+      if (e.said) { g.append(el('span', 'faint', ` · “${e.said}” dedikten sonra`)); }
+      const keep = el('button', 'btn sm', 'Tut');
+      keep.type = 'button';
+      keep.title = 'Değişiklik kalsın; bu şerit kapanır';
+      keep.addEventListener('click', () => { keep.disabled = true; post({ op: 'keep', chat: e.chat, call: e.call }); });
+      const undo = el('button', 'btn sm ghost', 'Geri al');
+      undo.type = 'button';
+      undo.disabled = !e.undoable;
+      undo.title = e.undoable ? 'Ajanın bu değişikliğini dosyadan geri al' : 'Dosya o değişiklikten sonra değişti; geri alınamaz';
+      undo.addEventListener('click', () => {
+        if (dirty() && !window.confirm('Kaydedilmemiş değişiklikler gidecek. Yine de geri alınsın mı?')) { return; }
+        undo.disabled = true;
+        doc = { ...doc, text: doc.base };
+        parts.ta.value = doc.text;
+        post({ op: 'undo', id: f.id, chat: e.chat, call: e.call });
+      });
+      d.agent.replaceChildren(a, g, keep, undo);
     }
     d.code.hidden = mode !== 'edit';
     d.ta.readOnly = !!f.tooBig;
@@ -310,7 +341,7 @@
     cost.append(el('h3', null, 'Bağlam payı'));
     const total = f.cost.reduce((n, c) => n + c.tokens, 0);
     const row = el('div', 'm-cost');
-    row.append(el('span', 'muted', 'Her oturumda giren talimat ve hafıza'), el('span', 'mono', thousands(total)));
+    row.append(el('span', 'muted', 'Her oturumda giren talimat ve hafıza'), el('span', 'mono', `${thousands(total)} token`));
     const bar = el('div', 'm-ru');
     const scale = Math.max(total, 10000);
     for (const c of f.cost) { if (!c.tokens) { continue; } const i = el('i'); i.style.flex = String(c.tokens / scale); i.style.background = `var(${c.color})`; bar.append(i); }

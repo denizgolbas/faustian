@@ -59,13 +59,23 @@ function mdIn(dir, inner) {
   return entries.filter((e) => e.isFile() && e.name.endsWith('.md')).map((e) => path.join(dir, e.name)).slice(0, 200);
 }
 
+/**
+ * Where `part` stands in `text`, when it is there exactly once (an edit whose new text is gone or
+ * repeated cannot be told apart, so it is not undone); -1 otherwise. A whole file counts too.
+ */
+function located(text, part) {
+  if (typeof part !== 'string' || !part) { return -1; }
+  const at = text.indexOf(part);
+  return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : -1;
+}
+
 function git(dir, args) {
   try { return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
 }
 
 class NotesPage {
   /**
-   * @param {{ accounts: () => Array<{tool: string, directory?: string}>, chats: () => Array<{id: string, name: string, tool: string, toolName: string, account: string, color: string, cwd: string, startedAt: number|null, edits: Array<{path: string, time: number, added: number}>}>, folders: () => string[], ask: (prompt: string) => Promise<string|undefined>, openChat: (id: string) => void, refresh: () => void, log: (what: string, data?: object) => void }} deps
+   * @param {{ accounts: () => Array<{tool: string, directory?: string}>, chats: () => Array<{id: string, name: string, tool: string, toolName: string, account: string, color: string, cwd: string, startedAt: number|null, edits: Array<{path: string, time: number, added: number, call: string, oldText: string, newText: string, said?: string}>}>, folders: () => string[], ask: (prompt: string) => Promise<string|undefined>, openChat: (id: string) => void, refresh: () => void, log: (what: string, data?: object) => void }} deps
    */
   constructor(deps) {
     this.deps = deps;
@@ -75,6 +85,8 @@ class NotesPage {
     this.selected = null;
     this.list = null;
     this.gitCache = new Map();
+    /** Agents' edits the user kept (Tut) or undid: `<chat>:<tool call>`, not offered again. */
+    this.kept = new Set();
   }
 
   /** The project shown: the first open folder, else the folder of the newest chat. */
@@ -168,6 +180,58 @@ class NotesPage {
     return out;
   }
 
+  /**
+   * The open agents' edits of `file`: the newest one as the strip above the file (with whether it can
+   * be undone: each of its new texts is in the file once), and the lines added by any of them that
+   * are still in the file, by line number (1-based), the newest edit naming the line.
+   */
+  edits(file, text, chats) {
+    const all = [];
+    for (const c of chats) {
+      for (const e of c.edits || []) { if (e.path === file) { all.push({ ...e, chat: c }); } }
+    }
+    all.sort((a, b) => (a.time || 0) - (b.time || 0));
+    const marks = {};
+    const lines = text.split('\n');
+    for (const e of all) {
+      const at = located(text, e.newText);
+      if (at < 0) { continue; }
+      const first = text.slice(0, at).split('\n').length - 1;
+      const old = new Set(String(e.oldText || '').split('\n'));
+      String(e.newText).split('\n').forEach((line, i) => { if (line.trim() && !old.has(line) && lines[first + i] === line) { marks[first + i + 1] = { name: e.chat.name, time: e.time || 0 }; } });
+    }
+    const last = all[all.length - 1];
+    if (!last) { return { editedBy: null, marks: [] }; }
+    const call = all.filter((e) => e.call === last.call && e.chat === last.chat);
+    const kept = this.kept.has(`${last.chat.id}:${last.call}`);
+    const undoable = call.every((e) => typeof e.oldText === 'string' && located(text, e.newText) >= 0);
+    const editedBy = kept ? null : {
+      chat: last.chat.id, name: last.chat.name, tool: last.chat.tool, color: last.chat.color, time: last.time, call: last.call,
+      added: call.reduce((n, e) => n + e.added, 0), said: String(last.said || '').replace(/\s+/g, ' ').trim().slice(0, 80), undoable,
+    };
+    return { editedBy, marks: Object.entries(marks).slice(0, 400).map(([line, m]) => ({ line: Number(line), name: m.name, time: m.time })) };
+  }
+
+  /** Undoes an agent's edit of the open file: each of its new texts back to the old one. */
+  undo(chatId, call) {
+    const file = this.selected && this.ids.get(this.selected);
+    if (!file) { return { ok: false }; }
+    let text = read(file);
+    const mine = [];
+    for (const c of this.deps.chats()) { if (c.id === chatId) { for (const e of c.edits || []) { if (e.path === file && e.call === call) { mine.push(e); } } } }
+    if (!mine.length) { return { ok: false, why: 'gone' }; }
+    // Back to front, so an earlier diff's place is not moved by a later one.
+    for (const e of mine.slice().reverse()) {
+      const at = located(text, e.newText);
+      if (at < 0 || typeof e.oldText !== 'string') { return { ok: false, why: 'changed' }; }
+      text = text.slice(0, at) + e.oldText + text.slice(at + e.newText.length);
+    }
+    try { fs.writeFileSync(file, text); } catch (err) { this.deps.log('notes undo failed', { error: String(err.message || err) }); return { ok: false }; }
+    this.kept.add(`${chatId}:${call}`);
+    this.deps.log('notes agent edit undone', { file: path.basename(file), chat: chatId });
+    return { ok: true };
+  }
+
   gitInfo(file) {
     const st = stat(file);
     const key = `${file}:${st ? st.mtimeMs : 0}`;
@@ -201,11 +265,9 @@ class NotesPage {
       const state = !how ? 'no' : how === 'via' ? 'via' : st && c.startedAt && c.startedAt < st.mtimeMs ? 'old' : 'ok';
       return { id: c.id, name: c.name, tool: c.tool, color: c.color, sub: [c.toolName, c.account].filter(Boolean).join(' · '), startedAt: c.startedAt, state };
     });
-    // The last change an open agent made to this file.
-    let editedBy = null;
-    for (const c of chats) {
-      for (const e of c.edits || []) { if (e.path === file && (!editedBy || e.time > editedBy.time)) { editedBy = { chat: c.id, name: c.name, tool: c.tool, color: c.color, time: e.time, added: e.added }; } }
-    }
+    // The last change an open agent made to this file (one tool call, all its diffs of the file),
+    // whether it can still be undone, and the lines agents added that are still there.
+    const { editedBy, marks } = this.edits(file, text, chats);
     const g = this.gitInfo(file);
     const imports = [...text.matchAll(/^@([^\s]+)/gm)].map((m) => m[1]).slice(0, 6);
     // What enters every session: the instructions, the imported AGENTS.md, the skills' names and
@@ -228,7 +290,7 @@ class NotesPage {
       crumb: [P ? path.basename(P) : 'Genel', rel === '' ? 'proje kökü' : rel].filter(Boolean),
       text: text.length > MAX_TEXT ? text.slice(0, MAX_TEXT) : text, tooBig: text.length > MAX_TEXT, mtime: st ? st.mtimeMs : 0,
       lines: text ? text.split('\n').length : 0, tokens: tokensOf(text), tracked: g.tracked, history: g.history, imports,
-      tools: shownTools, agents, editedBy, cost,
+      tools: shownTools, agents, editedBy, marks, cost,
     };
   }
 
@@ -244,6 +306,8 @@ class NotesPage {
     if (m.op === 'open' && typeof m.id === 'string' && this.ids.has(m.id)) { this.selected = m.id; this.deps.refresh(); return; }
     if (m.op === 'rescan') { this.scan(); this.deps.refresh(); return; }
     if (m.op === 'openChat' && typeof m.chat === 'string') { this.deps.openChat(m.chat); return; }
+    if (m.op === 'keep' && typeof m.chat === 'string' && typeof m.call === 'string') { this.kept.add(`${m.chat}:${m.call}`); this.deps.refresh(); return; }
+    if (m.op === 'undo' && typeof m.chat === 'string' && typeof m.call === 'string' && typeof m.id === 'string' && m.id === this.selected) { const r = this.undo(m.chat, m.call); this.deps.refresh(); return r; }
     if (m.op === 'save' && typeof m.id === 'string' && this.ids.has(m.id) && typeof m.text === 'string' && m.text.length <= MAX_TEXT) {
       const file = this.ids.get(m.id);
       // The page may hold an older copy: a file changed meanwhile on disk is not overwritten.
@@ -288,4 +352,4 @@ class NotesPage {
   }
 }
 
-module.exports = { NotesPage, frontMatter, claudeProjectDir, READS };
+module.exports = { NotesPage, frontMatter, claudeProjectDir, READS, located };

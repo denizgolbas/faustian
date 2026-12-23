@@ -157,8 +157,8 @@ async function main() {
 
   // ---- every area's CSS is loaded into the one shell page: its rules stay under the area's root
   {
-    // TODO: remove each exception once that area scopes its rules (the Projeler and Ajanlar branches).
-    const UNSCOPED = new Set(['ajanlar.css']);
+    // Every area scopes its rules: no exceptions left.
+    const UNSCOPED = new Set([]);
     const dir = path.join(ROOT, 'media', 'shell', 'areas');
     const loose = [];
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.css'))) {
@@ -189,6 +189,10 @@ async function main() {
     check('the check finds loose rules (the known exceptions have some)', loose.length > 0 || UNSCOPED.size === 0);
     const page = fs.readFileSync(path.join(dir, 'isler.js'), 'utf8');
     check('İşler\'s page puts its root class on what it draws', /el\('div', '[^']*\bisler\b[^']*'\)/.test(page));
+    const ajanlar = fs.readFileSync(path.join(dir, 'ajanlar.js'), 'utf8');
+    const projeler = fs.readFileSync(path.join(dir, 'projeler.js'), 'utf8');
+    check('Projeler\'s page puts its root class on both its pages', (projeler.match(/d\(`projeler pj v-/g) || []).length === 2 && !/document\.body\.append/.test(projeler));
+    check('Ajanlar\'s page puts its root class on its pages, its chat frames\' box and the new agent dialog', /el\('div', `ajanlar \$\{cls\}`\)/.test(ajanlar) && /el\('div', 'ajanlar a-chatbox'\)/.test(ajanlar) && /el\('div', 'ajanlar na-scrim'\)/.test(ajanlar) && !/document\.body\.append\((?!box\)|scrim\))/.test(ajanlar));
   }
 
   // ---- Kod: the editor's own parts restyled by the frame, only while the shell shows Kod
@@ -235,7 +239,9 @@ async function main() {
     }
     check('macOS, 1600 px as drawn: the command bar is 560 px and everything shows', JSON.stringify(frame.fitBar(1600, 465, 364, 4)) === JSON.stringify({ level: 0, cmd: 560, shift: 51 }), frame.fitBar(1600, 465, 364, 4));
     check('macOS, 1200 px: the command bar keeps its text (three quarters of the space between)', frame.fitBar(1200, 465, 364, 4).level === 0 && frame.fitBar(1200, 465, 364, 4).cmd === 278, frame.fitBar(1200, 465, 364, 4));
-    check('rings shown: all, all, two, one', frame.RINGS_SHOWN.join() === '8,8,2,1');
+    check('rings shown: all, all, two, one, one', frame.RINGS_SHOWN.join() === '8,8,2,1,1');
+    check('a window as narrow as a phone (430 px, 13-durumlar) folds the tabs into one button', frame.fitBar(430, 465, 364, 4).level === 4 && frame.fitBar(430, 400, 500, 4).level === 4, [frame.fitBar(430, 465, 364, 4), frame.fitBar(430, 400, 500, 4)]);
+    check('but 800 px keeps the tabs', frame.fitBar(800, 465, 364, 4).level === 3 && frame.fitBar(800, 400, 500, 4).level === 3);
     const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.css'), 'utf8');
     const media = (w) => { const m = new RegExp(`@media \\(max-width: ${w}px\\) \\{([\\s\\S]*?)\\n\\}`).exec(css) || new RegExp(`@media \\(max-width: ${w}px\\) \\{(.*)\\}`).exec(css); return m ? m[1] : ''; };
     check('Pano: two columns of agents under 1360 px', /\.grid \{ grid-template-columns: repeat\(2/.test(media(1360)), media(1360));
@@ -314,6 +320,17 @@ async function main() {
     shell.onMessage({ type: 'answer', project: 'p1', item: 5, text: 'x' });
     shell.onMessage({ type: 'answer', project: 'p1', item: 'i1', text: 'x'.repeat(4001) });
     check('an answer reaches its work item, trimmed', answers.length === 1 && answers[0].join('|') === 'p1|i1|Evet', answers);
+  }
+
+  // ---- a state's way on (13-durumlar) goes to the extension's fixes as an object only
+  {
+    const fixes = [];
+    const context = { subscriptions: [], extensionUri: { fsPath: ROOT, path: ROOT } };
+    const shell = new Shell(context, { summary: () => ({ chats: [], badges: {} }), log: () => {}, newChat: () => {}, decide: () => {}, openChat: () => {}, strings: () => ({}), fix: (m) => fixes.push(m) });
+    shell.onMessage({ type: 'fix', fix: { op: 'resume', chat: 'c1' } });
+    shell.onMessage({ type: 'fix', fix: 'resume' });
+    shell.onMessage({ type: 'fix' });
+    check('a state\'s action reaches the fixes, nothing else does', fixes.length === 1 && fixes[0].op === 'resume', fixes);
   }
 
   // ---- areas drawn by their own files: registerArea

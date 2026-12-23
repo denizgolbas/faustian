@@ -51,7 +51,7 @@
   // ---------------------------------------------------------------- the chats' frames
   /** id -> { frame, used }: a frame per chat seen lately; the shown one lies over the middle column. */
   const frames = new Map();
-  const box = el('div', 'a-chatbox');
+  const box = el('div', 'ajanlar a-chatbox');
   box.classList.add('off');
   document.body.append(box);
   const SCRIPT_END = /<\/script/gi;
@@ -409,7 +409,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
   function columns(name, cls, makers, keys) {
     const p = pages[name];
     if (!p) {
-      const main = el('div', cls);
+      const main = el('div', `ajanlar ${cls}`);
       main.append(...makers.map((f) => f()));
       pages[name] = { main, keys };
       return main;
@@ -877,7 +877,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
 
   function historyPage() {
     const h = data.history;
-    if (!h) { return el('div', 'hs'); }
+    if (!h) { return el('div', 'ajanlar hs'); }
     const keys = [JSON.stringify([h.chats.map((c) => [c.id, c.title, c.at, c.open, c.ms]), h.pick && h.pick.id, histQuery, histAccount, histProject]), JSON.stringify([h.days, h.total, h.bars, h.legend, h.projects, h.topChats, h.accepted, h.most, h.turns]), JSON.stringify(h.pick)];
     return columns('history', 'hs', [() => historyList(h), () => historyCenter(h), () => historyRight(h)], keys);
   }
@@ -885,7 +885,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
   // ---------------------------------------------------------------- the new agent (3-yeni-ajan.html)
   /** The dialog's state while it is open. */
   let nw = null;
-  const scrim = el('div', 'na-scrim');
+  const scrim = el('div', 'ajanlar na-scrim');
   scrim.hidden = true;
   document.body.append(scrim);
   const LIMIT_FULL = (a) => !!(a.full || a.opens);

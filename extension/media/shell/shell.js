@@ -222,52 +222,105 @@
     const text = free.length ? `Hesapların boş: ${free.slice(0, 3).map((a) => `${a.label} %${a.used}`).join(', ')}. Bir iş ver, ya da kaldığın yerden sürdür.` : 'Bir iş ver, ya da kaldığın yerden sürdür.';
     const list = [];
     const stopped = s.chats.filter((c) => c.title && c.state !== 'running' && c.state !== 'permission').sort((a, b) => (b.last || 0) - (a.last || 0)).slice(0, 2);
-    for (const c of stopped) { list.push({ lead: '↻', text: c.title, faint: c.name, right: when(c.last), onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }); }
+    for (const c of stopped) { list.push({ lead: 'redo', text: c.title, faint: c.name, right: when(c.last), onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }); }
     const job = s.jobs.find((j) => j.next);
-    if (job) { list.push({ lead: '⏱', text: `Sıradaki iş: ${job.name}`, right: when(job.next) }); }
-    return S.tile({ tone: 'n', icon: '✦', title: 'Şu an çalışan ajan yok', text, input: { text: 'Bir ajana iş ver…', kbd: MAC ? '⌘J' : 'Ctrl+J', onClick: () => vscode.postMessage({ type: 'newChat' }) }, list });
+    if (job) { list.push({ lead: 'timer', text: `Sıradaki iş: ${job.name}`, right: when(job.next) }); }
+    return S.tile({ tone: 'n', icon: 'spark', title: 'Şu an çalışan ajan yok', text, input: { text: 'Bir ajana iş ver…', kbd: MAC ? '⌘J' : 'Ctrl+J', onClick: () => vscode.postMessage({ type: 'newChat' }) }, list });
   }
+
+  /** A state's one-click way on, checked by the extension (shell/fixes.js). */
+  const fix = (msg) => vscode.postMessage({ type: 'fix', fix: msg });
+  /** The vowel a Turkish suffix follows: the last vowel of the word. */
+  const lastVowel = (w) => { const m = String(w).toLocaleLowerCase('tr').match(/[aıoueiöü](?=[^aıoueiöü]*$)/); return m ? m[0] : 'e'; };
+  /** "Codex İş" → "Codex İş'e", "Claude Kişisel" → "Claude Kişisel'e", "Ofis" → "Ofis'e", "Proxima" → "Proxima'ya". */
+  const dative = (w) => { const back = 'aıou'.includes(lastVowel(w)); const vowelEnd = /[aıoueiöü]$/i.test(w); return `${w}'${vowelEnd ? 'y' : ''}${back ? 'a' : 'e'}`; };
+  /** "Kişisel" → "Kişisel'den", "İş" → "İş'ten". */
+  const ablative = (w) => { const back = 'aıou'.includes(lastVowel(w)); const hard = /[fstkçşhp]$/i.test(w); return `${w}'${hard ? 't' : 'd'}${back ? 'an' : 'en'}`; };
+  /** "Codex · İş" → "Codex İş", as the buttons say an account. */
+  const plain = (label) => String(label).replace(' · ', ' ');
+  /** Computers whose "Neden görünmüyor?" is open. */
+  const whyOpen = new Set();
 
   /**
    * What went wrong, each as its state (13-durumlar): an account signed out, an agent whose process
-   * ended, a computer not seen, every account full. Only what Faustian knows is said.
+   * ended, a computer not seen, every account of a group full. Only what Faustian knows is said; each
+   * way on is done by the extension (shell/fixes.js), which checks it again.
    */
   function troubles(s) {
     const out = [];
+    const free = (a) => a.signedIn && !a.opens && !a.expired;
     for (const a of s.accounts.filter((x) => x.expired)) {
       const users = s.chats.filter((c) => c.accountId && c.accountId === a.id);
+      // A free account of the same group takes its chats over (from their transcripts).
+      const heir = users.length ? s.accounts.find((x) => x.id !== a.id && free(x) && x.groupKey === a.groupKey) : null;
       out.push(S.tile({
-        tone: 'e', icon: '!', title: `${a.label} oturumu sona erdi`,
+        tone: 'e', icon: 'bang', title: `${a.label} oturumu sona erdi`,
         text: users.length ? `${users.length} ajan bu hesapla çalışıyor. Sohbetleri ve sıradaki mesajları saklı; giriş yapınca aynı yerden sürer.` : 'Bu hesapla yeni ajan başlamaz. Giriş yapınca yeniden kullanılır.',
         list: users.slice(0, 3).map((c) => ({ lead: avXs(c), text: c.name, right: (STATE_TAG[c.state] || ['', ''])[1].toLocaleLowerCase('tr') })),
-        actions: [{ text: 'Yeniden giriş yap', primary: true, onClick: () => openPart('accounts') }],
+        actions: [{ text: 'Yeniden giriş yap', primary: true, onClick: () => openPart('accounts') }, ...(heir ? [{ text: `${dative(plain(heir.label))} devret`, once: false, onClick: () => fix({ op: 'handOver', from: a.id, to: heir.id }) }] : [])],
+        note: heir ? 'aynı grup' : '',
       }));
     }
     for (const c of s.chats.filter((x) => x.state === 'failed')) {
+      const go = { text: 'Sohbete git', ghost: c.resumable, primary: !c.resumable, onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) };
       out.push(S.tile({
-        tone: 'e', icon: '✕', title: `${c.name} beklenmedik şekilde kapandı`,
-        text: 'Sohbet geçmişi tam; yazdığı dosyalar duruyor.',
+        tone: 'e', icon: 'x', title: `${c.name} beklenmedik şekilde kapandı`,
+        text: c.resumable ? 'Sohbet geçmişi tam; yazdığı dosyalar duruyor. Kaldığı yerden yeniden açılabilir.' : 'Sohbet başlamadan kapandı; yazdığı bir şey yok.',
         log: c.failure ? [[c.failure.split(':')[0], c.failure.includes(':') ? `· ${c.failure.slice(c.failure.indexOf(':') + 1).trim()}` : '']] : null,
-        actions: [{ text: 'Sohbete git', primary: true, onClick: () => vscode.postMessage({ type: 'openChat', chat: c.id }) }],
+        actions: c.resumable ? [
+          { text: 'Kaldığı yerden yeniden başlat', primary: true, onClick: () => fix({ op: 'resume', chat: c.id }) },
+          { text: 'Başka hesapla sürdür', once: false, onClick: () => fix({ op: 'resumeOther', chat: c.id }) },
+          go,
+        ] : [go],
         note: [c.toolName, c.account, c.project].filter(Boolean).join(' · '),
       }));
     }
     for (const m of s.machines.others.filter((x) => !x.online)) {
-      out.push(S.tile({
-        tone: 'v', icon: '⇄', title: `${m.name} görünmüyor`, ghosted: true,
+      const gone = m.lastSeen ? since(m.lastSeen) : '';
+      const list = [];
+      if (m.last) { list.push({ lead: 'desk', text: m.last.name, faint: m.last.title ? `son görülen: ${m.last.title}` : '' }); }
+      if (m.outbox) { list.push({ lead: 'mail', text: 'Sohbetlere yazabilirsin;', bold: `${m.outbox} mesaj sırada`, after: ', bağlanınca gider' }); }
+      const tile = S.tile({
+        tone: 'v', icon: 'swap', title: `${m.name} ${gone && gone !== 'şimdi' ? `${gone}'dır ` : ''}görünmüyor`, ghosted: true,
         text: m.chats ? `Son görüldüğünde orada ${m.chats} ajan vardı; büyük ihtimalle çalışmayı sürdürüyorlar.` : 'Bağlanınca kendiliğinden yeniden görünür.',
-        actions: [{ text: 'Bilgisayarlar', onClick: () => openPart('computers') }],
+        list,
+        actions: [
+          { text: 'Şimdi yeniden dene', onClick: () => fix({ op: 'retryMachine', machine: m.id }) },
+          { text: whyOpen.has(m.id) ? 'Açıklamayı kapat' : 'Neden görünmüyor?', ghost: true, once: false, onClick: () => { if (whyOpen.has(m.id)) { whyOpen.delete(m.id); } else { whyOpen.add(m.id); } draw(); } },
+        ],
         note: 'sohbetler salt okunur olmaz', noteRight: true,
-      }));
+      });
+      if (whyOpen.has(m.id)) {
+        const why = el('div', 'st-why');
+        if (m.error) { const e = el('div'); e.append(el('b', null, 'Son hata: '), document.createTextNode(m.error)); why.append(e); }
+        why.append(el('div', null, `Faustian ${m.name} ile ${m.address ? `${m.address} adresinden ` : ''}doğrudan, ya da Tailscale ağı üzerinden konuşur. Bilgisayar kapalıysa, uykudaysa, ağdan çıktıysa ya da orada Faustian kapalıysa görünmez.`));
+        why.append(el('div', null, m.lastSeen ? `En son ${when(m.lastSeen)} görüldü. Açılınca kendiliğinden bağlanır; beklemeden denemek için "Şimdi yeniden dene".` : 'Açılınca kendiliğinden bağlanır; beklemeden denemek için "Şimdi yeniden dene".'));
+        tile.insertBefore(why, tile.querySelector('.st-acts'));
+      }
+      out.push(tile);
     }
+    // A group whose signed-in accounts are all full (accounts with no group are one group).
     const signed = s.accounts.filter((a) => a.signedIn);
-    if (signed.length && signed.every((a) => a.opens)) {
-      const first = signed.slice().sort((a, b) => a.opens - b.opens)[0];
+    const byGroup = new Map();
+    for (const a of signed) { if (!byGroup.has(a.groupKey)) { byGroup.set(a.groupKey, []); } byGroup.get(a.groupKey).push(a); }
+    for (const [key, accs] of byGroup) {
+      if (!accs.every((a) => a.opens)) { continue; }
+      const first = accs.slice().sort((a, b) => a.opens - b.opens)[0];
+      const other = signed.find((a) => a.groupKey !== key && free(a));
+      const queued = (s.later || []).filter((q) => accs.some((a) => a.id === q.account));
+      const name = accs[0].group;
       out.push(S.tile({
-        tone: 'w', icon: '◔', title: 'Boş hesap kalmadı',
-        text: `Bütün hesapların dolu. İlk açılan: ${first.label}, ${when(first.opens)}.`,
-        bars: signed.map((a) => ({ logo: logo(a.tool), label: a.label, pct: 100, right: when(a.opens) })),
-        actions: [{ text: 'Hesaplar', onClick: () => openPart('accounts') }],
+        tone: 'w', icon: 'clock',
+        title: `${name ? `${name} grubunda boş hesap kalmadı` : 'Boş hesap kalmadı'}${queued.length ? ` · ${queued.length} iş bekliyor` : ''}`,
+        text: other ? `${other.group ? `${other.group} gruba` : dative(plain(other.label))} kendiliğinden geçmem. İlk açılan: ${first.label}, ${when(first.opens)}; açılınca sırayla başlatırım.` : `Bütün hesapların dolu. İlk açılan: ${first.label}, ${when(first.opens)}.`,
+        bars: accs.map((a) => ({ logo: logo(a.tool), label: a.label, pct: 100, right: when(a.opens) })),
+        list: queued.map((q) => ({ lead: 'timer', text: q.text, faint: q.label, right: when(q.at), onClick: () => { if (window.confirm('Bu iş sıradan çıkarılsın mı?')) { fix({ op: 'cancelLater', id: q.id }); } } })),
+        actions: [
+          { text: 'Açılınca başlat', primary: true, once: false, onClick: () => fix({ op: 'whenOpen', account: first.id }) },
+          ...(other ? [{ text: `Bu sefer ${ablative(other.group || plain(other.label))} yap`, once: false, onClick: () => fix({ op: 'otherGroup', account: other.id, from: first.id }) }] : []),
+          { text: 'Hesaplar', ghost: true, onClick: () => openPart('accounts') },
+        ],
+        note: other ? 'yalnız sen onaylarsın' : '',
       }));
     }
     return out;
@@ -294,7 +347,7 @@
     add.type = 'button';
     const k = el('span', 'kbd', MAC ? '⌘J' : 'Ctrl+J');
     k.className = 'kbd on-ember';
-    add.append(document.createTextNode('＋ Yeni ajan '), k);
+    add.append(S.icon('plus', 13), document.createTextNode('Yeni ajan '), k);
     add.addEventListener('click', () => vscode.postMessage({ type: 'newChat' }));
     hello.append(hi, add);
     left.append(hello);
