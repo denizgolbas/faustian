@@ -3,14 +3,20 @@
 // workbench loads and the Faustian extension activates, that the hub answers on its named pipe,
 // and that `faustian status` (bin\faustian.cmd) sees the window. Then it closes the app and
 // checks the hub goes too. Takes a screenshot on the way.
+// With --command, the same checks for an installed MSIX package: everything goes through its
+// `faustian` command (the app execution alias), which starts the editor inside the package, and
+// the editor must run from the package's folder.
 // Usage: node build/windows/smoke.js <built folder> <scratch folder> [port]
+//        node build/windows/smoke.js --command <...\WindowsApps\faustian.exe> <scratch folder> [port]
 // Needs Node 22 (its built-in WebSocket); no packages.
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
-const [appDir, scratch, portArg] = process.argv.slice(2);
+const argv = process.argv.slice(2);
+const command = argv[0] === '--command' ? argv.splice(0, 2)[1] : null;
+const [appDir, scratch, portArg] = command ? [null, ...argv] : argv;
 const PORT = Number(portArg) || 9333;
 const ROOT = path.join(__dirname, '..', '..');
 const platform = require(path.join(ROOT, 'extension', 'platform.js'));
@@ -51,13 +57,22 @@ function cdp(url) {
   });
 }
 
-/** `faustian.cmd <args>` as a user in the scratch profile runs it. */
+/** `faustian.cmd <args>` (or the package's `faustian` command) as a user in the scratch profile runs it. */
 function faustian(args) {
   const env = { ...process.env, USERPROFILE: home, HOME: home };
   delete env.ELECTRON_RUN_AS_NODE;
   try {
+    if (command) { return { code: 0, out: execFileSync(command, args, { env, encoding: 'utf8', timeout: 60000, windowsHide: true }) }; }
     return { code: 0, out: execFileSync('cmd.exe', ['/d', '/c', path.join(appDir, 'bin', 'faustian.cmd'), ...args], { env, encoding: 'utf8', timeout: 60000, windowsHide: true }) };
   } catch (err) { return { code: err.status, out: String(err.stdout || ''), err: String(err.stderr || err.message) }; }
+}
+
+/** The editor's main process started with this smoke's DevTools port (the package's command does not wait for it). */
+function mainProcess() {
+  try {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter "Name='Faustian.exe'" | Where-Object { $_.CommandLine -match '--remote-debugging-port=${PORT}' -and $_.CommandLine -notmatch '--type=' } | Select-Object -First 1 ProcessId, ExecutablePath | ConvertTo-Json`], { encoding: 'utf8', timeout: 60000, windowsHide: true });
+    return out.trim() ? JSON.parse(out) : null;
+  } catch { return null; }
 }
 
 async function main() {
@@ -67,14 +82,15 @@ async function main() {
   check('nothing listens on the scratch hub pipe before the start', !platform.hubUp(sock));
 
   const versionOut = faustian(['--version']);
-  check('faustian.cmd --version answers before the app runs', versionOut.code === 0 && /\d+\.\d+/.test(versionOut.out), versionOut);
+  check(`${command ? 'faustian' : 'faustian.cmd'} --version answers before the app runs`, versionOut.code === 0 && /\d+\.\d+/.test(versionOut.out), versionOut);
   const notRunning = faustian(['status', '--json']);
   check('faustian status says not running (exit 3)', notRunning.code === 3 && /"running":\s*false/.test(notRunning.out), notRunning);
 
   const env = { ...process.env, USERPROFILE: home, HOME: home, FAUSTIAN_HUB_IDLE_MS: '3000' };
   delete env.ELECTRON_RUN_AS_NODE;
-  const exe = path.join(appDir, 'Faustian.exe');
-  const app = spawn(exe, [`--user-data-dir=${userData}`, `--extensions-dir=${extDir}`, `--remote-debugging-port=${PORT}`, '--disable-gpu', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--new-window'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const flags = [`--user-data-dir=${userData}`, `--extensions-dir=${extDir}`, `--remote-debugging-port=${PORT}`, '--disable-gpu', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust', '--new-window'];
+  // The package's command opens the editor through its out/cli.js, which starts it and returns.
+  const app = command ? spawn(command, flags, { env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(path.join(appDir, 'Faustian.exe'), flags, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let appLog = '';
   app.stdout.on('data', (d) => { appLog += d; });
   app.stderr.on('data', (d) => { appLog += d; });
@@ -82,6 +98,10 @@ async function main() {
   try {
     await waitFor('DevTools', async () => (await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok, 90000);
     check('Faustian.exe starts with remote debugging', true);
+    if (command) {
+      const main = mainProcess();
+      check('the editor runs from the package (WindowsApps)', main && /\\WindowsApps\\/i.test(main.ExecutablePath || ''), main);
+    }
     const page = await waitFor('the workbench page', async () => (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).find((t) => t.type === 'page' && /workbench/.test(t.url)), 60000);
     const c = await cdp(page.webSocketDebuggerUrl);
     const evaluate = async (expression) => (await c.send('Runtime.evaluate', { expression, returnByValue: true })).result.value;
@@ -118,6 +138,7 @@ async function main() {
   } finally {
     // Close the app: everything it started goes with it; the hub then stops by itself.
     platform.killTree(app);
+    if (command) { const main = mainProcess(); if (main) { platform.killTree({ pid: main.ProcessId }); } }
     await Promise.race([ended, sleep(15000)]);
     fs.writeFileSync(path.join(scratch, 'app.log'), appLog);
   }

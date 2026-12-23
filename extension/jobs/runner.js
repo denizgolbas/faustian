@@ -163,7 +163,11 @@ async function reply(m) {
       attend(m.from ? m.from.kind : 'link');
       const label = m.from && m.from.kind === 'chat' ? `${m.from.nickname} → ${job.name}` : m.from && m.from.kind === 'client' ? m.from.name : null;
       const busy = session.state !== 'idle';
-      session.send(m.text, { label: label || undefined, onDone: m.messageId ? (text) => send({ t: 'done', messageId: m.messageId, reply: text, state: session.state }) : undefined });
+      session.send(m.text, {
+        label: label || undefined,
+        onDone: m.messageId ? (text) => send({ t: 'done', messageId: m.messageId, reply: text, state: session.state }) : undefined,
+        onFail: m.messageId ? (why) => send({ t: 'done', messageId: m.messageId, reply: `Not delivered: ${why}`, state: 'failed' }) : undefined,
+      });
       return { ok: true, data: { status: busy ? 'queued' : 'sent', state: session.state } };
     }
     case 'deliver': session.send(i18n.t('relayReply', m.from, m.reply, m.text), { label: `${m.from} → ${job.name}` }); return { ok: true };

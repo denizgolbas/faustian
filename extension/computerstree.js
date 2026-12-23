@@ -8,10 +8,10 @@ const LEVEL = { none: 'mcLevelNone', see: 'mcLevelSee', steer: 'mcLevelSteer', s
 /** The states counted as running, as the Computers page counts them. */
 const RUNNING = new Set(['running', 'permission']);
 /** A chat's icon by its state, as the Chats panel's badge says it; an idle chat a plain one. */
-const CHAT_ICON = { starting: 'loading~spin', running: 'sync~spin', permission: 'bell-dot', failed: 'error', ended: 'circle-slash' };
+const CHAT_ICON = { sleeping: 'circle-large-outline', starting: 'loading~spin', running: 'sync~spin', permission: 'bell-dot', failed: 'error', ended: 'circle-slash' };
 const CHAT_COLOR = { permission: 'charts.yellow', failed: 'errorForeground', ended: 'disabledForeground' };
 /** The badge each state wears; an idle chat wears none. */
-const BADGES = { starting: 'run', running: 'run', permission: 'wait', failed: 'bad', ended: '' };
+const BADGES = { starting: 'run', running: 'run', permission: 'wait', failed: 'bad', ended: '', sleeping: '' };
 
 /**
  * Another computer's chat as the Chats panel draws it, laid out like a chat of this computer:
@@ -21,12 +21,14 @@ const BADGES = { starting: 'run', running: 'run', permission: 'wait', failed: 'b
 function chatRow(x) {
   const nickname = String(x.nickname || '');
   const title = String(x.title || '') || nickname;
+  // A sleeping chat (its agent stopped to free memory) is idle, and says it sleeps.
+  const state = x.sleeping && x.state === 'idle' ? 'sleeping' : String(x.state || '');
   return {
     key: x.key, title, nickname,
     who: [nickname !== title ? nickname : '', x.toolName, x.account].filter(Boolean).join(' · '),
     project: String(x.project || ''),
-    state: String(x.state || ''),
-    badge: Object.prototype.hasOwnProperty.call(BADGES, x.state) ? BADGES[x.state] : null,
+    state,
+    badge: Object.prototype.hasOwnProperty.call(BADGES, state) ? BADGES[state] : null,
     color: x.color || '',
   };
 }

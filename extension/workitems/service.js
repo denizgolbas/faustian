@@ -16,11 +16,10 @@ const model = require('./model');
 const gitm = require('./git');
 const prompts = require('./prompts');
 
+// Not stops: an agent past either one waits for the user's "Allow?" (opts.askMore). The user's own
+// calls are not counted.
 const MAX_PER_CALL = 50;
 const MAX_PER_CHAT = 200;
-/** Projects an agent may create in a day (faustian.projects.agentsMayCreate), per chat. */
-const AGENT_PROJECTS_PER_DAY = 3;
-const DAY = 24 * 60 * 60 * 1000;
 const PUBLIC_FIELDS = ['id', 'parent', 'order', 'title', 'status', 'flags', 'owner', 'folder', 'branch', 'blockedBy', 'pr', 'size', 'createdBy', 'draft', 'created', 'updated', 'rev'];
 /** An item's size as the planner guessed it: S, M or L ('' when not given). */
 const sizeWord = (v) => (['S', 'M', 'L'].includes(String(v || '').trim().toUpperCase()) ? String(v).trim().toUpperCase() : '');
@@ -58,13 +57,13 @@ class ProjectsService {
     this.liveState = opts.liveState || (() => null);
     this.settings = opts.settings || (() => ({}));
     this.log = opts.log || (() => {});
+    /** Asks the user whether an agent may go past the usual amount of items: (caller, 'call' | 'chat', count) => allowed. */
+    this.askMore = opts.askMore || null;
     this.pollMs = opts.pollMs === undefined ? 2000 : opts.pollMs;
     /** @type {Map<string, object>} */
     this.projects = new Map();
     /** Items created per chat, for the cap. */
     this.createdBy = new Map();
-    /** When each chat (session id or chat key) created projects, for the cap a day. */
-    this.agentProjects = new Map();
   }
 
   // -------------------------------------------------------------- loading
@@ -398,6 +397,8 @@ class ProjectsService {
       // An item id is unique across projects, so it names its project too.
       const owner = !args.project && !caller.project && typeof args.item === 'string' ? [...this.projects.values()].filter((x) => x.items.has(args.item)) : [];
       const p = owner.length === 1 ? owner[0] : this.projectOf(args.project, caller);
+      // Asked before the project's queue, so a question the user has not answered holds nothing up.
+      if (caller.kind === 'agent' && (op === 'items.create' || op === 'items.update')) { await this.askedMore(callerIn, caller, op, args); }
       return await this.enqueue(p, async () => {
         this.rescan(p);
         p.dirty = false;
@@ -418,7 +419,8 @@ class ProjectsService {
    * A project an agent creates (faustian.projects.agentsMayCreate): only a chat inside Faustian,
    * whose window told the hub its folder (`callerIn.chat`: key, nickname, cwd, and `known`, the
    * folders open in Faustian); in that folder or one inside it, or in a known one; in a folder that
-   * exists; at most AGENT_PROJECTS_PER_DAY a day per chat. The project records who made it.
+   * exists. How many is not limited: the user turned the setting on, is told of each one, and
+   * may delete it. The project records who made it.
    */
   createForAgent(callerIn, caller, args) {
     const why = model.may(caller, 'createProject', null, { items: new Map(), rootId: '', settings: this.settings() });
@@ -426,18 +428,8 @@ class ProjectsService {
     const chat = callerIn && callerIn.chat;
     if (!chat || !chat.cwd) { fail('not allowed: only the user and the agents inside Faustian create projects'); }
     const folder = this.agentFolder(args.folder, chat);
-    const key = caller.sessionId || chat.key;
-    const now = Date.now();
-    const times = (this.agentProjects.get(key) || []).filter((at) => now - at < DAY);
-    if (times.length >= AGENT_PROJECTS_PER_DAY) {
-      this.log('project refused', { by: caller.by, why: 'cap' });
-      fail(`not allowed: an agent creates at most ${AGENT_PROJECTS_PER_DAY} projects a day; ask the user to create more`);
-    }
     const name = str(chat.nickname, 100).trim() || String(chat.key || 'agent');
-    const p = this.create({ ...args, folder, personal: !!args.personal }, { by: `agent ${name}`, createdBy: name, chat: chat.key || '' });
-    times.push(now);
-    this.agentProjects.set(key, times);
-    return p;
+    return this.create({ ...args, folder, personal: !!args.personal }, { by: `agent ${name}`, createdBy: name, chat: chat.key || '' });
   }
 
   /** The folder an agent asked for, or why it may not have it. Compared as the system does, links followed. */
@@ -830,18 +822,38 @@ class ProjectsService {
     return n;
   }
 
+  /**
+   * An agent's call with more items than usual, or more than usual in its chat: the user is asked
+   * (opts.askMore; with nobody to ask it is refused, as before). Allow lets this call through and
+   * starts the chat's count again.
+   */
+  async askedMore(callerIn, caller, op, args) {
+    const count = op === 'items.create' ? this.countBatch(args.items) : Array.isArray(args.items) ? args.items.length : 0;
+    const ask = async (what, n, why) => {
+      const allowed = this.askMore ? await this.askMore(callerIn, what, n) : false;
+      this.log('more work items', { by: caller.by || caller.sessionId || 'agent', what, count: n, allowed: !!allowed });
+      if (!allowed) { fail(why); }
+    };
+    if (count > MAX_PER_CALL) { await ask('call', count, `more than ${MAX_PER_CALL} items in one call, and the user did not allow it`); }
+    if (op !== 'items.create') { return; }
+    const key = caller.sessionId || 'agent';
+    const before = this.createdBy.get(key) || 0;
+    if (before + count > MAX_PER_CHAT) {
+      await ask('chat', before + count, `more than ${MAX_PER_CHAT} items in this chat, and the user did not allow more`);
+      this.createdBy.set(key, 0);
+    }
+  }
+
   createItems(p, caller, args) {
     const rootId = this.rootId(p);
     const parent = args.parent ? this.itemOf(p, args.parent, caller) : caller.item && caller.project === p.id ? p.items.get(caller.item) : p.items.get(rootId);
     if (!parent) { fail('no parent item'); }
     this.allow(p, caller, 'create', parent);
     const count = this.countBatch(args.items);
-    if (count > MAX_PER_CALL) { fail(`at most ${MAX_PER_CALL} items per call`); }
+    // Past the usual amounts the user was asked already (askedMore).
     if (caller.kind === 'agent') {
       const key = caller.sessionId || 'agent';
-      const before = this.createdBy.get(key) || 0;
-      if (before + count > MAX_PER_CHAT) { fail(`at most ${MAX_PER_CHAT} items per chat`); }
-      this.createdBy.set(key, before + count);
+      this.createdBy.set(key, (this.createdBy.get(key) || 0) + count);
     }
     const draft = caller.role === 'planner' || !!args.draft;
     const createdBy = caller.kind === 'user' ? 'user' : caller.role === 'planner' ? 'planner' : 'agent';
@@ -910,7 +922,6 @@ class ProjectsService {
 
   updateItems(p, caller, args) {
     if (!Array.isArray(args.items)) { fail('items must be a list'); }
-    if (args.items.length > MAX_PER_CALL) { fail(`at most ${MAX_PER_CALL} items per call`); }
     const out = [];
     for (const spec of args.items) {
       if (!spec || typeof spec !== 'object') { fail('every change must be an object'); }

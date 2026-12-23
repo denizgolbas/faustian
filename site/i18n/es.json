@@ -665,6 +665,10 @@
     "en": "53de38de",
     "text": "Reportar un problema"
   },
+  "footer.privacy": {
+    "en": "54a57c31",
+    "text": "Privacidad"
+  },
   "meta.description": {
     "en": "7f76ffd9",
     "text": "Editor de código gratis y de código abierto: Claude Code, Codex, Gemini CLI, OpenCode, Antigravity y Grok lado a lado, cada uno con la cuenta que elijas."
@@ -701,13 +705,13 @@
     "en": "3291e173",
     "text": "El editor tras el cambio de un agente: las líneas modificadas con el color y el nombre del agente, y sus iniciales en el archivo"
   },
-  "accounts.statsAlt": {
-    "en": "e5189c7b",
-    "text": "La pestaña de estadísticas: tokens de esta semana y de este mes, y un gráfico semanal por cuenta"
-  },
   "accounts.cardsAlt": {
     "en": "a0fdd68a",
     "text": "Tarjetas de cuenta con el plan, los límites de uso y botones"
+  },
+  "accounts.statsAlt": {
+    "en": "e5189c7b",
+    "text": "La pestaña de estadísticas: tokens de esta semana y de este mes, y un gráfico semanal por cuenta"
   },
   "phone.listAlt": {
     "en": "85e082af",
@@ -720,6 +724,10 @@
   "phone.permissionAlt": {
     "en": "49653342",
     "text": "Una solicitud de permiso en el teléfono, con los botones Allow y Reject"
+  },
+  "phone.videoAlt": {
+    "en": "57c5fdd8",
+    "text": "Vídeo: una solicitud de permiso respondida en el teléfono y la misma tarjeta cambiando en ese momento en la ventana de Faustian"
   },
   "terminal.alt": {
     "en": "3ac48e52",
@@ -748,6 +756,18 @@
   "projects.alt": {
     "en": "8f89ca6d",
     "text": "Un proyecto como árbol de tareas, con su estado y su avance"
+  },
+  "projects.videoAlt": {
+    "en": "19757165",
+    "text": "Vídeo: Start en una tarea, su chat se abre, el agente termina, después Review y Accept, y la tarea superior se pone en verde"
+  },
+  "simulators.alt": {
+    "en": "7e5fb519",
+    "text": "La vista previa con la tarjeta de una ejecución y una app de iOS en marcha en un simulador"
+  },
+  "simulators.videoAlt": {
+    "en": "313a2ff7",
+    "text": "Vídeo: un clic en Run, la compilación, la app en un simulador de iOS en la vista previa junto al chat y dos toques en su pantalla"
   },
   "docker.alt": {
     "en": "299f0abf",

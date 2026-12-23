@@ -14,7 +14,7 @@
 // - site/index.html is the English page. Every element with data-t="key" is translated from
 //   site/i18n/<code>.json, which also keeps a hash of the English it was translated from: a missing
 //   or stale key fails the build, so no language falls behind.
-// - It also writes /changelog/ (from the release notes), llms.txt, sitemap.xml and the JSON-LD,
+// - It also writes /changelog/ (from the release notes), /privacy/ (site/privacy.html), llms.txt, sitemap.xml and the JSON-LD,
 //   and checks links, images and budgets.
 //
 // Plain Node, no dependencies. GH_TOKEN (or GITHUB_TOKEN) is used for the GitHub API when set.
@@ -275,7 +275,7 @@ function imageSize(file) {
   return null;
 }
 
-/** Files over their budget: the hero 250 KB, og.png 300 KB, posters and stills 150 KB, videos 2 MB. */
+/** Files over their budget: the hero 250 KB, og.png 300 KB, posters and stills 150 KB, videos (MP4, WebM) 2 MB. */
 function budgetProblems(dir) {
   const problems = [];
   if (!fs.existsSync(dir)) { return problems; }
@@ -286,7 +286,7 @@ function budgetProblems(dir) {
     let budget = 150e3;
     if (/^overview/.test(name)) { budget = 250e3; }
     if (name === 'og.png') { budget = 300e3; }
-    if (/\.mp4$/.test(name)) { budget = 2e6; }
+    if (/\.(mp4|webm)$/.test(name)) { budget = 2e6; }
     if (size > budget) { problems.push(`${path.relative(dir, file)} is ${Math.round(size / 1000)} KB, over its ${budget / 1000} KB budget`); }
   }
   return problems;
@@ -424,7 +424,7 @@ function jsonLd(html, ctx) {
 /** Points an image at its translated copy (images/<code>/name) when there is one. */
 function localImages(html, lang, imagesDir) {
   if (lang.code === 'en') { return html; }
-  return html.replace(/(src|srcset|poster)="([^"]+)"/g, (all, name, value) => `${name}="${value.replace(/\{\{root\}\}images\/([\w.@-]+)/g, (m, file) => (fs.existsSync(path.join(imagesDir, lang.code, file)) ? `{{root}}images/${lang.code}/${file}` : m))}"`);
+  return html.replace(/(src|srcset|poster|data-poster2x)="([^"]+)"/g, (all, name, value) => `${name}="${value.replace(/\{\{root\}\}images\/([\w.@-]+)/g, (m, file) => (fs.existsSync(path.join(imagesDir, lang.code, file)) ? `{{root}}images/${lang.code}/${file}` : m))}"`);
 }
 
 /** One finished page of the home page, in one language. */
@@ -506,6 +506,7 @@ function renderSitemap(site, langs, lastmod) {
     .concat(`    <xhtml:link rel="alternate" hreflang="x-default" href="${site}"/>`).join('\n');
   const urls = langs.map((l) => `  <url>\n    <loc>${l.code === 'en' ? site : `${site}${l.code}/`}</loc>\n    <lastmod>${lastmod}</lastmod>\n${alts}\n  </url>`);
   urls.push(`  <url>\n    <loc>${site}changelog/</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`);
+  urls.push(`  <url>\n    <loc>${site}privacy/</loc>\n    <lastmod>${lastmod}</lastmod>\n  </url>`);
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
@@ -535,13 +536,35 @@ function checkSite(out, site) {
         if (size && w && h && Math.abs(size.width / size.height - w / h) > 0.02) { problems.push(`${rel}: ${src} is ${size.width}×${size.height}, not in the ratio of width="${w}" height="${h}"`); }
       }
     }
+    // A video: silent, not fetched until it plays, with a poster of its own shape and an MP4
+    // (H.264) before any other format, since Safari on the iPhone plays no VP9 WebM.
+    for (const m of html.matchAll(/<video\b[^>]*>([\s\S]*?)<\/video>/g)) {
+      const tag = m[0].slice(0, m[0].indexOf('>') + 1);
+      for (const a of ['muted', 'playsinline', 'controls']) { if (!new RegExp(`\\s${a}(\\s|>|=)`).test(tag)) { problems.push(`${rel}: <video> without ${a}: ${tag.slice(0, 80)}`); } }
+      if (/\sautoplay(\s|>|=)/.test(tag)) { problems.push(`${rel}: <video> with autoplay (the page's script plays it while it is in view): ${tag.slice(0, 80)}`); }
+      if (attr(tag, 'preload') !== 'none') { problems.push(`${rel}: <video> without preload="none": ${tag.slice(0, 80)}`); }
+      for (const a of ['aria-label', 'width', 'height', 'poster']) { if (attr(tag, a) === null) { problems.push(`${rel}: <video> without ${a}: ${tag.slice(0, 80)}`); } }
+      const w = +attr(tag, 'width');
+      const h = +attr(tag, 'height');
+      for (const a of ['poster', 'data-poster2x']) {
+        const src = attr(tag, a);
+        if (!src) { continue; }
+        const file = path.resolve(path.dirname(page), src);
+        if (!fs.existsSync(file)) { problems.push(`${rel}: missing poster ${src}`); continue; }
+        const size = imageSize(file);
+        if (size && w && h && Math.abs(size.width / size.height - w / h) > 0.02) { problems.push(`${rel}: ${src} is ${size.width}×${size.height}, not in the ratio of width="${w}" height="${h}"`); }
+      }
+      const sources = [...m[1].matchAll(/<source\b[^>]*>/g)].map((x) => ({ src: attr(x[0], 'src'), type: attr(x[0], 'type') }));
+      if (!sources.length || sources[0].type !== 'video/mp4') { problems.push(`${rel}: a <video> must offer an MP4 first: ${tag.slice(0, 80)}`); }
+      for (const x of sources) { if (!x.src || !fs.existsSync(path.resolve(path.dirname(page), x.src))) { problems.push(`${rel}: missing video ${x.src}`); } }
+    }
     // Anything the browser loads by itself must come from this site.
     for (const m of html.matchAll(/<(img|script|source|video|iframe|link)\b[^>]*>/g)) {
       const tag = m[0];
       const isLink = m[1] === 'link';
       const rels = isLink ? (attr(tag, 'rel') || '') : '';
       if (isLink && !/stylesheet|icon|preload|prefetch|manifest|modulepreload/.test(rels)) { continue; }
-      for (const a of ['src', 'href', 'poster', 'srcset']) {
+      for (const a of ['src', 'href', 'poster', 'data-poster2x', 'srcset']) {
         const v = attr(tag, a);
         if (v && /^(https?:)?\/\//.test(v) && new URL(v, site).host !== host) { problems.push(`${rel}: loads from another host: ${v}`); }
       }
@@ -600,6 +623,8 @@ function build(out, data, options = {}) {
   const style = /<style>[\s\S]*?<\/style>/.exec(template)[0];
   fs.mkdirSync(path.join(out, 'changelog'), { recursive: true });
   fs.writeFileSync(path.join(out, 'changelog', 'index.html'), renderChangelog(fs.readFileSync(path.join(site, 'changelog.html'), 'utf8'), style, data.releases, config.repo));
+  fs.mkdirSync(path.join(out, 'privacy'), { recursive: true });
+  fs.writeFileSync(path.join(out, 'privacy', 'index.html'), fs.readFileSync(path.join(site, 'privacy.html'), 'utf8').replace('<!--style-->', style).replace(/\{\{repo\}\}/g, config.repo));
   fs.writeFileSync(path.join(out, 'llms.txt'), renderLlms(fs.readFileSync(path.join(site, 'llms.txt'), 'utf8'), config, states, ctx));
   fs.writeFileSync(path.join(out, 'sitemap.xml'), renderSitemap(config.site, langs, data.lastmod || new Date(now).toISOString().slice(0, 10)));
   if (fs.existsSync(imagesDir)) { fs.cpSync(imagesDir, path.join(out, 'images'), { recursive: true }); }

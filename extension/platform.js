@@ -238,6 +238,15 @@ function killTree(child, signal = 'SIGTERM') {
   try { child.kill(signal); } catch { /* gone */ }
 }
 
+/** Ends one process by its id, never what it started (on Windows `taskkill` without /T). */
+function killOne(pid) {
+  if (IS_WIN) {
+    try { const k = spawn('taskkill', ['/pid', String(pid), '/F'], { stdio: 'ignore', windowsHide: true }); k.on('error', () => {}); } catch { /* gone */ }
+    return;
+  }
+  try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
+}
+
 /** Ends a process by its id, with what it started on Windows (see killTree). */
 function killPid(pid, signal = 'SIGTERM') {
   if (IS_WIN) { killTree({ pid }); return; }
@@ -321,6 +330,6 @@ function linkPath(source, target) {
 module.exports = {
   IS_WIN, hubSocket, isPipe, hubUp, clearStaleSocket, protectSocket, pipeExists, protectDir,
   searchPath, envValue, programExts, which, withPath,
-  cmdArg, readShim, spawnSpec, spawnProgram, killTree, killPid, openDefault, keepAwake,
+  cmdArg, readShim, spawnSpec, spawnProgram, killTree, killPid, killOne, openDefault, keepAwake,
   pathKey, samePath, isInside, expandHome, tildePath, baseName, linkPath,
 };

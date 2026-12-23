@@ -41,6 +41,7 @@ function fakeEditor() {
       showQuickPick: async () => undefined,
       showOpenDialog: async (o) => { ed.dialogs.push(o); return ed.nextDialog || undefined; },
       showTextDocument: async (uri) => { ed.ran.push(`show ${uri.path}`); },
+      showWarningMessage: async (text, ...rest) => { ed.warned = (ed.warned || []).concat(text); return typeof ed.nextWarning === 'function' ? ed.nextWarning(text, rest) : ed.nextWarning; },
       tabGroups: {
         get all() { return [group]; },
         get activeTabGroup() { return group; },
@@ -76,7 +77,7 @@ require.cache[FAKE] = { id: FAKE, filename: FAKE, loaded: true, exports: new Pro
 
 const { Shell } = require('../shell/window');
 const ajanlar = require('../shell/areas/ajanlar');
-const { validChatMsg, lineCounts, diffLines, branchOf } = ajanlar;
+const { validChatMsg, validSkinMsg, modelOfTool, bestAccount, lineCounts, diffLines, branchOf } = ajanlar;
 
 // ------------------------------------------------------------ the extension's side, stood in for
 
@@ -324,6 +325,140 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  // ---- what the shell's own buttons in a chat may send
+  {
+    check('skin: undo and open at a line are passed', validSkinMsg({ type: 'revert', item: 't1', index: 0 }) && validSkinMsg({ type: 'openAt', path: 'src/a.js', line: 3 }) && validSkinMsg({ type: 'openAt', path: 'src/a.js', line: null }));
+    check('skin: wrong fields are dropped', !validSkinMsg({ type: 'revert', item: 't1', index: -1 }) && !validSkinMsg({ type: 'revert', item: 5, index: 0 }) && !validSkinMsg({ type: 'openAt', path: 'x'.repeat(4097) }) && !validSkinMsg({ type: 'openAt', path: '/a', line: 1.5 }));
+    check('skin: a chat message or unknown kind is no skin message', !validSkinMsg({ type: 'send', text: 'x' }) && !validSkinMsg({ type: 'constructor' }) && !validSkinMsg(null) && !validSkinMsg([]));
+  }
+
+  // ---- a model name is a tool's own, or not shown on its card
+  {
+    check('model: Sonnet is not Codex\'s, GPT is', !modelOfTool('codex', 'Sonnet 4.5') && modelOfTool('codex', 'gpt-5-codex') && modelOfTool('codex', 'GPT-5 Codex'));
+    check('model: GPT is not Claude\'s, Opus is', !modelOfTool('claude', 'GPT-5') && modelOfTool('claude', 'Opus 4.5') && modelOfTool('claude', 'claude-sonnet-4-5'));
+    check('model: Antigravity runs Gemini, Claude and GPT, not Grok', modelOfTool('antigravity', 'Gemini 3 Pro') && modelOfTool('antigravity', 'Claude Sonnet') && !modelOfTool('antigravity', 'grok-4'));
+    check('model: a tool of any model takes any name, no name is none', modelOfTool('opencode', 'anything') && !modelOfTool('codex', '') && !modelOfTool('codex', null));
+  }
+
+  // ---- the emptiest account ("EN BOŞ")
+  {
+    const acc = (id, o) => ({ id, signedIn: true, h5: null, week: null, windows: [], ...o });
+    const list = [acc('a', { h5: 50, week: 10 }), acc('b', { h5: 10, week: 20 }), acc('c', { h5: 0, full: true }), acc('d', { h5: 0, signedIn: false }), acc('e', {}), acc('f', { h5: 0, opens: 123 })];
+    check('the account whose fullest window is lowest, of those signed in, not full, read', bestAccount(list) === 'b', bestAccount(list));
+    check('windows of other tools count too', bestAccount([acc('x', { windows: [{ percent: 70 }] }), acc('y', { windows: [{ percent: 30 }, { percent: 5 }] })]) === 'y');
+    check('none when only one could be picked', bestAccount([acc('a', { h5: 5 }), acc('c', { h5: 0, full: true }), acc('e', {})]) === null);
+  }
+
+  // ---- the dialog's account cards: the Accounts panel's usage, the tool's own model, the group
+  {
+    const accounts = [{ id: 'k1', tool: 'claude', label: 'İş', group: 'İş' }, { id: 'k2', tool: 'codex', label: 'İş', group: '  İş  ' }, { id: 'k3', tool: 'codex', label: 'Kişisel' }];
+    const usage = {
+      k1: { plan: 'Max', h5: null, week: null, windows: [], signedIn: false, read: false },
+      k2: { plan: 'Plus', h5: 12, week: 30, windows: [], signedIn: true, read: true },
+      k3: { plan: 'Plus', h5: 100, week: 40, windows: [], full: true, opens: 1735000000000, signedIn: true, read: true },
+    };
+    const { area, deps } = await started({
+      loadAccounts: () => accounts, usageOf: (a) => usage[a.id], accountName: (a) => `${a.tool} · ${a.label}`,
+      lastModel: (id) => ({ k1: 'Opus 4.5', k2: 'Sonnet 4.5', k3: '' }[id]), defaultModel: (a) => (a.tool === 'codex' ? 'gpt-5-codex' : 'Sonnet'),
+    });
+    const ss = fakeSession('m1', { account: accounts[0], model: 'GPT-5', options: [
+      { id: 'model', category: 'model', current: 'opus', choices: [{ value: 'opus', name: 'Opus 4.5' }, { value: 'gpt', name: 'GPT-5' }, { value: 'sonnet', name: 'Sonnet 4.5' }] },
+      { id: 'effort', category: 'thought_level', current: 'medium', choices: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] },
+    ] });
+    hold(area, deps, ss);
+    const d = area.newAgentData();
+    const [k1, k2, k3] = d.accounts;
+    check('cards: usage as the Accounts panel reads it', k2.h5 === 12 && k2.week === 30 && k2.plan === 'Plus' && k3.full === true && k3.opens === 1735000000000 && k1.signedIn === false && k1.read === false, d.accounts);
+    check('cards: one account free of three: no "EN BOŞ", nothing to pick from', d.best === null, d.best);
+    check('cards: a model of another family is passed over for the next one said', k1.model === 'Opus 4.5', k1.model);
+    check('cards: no model of its own: the tool\'s default', k2.model === 'gpt-5-codex' && k3.model === 'gpt-5-codex' && k2.modelKnown, [k2.model, k3.model]);
+    check('cards: the model choices seen are the tool\'s own only', k1.models.map((c) => c.value).join() === 'opus,sonnet', k1.models);
+    check('cards: the levels and the level now', k1.levels.length === 3 && k1.level === 'medium');
+    check('cards: the account\'s group, trimmed', k1.group === 'İş' && k2.group === 'İş' && k3.group === '');
+    const none = await started({ loadAccounts: () => accounts, usageOf: (a) => usage[a.id], lastModel: () => '' });
+    check('cards: no model said and no default: none, not made up', none.area.newAgentData().accounts.every((a) => a.model === '' && !a.modelKnown));
+    // Starting with a model and a level picked, the team off.
+    deps.newSession = (account, nickname, cwd) => {
+      const made = fakeSession('n2', { account, nickname, cwd, options: [
+        { id: 'model', category: 'model', current: 'opus', choices: [{ value: 'opus', name: 'Opus 4.5' }, { value: 'sonnet', name: 'Sonnet 4.5' }] },
+        { id: 'effort', category: 'thought_level', current: 'medium', choices: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+      ] });
+      deps.made = made;
+      return made;
+    };
+    area.openNew('');
+    const r = await area.startNew({ account: 'k1', task: 'x', model: 'sonnet', level: 'High', team: false });
+    await sleep(10);
+    check('start: the model and level picked are set by the agent\'s own choices', r.ok && JSON.stringify(deps.made.setTo) === '[["model","sonnet"],["effort","high"]]', deps.made.setTo);
+    check('start: with the team off the agent gets no faustian server', deps.made.noTeam === true);
+    current.settings['faustian.mcp.agents'] = true;
+    const mcpWindow = require('../mcp-server/window');
+    check('… and the MCP server is not given to it, while a chat with its team gets it', mcpWindow.server({ chatToken: 't', noTeam: true }) === null && mcpWindow.server({ chatToken: 't' }) !== null);
+    await area.startNew({ account: 'k1', task: 'x', model: 'gpt', level: 'ultra' });
+    await sleep(10);
+    check('start: a model or level not offered on the card is not set, and the team stays on', deps.made.setTo.length === 0 && !deps.made.noTeam, deps.made.setTo);
+  }
+
+  // ---- the dialog's cards follow usage read again, only while it is open
+  {
+    let h5 = 50;
+    const { area, posted } = await started({ usageOf: () => ({ plan: '', h5, week: null, signedIn: true, read: true }) });
+    area.accountsChanged();
+    check('usage read with no dialog open: nothing sent', !posted().some((m) => m.op === 'newAccounts'));
+    area.openNew('');
+    h5 = 80;
+    area.accountsChanged();
+    const sent = posted().filter((m) => m.op === 'newAccounts');
+    check('usage read with the dialog open: the cards are sent again', sent.length === 1 && sent[0].accounts[0].h5 === 80, sent);
+    area.onMessage({ op: 'newClosed' });
+    area.accountsChanged();
+    check('once it is closed, no more', posted().filter((m) => m.op === 'newAccounts').length === 1);
+  }
+
+  // ---- the chat's header and diffs: whom it can message, where its edits stand, undo, open at a line
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ajanlar-skin-'));
+    const file = path.join(dir, 'lineTotal.js');
+    fs.writeFileSync(file, 'a\nb\nreturn roundMoney(x);\nc\n');
+    const fresh = path.join(dir, 'new.js');
+    fs.writeFileSync(fresh, 'yeni\n');
+    const items = [
+      { kind: 'tool', id: 't1', toolKind: 'edit', diffs: [{ path: 'lineTotal.js', oldText: 'return Math.round(x);', newText: 'return roundMoney(x);' }] },
+      { kind: 'tool', id: 't2', toolKind: 'edit', diffs: [{ path: fresh, oldText: null, newText: 'yeni\n' }] },
+    ];
+    let reach = [{ name: 'Fikracı Dursun', can: true }, { name: 'Sidikli Cumali', can: 'ask' }, { name: 'Varyemez Temel', can: false }];
+    const shown = [];
+    const { ed, area, deps } = await started({ reach: () => reach, showFile: (f, line) => shown.push([f, line]) });
+    const ss = fakeSession('k', { cwd: dir, items });
+    const { host } = hold(area, deps, ss);
+    let d = area.detailOf('k');
+    check('header: the agents it may message, those asked first marked, those it may not left out', d.reach.n === 2 && d.reach.names.map((x) => `${x.name}${x.ask ? '?' : ''}`).join() === 'Fikracı Dursun,Sidikli Cumali?', d.reach);
+    reach = null;
+    check('header: no faustian server: no count, not zero', area.detailOf('k').reach === null);
+    check('diff: an edit\'s first line in the file now', d.lines['t1|0'] === 3 && d.lines['t2|0'] === 1, d.lines);
+    // Undo.
+    check('undo: a file this chat wrote new is left alone', /yeni yazıldı/.test((await area.revert(host, 't2', 0)).error || '') && fs.existsSync(fresh));
+    check('undo: an unknown change is refused', /bulunamadı/.test((await area.revert(host, 'zz', 0)).error || ''));
+    ed.nextWarning = undefined;
+    check('undo: not confirmed, the file stays', (await area.revert(host, 't1', 0)).cancelled && /roundMoney/.test(fs.readFileSync(file, 'utf8')) && ed.warned.length === 1);
+    ed.nextWarning = 'Geri al';
+    check('undo: confirmed, the old text is back', (await area.revert(host, 't1', 0)).ok && fs.readFileSync(file, 'utf8') === 'a\nb\nreturn Math.round(x);\nc\n');
+    check('undo: the file no longer holds the edit: refused', /değişti/.test((await area.revert(host, 't1', 0)).error || ''));
+    d = area.detailOf('k');
+    check('diff: an edit no longer in the file has no line', !('t1|0' in d.lines), d.lines);
+    // Through the page.
+    const got = [];
+    host.webview.onDidReceiveMessage((m) => got.push(m));
+    area.onMessage({ op: 'chatMsg', id: 'k', msg: { type: 'openAt', path: 'lineTotal.js', line: 3 } });
+    await sleep(300);
+    check('open at a line: a file of this chat opens in Kod at that line', shown.length === 1 && shown[0][0] === file && shown[0][1] === 3, shown);
+    area.onMessage({ op: 'chatMsg', id: 'k', msg: { type: 'openAt', path: '/etc/hosts', line: 1 } });
+    area.onMessage({ op: 'chatMsg', id: 'k', msg: { type: 'revert', item: 't1', index: 'x' } });
+    await sleep(300);
+    check('open at a line: a file the chat did not touch is not opened; a bad undo goes nowhere', shown.length === 1 && got.length === 0, [shown, got]);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
   // ---- the page's files: tokens only, columns that give way
   {
     const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.css'), 'utf8');
@@ -332,6 +467,8 @@ async function main() {
     check('Ajanlar: under 900 px one column', /\.ajan, [^{]*\{ grid-template-columns: minmax\(0, 1fr\)/.test(media(900)), media(900));
     const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
     check('the page never sets innerHTML', !/\.innerHTML\s*=|insertAdjacentHTML|outerHTML\s*=/.test(page));
+    const skin = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'chat-skin.js'), 'utf8');
+    check('the chat skin never sets innerHTML and takes skin orders only from the shell page', !/\.innerHTML\s*=|insertAdjacentHTML|outerHTML\s*=/.test(skin) && /source !== window\.parent/.test(skin), skin.match(/source[^;]*parent/));
     check('the chat frame is sandboxed without same origin', /setAttribute\('sandbox', 'allow-scripts'\)/.test(page) && !/'[^'\n]*allow-same-origin/.test(page));
   }
 

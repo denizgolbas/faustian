@@ -22,7 +22,20 @@ function log(what, data) {
   try { fs.appendFileSync(path.join(os.homedir(), '.faustian', 'remote', 'hub.log'), `${new Date().toISOString()} ${what}${data ? ' ' + JSON.stringify(data) : ''}\n`, { mode: 0o600 }); } catch { /* ignore */ }
 }
 
+/** How long the user has to answer "Allow?" in the window (see mcp-server/window.js). */
+const MORE_ASK = 125 * 1000;
+
+/** An agent wants more work items than usual: the user is asked in the window of its chat. */
+async function askMore(caller, what, count) {
+  const chat = hub && caller && caller.sessionId ? hub.allChats().find((x) => x.sessionId === caller.sessionId) : null;
+  const win = chat ? hub.windows().get(chat.window) : null;
+  if (!win) { return false; }
+  const answer = await hub.ask(win, { kind: 'moreItems', chat: chat.id, what, count }, MORE_ASK).catch(() => null);
+  return !!(answer && answer.ok && answer.data && answer.data.allowed);
+}
+
 const service = new ProjectsService({
+  askMore,
   onChange: (snapshot) => { if (hub) { hub.toWindows({ t: 'project', project: snapshot }); } },
   onRemove: (id) => { if (hub) { hub.toWindows({ t: 'projectGone', id }); } },
   liveState: (sessionId) => live.get(sessionId) || null,

@@ -28,12 +28,25 @@ const TOOLS = {
   // XDG_DATA_HOME; a separate account gets a data folder of its own. `open`: it also works with no
   // sign-in at all, on its free models.
   opencode: { name: 'OpenCode', env: 'XDG_DATA_HOME', home: path.join(XDG_DATA, 'opencode'), login: 'opencode auth login', acpArgs: ['acp'], open: true },
+  // DeepSeek runs on OpenCode, which speaks ACP itself and has DeepSeek's API as one of its model
+  // providers (DeepSeek's own documentation lists it). The card is an OpenCode data folder of its own
+  // whose sign-in is a DeepSeek API key, entered in OpenCode's own prompt; `toolEnv` makes a DeepSeek
+  // model the one a new chat starts with (OpenCode would otherwise pick one of its free models).
+  // Every model OpenCode offers stays selectable in the composer. `via`: the program it runs on.
+  deepseek: { name: 'DeepSeek', binary: 'opencode', via: 'opencode', env: 'XDG_DATA_HOME', home: path.join(XDG_DATA, 'opencode'), login: 'opencode auth login --provider deepseek', acpArgs: ['acp'], toolEnv: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: 'deepseek/deepseek-flash' }) } },
   // Antigravity keeps one sign-in in the system keyring; there is no account directory to separate.
   antigravity: { name: 'Antigravity', binary: 'agy', home: '.gemini', login: 'agy acp --login', acpArgs: ['acp'], single: true },
 };
 
 /** Name of a tool's executable. */
 const binaryOf = (tool) => TOOLS[tool].binary || tool;
+
+/** The message for a tool whose program is missing; a tool that runs on another one names that one. */
+function notInstalledText(id) {
+  const tool = TOOLS[id];
+  if (!tool) { return t('notInstalled', id); }
+  return tool.via ? t('notInstalledVia', tool.name, TOOLS[tool.via].name) : t('notInstalled', tool.name);
+}
 
 /** Finds the full path of an executable, or `null`. */
 function which(name) {
@@ -66,13 +79,13 @@ function accountEnv(account) {
  */
 function commandFor(account) {
   const tool = TOOLS[account.tool];
-  if (!tool) { throw new Error(t('notInstalled', account.tool)); }
+  if (!tool) { throw new Error(notInstalledText(account.tool)); }
   // Tests and measurements only: every chat runs the stand-in agent (test/stub-agent.js) on the
   // editor's own Node. Ignored unless the variable is set.
   if (process.env.FAUSTIAN_TEST_AGENT) { return { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', PATH: PATH_VALUE, STUB_AGENT_TOOL: account.tool, ...accountEnv(account) } }; }
   const binary = which(binaryOf(account.tool));
-  if (!binary) { throw new Error(t('notInstalled', tool.name)); }
-  const env = { PATH: PATH_VALUE, ...accountEnv(account) };
+  if (!binary) { throw new Error(notInstalledText(account.tool)); }
+  const env = { PATH: PATH_VALUE, ...(tool.toolEnv || {}), ...accountEnv(account) };
   // Tools that speak ACP themselves need no adapter.
   if (tool.acpArgs) { return { executable: binary, args: tool.acpArgs, env }; }
   const node = which('node');
@@ -98,4 +111,4 @@ function nativeMcp(account) {
   return native;
 }
 
-module.exports = { HOME, DATA_DIR, ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, XDG_DATA, TOOLS, binaryOf, which, readAccounts, accountEnv, commandFor, nativeMcp };
+module.exports = { HOME, DATA_DIR, ACCOUNTS_FILE, ADAPTERS_DIR, ADAPTERS, SEARCH_PATH, PATH_VALUE, XDG_DATA, TOOLS, binaryOf, notInstalledText, which, readAccounts, accountEnv, commandFor, nativeMcp };

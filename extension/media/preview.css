@@ -119,3 +119,12 @@ table.fdiff td.m { width: 1%; padding: 0 4px; user-select: none; }
 table.fdiff tr.a { background: color-mix(in srgb, var(--hl-added) 14%, transparent); }
 table.fdiff tr.d { background: color-mix(in srgb, var(--hl-removed) 14%, transparent); }
 table.fdiff tr.a td.m { color: var(--hl-added); } table.fdiff tr.d td.m { color: var(--hl-removed); }
+
+/* An HTML file: a bar over its source or its page, with the button that switches between them. */
+#main.paged { display: flex; flex-direction: column; overflow: hidden; }
+#main.paged .scroll { flex: 1; overflow: auto; }
+#main .pagebar { display: flex; align-items: center; gap: 8px; padding: 5px 12px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); flex: none; }
+#main .pagebar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#main .pagebar button { font: inherit; font-size: 12px; padding: 3px 12px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--vscode-foreground); cursor: pointer; }
+#main .pagebar button.pri { background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-color: transparent; font-weight: 600; }
+#main .pagebar button:hover { filter: brightness(1.12); }

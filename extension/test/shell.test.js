@@ -155,6 +155,42 @@ async function main() {
     check('no colour is written by hand in the shell or the frame', handWritten.length === 0, handWritten);
   }
 
+  // ---- every area's CSS is loaded into the one shell page: its rules stay under the area's root
+  {
+    // TODO: remove each exception once that area scopes its rules (the Projeler and Ajanlar branches).
+    const UNSCOPED = new Set(['projeler.css', 'ajanlar.css']);
+    const dir = path.join(ROOT, 'media', 'shell', 'areas');
+    const loose = [];
+    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.css'))) {
+      const root = `.${file.replace(/\.css$/, '')}`;
+      // Selectors are what stands before a "{", outside comments and @-wrappers (@media, @supports, @keyframes' steps).
+      const css = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const frames = [];
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < css.length; i++) {
+        if (css[i] === '{') {
+          const prelude = css.slice(start, i).trim();
+          if (prelude.startsWith('@')) { frames.push(/^@(-\w+-)?keyframes/.test(prelude) ? 'keyframes' : 'at'); } else {
+            if (!frames.includes('keyframes') && prelude !== ':root') {
+              for (const sel of prelude.split(',').map((x) => x.trim())) {
+                if (!(sel === root || sel.startsWith(`${root} `) || sel.startsWith(`${root}.`) || sel.startsWith(`${root}:`) || sel.startsWith(`${root}>`) || sel.startsWith(`${root}[`))) { loose.push(`${file}: ${sel}`); }
+              }
+            }
+            frames.push('rule');
+          }
+          depth++;
+          start = i + 1;
+        } else if (css[i] === '}') { frames.pop(); depth--; start = i + 1; } else if (css[i] === ';' && frames[frames.length - 1] !== 'rule') { start = i + 1; }
+      }
+    }
+    const mine = loose.filter((l) => !UNSCOPED.has(l.split(':')[0]));
+    check('every rule of an area\'s CSS starts with the area\'s root class (.isler, …)', mine.length === 0, mine.slice(0, 20));
+    check('the check finds loose rules (the known exceptions have some)', loose.length > 0 || UNSCOPED.size === 0);
+    const page = fs.readFileSync(path.join(dir, 'isler.js'), 'utf8');
+    check('İşler\'s page puts its root class on what it draws', /el\('div', '[^']*\bisler\b[^']*'\)/.test(page));
+  }
+
   // ---- Kod: the editor's own parts restyled by the frame, only while the shell shows Kod
   {
     const css = fs.readFileSync(path.join(REPO, 'build', 'frame', 'faustian-frame.css'), 'utf8');

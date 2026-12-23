@@ -7,6 +7,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const tokenlog = require('./tokenlog');
 const { workbook } = require('./xlsx');
+const groups = require('./accountgroups');
 
 const DAY = 86400000;
 /** A YYYY-MM-DD key for a local date. */
@@ -71,7 +72,24 @@ function build(filter, ctx) {
     const named = [...rows].reverse().find((r) => owner(r) === id && r.accountName);
     listed.push({ id, name: named ? named.accountName : id, color: '#8a817a' });
   }
-  return { filter, unit, buckets, totals, byAccount, byModel, topics, chatCount: chats.size, accounts: listed, turns: rows.length, rows, owner };
+  // What each group of accounts used (accountgroups.js), when any of the chosen accounts is in one:
+  // the user keeps groups apart to know whose tokens paid for what. Accounts in no group are one row.
+  const byGroup = [];
+  if (listed.some((a) => groups.clean(a.group))) {
+    for (const a of listed) {
+      const name = groups.clean(a.group);
+      let g = byGroup.find((x) => groups.same(x.name, name));
+      if (!g) { g = { name, accounts: [], total: tokenlog.tally() }; byGroup.push(g); }
+      g.accounts.push(a.name);
+      const x = byAccount[a.id];
+      if (!x) { continue; }
+      for (const k of ['turns', 'counted', 'total', 'input', 'output', 'cacheRead', 'cacheWrite', 'sub']) { g.total[k] += x[k] || 0; }
+      for (const [currency, amount] of Object.entries(x.cost || {})) { g.total.cost[currency] = (g.total.cost[currency] || 0) + amount; }
+    }
+    // Named groups by name, then the accounts in none.
+    byGroup.sort((x, y) => (!x.name) - (!y.name) || x.name.localeCompare(y.name, 'tr'));
+  }
+  return { filter, unit, buckets, totals, byAccount, byGroup, byModel, topics, chatCount: chats.size, accounts: listed, turns: rows.length, rows, owner };
 }
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -128,6 +146,10 @@ function html(report, opts) {
     const x = report.byAccount[a.id] || tokenlog.tally();
     return `<tr><td><i class="sw" style="background:${esc(a.color)}"></i>${esc(a.name)}</td><td>${x.turns}</td><td>${full(x.total)}</td><td>${full(x.input)}</td><td>${full(x.output)}</td><td>${full(x.cacheRead)}</td><td>${full(x.cacheWrite)}</td><td>${x.sub ? full(x.sub) : '—'}</td><td>${esc(costText(x.cost))}</td></tr>`;
   }).join('');
+  const groupRows = (report.byGroup || []).map((g) => {
+    const x = g.total;
+    return `<tr><td><b>${esc(g.name || T('groupNone'))}</b></td><td>${esc(g.accounts.join(', '))}</td><td>${x.turns}</td><td>${full(x.total)}</td><td>${full(x.input)}</td><td>${full(x.output)}</td><td>${full(x.cacheRead)}</td><td>${full(x.cacheWrite)}</td><td>${x.sub ? full(x.sub) : '—'}</td><td>${esc(costText(x.cost))}</td></tr>`;
+  }).join('');
   const models = Object.entries(report.byModel).sort((a, b) => b[1] - a[1]);
   const modelRows = models.map(([m, v]) => `<tr><td>${esc(m)}</td><td>${full(v)}</td><td>${t.total ? Math.round(v * 100 / t.total) : 0}%</td></tr>`).join('');
   const byId = new Map(report.accounts.map((a) => [a.id, a]));
@@ -176,6 +198,7 @@ h2 { break-after: avoid; }
 <div class="chart">${chartSvg(report, opts.measure, compact, label)}</div>
 <h2>${esc(T('tuAccounts'))}</h2>
 <table><thead><tr><th>${esc(T('tuAccount'))}</th><th>${esc(T('tuTurns'))}</th><th>${esc(T('rpTotal'))}</th><th>${esc(T('tuInput'))}</th><th>${esc(T('tuOutput'))}</th><th>${esc(T('tuCache'))}</th><th>${esc(T('rpCacheWrite'))}</th><th>${esc(T('rpSub'))}</th><th>${esc(T('tuCost'))}</th></tr></thead><tbody>${accountRows}</tbody></table>
+${groupRows ? `<h2>${esc(T('rpGroups'))}</h2><table><thead><tr><th>${esc(T('sGroup'))}</th><th>${esc(T('rpAccounts'))}</th><th>${esc(T('tuTurns'))}</th><th>${esc(T('rpTotal'))}</th><th>${esc(T('tuInput'))}</th><th>${esc(T('tuOutput'))}</th><th>${esc(T('tuCache'))}</th><th>${esc(T('rpCacheWrite'))}</th><th>${esc(T('rpSub'))}</th><th>${esc(T('tuCost'))}</th></tr></thead><tbody>${groupRows}</tbody></table>` : ''}
 ${models.length ? `<h2>${esc(T('rpModels'))}</h2><table><thead><tr><th>${esc(T('chModel'))}</th><th>${esc(T('rpTotal'))}</th><th>%</th></tr></thead><tbody>${modelRows}</tbody></table>` : ''}
 ${report.topics ? (report.topics.length ? `<table class="topics"><thead><tr class="cap"><th colspan="7"><h2>${esc(T('rpTopics'))}</h2></th></tr><tr><th>${esc(T('chLast'))}</th><th>${esc(T('rpTopic'))}</th><th>${esc(T('tuAccount'))}</th><th>${esc(T('chProject'))}</th><th>${esc(T('tuTurns'))}</th><th>${esc(T('rpTotal'))}</th><th>${esc(T('tuOutput'))}</th></tr></thead><tbody>${topicRows}</tbody></table>` : `<h2>${esc(T('rpTopics'))}</h2><p>${esc(T('rpNoTurns'))}</p>`) : ''}
 <p class="note">${esc(T('rpNote'))}</p>
@@ -222,6 +245,10 @@ function sheets(report, opts) {
     { name: T('tuAccounts'), rows: accounts, widths: [32, 8, 16, 14, 14, 16, 16, 16] },
     { name: T('rpModels'), rows: models, widths: [30, 16] },
   ];
+  if ((report.byGroup || []).length) {
+    list.splice(3, 0, { name: T('rpGroups'), widths: [24, 50, 8, 16, 14, 14, 16, 16, 16], rows: [[T('sGroup'), T('rpAccounts'), T('tuTurns'), T('rpTotal'), T('tuInput'), T('tuOutput'), T('tuCache'), T('rpCacheWrite'), T('rpSub'), T('tuCost')],
+      ...report.byGroup.map((g) => [g.name || T('groupNone'), g.accounts.join(', '), g.total.turns, g.total.total, g.total.input, g.total.output, g.total.cacheRead, g.total.cacheWrite, g.total.sub, cost(g.total.cost)])] });
+  }
   if (report.topics) {
     list.push({ name: T('rpTopics'), widths: [18, 18, 44, 30, 22, 8, 14, 14, 80], rows: [[T('rpStarted'), T('chLast'), T('rpTopic'), T('tuAccount'), T('chProject'), T('tuTurns'), T('rpTotal'), T('tuOutput'), T('hFirst')],
       ...report.topics.map((c) => [new Date(c.first).toLocaleString(opts.locale), new Date(c.last).toLocaleString(opts.locale), c.title || '', names.get(c.owner) || c.account, c.cwd ? path.basename(c.cwd) : '', c.total.turns, c.total.total, c.total.output, c.firstMessage || ''])] });

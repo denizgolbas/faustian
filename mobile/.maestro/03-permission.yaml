@@ -1,0 +1,27 @@
+# The waiting permission question: the sheet, Later, then the card in the timeline answers it.
+appId: dev.faustian.mobile
+name: 03-permission
+---
+- launchApp
+- tapOn:
+    id: computer-row
+- tapOn: ".*Deli Recep.*"
+- extendedWaitUntil:
+    visible:
+      id: permission-later
+    timeout: 15000
+- assertVisible:
+    id: sheet-option-allow
+- tapOn:
+    id: permission-later
+- assertNotVisible:
+    id: permission-later
+- scrollUntilVisible:
+    element:
+      id: card-option-allow
+    direction: DOWN
+- tapOn:
+    id: card-option-allow
+- extendedWaitUntil:
+    visible: ".*the choice is kept in a store now.*"
+    timeout: 15000
