@@ -1,0 +1,289 @@
+// The shell page: draws Pano and keeps the top bar in the workbench (build/frame/) told.
+// Messages from the frame come only from window.top with the key faustianFrame; only navigation
+// intents are passed on to the extension.
+(function () {
+  'use strict';
+  const T0 = performance.now();
+  const vscode = acquireVsCodeApi();
+  const AREAS = ['pano', 'ajanlar', 'projeler', 'isler', 'kod'];
+  const TOP_ORIGIN = 'vscode-file://vscode-app';
+  const root = document.getElementById('root');
+  let state = null;
+  let frameSeen = false;
+  let painted = 0;
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = String(text); } return e; };
+  const toTop = (msg) => { try { window.top.postMessage(msg, TOP_ORIGIN); } catch { /* no top */ } };
+
+  function tellFrame() {
+    if (!state) { return; }
+    toTop({ faustianShell: 'state', area: state.area, drawn: state.drawn, badges: state.badges, accounts: state.accounts.map((a) => ({ label: a.label, used: a.used, color: a.color, tool: a.tool })) });
+  }
+
+  // --- Pano, as drawn in docs/plans/redesign/1-pano.html ---------------------------------------
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svg = (tag, attrs, kids = []) => { const e = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) { e.setAttribute(k, String(v)); } e.append(...kids); return e; };
+  const MAC = navigator.platform.startsWith('Mac');
+  const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  const TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'deepseek'];
+  const logo = (tool) => { const i = document.createElement('img'); if (TOOLS.includes(tool) && state.logoBase) { i.src = `${state.logoBase}${tool}.svg`; } i.alt = ''; return i; };
+  const initials = (name) => String(name).split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toLocaleUpperCase('tr');
+  const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const since = (ms) => { if (!ms) { return ''; } const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`; };
+  const tokensText = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : n >= 1e3 ? `${Math.round(n / 1e3)} B` : String(n);
+  const gb = (b) => (b / 1073741824).toFixed(1).replace('.', ',');
+
+  function av(c) {
+    const a = el('div', 'av', initials(c.name));
+    a.style.setProperty('--c', c.color);
+    const t = el('span', 'tool');
+    t.append(logo(c.tool));
+    a.append(t);
+    return a;
+  }
+  function line(values, color) {
+    const max = Math.max(1, ...values);
+    const pts = values.map((v, i) => `${Math.round((i * 84) / Math.max(1, values.length - 1))},${Math.round(27 - (v / max) * 22)}`).join(' ');
+    return svg('svg', { class: 'spark', viewBox: '0 0 84 30' }, [svg('polyline', { fill: 'none', style: `stroke:var(${color})`, 'stroke-width': 1.6, points: pts })]);
+  }
+  function columns(values) {
+    const max = Math.max(1, ...values);
+    const n = values.length;
+    return svg('svg', { class: 'spark', viewBox: '0 0 84 30' }, values.map((v, i) => {
+      const h = Math.max(3, Math.round((v / max) * 28));
+      return svg('rect', { x: Math.round(i * (84 / n)), y: 30 - h, width: 8, height: h, rx: 2, style: `fill:var(${i === n - 1 ? '--ember' : '--chart-track'})` });
+    }));
+  }
+  function stat(value, label, dot, chart) {
+    const c = el('div', 'card stat');
+    const left = el('div');
+    const l = el('div', 'l');
+    if (dot) { l.append(el('span', `dot ${dot}`)); }
+    l.append(document.createTextNode(label));
+    left.append(el('div', 'v', value), l);
+    c.append(left, chart);
+    return c;
+  }
+  function sec(title, count, dot, right) {
+    const h = el('div', 'sec');
+    const h2 = el('h2');
+    if (dot) { h2.append(el('span', `dot ${dot}`)); }
+    h2.append(document.createTextNode(title), document.createTextNode(' '), el('span', 'cnt', count));
+    h.append(h2);
+    if (right) { h.append(right); }
+    return h;
+  }
+  function btn(text, cls, onClick) {
+    const b = el('button', `btn sm ${cls || ''}`.trim(), text);
+    b.type = 'button';
+    if (onClick) { b.addEventListener('click', () => { b.disabled = true; onClick(); }); }
+    return b;
+  }
+  const who = (c) => [c.toolName, c.account, c.project].filter(Boolean).join(' · ');
+  const decide = (c, kind) => vscode.postMessage({ type: 'decide', chat: c.id, item: c.ask.item, kind });
+
+  function waitCard(c) {
+    const card = el('div', 'card waitcard');
+    const head = el('div', 'who');
+    const g = el('div', 'grow');
+    g.append(el('div', null, c.name), el('div', 'faint', who(c)));
+    g.firstChild.style.fontWeight = '600';
+    g.lastChild.style.fontSize = '11.5px';
+    head.append(av(c), g, el('span', 'tag wait', 'İZİN'));
+    card.append(head, el('div', 'what', c.ask.title || c.title));
+    if (c.ask.detail) { const box = el('div', 'cmdbox mono'); box.append(el('span', 'p', '$'), el('span', 'ell', c.ask.detail)); card.append(box); }
+    const acts = el('div', 'acts');
+    acts.append(btn('Bir kez izin ver', 'primary', () => decide(c, 'allow_once')), btn('Hep izin ver', '', () => decide(c, 'allow_always')), btn('Reddet', 'ghost', () => decide(c, 'reject_once')), el('span', 'grow'));
+    const go = btn('Sohbete git →', 'ghost'); go.addEventListener('click', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
+    acts.append(go);
+    card.append(acts);
+    return card;
+  }
+
+  const STATE_TAG = { permission: ['wait', 'BEKLİYOR'], running: ['run', 'ÇALIŞIYOR'], starting: ['run', 'BAŞLIYOR'], idle: ['idle', 'BOŞTA'], sleeping: ['idle', 'UYUYOR'], ended: ['idle', 'BİTTİ'], failed: ['idle', 'HATA'] };
+  function agentCard(c) {
+    const card = el('div', `card ag${c.state === 'ended' ? ' done' : ''}`);
+    const hd = el('div', 'hd');
+    const g = el('div', 'grow');
+    g.append(el('div', 'nm', c.name), el('div', 'sub', [c.model, c.account].filter(Boolean).join(' · ')));
+    const [tone, text] = STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
+    hd.append(av(c), g, el('span', `tag ${tone}`, text));
+    card.append(hd, el('div', 't', c.title || 'Yeni sohbet'));
+    const live = el('div', 'live');
+    const busy = c.state === 'running' || c.state === 'permission';
+    live.append(el('span', `dot ${c.state === 'permission' ? 'wait' : busy ? 'run' : 'idle'}`));
+    const lt = el('span', 'grow ell');
+    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else { lt.textContent = busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
+    live.append(lt);
+    card.append(live);
+    const trail = el('div', 'trail');
+    for (let i = 0; i < 14; i++) { trail.append(el('i', c.trail[i] || '')); }
+    card.append(trail);
+    const ft = el('div', 'ft');
+    if (c.project) { const ch = el('span', 'chip'); ch.append(svg('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, [svg('line', { x1: 6, y1: 3, x2: 6, y2: 15 }), svg('circle', { cx: 18, cy: 6, r: 3 }), svg('circle', { cx: 6, cy: 18, r: 3 }), svg('path', { d: 'M18 9a9 9 0 0 1-9 9' })]), document.createTextNode(c.project)); ft.append(ch); }
+    if (c.subagents) { ft.append(el('span', 'chip', `${c.subagents} alt ajan`)); }
+    ft.append(el('span', 'grow'), el('span', 'faint', since(c.since)));
+    card.append(ft);
+    card.addEventListener('dblclick', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
+    return card;
+  }
+
+  let projectFilter = '';
+  function pano(s) {
+    const main = el('div', 'main');
+    const left = el('div', 'left');
+    const now = new Date();
+    const busy = s.chats.filter((c) => c.state === 'running' || c.state === 'permission');
+    const waiting = s.chats.filter((c) => c.ask);
+    const projects = [...new Set(s.chats.map((c) => c.project).filter(Boolean))];
+    const hello = el('div', 'hello');
+    const hi = el('div');
+    const lineText = busy.length ? `${busy.length} ajan ${Math.max(1, new Set(busy.map((c) => c.project || '~')).size)} projede çalışıyor.${waiting.length ? ` ${waiting.length} tanesi seni bekliyor.` : ''}` : 'Şu an çalışan ajan yok.';
+    hi.append(el('h1', null, `${DAYS[now.getDay()]}, ${now.getDate()} ${MONTHS[now.getMonth()]}`), el('p', null, lineText));
+    const add = el('button', 'btn primary');
+    add.type = 'button';
+    const k = el('span', 'kbd', MAC ? '⌘J' : 'Ctrl+J');
+    k.className = 'kbd on-ember';
+    add.append(document.createTextNode('＋ Yeni ajan '), k);
+    add.addEventListener('click', () => vscode.postMessage({ type: 'newChat' }));
+    hello.append(hi, add);
+    left.append(hello);
+
+    const st = s.stats;
+    const stats = el('div', 'stats');
+    stats.append(
+      stat(busy.length, 'çalışıyor', 'run', line(st.hours, '--ok')),
+      stat(waiting.length, 'seni bekliyor', 'wait', line(st.waitHours || st.hours.map(() => 0), '--wait')),
+      stat(st.turns, 'tur bitti bugün', null, columns(st.hours)),
+      stat(tokensText(st.tokens), `token · ${st.accountsUsed} hesap`, null, line(st.tokenHours || st.hours, '--a-violet')),
+    );
+    left.append(stats);
+
+    const w = el('div');
+    w.append(sec('Seni bekliyor', waiting.length, 'wait', el('span', 'faint', s.phones ? 'Telefona da gönderildi' : '')));
+    const waits = el('div', 'waits');
+    if (!waiting.length) { waits.classList.add('one'); waits.append(el('div', 'empty', 'Şu an seni bekleyen bir ajan yok.')); }
+    for (const c of waiting) { waits.append(waitCard(c)); }
+    w.append(waits);
+    left.append(w);
+
+    const r = el('div');
+    const filters = el('div', 'row');
+    for (const p of ['', ...projects]) {
+      const ch = el('span', 'chip');
+      if (p === projectFilter) { ch.append(el('b', null, p || 'Tümü')); } else { ch.textContent = p || 'Tümü'; }
+      ch.addEventListener('click', () => { projectFilter = p; draw(); });
+      filters.append(ch);
+    }
+    r.append(sec('Çalışıyor', busy.length, 'run', projects.length ? filters : null));
+    const grid = el('div', 'grid');
+    const shown = s.chats.filter((c) => !projectFilter || c.project === projectFilter);
+    if (!shown.length) { grid.style.gridTemplateColumns = '1fr'; grid.append(el('div', 'empty', 'Açık sohbet yok. Yeni bir ajan başlat.')); }
+    for (const c of shown) { grid.append(agentCard(c)); }
+    r.append(grid);
+    left.append(r);
+
+    const right = el('aside', 'right');
+    // Hesaplar
+    const ap = el('div', 'panel rp');
+    ap.append(sec('Hesaplar', '', null, el('span', 'faint', '5 saat · hafta')));
+    ap.firstChild.lastChild.style.fontSize = '11.5px';
+    ap.firstChild.querySelector('.cnt').remove();
+    for (const a of s.accounts) {
+      const row = el('div', `acc${a.opens ? ' out' : ''}`);
+      const info = el('div');
+      const n = el('div', 'n');
+      const b = el('b', null, a.label); b.style.fontWeight = '500';
+      const side = el('span', null, a.opens ? `${DAYS[new Date(a.opens).getDay()]} ${hhmm(a.opens)}'de açılır` : a.signedIn ? a.plan : 'Oturum yok');
+      if (a.opens) { side.style.color = 'var(--err)'; }
+      n.append(b, side);
+      const bars = el('div', 'bars');
+      for (const v of [a.h5, a.week]) { const bar = el('div', 'bar'); const i = el('i'); i.style.width = `${v || 0}%`; i.style.background = a.opens ? 'var(--err)' : a.color; bar.append(i); bars.append(bar); }
+      info.append(n, bars);
+      row.append(logo(a.tool), info);
+      ap.append(row);
+    }
+    if (!s.accounts.length) { ap.append(el('div', 'faint', 'Hesap yok.')); }
+    // Sıradaki işler
+    const jp = el('div', 'panel rp');
+    jp.append(sec('Sıradaki işler', '', null, el('span', 'faint', 'Tümü →')));
+    jp.firstChild.querySelector('.cnt').remove();
+    jp.firstChild.lastChild.style.fontSize = '11.5px';
+    for (const j of s.jobs) {
+      const row = el('div', 'job');
+      const tm = el('span', 'tm', j.needsYou ? '!' : j.next ? hhmm(j.next) : '–');
+      if (j.needsYou) { tm.style.color = 'var(--wait)'; }
+      const g = el('div', 'grow');
+      g.append(el('div', null, j.name), el('div', 'faint', [j.account, j.folder, j.schedule].filter(Boolean).join(' · ')));
+      g.lastChild.style.fontSize = '11.5px';
+      row.append(tm, g, j.needsYou ? el('span', 'tag wait', 'SENİ') : el('span', `dot ${j.running ? 'run' : 'idle'}`));
+      jp.append(row);
+    }
+    if (!s.jobs.length) { jp.append(el('div', 'faint', 'Zamanlanmış iş yok.')); }
+    // Bilgisayarlar ve telefon
+    const mp = el('div', 'panel rp');
+    mp.append(sec('Bilgisayarlar ve telefon', ''));
+    mp.firstChild.querySelector('.cnt').remove();
+    const machine = (name, sub, on, here) => {
+      const row = el('div', 'mach');
+      const ic = el('div', 'ic');
+      ic.append(svg('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round' }, [svg('rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }), svg('line', { x1: 8, y1: 21, x2: 16, y2: 21 }), svg('line', { x1: 12, y1: 17, x2: 12, y2: 21 })]));
+      const g = el('div', 'grow');
+      const top = el('div', null, name);
+      if (here) { top.append(el('span', 'faint', ' · bu')); }
+      g.append(top, el('div', 'faint', sub));
+      g.lastChild.style.fontSize = '11.5px';
+      row.append(ic, g, el('span', `dot ${on ? 'run' : 'idle'}`));
+      return row;
+    };
+    mp.append(machine(s.machines.here, `${s.chats.length} ajan`, true, true));
+    for (const m of s.machines.others) { mp.append(machine(m.name, `${m.chats} ajan${m.can === 'manage' ? ' · yönetebilirsin' : ''}`, m.online)); }
+    // Bellek
+    const memp = el('div', 'panel rp');
+    const used = s.memory.total - s.memory.free;
+    memp.append(sec('Bellek', '', null, el('span', 'muted mono', `${gb(used)} / ${gb(s.memory.total)} GB`)));
+    memp.firstChild.querySelector('.cnt').remove();
+    const mem = el('div', 'mem');
+    const u = el('i'); u.style.width = `${Math.round((used / s.memory.total) * 100)}%`; u.style.background = 'var(--ember)';
+    const rest = el('i'); rest.style.flex = '1'; rest.style.background = 'var(--bg4)';
+    mem.append(u, rest);
+    const legend = el('div', 'legend');
+    const lg = el('span'); const sw = el('i'); sw.style.background = 'var(--ember)'; lg.append(sw, document.createTextNode('Kullanılan')); legend.append(lg);
+    memp.append(mem, legend);
+    right.append(ap, jp, mp, memp);
+    main.append(left, right);
+    return main;
+  }
+
+  function draw() {
+    const s = state;
+    // Pano is the only area drawn here (§7 step 1); it stays drawn while the editor's views are shown.
+    const page = pano(s);
+    root.replaceChildren(page);
+    if (!painted) { painted = performance.now() - T0; vscode.postMessage({ type: 'timing', painted: Math.round(painted) }); }
+  }
+
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (!d || typeof d !== 'object') { return; }
+    if ('faustianFrame' in d) {
+      // The top bar: only the workbench page itself, and only navigation.
+      if (e.source !== window.top) { return; }
+      if (d.faustianFrame === 'hello') { frameSeen = true; if (typeof d.mountedAt === 'number') { vscode.postMessage({ type: 'timing', mounted: d.mountedAt }); } tellFrame(); return; }
+      if (d.faustianFrame === 'area' && AREAS.includes(d.area)) { vscode.postMessage({ type: 'area', area: d.area, t: Number.isInteger(d.t) ? d.t : 0 }); }
+      if (d.faustianFrame === 'commandBar') { vscode.postMessage({ type: 'commandBar' }); }
+      if (d.faustianFrame === 'open' && ['accounts', 'computers', 'phone', 'bell', 'settings'].includes(d.what)) { vscode.postMessage({ type: 'openPart', what: d.what }); }
+      return;
+    }
+    // The extension (through the webview's host page).
+    if (e.source === window.top) { return; }
+    if (d.type === 'state') { state = d; draw(); tellFrame(); }
+  });
+
+  // The frame may not be listening yet: say hello until it answers (a few seconds at most).
+  let tries = 0;
+  const hello = () => { if (frameSeen || tries++ > 20) { return; } toTop({ faustianShell: 'hello' }); setTimeout(hello, 250); };
+  hello();
+  vscode.postMessage({ type: 'ready' });
+})();

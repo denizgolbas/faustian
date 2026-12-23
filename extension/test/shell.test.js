@@ -1,0 +1,144 @@
+// The Faustian shell (shell/window.js) over a stand-in for the editor's API: which area shows what,
+// how the tabs move the area, and the colour tokens (media/shared/tokens.css and the colours in
+// package.json). Run: node test/shell.test.js
+const fs = require('fs');
+const path = require('path');
+const Module = require('module');
+
+let passed = 0;
+let failed = 0;
+const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra === undefined ? '' : JSON.stringify(extra))); };
+const ROOT = path.join(__dirname, '..');
+const REPO = path.join(ROOT, '..');
+
+// ------------------------------------------------------------ the editor's API, stood in for
+
+class TabInputWebview { constructor(viewType) { this.viewType = viewType; } }
+class TabInputText { constructor(uri) { this.uri = uri; } }
+
+/** A window with tab groups, commands and webview panels; `ran` keeps the commands run, in order. */
+function fakeEditor(settings = {}) {
+  const ed = { ran: [], commands: new Map(), panels: [], tabListeners: [], settings: { 'faustian.shell.enabled': true, ...settings } };
+  const group = { tabs: [], activeTab: null, isActive: true, viewColumn: 1 };
+  ed.group = group;
+  /** Adds a tab, in front when `active`; a webview tab with `viewType`, else a text tab. */
+  ed.addTab = (label, viewType, active = true) => {
+    const tab = { label, input: viewType ? new TabInputWebview(`mainThreadWebview-${viewType}`) : new TabInputText({ path: `/${label}` }), group, get isActive() { return group.activeTab === tab; } };
+    group.tabs.push(tab);
+    if (active) { ed.activate(tab); }
+    return tab;
+  };
+  ed.activate = (tab) => { group.activeTab = tab; for (const fn of ed.tabListeners) { fn(); } };
+  ed.vscode = {
+    ViewColumn: { One: 1, Active: -1, Beside: -2 },
+    TabInputWebview, TabInputText,
+    Uri: { joinPath: (base, ...parts) => ({ fsPath: path.join(base.fsPath || '', ...parts), path: [base.path || '', ...parts].join('/') }), file: (p) => ({ fsPath: p, path: p }) },
+    commands: {
+      registerCommand: (id, fn) => { ed.commands.set(id, fn); return { dispose() {} }; },
+      executeCommand: async (id, ...args) => { ed.ran.push(args.length ? `${id} ${args.join(' ')}` : id); },
+    },
+    workspace: { getConfiguration: (section) => ({ get: (key) => ed.settings[`${section}.${key}`] }) },
+    window: {
+      registerWebviewPanelSerializer: () => ({ dispose() {} }),
+      showQuickPick: async () => undefined,
+      showTextDocument: async (uri) => { ed.ran.push(`show ${uri.path}`); },
+      tabGroups: {
+        get all() { return [group]; },
+        get activeTabGroup() { return group; },
+        onDidChangeTabs: (fn) => { ed.tabListeners.push(fn); return { dispose() {} }; },
+        close: async (tabs) => { for (const t of [].concat(tabs)) { group.tabs.splice(group.tabs.indexOf(t), 1); if (group.activeTab === t) { group.activeTab = group.tabs[0] || null; } } },
+      },
+      createWebviewPanel: (viewType, title) => {
+        const listeners = { message: [], dispose: [], state: [] };
+        const panel = {
+          viewType, title, active: true, visible: true, viewColumn: 1, posted: [],
+          webview: { html: '', options: {}, cspSource: 'fake:', asWebviewUri: (u) => u.path, postMessage: (m) => { panel.posted.push(m); return Promise.resolve(true); }, onDidReceiveMessage: (fn) => { listeners.message.push(fn); return { dispose() {} }; } },
+          reveal: () => { panel.revealed = (panel.revealed || 0) + 1; const t = group.tabs.find((x) => x.panel === panel); if (t) { ed.activate(t); } },
+          onDidChangeViewState: (fn) => { listeners.state.push(fn); return { dispose() {} }; },
+          onDidDispose: (fn) => { listeners.dispose.push(fn); return { dispose() {} }; },
+          dispose: () => { for (const fn of listeners.dispose) { fn(); } },
+          fromPage: (m) => { for (const fn of listeners.message) { fn(m); } },
+        };
+        const tab = ed.addTab(title, viewType);
+        tab.panel = panel;
+        ed.panels.push(panel);
+        return panel;
+      },
+    },
+  };
+  return ed;
+}
+
+let current = null;
+const resolve = Module._resolveFilename;
+const FAKE = path.join(__dirname, '__vscode_shell__.js');
+Module._resolveFilename = function (request, ...rest) { return request === 'vscode' ? FAKE : resolve.call(this, request, ...rest); };
+require.cache[FAKE] = { id: FAKE, filename: FAKE, loaded: true, exports: new Proxy({}, { get: (_, k) => current.vscode[k] }) };
+
+const { Shell, DRAWN } = require('../shell/window');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A shell in a fake editor, started; `deps` stands in for the extension's side. */
+async function started(settings) {
+  current = fakeEditor(settings);
+  const context = { subscriptions: [], extensionUri: { fsPath: ROOT, path: ROOT } };
+  const shell = new Shell(context, { summary: () => ({ chats: [], badges: {} }), log: () => {}, newChat: () => {}, decide: () => {}, openChat: () => {}, strings: () => ({}) });
+  shell.activate();
+  await sleep(250);
+  return { ed: current, shell };
+}
+
+async function main() {
+  // ---- step 1 of the migration: the shell draws Pano, the editor's views are the other areas
+  {
+    check('step 1: the shell draws Pano only', DRAWN.join() === 'pano', DRAWN);
+    const { ed, shell } = await started();
+    check('at start the shell opens on Pano', shell.area === 'pano' && ed.panels.length === 1 && ed.group.activeTab.panel === ed.panels[0], shell.area);
+    const state = ed.panels[0].posted.filter((m) => m.type === 'state').pop();
+    check('the page is told which areas it draws', state && state.drawn.join() === 'pano', state);
+    ed.ran.length = 0;
+    await shell.setArea('ajanlar');
+    check('Ajanlar opens the Chats view', ed.ran.includes('faustian.chats.focus'), ed.ran);
+    await shell.setArea('projeler');
+    check('Projeler opens the Projects container', ed.ran.includes('workbench.view.extension.faustian-projects'), ed.ran);
+    await shell.setArea('isler');
+    check('İşler opens the Jobs view', ed.ran.includes('faustian.jobs.focus'), ed.ran);
+    await shell.setArea('pano');
+    check('Pano closes the side bar and panel and shows the shell', ['workbench.action.closeSidebar', 'workbench.action.closePanel'].every((c) => ed.ran.includes(c)) && ed.group.activeTab.panel === ed.panels[0], ed.ran);
+    await sleep(250);
+    ed.addTab('notes.md');
+    check('a file tab coming to the front is Kod', shell.area === 'kod', shell.area);
+    ed.addTab('Chat', 'faustianChat');
+    check('a chat tab coming to the front is Ajanlar', shell.area === 'ajanlar', shell.area);
+  }
+  {
+    const { ed, shell } = await started({ 'faustian.shell.enabled': false });
+    check('with the setting off no shell opens', ed.panels.length === 0 && shell.panel === null);
+  }
+
+  // ---- colours: one list of tokens, read from the theme, never written by hand
+  {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const colors = new Map(pkg.contributes.colors.map((c) => [c.id, c.defaults]));
+    const css = fs.readFileSync(path.join(ROOT, 'media', 'shared', 'tokens.css'), 'utf8');
+    const tokens = [...css.matchAll(/--([a-z0-9-]+): var\(--vscode-(faustian-[A-Za-z0-9]+), (#[0-9a-f]+)\);/g)].map((m) => ({ name: m[1], id: m[2].replace('-', '.'), dark: m[3] }));
+    check('tokens.css maps every token to a colour Faustian contributes', tokens.length >= 40 && tokens.every((t) => colors.has(t.id)), tokens.filter((t) => !colors.has(t.id)).map((t) => t.id));
+    check('each token falls back to its dark default', tokens.every((t) => colors.get(t.id).dark === t.dark), tokens.filter((t) => colors.get(t.id) && colors.get(t.id).dark !== t.dark).map((t) => t.name));
+    check('every contributed shell colour has a light value', tokens.every((t) => /^#[0-9a-f]{6,8}$/.test(colors.get(t.id).light)));
+    const ink = tokens.find((t) => t.name === 'ember-ink');
+    check('--ember-ink is there, #c8461c in light (README open item 9)', ink && colors.get(ink.id).light === '#c8461c', ink);
+    // Colours written by hand: hex colours and rgb()/rgba() outside tokens.css. An account's own
+    // colour comes as data and is checked by the frame's schema, not written here.
+    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js'];
+    const handWritten = files.flatMap((f) => {
+      const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
+      return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);
+    });
+    check('no colour is written by hand in the shell or the frame', handWritten.length === 0, handWritten);
+  }
+
+  console.log(`\nshell: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });

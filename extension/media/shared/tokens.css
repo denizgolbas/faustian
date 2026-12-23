@@ -1,0 +1,54 @@
+/* Faustian's colour tokens, shared by the shell and the phone page (shell-architecture.md §5, Q4).
+   Each is a colour Faustian contributes to the editor (extension/package.json contributes.colors), so a
+   theme can set it and light and dark come from the active theme. The value after the comma is used
+   where the editor gives none (the phone page). Generated with the list in package.json: keep both alike
+   (test/shell.test.js checks). */
+:root {
+  --bg0: var(--vscode-faustian-bg0, #08080a);
+  --bg1: var(--vscode-faustian-bg1, #0e0e11);
+  --bg2: var(--vscode-faustian-bg2, #141418);
+  --bg3: var(--vscode-faustian-bg3, #1b1b21);
+  --bg4: var(--vscode-faustian-bg4, #23232a);
+  --line: var(--vscode-faustian-line, #ffffff0f);
+  --line2: var(--vscode-faustian-line2, #ffffff1a);
+  --tx: var(--vscode-faustian-tx, #ededf2);
+  --tx2: var(--vscode-faustian-tx2, #a3a3ad);
+  --tx3: var(--vscode-faustian-tx3, #6c6c78);
+  --ember: var(--vscode-faustian-ember, #ff6a3d);
+  --ember2: var(--vscode-faustian-ember2, #ff8f5e);
+  --ember-soft: var(--vscode-faustian-emberSoft, #ff6a3d1f);
+  --ember-ink: var(--vscode-faustian-emberInk, #ff6a3d);
+  --ember-on: var(--vscode-faustian-emberOn, #1b0b04);
+  --ok: var(--vscode-faustian-ok, #3ddc97);
+  --wait: var(--vscode-faustian-wait, #ffb547);
+  --err: var(--vscode-faustian-err, #ff6b6b);
+  --info: var(--vscode-faustian-info, #6ea8fe);
+  --a-violet: var(--vscode-faustian-aViolet, #a78bfa);
+  --a-teal: var(--vscode-faustian-aTeal, #2dd4bf);
+  --a-blue: var(--vscode-faustian-aBlue, #6ea8fe);
+  --a-pink: var(--vscode-faustian-aPink, #f472b6);
+  --a-lime: var(--vscode-faustian-aLime, #a3e635);
+  --a-amber: var(--vscode-faustian-aAmber, #fbbf24);
+  --top1: var(--vscode-faustian-top1, #0c0c0f);
+  --top2: var(--vscode-faustian-top2, #09090b);
+  --dot-idle: var(--vscode-faustian-dotIdle, #4a4a54);
+  --line-number: var(--vscode-faustian-lineNumber, #4a4a55);
+  --syn-keyword: var(--vscode-faustian-synKeyword, #ff8f5e);
+  --syn-function: var(--vscode-faustian-synFunction, #8fb8ff);
+  --syn-string: var(--vscode-faustian-synString, #b5e48c);
+  --syn-comment: var(--vscode-faustian-synComment, #5c5c68);
+  --syn-number: var(--vscode-faustian-synNumber, #f0c27b);
+  --tag-wait: var(--vscode-faustian-tagWait, #ffb5471f);
+  --tag-run: var(--vscode-faustian-tagRun, #3ddc971a);
+  --chart-track: var(--vscode-faustian-chartTrack, #3a3a44);
+  --trail-read: var(--vscode-faustian-trailRead, #4b5b78);
+  --trail-run: var(--vscode-faustian-trailRun, #3f7d63);
+  --bubble-text: var(--vscode-faustian-bubbleText, #d9d9e0);
+  --inline-code: var(--vscode-faustian-inlineCode, #ffb59a);
+  --shadow: var(--vscode-faustian-shadow, #00000099);
+  --mono: "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --sans: -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  --r1: 6px;
+  --r2: 10px;
+  --r3: 14px;
+}

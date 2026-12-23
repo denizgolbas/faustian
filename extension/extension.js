@@ -61,6 +61,8 @@ const AUTO_RELAY_LIMIT = 8;
 const statuses = new Map();
 /** Side panels, set in `activate`. @type {{accounts: SidePanel, previews: SidePanel}} */
 let panels = null;
+/** The Faustian shell (docs/plans/redesign/shell-architecture.md); set in `activate`. @type {import('./shell/window').Shell|null} */
+let shell = null;
 
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
 
@@ -1953,6 +1955,7 @@ function attachPanel(context, session, panel) {
     const title = tabTitle();
     if (session.state !== lastState || panel.title !== title) {
       const renamed = panel.title !== title;
+      if (session.state !== lastState && shell) { setTimeout(() => shell.refresh(), 0); }
       if (session.state !== lastState) { log('chat state', { chat: session.nickname, account: session.account.id, from: lastState, to: session.state, queued: session.queued.length }); }
       lastState = session.state;
       panel.title = title;
@@ -2095,6 +2098,104 @@ function html(webview, root) {
 </html>`;
 }
 
+/** What the shell shows: open chats, accounts with their fullest window, and the top bar's badges. */
+function shellSummary() {
+  const now = Date.now();
+  const kindOf = (item) => {
+    if (item.kind === 'permission') { return 'q'; }
+    const k = item.toolKind || 'other';
+    if (k === 'edit' || k === 'delete' || k === 'move') { return 'e'; }
+    if (k === 'execute') { return 'x'; }
+    return 'r';
+  };
+  const chatsNow = [...open.values()].map((o) => {
+    const ss = o.session;
+    const ask = ss.items.find((i) => i.kind === 'permission' && !i.decision);
+    const tools = ss.items.filter((i) => i.kind === 'tool' || i.kind === 'permission');
+    const lastTool = [...ss.items].reverse().find((i) => i.kind === 'tool');
+    const first = ss.items[0];
+    return {
+      id: ss.id, name: ss.nickname, title: titleOf(ss), state: ss.sleeping ? 'sleeping' : ss.state,
+      tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: TOOLS[ss.account.tool].name,
+      color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
+      model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
+      project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
+      since: first ? first.time : null,
+      last: ss.items.length ? ss.items[ss.items.length - 1].time || null : null,
+      ctx: ss.usage && ss.usage.size ? Math.round((ss.usage.used * 100) / ss.usage.size) : null,
+      links: linkedTo(ss).length,
+      live: ask ? { verb: 'İzin istiyor', what: String(ask.title || '').slice(0, 80) } : lastTool && lastTool.status !== 'completed' ? { verb: 'Çalışıyor', what: String(lastTool.title || '').slice(0, 80) } : null,
+      trail: tools.slice(-14).map(kindOf),
+      subagents: ss.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
+      ask: ask ? { item: ask.id, title: String(ask.title || '').slice(0, 120), detail: String(ask.detail || '').slice(0, 200) } : null,
+    };
+  });
+  const accounts = loadAccounts().map((a) => {
+    const status = statuses.get(a.id) || {};
+    const wins = status.windows || [];
+    const pct = (name) => { const w = wins.find((x) => x.name === name && !x.group); return w ? Math.min(100, Math.round(Number(w.percent) || 0)) : null; };
+    const used = Math.max(0, ...wins.map((w) => Number(w.percent) || 0));
+    const color = /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : TOOL_COLORS[a.tool] || '#ff6a3d';
+    const full = wins.find((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt);
+    return {
+      tool: a.tool, label: `${TOOLS[a.tool].name} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
+      used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('win7d') ?? pct('weekly') ?? null,
+      opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok',
+    };
+  }).slice(0, 8);
+  // Today's turns and tokens, and turns per hour over the last eight hours (Pano's small charts).
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const rows = tokenlog.readAll().filter((r) => Date.parse(r.at) >= dayStart.getTime());
+  const hours = Array.from({ length: 8 }, (_, i) => rows.filter((r) => { const h = Math.floor((now - Date.parse(r.at)) / 3600000); return h === 7 - i; }).length);
+  const tokens = rows.reduce((sum, r) => sum + ((r.tokens && Number(r.tokens.total)) || 0), 0);
+  const tokenHours = Array.from({ length: 8 }, (_, i) => rows.filter((r) => Math.floor((now - Date.parse(r.at)) / 3600000) === 7 - i).reduce((sum, r) => sum + ((r.tokens && Number(r.tokens.total)) || 0), 0));
+  const os = require('os');
+  const machines = machinesui.forChats();
+  return {
+    chats: chatsNow,
+    accounts,
+    badges: { ajanlar: chatsNow.filter((c) => c.state === 'permission').length },
+    stats: { turns: rows.length, tokens, accountsUsed: new Set(rows.map((r) => r.account)).size, hours, tokenHours },
+    machines: { here: os.hostname().replace(/\.local$/, '').slice(0, 40), others: machines ? machines.list.map((m) => ({ name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere })) : [] },
+    memory: { total: os.totalmem(), free: os.freemem() },
+    jobs: shellJobs,
+  };
+}
+
+/** The next jobs for Pano, asked from the hub now and then (it answers asynchronously). */
+let shellJobs = [];
+let shellJobsAt = 0;
+async function refreshShellJobs() {
+  if (Date.now() - shellJobsAt < 30000) { return; }
+  shellJobsAt = Date.now();
+  try {
+    const r = await jobsWindow.request('jobs.list', {}, 10000);
+    if (r && r.ok && Array.isArray(r.data)) {
+      shellJobs = r.data.map((j) => ({ name: String(j.name).slice(0, 60), account: String(j.account || '').slice(0, 40), folder: j.folder ? path.basename(j.folder) : '', schedule: String(j.schedule || '').slice(0, 40), next: j.next || null, needsYou: !!j.needsYou, running: (j.running || []).length }))
+        .sort((x, y) => (y.needsYou - x.needsYou) || ((x.next || Infinity) - (y.next || Infinity))).slice(0, 4);
+      if (shell) { shell.refresh(); }
+    }
+  } catch { /* the hub is not up yet */ }
+}
+
+/**
+ * Pano's "Bir kez izin ver": the first answer wins (multi-machine.md, *Several screens, one chat*), so a
+ * card already answered elsewhere is left as it is and Pano is redrawn with that.
+ */
+function shellDecide(chatId, itemId, kind = 'allow_once') {
+  const entry = [...open.values()].find((o) => o.session.id === chatId);
+  const item = entry && entry.session.items.find((i) => i.id === itemId && i.kind === 'permission');
+  if (!item || item.decision) { log('shell decide late', { chat: chatId }); if (shell) { shell.refresh(); } return; }
+  const pick = item.options.find((o) => o.kind === kind);
+  if (pick) { entry.session.decide(item.id, pick.id); }
+}
+
+/** "Sohbete git" from Pano: the chat's tab, which shows the workbench (Ajanlar's old view, §7 step 1). */
+function shellOpenChat(chatId) {
+  const entry = [...open.values()].find((o) => o.session.id === chatId);
+  if (entry && entry.panel && entry.panel.reveal) { entry.panel.reveal(entry.panel.viewColumn, false); }
+}
+
 function activate(context) {
   // In the snap, what the agents and tools start with is the user's environment, not the snap's.
   require('./snap').restoreEnv();
@@ -2130,6 +2231,11 @@ function activate(context) {
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
   log('activated', { version: context.extension.packageJSON.version });
   registerViewers(context, log);
+  shell = new (require('./shell/window').Shell)(context, {
+    summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
+    strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+  });
+  shell.activate();
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
   syncTabColor();
   context.subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(syncTabColor), vscode.window.tabGroups.onDidChangeTabGroups(syncTabColor));

@@ -204,5 +204,8 @@
   "cfg.jobs.agentsMayRun": "Agents may run jobs and cancel runs through Faustian Link. They never create, change or delete jobs.",
   "cfg.jobs.keepAwake": "Keep the computer awake while job runs are going. A closed lid still sleeps.",
   "cfg.jobs.quietHours": "Hours without system notifications from jobs, like `22:00-07:00`.",
-  "cfg.jobs.keepTranscriptsDays": "Days the transcripts of runs are kept; their history lines stay."
+  "cfg.jobs.keepTranscriptsDays": "Days the transcripts of runs are kept; their history lines stay.",
+  "cmd.shellOpen": "Open the Faustian Shell",
+  "cmd.shellCommandBar": "Faustian Command Bar",
+  "config.shellEnabled": "Open the new Faustian window at start-up: a top bar with Pano, Ajanlar, Projeler, İşler and Kod. Being built; off by default."
 }

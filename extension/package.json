@@ -12,7 +12,8 @@
   "main": "./extension.js",
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:faustianChat"
+    "onWebviewPanel:faustianChat",
+    "onWebviewPanel:faustian.shell"
   ],
   "contributes": {
     "commands": [
@@ -640,6 +641,16 @@
         "title": "%cmd.jobs.continueRun%",
         "category": "Faustian",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "faustian.shell.open",
+        "title": "%cmd.shellOpen%",
+        "category": "Faustian"
+      },
+      {
+        "command": "faustian.shell.commandBar",
+        "title": "%cmd.shellCommandBar%",
+        "category": "Faustian"
       }
     ],
     "keybindings": [
@@ -652,6 +663,18 @@
         "command": "faustian.searchChats",
         "key": "ctrl+alt+j",
         "mac": "cmd+alt+j"
+      },
+      {
+        "command": "faustian.shell.commandBar",
+        "key": "ctrl+k",
+        "mac": "cmd+k",
+        "when": "faustian.shellOn && (faustian.area != 'kod' || !(editorTextFocus || terminalFocus))"
+      },
+      {
+        "command": "faustian.newChat",
+        "key": "ctrl+j",
+        "mac": "cmd+j",
+        "when": "faustian.shellOn && faustian.area != 'kod'"
       }
     ],
     "menus": {
@@ -1544,6 +1567,11 @@
           "default": true,
           "description": "%cfg.mcp.agents%"
         },
+        "faustian.shell.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.shellEnabled%"
+        },
         "faustian.mcp.agentReach": {
           "type": "string",
           "enum": ["ask", "linked", "all"],
@@ -1772,6 +1800,426 @@
           "light": "#c2410c",
           "highContrast": "#ff8f5e",
           "highContrastLight": "#c2410c"
+        }
+      },
+      {
+        "id": "faustian.bg0",
+        "description": "Faustian shell: The window behind everything.",
+        "defaults": {
+          "dark": "#08080a",
+          "light": "#eeece8",
+          "highContrast": "#08080a",
+          "highContrastLight": "#eeece8"
+        }
+      },
+      {
+        "id": "faustian.bg1",
+        "description": "Faustian shell: Panels.",
+        "defaults": {
+          "dark": "#0e0e11",
+          "light": "#f7f6f3",
+          "highContrast": "#0e0e11",
+          "highContrastLight": "#f7f6f3"
+        }
+      },
+      {
+        "id": "faustian.bg2",
+        "description": "Faustian shell: Cards and boxes.",
+        "defaults": {
+          "dark": "#141418",
+          "light": "#ffffff",
+          "highContrast": "#141418",
+          "highContrastLight": "#ffffff"
+        }
+      },
+      {
+        "id": "faustian.bg3",
+        "description": "Faustian shell: Chips and buttons.",
+        "defaults": {
+          "dark": "#1b1b21",
+          "light": "#f1efeb",
+          "highContrast": "#1b1b21",
+          "highContrastLight": "#f1efeb"
+        }
+      },
+      {
+        "id": "faustian.bg4",
+        "description": "Faustian shell: Tracks and hovered chips.",
+        "defaults": {
+          "dark": "#23232a",
+          "light": "#e5e2dc",
+          "highContrast": "#23232a",
+          "highContrastLight": "#e5e2dc"
+        }
+      },
+      {
+        "id": "faustian.line",
+        "description": "Faustian shell: Hairlines.",
+        "defaults": {
+          "dark": "#ffffff0f",
+          "light": "#18161e14",
+          "highContrast": "#ffffff0f",
+          "highContrastLight": "#18161e14"
+        }
+      },
+      {
+        "id": "faustian.line2",
+        "description": "Faustian shell: Stronger lines.",
+        "defaults": {
+          "dark": "#ffffff1a",
+          "light": "#18161e26",
+          "highContrast": "#ffffff1a",
+          "highContrastLight": "#18161e26"
+        }
+      },
+      {
+        "id": "faustian.tx",
+        "description": "Faustian shell: Text.",
+        "defaults": {
+          "dark": "#ededf2",
+          "light": "#1c1b21",
+          "highContrast": "#ededf2",
+          "highContrastLight": "#1c1b21"
+        }
+      },
+      {
+        "id": "faustian.tx2",
+        "description": "Faustian shell: Quieter text.",
+        "defaults": {
+          "dark": "#a3a3ad",
+          "light": "#585763",
+          "highContrast": "#a3a3ad",
+          "highContrastLight": "#585763"
+        }
+      },
+      {
+        "id": "faustian.tx3",
+        "description": "Faustian shell: Faint text.",
+        "defaults": {
+          "dark": "#6c6c78",
+          "light": "#8b8a95",
+          "highContrast": "#6c6c78",
+          "highContrastLight": "#8b8a95"
+        }
+      },
+      {
+        "id": "faustian.ember",
+        "description": "Faustian shell: Faustian's accent: buttons, the selected tab.",
+        "defaults": {
+          "dark": "#ff6a3d",
+          "light": "#ff6a3d",
+          "highContrast": "#ff6a3d",
+          "highContrastLight": "#ff6a3d"
+        }
+      },
+      {
+        "id": "faustian.ember2",
+        "description": "Faustian shell: The light end of ember buttons.",
+        "defaults": {
+          "dark": "#ff8f5e",
+          "light": "#ff8f5e",
+          "highContrast": "#ff8f5e",
+          "highContrastLight": "#ff8f5e"
+        }
+      },
+      {
+        "id": "faustian.emberSoft",
+        "description": "Faustian shell: Ember behind text.",
+        "defaults": {
+          "dark": "#ff6a3d1f",
+          "light": "#ff6a3d21",
+          "highContrast": "#ff6a3d1f",
+          "highContrastLight": "#ff6a3d21"
+        }
+      },
+      {
+        "id": "faustian.emberInk",
+        "description": "Faustian shell: Text in ember on a surface.",
+        "defaults": {
+          "dark": "#ff6a3d",
+          "light": "#c8461c",
+          "highContrast": "#ff6a3d",
+          "highContrastLight": "#c8461c"
+        }
+      },
+      {
+        "id": "faustian.emberOn",
+        "description": "Faustian shell: Text on an ember button.",
+        "defaults": {
+          "dark": "#1b0b04",
+          "light": "#1b0b04",
+          "highContrast": "#1b0b04",
+          "highContrastLight": "#1b0b04"
+        }
+      },
+      {
+        "id": "faustian.ok",
+        "description": "Faustian shell: Working, done, added lines.",
+        "defaults": {
+          "dark": "#3ddc97",
+          "light": "#14a06b",
+          "highContrast": "#3ddc97",
+          "highContrastLight": "#14a06b"
+        }
+      },
+      {
+        "id": "faustian.wait",
+        "description": "Faustian shell: Waiting for you.",
+        "defaults": {
+          "dark": "#ffb547",
+          "light": "#c2810c",
+          "highContrast": "#ffb547",
+          "highContrastLight": "#c2810c"
+        }
+      },
+      {
+        "id": "faustian.err",
+        "description": "Faustian shell: Errors, a full account, removed lines.",
+        "defaults": {
+          "dark": "#ff6b6b",
+          "light": "#dc3f45",
+          "highContrast": "#ff6b6b",
+          "highContrastLight": "#dc3f45"
+        }
+      },
+      {
+        "id": "faustian.info",
+        "description": "Faustian shell: Information.",
+        "defaults": {
+          "dark": "#6ea8fe",
+          "light": "#2f6fdb",
+          "highContrast": "#6ea8fe",
+          "highContrastLight": "#2f6fdb"
+        }
+      },
+      {
+        "id": "faustian.aViolet",
+        "description": "Faustian shell: Account colour: violet.",
+        "defaults": {
+          "dark": "#a78bfa",
+          "light": "#7b5cf0",
+          "highContrast": "#a78bfa",
+          "highContrastLight": "#7b5cf0"
+        }
+      },
+      {
+        "id": "faustian.aTeal",
+        "description": "Faustian shell: Account colour: teal.",
+        "defaults": {
+          "dark": "#2dd4bf",
+          "light": "#0e9c8c",
+          "highContrast": "#2dd4bf",
+          "highContrastLight": "#0e9c8c"
+        }
+      },
+      {
+        "id": "faustian.aBlue",
+        "description": "Faustian shell: Account colour: blue.",
+        "defaults": {
+          "dark": "#6ea8fe",
+          "light": "#2f6fdb",
+          "highContrast": "#6ea8fe",
+          "highContrastLight": "#2f6fdb"
+        }
+      },
+      {
+        "id": "faustian.aPink",
+        "description": "Faustian shell: Account colour: pink.",
+        "defaults": {
+          "dark": "#f472b6",
+          "light": "#d93d8c",
+          "highContrast": "#f472b6",
+          "highContrastLight": "#d93d8c"
+        }
+      },
+      {
+        "id": "faustian.aLime",
+        "description": "Faustian shell: Account colour: lime.",
+        "defaults": {
+          "dark": "#a3e635",
+          "light": "#5c9a12",
+          "highContrast": "#a3e635",
+          "highContrastLight": "#5c9a12"
+        }
+      },
+      {
+        "id": "faustian.aAmber",
+        "description": "Faustian shell: Account colour: amber.",
+        "defaults": {
+          "dark": "#fbbf24",
+          "light": "#c2810c",
+          "highContrast": "#fbbf24",
+          "highContrastLight": "#c2810c"
+        }
+      },
+      {
+        "id": "faustian.top1",
+        "description": "Faustian shell: The top bar, upper end.",
+        "defaults": {
+          "dark": "#0c0c0f",
+          "light": "#faf9f7",
+          "highContrast": "#0c0c0f",
+          "highContrastLight": "#faf9f7"
+        }
+      },
+      {
+        "id": "faustian.top2",
+        "description": "Faustian shell: The top bar, lower end.",
+        "defaults": {
+          "dark": "#09090b",
+          "light": "#f3f2ee",
+          "highContrast": "#09090b",
+          "highContrastLight": "#f3f2ee"
+        }
+      },
+      {
+        "id": "faustian.dotIdle",
+        "description": "Faustian shell: The dot of an idle agent.",
+        "defaults": {
+          "dark": "#4a4a54",
+          "light": "#c3c2ca",
+          "highContrast": "#4a4a54",
+          "highContrastLight": "#c3c2ca"
+        }
+      },
+      {
+        "id": "faustian.lineNumber",
+        "description": "Faustian shell: Line numbers in code.",
+        "defaults": {
+          "dark": "#4a4a55",
+          "light": "#b5b4bd",
+          "highContrast": "#4a4a55",
+          "highContrastLight": "#b5b4bd"
+        }
+      },
+      {
+        "id": "faustian.synKeyword",
+        "description": "Faustian shell: Code: keywords.",
+        "defaults": {
+          "dark": "#ff8f5e",
+          "light": "#c2410c",
+          "highContrast": "#ff8f5e",
+          "highContrastLight": "#c2410c"
+        }
+      },
+      {
+        "id": "faustian.synFunction",
+        "description": "Faustian shell: Code: functions.",
+        "defaults": {
+          "dark": "#8fb8ff",
+          "light": "#2456c4",
+          "highContrast": "#8fb8ff",
+          "highContrastLight": "#2456c4"
+        }
+      },
+      {
+        "id": "faustian.synString",
+        "description": "Faustian shell: Code: strings.",
+        "defaults": {
+          "dark": "#b5e48c",
+          "light": "#2e7d32",
+          "highContrast": "#b5e48c",
+          "highContrastLight": "#2e7d32"
+        }
+      },
+      {
+        "id": "faustian.synComment",
+        "description": "Faustian shell: Code: comments.",
+        "defaults": {
+          "dark": "#5c5c68",
+          "light": "#9b9aa5",
+          "highContrast": "#5c5c68",
+          "highContrastLight": "#9b9aa5"
+        }
+      },
+      {
+        "id": "faustian.synNumber",
+        "description": "Faustian shell: Code: numbers.",
+        "defaults": {
+          "dark": "#f0c27b",
+          "light": "#a15c00",
+          "highContrast": "#f0c27b",
+          "highContrastLight": "#a15c00"
+        }
+      },
+      {
+        "id": "faustian.tagWait",
+        "description": "Faustian shell: Behind a waiting tag.",
+        "defaults": {
+          "dark": "#ffb5471f",
+          "light": "#c2810c1f",
+          "highContrast": "#ffb5471f",
+          "highContrastLight": "#c2810c1f"
+        }
+      },
+      {
+        "id": "faustian.tagRun",
+        "description": "Faustian shell: Behind a working tag.",
+        "defaults": {
+          "dark": "#3ddc971a",
+          "light": "#14a06b1a",
+          "highContrast": "#3ddc971a",
+          "highContrastLight": "#14a06b1a"
+        }
+      },
+      {
+        "id": "faustian.chartTrack",
+        "description": "Faustian shell: Chart columns before the last.",
+        "defaults": {
+          "dark": "#3a3a44",
+          "light": "#d4d1cb",
+          "highContrast": "#3a3a44",
+          "highContrastLight": "#d4d1cb"
+        }
+      },
+      {
+        "id": "faustian.trailRead",
+        "description": "Faustian shell: An agent's trail: reads.",
+        "defaults": {
+          "dark": "#4b5b78",
+          "light": "#b9c3d6",
+          "highContrast": "#4b5b78",
+          "highContrastLight": "#b9c3d6"
+        }
+      },
+      {
+        "id": "faustian.trailRun",
+        "description": "Faustian shell: An agent's trail: commands.",
+        "defaults": {
+          "dark": "#3f7d63",
+          "light": "#8fcfb0",
+          "highContrast": "#3f7d63",
+          "highContrastLight": "#8fcfb0"
+        }
+      },
+      {
+        "id": "faustian.bubbleText",
+        "description": "Faustian shell: Text of chat messages.",
+        "defaults": {
+          "dark": "#d9d9e0",
+          "light": "#2b2a31",
+          "highContrast": "#d9d9e0",
+          "highContrastLight": "#2b2a31"
+        }
+      },
+      {
+        "id": "faustian.inlineCode",
+        "description": "Faustian shell: Inline code in chat messages.",
+        "defaults": {
+          "dark": "#ffb59a",
+          "light": "#c8461c",
+          "highContrast": "#ffb59a",
+          "highContrastLight": "#c8461c"
+        }
+      },
+      {
+        "id": "faustian.shadow",
+        "description": "Faustian shell: Shadows.",
+        "defaults": {
+          "dark": "#00000099",
+          "light": "#14141e40",
+          "highContrast": "#00000099",
+          "highContrastLight": "#14141e40"
         }
       }
     ],

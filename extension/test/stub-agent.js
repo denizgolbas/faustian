@@ -6,6 +6,7 @@
 //   HANG                           never ends the turn, and ignores session/cancel
 //   USAGE: n                       reports n tokens for the turn
 //   FAIL: reason                   ends its reply with OUTCOME: failed: reason
+//   UPDATE: {json}                 sends that session update as it is (a tool call with a diff, …)
 // It logs what it saw (its pid, the system note, prompts, permission answers) as JSON lines to
 // $STUB_AGENT_LOG, so a test can check it.
 const fs = require('fs');
@@ -43,6 +44,7 @@ async function prompt(id, params) {
     if (cmd === 'USAGE') { usage = Number(arg) || 0; }
     if (cmd === 'FAIL') { fail = arg || 'stub failure'; }
     if (cmd === 'SLEEP') { await new Promise((r) => setTimeout(r, Number(arg) || 0)); }
+    if (cmd === 'UPDATE') { write({ method: 'session/update', params: { sessionId, update: JSON.parse(arg) } }); }
     if (cmd === 'HANG') { me.hang = true; log('hanging'); return; }
     if (cmd === 'PERMIT') {
       const toolCall = JSON.parse(arg);

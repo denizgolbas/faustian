@@ -1,0 +1,83 @@
+/* Faustian's top bar, as drawn in docs/plans/redesign (faustian.css .top, .spaces, .cmd, .rings, .iconbtn). */
+
+.faustian-left { display: flex; align-items: center; height: 100%; -webkit-app-region: no-drag; position: relative; z-index: 2500; flex-shrink: 0; }
+.faustian-brand { display: flex; align-items: center; gap: 9px; font: 600 13px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; letter-spacing: .01em; color: var(--vscode-faustian-tx); -webkit-app-region: drag; }
+.faustian-brand img { width: 22px; height: 22px; display: block; }
+.faustian-top {
+  display: flex; gap: 2px; padding: 3px; margin-left: 18px; box-sizing: border-box; align-self: center;
+  background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line); border-radius: 10px;
+}
+.faustian-tab {
+  all: unset; display: flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 7px; cursor: default;
+  font: 500 12.5px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; color: var(--vscode-faustian-tx2); white-space: nowrap; line-height: 18px;
+}
+.faustian-tab:hover { color: var(--vscode-faustian-tx); }
+.faustian-tab.on { background: var(--vscode-faustian-bg4); color: var(--vscode-faustian-tx); box-shadow: 0 1px 0 color-mix(in srgb, var(--vscode-faustian-tx) 5%, transparent) inset, 0 1px 2px var(--vscode-faustian-shadow); }
+.faustian-tab:focus-visible { outline: 1px solid var(--vscode-faustian-ember); outline-offset: -1px; }
+.faustian-badge { font-size: 10.5px; line-height: 15px; background: var(--vscode-faustian-ember); color: var(--vscode-faustian-emberOn); border-radius: 9px; padding: 0 5px; font-weight: 700; }
+.faustian-badge[hidden] { display: none; }
+.monaco-workbench .part.titlebar .titlebar-left { flex-shrink: 0; overflow: visible; }
+/* macOS draws its window lights over the left of the title bar, except in full screen. */
+.monaco-workbench.mac:not(.fullscreen) .faustian-left { margin-left: 78px; }
+.monaco-workbench:not(.mac) .faustian-left { margin-left: 14px; }
+
+.faustian-right { display: flex; align-items: center; gap: 10px; margin-right: 14px; -webkit-app-region: no-drag; position: relative; z-index: 2500; }
+.faustian-rings {
+  all: unset; display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; border-radius: 10px;
+  background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line); cursor: default;
+}
+.faustian-rings:hover { background: var(--vscode-faustian-bg4); }
+.faustian-ringset { display: flex; gap: 4px; }
+.faustian-ring {
+  width: 24px; height: 24px; border-radius: 50%; position: relative; display: grid; place-items: center;
+  background: conic-gradient(var(--ring) 0 var(--used), var(--vscode-faustian-bg4) 0);
+}
+.faustian-ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--vscode-faustian-bg2); }
+.faustian-rings:hover .faustian-ring::after { background: var(--vscode-faustian-bg4); }
+.faustian-ring img { width: 11px; height: 11px; position: relative; z-index: 1; display: block; }
+.faustian-lbl { font: 11.5px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; color: var(--vscode-faustian-tx2); margin-left: 4px; }
+.faustian-iconbtn {
+  all: unset; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; box-sizing: border-box;
+  color: var(--vscode-faustian-tx2); border: 1px solid transparent; cursor: default;
+}
+.faustian-iconbtn:hover, .faustian-iconbtn.on { background: var(--vscode-faustian-bg3); border-color: var(--vscode-faustian-line); }
+.faustian-iconbtn svg { width: 16px; height: 16px; }
+.faustian-iconbtn:focus-visible, .faustian-rings:focus-visible { outline: 1px solid var(--vscode-faustian-ember); }
+
+/* Area switch, plan A: the shell is one editor tab. In the shell's areas every tab is hidden but the
+   row keeps its height (the editor computes layout in script, so nothing may change size); in Kod the
+   shell's own tab is hidden. */
+.monaco-workbench.faustian-area-shell .editor-group-container > .title .tabs-container > .tab { visibility: hidden !important; }
+.monaco-workbench.faustian-area-shell .editor-group-container > .title .editor-actions { visibility: hidden !important; }
+.monaco-workbench.faustian-area-kod .tabs-container > .tab[aria-label^="Faustian,"],
+.monaco-workbench.faustian-area-kod .tabs-container > .tab[aria-label="Faustian"] { display: none !important; }
+
+/* The shell's page over the whole window under the top bar (see fill() in faustian-frame.js). */
+.faustian-fill {
+  position: fixed !important; top: var(--faustian-top, 35px) !important; left: 0 !important;
+  width: 100vw !important; height: calc(100vh - var(--faustian-top, 35px)) !important;
+  clip-path: none !important; z-index: 40 !important;
+}
+
+/* With the shell on, the title bar is Faustian's: its command bar instead of the editor's search box
+   and layout buttons. */
+.monaco-workbench.faustian-shell-on .part.titlebar .titlebar-center .window-title { display: none !important; }
+.monaco-workbench.faustian-shell-on .part.titlebar .titlebar-right .action-toolbar-container { display: none !important; }
+.faustian-cmd { display: none; }
+.monaco-workbench.faustian-shell-on .faustian-cmd {
+  all: unset; display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 34px; width: min(560px, 100%); padding: 0 12px;
+  background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line2); border-radius: 10px; color: var(--vscode-faustian-tx3); cursor: default;
+  font: 13px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; -webkit-app-region: no-drag; position: relative; z-index: 2500;
+}
+.faustian-cmd:hover { border-color: color-mix(in srgb, var(--vscode-faustian-tx) 16%, transparent); color: var(--vscode-faustian-tx2); }
+.faustian-cmd:focus-visible { outline: 1px solid var(--vscode-faustian-ember); }
+.faustian-spark { color: var(--vscode-faustian-ember); font-size: 14px; }
+.faustian-cmd-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.faustian-kbd { font-size: 11px; color: var(--vscode-faustian-tx3); border: 1px solid var(--vscode-faustian-line2); border-radius: 5px; padding: 1px 6px; background: var(--vscode-faustian-bg1); }
+/* The editor's own title bar background, as the mockups' top bar. */
+.monaco-workbench.faustian-shell-on .part.titlebar { background: linear-gradient(var(--vscode-faustian-top1), var(--vscode-faustian-top2)) !important; border-bottom: 1px solid var(--vscode-faustian-line); }
+/* The editor's menu bar and window icon (Windows, Linux) give way to the bar; the menu stays on Alt. */
+.monaco-workbench.faustian-shell-on .part.titlebar .titlebar-left > .window-appicon, .monaco-workbench.faustian-shell-on .part.titlebar .titlebar-left > .menubar { display: none !important; }
+
+/* Nothing of the bar without the shell (faustian.shell.enabled off): the editor looks as before. */
+html:not(.faustian-frame-on) .faustian-left, html:not(.faustian-frame-on) .faustian-right { display: none !important; }
