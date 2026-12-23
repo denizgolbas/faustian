@@ -57,6 +57,10 @@
 .m-agent { margin: 12px 18px 0; padding: 10px 12px; border-radius: 11px; border: 1px solid color-mix(in srgb, var(--a-violet) 30%, transparent); background: linear-gradient(90deg, color-mix(in srgb, var(--a-violet) 8%, transparent), transparent 70%), var(--bg2); display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
 .m-agent[hidden] { display: none; }
 .m-agent b { font-weight: 600; }
+.m-agent .m-who { all: unset; font-weight: 600; color: var(--tx); cursor: default; }
+.m-agent .m-who:hover { text-decoration: underline; }
+.m-agent .m-who:focus-visible { outline: 1px solid var(--ember); }
+.m-agent .btn:disabled { opacity: .5; }
 
 .m-ed { margin: 12px 18px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg0); overflow: auto; flex: 1; min-height: 0; }
 .m-ed .bar2 { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg1); font-size: 11.5px; color: var(--tx3); position: sticky; top: 0; z-index: 2; }
@@ -69,6 +73,8 @@
 .m-src .im { color: var(--syn-function); }
 .m-src .cm2 { color: var(--syn-comment); }
 .m-src .bt { color: var(--syn-string); }
+.m-src .ins { background: color-mix(in srgb, var(--a-violet) 9%, transparent); box-shadow: inset 2px 0 0 var(--a-violet); }
+.m-src .by { font: 11px var(--sans); color: var(--a-violet); margin-left: 14px; }
 .m-ta { position: absolute; inset: 0 0 auto 0; width: 100%; padding-left: 56px; box-sizing: border-box; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: var(--ember); white-space: pre; }
 .m-ta::selection { background: var(--ember-soft); color: transparent; }
 .m-body:empty { display: none; }

@@ -29,7 +29,7 @@ w(path.join(tmp, '.claude', 'CLAUDE.md'), '# genel\n');
 let refreshed = 0;
 let opened = null;
 const chats = [
-  { id: 'c1', name: 'Old Ned', tool: 'claude', toolName: 'Claude Code', account: 'İş', color: '#a78bfa', cwd: P, startedAt: 1000, edits: [{ path: path.join(P, 'CLAUDE.md'), time: 2000, added: 2 }] },
+  { id: 'c1', name: 'Old Ned', tool: 'claude', toolName: 'Claude Code', account: 'İş', color: '#a78bfa', cwd: P, startedAt: 1000, edits: [{ path: path.join(P, 'CLAUDE.md'), time: 2000, added: 2, call: 't1', said: 'para kuralını unutma', oldText: '@AGENTS.md\n', newText: '@AGENTS.md\n\n- Para yalnız `Money` ile.\n' }] },
   { id: 'c2', name: 'Chatty Kate', tool: 'codex', toolName: 'Codex', account: 'İş', color: '#2dd4bf', cwd: path.join(P, 'app'), startedAt: Date.now() + 60000, edits: [] },
   { id: 'c3', name: 'Elsewhere', tool: 'claude', toolName: 'Claude Code', account: 'İş', color: '#a78bfa', cwd: path.join(tmp, 'other'), startedAt: 1, edits: [] },
 ];
@@ -54,6 +54,8 @@ const page = new NotesPage({
   check('the last change an open agent made is shown', d.file.editedBy && d.file.editedBy.name === 'Old Ned' && d.file.editedBy.added === 2);
   check('it costs about a token every four characters, and AGENTS.md comes with it', d.file.cost.some((c) => c.label === 'AGENTS.md') && d.file.tokens === Math.round(d.file.text.length / 4));
   check('the imports are named', d.file.imports.includes('AGENTS.md'));
+  check('the strip says what the user had said and that it can be undone', d.file.editedBy.said === 'para kuralını unutma' && d.file.editedBy.undoable === true && d.file.editedBy.call === 't1', d.file.editedBy);
+  check('the line the agent added is named at its end', d.file.marks.length === 1 && d.file.marks[0].line === 5 && d.file.marks[0].name === 'Old Ned', d.file.marks);
 
   // The page names files by id only.
   const before = fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8');
@@ -86,6 +88,25 @@ const page = new NotesPage({
   await page.onMessage({ op: 'openChat', chat: 'c1' });
   check('an agent opens its chat', opened === 'c1');
   check('changes redraw the page', refreshed > 3);
+
+  // An agent's edit undone from the strip, and kept.
+  const claudeId = page.data().groups[0].items.find((i) => i.name === 'CLAUDE.md').id;
+  await page.onMessage({ op: 'open', id: claudeId });
+  const withEdit = fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8');
+  await page.onMessage({ op: 'undo', id: claudeId, chat: 'c2', call: 't1' });
+  check('an edit of another chat is not undone', fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8') === withEdit);
+  await page.onMessage({ op: 'undo', id: 'n999', chat: 'c1', call: 't1' });
+  check('undo names the open file only', fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8') === withEdit);
+  const undone = await page.onMessage({ op: 'undo', id: claudeId, chat: 'c1', call: 't1' });
+  const after = fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8');
+  check('Geri al puts the old text back and keeps what came after', undone && undone.ok && !after.includes('Para yalnız') && after.includes('@AGENTS.md\n') && after.endsWith('- yeni\n'), after);
+  check('an undone edit is no longer offered, nor its lines named', page.data().file.editedBy === null && page.data().file.marks.length === 0);
+  chats[0].edits.push({ path: path.join(P, 'CLAUDE.md'), time: 3000, added: 1, call: 't2', oldText: 'yok olan metin', newText: 'burada olmayan metin' });
+  check('an edit whose text is gone cannot be undone', page.data().file.editedBy.undoable === false);
+  const refused = await page.onMessage({ op: 'undo', id: claudeId, chat: 'c1', call: 't2' });
+  check('and undoing it changes nothing', refused && refused.ok === false && fs.readFileSync(path.join(P, 'CLAUDE.md'), 'utf8') === after);
+  await page.onMessage({ op: 'keep', chat: 'c1', call: 't2' });
+  check('Tut closes the strip', page.data().file.editedBy === null);
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\nshell-notes: ${passed} passed, ${failed} failed`);
