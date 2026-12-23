@@ -566,7 +566,7 @@ async function act(name, node) {
     }
     case 'addChild': {
       const title = await vscode.window.showInputBox({ title: t('wiAddChild'), prompt: t('wiAddChildPrompt', it.title), ignoreFocusOut: true });
-      if (title && title.trim()) { show(await call('items.create', { project: p.id, parent: it.id, items: [{ title: title.trim() }] })); }
+      if (title && title.trim()) { show(await call('items.create', { project: p.id, parent: it.id, ...(node.draft === true ? { draft: true } : {}), items: [{ title: title.trim() }] })); }
       return;
     }
     case 'breakDown': plan({ p, it }); return;

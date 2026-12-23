@@ -519,7 +519,8 @@
     walk(f.id, 1);
     if (!P.children(f.id, true).length) { body.append(d('pj-empty', `Henüz öğe yok. ${isRoot ? '+ Alt proje' : '+ Öğe'} ile ekle, ya da ✦ Planla ile bir planlayıcı ajana böldür.`)); }
     const addRow = d('tr dim add clk', d('ti', s('tw'), s('num'), s('tx', isRoot ? '+ Alt proje ya da öğe ekle…' : '+ Öğe ekle…')), s(''), s(''), s(''), s(''));
-    addRow.addEventListener('click', () => act('addChild', f));
+    // An item added here is a draft like the planner's: Planla draws only drafts.
+    addRow.addEventListener('click', () => act('addChild', f, { draft: true }));
     body.append(addRow);
     cen.append(body);
     return [pnav(), cen, queueColumn()];
@@ -939,7 +940,8 @@
   /** The planner's questions with options (4c): pick one per question, then send the answers. */
   const picks = new Map();
   function choiceCard(it, m, n) {
-    const key = `${it.id}:${n}`;
+    // Keyed by the message itself (its time and questions), not its place: the list is a sliding window.
+    const key = `${it.id}:${m.time || n}:${m.choices.map((c) => c.q).join('|')}`;
     const got = picks.get(key) || {};
     const card = d('choice');
     m.choices.forEach((c, qi) => {

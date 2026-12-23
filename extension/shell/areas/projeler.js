@@ -556,6 +556,8 @@ class ProjelerArea {
         if (!tg || !ACTS.includes(m.name)) { return; }
         const node = { p: tg.p, it: tg.it || undefined };
         if (m.name === 'answer') { if (typeof m.text !== 'string' || !m.text.trim()) { return; } node.text = m.text.slice(0, 8000); }
+        // "+ Öğe ekle" in Planla adds a draft, which Planla shows (it draws only drafts).
+        if (m.name === 'addChild' && m.draft === true) { node.draft = true; }
         // Yeniden aç from the review page brings its comment; without one the window asks for it.
         if (m.name === 'reopen' && typeof m.text === 'string' && m.text.trim()) { node.comment = m.text.slice(0, 8000); }
         run(() => wi.act(m.name, node));
