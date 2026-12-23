@@ -99,9 +99,20 @@ function refreshSoon() {
 }
 
 function updateDescription() {
-  if (!panel || !panel.view) { return; }
+  if (!panel) { return; }
+  // Kod's Docker tab counts the running containers on its tab (5-kod "Docker 3").
+  const running = service ? service.containers().filter((c) => c.state === 'running').length : 0;
+  for (const v of panel.others) { v.badge = running ? { value: running, tooltip: t('dkRunning', running) } : undefined; }
+  if (!panel.view) { return; }
   const e = service && service.engine;
   panel.view.description = e ? (e.state === 'running' ? require('./docker/engines').label(e) : `${e.product || e.name} · ${t('dkStopped')}`) : '';
+}
+
+/** Kod's Docker tab in the bottom panel (shell/kod.js): the same page as the Docker view. */
+function kodView(view) {
+  if (!panel) { return; }
+  panel.addView(view);
+  updateDescription();
 }
 
 function failed(err) {
@@ -553,4 +564,4 @@ async function linkCall(op, args, grants) {
 const getService = () => service;
 const wantStats = (source, ids) => { if (service) { service.want(source, ids); } };
 
-module.exports = { activate, linkCall, getService, wantStats };
+module.exports = { activate, linkCall, getService, wantStats, kodView };
