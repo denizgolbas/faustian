@@ -22,7 +22,9 @@ const link = () => new Promise((resolve) => {
 });
 
 async function main() {
-  const fake = spawn(process.execPath, [path.join(__dirname, 'fake-computer.js'), '--link-port', String(LINK_PORT)], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // A fixed name, so the first flow can check that the phone took this computer (and no screenshot
+  // shows the name of the Mac it runs on).
+  const fake = spawn(process.execPath, [path.join(__dirname, 'fake-computer.js'), '--link-port', String(LINK_PORT), '--name', 'Demo Mac'], { stdio: ['ignore', 'ignore', 'inherit'] });
   const done = (code) => { try { fake.kill(); } catch { /* gone */ } process.exit(code); };
   process.on('SIGINT', () => done(130));
   let first = null;
