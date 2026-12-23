@@ -623,6 +623,41 @@ async function act(name, node) {
 
 function openItemPage(p, it) { pages.openItem(p, it); }
 
+/**
+ * Starts several items, each in its own worktree and chat: `list` is `[{ it, account? }]` (an
+ * account id). Items without an account get the one picked once for all of them. Stops at the
+ * first that fails and says why.
+ */
+async function startMany(p, list) {
+  let picked = null;
+  let started = 0;
+  for (const { it, account: id } of list) {
+    let account = id ? host.accounts().find((a) => a.id === id) : null;
+    if (!account) {
+      if (!picked) { picked = await pickAccount(p, it, t('wiStartAccount', list.length > 1 ? `${list.length}` : it.title)); }
+      account = picked;
+    }
+    if (!account || !canStart(account)) { break; }
+    const r = await call('item.start', { project: p.id, item: it.id, account: account.id });
+    if (!r.ok) { vscode.window.showWarningMessage(r.error); break; }
+    openItemChat(account, r.data);
+    started++;
+  }
+  log('items started together', { project: p.id, asked: list.length, started });
+  return started;
+}
+
+/** Opens an item's last chat of a role (worker, planner, reviewer), resuming it when it is closed. */
+async function openRoleChat(p, it, role) {
+  const chats = ((it.runtime && it.runtime.chats) || []).filter((c) => c.role === role);
+  const chat = chats[chats.length - 1];
+  if (!chat) { return null; }
+  const cwd = role === 'worker' && it.runtime.worktree ? it.runtime.worktree : p.folder;
+  const session = await host.resumeChat(chat.account, chat.sessionId, cwd);
+  if (!session) { vscode.window.showWarningMessage(t('wiChatGone')); }
+  return session;
+}
+
 // ---------------------------------------------------------------- the end of a turn
 
 /** Where a chat is bound: `{ p, it, chat }`, or null. */
@@ -692,4 +727,4 @@ async function turnEnded(session, reply) {
 
 const countItems = (list) => list.reduce((n, x) => n + 1 + countItems(x.children || []), 0);
 
-module.exports = { init, turnEnded, projects, act, onChange };
+module.exports = { init, turnEnded, projects, act, onChange, startMany, openRoleChat, newProject, call: (op, args) => call(op, args) };
