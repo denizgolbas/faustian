@@ -116,12 +116,21 @@ function setup() {
 }
 
 function cli(...args) {
-  const out = execFileSync(process.execPath, [CLI, ...args, '--json'], { env: process.env, encoding: 'utf8', timeout: 60000 });
+  let out;
+  // A run that is skipped exits non-zero; its answer is still the JSON it printed.
+  try { out = execFileSync(process.execPath, [CLI, ...args, '--json'], { env: process.env, encoding: 'utf8', timeout: 60000 }); } catch (err) { out = String(err.stdout || err.message); }
   try { return JSON.parse(out.trim().split('\n').pop()); } catch { return out; }
 }
 
 function play() {
   if (!process.env.STUB_AGENT_SCENARIOS) { console.log('scene: note: Faustian must run with STUB_AGENT_SCENARIOS for the jobs to do anything'); }
+  // The scene's accounts have no sign-in, so the window reads them as signed out and a job would be
+  // skipped; just before the runs they are written as signed in, with no usage known.
+  const quota = path.join(JOBS, 'quota.json');
+  let readings = {};
+  try { readings = JSON.parse(fs.readFileSync(quota, 'utf8')); } catch { /* none yet */ }
+  for (const [id] of ACCOUNTS) { readings[id] = { at: Date.now(), auth: 'ok', windows: [] }; }
+  fs.writeFileSync(quota, JSON.stringify(readings));
   console.log('scene: Sabah PR özeti', JSON.stringify(cli('job', 'run', 'sabah-pr-ozeti')));
   console.log('scene: Haftalık sürüm notu', JSON.stringify(cli('job', 'run', 'haftalik-surum-notu')));
   console.log('scene: playing; pick İşler in the top bar.');
