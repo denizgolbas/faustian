@@ -17,12 +17,35 @@ name: 01-pair
       visible: "Open|Aç"
     commands:
       - tapOn: "Open|Aç"
-# The computer approved: its chats, the one waiting first, and the accounts' limits.
+# The computer approved: after the first pairing the app asks about notifications, with the
+# computer's name (scripts/e2e.js names it Demo Mac). Not now: that is left for the settings.
+- extendedWaitUntil:
+    visible:
+      id: notify-later
+    timeout: 30000
+- assertVisible: ".*Demo Mac.*"
+- tapOn:
+    id: notify-later
+# Şimdi: what waits on the computer comes from it, Deli Recep's permission first; Uzun Hasan works.
 - extendedWaitUntil:
     visible: ".*Deli Recep.*"
     timeout: 30000
+- assertVisible:
+    id: now-waiting
 - assertVisible: ".*Uzun Hasan.*"
-- assertVisible: ".*Varyemez Temel.*"
 - assertVisible:
     id: new-agent
-- assertVisible: ".*Claude Code Work.*"
+# The computer is there and online.
+- tapOn:
+    id: computers
+- assertVisible:
+    id: computer-row
+- assertVisible: ".*Demo Mac.*"
+- tapOn:
+    id: computer-row
+# The accounts and their limits, as the computer reads them.
+- tapOn:
+    id: tab-hesaplar
+- extendedWaitUntil:
+    visible: ".*Claude Work.*"
+    timeout: 15000

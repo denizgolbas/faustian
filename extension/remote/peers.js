@@ -911,7 +911,7 @@ function create(hub) {
     let answer = await hub.ask(win, { kind: 'machineAccounts' });
     if (!answer.ok) { answer = await hub.ask(win, { kind: 'accounts' }); }
     if (!answer.ok) { return answer; }
-    const clean = (a) => ({ id: String(a.id), tool: a.tool || '', toolName: a.toolName || '', label: a.label || '', color: a.color || '', group: String(a.group || '').slice(0, 40), signedIn: a.signedIn !== false, plan: a.plan || '', usage: Array.isArray(a.usage) ? a.usage.slice(0, 6).map((w) => ({ name: String(w.name || ''), percent: Number(w.percent) || 0, resetsAt: Number(w.resetsAt) || 0 })) : [], canStart: grantsOf.accountAllowed(l.grants, String(a.id)) });
+    const clean = (a) => ({ id: String(a.id), tool: a.tool || '', toolName: a.toolName || '', label: a.label || '', color: a.color || '', group: String(a.group || '').slice(0, 40), signedIn: a.signedIn !== false, plan: a.plan || '', ...(a.balanceEmpty ? { balanceEmpty: true, balance: String(a.balance || '').slice(0, 60), balanceNote: String(a.balanceNote || '').slice(0, 120) } : {}), usage: Array.isArray(a.usage) ? a.usage.slice(0, 6).map((w) => ({ name: String(w.name || ''), percent: Number(w.percent) || 0, resetsAt: Number(w.resetsAt) || 0 })) : [], canStart: grantsOf.accountAllowed(l.grants, String(a.id)) });
     return { ok: true, data: (answer.data || []).map(clean) };
   }
 

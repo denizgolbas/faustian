@@ -9,6 +9,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const balance = require('../../balance');
 
 const HOME = os.homedir();
 const MAX = { text: 200000, short: 400, data: 40 * 1024 * 1024 };
@@ -25,6 +26,8 @@ const CHAT_KINDS = {
   steerQueued: (m) => int(m.index),
   autoApprove: () => true,
   signin: (m) => str(m.item),
+  balanceFree: (m) => str(m.item),
+  balanceOther: (m) => str(m.item) && str(m.account),
   link: (m) => str(m.peer),
   mcpRefresh: () => true,
   handover: (m) => str(m.account),
@@ -706,12 +709,15 @@ class Ajanlar {
       const seen = this.optionsSeen.get(`a:${a.id}`) || this.optionsSeen.get(`t:${a.tool}`) || null;
       const clip = (c) => ({ value: String(c.value).slice(0, 60), name: String(c.name || c.value).slice(0, 40) });
       const choices = seen && seen.model ? seen.model.choices.filter((c) => modelOfTool(a.tool, c.name)).map(clip) : [];
+      // A zero balance: the free model the tool offers is what the dialog starts it on (balance.js).
+      const free = u.noCredit ? balance.freeModel([{ id: 'model', category: 'model', current: '', choices }]) : null;
       return {
         id: a.id, tool: a.tool, label: this.deps.accountName(a).slice(0, 40), plan: u.plan, h5: u.h5, week: u.week, windows: (u.windows || []).slice(0, 2),
         opens: u.opens, full: !!u.full, signedIn: u.signedIn, read: u.read !== false, expired: !!u.expired,
         color: HEX.test(a.color || '') ? a.color : this.deps.toolColor(a.tool), running, group: String(a.group || '').replace(/\s+/g, ' ').trim().slice(0, 40),
         model: String(said[0] || fallback).slice(0, 30), modelKnown: !!(said[0] || fallback),
-        models: choices, levels: seen && seen.level ? seen.level.choices.map(clip) : [], level: seen && seen.level ? String(seen.level.current || '').slice(0, 60) : '',
+        models: choices.map((c) => (balance.isFreeModel(c) ? { ...c, free: true } : c)), levels: seen && seen.level ? seen.level.choices.map(clip) : [], level: seen && seen.level ? String(seen.level.current || '').slice(0, 60) : '',
+        noCredit: !!u.noCredit, balance: String(u.balance || '').slice(0, 80), freeModel: free ? free.value : '',
       };
     }).slice(0, 12);
   }

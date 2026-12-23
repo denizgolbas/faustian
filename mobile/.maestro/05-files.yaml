@@ -1,14 +1,27 @@
-# A chat's files: the list, a Markdown file, a source file, a table.
+# A chat's files: the list, a Markdown file, a source file, a table. The chat of the agent at work
+# (Uzun Hasan), opened from the live strip; its files from the chat's menu.
 appId: dev.faustian.mobile
 name: 05-files
 ---
 - launchApp
+- extendedWaitUntil:
+    visible:
+      id: live-strip
+    timeout: 15000
 - tapOn:
-    id: computer-row
-- tapOn: ".*Varyemez Temel.*"
+    id: live-strip
+- tapOn:
+    id: chat-menu
+# The menu lists the agent's settings first; Files is further down.
+- scrollUntilVisible:
+    element:
+      id: chat-files
+    direction: DOWN
 - tapOn:
     id: chat-files
-- assertVisible: ".*README\\.md.*"
+- extendedWaitUntil:
+    visible: ".*README\\.md.*"
+    timeout: 15000
 - assertVisible: ".*report\\.pdf.*"
 - tapOn: ".*README\\.md.*"
 - assertVisible: "Shop"

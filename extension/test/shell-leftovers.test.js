@@ -185,7 +185,7 @@ async function main() {
     check('Pano\'s tile offers Hesaplar when there is no account or none signed in', /actions: acc\.add \? \[\{ text: acc\.add,[^\n]*openPart\('accounts'\)/.test(shell));
     check('Pano\'s Hesaplar column: "Henüz hesap yok — ekle" opens Hesaplar', /linkbtn faint', 'Henüz hesap yok — ekle'\); add\.type = 'button'; add\.addEventListener\('click', \(\) => openPart\('accounts'\)\)/.test(shell));
     const ext = read('extension.js');
-    check('the extension tells Pano of a used-up balance (DeepSeek\'s status)', /noCredit: status\.balanceEmpty === true \|\| status\.note === 'dsBalanceEmpty'/.test(ext));
+    check('the extension tells Pano of a zero balance with balance.js, and its words', /noCredit: balance\.isEmpty\(status\), balance: balance\.line\(status, \{ lang: 'tr', tool: a\.tool \}\)/.test(ext));
     check('Pano names this computer as the user did (faustian.machines.name), not by its host name only', /here: \(String\(vscode\.workspace\.getConfiguration\('faustian\.machines'\)\.get\('name'\) \|\| ''\)\.trim\(\) \|\| os\.hostname\(\)/.test(ext));
     const ajanlar = read('media', 'shell', 'areas', 'ajanlar.js');
     check('the new agent dialog with no account has the way to Hesaplar', /Henüz hesap yok — ekle\. '\), add\)/.test(ajanlar) && /closeNew\(\); FS\.openPanel\('accounts'\)/.test(ajanlar));

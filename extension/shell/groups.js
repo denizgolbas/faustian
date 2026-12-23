@@ -37,7 +37,8 @@ function ordered(accounts, group, rules) {
 
 /**
  * Where a full account's work goes next: the first account after it in its group's order that is
- * signed in and not full; null when none is, or the switch is turned off. `rows` carry the usage
+ * signed in and not full, one with credit before one with a zero balance; null when none is, or the
+ * switch is turned off. `rows` carry the usage
  * (common.accountRows: signedIn, full) by id; `accounts` the stored ones (with `group`).
  */
 function next(account, accounts, rows, rules) {
@@ -45,11 +46,10 @@ function next(account, accounts, rows, rules) {
   const list = ordered(accounts, account.group, rules);
   const at = list.findIndex((a) => a.id === account.id);
   const after = [...list.slice(at + 1), ...list.slice(0, Math.max(0, at))];
-  for (const a of after) {
-    const r = (rows || []).find((x) => x.id === a.id);
-    if (r && r.signedIn && !r.full) { return a; }
-  }
-  return null;
+  // An account with a zero balance stays a place to go (free models), after those with credit.
+  const ready = after.map((a) => ({ a, r: (rows || []).find((x) => x.id === a.id) })).filter((x) => x.r && x.r.signedIn && !x.r.full);
+  const pick = ready.find((x) => !x.r.noCredit) || ready[0];
+  return pick ? pick.a : null;
 }
 
 /** The domain of an e-mail address, lower case; '' when there is none. */

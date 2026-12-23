@@ -290,7 +290,7 @@ class ProjelerArea {
     const usage = this.deps.usage();
     const accounts = this.deps.accounts().slice(0, 12).map((a, i) => {
       const u = usage[i] || {};
-      return { id: clip(a.id, 200), label: clip(a.label, 60), tool: a.tool, toolName: clip(toolName(a.tool), 40), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : `var(${TOOL_TOKENS[a.tool] || '--a-violet'})`, used: u.used || 0, h5: u.h5 ?? null, week: u.week ?? null, opens: u.opens || null, plan: clip(u.plan, 30), group: groups.clean(a.group) };
+      return { id: clip(a.id, 200), label: clip(a.label, 60), tool: a.tool, toolName: clip(toolName(a.tool), 40), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : `var(${TOOL_TOKENS[a.tool] || '--a-violet'})`, used: u.used || 0, h5: u.h5 ?? null, week: u.week ?? null, opens: u.opens || null, plan: clip(u.plan, 30), group: groups.clean(a.group), noCredit: !!u.noCredit, balance: clip(u.balance, 80) };
     });
     let planner = null;
     if (p && (this.sel.view === 'planla' || this.sel.view === 'sohbet')) {

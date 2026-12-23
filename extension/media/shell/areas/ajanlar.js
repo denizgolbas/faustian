@@ -992,7 +992,8 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
 
   function openNew(d, text) {
     const accounts = Array.isArray(d.accounts) ? d.accounts : [];
-    const usable = accounts.filter((a) => a.signedIn && !LIMIT_FULL(a));
+    // A zero balance is not a limit: such an account stays usable, after those with credit.
+    const usable = accounts.filter((a) => a.signedIn && !LIMIT_FULL(a)).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit));
     nw = {
       data: { accounts, places: Array.isArray(d.places) ? d.places : [], machines: Array.isArray(d.machines) ? d.machines : [], here: d.here || '', nickname: d.nickname || '', best: d.best || null, team: d.team || { agents: true, mayStart: true } },
       task: text || (nw && nw.task) || '', files: [], account: d.best || (usable[0] || accounts[0] || {}).id || null,
@@ -1032,7 +1033,10 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     if (nw.where === 'here' && signedOut(nw.data.accounts.find((a) => a.id === nw.account))) { nw.error = 'Bu hesabın oturumu kapalı: önce giriş yap.'; drawNew(); return; }
     nw.busy = true;
     nw.error = '';
-    post({ op: 'newStart', task: nw.task, files: nw.files.map((f) => f.path), account: nw.account, cwd: nw.cwd, branch: nw.worktree ? (nw.branch || `feat/${slugOf(nw.task) || 'is'}`) : '', where: nw.where, mode: nw.mode, resume: nw.resume, nickname: nw.data.nickname, model: nw.model, level: nw.level, team: nw.team });
+    const chosen = nw.data.accounts.find((a) => a.id === nw.account) || {};
+    // An account with a zero balance starts on the free model its tool offers, unless another was picked.
+    const model = nw.model || (chosen.noCredit && chosen.freeModel ? chosen.freeModel : null);
+    post({ op: 'newStart', task: nw.task, files: nw.files.map((f) => f.path), account: nw.account, cwd: nw.cwd, branch: nw.worktree ? (nw.branch || `feat/${slugOf(nw.task) || 'is'}`) : '', where: nw.where, mode: nw.mode, resume: nw.resume, nickname: nw.data.nickname, model, level: nw.level, team: nw.team });
     drawNew();
   }
 
@@ -1044,7 +1048,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     const wrap = el('span', 'menuwrap');
     const models = account.models || [];
     const levels = account.levels || [];
-    const model = models.find((x) => x.value === nw.model) || null;
+    const model = models.find((x) => x.value === nw.model) || (account.noCredit && account.freeModel ? models.find((x) => x.value === account.freeModel) : null) || null;
     const level = levels.find((x) => x.value === nw.level) || levels.find((x) => x.value === account.level) || null;
     const pick = el('button', `chip${models.length || levels.length ? '' : ' still'}`);
     pick.type = 'button';
@@ -1058,7 +1062,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     if (nw.menu === 'model') {
       const menu = el('div', 'menu na-up');
       const opt = (label, on, fn) => { const o = el('div', `o${on ? ' on' : ''}`); o.append(el('span', 'grow ell', label), el('span', 'faint', on ? '✓' : '')); o.addEventListener('click', () => { fn(); nw.menu = false; drawNew(); }); return o; };
-      if (models.length) { menu.append(el('div', 'h', 'Model'), ...models.map((x) => opt(x.name, model ? model.value === x.value : x.name === account.model, () => { nw.model = x.value; }))); }
+      if (models.length) { menu.append(el('div', 'h', 'Model'), ...models.map((x) => opt(x.free ? `${x.name} · ücretsiz` : x.name, model ? model.value === x.value : x.name === account.model, () => { nw.model = x.value; }))); }
       if (levels.length) { menu.append(el('div', 'h', 'Düzey'), ...levels.map((x) => opt(x.name, level && level.value === x.value, () => { nw.level = x.value; }))); }
       wrap.append(menu);
     }
@@ -1146,9 +1150,12 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
       const left = LIMIT_FULL(a) ? el('span', 'err', 'Limit doldu')
         : a.read === false ? el('span', null, 'Okunuyor…')
           : !a.signedIn ? el('span', 'err', a.expired ? 'Oturum kapalı · süresi doldu' : 'Oturum kapalı')
+            // A zero balance is said as it is, with what still works; the card stays usable.
+            : a.noCredit ? el('span', null, a.balance || 'Bakiye 0 · ücretsiz modeller kullanılabilir')
             : vals[0] == null && vals[1] == null ? el('span', null, 'kullanımı okunamıyor')
               : el('span', null, a.running ? `${a.running} ajan çalışıyor` : 'Boşta');
-      const right = LIMIT_FULL(a) ? el('span', null, opens) : el('span', a.modelKnown === false ? 'faint' : null, a.model || 'varsayılan model');
+      const free = a.noCredit && a.freeModel ? (a.models || []).find((x) => x.value === a.freeModel) : null;
+      const right = LIMIT_FULL(a) ? el('span', null, opens) : free ? el('span', null, `${free.name} · ücretsiz`) : el('span', a.modelKnown === false ? 'faint' : null, a.model || 'varsayılan model');
       m.append(left, right);
       card.append(t, bars, m);
       card.addEventListener('click', () => { if (nw.account !== a.id) { nw.model = null; nw.level = null; } nw.account = a.id; nw.resume = null; drawNew(); });

@@ -19,7 +19,7 @@
     offline: 'Bilgisayara ulaşılamıyor', offlineHow: 'Faustian açık mı, telefon erişimi açık mı? Evin dışındaysan bilgisayarda bir tünelin açık olması gerekir. Tünelin adresi değiştiyse QR kodunu yeniden okut.',
     retry: 'Yeniden dene', why: { timeout: 'cevap yok', error: 'bağlanamadı', silent: 'bağlandı, cevap vermedi' }, pageOk: 'adres açılıyor', pageBad: 'adres açılmıyor', noNet: 'telefon çevrimdışı', sec: (n) => `${n} sn`, tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
-    computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
+    computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', balanceZero: 'Bakiye {0} · ücretsiz modeller kullanılabilir', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
     pairHowApp: 'Ana ekrandaki uygulama Safari\'den ayrı eşleşir. Bilgisayarda yeni bir QR kodu aç ve telefonun kamerasıyla okut; Safari\'de açılan sayfada "Bağlantıyı kopyala"ya dokun, sonra buraya dönüp yapıştır. (Kamerada, bağlantının yanındaki QR düğmesinden "Bağlantıyı Kopyala" da olur.)',
@@ -29,7 +29,7 @@
     chatTab: 'Sohbet', previewsTab: 'Önizlemeler', loading: 'Yükleniyor…', showDiff: 'Farkı Göster', toBottom: 'Sohbetin sonuna git', binary: 'Bu dosya metin değil; telefonda gösterilemez.', tooBig: 'Bu dosya telefon için çok büyük (en çok {0} MB).',
     limits: 'Limitler', resets: 'sıfırlanma {0}', today: 'bugün', tomorrow: 'yarın',
     win: { win5h: '5 saatlik pencere', winWeek: 'Haftalık', winWeekOpus: 'Haftalık (Opus)', winWeekSonnet: 'Haftalık (Sonnet)' }, winShort: { win5h: '5 saat', winWeek: 'haftalık' },
-    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.', dsBalance: 'DeepSeek API bakiyesi; token başına ücretlendirilir.', dsBalanceEmpty: 'DeepSeek bakiyesi bitti.', dsKeyInvalid: 'DeepSeek API anahtarını kabul etmedi; bilgisayarda yeniden giriş yap.' },
+    notes: { signInMissing: 'Giriş yapılmamış.', signInExpired: 'Girişin süresi dolmuş; bilgisayarda yeniden giriş yap.', usageAsleep: 'Giriş anahtarı yenileniyor; gösterilen son okuma.', usageUnreadable: 'Kullanım okunamadı.', usageLimited: 'Kullanım servisi şu an istekleri sınırlıyor; gösterilen son okuma.', usageNone: 'Henüz kullanım kaydı yok.', usageNotAvailable: 'Bu araç kullanım yüzdesi bildirmiyor.', freeModelsOnly: 'Yalnızca ücretsiz modeller.', dsBalance: 'DeepSeek API bakiyesi; token başına ücretlendirilir.', dsBalanceEmpty: 'DeepSeek bakiyesi 0; ücretsiz modeller yine kullanılabilir.', dsKeyInvalid: 'DeepSeek API anahtarını kabul etmedi; bilgisayarda yeniden giriş yap.' },
     refused: { denied: 'Bu dosya telefonda hiç gösterilmez (anahtarlar, parolalar, .env, .git ve hesap klasörleri).', outside: 'Telefonda yalnızca bu sohbetin klasöründeki ya da ajanının gösterdiği dosyalar açılır.', missing: 'Dosya artık yerinde değil.', notFile: 'Bu bir dosya değil.', bad: 'Geçersiz yol.', other: 'Dosya açılamadı.' },
   } : {
     pairTitle: 'Pair with your computer', pairHow: 'On the computer, run Faustian: Pair A Phone and scan the QR code with this phone\'s camera.',
@@ -37,7 +37,7 @@
     offline: 'Cannot reach the computer', offlineHow: 'Is Faustian open, with phone access on? Away from home, the computer needs a tunnel. If the tunnel\'s address changed, scan the QR code again.',
     retry: 'Try again', why: { timeout: 'no answer', error: 'could not connect', silent: 'connected, then silent' }, pageOk: 'the address opens', pageBad: 'the address does not open', noNet: 'the phone is offline', sec: (n) => `${n} s`, tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
-    computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', pickFolder: 'Which folder?', here: 'Start in this folder',
+    computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', balanceZero: 'Balance {0} · free models available', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
     pairHowApp: 'The home-screen app pairs separately from Safari. Open a new QR code on the computer and scan it with the phone\'s camera; on the page that opens in Safari tap "Copy link", then come back here and paste it. (In the camera, the QR button beside the link also offers "Copy Link".)',
@@ -47,7 +47,7 @@
     chatTab: 'Chat', previewsTab: 'Previews', loading: 'Loading…', showDiff: 'Show Diff', toBottom: 'Go to the end of the chat', binary: 'This file is not text and cannot be shown on the phone.', tooBig: 'This file is too large for the phone ({0} MB at most).',
     limits: 'Limits', resets: 'resets {0}', today: 'today', tomorrow: 'tomorrow',
     win: { win5h: '5-hour window', winWeek: 'Weekly', winWeekOpus: 'Weekly (Opus)', winWeekSonnet: 'Weekly (Sonnet)' }, winShort: { win5h: '5 hours', winWeek: 'weekly' },
-    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.', dsBalance: 'DeepSeek API balance; billed per token.', dsBalanceEmpty: 'The DeepSeek balance is used up.', dsKeyInvalid: 'DeepSeek did not accept the API key; sign in again on the computer.' },
+    notes: { signInMissing: 'Not signed in.', signInExpired: 'The sign-in has expired; sign in again on the computer.', usageAsleep: 'The sign-in key is being renewed; this is the last reading.', usageUnreadable: 'Usage could not be read.', usageLimited: 'The usage service is limiting requests; this is the last reading.', usageNone: 'No usage recorded yet.', usageNotAvailable: 'This tool does not report a usage percentage.', freeModelsOnly: 'Free models only.', dsBalance: 'DeepSeek API balance; billed per token.', dsBalanceEmpty: 'The DeepSeek balance is 0; free models still work.', dsKeyInvalid: 'DeepSeek did not accept the API key; sign in again on the computer.' },
     refused: { denied: 'This file is never shown on the phone (keys, passwords, .env, .git and account folders).', outside: 'The phone opens only files in this chat\'s folder, or ones its agent pointed at.', missing: 'The file is not there any more.', notFile: 'This is not a file.', bad: 'Not a valid path.', other: 'The file could not be opened.' },
   };
   /**
@@ -599,7 +599,13 @@
   const level = (p) => (p >= 80 ? 'var(--bad)' : p >= 60 ? 'var(--warn)' : 'var(--ok)');
   const windowName = (w) => (w.group ? `${w.group} · ${W.winShort[w.name] || W.win[w.name] || w.name}` : W.win[w.name] || w.name);
   /** The limits on one line, for the new-agent list: "5 hours 34% · weekly 12%". */
-  const usageLine = (a) => (a.usage || []).map((w) => `${w.group ? w.group + ' ' : ''}${W.winShort[w.name] || W.win[w.name] || w.name} ${Math.round(w.percent)}%`).join(' · ');
+  const usageLine = (a) => (a.balanceEmpty ? balanceLine(a) : (a.usage || []).map((w) => `${w.group ? w.group + ' ' : ''}${W.winShort[w.name] || W.win[w.name] || w.name} ${Math.round(w.percent)}%`).join(' · '));
+  /** A zero balance as information (balance.js line): "Bakiye 0,00 USD · ücretsiz modeller kullanılabilir". The account stays usable. */
+  function balanceLine(a) {
+    const parts = String(a.balance || a.plan || '').split('·').map((p) => p.trim()).filter((p) => /^-?\d+(?:\.\d+)?\s+[A-Z]{3}$/.test(p));
+    const amount = (parts.length ? parts : ['0.00 USD']).map((p) => (tr ? p.replace('.', ',') : p)).join(' · ');
+    return W.balanceZero.replace('{0}', amount);
+  }
 
   function usageHtml() {
     // A computer whose Faustian is older sends the accounts without their limits.
@@ -608,6 +614,7 @@
     return `<div class="group">${esc(W.limits)}</div>${list.map((a) => `<div class="acct">
       <div class="ahead"><span class="dot" style="background:${esc(colorOf(a))}"></span><b>${esc(a.toolName)} · ${esc(a.label)}</b>${a.plan ? `<small>${esc(a.plan)}</small>` : ''}</div>
       ${a.usage.map((w) => `<div class="urow"><span>${esc(windowName(w))}</span><span>${Math.round(w.percent)}%${w.resetsAt ? ' · ' + esc(W.resets.replace('{0}', resetText(w.resetsAt))) : ''}</span></div><div class="bar"><i style="width:${Math.min(Math.max(w.percent, 0), 100)}%;background:${level(w.percent)}"></i></div>`).join('')}
+      ${a.balanceEmpty ? `<small class="anote"><b>${esc(balanceLine(a))}</b></small>` : ''}
       ${a.note && W.notes[a.note] ? `<small class="anote">${esc(W.notes[a.note])}</small>` : ''}</div>`).join('')}`;
   }
 

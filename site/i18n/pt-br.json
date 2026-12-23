@@ -78,8 +78,8 @@
     "text": "O Faustian com dados de demonstração, no tema escuro que vem com ele."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "A nova janela do Faustian, com dados de demonstração. Ela vem desligada e, por enquanto, está em turco: <a href=\"#shell\">como ligar</a>."
+    "en": "f5372d73",
+    "text": "A nova janela do Faustian, com dados de demonstração. O Faustian abre nela, por enquanto em turco; <a href=\"#shell\">a janela clássica</a> está a um ajuste de distância."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>O sino</b> reúne os pedidos de permissão, os jobs terminados e os avisos do próprio editor."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "A nova janela vem desligada, e as telas dela estão em turco por enquanto. Para ligá-la, adicione <code>\"faustian.shell.enabled\": true</code> às suas configurações e reinicie o Faustian."
+    "en": "747ac87a",
+    "text": "O Faustian abre na nova janela, e as telas dela estão em turco por enquanto. Para voltar à janela clássica, desligue <i>Yeni Faustian penceresi</i> em Ayarlar, ou defina <code>\"faustian.shell.enabled\": false</code> e reinicie o Faustian."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>No mesmo Wi-Fi ou em qualquer lugar.</b> Em casa, o celular fala direto com o computador; fora de casa, por um túnel da Cloudflare que o Faustian configura."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Escolha o caminho.</b> Ao parear, escolha Same Wi-Fi, um túnel rápido, um túnel com nome ou qualquer um deles. O QR code leva só ao caminho escolhido, e um caminho que não está pronto diz por quê."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>Criptografia de ponta a ponta.</b> A rede e o túnel veem apenas dados embaralhados."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Seus servidores MCP, para todos os agentes.</b> Os servidores das configurações do Claude, do Codex e do Gemini são encontrados e compartilhados; desative qualquer um ou libere só para as contas que escolher."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Agentes no mesmo trabalho não perguntam.</b> Chats na mesma pasta ou projeto, ou iniciados um pelo outro, trocam mensagens, esperam respostas e iniciam uns aos outros sem pergunta; uma proteção segura um agente que entra em loop. As outras perguntas vêm uma vez por par de chats, com <i>Always allow</i>. O ajuste <code>faustian.mcp.sameWorkFree</code> desliga isso."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Jobs que rodam sem você"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Sem supervisão, mas não sem controle.</b> Um job só faz o que a lista de permissões dele deixa; qualquer outra coisa para a execução e avisa você com <i>needs you</i>. As execuções têm limites de tempo, turnos, tokens e custo, e os agentes nunca podem criar nem alterar um job."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Leia uma execução depois.</b> Uma execução encerrada abre como uma página só de leitura: como começou, com qual conta, seus turnos e tokens, e cada decisão de permissão em palavras."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Monte um projeto como uma árvore de itens de trabalho ou deixe um agente planejá-lo. Inicie qualquer item com o agente e a conta que escolher, na sua própria worktree e branch do git; <i>Continue</i> retoma o último chat dele. Quando um agente diz que terminou, você revisa as mudanças e aceita ou devolve o item. Um item pai mostra o progresso, como 3/5, e fica verde quando tudo abaixo dele foi aceito."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Itens de trabalho concluídos fecham o chat.</b> Quando o agente de um item termina e nada espera por você, o chat dele fecha e o agente para. <i>Open Chat</i> continua a mesma conversa, e os seus próprios chats nunca são fechados."
   },
   "simulators.title": {
     "en": "60345901",

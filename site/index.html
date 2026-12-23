@@ -329,7 +329,7 @@
       <div class="frame" data-feature="!shell"><img src="{{root}}images/overview-1x.webp" srcset="{{root}}images/overview-1x.webp 1x, {{root}}images/overview.webp 2x" width="1600" height="900" fetchpriority="high" data-ld="screenshot" data-t-alt="hero.shotAlt" alt="Faustian with three agents in tabs: accounts on the left, a chat with a diff and a permission card in the middle, the chat's preview on the right"></div>
       <figcaption class="caption" data-feature="!shell" data-t="hero.caption">Faustian with demo data, in its own dark theme.</figcaption>
       <div class="frame" data-feature="shell"><img src="{{root}}images/overview-shell-1x.webp" srcset="{{root}}images/overview-shell-1x.webp 1x, {{root}}images/overview-shell.webp 2x" width="1600" height="900" fetchpriority="high" data-ld="screenshot" data-t-alt="hero.shellAlt" alt="Faustian's new window on Pano: the agents waiting for you and those at work, the jobs coming up, and how much of each account's limits is used"></div>
-      <figcaption class="caption" data-feature="shell" data-t="hero.shellCaption">Faustian's new window, with demo data. It is off by default and in Turkish for now: <a href="#shell">how to turn it on</a>.</figcaption>
+      <figcaption class="caption" data-feature="shell" data-t="hero.shellCaption">Faustian's new window, with demo data. Faustian opens in it, in Turkish for now; <a href="#shell">the classic window</a> is one setting away.</figcaption>
     </figure>
     <ul class="news" data-if="whatsnew" data-t-data-label="hero.news" data-label="New:"><!--whatsnew--></ul>
   </div>
@@ -370,7 +370,7 @@
         <li data-t="shell.code"><b>Kod</b> keeps the agent beside the editor, with the files agents changed and who changed each line.</li>
         <li data-t="shell.bell"><b>The bell</b> collects permission questions, finished jobs and the editor's own notices.</li>
       </ul>
-      <p class="note" data-t="shell.howto">The new window is off by default, and its screens are in Turkish for now. To turn it on, add <code>"faustian.shell.enabled": true</code> to your settings and restart Faustian.</p>
+      <p class="note" data-t="shell.howto">Faustian opens in the new window, and its screens are in Turkish for now. To go back to the classic window, turn off <i>Yeni Faustian penceresi</i> in Ayarlar, or set <code>"faustian.shell.enabled": false</code> and restart Faustian.</p>
     </div>
     <div class="gallery">
       <figure><div class="frame"><img src="{{root}}images/shell-agents-1x.webp" srcset="{{root}}images/shell-agents-1x.webp 1x, {{root}}images/shell-agents.webp 2x" width="1600" height="900" loading="lazy" data-ld="screenshot" data-t-alt="shell.agentsAlt" alt="Ajanlar: the agents that wait for you, work or are done, and one agent's chat with its edit"></div><figcaption data-t="shell.agentsCap">Ajanlar: every agent and its chat.</figcaption></figure>
@@ -427,6 +427,7 @@
       <p data-t="phone.text">Pair your phone by scanning a QR code, and its browser shows every chat on your computer, live. No app to install. Answer a permission question, send a message or a photo, stop an agent, or start a new one in any project.</p>
       <ul class="points">
         <li data-t="phone.anywhere"><b>Same Wi-Fi or anywhere.</b> At home the phone talks to the computer directly; away, through a Cloudflare tunnel that Faustian sets up.</li>
+        <li data-feature="phone-way" data-t="phone.way"><b>Pick the way.</b> When you pair, choose Same Wi-Fi, a quick tunnel, a named tunnel or any of them. The QR code leads only to the way you chose, and a way that is not up says why.</li>
         <li data-t="phone.encrypted"><b>Encrypted end to end.</b> The network and the tunnel see only scrambled data.</li>
         <li data-t="phone.off"><b>Off until you turn it on,</b> and off again after 12 hours. Remove a phone at any time.</li>
         <li data-feature="phone-previews" data-t="phone.previews"><b>Previews too:</b> the images, PDFs and documents a chat shows beside it on the computer.</li>
@@ -499,6 +500,7 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       <ul class="points">
         <li data-t="mcp.outside"><b>Outside tools too.</b> Claude Desktop, Claude Code in a terminal, Codex or Cursor connect through <code>faustian-mcp</code>, with a key you create in Faustian. Reading and messaging are on; starting agents and answering permissions stay off until you allow them.</li>
         <li data-feature="mcp-servers" data-t="mcp.servers"><b>Your MCP servers, for every agent.</b> Servers from Claude, Codex and Gemini settings are found and shared; turn any off or give it to chosen accounts.</li>
+        <li data-feature="mcp-same-work" data-t="mcp.sameWork"><b>Agents on the same work don't ask.</b> Chats in the same folder or project, or started one by the other, message, wait for and start each other without a question; a guard holds an agent that loops. Other questions come once per pair of chats, with <i>Always allow</i>. The setting <code>faustian.mcp.sameWorkFree</code> turns it off.</li>
       </ul>
     </div>
     <div class="frame"><img src="{{root}}images/mcp-1x.webp" srcset="{{root}}images/mcp-1x.webp 1x, {{root}}images/mcp.webp 2x" width="1248" height="833" loading="lazy" data-ld="screenshot" data-t-alt="mcp.alt" alt="A chat in which one agent asks another a question and gets its reply"></div>
@@ -521,6 +523,7 @@ Added a FAQ section to the README with five questions, under Install.</span></pr
       <ul class="points">
         <li data-t="jobs.closed"><b>Runs even with Faustian closed.</b> At a job's time the system starts it: launchd on macOS, a systemd timer on Linux, Task Scheduler on Windows.</li>
         <li data-t="jobs.safe"><b>Unattended, not unchecked.</b> A job does only what its allowlist permits; anything else stops the run and notifies you that it <i>needs you</i>. Runs have limits on time, turns, tokens and cost, and agents can never create or change a job.</li>
+        <li data-feature="job-run-view" data-t="jobs.runView"><b>Read a run afterwards.</b> An ended run opens as a read-only page: how it started, with which account, its turns and tokens, and each permission decision in words.</li>
       </ul>
     </div>
     <div class="frame narrow"><img src="{{root}}images/jobs-1x.webp" srcset="{{root}}images/jobs-1x.webp 1x, {{root}}images/jobs.webp 2x" width="440" height="420" loading="lazy" data-ld="screenshot" data-t-alt="jobs.alt" alt="The Jobs panel: a job that runs on weekdays at 09:00, a job started by hand, and a run that needs you"></div>
@@ -588,6 +591,9 @@ Studio    online  now        steer               none</pre>
     <div class="text">
       <h2 data-new="projects"><span data-t="projects.title">Projects, broken into work</span></h2>
       <p data-t="projects.text">Lay out a project as a tree of work items, or let an agent plan it. Start any item with the agent and account you choose, in its own git worktree and branch; <i>Continue</i> picks up its last chat. When an agent says it is done, you review the changes and accept it or send it back. A parent shows its progress, like 3/5, and turns green when everything under it is accepted.</p>
+      <ul class="points" data-feature="project-close-chats">
+        <li data-t="projects.closeChats"><b>Finished items close their chats.</b> When an item's agent has finished and nothing waits for you, its chat closes and the agent stops. <i>Open Chat</i> continues the same conversation, and your own chats are never closed.</li>
+      </ul>
     </div>
     <div class="frame narrow"><img src="{{root}}images/projects-1x.webp" srcset="{{root}}images/projects-1x.webp 1x, {{root}}images/projects.webp 2x" width="300" height="520" loading="lazy" data-ld="screenshot" data-t-alt="projects.alt" alt="A project as a tree of work items with their status and progress"></div>
     <div class="frame span"><video controls muted loop playsinline preload="none" width="1120" height="660" poster="{{root}}images/projects-poster-1x.webp" data-poster2x="{{root}}images/projects-poster.webp" data-t-aria-label="projects.videoAlt" aria-label="Video: Start on a work item, its chat opening, the agent finishing, then Review and Accept, and the parent item turning green"><source src="{{root}}images/projects.mp4" type="video/mp4"><source src="{{root}}images/projects.webm" type="video/webm"></video></div>

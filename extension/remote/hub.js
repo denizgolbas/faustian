@@ -84,7 +84,7 @@ function openAsks() {
   return [...asks].map(([id, a]) => ({ t: 'ask', id, text: a.text, allow: a.allow, deny: a.deny }));
 }
 function toPhones(msg) { for (const phone of phones) { if (phone.authed) { sendPhone(phone, msg); } } }
-const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart']);
+const POSTABLE = new Set(['send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'restart', 'balanceFree', 'balanceOther']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 platform.protectDir(path.dirname(DIR));

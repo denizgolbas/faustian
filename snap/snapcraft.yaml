@@ -23,6 +23,11 @@ description: |
   search, git and language support work as in the editor you already know. Your chats can also
   be followed and answered from your phone's browser, encrypted end to end.
 
+  Faustian opens in a window built for agents: a dashboard of what runs, what waits for you and
+  how much each account has left, with chats, projects split into work items, scheduled jobs and
+  the editor one click away. Its screens are in Turkish for now; the classic window is one
+  setting away.
+
   Faustian runs the agent CLIs you have installed (claude, codex, gemini, opencode and others),
   your shells, git and toolchains, in any project folder, which is why it uses classic
   confinement like the code and codium snaps.
