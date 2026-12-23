@@ -124,7 +124,8 @@ export default function Chat() {
     if (!body || sending) { return; }
     if (status !== 'online') {
       if (!link.current) { return; }
-      outbox.add(link.current.fp, chatKey, body);
+      const listed = link.chats.find((c) => c.key === chatKey);
+      outbox.add(link.current.fp, chatKey, body, typeof listed?.sessionId === 'string' ? listed.sessionId : '');
       setText('');
       Haptics.selectionAsync();
       return;

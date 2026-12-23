@@ -2,9 +2,11 @@
 // "waiting" with Undo, and go out in order once the connection is back (10-telefon, 10g). Kept
 // only while the app runs; nothing is written to the phone.
 import { useEffect, useSyncExternalStore } from 'react';
+import type { ChatSummary } from '../link/connection';
 import { useLink } from '../state';
 
-export interface Waiting { id: string; fp: string; chat: string; text: string; at: number }
+/** A message waiting; `session` is the agent's session id, to find its chat again under a new key. */
+export interface Waiting { id: string; fp: string; chat: string; text: string; at: number; session?: string }
 
 let list: Waiting[] = [];
 const listeners = new Set<() => void>();
@@ -13,8 +15,8 @@ let next = 1;
 
 export const outbox = {
   all: () => list,
-  add(fp: string, chat: string, text: string): Waiting {
-    const w = { id: `w${next++}`, fp, chat, text, at: Date.now() };
+  add(fp: string, chat: string, text: string, session = ''): Waiting {
+    const w: Waiting = { id: `w${next++}`, fp, chat, text, at: Date.now(), ...(session ? { session } : {}) };
     list = [...list, w];
     changed();
     return w;
@@ -36,19 +38,41 @@ export function useOutbox(filter: { chat?: string; fp?: string }): Waiting[] {
 }
 
 type Poster = { request(m: { t: string; [k: string]: unknown }, timeout?: number): Promise<{ ok: boolean }> };
+type Listed = Pick<ChatSummary, 'key' | 'id'> & { sessionId?: unknown };
 let flushing = false;
 
 /**
- * Sends a computer's waiting messages, oldest first, one at a time; stops at the first that does
- * not go (it stays for the next time). One flush runs at a time.
+ * The chat a waiting message goes to now. A chat's key is `<window>:<chat>`, and the window's part
+ * is new each time the editor window joins the hub again (the computer or Faustian restarted): the
+ * same chat is found by its own id, or by its agent's session. The old key while the list does not
+ * know better (empty, or the chat still there); null when the chat is gone from a list that has
+ * chats.
  */
-export async function flush(conn: Poster, fp: string): Promise<void> {
+export function chatNow(w: Pick<Waiting, 'chat' | 'session'>, chats: Listed[]): string | null {
+  if (!chats.length || chats.some((c) => c.key === w.chat)) { return w.chat; }
+  const id = w.chat.slice(w.chat.indexOf(':') + 1);
+  const same = chats.filter((c) => c.id === id);
+  const bySession = w.session ? chats.find((c) => c.sessionId === w.session) : undefined;
+  if (bySession) { return bySession.key; }
+  if (same.length === 1 && (!w.session || !same[0].sessionId)) { return same[0].key; }
+  return null;
+}
+
+/**
+ * Sends a computer's waiting messages, oldest first, one at a time. A chat's messages stay in
+ * order: when one does not go, the rest of that chat waits for the next time (other chats go on).
+ * One flush runs at a time.
+ */
+export async function flush(conn: Poster, fp: string, chats: Listed[] = []): Promise<void> {
   if (flushing) { return; }
   flushing = true;
   try {
-    for (let w = list.find((x) => x.fp === fp); w; w = list.find((x) => x.fp === fp)) {
-      const r = await conn.request({ t: 'post', chat: w.chat, msg: { type: 'send', text: w.text } }, 15000);
-      if (!r.ok) { return; }
+    const held = new Set<string>();
+    for (const w of list.filter((x) => x.fp === fp)) {
+      if (held.has(w.chat) || !list.includes(w)) { continue; }
+      const to = chatNow(w, chats);
+      const r = to ? await conn.request({ t: 'post', chat: to, msg: { type: 'send', text: w.text } }, 15000) : { ok: false };
+      if (!r.ok) { held.add(w.chat); continue; }
       outbox.remove(w.id);
     }
   } finally {
@@ -58,12 +82,13 @@ export async function flush(conn: Poster, fp: string): Promise<void> {
 
 /** Sends the connected computer's waiting messages once it is online. Mounted once, at the app's root. */
 export function OutboxSender() {
-  const { connection, status } = useLink();
+  const { connection, status, chats } = useLink();
   const all = useSyncExternalStore(outbox.subscribe, outbox.all, outbox.all);
   const fp = connection?.computer.fp || '';
   const due = status === 'online' ? all.filter((w) => w.fp === fp).length : 0;
+  // Tried again when the chats change too: after a restart the window comes back a moment later.
   useEffect(() => {
-    if (due && connection) { flush(connection, fp); }
-  }, [due, connection, fp]);
+    if (due && connection) { flush(connection, fp, chats); }
+  }, [due, connection, fp, chats]);
   return null;
 }
