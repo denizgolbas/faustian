@@ -328,12 +328,12 @@ const settle = () => sleep(450);
 
 // ------------------------------------------------------------ an MCP client
 
-/** Runs mcp-server/server.js as an MCP client does, with `env` (the tokens). */
-function mcpClient(env = {}, home = HOME) {
+/** Runs mcp-server/server.js as an MCP client does, with `env` (the tokens); `nodeArgs` go before it (a `-r` preload). */
+function mcpClient(env = {}, home = HOME, nodeArgs = []) {
   const clean = { ...process.env };
   delete clean.FAUSTIAN_CHAT_TOKEN;
   delete clean.FAUSTIAN_MCP_TOKEN;
-  const child = spawn(process.execPath, [SERVER], { env: { ...clean, HOME: home, USERPROFILE: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [...nodeArgs, SERVER], { env: { ...clean, HOME: home, USERPROFILE: home, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const pending = new Map();
   const lines = [];
   let stderr = '';
