@@ -207,10 +207,9 @@ async function main() {
   await until(async () => (await wb.machine('list')).data.list.some((l) => l.online));
   await wb.machine('access', { on: true, ms: 800 });
   const pending = await wb.machine('accept', { owner: 'self' });
-  await sleep(1100);
   check('a pairing was under way', pending.ok && (await wb.machine('list')).data.access.pairing === true);
-  // The time is looked at when something knocks on the hub's port (listening()).
-  await new Promise((r) => { const sock = net.connect(port, '127.0.0.1', () => { sock.write('GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n'); setTimeout(() => { sock.destroy(); r(); }, 300); }); sock.on('error', r); });
+  // The time ends on time, with nothing knocking on the hub's port.
+  await sleep(1100);
   check('after the time no new computer is taken: the pairing is closed', (await wb.machine('list')).data.access.pairing === false && !(await wb.machine('list')).data.access.on);
   check('the expiry with whenExpired pairing is logged as kept', /computer access off.*"kept":true/.test(B.log()), B.log().split('\n').slice(-4).join('\n'));
   await sleep(300);
