@@ -1,6 +1,7 @@
 // Hesaplar, as drawn in docs/plans/redesign/8-hesaplar.html: when the weekly window fills at this
-// pace, the accounts with their windows (grouped by tool: Faustian has no account groups), adding
-// an account, and the accounts' colours. Data from shell/panels/accounts.js.
+// pace, the accounts with their windows in columns by account group (dragged from one to another),
+// adding an account, the group's rules with the order its accounts are tried in, the models it
+// used, and the accounts' colours. Data from shell/panels/accounts.js.
 (function () {
   'use strict';
   const S = window.FaustianShell;
@@ -81,7 +82,7 @@
   }
 
   // --- the accounts ------------------------------------------------------------------------------
-  function account(a, now) {
+  function account(a, now, moveTo) {
     const card = el('div', `a-ac${a.full ? ' full' : ''}${a.signedIn ? '' : ' out'}`);
     if (a.color) { card.style.setProperty('--c', a.color); }
     const lg = el('div', 'a-lg2');
@@ -92,6 +93,7 @@
     if (!a.signedIn) { n.append(el('span', 'tag idle', 'OTURUM YOK')); }
     const plan = el('div', 'p');
     if (a.plan) { plan.append(el('b', null, a.plan)); }
+    if (a.signedIn && a.models && a.models.length) { plan.append(document.createTextNode(`${a.plan ? ' · ' : ''}${a.models.slice(0, 2).join(', ')}`)); }
     if (!a.signedIn) { plan.append(document.createTextNode(a.plan ? ' · ' : '')); plan.append(document.createTextNode('Giriş yapınca kullanımı burada görünür')); }
     else if (!a.windows.length) { plan.append(document.createTextNode(`${a.plan ? ' · ' : ''}kullanımı okunamıyor`)); }
     mid.append(n, plan);
@@ -115,27 +117,152 @@
     const side = el('div', 'side');
     if (a.isDefault && a.signedIn) { side.append(el('span', 'tag ember', 'VARSAYILAN')); }
     if (a.emptiest) { side.append(el('span', 'tag run', 'EN BOŞ')); }
+    // A loose account offers the groups in use (at most three) to go to.
+    for (const g of (moveTo || []).slice(0, 3)) {
+      const b = el('button', 'a-mv', `→ ${g.name.toLocaleUpperCase('tr')}`);
+      b.type = 'button';
+      b.title = `${g.name} grubuna taşı`;
+      b.addEventListener('click', () => post({ op: 'group', id: a.id, group: g.name }));
+      side.append(b);
+    }
     if (!a.signedIn) { side.append(btn('Giriş yap', '', () => post({ op: 'signIn', id: a.id }))); }
     else if (!a.full) { side.append(btn('Ajan başlat', '', () => post({ op: 'start', id: a.id }))); }
     card.append(lg, mid, side);
     return card;
   }
 
+  /** The group whose rules the right column shows (its key); the first group until one is clicked. */
+  let sel = null;
+  /** The account being dragged. */
+  let dragged = null;
+
+  /** Where an account can be dropped: `group` is a group's name, '' for none, null for a new one. */
+  function dropZone(node, group) {
+    node.addEventListener('dragover', (e) => { if (dragged) { e.preventDefault(); node.classList.add('over'); } });
+    node.addEventListener('dragleave', () => node.classList.remove('over'));
+    node.addEventListener('drop', (e) => {
+      e.preventDefault();
+      node.classList.remove('over');
+      if (!dragged) { return; }
+      post(group === null ? { op: 'newGroup', id: dragged } : { op: 'group', id: dragged, group });
+      dragged = null;
+    });
+  }
+
+  function draggable(card, a) {
+    card.draggable = true;
+    card.addEventListener('dragstart', (e) => { dragged = a.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.label); card.classList.add('drag'); });
+    card.addEventListener('dragend', () => { dragged = null; card.classList.remove('drag'); });
+  }
+
   function groups(d) {
     const box = el('div', 'a-groups');
-    if (!d.groups.length) { box.append(el('div', 'empty', 'Hesap yok. Sağdan bir araç seçip hesap ekle.')); return box; }
+    if (!d.groups.length && !d.loose.length) { box.append(el('div', 'empty', 'Hesap yok. Sağdan bir araç seçip hesap ekle.')); return box; }
     d.groups.forEach((g, i) => {
-      const grp = el('div', 'a-grp');
+      const grp = el('div', `a-grp${sel === g.key ? ' sel' : ''}`);
       grp.style.setProperty('--g', `var(${GROUP_TONES[i % GROUP_TONES.length]})`);
-      const gh = el('div', 'a-gh');
+      const gh = el('button', 'a-gh');
+      gh.type = 'button';
+      gh.title = 'Bu grubun kurallarını sağda göster';
       gh.append(el('span', 'a-gt', g.name.toLocaleUpperCase('tr')), el('b', 'grow', g.name), el('span', 's', `${g.accounts.length} hesap · ${g.agents} ajan`));
-      grp.append(gh, ...g.accounts.map((a) => account(a, d.now)));
+      gh.addEventListener('click', () => { sel = g.key; S.redraw(); });
+      grp.append(gh);
+      for (const a of g.accounts) { const cd = account(a, d.now); draggable(cd, a); grp.append(cd); }
+      const drop = el('div', 'a-drop', 'Gruba taşımak için bir hesabı buraya sürükle');
+      dropZone(drop, g.name);
+      grp.append(drop);
       box.append(grp);
     });
+    // Always there once groups are: dropped here, an account leaves its group.
+    if (d.loose.length || d.groups.length) {
+      const grp = el('div', 'a-grp loose');
+      const gh = el('div', 'a-gh');
+      gh.append(el('span', 'a-gt', 'GRUPSUZ'), el('b', 'grow', 'Grubu olmayan hesaplar'), el('span', 's', `${d.loose.length} hesap`));
+      grp.append(gh);
+      for (const a of d.loose) {
+        const cd = account(a, d.now, d.groups);
+        cd.classList.add('a-ung');
+        draggable(cd, a);
+        grp.append(cd);
+      }
+      grp.append(el('div', 'a-hint', !d.loose.length ? 'Bir hesabı gruptan çıkarmak için buraya sürükle.' : d.groups.length ? 'Grupsuz hesaplar kendi aralarında bir gruptur. Bir gruba sürükle ya da sağ üstteki adını seç.' : 'Henüz grup yok: hepsi tek grup gibi çalışır. Bir hesabı “Yeni grup”a sürükleyip ilk grubu kur.'));
+      dropZone(grp, '');
+      box.append(grp);
+    }
+    const fresh = el('button', 'a-drop a-new', '+ Yeni grup · bir hesabı buraya sürükle');
+    fresh.type = 'button';
+    fresh.title = 'Bir hesabı sürükleyip bırakınca grubun adını sorar';
+    dropZone(fresh, null);
+    box.append(fresh);
     return box;
   }
 
   // --- the right column ----------------------------------------------------------------------------
+  function rules(d) {
+    const g = d.groups.find((x) => x.key === sel) || d.groups[0];
+    const blk = el('div', 'a-blk');
+    if (!g) {
+      blk.append(el('h3', null, 'Grupların kuralları'));
+      blk.append(el('p', 'a-hint', 'Henüz grup yok. Bir hesabı “Yeni grup”a sürükleyince grubun kuralları burada görünür: ajanlar yalnız kendi gruplarının hesaplarıyla ajan başlatır, dolan hesabın işi aynı gruptaki sıradakine geçer.'));
+      return [blk];
+    }
+    const h = el('h3');
+    h.style.setProperty('--g', `var(${GROUP_TONES[d.groups.indexOf(g) % GROUP_TONES.length]})`);
+    h.append(el('span', 'a-gt', g.name.toLocaleUpperCase('tr')), document.createTextNode(' grubunun kuralları'));
+    const r1 = el('div', 'a-rule');
+    const t1 = el('span');
+    t1.append(document.createTextNode('Ajanlar yalnız '), el('b', null, 'bu gruptaki'), document.createTextNode(' hesaplarla ajan başlatır. Mesajlaşma her grupla serbest.'));
+    r1.append(el('span', 'k', '1'), t1);
+    const r2 = el('div', 'a-rule');
+    const t2 = el('span');
+    t2.append(document.createTextNode('Bir hesap dolarsa iş '), el('b', null, 'aynı gruptaki'), document.createTextNode(' sıradakine geçer; gruptan hiç çıkmaz.'));
+    r2.append(el('span', 'k', '2'), t2);
+    blk.append(h, r1, r2);
+    const oh = el('div', 'a-oh');
+    const tg = el('button', `s-tg${d.switchOnFull ? ' on' : ''}`);
+    tg.type = 'button';
+    tg.setAttribute('role', 'switch');
+    tg.setAttribute('aria-checked', d.switchOnFull ? 'true' : 'false');
+    tg.setAttribute('aria-label', 'Biri dolarsa aynı gruptaki sıradakine geçsin');
+    tg.addEventListener('click', () => post({ op: 'switch', on: !d.switchOnFull }));
+    oh.append(el('span', 'grow', 'Dolunca geçiş sırası'), tg);
+    const ord = el('div', `a-ord${d.switchOnFull ? '' : ' off'}`);
+    let from = null;
+    g.order.forEach((a, i) => {
+      const row = el('div', 'a-or');
+      row.draggable = true;
+      row.append(el('span', 'grip', '⠿'), el('span', 'i', i + 1), S.logo(a.tool), el('span', 'grow ell', a.name), el('span', `m${a.full ? ' full' : ''}`, a.full ? 'dolu' : !a.signedIn ? 'oturum yok' : a.model));
+      row.addEventListener('dragstart', (e) => { from = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.name); });
+      row.addEventListener('dragover', (e) => { if (from !== null) { e.preventDefault(); row.classList.add('over'); } });
+      row.addEventListener('dragleave', () => row.classList.remove('over'));
+      row.addEventListener('drop', (e) => {
+        e.preventDefault();
+        row.classList.remove('over');
+        if (from === null || from === i) { return; }
+        const ids = g.order.map((x) => x.id);
+        const [moved] = ids.splice(from, 1);
+        ids.splice(i, 0, moved);
+        from = null;
+        post({ op: 'order', group: g.name, ids });
+      });
+      ord.append(row);
+    });
+    const last = el('div', 'a-or end');
+    last.append(el('span', 'grip', ''), el('span', 'i', '·'), el('span', 'grow', 'Hepsi doluysa bekle, sana sor'));
+    ord.append(last);
+    blk.append(oh, ord);
+    const mdl = el('div', 'a-blk');
+    mdl.append(el('h3', null, 'Bu grupta kullanılabilen modeller'));
+    if (g.models.length) {
+      const list = el('div', 'a-mdl');
+      for (const m of g.models) { list.append(el('span', null, m)); }
+      mdl.append(list, el('p', 'a-hint', 'Bu grubun hesaplarıyla çalışmış modeller, kullanım kaydından. Planlayıcı kadro kurarken bu gruptaki hesapların modellerinden seçer.'));
+    } else {
+      mdl.append(el('p', 'a-hint', 'Bu grubun hesaplarıyla henüz bir tur çalışılmadı; kullanılan modeller ilk turdan sonra burada görünür.'));
+    }
+    return [blk, mdl];
+  }
+
   function right(d) {
     const rp = el('aside', 'panel a-rp');
     const add = el('div', 'a-blk');
@@ -151,23 +278,21 @@
     add.append(tiles, el('p', 'a-hint', 'Her hesap kendi klasöründe oturum açar; aynı araçtan istediğin kadar hesap olabilir.'));
     const colors = el('div', 'a-blk');
     colors.append(el('h3', null, 'Hesap renkleri'));
-    for (const g of d.groups) {
-      for (const a of g.accounts) {
-        const row = el('div', 'a-color');
-        const name = el('span', 'grow ell', `${a.toolName} · ${a.label}`);
-        const sw = el('div', 'a-sw');
-        for (const p of d.palette) {
-          const s = el('button', `a-swb${a.color === p ? ' on' : ''}`);
-          s.type = 'button';
-          s.style.background = p;
-          s.title = p;
-          s.setAttribute('aria-label', `${a.label}: ${p}`);
-          s.addEventListener('click', () => post({ op: 'color', id: a.id, color: p }));
-          sw.append(s);
-        }
-        row.append(name, sw);
-        colors.append(row);
+    for (const a of [...d.groups.flatMap((g) => g.accounts), ...d.loose]) {
+      const row = el('div', 'a-color');
+      const name = el('span', 'grow ell', `${a.toolName} · ${a.label}`);
+      const sw = el('div', 'a-sw');
+      for (const p of d.palette) {
+        const s = el('button', `a-swb${a.color === p ? ' on' : ''}`);
+        s.type = 'button';
+        s.style.background = p;
+        s.title = p;
+        s.setAttribute('aria-label', `${a.label}: ${p}`);
+        s.addEventListener('click', () => post({ op: 'color', id: a.id, color: p }));
+        sw.append(s);
       }
+      row.append(name, sw);
+      colors.append(row);
     }
     colors.append(el('p', 'a-hint', 'Her hesabın rengi ajanların baş harflerinde, sekmelerde ve üst çubuktaki halkalarda aynıdır. Hangi işi hangi hesabın yaptığı her yerde bir bakışta görünür.'));
     const read = el('div', 'a-blk');
@@ -175,7 +300,7 @@
     const line = el('div', 'row a-read');
     line.append(el('span', 'grow faint', d.updated ? `Son okuma ${S.hhmm(d.updated)}` : 'Henüz okunmadı'), btn('Şimdi oku', '', () => post({ op: 'refresh' })));
     read.append(line, el('p', 'a-hint', 'Çubuklar hesabın tümünü gösterir: başka bir yerden kullanım da sayılır. Araçlar çok sık sorulunca bekletir; okuma birkaç dakikada bir yenilenir.'));
-    rp.append(add, colors, read);
+    rp.append(add, ...rules(d), colors, read);
     return rp;
   }
 
@@ -184,7 +309,7 @@
     const cen = el('section', 'panel a-cen');
     const ph = el('div', 'a-ph');
     const row = el('div', 'row');
-    row.append(el('h1', 'grow', 'Hesaplar'), chip([d.counts.accounts, ' hesap · ', d.counts.tools, ' araç']), chip([d.counts.running, ' ajan çalışıyor'], 'run'));
+    row.append(el('h1', 'grow', 'Hesaplar'), chip([d.counts.accounts, ' hesap · ', d.counts.groups, ' grup']), chip([d.counts.running, ' ajan çalışıyor'], 'run'));
     if (d.counts.full) { row.append(chip([d.counts.full, ' hesap limitte'], 'err', true)); }
     ph.append(row);
     cen.append(ph, forecast(d), groups(d));

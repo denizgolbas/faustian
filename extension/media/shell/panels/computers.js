@@ -72,6 +72,19 @@
       box.append(listRow(`p:${p.id}`, 'phone', p.name, null, p.online ? 'Telefon · bağlı' : `Telefon · ${ago(p.lastSeen) || 'hiç bağlanmadı'}`, p.online));
     }
     if (!d.machines.length && !d.phones.length) { box.append(el('div', 'm-none', 'Eşli bilgisayar ya da telefon yok. + ile eşleştir.')); }
+    // The paths to the computer picked: only the one really in use; the others are not tried yet.
+    const sel = pick.startsWith('m:') ? d.machines.find((x) => `m:${x.id}` === pick) : null;
+    if (sel) {
+      const yb = el('div', 'm-yol');
+      yb.append(el('div', 'h', `${sel.name.toLocaleUpperCase('tr')} YOLLARI`));
+      const name = { lan: 'Aynı ağ', tailscale: 'Tailscale', tunnel: 'Tünel' }[sel.via] || 'Doğrudan';
+      if (sel.online) { const r = el('div', 'r on'); r.append(el('i'), el('span', 'grow', `${name} · kullanılıyor`)); yb.append(r); }
+      yb.append(el('div', 's', sel.online ? 'Öbür yollar (Tailscale, tünel, bir aracı üzerinden) henüz denenmiyor.' : 'Bağlanınca kullanılan yol burada görünür.'));
+      box.append(yb);
+    }
+    const ts = el('div', 'm-yol');
+    ts.append(el('div', 'h', 'TAILSCALE’DE BULUNANLAR'), el('div', 's', 'Tailscale’de Faustian’ı açık ama eşli olmayan bilgisayarlar henüz aranmıyor.'));
+    box.append(ts);
     const foot = el('div', 'm-lf');
     foot.append(el('p', null, 'Her bilgisayar tek satır. Çip, o an kullanılan yolu gösterir; yol değişince satır yerinde kalır, yalnız çip değişir.'));
     const chips = el('div', 'row m-chips');
@@ -98,6 +111,8 @@
     box.append(end(...leftEnd), ls, end(...rightEnd));
     return box;
   }
+  /** A place the drawing has that Faustian does not record yet: empty, saying so. */
+  function later(text) { return el('div', 'm-later', text); }
   function sec(title, sub) { const s = el('div', 'msec'); s.append(el('h2', null, title)); if (sub) { s.append(el('span', 'faint', `· ${sub}`)); } return s; }
 
   function hereView(d) {
@@ -118,6 +133,7 @@
     const acts = el('div', 'm-acts');
     acts.append(btn(ph2.on ? 'Telefon erişimini kapat' : 'Telefon erişimini aç', '', () => post({ op: 'phoneAccess', on: !ph2.on })), btn('Telefon eşleştir', 'primary', () => post({ op: 'pair', tab: 'phone' })), btn('Bilgisayar eşleştir', '', () => post({ op: 'pair', tab: 'computer' })));
     box.append(acts);
+    box.append(sec('Bugünkü yolculuk'), later('Yol değişiklikleri, kesintiler ve kaybolan mesajlar henüz kaydedilmiyor. Kaydedilince günün yolları ve kesintileri burada çizilir.'));
     return box;
   }
 
@@ -133,10 +149,11 @@
     stats.append(stat(m.chats.length, 'açık sohbet'), stat(m.outbox.length, 'mesaj sırada', m.outbox.length ? 'wait' : 'ok'), stat(m.startedHere, 'buradan başlatılan'), stat(m.version || '—', 'Faustian sürümü'));
     ph.append(row, stats);
     box.append(ph);
-    if (m.error) { box.append(el('div', 'm-err', `Bağlanamadı · ${m.error}`)); }
-    box.append(sec('Şu an hangi yoldan', m.online ? 'en hızlı yol kullanılır, gidince öbürü denenir' : 'bağlanınca burada görünür'));
+    if (m.error) { const e = el('div', 'm-err', `Bağlanamadı · ${m.error}`); if (m.errorRaw) { e.title = m.errorRaw; } box.append(e); }
+    box.append(sec('Şu an hangi yoldan', m.online ? 'kullanılan yol; öbür yollar henüz denenmiyor' : 'bağlanınca burada görünür'));
     const name = VIA[m.via] ? { lan: 'Aynı ağ', tailscale: 'Tailscale', tunnel: 'Tünel' }[m.via] : 'Doğrudan';
     box.append(pathBox(['laptop', d.here.name, 'bu bilgisayar'], ['server', m.name, m.host || (m.online ? 'eşli bilgisayar' : 'bağlı değil')], [m.online ? lane('use', [name, m.host]) : lane('off', ['Bağlantı yok', ago(m.lastSeen) ? `son görülme ${ago(m.lastSeen)}` : 'hiç bağlanmadı'])]));
+    box.append(sec('Kimler bakıyor'), later('Bu bilgisayara şu an hangi telefon ve bilgisayarın baktığı henüz bilinmiyor.'));
     box.append(sec('Sohbetleri', `${m.chats.length} açık · ${d.levels[m.canThere] || ''}`));
     const chats = el('div', 'm-chats');
     for (const ch of m.chats) {
@@ -197,11 +214,17 @@
       if (act) { r.append(act); }
       return r;
     };
+    // What it may do here, at the right: Yönet (steer, start), Gör (see), Yok. Unverified: Gör at most.
+    const RIGHTS = { start: 'Yönet', steer: 'Yönet', see: 'Gör', none: 'Yok' };
+    const rights = (text, fn) => { const b = el('button', 'm-right', text); b.type = 'button'; b.title = 'Ne yapabileceğini değiştir'; b.addEventListener('click', fn); return b; };
     for (const m of d.machines) {
-      blk.append(dev('server', m.name, d.tags[m.canHere], m.canHere === 'none' ? 'no' : 'ok', `${m.mine ? 'kendin eşledin' : 'eşli'} · ${m.online ? 'şimdi bağlı' : ago(m.lastSeen) || 'hiç bağlanmadı'}`, btn('Yönet', 'ghost', () => post({ op: 'machine', type: 'grants', id: m.id }))));
+      const r = dev('server', m.name, m.verified ? 'DOĞRULANDI' : 'DOĞRULANMADI', m.verified ? 'ok' : 'warn', `${m.mine ? 'kendin eşledin' : 'eşli'} · ${m.online ? 'şimdi bağlı' : ago(m.lastSeen) || 'hiç bağlanmadı'}`, rights(m.verified ? RIGHTS[m.canHere] || 'Yok' : 'Gör', () => post({ op: 'machine', type: 'grants', id: m.id })));
+      if (!m.verified) { r.querySelector('.mid').append(btn('6 haneyle doğrula', 'sm', () => post({ op: 'pair', tab: 'computer' }))); }
+      blk.append(r);
     }
     for (const p of d.phones) {
-      blk.append(dev('phone', p.name, 'TELEFON', 'ok', p.online ? 'şimdi bağlı' : `son görülme ${ago(p.lastSeen) || '—'}`, btn('Kaldır', 'ghost m-danger', () => post({ op: 'removePhone', id: p.id }))));
+      const r = dev('phone', p.name, 'DOĞRULANDI', 'ok', `${p.online ? 'şimdi bağlı' : `son görülme ${ago(p.lastSeen) || '—'}`} · izinleri cevaplar`, rights('Yönet', () => { pick = `p:${p.id}`; redraw(); }));
+      blk.append(r);
     }
     if (!d.machines.length && !d.phones.length) { blk.append(el('div', 'm-none', 'Henüz eşli cihaz yok.')); }
     const pair = el('div', 'row m-pairrow');
@@ -227,7 +250,29 @@
       opt('tailnet', 'Tailscale adreslerinde de sun', 'Tailscale, ZeroTier ve WireGuard adresleri (100.64.0.0/10); farklı ağlardayken de ulaşılır'),
       opt('remoteAwake', 'Telefon bağlıyken uyuma', 'Telefon erişimi açıkken ve son bir saatte bir telefon bağlandıysa'),
     );
-    rp.append(blk, how);
+    const tsb = el('div', 'blk');
+    const th = el('h3');
+    th.append(el('span', 'grow', 'Tailscale'));
+    tsb.append(th);
+    const card = el('div', 'm-ts');
+    if (d.tailscale) {
+      const st = el('div', 'row');
+      st.append(el('span', 'dot run'), el('b', 'grow', 'Tailscale kurulu'));
+      card.append(st, el('div', 's', 'Tailnet adı, bu bilgisayarın Tailscale adresi ve tailnet’teki öbür Faustian’lar henüz okunmuyor.'));
+    } else {
+      const st = el('div', 'row');
+      st.append(el('span', 'dot idle'), el('b', 'grow', 'Tailscale kurulu değil'), btn('Kur', 'sm', () => post({ op: 'getTailscale' })));
+      card.append(st, el('div', 's', 'Kurulunca farklı ağlardaki bilgisayarlar birbirine doğrudan ulaşır.'));
+    }
+    tsb.append(card);
+    const soon = (title, desc) => { const o = el('div', 'opt'); const tx = el('div'); tx.append(document.createTextNode(title), el('span', 'd', desc)); o.append(el('span', 'm-soon', 'YAKINDA'), tx); return o; };
+    how.append(
+      soon('Tüm yolları birlikte dene, en hızlısını kullan', 'Aynı ağ, Tailscale, tünel; yedek yol sıcak tutulur'),
+      soon('Ağ değişince hemen yeniden bağlan', 'Adres değişikliği ve uyanmayla, ping kaçmasını beklemeden'),
+      soon('Kesintide hiçbir şey kaybolmasın', 'Mesajlar sıraya girer bugün de; izin cevapları ve oturum henüz değil'),
+      soon('Telefon da Tailscale’den bağlansın', 'Telefonda Tailscale açıksa tünele gerek kalmaz'),
+    );
+    rp.append(blk, tsb, how);
     return rp;
   }
 

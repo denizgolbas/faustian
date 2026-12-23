@@ -246,6 +246,23 @@ async function main() {
     check('no weekly window, no line', accounts.forecast({ ...half, windows: [] }, now) === null);
   }
 
+  // ---- the bell: a work item's question and one to review, with the ISO times work items keep
+  {
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: () => {} };
+    const at = new Date(Date.now() - 60000).toISOString();
+    const items = [
+      { id: 'i1', title: 'Para birimi filtresi', status: 'toReview', updated: at },
+      { id: 'i2', title: 'Eşle işleri', status: 'running', updated: at, runtime: { question: { text: 'Hangi tabloyu kullanayım?', at } } },
+    ];
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], workProjects: () => [{ id: 'p1', title: 'shop', items }] }));
+    const d = provider.data();
+    const q = d.items.find((x) => x.kind === 'question');
+    const r = d.items.find((x) => x.kind === 'review');
+    check('a work item’s question waits in the bell', q && q.group === 'wait' && q.what === 'Hangi tabloyu kullanayım?' && q.title === 'Eşle işleri', q);
+    check('ISO times become numbers', q && r && typeof r.time === 'number' && Math.abs(r.time - Date.parse(at)) < 5 && q.time === r.time, [q && q.time, r && r.time]);
+  }
+
   // ---- the bell: actions by one-shot refs, read and mute
   {
     let provider = null;
@@ -354,7 +371,7 @@ async function main() {
     provider.onMessage({ op: 'choice', choice: { level: 'start', accounts: ['codex-is', 'not-an-account'], agents: true, phones: 'x' } });
     await sleep(10);
     d = provider.data();
-    check('the choice keeps only known accounts and values', d.choice.level === 'start' && JSON.stringify(d.choice.accounts) === '["codex-is"]' && d.choice.agents === true && d.choice.phones === true, d.choice);
+    check('the choice keeps only known accounts and values', d.choice.level === 'start' && JSON.stringify(d.choice.accounts) === '["codex-is"]' && d.choice.agents === true && d.choice.phones === 'ask', d.choice);
     provider.onMessage({ op: 'choice', choice: { level: 'root' } });
     await sleep(10);
     check('an unknown level is refused', provider.data().choice.level === 'start');
@@ -393,6 +410,255 @@ async function main() {
   }
 
   // ---- the panels' messages are validated by the frame's patch too (REPO sanity: the frame file exists)
+  // ---- toasts over a drawn area go to the bell; in Kod they stay
+  {
+    const notices = require('../shell/notices');
+    const toast = { faustianFrame: 'toast', text: 'Cards no longer use the tools’ shared sign-ins', source: 'Faustian', level: 'info', t: Date.now() };
+    check('the frame passes on a toast as plain text with a level', frame.validToast(toast));
+    check('the frame drops a toast with more keys', !frame.validToast({ ...toast, html: '<b>x</b>' }));
+    check('the frame drops a long, empty or unknown toast', !frame.validToast({ ...toast, text: 'x'.repeat(301) }) && !frame.validToast({ ...toast, text: '  ' }) && !frame.validToast({ ...toast, level: 'fatal' }) && !frame.validToast({ ...toast, source: 'y'.repeat(81) }) && !frame.validToast({ ...toast, t: -1 }));
+    check('a toast is read on one line and cut', frame.toastText('  a\n  b\tc ', 300) === 'a b c' && frame.toastText('x'.repeat(400), 300).length === 300);
+    check('in a drawn area a message goes to the bell', notices.routeToBell({ open: true, area: 'pano', drawn: ['pano', 'ajanlar'] }) && notices.routeToBell({ open: true, area: 'ajanlar', drawn: ['pano', 'ajanlar'] }));
+    check('in Kod it stays a toast', !notices.routeToBell({ open: true, area: 'kod', drawn: ['pano', 'ajanlar', 'kod'] }));
+    check('in an area the editor shows, or without the shell, it stays a toast', !notices.routeToBell({ open: true, area: 'projeler', drawn: ['pano'] }) && !notices.routeToBell({ open: false, area: 'pano', drawn: ['pano'] }));
+    check('the extension checks the toast again', notices.toastOf({ text: ' a  b ', source: 'Git', level: 'warning' }).text === 'a b' && notices.toastOf({ text: 'a', level: 'debug' }) === null && notices.toastOf({ text: 5, level: 'info' }) === null && notices.toastOf({ text: 'a'.repeat(301), level: 'info' }) === null);
+
+    // Faustian's own messages: wrapped, answered from the bell.
+    let route = true;
+    const shown = [];
+    const win = {
+      showInformationMessage: async (...a) => { shown.push(a); return 'toast'; },
+      showWarningMessage: async (...a) => { shown.push(a); return 'toast'; },
+      showErrorMessage: async (...a) => { shown.push(a); return 'toast'; },
+    };
+    let changes = 0;
+    const store = new notices.Notices(() => { changes++; });
+    const unwrap = notices.wrapMessages(win, store, () => route);
+    check('the window’s messages are wrapped', typeof unwrap === 'function');
+    const later = { title: 'Giriş yap' };
+    const asked = win.showWarningMessage('Oturum düştü', { detail: 'Codex · İş' }, later, 'Sonra');
+    check('in a drawn area an own message is no toast', shown.length === 0 && store.list.length === 1 && store.list[0].own && store.list[0].level === 'warning' && store.list[0].detail === 'Codex · İş' && changes === 1);
+    const modal = await win.showWarningMessage('Silinsin mi?', { modal: true }, 'Sil');
+    check('a modal question is never moved', modal === 'toast' && shown.length === 1);
+    route = false;
+    const inKod = await win.showInformationMessage('Kod’da');
+    check('in Kod an own message is a toast', inKod === 'toast' && shown.length === 2);
+    route = true;
+
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: (a) => { fake.area = a; } };
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], notices: store }));
+    store.add({ text: 'Extensions have been modified on disk', source: 'Kaynak: Düzenleyici', level: 'error' });
+    store.add({ text: 'Extensions have been modified on disk', source: 'Kaynak: Düzenleyici', level: 'error' });
+    let d = provider.data();
+    const own = d.items.find((x) => x.kind === 'notice' && x.title === 'Faustian');
+    const editor = d.items.filter((x) => x.kind === 'notice' && x.title !== 'Faustian');
+    check('the bell lists the own message with its buttons and Kapat', own && own.acts.map((a) => a.label).join(',') === 'Giriş yap,Sonra,Kapat' && own.tag === 'UYARI' && own.group === 'wait', own && own.acts);
+    check('the same editor toast is listed once, as a problem when it is an error', editor.length === 1 && editor[0].group === 'problem' && editor[0].tag === 'HATA');
+    check('an editor toast offers the notification centre and Kod', editor[0].acts.map((a) => a.label).join(',') === 'Bildirim merkezini aç,Kod’a geç,Kapat');
+    check('the badge counts what the bell lists', provider.badge() === d.items.filter((x) => x.group !== 'done').length && provider.badge() === 2, [provider.badge(), d.items.length]);
+    provider.onMessage({ op: 'act', ref: own.acts[0].ref });
+    check('a button in the bell answers the call with its item', (await asked) === later && !store.list.some((x) => x.own));
+    d = provider.data();
+    const ed = d.items.find((x) => x.kind === 'notice');
+    provider.onMessage({ op: 'act', ref: ed.acts[1].ref });
+    await sleep(10);
+    check('Kod’a geç switches to Kod and takes the notice off', fake.area === 'kod' && store.list.length === 0 && provider.badge() === 0);
+    const closed = win.showErrorMessage('Hata oldu', 'Tekrar dene');
+    d = provider.data();
+    provider.onMessage({ op: 'act', ref: d.items.find((x) => x.kind === 'notice').acts.find((a) => a.label === 'Kapat').ref });
+    check('Kapat answers the call with nothing, as a closed toast', (await closed) === undefined && store.list.length === 0);
+    for (let i = 0; i < 40; i++) { store.add({ text: `t${i}`, level: 'info' }); }
+    check('the bell keeps the newest thirty', store.list.length === 30 && store.list[0].text === 't10');
+    unwrap();
+    check('unwrapped, the window’s own functions are back', (await win.showInformationMessage('x')) === 'toast');
+
+    // The shell hands the page's toast to its handler; nothing else does.
+    const { shell, page } = await started();
+    const got = [];
+    shell.onToast = (m) => got.push(m);
+    page.fromPage({ type: 'toast', text: 'Merhaba', source: 'Git', level: 'info' });
+    check('the page’s toast reaches the handler', got.length === 1 && got[0].text === 'Merhaba');
+  }
+
+  // ---- the moved-cards notice speaks Turkish, also without a language pack
+  {
+    const i18n = require('../i18n');
+    i18n.setLanguage('tr');
+    const tr = i18n.t('movedCards', 'Codex · İş');
+    i18n.setLanguage('en');
+    const en = i18n.t('movedCards', 'Codex · İş');
+    check('the moved-cards notice has its Turkish text', tr !== en && /Kartlar artık/.test(tr) && tr.includes('Codex · İş'));
+    check('Turkish asked for without a language pack is Turkish', i18n.pickLanguage('en', JSON.stringify({ userLocale: 'tr', osLocale: 'tr-tr', resolvedLanguage: 'en' })) === 'tr' && i18n.pickLanguage('en', JSON.stringify({ locale: 'tr' })) === 'tr');
+    check('English asked for stays English', i18n.pickLanguage('en', JSON.stringify({ userLocale: 'en', osLocale: 'tr-tr' })) === 'en' && i18n.pickLanguage('en', 'not json') === 'en' && i18n.pickLanguage('tr-TR', '') === 'tr');
+    const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
+    check('the language is set before the notice is shown', ext.indexOf('i18n.setLanguage(i18n.pickLanguage(') > 0 && ext.indexOf('i18n.setLanguage(i18n.pickLanguage(') < ext.indexOf("t('movedCards'"));
+  }
+
+  // ---- account groups: the rules kept beside the accounts, the order, the proposal
+  {
+    const rules = require('../shell/groups');
+    const store = memento();
+    const r0 = rules.read(store);
+    check('the group rules start with the switch on and no order', r0.switchOnFull === true && r0.oneGroup === false && Object.keys(r0.order).length === 0);
+    const accs = [{ id: 'a', group: 'İş' }, { id: 'b', group: 'iş' }, { id: 'c', group: 'İş' }, { id: 'd', group: 'Kişisel' }, { id: 'e' }];
+    const usage = [{ id: 'a', signedIn: true, full: true }, { id: 'b', signedIn: true, full: false }, { id: 'c', signedIn: true, full: false }, { id: 'd', signedIn: true, full: false }];
+    check('without an order the next is the next one listed in the group', rules.next(accs[0], accs, usage, r0).id === 'b');
+    const kept = { ...r0, order: { iş: ['a', 'c', 'b'] } };
+    check('the kept order decides the next', rules.next(accs[0], accs, usage, kept).id === 'c');
+    check('the next never leaves the group', rules.next(accs[3], accs, usage.map((u) => (u.id === 'd' ? { ...u, full: true } : u)), r0) === null);
+    check('a full or signed-out account is skipped', rules.next(accs[0], accs, [{ id: 'a', full: true, signedIn: true }, { id: 'b', full: true, signedIn: true }, { id: 'c', signedIn: false }], r0) === null);
+    check('with the switch off nothing is offered', rules.next(accs[0], accs, usage, { ...r0, switchOnFull: false }) === null);
+    const p = rules.propose([{ id: 'x' }, { id: 'y' }, { id: 'z' }, { id: 'w', group: 'Ekip' }], (id) => ({ x: { email: 'someone@example.com' }, y: { email: 'person@gmail.com' }, z: {} }[id] || {}));
+    check('a company domain is İş, a mail service Kişisel, no e-mail no proposal', p.groups.x === 'İş' && p.groups.y === 'Kişisel' && !('z' in p.groups) && !('w' in p.groups), p);
+    check('the reason says counts, never an address or a domain', /şirket alan adında/.test(p.why) && /kişisel/.test(p.why) && !/example|gmail|@/.test(p.why), p.why);
+  }
+
+  // ---- Hesaplar by group: columns, a loose account, drag to a known group only, the order
+  {
+    let provider = null;
+    const fake = { registerPanel: (n, pr) => { provider = pr; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {} };
+    const stored = [
+      { id: 'codex-is', tool: 'codex', label: 'İş', group: 'İş', status: DEMO[0].status, color: '#2dd4bf' },
+      { id: 'codex-kisisel', tool: 'codex', label: 'Kişisel', group: 'Kişisel', status: DEMO[1].status, color: '#f472b6' },
+      { id: 'codex-ekip', tool: 'codex', label: 'Ekip', group: 'iş', status: DEMO[0].status, color: '#a78bfa' },
+      { id: 'grok-yeni', tool: 'grok', label: 'Yeni', status: {} },
+    ];
+    const moved = [];
+    const context = { globalState: memento() };
+    accounts.register(fake, baseDeps({ context, accounts: () => stored, loadAccounts: () => stored, tokens: () => [{ account: 'codex-is', model: 'GPT-5.5 Codex' }, { account: 'codex-is', model: 'Default (recommended)' }, { account: 'codex-ekip', model: 'GPT-5.5 Codex mini' }], accountAction: { group: (a, g) => moved.push([a.id, g]), palette: [] } }));
+    const d = provider.data();
+    check('the columns are the account groups, written as first written', d.groups.map((g) => g.name).join(',') === 'İş,Kişisel' && d.counts.groups === 2, d.groups.map((g) => g.name));
+    check('a group holds its accounts whatever their case', d.groups[0].accounts.map((a) => a.id).join(',') === 'codex-is,codex-ekip');
+    check('an account with no group is loose', d.loose.length === 1 && d.loose[0].id === 'grok-yeni');
+    check('a group lists the models its accounts used, not "Default"', d.groups[0].models.join(',') === 'GPT-5.5 Codex,GPT-5.5 Codex mini', d.groups[0].models);
+    check('a group with no turns has no models', d.groups[1].models.length === 0);
+    provider.onMessage({ op: 'group', id: 'grok-yeni', group: 'kişisel' });
+    provider.onMessage({ op: 'group', id: 'grok-yeni', group: 'Yepyeni' });
+    provider.onMessage({ op: 'group', id: 'grok-yeni', group: '' });
+    provider.onMessage({ op: 'group', id: 'nobody', group: 'İş' });
+    check('an account goes only to a group in use (as written there) or to none', JSON.stringify(moved) === JSON.stringify([['grok-yeni', 'Kişisel'], ['grok-yeni', '']]), moved);
+    provider.onMessage({ op: 'order', group: 'İş', ids: ['codex-ekip', 'codex-is'] });
+    await sleep(5);
+    check('the order of a group is kept by its key', JSON.stringify(require('../shell/groups').read(context.globalState).order['iş']) === '["codex-ekip","codex-is"]');
+    provider.onMessage({ op: 'order', group: 'İş', ids: ['codex-ekip'] });
+    provider.onMessage({ op: 'order', group: 'İş', ids: ['codex-ekip', 'codex-kisisel'] });
+    await sleep(5);
+    check('an order that is not the group’s accounts is refused', JSON.stringify(require('../shell/groups').read(context.globalState).order['iş']) === '["codex-ekip","codex-is"]');
+    check('the order shows in the data', provider.data().groups[0].order.map((a) => a.id).join(',') === 'codex-ekip,codex-is');
+    provider.onMessage({ op: 'switch', on: false });
+    await sleep(5);
+    check('the switch is kept', provider.data().switchOnFull === false);
+  }
+
+  // ---- the bell: the next account of the group, going on when it opens, quiet rules, the phone
+  {
+    let provider = null;
+    let refreshed = 0;
+    const fake = { registerPanel: (n, pr) => { provider = pr; }, closeLayer: () => {}, refresh: () => { refreshed++; }, openLayer: () => {}, setArea: () => {} };
+    const context = { globalState: memento() };
+    const stored = [
+      { id: 'codex-is', tool: 'codex', label: 'İş', group: 'İş', status: { auth: 'ok', windows: [{ name: 'winWeek', percent: 100, resetsAt: Date.now() + 86400e3 }] } },
+      { id: 'codex-ekip', tool: 'codex', label: 'Ekip', group: 'İş', status: { auth: 'ok', windows: [{ name: 'winWeek', percent: 20, resetsAt: Date.now() + 86400e3 }] } },
+      { id: 'codex-kisisel', tool: 'codex', label: 'Kişisel', group: 'Kişisel', status: { auth: 'ok', windows: [{ name: 'winWeek', percent: 1, resetsAt: Date.now() + 86400e3 }] } },
+    ];
+    const sent = [];
+    const handed = [];
+    const session = { id: 's1', sessionId: 'chat-1', nickname: 'Ada', cwd: '/tmp/shop', state: 'idle', items: [], account: stored[0], send: (t) => sent.push(t) };
+    bell.register(fake, baseDeps({ context, accounts: () => stored, loadAccounts: () => stored, sessions: () => [session], handOver: async (sid, aid) => { handed.push([sid, aid]); }, tokens: () => [{ at: new Date().toISOString(), chat: 'chat-2', nickname: 'Can', account: 'codex-ekip', cwd: '/tmp/makierp' }, { at: new Date().toISOString(), chat: 'chat-2', nickname: 'Can', account: 'codex-ekip', cwd: '/tmp/makierp' }] }));
+    let d = provider.data();
+    const lim = d.items.find((x) => x.kind === 'limit');
+    check('a full account offers the next account of its group', lim && lim.acts[0].label === 'Codex · Ekip ile sürdür', lim && lim.acts.map((a) => a.label));
+    check('and going on by itself when it opens', lim.acts.some((a) => a.label === 'Açılınca kendisi sürsün'));
+    provider.onMessage({ op: 'act', ref: lim.acts[0].ref });
+    await sleep(5);
+    check('sürdür hands the waiting chat over to that account', JSON.stringify(handed) === '[["s1","codex-ekip"]]', handed);
+    d = provider.data();
+    provider.onMessage({ op: 'act', ref: d.items.find((x) => x.kind === 'limit').acts.find((a) => a.label === 'Açılınca kendisi sürsün').ref });
+    await sleep(5);
+    check('the row then says it will go on', provider.data().items.find((x) => x.kind === 'limit').acts.some((a) => a.label === 'Açılınca sürecek · vazgeç'));
+    stored[0].status = { auth: 'ok', windows: [{ name: 'winWeek', percent: 3, resetsAt: Date.now() + 7 * 86400e3 }] };
+    provider.data();
+    check('when the account opens, the waiting chat is told to go on', sent.length === 1 && /devam et/i.test(sent[0]), sent);
+    provider.data();
+    check('only once', sent.length === 1);
+    const done = provider.data().items.find((x) => x.kind === 'done');
+    check('finished turns of a chat are one row with their count', done && done.count === 2 && done.project === 'makierp', done);
+    check('the chat id stays in the extension', !('chat' in JSON.parse(JSON.stringify(done))));
+    provider.onMessage({ op: 'quiet', ref: done.menu, what: 'project' });
+    await sleep(5);
+    d = provider.data();
+    check('a project quieted for an hour hides its rows and says so', !d.items.some((x) => x.project === 'makierp') && d.hidden === 1 && d.rules.some((r) => /makierp/.test(r)), d.rules);
+    provider.onMessage({ op: 'quiet', ref: 'nope', what: 'project' });
+    provider.onMessage({ op: 'quiet', ref: d.items[0] ? d.items[0].menu : '', what: 'everything' });
+    await sleep(5);
+    check('an unknown menu or rule changes nothing', provider.data().rules.length === 1);
+    provider.onMessage({ op: 'unquiet' });
+    await sleep(5);
+    check('Geri al shows them again', provider.data().items.some((x) => x.project === 'makierp') && provider.data().rules.length === 0);
+    provider.onMessage({ op: 'quiet', ref: provider.data().items.find((x) => x.kind === 'done').menu, what: 'errors' });
+    await sleep(5);
+    check('only errors hides the rest', provider.data().items.every((x) => x.kind === 'error' || x.level === 'error'));
+    provider.onMessage({ op: 'unquiet' });
+    await sleep(5);
+    const types = require('../shell/panels/notifytypes');
+    check('the phone switch starts as the table has it', provider.data().phone === true);
+    provider.onMessage({ op: 'phone', on: false });
+    check('the phone switch sets permissions and errors together', provider.data().phone === false && types.read(context.globalState).perm.phone === false && types.read(context.globalState).error.phone === false);
+    types.set(context.globalState, 'done', 'desktop', false);
+    check('a kind turned off for the desktop leaves the bell', !provider.data().items.some((x) => x.kind === 'done'));
+    check('the table refuses what it does not know', !types.set(context.globalState, 'evil', 'desktop', true) && !types.set(context.globalState, 'perm', 'email', true) && !types.set(context.globalState, 'perm', 'phone', 'yes'));
+  }
+
+  // ---- Ayarlar: no end to access, what ends with it, the channel, the version, the shortcuts
+  {
+    check('access can be kept on until turned off', settings.allowed('hours', 0) && settings.allowed('hours', 12) && !settings.allowed('hours', 2));
+    check('what ends with the time has two values', settings.allowed('whenExpired', 'pairing') && settings.allowed('whenExpired', 'all') && !settings.allowed('whenExpired', 'none'));
+    check('the channel is Kararlı or Beta', settings.allowed('channel', 'stable') && settings.allowed('channel', 'beta') && !settings.allowed('channel', 'build'));
+    check('the shortcuts are named in sentence case', settings.SHORTCUTS.every(([t]) => !/ [A-ZÇĞİÖŞÜ]/.test(t.replace(/\(.*\)/, '').replace(/Faustian/, ''))) && settings.SHORTCUTS.some(([t]) => t === 'Yeni ajan'));
+    let provider = null;
+    const fake = { registerPanel: (n, pr) => { provider = pr; }, refresh: () => {}, openLayer: () => {} };
+    const context = { globalState: memento(), extensionPath: ROOT };
+    settings.register(fake, baseDeps({ context }));
+    const d = provider.data();
+    check('the version is Faustian’s own', d.version === require('../appversion').appVersion());
+    check('a shortcut with no command has no key', d.keys.find((k) => k.title === 'Bekleyen izni ver').key === '' && d.keys.find((k) => k.title === 'Yeni ajan').key !== '');
+    check('the notification table is drawn from the kept one', d.notify.length === 8 && d.notify[0].kind === 'perm' && d.notify[0].desktop === true);
+    provider.onMessage({ op: 'notify', kind: 'review', way: 'sound', on: true });
+    await sleep(5);
+    check('a cell of the table is kept', require('../shell/panels/notifytypes').read(context.globalState).review.sound === true);
+    check('opened at a section, the page is told so', provider.data('notify').at === 'notify' && provider.data('evil').at === null);
+    current.settings['faustian.updateChannel'] = 'build';
+    check('with no channel chosen the build’s channel shows', ['stable', 'beta'].includes(provider.data().controls.channel.value));
+    current.settings['faustian.machines.expiryHours'] = 0;
+    const mui = require('../machinesui');
+    check('0 hours stays 0 for the computers part (not 12)', mui.settings && mui.settings().expiryHours === 0, mui.settings && mui.settings());
+    delete current.settings['faustian.machines.expiryHours'];
+    check('no setting is 12 hours', mui.settings && mui.settings().expiryHours === 12);
+    const src = fs.readFileSync(path.join(ROOT, 'machinesui.js'), 'utf8');
+    check('machinesui reads the hours with ?? (0 kept)', /expiryHours: c\.get\('expiryHours'\) \?\? 12/.test(src));
+  }
+
+  // ---- Bilgisayarlar: errors in Turkish; Eşleştir: the short code, three answers for phones
+  {
+    check('a timeout is "yanıt vermedi"', computers.errorText('timed out') === 'yanıt vermedi' && computers.errorText('no answer') === 'yanıt vermedi');
+    check('known errors are said in Turkish', computers.errorText('connect ECONNREFUSED 10.0.0.2:47321') === 'bağlantıyı kabul etmedi' && computers.errorText('unknown-machine') === 'eşleşme orada kaldırılmış' && computers.errorText('wrong key') === 'kimliği doğrulanamadı');
+    check('an unknown error is not shown in English', computers.errorText('Something odd happened') === 'bilinmeyen bir hata' && computers.errorText('') === '');
+    const code = pair.shortLink('faustian-pair:1.2.3.4:5#c=SECRET');
+    check('the link box shows a short readable code', /^[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code) && !code.includes('SECRET'), code);
+    check('the same link gives the same code, another link another', code === pair.shortLink('faustian-pair:1.2.3.4:5#c=SECRET') && code !== pair.shortLink('faustian-pair:1.2.3.4:5#c=OTHER'));
+    const grants = require('../link/machines');
+    check('the grants keep "ask" for phones and the important-work question', grants.clean({ phones: 'ask', askImportant: true }).phones === 'ask' && grants.clean({ askImportant: true }).askImportant === true && grants.clean({ phones: 'maybe' }).phones === false);
+  }
+
+  // ---- the editor's English warnings in the bell
+  {
+    const notices = require('../shell/notices');
+    const t = notices.toastOf({ text: 'It is not recommended to run Faustian as root user.', source: '', level: 'warning' });
+    check('the root warning reaches the bell in Turkish', t && t.text === 'Faustian’ı root kullanıcısıyla çalıştırmak önerilmez.' && t.level === 'warning', t);
+    check('an unknown text stays as written', notices.toastOf({ text: 'Git: fetch failed', source: 'Git', level: 'error' }).text === 'Git: fetch failed');
+  }
+
   check('the frame script is in the repo', fs.existsSync(path.join(REPO, 'build', 'frame', 'faustian-frame.js')));
 
   console.log(`\nshell panels: ${passed} passed, ${failed} failed`);

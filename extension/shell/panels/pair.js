@@ -22,12 +22,17 @@ function digitsOf(compare) {
   const d = String(compare || '').replace(/\D/g, '');
   return d.length >= 6 ? d.slice(0, 6) : '';
 }
-/** What the page shows of a link: its start and its end, never the secret in between. */
+/**
+ * What the page shows of a link: a short code to read out and compare ("K7QM-4XRT"), made from the
+ * whole link, so it gives away nothing of its secret. The link itself is only copied.
+ */
+const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function shortLink(link) {
   const s = String(link || '');
-  const hash = s.indexOf('#');
-  const head = hash > 0 ? s.slice(0, hash) : s;
-  return head.length > 46 ? `${head.slice(0, 30)}…${head.slice(-12)}` : head;
+  if (!s) { return ''; }
+  const h = require('crypto').createHash('sha256').update(s).digest();
+  const code = Array.from(h.subarray(0, 8), (b) => CODE_LETTERS[b % 32]).join('');
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
 function register(shell, deps) {
@@ -45,7 +50,7 @@ function register(shell, deps) {
     busy: false,
     error: '',
     added: '',
-    choice: { level: 'steer', accounts: ['*'], phones: true, agents: false },
+    choice: { level: 'steer', accounts: ['*'], phones: 'ask', agents: false, askImportant: true },
   };
   const isOpen = () => shell.layer === 'pair';
   const redraw = () => { if (isOpen()) { shell.refresh(); } };
@@ -73,7 +78,7 @@ function register(shell, deps) {
     const p = part();
     if (p && id && st.tab === 'computer') {
       const g = st.choice;
-      const r = await p.request('grants', { machine: id, grants: { level: g.level, accounts: g.level === 'start' ? g.accounts : [], phones: g.phones, agents: g.agents, ...(g.level === 'start' ? { folders: 'projects' } : {}) } });
+      const r = await p.request('grants', { machine: id, grants: { level: g.level, accounts: g.level === 'start' ? g.accounts : [], phones: g.phones, agents: g.agents, askImportant: g.askImportant, ...(g.level === 'start' ? { folders: 'projects' } : {}) } });
       if (!r.ok) { st.error = r.error || 'İzinler kaydedilmedi; Bilgisayarlar’dan değiştirebilirsin.'; }
     }
     redraw();
@@ -123,7 +128,7 @@ function register(shell, deps) {
       link: link ? { text: shortLink(link.link), qr: qrRows(link.link), expires: c.num(link.expires) } : null,
       ask: st.ask ? { who: st.ask.who, name: st.ask.name, digits: st.ask.digits, side: st.ask.side } : null,
       paired: st.paired,
-      choice: st.choice,
+      choice: { ...st.choice, phones: st.choice.phones === true ? 'on' : st.choice.phones === false ? 'off' : 'ask' },
       accounts,
       phone: { on: !!status.on, expiresAt: c.num(status.expiresAt), phones: Number(status.phones) || 0, methods: (status.methods || []).slice(0, 6).map((x) => ({ name: METHOD[x.name] || c.str(x.name, 30), state: METHOD_STATE[x.state] || c.str(x.state, 20), ready: x.state === 'ready', url: c.str((x.urls || [])[0], 120).replace(/^\w+:\/\//, '') })) },
       access: { on: !!access.on, expiresAt: c.num(access.expiresAt), hours: Number(hours) || 12 },
@@ -150,8 +155,9 @@ function register(shell, deps) {
     if (m.op === 'choice' && m.choice && typeof m.choice === 'object') {
       const g = m.choice;
       if (LEVELS.includes(g.level)) { st.choice.level = g.level; }
-      if (typeof g.phones === 'boolean') { st.choice.phones = g.phones; }
+      if (['off', 'ask', 'on'].includes(g.phones)) { st.choice.phones = g.phones === 'off' ? false : g.phones === 'on' ? true : 'ask'; }
       if (typeof g.agents === 'boolean') { st.choice.agents = g.agents; }
+      if (typeof g.askImportant === 'boolean') { st.choice.askImportant = g.askImportant; }
       if (Array.isArray(g.accounts)) {
         const ids = new Set(c.accountRows(deps).map((a) => a.id));
         const list = g.accounts.filter((x) => typeof x === 'string' && (x === '*' || ids.has(x))).slice(0, 50);

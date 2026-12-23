@@ -374,6 +374,19 @@ function setLanguage(code) {
 }
 
 /**
+ * The language asked for. The editor reports English (vscode.env.language) when the language it
+ * was asked for (--locale tr, argv.json or the system's) has no language pack installed, and
+ * Faustian ships none: its own strings follow the language asked for, from the editor's NLS
+ * configuration (VSCODE_NLS_CONFIG: userLocale, or locale in older editors).
+ */
+function pickLanguage(envLanguage, nlsConfig) {
+  if (String(envLanguage || '').toLowerCase().startsWith('tr')) { return 'tr'; }
+  let asked = '';
+  try { const c = JSON.parse(nlsConfig || '{}'); asked = c.userLocale || c.locale || ''; } catch { /* none */ }
+  return String(asked).toLowerCase().startsWith('tr') ? 'tr' : String(envLanguage || 'en');
+}
+
+/**
  * Returns the string for `key` in the current language, filling `{0}`, `{1}`… with `args`.
  * @param {string} key
  * @param {...any} args
@@ -397,4 +410,4 @@ function tables() {
   return Object.fromEntries(Object.keys(STRINGS).map((code) => [code, { lang: code, ...STRINGS.en, ...STRINGS[code] }]));
 }
 
-module.exports = { setLanguage, t, all, tables, language: () => lang };
+module.exports = { setLanguage, pickLanguage, t, all, tables, language: () => lang };

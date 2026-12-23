@@ -33,7 +33,9 @@ function settings() {
   const c = vscode.workspace.getConfiguration('faustian.machines');
   return {
     name: c.get('name') || '',
-    expiryHours: c.get('expiryHours') || 12,
+    // 0 is "until turned off", so only a missing value takes the default.
+    expiryHours: c.get('expiryHours') ?? 12,
+    whenExpired: vscode.workspace.getConfiguration('faustian.remote').get('whenExpired') === 'pairing' ? 'pairing' : 'all',
     agentReach: c.get('agentReach') || 'ask',
     outboxHours: c.get('outboxHours') ?? 1,
     privateNetworks: !!c.get('privateNetworks'),
@@ -87,7 +89,7 @@ function init(context, h) {
     vscode.commands.registerCommand('faustian.machines.openChat', (key) => openRemote(typeof key === 'string' ? key : key && key.key)),
     vscode.commands.registerCommand('faustian.remote.removePhone', async (n) => { if (n && n.phone && await h.remote().removePhone(n.phone, n.label)) { phonesLater(500); } }),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, { provideTextDocumentContent: (uri) => texts.get(uri.path) ?? '' }),
-    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.machines')) { machines.request('settings', { settings: settings() }, 5000); } }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.machines') || e.affectsConfiguration('faustian.remote.whenExpired')) { machines.request('settings', { settings: settings() }, 5000); } }),
   );
   // Phones are read again when the hub's status changes (one connects, pairs or is removed).
   const remote = h.remote();
@@ -100,7 +102,7 @@ const hereName = () => machines.name() || os.hostname().replace(/\.local$/, '');
 /** A computer's id from a row of the sidebar (or the id itself). */
 const idOf = (n) => (typeof n === 'string' ? n : n && n.machine) || '';
 const byId = (id) => list().find((m) => m.id === id) || null;
-const when = (ms) => (ms ? new Date(ms).toLocaleString() : '');
+const when = (ms) => (ms && ms < 8.64e15 ? new Date(ms).toLocaleString() : '');
 const fail = (r) => vscode.window.showWarningMessage(r.error || t('mcNoHub'));
 
 // ------------------------------------------------------------ pairing and access

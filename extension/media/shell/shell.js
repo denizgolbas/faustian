@@ -1,6 +1,6 @@
 // The shell page: draws Pano and keeps the top bar in the workbench (build/frame/) told.
 // Messages from the frame come only from window.top with the key faustianFrame; only navigation
-// intents are passed on to the extension.
+// intents and the plain text of toasts hidden over a drawn area (for the bell) are passed on.
 (function () {
   'use strict';
   const T0 = performance.now();
@@ -592,12 +592,16 @@
     const d = e.data;
     if (!d || typeof d !== 'object') { return; }
     if ('faustianFrame' in d) {
-      // The top bar: only the workbench page itself, and only navigation.
+      // The top bar: only the workbench page itself; navigation, and toasts for the bell.
       if (e.source !== window.top) { return; }
       if (d.faustianFrame === 'hello') { frameSeen = true; if (typeof d.mountedAt === 'number') { vscode.postMessage({ type: 'timing', mounted: d.mountedAt }); } tellFrame(); return; }
       if (d.faustianFrame === 'area' && AREAS.includes(d.area)) { vscode.postMessage({ type: 'area', area: d.area, t: Number.isInteger(d.t) ? d.t : 0 }); }
       if (d.faustianFrame === 'commandBar') { vscode.postMessage({ type: 'commandBar' }); }
       if (d.faustianFrame === 'open' && ['accounts', 'computers', 'phone', 'bell', 'settings'].includes(d.what)) { vscode.postMessage({ type: 'openPart', what: d.what }); }
+      // An editor toast hidden over a drawn area: its plain text goes on to the bell (the extension checks it again).
+      if (d.faustianFrame === 'toast' && typeof d.text === 'string' && typeof d.source === 'string' && ['info', 'warning', 'error'].includes(d.level)) {
+        vscode.postMessage({ type: 'toast', text: d.text.slice(0, 300), source: d.source.slice(0, 80), level: d.level });
+      }
       return;
     }
     // A frame of this page (a chat): only to the area that made it, never taken as the extension.

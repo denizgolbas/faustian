@@ -28,6 +28,8 @@
   let query = '';
   let data = null;
   let ui = null;
+  /** The section the page was opened at, once scrolled to. */
+  let jumped = null;
 
   const btn = (text, cls, fn) => { const b = el('button', `btn sm ${cls || ''}`.trim(), text); b.type = 'button'; b.addEventListener('click', fn); return b; };
 
@@ -100,15 +102,14 @@
   }
 
   function keys() {
-    const c = card('keys', 'Kısayollar', btn(`Hepsini göster · ${data.keyCount}`, 'ghost', () => post({ op: 'run', what: 'keys' })));
+    const c = card('keys', 'Kısayollar', btn('Hepsini göster', 'ghost', () => post({ op: 'run', what: 'keys' })));
     const list = el('div', 's-keys');
     const mac = navigator.platform.startsWith('Mac');
     const parts = (k) => (mac ? Array.from(k.replace(/Ctrl\+|Alt\+/g, '')) : k.split('+')).filter(Boolean);
-    const rows = [{ title: 'Komut ve arama', key: mac ? '⌘K' : 'Ctrl+K' }, ...data.keys.filter((k) => !/komut çubu|command bar/i.test(k.title))].slice(0, 8);
-    for (const k of rows) {
+    for (const k of data.keys) {
       const ks = el('span');
-      for (const p of parts(k.key)) { ks.append(el('span', 'kbd', p)); }
-      list.append(el('span', 'ell', k.title), ks);
+      if (k.key) { for (const p of parts(k.key)) { ks.append(el('span', 'kbd', p)); } } else { ks.append(el('span', 'faint s-none', 'henüz yok')); }
+      list.append(el('span', `ell${k.key ? '' : ' faint'}`, k.title), ks);
     }
     c.append(list);
     return c;
@@ -117,8 +118,14 @@
   function update() {
     const c = card('update', 'Güncelleme');
     const v = el('div', 's-ver');
-    v.append(el('span', 'big', data.version || '—'), el('span', 'grow faint', 'bu sürüm'), btn('Şimdi bak', '', () => post({ op: 'run', what: 'checkUpdates' })));
-    c.append(v, row('Yeni sürüme kendiliğinden bak', 'Birkaç saatte bir bakar ve haber verir; kendi kendine bir şey kurmaz', toggle('updates', 'Yeni sürüme bak')));
+    v.append(el('span', 'big', data.version || '—'), el('span', 'grow faint', 'Faustian’ın bu sürümü'), btn('Şimdi bak', '', () => post({ op: 'run', what: 'checkUpdates' })));
+    c.append(
+      v,
+      row('Kanal', 'Beta her yeni sürümü duyar; kararlı yalnız kararlı sürümleri', seg('channel')),
+      row('Yeni sürüme kendiliğinden bak', 'Birkaç saatte bir bakar ve haber verir; kendi kendine bir şey kurmaz', toggle('updates', 'Yeni sürüme bak')),
+      row('Arka planda indir, kapanınca kur', 'Henüz yok: indirmeyi ve kurmayı Faustian sana bırakıyor (Windows’ta kapanınca kendisi kurar)', soon()),
+      row('Telefon uygulaması da güncel kalsın', 'Henüz yok: telefon uygulaması mağazadan güncellenir', soon()),
+    );
     return c;
   }
 
@@ -165,8 +172,30 @@
     return c;
   }
 
+  /** Something the drawing has that Faustian does not do yet. */
+  function soon() { return el('span', 's-pill no', 'YAKINDA'); }
+
   function notify() {
-    const c = card('notify', 'Bildirimler');
+    const c = card('notify', 'Bildirim türleri');
+    const tb = el('div', 's-nt');
+    tb.append(el('span', 'h', 'Ne olunca'), el('span', 'h c', 'Masaüstü'), el('span', 'h c', 'Telefon'), el('span', 'h c', 'Ses'));
+    for (const r of data.notify || []) {
+      const n = el('span', `n s-nt-${r.kind}`);
+      n.append(el('i'), document.createTextNode(r.label));
+      tb.append(n);
+      for (const [way, label] of [['desktop', 'masaüstü'], ['phone', 'telefon'], ['sound', 'ses']]) {
+        const b = el('button', `s-ck${r[way] ? ' on' : ''}`);
+        b.type = 'button';
+        b.setAttribute('role', 'checkbox');
+        b.setAttribute('aria-checked', r[way] ? 'true' : 'false');
+        b.setAttribute('aria-label', `${r.label}: ${label}`);
+        b.addEventListener('click', () => post({ op: 'notify', kind: r.kind, way, on: !r[way] }));
+        const cell = el('span', 'c');
+        cell.append(b);
+        tb.append(cell);
+      }
+    }
+    c.append(tb, el('div', 's-note', 'Masaüstü sütunu zildeki listeyi belirler. Telefon ve ses henüz gönderilmiyor; seçimin saklanır, gelince buna göre çalışır.'));
     c.append(
       row('İşlerin sessiz saatleri', 'Bu saatlerde işlerden sistem bildirimi gelmez', seg('quiet'), true),
       row('İş sürerken bilgisayar uyumasın', 'Kapağı kapalı bir bilgisayar yine uyur', toggle('jobsAwake', 'İş sürerken uyuma')),
@@ -181,6 +210,10 @@
     c.append(
       row('Sohbetler ve kod bu bilgisayarda kalır', 'telefona ve öbür bilgisayarlara şifreli gider', always),
       row('Uzaktan erişim süresi', 'Telefon ve bilgisayar erişimi açıldıktan bu kadar sonra kapanır', seg('hours'), true),
+      row('Süre dolunca', data.controls.whenExpired.value === 'pairing' ? 'Eşli telefon ve bilgisayarların bağlı kalır; yalnız yeni eşleşme kapanır.' : 'Eşli telefon ve bilgisayarlar da kopar; yeniden açınca bağlanırlar.', seg('whenExpired'), true),
+      row('Çökme raporu ve kullanım istatistiği', 'Faustian ikisini de toplamaz; hiçbir şey gönderilmez', el('span', 's-pill ok', 'GÖNDERİLMEZ')),
+      row('Ekran paylaşırken e-posta ve anahtarları gizle', 'Henüz yok', soon()),
+      row('Eski iş kayıtlarını sil', 'İşlerin çalışma kayıtları bu kadar gün sonra silinir; ajan sohbetleri araçların kendi klasörlerinde kalır', seg('keepDays'), true),
       row('Öbür bilgisayarların ajanları buradaki sohbetlere', 'mesaj atıp okuyabilir mi', seg('machineReach')),
       row('Tailscale adreslerinde de sun', 'Tailscale, ZeroTier ve WireGuard (100.64.0.0/10)', toggle('tailnet', 'Tailscale adreslerinde de sun')),
     );
@@ -251,12 +284,17 @@
     page.append(ph, scroll);
     main.append(nav(), page);
     ui = { main, page, cols, input, scroll };
+    if (d.at && d.at !== jumped) {
+      jumped = d.at;
+      section = d.at;
+      requestAnimationFrame(() => { const target = page.querySelector(`[data-section="${d.at}"]`); if (target) { target.scrollIntoView({ block: 'start' }); } });
+    }
     return main;
   }
 
   S.registerPanel(NAME, {
     kind: 'page',
-    draw(d) { section = 'general'; query = ''; return draw(d); },
+    draw(d) { section = 'general'; query = ''; jumped = null; return draw(d); },
     update(d) {
       if (!ui || !ui.main.isConnected) { return false; }
       // Drawn again with what changed; what is typed in the search and where the page was stay.

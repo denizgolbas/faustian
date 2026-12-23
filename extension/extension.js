@@ -1103,6 +1103,29 @@ function setAccountColor(account, color) {
   log('account colour', { account: stored.id, color: stored.color });
 }
 
+/**
+ * Puts an account in the group named (see accountgroups.js), or in none for ''. Used where the group
+ * is chosen (the quick pick, the shell's Hesaplar and first start); a name in use, written another way,
+ * is that group. Open chats of the account follow at once.
+ */
+function putAccountInGroup(account, name) {
+  const groups = require('./accountgroups');
+  const accounts = loadAccounts();
+  const stored = accounts.find((a) => a.id === account.id);
+  if (!stored) { return false; }
+  const group = groups.names(accounts).find((g) => groups.same(g, name)) || groups.clean(name);
+  if (group === groups.clean(stored.group)) { return false; }
+  if (group) { stored.group = group; } else { delete stored.group; }
+  saveAccounts(accounts);
+  for (const { session } of open.values()) {
+    if (session.account.id === account.id) { session.account.group = group; }
+  }
+  if (remote && remote.chatsChanged) { remote.chatsChanged(); }
+  panels.accounts.refresh();
+  log('account group', { account: stored.id, grouped: !!group });
+  return true;
+}
+
 /** Writes a turn to the token log and shows it on the account's card. */
 function recordTurn(session, entry) {
   tokenlog.record(entry);
@@ -1413,15 +1436,8 @@ async function setAccountGroup(account) {
     group = groups.names(accounts).find((g) => groups.same(g, typed)) || groups.clean(typed);
   }
   if (groups.clean(group) === now) { return; }
-  if (group) { stored.group = group; } else { delete stored.group; }
-  saveAccounts(accounts);
-  for (const { session } of open.values()) {
-    if (session.account.id === account.id) { session.account.group = group; }
-  }
-  if (remote && remote.chatsChanged) { remote.chatsChanged(); }
-  panels.accounts.refresh();
+  if (!putAccountInGroup(stored, group)) { return; }
   vscode.window.setStatusBarMessage(group ? t('groupSaved', stored.label, group) : t('groupCleared', stored.label), 4000);
-  log('account group', { account: stored.id, grouped: !!group });
 }
 
 /**
@@ -2643,6 +2659,8 @@ function registerShellPages(context) {
     start: (accountId, cwd, prompt) => { const account = loadAccounts().find((a) => a.id === accountId); return !!(account && startChat(context, account, cwd, prompt)); },
     signIn: (accountId) => { const account = loadAccounts().find((a) => a.id === accountId); if (account) { signIn(account); } },
     addAccount: () => addAccount(), pair: () => vscode.commands.executeCommand('faustian.remote.pair'),
+    putInGroup: (accountId, group) => { const account = loadAccounts().find((a) => a.id === accountId); if (account) { putAccountInGroup(account, group); } },
+    ask: (prompt, placeHolder) => vscode.window.showInputBox({ prompt, placeHolder }),
     openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
     close: () => { if (shell && shell.page === 'ilk-acilis') { shell.page = null; shell.refresh(); } },
     // Faustian's own user folder (settings.json, keybindings.json): the extension's global storage is under it.
@@ -2653,7 +2671,7 @@ function registerShellPages(context) {
     refresh: () => { if (shell) { shell.refresh(); } },
     log,
   });
-  shell.registerPage('ilk-acilis', { label: 'İlk açılış: bulduklarım, hesaplar, ilk iş', data: () => welcome.data(), onMessage: (m) => welcome.onMessage(m) });
+  shell.registerPage('ilk-acilis', { label: 'İlk açılış: bulduklarım, gruplar, ilk iş', data: () => welcome.data(), onMessage: (m) => welcome.onMessage(m) });
   // The first start: once, with no chat open, after the shell is up.
   if (!welcome.seen()) { setTimeout(() => { if (shell && shell.panel && !open.size && !welcome.seen()) { shell.openPage('ilk-acilis'); } }, 6500); }
 }
@@ -2690,9 +2708,9 @@ function activate(context) {
     log('mcp given', { account: account.id, cwd, servers: servers.map((x) => x.name), missingCommand: skipped });
     return servers;
   };
-  i18n.setLanguage(vscode.env.language);
+  i18n.setLanguage(i18n.pickLanguage(vscode.env.language, process.env.VSCODE_NLS_CONFIG));
   iconDir = path.join(context.globalStorageUri.fsPath, 'tab-icons');
-  log('activated', { version: context.extension.packageJSON.version });
+  log('activated', { version: context.extension.packageJSON.version, language: i18n.language(), editorLanguage: vscode.env.language });
   registerViewers(context, log);
   shell = new (require('./shell/window').Shell)(context, {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => (ajanlar && ajanlar.openNew()) || newChat(context), decide: shellDecide, openChat: shellOpenChat,
@@ -2724,7 +2742,8 @@ function activate(context) {
     startChat: (account, cwd, prompt) => { if (cwd !== HOME) { projects.remember(cwd); } return startChat(context, account, cwd, prompt); },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     openChat: shellOpenChat, decide: shellDecide, newChat: (account) => newChat(context, account),
-    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
+    accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
+    handOver: (sessionId, accountId) => { const o = [...open.values()].find((x) => x.session.id === sessionId); return o ? handOver(context, o.session, accountId) : undefined; },
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
   ajanlar = require('./shell/areas/ajanlar').register(shell, shellAjanlarDeps(context));

@@ -227,6 +227,8 @@ class Shell {
       return;
     }
     if (m.type === 'commandBar') { this.commandBar(); return; }
+    // A toast the frame hid in a drawn area (shell/notices.js checks it).
+    if (m.type === 'toast') { if (this.onToast) { try { this.onToast(m); } catch { /* the bell's own problem */ } } return; }
     if (m.type === 'panelMsg' && typeof m.panel === 'string' && this.panels.has(m.panel) && this.layer === m.panel) {
       const provider = this.panels.get(m.panel);
       try { if (provider.onMessage) { provider.onMessage(m.msg, this.layerArg); } } catch (err) { this.deps.log('shell panel message failed', { panel: m.panel, error: String(err && err.message || err) }); }

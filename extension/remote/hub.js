@@ -115,6 +115,8 @@ let config = { phone: false, methods: ['auto'], lanPort: 47321, expiresAt: 0, pa
 // Tests of computers (FAUSTIAN_MACHINES_LOOPBACK) reach each other on 127.0.0.1 only: no LAN, no tunnel, even with no window to say so.
 if (process.env.FAUSTIAN_MACHINES_LOOPBACK) { config.methods = []; }
 let pairing = null; // { code, expires }
+/** An access time that does not end (expiryHours 0): the latest time a Date holds. */
+const NEVER = 8.64e15;
 const approvals = new Map(); // id -> { phone, resolve }
 const methods = new Map(); // name -> { handle, state, urls, error }
 let localServer = null;
@@ -267,7 +269,7 @@ function applyConfig(next) {
   config = { ...config, ...next };
   // Turning on comes with the time it ends; settings alone leave it as it was.
   if (next.expiresAt) { config.phone = true; } else { config.phone = wasOn; }
-  if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); return; }
+  if (config.phone && Date.now() > config.expiresAt) { timeOver(); if (!config.phone) { return; } }
   if (!config.phone) { sendStatus(); return; }
   if (!wasOn) { log('phone access on', { until: new Date(config.expiresAt).toISOString() }); }
   if (before !== JSON.stringify([config.methods, config.lanPort, config.namedHostname, config.namedToken])) { syncMethods(true); } else { syncMethods(false); }
@@ -948,6 +950,18 @@ function phoneOff(why) {
   if (peers.listening()) { sendStatus(); } else { toWindows({ t: 'status', on: false, why, methods: [], phones: 0, addresses: [], computers: peers.onlineCount() }); }
 }
 
+/**
+ * The access time is over. By default (whenExpired 'all') phone access ends with its phones; with
+ * 'pairing' only a pairing under way ends, and the paired phones stay connected and may come back.
+ */
+function timeOver() {
+  if (config.whenExpired !== 'pairing') { phoneOff('expired'); return; }
+  pairing = null;
+  config.expiresAt = NEVER;
+  log('phone access time over: pairing closed, paired phones stay');
+  sendStatus();
+}
+
 /** Ends the hub itself: phone access, then the process. */
 function stop(why) {
   peers.close();
@@ -1034,7 +1048,7 @@ function idleCheck() {
   const busy = () => windows.size || clients.size || jobs.busy() || peers.listening();
   if (!windows.size && !clients.size && !jobs.busy()) { idleTimer = setTimeout(() => { if (busy()) { idleCheck(); } else { stop('no window open'); } }, IDLE_EXIT); }
 }
-setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { phoneOff('expired'); } }, 30000);
+setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { timeOver(); } }, 30000);
 process.on('SIGTERM', () => stop('stopped'));
 
 workitems.init({ windows: () => windows, toWindow, toWindows, ask, allChats, log });

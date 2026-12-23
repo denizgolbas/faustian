@@ -1,4 +1,4 @@
-// The first start (docs/plans/redesign/11-ilk-acilis.html): what was found, the accounts, the first
+// The first start (docs/plans/redesign/11-ilk-acilis.html): what was found, the account groups, the first
 // task, in three columns; the step in hand is lit, the next ones wait dimmed. Data from
 // shell/welcome.js. The page keeps one element, so the task being typed survives redraws.
 (function () {
@@ -78,31 +78,85 @@
     c.append(f);
   }
 
-  function accounts(c, state) {
-    c.append(...stepHead(2, 'Hesapların', 'Her ajan bir hesapla çalışır; hesabın rengi halkada ve grafiklerde görünür.', state));
-    const signed = data.accounts.filter((a) => a.signedIn);
-    const box = el('div', 'w-gb');
+  // --- step 2: Gruplar ----------------------------------------------------------------------------
+  const GROUP_TONES = ['--info', '--a-pink', '--a-teal', '--a-violet', '--a-amber', '--a-lime'];
+  /** The account being dragged to another group. */
+  let dragged = null;
+
+  function groupBox(name, i, list, sub, title) {
+    const gb = el('div', `w-gb${name ? '' : ' none'}`);
+    gb.style.setProperty('--g', name ? `var(${GROUP_TONES[i % GROUP_TONES.length]})` : 'var(--tx3)');
     const hd = el('div', 'row');
-    hd.append(el('span', 'gt', 'BU BİLGİSAYAR'), el('b', 'grow', 'Bulunan hesaplar'), el('span', 'faint', `${signed.length} / ${data.accounts.length} oturum açık`));
+    hd.append(el('span', 'gt', name ? name.toLocaleUpperCase('tr') : title ? 'TEK GRUP' : 'GRUPSUZ'), el('b', 'grow', name || title || 'Grubu olmayan'), el('span', 'faint', sub));
     const acs = el('div', 'w-acs');
-    for (const a of data.accounts) {
+    for (const a of list) {
       const chip = el('span', `w-ac${a.signedIn ? '' : ' off'}`);
+      chip.draggable = true;
       const dot = el('i');
-      if (a.color) { dot.style.background = a.color; } else { dot.style.background = 'var(--tx3)'; }
+      dot.style.background = a.color || 'var(--tx3)';
       chip.append(dot, logo(a.tool), document.createTextNode(`${a.toolName} ${a.label}`), el('small', null, a.signedIn ? a.plan : 'oturum yok'));
+      chip.addEventListener('dragstart', (e) => { dragged = a.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', a.label); chip.classList.add('drag'); });
+      chip.addEventListener('dragend', () => { dragged = null; chip.classList.remove('drag'); });
       if (!a.signedIn) { chip.title = 'Giriş yap'; chip.addEventListener('click', () => post({ op: 'signIn', account: a.id })); }
       acs.append(chip);
     }
-    const add = el('button', 'w-ac add');
-    add.append(S.icon('plus', 12), document.createTextNode('Hesap ekle'));
-    add.type = 'button';
-    add.addEventListener('click', () => post({ op: 'add' }));
-    acs.append(add);
-    box.append(hd, acs);
-    c.append(box);
+    if (!list.length) { acs.append(el('span', 'faint w-dropto', 'Bir hesabı buraya sürükle')); }
+    gb.append(hd, acs);
+    gb.addEventListener('dragover', (e) => { if (dragged) { e.preventDefault(); gb.classList.add('over'); } });
+    gb.addEventListener('dragleave', () => gb.classList.remove('over'));
+    gb.addEventListener('drop', (e) => { e.preventDefault(); gb.classList.remove('over'); if (dragged) { post({ op: 'group', account: dragged, group: name }); dragged = null; } });
+    return gb;
+  }
+
+  function opt(on, title, desc, op) {
+    const o = el('label', 'w-opt');
+    const tog = el('input', 'w-tog');
+    tog.type = 'checkbox';
+    tog.checked = on;
+    tog.addEventListener('change', () => post({ op, on: tog.checked }));
+    const d = el('div');
+    d.append(document.createTextNode(title), el('span', 'd', desc));
+    o.append(tog, d);
+    return o;
+  }
+
+  function accounts(c, state) {
+    const g = data.groups;
+    c.append(...stepHead(2, 'Hesaplarını grupla', 'Bir grubun işi başka grubun hesabına hiçbir zaman kendiliğinden geçmez.', state));
+    const boxes = el('div', 'w-gbs');
+    if (g.oneGroup) {
+      boxes.append(groupBox('', 0, data.accounts, `${data.accounts.length} hesap`, 'Bütün hesaplar'));
+    } else {
+      g.names.forEach((name, i) => {
+        const list = data.accounts.filter((a) => g.planOf[a.id] === name);
+        const low = name.toLocaleLowerCase('tr');
+        boxes.append(groupBox(name, i, list, low === 'iş' ? 'şirket hesapları' : low === 'kişisel' ? 'kendi hesapların' : `${list.length} hesap`));
+      });
+      const loose = data.accounts.filter((a) => !g.planOf[a.id]);
+      if (loose.length || !g.names.length) { boxes.append(groupBox('', g.names.length, loose, `${loose.length} hesap`)); }
+      const add = el('button', 'w-newg', '+ Yeni grup · bir hesabı buraya sürükle');
+      add.type = 'button';
+      add.addEventListener('dragover', (e) => { if (dragged) { e.preventDefault(); add.classList.add('over'); } });
+      add.addEventListener('dragleave', () => add.classList.remove('over'));
+      add.addEventListener('drop', (e) => { e.preventDefault(); add.classList.remove('over'); if (dragged) { post({ op: 'newGroup', account: dragged }); dragged = null; } });
+      boxes.append(add);
+    }
+    const addAcc = el('button', 'w-ac add', '+ Hesap ekle');
+    addAcc.type = 'button';
+    addAcc.addEventListener('click', () => post({ op: 'add' }));
+    boxes.append(addAcc);
+    c.append(boxes);
     const why = el('div', 'w-why');
-    why.append(el('b', null, 'Neden bunlar: '), document.createTextNode(signed.length ? 'oturumu açık hesaplar hemen kullanılır. Oturumu kapalı olana tıklayınca giriş yaparsın; bir hesabın işi başka hesaba kendiliğinden geçmez.' : 'henüz oturumu açık bir hesap yok. Bir hesaba tıklayıp giriş yap, ya da yeni hesap ekle.'));
-    c.append(why, foot(2));
+    why.append(el('b', null, 'Neden böyle önerdim: '), document.createTextNode(g.why));
+    // The order a full account's work moves on in: the first group with two accounts or more.
+    const chain = g.names.map((n) => data.accounts.filter((a) => g.planOf[a.id] === n)).find((l) => l.length > 1);
+    const chainText = chain ? `${chain.slice(0, 3).map((a) => `${a.toolName.split(' ')[0]} ${a.label}`).join(' → ')} · hepsi doluysa sana sorar` : 'Bir grupta iki hesap olunca sırayla geçer; hepsi doluysa sana sorar';
+    c.append(why, opt(g.switchOnFull, 'Biri dolarsa aynı gruptaki sıradakine geçsin', chainText, 'switchOnFull'), opt(g.oneGroup, 'Tek grup kullanacağım', 'Grupları sonra Hesaplar’dan açabilirsin', 'oneGroup'));
+    const f = foot(2);
+    // Devam puts the accounts in the groups shown.
+    const next = [...f.querySelectorAll('button')].find((b) => b.textContent === 'Devam');
+    if (next) { next.replaceWith(Object.assign(el('button', 'btn primary', 'Devam'), { type: 'button', onclick: () => post({ op: 'step', step: 3, apply: true }) })); }
+    c.append(f);
   }
 
   function first(c, state) {
@@ -200,7 +254,7 @@
       root.steps = steps;
       root.hero = hero;
     }
-    root.steps.replaceChildren(...['Bulduklarım', 'Hesaplar', 'İlk iş'].map((t, i) => {
+    root.steps.replaceChildren(...['Bulduklarım', 'Gruplar', 'İlk iş'].map((t, i) => {
       const n = i + 1;
       const s = el('button', n < d.step ? 'done' : n === d.step ? 'on' : null);
       s.type = 'button';

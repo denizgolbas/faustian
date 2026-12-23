@@ -56,6 +56,9 @@
    shell's own tab is hidden. */
 .monaco-workbench.faustian-area-shell .editor-group-container > .title .tabs-container > .tab { visibility: hidden !important; }
 .monaco-workbench.faustian-area-shell .editor-group-container > .title .editor-actions { visibility: hidden !important; }
+/* The editor's toasts would cover the shell's page: in its drawn areas they go to the bell instead
+   (faustian-frame.js passes their text on); in Kod they show as usual. */
+.monaco-workbench.faustian-area-shell .notifications-toasts { display: none !important; }
 .monaco-workbench.faustian-area-kod .tabs-container > .tab[aria-label^="Faustian,"],
 .monaco-workbench.faustian-area-kod .tabs-container > .tab[aria-label="Faustian"] { display: none !important; }
 

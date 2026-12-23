@@ -71,8 +71,11 @@ function clean(given, current = NOTHING) {
   if (LEVELS.includes(g.level)) { out.level = g.level; }
   if (Array.isArray(g.accounts)) { out.accounts = g.accounts.filter((x) => typeof x === 'string' && x.length < 200).slice(0, 100); }
   if (g.folders === 'any' || g.folders === 'projects') { out.folders = g.folders; } else if (Array.isArray(g.folders)) { out.folders = g.folders.filter((x) => typeof x === 'string' && x.length < 2000).slice(0, 100); }
-  if (typeof g.phones === 'boolean') { out.phones = g.phones; }
+  // phones: whether it may introduce its phones here; 'ask' asks each time (kept as chosen).
+  if (typeof g.phones === 'boolean' || g.phones === 'ask') { out.phones = g.phones; }
   if (typeof g.agents === 'boolean') { out.agents = g.agents; }
+  // askImportant: push, deleting and sending out, done from there, are confirmed here too (kept as chosen).
+  if (typeof g.askImportant === 'boolean') { out.askImportant = g.askImportant; }
   out.agents = out.agents === true;
   return out;
 }
