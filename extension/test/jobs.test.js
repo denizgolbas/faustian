@@ -62,6 +62,7 @@ process.on('exit', () => { try { fs.rmSync(HOME, { recursive: true, force: true 
   check('cron: 31st only in months that have it', cron.next({ cron: '0 0 31 * *', tz: 'UTC' }, Date.UTC(2026, 0, 31, 1), 2).map((x) => new Date(x).toISOString().slice(0, 10)).join() === '2026-03-31,2026-05-31');
   check('cron: Feb 29 found years ahead', new Date(cron.next({ cron: '0 0 29 2 *', tz: 'UTC' }, Date.UTC(2026, 0, 1), 1)[0]).toISOString().slice(0, 10) === '2028-02-29');
   check('cron: presets', cron.PRESETS.weekdaysAt(9, 0) === '0 9 * * 1-5' && cron.PRESETS.everyHours(3) === '0 */3 * * *');
+  check('cron: described in short Turkish words for Pano', ['0 21 * * *', '30 23 * * 1-5', '0 */3 * * *', '*/15 * * * *', '0 9 * * 1,3'].map((x) => cron.describeTr({ cron: x })).join('|') === 'her gün|Pzt-Cum|her 3 saatte|her 15 dakikada|Pzt, Çar');
   check('cron: described in words', cron.describe({ cron: '0 9 * * 1-5' }) === 'every weekday at 09:00' && cron.describe({ cron: '*/5 * * * *' }) === 'every 5 minutes');
   const t0 = Date.now();
   for (let i = 0; i < 200; i++) { cron.next({ cron: '*/5 * * * *', tz: 'Europe/Berlin' }, Date.now() + i * 60000, 5); }

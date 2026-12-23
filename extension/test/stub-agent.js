@@ -24,6 +24,12 @@ const options = {
   mode: { id: 'mode', name: 'Mode', category: 'mode', currentValue: 'default', options: [{ value: 'default', name: 'Default' }, { value: 'plan', name: 'Plan' }, { value: 'bypassPermissions', name: 'Bypass Permissions' }] },
   model: { id: 'model', name: 'Model', category: 'model', currentValue: 'sonnet', options: [{ value: 'sonnet', name: 'Sonnet' }, { value: 'opus', name: 'Opus' }] },
 };
+// Run in a window for a tool other than Claude (STUB_AGENT_TOOL), it offers that tool's kind of models.
+const OTHER_MODELS = { codex: ['gpt-5-codex', 'GPT-5 Codex'], gemini: ['gemini-2.5-pro', 'Gemini 2.5 Pro'], grok: ['grok-4', 'Grok 4'], antigravity: ['gemini-3-pro', 'Gemini 3 Pro'], opencode: ['default', 'OpenCode'] };
+if (OTHER_MODELS[process.env.STUB_AGENT_TOOL]) {
+  const [value, name] = OTHER_MODELS[process.env.STUB_AGENT_TOOL];
+  options.model = { ...options.model, currentValue: value, options: [{ value, name }] };
+}
 const configOptions = () => Object.values(options);
 let turn = null; // { id, cancelled, hang }
 

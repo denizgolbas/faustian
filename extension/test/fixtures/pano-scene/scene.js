@@ -19,6 +19,7 @@ const [cmd, root = '/tmp/pano-scene'] = process.argv.slice(2);
 const HOME = os.homedir();
 const CLI = path.join(__dirname, '..', '..', '..', 'cli', 'faustian.js');
 const FOLDERS = ['shop', 'makierp', 'faustian', 'Orbitmice'];
+const BRANCHES = { shop: 'fix/rounding' };
 const ACCOUNTS = [['claude-is', 'claude', 'İş'], ['claude-kisisel', 'claude', 'Kişisel'], ['codex-is', 'codex', 'İş'], ['gemini-is', 'gemini', 'Google'], ['grok-api', 'grok', 'Mac mini'], ['antigravity-default', 'antigravity', 'Default']];
 
 // Run from inside an agent's chat, the chat's own token would speak for it: the scene speaks as the user.
@@ -44,6 +45,8 @@ function setup() {
     if (!fs.existsSync(path.join(dir, '.git'))) {
       execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
       execFileSync('git', ['-c', 'user.name=scene', '-c', 'user.email=scene@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'start'], { cwd: dir });
+      // As drawn: shop's agent works on a branch of its own; the others on main.
+      if (BRANCHES[f]) { execFileSync('git', ['checkout', '-q', '-b', BRANCHES[f]], { cwd: dir }); }
     }
   }
   console.log(`scene: accounts and folders ready under ${root}`);
@@ -91,6 +94,9 @@ async function play() {
   if (!chat) { throw new Error('the item chat did not open'); }
   cli('send', chat.key, prompt('Eşle işlerine bak', 'REPLY: ITEM: ask: Kur Onarımı işi B&B için durdurulsun mu? Her saat satırsız 60 faturayı sıfırlıyor.'));
   link.close && link.close();
+  // Two scheduled jobs, for Sıradaki işler.
+  cli('job', 'new', '--name', 'Gece test raporu', '--account', 'codex-is', '--folder', path.join(root, 'makierp'), '--prompt', 'REPLY: Testler geçti.', '--cron', '0 21 * * *');
+  cli('job', 'new', '--name', 'Bağımlılık güncellemeleri', '--account', 'claude-is', '--folder', path.join(root, 'shop'), '--prompt', 'REPLY: Güncel.', '--cron', '30 23 * * 1-5');
   console.log('scene: playing');
   console.log('scene: the chat tabs it opened took the window to Ajanlar; pick Pano in the top bar for its screenshot.');
 }

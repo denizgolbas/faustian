@@ -83,10 +83,12 @@ function create(hub) {
     const last = runs[runs.length - 1] || null;
     const mine = [...active.values()].filter((r) => r.jobId === e.id);
     let schedule = '';
-    try { schedule = job.schedule ? require('./cron').describe(job.schedule) : ''; } catch { schedule = ''; }
+    let scheduleTr = '';
+    try { schedule = job.schedule ? require('./cron').describe(job.schedule) : ''; scheduleTr = job.schedule ? require('./cron').describeTr(job.schedule) : ''; } catch { schedule = ''; }
     return {
       id: e.id,
       name: job.name || e.id,
+      scheduleTr,
       problems: e.problems,
       enabled: job.enabled !== false,
       paused: !!st.paused || state.pausedAll,

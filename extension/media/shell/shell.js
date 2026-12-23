@@ -32,7 +32,7 @@
   const logo = (tool) => { const i = document.createElement('img'); if (TOOLS.includes(tool) && state.logoBase) { i.src = `${state.logoBase}${tool}.svg`; } if (MONO.includes(tool)) { i.className = 'mono'; } i.alt = ''; return i; };
   const initials = (name) => String(name).split(/\s+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toLocaleUpperCase('tr');
   const hhmm = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  const since = (ms) => { if (!ms) { return ''; } const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`; };
+  const since = (ms) => { if (!ms) { return ''; } const m = Math.floor(Math.max(0, Date.now() - ms) / 60000); return m < 1 ? 'şimdi' : m < 60 ? `${m} dk` : `${Math.floor(m / 60)} sa ${m % 60} dk`; };
   const tokensText = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : n >= 1e3 ? `${Math.round(n / 1e3)} B` : String(n);
   const gb = (b) => (b / 1073741824).toFixed(1).replace('.', ',');
 
@@ -148,7 +148,7 @@
     const busy = c.state === 'running' || c.state === 'permission';
     live.append(el('span', `dot ${c.state === 'permission' || c.asking ? 'wait' : busy ? 'run' : c.done ? 'run' : 'idle'}`));
     const lt = el('span', 'grow ell');
-    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else { lt.textContent = c.asking ? 'Cevabını bekliyor' : c.done ? 'Bitti, özetine bak' : busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
+    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else if (c.done) { lt.classList.add('ok'); lt.textContent = `✓ ${c.summary || 'Bitti'}`; } else { lt.textContent = c.asking ? 'Cevabını bekliyor' : busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
     live.append(lt);
     card.append(live);
     if (c.trail.length) {
@@ -157,9 +157,16 @@
       card.append(trail);
     }
     const ft = el('div', 'ft');
-    if (c.project) { const ch = el('span', 'chip'); ch.append(svg('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, [svg('line', { x1: 6, y1: 3, x2: 6, y2: 15 }), svg('circle', { cx: 18, cy: 6, r: 3 }), svg('circle', { cx: 6, cy: 18, r: 3 }), svg('path', { d: 'M18 9a9 9 0 0 1-9 9' })]), document.createTextNode(c.project)); ft.append(ch); }
-    if (c.subagents) { ft.append(el('span', 'chip', `${c.subagents} alt ajan`)); }
-    ft.append(el('span', 'grow'), el('span', 'faint', since(c.since)));
+    if (c.done) {
+      // A finished turn: read its summary (the chat), or put the card away until the agent works again.
+      const read = btn('Özeti oku', '', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
+      const put = btn('Arşivle', 'ghost', () => archive(c));
+      ft.append(read, put, el('span', 'grow'), el('span', 'faint', c.last ? hhmm(c.last) : ''));
+    } else {
+      if (c.project) { const ch = el('span', 'chip'); ch.append(svg('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, [svg('line', { x1: 6, y1: 3, x2: 6, y2: 15 }), svg('circle', { cx: 18, cy: 6, r: 3 }), svg('circle', { cx: 6, cy: 18, r: 3 }), svg('path', { d: 'M18 9a9 9 0 0 1-9 9' })]), document.createTextNode(c.branch ? `${c.project} · ${c.branch}` : c.project)); ft.append(ch); }
+      if (c.subagents) { ft.append(el('span', 'chip', `${c.subagents} alt ajan`)); }
+      ft.append(el('span', 'grow'), el('span', 'faint', since(c.since)));
+    }
     card.append(ft);
     card.addEventListener('dblclick', () => vscode.postMessage({ type: 'openChat', chat: c.id }));
     return card;
@@ -177,6 +184,15 @@
     return row;
   }
 
+  /** Done cards put away: chat id -> the time of the turn put away (a new turn shows the card again). */
+  const archived = (vscode.getState() || {}).archived || {};
+  function archive(c) {
+    archived[c.id] = c.last;
+    for (const id of Object.keys(archived)) { if (!state.chats.some((x) => x.id === id)) { delete archived[id]; } }
+    vscode.setState({ ...(vscode.getState() || {}), archived });
+    draw();
+  }
+
   let projectFilter = '';
   let idleOpen = false;
   function pano(s) {
@@ -184,7 +200,7 @@
     const left = el('div', 'left');
     const now = new Date();
     // At work: running, asking for a permission or an answer, or done with a turn of work in the last half hour.
-    for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000; }
+    for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000 && archived[c.id] !== c.last; }
     const busy = s.chats.filter((c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done);
     const working = busy.filter((c) => !c.done);
     const waiting = s.chats.filter((c) => c.ask);
@@ -231,7 +247,9 @@
       filters.append(ch);
     }
     const shown = busy.filter((c) => !projectFilter || c.project === projectFilter);
-    r.append(sec('Çalışıyor', shown.length, 'run', projects.length ? filters : null));
+    // The heading counts the agents at work, as the box above does; the finished ones are counted apart.
+    const doneCount = shown.filter((c) => c.done).length;
+    r.append(sec('Çalışıyor', doneCount ? `${shown.length - doneCount} · ${doneCount} bitti` : shown.length - doneCount, 'run', projects.length ? filters : null));
     // Only the agents at work here; the idle ones wait folded in their own group below.
     const inProject = (c) => !projectFilter || c.project === projectFilter;
     const grid = el('div', 'grid');

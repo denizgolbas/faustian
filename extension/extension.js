@@ -2120,6 +2120,8 @@ function shellSummary() {
       color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
       project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
+      branch: ss.cwd && ss.cwd !== HOME ? shellBranch(ss.cwd) : '',
+      summary: (() => { const said = [...ss.items].reverse().find((i) => i.kind === 'agent' && i.text && i.text.trim()); return said ? said.text.trim().split('\n')[0].replace(/[*_`#>]/g, '').slice(0, 100) : ''; })(),
       since: first ? first.time : null,
       last: ss.items.length ? ss.items[ss.items.length - 1].time || null : null,
       ctx: ss.usage && ss.usage.size ? Math.round((ss.usage.used * 100) / ss.usage.size) : null,
@@ -2183,6 +2185,37 @@ function shellSummary() {
 }
 
 /**
+ * The branch a chat's folder is on, from its git HEAD (a worktree's too), when it is not the main
+ * branch; '' on main or master, outside git, or detached. Read again at most every 10 seconds.
+ */
+const shellBranches = new Map();
+function shellBranch(cwd) {
+  const hit = shellBranches.get(cwd);
+  if (hit && Date.now() - hit.at < 10000) { return hit.branch; }
+  let branch = '';
+  try {
+    let dir = cwd;
+    for (let i = 0; i < 30; i++) {
+      const dotGit = path.join(dir, '.git');
+      if (fs.existsSync(dotGit)) {
+        let gitDir = dotGit;
+        if (fs.statSync(dotGit).isFile()) { const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(dotGit, 'utf8')); if (m) { gitDir = path.resolve(dir, m[1].trim()); } }
+        const m = /^ref: refs\/heads\/(.+)$/m.exec(fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8'));
+        branch = m ? m[1].trim() : '';
+        break;
+      }
+      const up = path.dirname(dir);
+      if (up === dir) { break; }
+      dir = up;
+    }
+  } catch { /* not a repository we can read */ }
+  if (branch === 'main' || branch === 'master') { branch = ''; }
+  branch = branch.slice(0, 60);
+  shellBranches.set(cwd, { branch, at: Date.now() });
+  return branch;
+}
+
+/**
  * What a running tool call is doing, as Pano's card says it: a verb for its kind, then the file's
  * name (edit, read, ...) or the command (execute), else its title.
  */
@@ -2216,7 +2249,10 @@ async function refreshShellJobs() {
   try {
     const r = await jobsWindow.request('jobs.list', {}, 10000);
     if (r && r.ok && Array.isArray(r.data)) {
-      shellJobs = r.data.map((j) => ({ name: String(j.name).slice(0, 60), account: String(j.account || '').slice(0, 40), folder: j.folder ? path.basename(j.folder) : '', schedule: String(j.schedule || '').slice(0, 40), next: j.next || null, needsYou: !!j.needsYou, running: (j.running || []).length }))
+      const accounts = new Map(loadAccounts().map((a) => [a.id, a]));
+      // As drawn: the tool's short name (Claude, Codex), the folder, and how often in Turkish.
+      const toolOf = (id) => { const a = accounts.get(id); return a ? String((TOOLS[a.tool] || {}).name || a.tool).split(' ')[0] : String(id || ''); };
+      shellJobs = r.data.map((j) => ({ name: String(j.name).slice(0, 60), account: toolOf(j.account).slice(0, 40), folder: j.folder ? path.basename(j.folder) : '', schedule: String(j.scheduleTr || j.schedule || '').slice(0, 40), next: j.next || null, needsYou: !!j.needsYou, running: (j.running || []).length }))
         .sort((x, y) => (y.needsYou - x.needsYou) || ((x.next || Infinity) - (y.next || Infinity))).slice(0, 4);
       if (shell) { shell.refresh(); }
     }
