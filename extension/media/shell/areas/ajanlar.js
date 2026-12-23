@@ -335,7 +335,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
   function contextColumn(c) {
     const col = el('aside', 'panel ctxp');
     const d = c && data.detail && data.detail.id === c.id ? data.detail : { files: [], changes: [], subagents: [], terminal: [], select: null };
-    const tabs = el('div', 'tabs');
+    const tabs = el('div', 'aj-tabs');
     for (const [key, label, n] of [['preview', 'Önizleme', d.files.length], ['changes', 'Değişiklikler', d.changes.length], ['subs', 'Alt ajanlar', d.subagents.length], ['term', 'Terminal', null]]) {
       const a = el('a', rightTab === key ? 'on' : '', label);
       if (n) { a.append(el('span', 'c', n)); }
@@ -507,7 +507,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
   function reviewCenter(r) {
     const col = el('section', 'panel rv-cen');
     if (!r) { const none = el('div', 'none'); none.append(el('h1', null, 'İncelenecek bir şey yok'), el('div', null, 'Bir ajan dosya değiştirdiğinde değişiklikleri burada incelersin.')); col.append(none); return col; }
-    const ph = el('div', 'ph');
+    const ph = el('div', 'aj-ph');
     const crumb = el('div', 'crumb', r.item ? [r.item.project, r.project].filter(Boolean).join(' › ') + ' ›' : `${r.project || 'Ev klasörü'} ›`);
     const r1 = el('div', 'row');
     const status = r.item ? (r.item.status === 'toReview' || r.item.status === 'done' ? ['wait', 'İNCELEMEDE'] : r.item.status === 'accepted' ? ['run', 'KABUL EDİLDİ'] : ['idle', String(r.item.status).toLocaleUpperCase('tr')]) : r.state === 'permission' ? ['wait', 'SENİ BEKLİYOR'] : r.state === 'running' ? ['wait', 'ÇALIŞIYOR'] : ['run', 'BİTTİ'];
@@ -521,7 +521,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     col.append(ph);
     const crit = r.item && r.item.criteria.length ? r.item.criteria : null;
     if (!crit && reviewTab === 'crit') { reviewTab = 'changes'; }
-    const tabs = el('div', 'tabs');
+    const tabs = el('div', 'aj-tabs');
     const tab = (key, label, n) => { const a = el('a', reviewTab === key ? 'on' : '', label); if (n != null) { a.append(el('small', null, n)); } a.addEventListener('click', () => { if (key === 'chat') { post({ op: 'show', chat: r.id }); return; } reviewTab = key; redraw(); }); tabs.append(a); };
     if (crit) { tab('crit', 'Ölçütler', `${crit.filter((x) => x.done).length}/${crit.length}`); }
     tab('changes', 'Değişiklikler', r.count);
@@ -531,7 +531,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     col.append(tabs);
     const body = el('div', 'rv-body');
     if (reviewTab === 'crit' && crit) {
-      const list = el('div', 'crit');
+      const list = el('div', 'aj-crit');
       for (const x of crit) {
         const ci = el('div', `ci${x.done ? '' : ' warn'}`);
         ci.append(el('span', `ck ${x.done ? 'ok' : 'no'}`, x.done ? '✓' : '!'), el('div', null, x.text));
@@ -543,7 +543,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
       for (const f of r.files) {
         f.edits.forEach((e) => {
           const box2 = el('div', 'diff');
-          const dh = el('div', 'dh');
+          const dh = el('div', 'aj-dh');
           const n = (comments.get(r.id) || []).filter((x) => x.file === f.path).length;
           dh.append(el('span', 'f grow ell', `${f.dir}${f.name}`), el('span', 'plus', `+${f.add}`), el('span', 'minus', `−${f.del}`));
           if (n) { dh.append(el('span', 'faint', `· ${n} yorum`)); }
@@ -569,7 +569,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
       } else { body.append(el('div', 'empty', 'Ajan önizlenecek bir belge göstermedi.')); }
     }
     if (reviewTab === 'tests') {
-      const list = el('div', 'crit');
+      const list = el('div', 'aj-crit');
       for (const t of r.tests) {
         const ci = el('div', `ci${t.status === 'failed' ? ' warn' : ''}`);
         const cmd = el('div', 'mono', t.cmd);
@@ -601,7 +601,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
   function reviewRight(r) {
     const col = el('aside', 'panel rv-rp');
     if (!r) { return col; }
-    const blk = (title, ...kids) => { const x = el('div', 'blk'); const h = el('h3', null, title); x.append(h, ...kids); return x; };
+    const blk = (title, ...kids) => { const x = el('div', 'aj-blk'); const h = el('h3', null, title); x.append(h, ...kids); return x; };
     const d = data.detail && data.detail.id === r.id ? data.detail : null;
     const f = d && d.files[0];
     if (f) {
@@ -721,7 +721,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
 
   function historyCenter(h) {
     const col = el('section', 'panel hs-cen');
-    const ph = el('div', 'ph');
+    const ph = el('div', 'aj-ph');
     const row = el('div', 'row');
     const back = el('button', 'iconbtn');
     back.type = 'button'; back.title = 'Sohbetlere dön'; back.append(icon('back', 16));
@@ -733,7 +733,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     col.append(ph);
     const val = (n) => (h.money ? money(n) : tokensText(Math.round(n)));
     const tiles = el('div', 'tiles');
-    const tile = (v, l, ...d) => { const t = el('div', 'tl'); const dd = el('div', 'd'); dd.append(...d); t.append(el('div', 'v', v), el('div', 'l', l), dd); return t; };
+    const tile = (v, l, ...d) => { const t = el('div', 'aj-tl'); const dd = el('div', 'd'); dd.append(...d); t.append(el('div', 'v', v), el('div', 'l', l), dd); return t; };
     tiles.append(
       tile(val(h.total), h.money ? 'harcama' : 'token', ...(h.top ? [b(`%${h.top.share}`), document.createTextNode(`'i ${h.top.name}`)] : []), document.createTextNode(`${h.top ? ' · ' : ''}önceki dönem ${val(h.before)}`)),
       tile(dur(h.ms).replace(/ \d+ dk$/, ''), 'ajan çalışma süresi', document.createTextNode('aynı anda en çok '), b(h.most), document.createTextNode(' ajan')),
@@ -758,8 +758,8 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
       const plot = el('div', 'plot');
       const yax = el('div', 'yax');
       for (const [v, pos] of [[top, 0], [step, 50], [0, 100]]) { const s = el('span', null, h.money ? `$${Math.round(v)}` : tokensText(v)); s.style.top = `${pos}%`; yax.append(s); }
-      const grid = el('div', 'gr');
-      for (const pos of [0, 50]) { const gl = el('i', 'gl'); gl.style.top = `${pos}%`; grid.append(gl); }
+      const grid = el('div', 'aj-gr');
+      for (const pos of [0, 50]) { const gl = el('i', 'aj-gl'); gl.style.top = `${pos}%`; grid.append(gl); }
       const bars = el('div', 'bcs');
       const order = h.legend.map((a) => a.id);
       const color = (id) => (h.legend.find((a) => a.id === id) || {}).color || '';
@@ -795,13 +795,13 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     }
     col.append(chart);
     const two = el('div', 'two');
-    const pbox = el('div', 'box');
+    const pbox = el('div', 'aj-box');
     pbox.append(el('h3', null, 'Projeye göre'));
     const pt = (cls, ...cells) => { const r = el('div', `pt${cls ? ` ${cls}` : ''}`); r.append(...cells.map((c) => (c instanceof Node ? c : el('span', null, c)))); return r; };
     pbox.append(pt('h', 'Proje', 'Ajan sa', 'Kabul', h.money ? '$' : 'Token'));
     for (const p of h.projects) { pbox.append(pt('', el('span', p.name === 'Klasörsüz' ? 'faint ell' : 'ell', p.name), String(Math.round(p.ms / 360000) / 10).replace('.', ','), p.accepted == null ? '—' : String(p.accepted), h.money ? String(Math.round(p.value)) : tokensText(p.value))); }
     if (!h.projects.length) { pbox.append(el('div', 'faint', 'Bu dönemde tur yok.')); }
-    const tbox = el('div', 'box');
+    const tbox = el('div', 'aj-box');
     tbox.append(el('h3', null, 'En çok kullanan sohbetler'));
     const maxv = Math.max(1, ...h.topChats.map((x) => x.value));
     for (const x of h.topChats) {
@@ -851,8 +851,8 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     const col = el('aside', 'panel hs-rp');
     const c = h.pick;
     if (!c) { col.append(el('div', 'empty', 'Bir sohbet seç.')); return col; }
-    const blk = (...kids) => { const x = el('div', 'blk'); x.append(...kids); return x; };
-    const kv = el('div', 'kv');
+    const blk = (...kids) => { const x = el('div', 'aj-blk'); x.append(...kids); return x; };
+    const kv = el('div', 'aj-kv');
     const pair = (k, v) => { kv.append(el('span', null, k), v instanceof Node ? v : el('span', null, v)); };
     if (c.name) { const r = el('span', 'row'); r.append(avatar(c.name, c.color, null, 'xs'), document.createTextNode(c.name)); pair('Ajan', r); }
     const acc = el('span', 'row'); acc.append(logo(c.tool), document.createTextNode([c.accountName, c.models[0]].filter(Boolean).join(' · '))); pair('Hesap', acc);
@@ -869,7 +869,7 @@ ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 1
     const acts = el('div', 'col acts');
     const go = btn(c.open ? 'Sohbete git' : 'Kaldığı yerden devam et', 'primary wide', () => post({ op: 'resume', id: c.id }));
     acts.append(go, btn('Başka hesapla devam et ▾', 'wide', () => post({ op: 'resumeOther', id: c.id })), btn('İş olarak kaydet', 'ghost wide', () => post({ op: 'saveJob' })));
-    const last = blk(acts, el('div', 'faint note', 'Başka hesapla devam edince sohbet açılır ve seçtiğin hesaba devredilir; yeni ajan sohbetin özetini alır.'));
+    const last = blk(acts, el('div', 'faint aj-note', 'Başka hesapla devam edince sohbet açılır ve seçtiğin hesaba devredilir; yeni ajan sohbetin özetini alır.'));
     last.classList.add('end');
     col.append(last);
     return col;
