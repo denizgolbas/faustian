@@ -16,6 +16,8 @@
 const { execFile } = require('child_process');
 
 const TICK = 2000;
+/** A window already hidden is looked at again this often (each look starts osascript); new ones at once. */
+const RECHECK = 10000;
 
 /** Simulator.app and the emulators with a window, from `ps -axww -o pid=,comm=`. */
 function parseProcesses(text) {
@@ -84,8 +86,17 @@ function create(o) {
   let wantedAt = 0;
   /** Emulators looked at already: pid -> what was decided (so `ps -E` runs once per emulator). */
   const seen = new Map();
+  /** When each process was last made sure to be hidden. */
+  const checked = new Map();
 
-  async function tick() {
+  /** Hides a process's windows: a new one at once, a known one every RECHECK (or when `force`). */
+  async function hide(pid, force) {
+    if (!force && Date.now() - (checked.get(pid) || 0) < RECHECK) { return false; }
+    checked.set(pid, Date.now());
+    return (await io.hide(pid)).trim() === 'hidden';
+  }
+
+  async function tick(force) {
     if (!on || busy) { return; }
     busy = true;
     try {
@@ -95,9 +106,10 @@ function create(o) {
       if (wanted && !p.simulators.includes(wanted)) { wanted = 0; wantedAt = 0; }
       for (const pid of p.simulators) {
         if (pid === wanted) { continue; }
-        if ((await io.hide(pid)).trim() === 'hidden') { o.log('simulator app hidden', { pid }); }
+        if (await hide(pid, force)) { o.log('simulator app hidden', { pid }); }
       }
       for (const pid of [...seen.keys()]) { if (!p.emulators.includes(pid)) { seen.delete(pid); } }
+      for (const pid of [...checked.keys()]) { if (!p.emulators.includes(pid) && !p.simulators.includes(pid)) { checked.delete(pid); } }
       for (const pid of p.emulators) {
         let d = seen.get(pid);
         if (!d) {
@@ -108,7 +120,7 @@ function create(o) {
             o.surface({ platform: 'android', ...(d.avd ? { device: d.avd } : {}), why: 'window' }, d.chat);
           }
         }
-        if (d.faustian && (await io.hide(pid)).trim() === 'hidden') { o.log('emulator window hidden', { pid, avd: d.avd }); }
+        if (d.faustian && await hide(pid, force)) { o.log('emulator window hidden', { pid, avd: d.avd }); }
       }
     } catch (err) {
       o.log('device windows check failed', { error: String(err && err.message || err).slice(0, 200) });
@@ -122,7 +134,7 @@ function create(o) {
     on = want;
     clearInterval(timer);
     timer = null;
-    if (on) { timer = setInterval(() => { tick(); }, Number(process.env.FAUSTIAN_DEVICE_WINDOWS_MS) || TICK); timer.unref(); tick(); }
+    if (on) { timer = setInterval(() => { tick(); }, Number(process.env.FAUSTIAN_DEVICE_WINDOWS_MS) || TICK); timer.unref(); tick(true); }
   }
 
   /** The user asked for Simulator.app (the front button): it is shown, and left alone until it quits. */
@@ -141,7 +153,7 @@ function create(o) {
   function soon() {
     if (!on) { return; }
     for (const t of soonTimers) { clearTimeout(t); }
-    soonTimers = [300, 1000, 2000, 3500].map((ms) => { const t = setTimeout(() => { tick(); }, ms); t.unref(); return t; });
+    soonTimers = [300, 1000, 2000, 3500].map((ms) => { const t = setTimeout(() => { tick(true); }, ms); t.unref(); return t; });
   }
 
   return { tick, configure, front, soon, close: () => configure(false), state: () => ({ on, wanted, seen: [...seen.entries()] }) };

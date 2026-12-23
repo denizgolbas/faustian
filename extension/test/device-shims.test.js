@@ -213,6 +213,11 @@ async function testWindows() {
   check('watch: a chat\'s emulator window is hidden and shown in that chat\'s preview', hidden.includes(202) && same(surfaced, [{ platform: 'android', device: 'Pixel_9', why: 'window', chat: 'chat-9' }]), JSON.stringify(surfaced));
   check('watch: an emulator Faustian did not start is left alone', !hidden.includes(204));
   hidden.length = 0;
+  await w.tick();
+  check('watch: a window just hidden is not looked at again at every tick (osascript is not free)', hidden.length === 0, JSON.stringify(hidden));
+  await w.tick(true);
+  check('watch: around a boot it is looked at again at once', hidden.includes(101) && hidden.includes(202));
+  hidden.length = 0;
   await w.front();
   await w.tick();
   check('watch: after "Bring Simulator To Front" Simulator.app is shown and left alone', unhidden.includes(101) && !hidden.includes(101), JSON.stringify({ hidden, unhidden }));
