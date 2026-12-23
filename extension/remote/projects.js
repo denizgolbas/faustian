@@ -11,7 +11,7 @@ const gitm = require('../workitems/git');
 /** The operations answered here; the others are the hub's own. */
 const OPS = new Set(['project.list', 'project.overview', 'project.snapshot', 'project.create', 'project.delete', 'project.commit', 'item.get', 'items.create', 'items.update',
   'item.claim', 'item.setStatus', 'item.flags', 'item.attach', 'item.requestReview', 'item.ask', 'item.answer', 'review.submit', 'item.start', 'item.bind',
-  'item.continue', 'item.edit', 'item.move', 'item.delete', 'item.accept', 'item.reopen', 'item.drop', 'plan.start', 'plan.accept', 'plan.discard', 'plan.versions', 'plan.saveVersion', 'plan.dropVersion', 'review.start']);
+  'item.continue', 'item.edit', 'item.move', 'item.delete', 'item.accept', 'item.reopen', 'item.drop', 'plan.start', 'plan.accept', 'plan.discard', 'plan.versions', 'plan.saveVersion', 'plan.dropVersion', 'review.start', 'item.chatClosed']);
 const OPENS_CHAT = new Set(['item.start', 'plan.start', 'review.start']);
 /**
  * What a phone may do with projects (docs/plans/mobile-app.md M2b): each operation and its level.
@@ -66,9 +66,10 @@ const service = new ProjectsService({
 
 function init(h) { hub = h; }
 
-// project.delete is a window's only (the user's Delete on the notice of an agent's project): it is
-// not in the Link table, so no Link client reaches it.
-const handles = (name) => OPS.has(name) && name !== 'project.delete';
+// project.delete is a window's only (the user's Delete on the notice of an agent's project), and so
+// is item.chatClosed (a window closed a finished item's chat): they are not in the Link table, so no
+// Link client reaches them.
+const handles = (name) => OPS.has(name) && name !== 'project.delete' && name !== 'item.chatClosed';
 
 /** Whether agents may create projects now (faustian.projects.agentsMayCreate), for whoami and the tool list. */
 const mayCreate = () => !!settings.agentsMayCreate;
