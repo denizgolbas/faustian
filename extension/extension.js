@@ -65,6 +65,8 @@ let panels = null;
 let shell = null;
 /** Ajanlar drawn by the shell (shell/areas/ajanlar.js): holds the chats while the shell is on; set in `activate`. */
 let ajanlar = null;
+/** What Pano's states do with one click (shell/fixes.js); set in `activate`. */
+let shellFixes = null;
 
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
 
@@ -1709,6 +1711,35 @@ async function handOver(context, session, accountId) {
   session.send(t('handoverRequest'), { label: t('handoverLabel'), onDone: (reply) => begin(reply || transcriptOf(session)) });
 }
 
+/** Hands a chat over to another account from its transcript, with no question (its own account may be signed out). */
+function handOverTranscript(context, session, accountId) {
+  const account = loadAccounts().find((a) => a.id === accountId);
+  if (!account) { return false; }
+  const next = startChat(context, account, session.cwd, t('handoverPrompt', TOOLS[session.account.tool].name, transcriptOf(session)));
+  if (next) { session.append({ kind: 'notice', text: t('handoverDone', `${TOOLS[account.tool].name} · ${account.label}`, next.nickname) }); }
+  return !!next;
+}
+
+/**
+ * A chat whose agent died, from Pano: continued where it left off (its tab is closed and the chat
+ * reopened from its id), or with another account (picked first, accounts of its group on top; then
+ * reopened and handed over).
+ */
+async function resumeFailed(context, session, other) {
+  const { account, sessionId, cwd } = session;
+  let target = null;
+  if (other) {
+    const groups = require('./accountgroups');
+    const others = loadAccounts().filter((a) => a.id !== account.id).sort((a, b) => Number(groups.same(b, account)) - Number(groups.same(a, account)));
+    target = await vscode.window.showQuickPick(others.map((a) => ({ label: `${TOOLS[a.tool].name} · ${a.label}`, description: groups.same(a, account) ? 'aynı grup' : groups.clean(a.group), id: a.id })), { placeHolder: t('chMoveAsk') });
+    if (!target) { return; }
+  }
+  const entry = open.get(session.id);
+  if (entry) { entry.panel.dispose(); }
+  const next = await resumeChat(context, account.id, sessionId, cwd);
+  if (next && target) { await handOver(context, next, target.id); }
+}
+
 /** Where generated tab icons are kept; set in `activate`. */
 let iconDir = null;
 
@@ -2125,6 +2156,8 @@ function shellSummary() {
     const first = ss.items[0];
     return {
       id: ss.id, sessionId: ss.sessionId, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state, accountId: String(ss.account.id || ''),
+      // A chat that can be reopened from its id (its agent got that far).
+      resumable: !!ss.sessionId,
       // Why a chat stopped (the agent's process ended or could not start): its last notice.
       failure: ss.state === 'failed' ? String(([...ss.items].reverse().find((i) => i.kind === 'notice') || {}).text || '').slice(0, 200) : null,
       tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
@@ -2173,6 +2206,8 @@ function shellSummary() {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
       used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
       opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok', expired: status.auth === 'expired', id: String(a.id || ''),
+      // Its group (accountgroups.js): '' is no group; `groupKey` is what two groups are compared by.
+      group: require('./accountgroups').clean(a.group), groupKey: require('./accountgroups').key(a.group),
     };
   }).slice(0, 8);
   // Today's turns and tokens, and turns per hour over the last eight hours (Pano's small charts).
@@ -2183,13 +2218,20 @@ function shellSummary() {
   const tokenHours = Array.from({ length: 8 }, (_, i) => rows.filter((r) => Math.floor((now - Date.parse(r.at)) / 3600000) === 7 - i).reduce((sum, r) => sum + ((r.tokens && Number(r.tokens.total)) || 0), 0));
   const os = require('os');
   const machines = machinesui.forChats();
+  // The computers' errors and outboxes (machinesui.state) for the state of one not seen.
+  let machineState = null;
+  if (machines) { try { machineState = machinesui.state(); } catch { /* not ready */ } }
   return {
     chats: chatsNow,
     accounts,
     questions: questions.slice(0, 6),
     badges: { ajanlar: chatsNow.filter((c) => c.state === 'permission').length + questions.length },
     stats: { turns: rows.length, tokens, accountsUsed: new Set(rows.map((r) => r.account)).size, hours, tokenHours, busyHours: shellHistory('busy', chatsNow.filter((c) => c.state === 'running' || c.state === 'permission').length), waitHours: shellHistory('wait', chatsNow.filter((c) => c.ask).length) },
-    machines: { here: os.hostname().replace(/\.local$/, '').slice(0, 40), others: machines ? machines.list.map((m) => ({ name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere })) : [] },
+    machines: { here: os.hostname().replace(/\.local$/, '').slice(0, 40), others: machines ? machines.list.map((m) => {
+      const full = (machineState ? machineState.list : []).find((x) => x.id === m.id) || {};
+      return { id: String(m.id || '').slice(0, 80), name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere, lastSeen: Number(m.lastSeen) || null, error: String(full.error || '').slice(0, 200), outbox: (full.outbox || []).length, address: String(full.address || '').slice(0, 80), last: (m.chats || [])[0] ? { name: String(m.chats[0].nickname || '').slice(0, 40), title: String(m.chats[0].title || '').slice(0, 80) } : null };
+    }) : [] },
+    later: shellFixes ? shellFixes.later() : [],
     memory: { total: os.totalmem(), free: os.freemem(), parts: resourcesui.breakdown() },
     jobs: shellJobs,
   };
@@ -2328,6 +2370,31 @@ function shellAjanlarDeps(context) {
   };
 }
 
+/**
+ * A chat's edits of files for the notes page: each diff of its last 40 edit calls, with the call it
+ * belongs to (undone together) and what the user had said before it. Texts over 64 KB are left
+ * out: such an edit is shown but not undone.
+ */
+function shellEdits(ss) {
+  const out = [];
+  let said = '';
+  const calls = new Set(ss.items.filter((i) => i.kind === 'tool' && i.toolKind === 'edit' && i.diffs && i.diffs.length).slice(-40));
+  for (const i of ss.items) {
+    if (i.kind === 'user' && !i.label && i.text) { said = String(i.text).slice(0, 200); continue; }
+    if (!calls.has(i) || i.status === 'failed') { continue; }
+    for (const d of i.diffs) {
+      const big = String(d.newText).length > 65536 || String(d.oldText || '').length > 65536;
+      out.push({
+        path: d.path, time: i.time || 0, call: String(i.toolId || i.id || ''), said,
+        added: String(d.newText).split('\n').length - (d.oldText ? String(d.oldText).split('\n').length : 0),
+        // A file written whole (no old text) is not undone: its old content is not known.
+        oldText: big || !d.oldText ? null : String(d.oldText), newText: big ? '' : String(d.newText || ''),
+      });
+    }
+  }
+  return out;
+}
+
 /** The shell's pages over its areas: notes and memory (16-notlar), the first start (11-ilk-acilis). */
 function registerShellPages(context) {
   const { NotesPage } = require('./shell/notes');
@@ -2337,8 +2404,7 @@ function registerShellPages(context) {
       id: ss.id, name: ss.nickname, tool: ss.account.tool, toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       account: String(ss.account.label || '').slice(0, 30), color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       cwd: ss.cwd, startedAt: ss.items.length ? ss.items[0].time || null : null,
-      edits: ss.items.filter((i) => i.kind === 'tool' && i.toolKind === 'edit' && i.diffs && i.diffs.length).slice(-40)
-        .flatMap((i) => i.diffs.map((d) => ({ path: d.path, time: i.time || 0, added: String(d.newText).split('\n').length - (d.oldText ? String(d.oldText).split('\n').length : 0) }))),
+      edits: shellEdits(ss),
     })),
     folders: () => workspacePaths(),
     ask: (prompt) => vscode.window.showInputBox({ prompt, ignoreFocusOut: true }),
@@ -2358,6 +2424,11 @@ function registerShellPages(context) {
     addAccount: () => addAccount(), pair: () => vscode.commands.executeCommand('faustian.remote.pair'),
     openExternal: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
     close: () => { if (shell && shell.page === 'ilk-acilis') { shell.page = null; shell.refresh(); } },
+    // Faustian's own user folder (settings.json, keybindings.json): the extension's global storage is under it.
+    userDir: path.dirname(path.dirname(context.globalStorageUri.fsPath)),
+    confirm: async (text, yes) => (await vscode.window.showInformationMessage(text, { modal: true }, yes)) === yes,
+    notify: (text) => vscode.window.showInformationMessage(text),
+    createJob: async (job) => { const r = await jobsWindow.request('jobs.create', { job }, 15000); return r && r.ok ? { ok: true } : { ok: false, error: r && r.error }; },
     refresh: () => { if (shell) { shell.refresh(); } },
     log,
   });
@@ -2406,7 +2477,20 @@ function activate(context) {
     summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => (ajanlar && ajanlar.openNew()) || newChat(context), decide: shellDecide, openChat: shellOpenChat,
     answer: (project, item, text) => { const p = workitems.projects.get(project); const it = p && p.items.find((x) => x.id === item); if (it) { workitems.act('answer', { p, it, text }); } },
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
+    fix: (m) => shellFixes && shellFixes.onMessage(m),
   });
+  shellFixes = new (require('./shell/fixes').Fixes)({
+    accounts: () => loadAccounts(), status: (id) => statuses.get(id) || {}, sessions: () => [...open.values()].map((o) => o.session),
+    name: (a) => `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`,
+    handOver: (session, accountId) => handOverTranscript(context, session, accountId),
+    resume: (session) => resumeFailed(context, session, false), resumeWithOther: (session) => resumeFailed(context, session, true),
+    start: (account, cwd, prompt) => !!startChat(context, account, cwd, prompt), folder: () => frontChat()?.session.cwd || workspacePaths()[0] || HOME,
+    ask: (prompt) => vscode.window.showInputBox({ prompt, ignoreFocusOut: true }),
+    confirm: async (text, yes) => (await vscode.window.showWarningMessage(text, { modal: true }, yes)) === yes,
+    retryMachine: (id) => machinesui.onAction({ type: 'reconnect', id }), machines: () => { try { return machinesui.state().list; } catch { return []; } },
+    refresh: () => { if (shell) { shell.refresh(); } }, log,
+  });
+  context.subscriptions.push({ dispose: () => shellFixes.dispose() });
   require('./shell/areas/isler').register(shell, { request: (...a) => jobsWindow.request(...a), onChange: jobsWindow.onChange, answer: jobsWindow.answerRun, accounts: () => loadAccounts(), toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), command: (...a) => vscode.commands.executeCommand(...a), warn: (text) => vscode.window.showWarningMessage(text), log });
   // The shell's panels from the top bar: ⌘K, notifications, accounts, computers, pairing, settings (shell/panels/).
   require('./shell/panels').register(shell, {

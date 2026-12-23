@@ -280,6 +280,17 @@ async function main() {
     check('an answer reaches its work item, trimmed', answers.length === 1 && answers[0].join('|') === 'p1|i1|Evet', answers);
   }
 
+  // ---- a state's way on (13-durumlar) goes to the extension's fixes as an object only
+  {
+    const fixes = [];
+    const context = { subscriptions: [], extensionUri: { fsPath: ROOT, path: ROOT } };
+    const shell = new Shell(context, { summary: () => ({ chats: [], badges: {} }), log: () => {}, newChat: () => {}, decide: () => {}, openChat: () => {}, strings: () => ({}), fix: (m) => fixes.push(m) });
+    shell.onMessage({ type: 'fix', fix: { op: 'resume', chat: 'c1' } });
+    shell.onMessage({ type: 'fix', fix: 'resume' });
+    shell.onMessage({ type: 'fix' });
+    check('a state\'s action reaches the fixes, nothing else does', fixes.length === 1 && fixes[0].op === 'resume', fixes);
+  }
+
   // ---- areas drawn by their own files: registerArea
   {
     const { ed, shell } = await started();
