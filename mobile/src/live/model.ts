@@ -79,6 +79,7 @@ export function liveProps({ chats, cards, projects, computer, words, tr }: LiveI
       left: waits.length > 1 ? fill(W.waitingMore, waits.length - 1) : runText,
       right: computer,
       compact: String(waits.length),
+      url: urls.chat(chat.key),
     };
   }
 
@@ -107,6 +108,7 @@ export function liveProps({ chats, cards, projects, computer, words, tr }: LiveI
       left: [step, agents].filter(Boolean).join(' · '),
       right: reviews,
       compact: pct,
+      url: urls.project(P.id),
     };
   }
 
@@ -126,6 +128,7 @@ export function liveProps({ chats, cards, projects, computer, words, tr }: LiveI
       left: one ? '' : what && first.project ? String(first.project) : '',
       right: computer,
       compact: String(running.length),
+      url: one ? urls.chat(first.key) : urls.now,
     };
   }
   return null;

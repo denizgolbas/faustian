@@ -6,7 +6,7 @@
 //
 // As in every 'widget' function, colours and helpers are declared inside it.
 import { Capsule, Gauge, HStack, Image, RoundedRectangle, Spacer, Text, VStack, ZStack } from '@expo/ui/swift-ui';
-import { activityBackgroundTint, font, foregroundStyle, frame, gaugeStyle, lineLimit, opacity, padding, tint } from '@expo/ui/swift-ui/modifiers';
+import { activityBackgroundTint, font, foregroundStyle, frame, gaugeStyle, lineLimit, opacity, padding, tint, widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createLiveActivity, type LiveActivityEnvironment } from 'expo-widgets';
 
 export interface LiveProps {
@@ -34,6 +34,8 @@ export interface LiveProps {
   compact: string;
   /** Shown when the content is old (the link was lost). */
   stale: string;
+  /** What a tap opens: the waiting chat, the project, the working agent's chat or Şimdi. */
+  url: string;
 }
 
 const FaustianLive = (props: LiveProps, env: LiveActivityEnvironment) => {
@@ -89,7 +91,7 @@ const FaustianLive = (props: LiveProps, env: LiveActivityEnvironment) => {
 
   return {
     banner: (
-      <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 18 }), activityBackgroundTint('#141417'), opacity(old ? 0.7 : 1)]}>
+      <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 18 }), activityBackgroundTint('#141417'), opacity(old ? 0.7 : 1), widgetURL(props.url)]}>
         <HStack spacing={12}>
           {avatar(30)}
           <VStack alignment="leading" spacing={1}>
@@ -115,7 +117,7 @@ const FaustianLive = (props: LiveProps, env: LiveActivityEnvironment) => {
       <VStack modifiers={[padding({ leading: 6, top: 6 })]}>{avatar(44)}</VStack>
     ),
     expandedCenter: (
-      <VStack alignment="leading" spacing={1} modifiers={[frame({ maxWidth: 400, alignment: 'leading' }), padding({ top: 6 })]}>
+      <VStack alignment="leading" spacing={1} modifiers={[frame({ maxWidth: 400, alignment: 'leading' }), padding({ top: 6 }), widgetURL(props.url)]}>
         <Text modifiers={[font({ size: 17, weight: 'semibold' }), foregroundStyle(tx), lineLimit(1)]}>{props.title}</Text>
         {props.sub ? <Text modifiers={[font({ size: 15 }), foregroundStyle(tx2), lineLimit(1)]}>{props.sub}</Text> : null}
       </VStack>
