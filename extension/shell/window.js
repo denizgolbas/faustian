@@ -16,6 +16,21 @@ const REGISTRABLE = ['ajanlar', 'projeler', 'isler'];
 const PANELS = ['command', 'bell', 'accounts', 'computers', 'pair', 'settings'];
 /** The bar's buttons (the frame's `open` intents) and the panel each opens. */
 const PART_PANEL = { accounts: 'accounts', computers: 'computers', phone: 'pair', bell: 'bell', settings: 'settings' };
+/**
+ * Commands that bring up a part of the editor the drawn areas cover: a view (`….focus`,
+ * `workbench.view.…`), the bottom panel or the terminal. Run while a drawn area is shown, they would
+ * open it hidden under the shell; the window goes to Kod first (see uncover).
+ */
+const REVEALS = [
+  /\.focus$/,
+  /^workbench\.view\./,
+  /^workbench\.panel\./,
+  /^workbench\.action\.(focusPanel|togglePanel|focusSideBar|toggleSidebarVisibility|focusAuxiliaryBar|toggleAuxiliaryBar|output\.toggleOutput)$/,
+  /^workbench\.action\.terminal\.(focus|new|newWithCwd|toggleTerminal|showTabs|split|focusNext|focusPrevious)$/,
+  /^workbench\.actions\.view\.problems$/,
+  /^workbench\.debug\.action\.toggleRepl$/,
+];
+const reveals = (id) => typeof id === 'string' && REVEALS.some((re) => re.test(id));
 const VIEW_TYPE = 'faustian.shell';
 const CHAT_VIEW_TYPE = 'faustianChat';
 const TITLE = 'Faustian';
@@ -162,6 +177,8 @@ class Shell {
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: async (panel) => { if (this.enabled()) { this.attach(panel); } else { panel.dispose(); } } }),
       vscode.window.tabGroups.onDidChangeTabs(() => this.followTabs()),
     );
+    const unwrap = this.watchReveals();
+    if (unwrap) { context.subscriptions.push({ dispose: unwrap }); } else { this.deps.log('shell: views and terminals are not watched'); }
     vscode.commands.executeCommand('setContext', 'faustian.area', this.area);
     if (this.enabled()) { this.start(); }
     // With the setting off, a shell tab left from a time it was on is closed: Faustian looks as it did.
@@ -182,6 +199,55 @@ class Shell {
   }
 
   enabled() { return !!vscode.workspace.getConfiguration('faustian.shell').get('enabled'); }
+
+  /** True while a drawn area is shown: the editor's views, panel and terminal are covered then. */
+  covering() { return !!this.panel && !this.switching && this.drawn().includes(this.area); }
+
+  /**
+   * The editor is about to show a view, the panel or a terminal that the drawn areas cover (a command
+   * of ⌘K, a sign-in terminal, Docker, a tree view's focus…): the window goes to Kod, where they show.
+   */
+  async uncover() {
+    if (!this.covering()) { return; }
+    this.deps.log('shell: a hidden part was shown, to Kod', { from: this.area });
+    await this.setArea('kod');
+  }
+
+  /**
+   * One place for every way Faustian shows a part of the editor: its commands that reveal a view, the
+   * panel or the terminal, and its terminals' show(), go through uncover first. The shell's own
+   * switching (setArea, Kod's parts) is left alone. Returns the undo, or null when the API cannot be wrapped.
+   */
+  watchReveals() {
+    const cmds = vscode.commands;
+    const win = vscode.window;
+    const run = cmds && cmds.executeCommand;
+    const create = win && win.createTerminal;
+    if (typeof run !== 'function' || typeof create !== 'function') { return null; }
+    const shell = this;
+    try {
+      cmds.executeCommand = function (id, ...args) {
+        if (reveals(id) && shell.covering()) { return shell.uncover().then(() => run.call(cmds, id, ...args)); }
+        return run.call(cmds, id, ...args);
+      };
+      win.createTerminal = function (...args) {
+        const term = create.apply(win, args);
+        const show = term && term.show;
+        if (typeof show === 'function') {
+          try {
+            term.show = function (preserveFocus) {
+              if (!shell.covering()) { return show.call(term, preserveFocus); }
+              shell.uncover().then(() => show.call(term, preserveFocus), () => show.call(term, preserveFocus));
+              return undefined;
+            };
+          } catch { /* a terminal that cannot be changed is shown as it is */ }
+        }
+        return term;
+      };
+      if (cmds.executeCommand === run || win.createTerminal === create) { return null; }
+    } catch { return null; }
+    return () => { try { cmds.executeCommand = run; win.createTerminal = create; } catch { /* kept */ } };
+  }
 
   open() {
     if (this.panel) { this.panel.reveal(this.panel.viewColumn, false); return; }
@@ -438,4 +504,4 @@ ${pages.filter((p) => has(`pages/${p}.js`)).map((p) => `  <script nonce="${nonce
   }
 }
 
-module.exports = { Shell, AREAS, DRAWN, REGISTRABLE, PANELS, PART_PANEL };
+module.exports = { Shell, AREAS, DRAWN, REGISTRABLE, PANELS, PART_PANEL, reveals };
