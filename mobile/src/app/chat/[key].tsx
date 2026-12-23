@@ -1,40 +1,50 @@
-// A chat, followed live: the native timeline, the composer, the permission question as a sheet,
-// Stop in the header, the model and mode. What it sends goes through the hub's `post` allowlist
-// (remote/hub.js POSTABLE), as the phone page's chat frame does.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+// A chat, followed live, in direction B (02-sohbet.html, chat-dark / chat-light): a bar with Back,
+// the agent (its avatar, name, model and computer: a tap opens the model and mode menu, with the
+// hand-over to another account) and Stop; the timeline with steps folded; the queued messages and
+// the glass composer. A permission question comes up as a sheet. What it sends goes through the
+// hub's `post` allowlist (remote/hub.js POSTABLE), as the phone page's chat frame does.
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
+import { usePalette } from '../../b/tokens';
+import { Icon } from '../../chat/b/Icon';
+import { Avatar, Button, GlassButton, Txt } from '../../chat/b/parts';
 import { Composer } from '../../chat/Composer';
-import { ahead, apply, EMPTY, isAutomatic, itemsOf, modeOption, running, say, settingOptions, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
+import { handoverTargets, transcriptOf } from '../../chat/handover';
+import { ahead, apply, EMPTY, isAutomatic, itemsOf, modeOption, running, settingOptions, TOOL_NAMES, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
+import { rowsOf, type Row } from '../../chat/rows';
 import { Sheet, type Section } from '../../chat/Sheet';
-import { ItemView, PermissionCard, Tail } from '../../chat/Timeline';
+import { CommandBlock, optionWord, questionOf, RowView, Tail } from '../../chat/Timeline';
+import { CW, fill } from '../../chat/text';
 import { LOCALE, W } from '../../i18n';
+import { accountName, accountsFrom, type Account } from '../../jobs/model';
 import { useLink } from '../../state';
-import { T } from '../../theme';
-import { Spinner } from '../../ui';
 
 const WORDS = wordsFor(/^tr\b/i.test(LOCALE) ? 'tr' : 'en');
 /** The page's limit for a photo sent to a chat (media/remote/app.js). */
 const MAX_PHOTO = 20 * 1024 * 1024;
 
+type SheetName = null | 'menu' | 'attach' | 'handover';
+
 export default function Chat() {
   const { key, title } = useLocalSearchParams<{ key: string; title?: string }>();
   const chatKey = String(key);
   const link = useLink();
-  const navigation = useNavigation();
+  const p = usePalette();
   const insets = useSafeAreaInsets();
   const [chat, setChat] = useState<ChatState | null>(null);
   const [text, setText] = useState('');
-  const [sheet, setSheet] = useState<null | 'settings' | 'mode' | 'attach'>(null);
+  const [sheet, setSheet] = useState<SheetName>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
   /** Permission questions put off with Later: their sheet stays closed (the card in the timeline still answers). */
   const [later, setLater] = useState<Set<string>>(() => new Set());
   const [sending, setSending] = useState(false);
   /** The keyboard is up: it covers the home bar, so the composer leaves no room for it. */
   const [keyboard, setKeyboard] = useState(false);
-  /** Where the screen starts under the header: the keyboard's height is counted from there. */
+  /** Where the screen starts: the keyboard's height is counted from there. */
   const root = useRef<ComponentRef<typeof View>>(null);
   const [top, setTop] = useState(0);
   useEffect(() => {
@@ -43,52 +53,55 @@ export default function Chat() {
     return () => { up.remove(); down.remove(); };
   }, []);
   const summary = link.chats.find((c) => c.key === chatKey);
-  const { connection: conn, status, onUpdate } = link;
+  const { connection: conn, status, onUpdate, follow } = link;
   const meta = chat?.meta || null;
 
+  // Followed through the app's count of followers, so Şimdi's card for the same chat keeps its updates.
   useEffect(() => {
     if (!conn || status !== 'online') { return; }
     const stop = onUpdate(chatKey, (msg) => setChat((prev) => apply(prev || EMPTY, msg)));
-    conn.request({ t: 'follow', chat: chatKey });
-    return () => { stop(); conn.send({ t: 'unfollow', chat: chatKey }); };
-  }, [chatKey, conn, status, onUpdate]);
+    const release = follow(chatKey);
+    return () => { stop(); release(); };
+  }, [chatKey, conn, status, onUpdate, follow]);
 
   /** Sends a chat action through the hub; says so when it did not go. */
-  const post = useCallback(async (msg: Record<string, unknown>) => {
+  const post = useCallback(async (msg: Record<string, unknown>, to = chatKey) => {
     if (!conn) { Alert.alert(W.notSent); return false; }
-    const r = await conn.request({ t: 'post', chat: chatKey, msg }, 15000);
+    const r = await conn.request({ t: 'post', chat: to, msg }, 15000);
     if (!r.ok) { Alert.alert(W.notSent, r.error && r.error !== 'timeout' ? r.error : undefined); }
     return r.ok;
   }, [conn, chatKey]);
 
-  const isRunning = running(meta);
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: meta?.nickname || summary?.nickname || title || '',
-      headerRight: () => (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <Text testID="chat-files" accessibilityRole="button" style={{ color: T.emberHi, fontSize: 15 }} onPress={() => router.push({ pathname: '/previews/[key]', params: { key: chatKey } })}>
-            {W.files}
-          </Text>
-          {isRunning ? (
-            <Text accessibilityRole="button" style={{ color: T.bad, fontSize: 15, fontWeight: '600' }} onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); }}>
-              {W.stop}
-            </Text>
-          ) : null}
-        </View>
-      ),
-    });
-  }, [navigation, meta?.nickname, summary?.nickname, title, isRunning, post, chatKey]);
+  // The accounts, for the hand-over: read when the menu opens.
+  useEffect(() => {
+    if (sheet !== 'menu' || !conn || status !== 'online') { return; }
+    let gone = false;
+    conn.request({ t: 'accounts' }, 15000).then((r) => { if (!gone && r.ok) { setAccounts(accountsFrom(r.data)); } });
+    return () => { gone = true; };
+  }, [sheet, conn, status]);
 
   const items = useMemo(() => (chat ? itemsOf(chat) : []), [chat]);
   // Newest at the bottom: the list is drawn upside down, so it stays at the end as items come.
-  const reversed = useMemo(() => [...items].reverse(), [items]);
+  const rows = useMemo(() => rowsOf(items, meta).reverse(), [items, meta]);
   const waiting = chat ? waitingPermission(chat) : null;
+  const stack = <Stack.Screen options={{ headerShown: false }} />;
 
-  if (!chat || !meta) { return <Spinner label={status === 'online' ? W.loading : W.connecting} />; }
+  if (!chat || !meta) {
+    return (
+      <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top }}>
+        {stack}
+        <View style={{ flexDirection: 'row', paddingHorizontal: 16, height: 56, alignItems: 'center' }}>
+          <GlassButton icon="chev-l" label={CW.back} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+        </View>
+        <Txt v="sub" style={{ textAlign: 'center', marginTop: 40 }}>{status === 'online' ? W.loading : W.connecting}</Txt>
+      </View>
+    );
+  }
 
   const decide = (item: string, option: string) => { post({ type: 'decide', item, option }); };
   const openFile = (path: string) => router.push({ pathname: '/file', params: { chat: chatKey, path } });
+  const isRunning = running(meta);
+  const stop = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); };
 
   const send = async () => {
     const body = text.trim();
@@ -115,8 +128,8 @@ export default function Chat() {
 
   const photo = async (camera: boolean) => {
     if (camera) {
-      const p = await ImagePicker.requestCameraPermissionsAsync();
-      if (!p.granted) { return; }
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) { return; }
     }
     // An iPhone's own format (HEIC) is asked for as a JPEG: the agents' tools read JPEG and PNG.
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], base64: true, quality: 0.85, exif: false, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible };
@@ -130,64 +143,143 @@ export default function Chat() {
     else { Alert.alert(W.notSent, r.error && r.error !== 'timeout' ? r.error : undefined); }
   };
 
-  const mode = modeOption(meta);
-  const sheets: Record<'settings' | 'mode' | 'attach', Section[]> = {
-    settings: settingOptions(meta).map((o) => ({ title: o.name, choices: o.choices.map((c) => ({ label: c.name, checked: c.value === o.current, pick: () => choose(o.id, c.value) })) })),
-    mode: [
-      ...(mode ? [{ title: mode.name, choices: mode.choices.map((c) => ({ label: c.name, checked: c.value === mode.current, pick: () => choose(mode.id, c.value) })) }] : []),
-      { title: 'Faustian', choices: [{ label: say(WORDS, 'autoApproveItem'), hint: say(WORDS, 'autoApproveHint'), checked: !!meta.autoApprove, pick: autoApprove }] },
-    ],
-    attach: [{ choices: [{ label: W.photoLibrary, pick: () => photo(false) }, { label: W.takePhoto, pick: () => photo(true) }] }],
+  /** A new chat with the other account, in the same folder, from this chat's transcript; it opens in place of this one. */
+  const handOver = (to: Account) => {
+    const target = accountName(to);
+    Alert.alert(fill(CW.handOverAsk, target), CW.handOverHint, [
+      { text: W.cancel, style: 'cancel' },
+      {
+        text: CW.handOverYes,
+        onPress: async () => {
+          const folder = meta.cwd || summary?.cwd;
+          if (!conn || !folder) { Alert.alert(W.notSent); return; }
+          const r = await conn.request({ t: 'start', account: to.id, folder }, 30000);
+          if (!r.ok || !r.data || typeof r.data.key !== 'string') { Alert.alert(W.notSent, r.error && r.error !== 'timeout' && r.error !== 'offline' ? r.error : undefined); return; }
+          const from = `${TOOL_NAMES[meta.account.tool] || meta.account.tool} · ${meta.account.label}`;
+          await post({ type: 'send', text: fill(CW.handOverPrompt, from, transcriptOf(items)) }, r.data.key);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          router.replace({ pathname: '/chat/[key]', params: { key: r.data.key } });
+        },
+      },
+    ]);
   };
 
+  const settings = settingOptions(meta);
+  const model = settings.find((o) => o.category === 'model') || settings[0];
+  const mode = modeOption(meta);
+  const targets = handoverTargets(accounts, meta.account.id);
+  const menu: Section[] = [
+    ...settings.map((o) => ({ title: o.category === 'model' ? CW.model : o.category === 'thought_level' ? CW.effort : o.name, choices: o.choices.map((c) => ({ label: c.name, checked: c.value === o.current, pick: () => choose(o.id, c.value) })) })),
+    { title: CW.mode, choices: [
+      ...(mode ? mode.choices.map((c) => ({ label: c.name, checked: c.value === mode.current, pick: () => choose(mode.id, c.value) })) : []),
+      { label: CW.autoApprove, hint: CW.autoApproveHint, checked: !!meta.autoApprove, pick: autoApprove },
+    ] },
+    { choices: [
+      { label: CW.files, pick: () => router.push({ pathname: '/previews/[key]', params: { key: chatKey } }) },
+      { label: CW.handOver, hint: targets.length ? CW.handOverHint : CW.handOverNone, pick: () => { if (targets.length) { setTimeout(() => setSheet('handover'), 350); } } },
+      ...(meta.restartable ? [{ label: CW.startAgain, pick: () => post({ type: 'restart' }) }] : []),
+    ] },
+  ];
+  const sheets: Record<'menu' | 'attach' | 'handover', Section[]> = {
+    menu,
+    attach: [{ choices: [{ label: CW.photo, pick: () => photo(false) }, { label: CW.camera, pick: () => photo(true) }] }],
+    handover: [{ title: CW.handOver, choices: targets.map((a) => ({ label: accountName(a), hint: a.group || undefined, pick: () => handOver(a) })) }],
+  };
+  const computer = link.current?.name || '';
+  const where = [model ? model.currentName || model.current : meta.account.label, computer].filter(Boolean).join(' · ');
+  const name = meta.nickname || summary?.nickname || title || '';
+  const permOpen = !!waiting && !later.has(waiting.id);
+
   return (
-    <View ref={root} onLayout={() => root.current?.measureInWindow((_x: number, y: number) => setTop(y))} style={{ flex: 1, backgroundColor: T.bg }}>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={top}>
-      {status !== 'online' ? <Text style={{ color: T.muted, backgroundColor: T.raise, padding: 8, textAlign: 'center' }}>{status === 'connecting' ? W.connecting : W.offline}</Text> : null}
-      {ahead(chat) ? <Text style={{ color: T.warn, backgroundColor: T.raise, padding: 8, textAlign: 'center', fontSize: 13 }}>{W.ahead}</Text> : null}
-      <FlatList
-        inverted
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 12 }}
-        data={reversed}
-        keyExtractor={(it) => it.id}
-        keyboardDismissMode="interactive"
-        keyboardShouldPersistTaps="handled"
-        ListHeaderComponent={<Tail meta={meta} items={items} w={WORDS} />}
-        renderItem={({ item }: { item: Item }) => <ItemView item={item} w={WORDS} locale={LOCALE} onDecide={decide} onOpenFile={openFile} />}
-        initialNumToRender={20}
-        maxToRenderPerBatch={20}
-        windowSize={11}
-      />
-      <View style={{ paddingBottom: keyboard ? 0 : insets.bottom, backgroundColor: T.bg }}>
-        <Composer
-          meta={meta}
-          w={WORDS}
-          text={text}
-          setText={setText}
-          disabled={status !== 'online'}
-          onSend={send}
-          onStop={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); }}
-          onAttach={() => setSheet('attach')}
-          onSettings={() => setSheet('settings')}
-          onMode={() => setSheet('mode')}
-          onUnqueue={(index) => post({ type: 'unqueue', index })}
-          onSteer={(index) => post({ type: 'steerQueued', index })}
-          onRestart={() => post({ type: 'restart' })}
+    <View ref={root} onLayout={() => root.current?.measureInWindow((_x: number, y: number) => setTop(y))} style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top }}>
+      {stack}
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={top}>
+        <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 }}>
+          <GlassButton testID="chat-back" icon="chev-l" label={CW.back} onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
+          <Pressable testID="chat-menu" accessibilityRole="button" accessibilityLabel={`${name}, ${where}. ${CW.menu}`} onPress={() => setSheet('menu')} style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <Avatar name={name} color={meta.account.color || summary?.color} tool={meta.account.tool} size="s" />
+            <View style={{ flexShrink: 1 }}>
+              <Txt v="hl" numberOfLines={1} style={{ lineHeight: 21 }}>{name}</Txt>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                <Text style={{ color: p.tx2, fontSize: 13, lineHeight: 18 }} numberOfLines={1}>{where}</Text>
+                <Icon name="chev-d" size={12} color={p.tx2} />
+              </View>
+            </View>
+          </Pressable>
+          {isRunning
+            ? <GlassButton testID="chat-stop" icon="stop" label={CW.stop} onPress={stop} />
+            : <GlassButton testID="chat-more" icon="more" label={CW.menu} onPress={() => setSheet('menu')} />}
+        </View>
+        {status !== 'online' ? <Text style={{ color: p.tx2, backgroundColor: p.s1, padding: 8, textAlign: 'center' }}>{status === 'connecting' ? W.connecting : W.offline}</Text> : null}
+        {ahead(chat) ? <Text style={{ color: p.wait, backgroundColor: p.s1, padding: 8, textAlign: 'center', fontSize: 13 }}>{W.ahead}</Text> : null}
+        <FlatList
+          inverted
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingVertical: 16, gap: 18 }}
+          data={rows}
+          keyExtractor={(r) => r.id}
+          keyboardDismissMode="interactive"
+          keyboardShouldPersistTaps="handled"
+          ListHeaderComponent={<Tail meta={meta} items={items} w={WORDS} />}
+          renderItem={({ item }: { item: Row }) => <RowView row={item} w={WORDS} locale={LOCALE} onDecide={decide} onOpenFile={openFile} />}
+          initialNumToRender={20}
+          maxToRenderPerBatch={20}
+          windowSize={11}
         />
+        <View style={{ paddingBottom: keyboard ? 8 : Math.max(insets.bottom, 12) }}>
+          <Composer
+            meta={meta}
+            w={WORDS}
+            text={text}
+            setText={setText}
+            disabled={status !== 'online'}
+            onSend={send}
+            onAttach={() => setSheet('attach')}
+            onUnqueue={(index) => post({ type: 'unqueue', index })}
+            onSteer={(index) => post({ type: 'steerQueued', index })}
+          />
+        </View>
+        <Sheet testID="chat-sheet" open={sheet === 'menu' || sheet === 'attach' || sheet === 'handover'} onClose={() => setSheet(null)} sections={sheet ? sheets[sheet] : []} />
+        <Sheet open={permOpen} onClose={() => { if (waiting) { setLater(new Set([...later, waiting.id])); } }}>
+          {waiting ? <PermissionSheetBody item={waiting} name={name} color={meta.account.color} tool={meta.account.tool} where={[meta.project || summary?.project, computer, `${TOOL_NAMES[meta.account.tool] || meta.account.tool} ${meta.account.label}`].filter(Boolean).join(' · ')} onDecide={decide} onLater={() => setLater(new Set([...later, waiting.id]))} /> : null}
+        </Sheet>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/** The permission question as a sheet (01-simdi.html, perm): who asks, the question, the command, Allow, Always and Deny. */
+function PermissionSheetBody({ item, name, color, tool, where, onDecide, onLater }: { item: Item; name: string; color?: string | null; tool: string; where: string; onDecide(item: string, option: string): void; onLater(): void }) {
+  const p = usePalette();
+  const options: { id: string; label: string; kind: string }[] = Array.isArray(item.options) ? item.options : [];
+  const { question, command } = questionOf(item);
+  const allow = options.find((o) => o.kind === 'allow_once');
+  const always = options.find((o) => o.kind === 'allow_always');
+  const deny = options.find((o) => o.kind === 'reject_once');
+  const rest = options.filter((o) => o !== allow && o !== always && o !== deny);
+  const decide = (o: { id: string }) => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); onDecide(item.id, o.id); };
+  return (
+    <View style={{ paddingBottom: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Avatar name={name} color={color} tool={tool} size="l" ring={p.s2} />
+        <View style={{ flex: 1 }}>
+          <Txt v="hl">{name}</Txt>
+          <Txt v="sub" numberOfLines={2}>{where}</Txt>
+        </View>
+        <Pressable testID="permission-later" accessibilityRole="button" accessibilityLabel={CW.later} onPress={onLater} hitSlop={8} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: p.s3, alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name="x" size={20} color={p.tx} />
+        </Pressable>
       </View>
-      <Sheet open={!!sheet} onClose={() => setSheet(null)} sections={sheet ? sheets[sheet] : []} title={sheet === 'settings' ? W.settings : sheet === 'mode' ? W.mode : sheet === 'attach' ? W.attach : undefined} />
-      <Sheet open={!!waiting && !later.has(waiting.id)} onClose={() => { if (waiting) { setLater(new Set([...later, waiting.id])); } }} title={W.permissionNow}>
-        {waiting ? (
-          <View style={{ gap: 10 }}>
-            <PermissionCard big item={waiting} w={WORDS} onDecide={decide} />
-            <Pressable testID="permission-later" accessibilityRole="button" onPress={() => setLater(new Set([...later, waiting.id]))} style={{ alignSelf: 'center', padding: 10 }}>
-              <Text style={{ color: T.muted, fontSize: 15 }}>{W.later}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-      </Sheet>
-    </KeyboardAvoidingView>
+      <Txt v="t1" style={{ marginTop: 24 }}>{question}</Txt>
+      {command ? <View style={{ marginTop: 16 }}><CommandBlock command={command} lines={4} /></View> : null}
+      <View style={{ gap: 10, marginTop: 24 }}>
+        {allow ? <Button testID={`sheet-option-${allow.id}`} title={optionWord(allow)} kind="primary" size="wide" onPress={() => decide(allow)} /> : null}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          {always ? <Button testID={`sheet-option-${always.id}`} title={optionWord(always)} kind="plain" onPress={() => decide(always)} style={{ flex: 1 }} /> : null}
+          {deny ? <Button testID={`sheet-option-${deny.id}`} title={optionWord(deny)} kind="danger" onPress={() => decide(deny)} style={{ flex: 1 }} /> : null}
+        </View>
+        {rest.map((o) => <Button key={o.id} testID={`sheet-option-${o.id}`} title={o.label} kind={/reject/.test(o.kind) ? 'danger' : 'plain'} onPress={() => decide(o)} />)}
+      </View>
     </View>
   );
 }
