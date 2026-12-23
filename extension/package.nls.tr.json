@@ -220,6 +220,8 @@
   "cmd.shellCommandBar": "Faustian Komut Çubuğu",
   "config.shellEnabled": "Açılışta yeni Faustian penceresini aç: Pano, Ajanlar, Projeler, İşler ve Kod'lu bir üst çubuk. Yapım aşamasında; varsayılan olarak kapalı.",
   "views.kodFiles": "Dosyalar",
+  "views.kodFilesAgentsWelcome": "Ajanlar burada henüz bir dosya değiştirmedi.\n[Bütün dosyaları göster](command:faustian.kod.filter?%5B%22all%22%5D)",
+  "views.kodFilesNoFolder": "Açık bir klasör yok.\n[Klasör aç](command:workbench.action.files.openFolder)",
   "views.kodAgent": "Ajan",
   "views.kodSim": "Simülatör",
   "views.kodHead": "Proje",

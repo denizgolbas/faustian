@@ -220,6 +220,8 @@
   "cmd.shellCommandBar": "Faustian Command Bar",
   "config.shellEnabled": "Open the new Faustian window at start-up: a top bar with Pano, Ajanlar, Projeler, İşler and Kod. Being built; off by default.",
   "views.kodFiles": "Files",
+  "views.kodFilesAgentsWelcome": "No agent has changed a file here yet.\n[Show All Files](command:faustian.kod.filter?%5B%22all%22%5D)",
+  "views.kodFilesNoFolder": "No folder is open.\n[Open Folder](command:workbench.action.files.openFolder)",
   "views.kodAgent": "Agent",
   "views.kodSim": "Simulator",
   "views.kodHead": "Project",
