@@ -391,6 +391,10 @@
   // --- areas drawn by their own files (media/shell/areas/<area>.js) ------------------------------
   /** area -> draw(areaData, state): Element */
   const areas = {};
+  /** area -> fn(msg): the extension's messages for an area (Shell.postArea). */
+  const listeners = {};
+  /** fn(event): messages from frames inside this page (an area's own frames); never taken as the extension's. */
+  const frameListeners = [];
   window.FaustianShell = {
     /** An area's page code: `draw(data, state)` returns the area's page; data is the extension's provider data(). */
     register(area, drawArea) {
@@ -412,7 +416,13 @@
     closePanel,
     /** Picks an area (as the top bar does); closes the panel. */
     area(area) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'area', area }); } },
-    el, svg, logo, initials, hhmm, since, tokensText, av,
+    /** The extension's messages for the area (Shell.postArea in shell/window.js). */
+    listen(area, fn) { if (AREAS.includes(area) && typeof fn === 'function') { listeners[area] = fn; } },
+    /** Messages from frames the area made in this page: `fn(event)` checks event.source itself. */
+    onFrameMessage(fn) { if (typeof fn === 'function') { frameListeners.push(fn); } },
+    /** Draws the area shown again with the last state (after a change only the page knows of). */
+    redraw() { if (state) { draw(); } },
+    el, svg, logo, initials, hhmm, since, tokensText, av, MAC,
   };
 
   function draw() {
@@ -423,7 +433,8 @@
     if (drawArea) { try { page = drawArea(s.areaData || {}, s); } catch (err) { console.error(err); } }
     if (!page && drawArea && root.firstChild) { drawLayer(s); return; }
     if (!page) { page = pano(s); }
-    root.replaceChildren(page);
+    // An area that keeps its page between states (frames in it would load again) is not put back.
+    if (root.firstChild !== page || root.childNodes.length !== 1) { root.replaceChildren(page); }
     drawLayer(s);
     if (!painted) { painted = performance.now() - T0; vscode.postMessage({ type: 'timing', painted: Math.round(painted) }); }
   }
@@ -440,10 +451,13 @@
       if (d.faustianFrame === 'open' && ['accounts', 'computers', 'phone', 'bell', 'settings'].includes(d.what)) { vscode.postMessage({ type: 'openPart', what: d.what }); }
       return;
     }
+    // A frame of this page (a chat): only to the area that made it, never taken as the extension.
+    if (e.source && [...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) { for (const fn of frameListeners) { try { fn(e); } catch (err) { console.error(err); } } return; }
     // The extension (through the webview's host page).
     if (e.source === window.top) { return; }
     if (d.type === 'state') { state = d; draw(); tellFrame(); }
     if (d.type === 'panelMsg' && typeof d.panel === 'string' && panels[d.panel] && panels[d.panel].onMessage && shown.name === d.panel) { try { panels[d.panel].onMessage(d.msg); } catch (err) { console.error(err); } }
+    if (d.type === 'areaMsg' && listeners[d.area]) { try { listeners[d.area](d.msg || {}); } catch (err) { console.error(err); } }
   });
 
   // The frame may not be listening yet: say hello until it answers (a few seconds at most).

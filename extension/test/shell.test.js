@@ -146,7 +146,8 @@ async function main() {
     // Colours written by hand: hex colours and rgb()/rgba() outside tokens.css. An account's own
     // colour comes as data and is checked by the frame's schema, not written here.
     const panelFiles = fs.readdirSync(path.join(ROOT, 'media', 'shell', 'panels')).filter((f) => /\.(js|css)$/.test(f)).map((f) => `extension/media/shell/panels/${f}`);
-    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js', ...panelFiles];
+    const files = ['extension/media/shell/shell.css', 'extension/media/shell/shell.js', 'build/frame/faustian-frame.css', 'build/frame/faustian-frame.js', 'extension/media/shell/areas/isler.css', 'extension/media/shell/areas/isler.js',
+      'extension/media/shell/areas/ajanlar.css', 'extension/media/shell/areas/ajanlar.js', 'extension/media/shell/chat-skin.css', 'extension/media/shell/chat-skin.js', ...panelFiles];
     const handWritten = files.flatMap((f) => {
       const text = fs.readFileSync(path.join(REPO, f), 'utf8').replace(/const HEX = \/.*\/i;/, '');
       return [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|rgba?\(/g)].map((m) => `${f}: ${m[0]}`);
@@ -252,6 +253,16 @@ async function main() {
     got = null;
     shell.onMessage({ type: 'areaMsg', area: 'isler', msg: { op: 'y' } });
     check('messages for an area not registered are dropped', got === null);
+    // Hooks an area may have: the area shown changed, the page loaded; and messages to its page code.
+    const seen = [];
+    shell.registerArea('isler', { data: () => ({}), onArea: (a) => seen.push(`area ${a}`), onReady: () => seen.push('ready') });
+    await shell.setArea('isler');
+    shell.onMessage({ type: 'ready' });
+    check('an area hears the area change and the page load', seen.includes('area isler') && seen.includes('ready'), seen);
+    shell.postArea('isler', { op: 'hi' });
+    shell.postArea('ajanlar', { op: 'no' });
+    const sent = ed.panels[0].posted.filter((m) => m.type === 'areaMsg');
+    check('postArea reaches only a registered area\'s page code', sent.length === 1 && sent[0].area === 'isler' && sent[0].msg.op === 'hi', sent);
   }
 
   console.log(`\nshell: ${passed} passed, ${failed} failed`);

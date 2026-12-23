@@ -63,6 +63,8 @@ const statuses = new Map();
 let panels = null;
 /** The Faustian shell (docs/plans/redesign/shell-architecture.md); set in `activate`. @type {import('./shell/window').Shell|null} */
 let shell = null;
+/** Ajanlar drawn by the shell (shell/areas/ajanlar.js): holds the chats while the shell is on; set in `activate`. */
+let ajanlar = null;
 
 const HIDDEN_FILE = path.join(DATA_DIR, 'hidden.json');
 
@@ -579,6 +581,8 @@ function syncPreview(select) {
   const entry = frontChat();
   if (!entry || !preview) { return; }
   if (select) { entry.select = select; }
+  // A chat in the shell shows its files in Ajanlar's right column, not in a tab beside it.
+  if (ajanlar && ajanlar.hosts.get(entry.session.id) === entry.panel) { shell.refresh(); return; }
   const color = entry.session.account.color || TOOL_COLORS[entry.session.account.tool];
   const sub = entry.sub ? entry.session.findItem(entry.sub) : null;
   const valid = entry.select && (entry.files.includes(entry.select) || /^(sim|run|dk):/.test(entry.select) || (sub && entry.select === subKey(sub.id)));
@@ -1762,6 +1766,8 @@ function chatColumn() {
 
 /** Opens the session's chat tab and wires the messages between the screen and the session. */
 function openPanel(context, session) {
+  // With the shell drawing Ajanlar, the chat is held there (shell/areas/ajanlar.js) instead of a tab.
+  if (ajanlar && ajanlar.takesChat()) { attachPanel(context, session, ajanlar.host(session.id)); return; }
   const panel = vscode.window.createWebviewPanel('faustianChat', titleOf(session), chatColumn(), { retainContextWhenHidden: true });
   attachPanel(context, session, panel);
 }
@@ -1853,6 +1859,8 @@ function restoreChats(context) {
         return;
       }
       if (openChat(state.sessionId) || [...open.values()].some((o) => o.session.reopening === state.sessionId)) { panel.dispose(); return; }
+      // With the shell on, chats live in Ajanlar: the list of open chats brings this one back there.
+      if (vscode.workspace.getConfiguration('faustian.shell').get('enabled')) { panel.dispose(); return; }
       const taken = new Set([...open.values()].map((o) => o.session.nickname));
       const session = new AgentSession({ account, nickname: !oldNickname(state.nickname) && !taken.has(state.nickname) ? state.nickname : nextNickname(), cwd: state.cwd || HOME, command });
       session.reopening = state.sessionId;
@@ -2278,6 +2286,46 @@ function shellOpenChat(chatId) {
   if (entry && entry.panel && entry.panel.reveal) { entry.panel.reveal(entry.panel.viewColumn, false); }
 }
 
+/** What Ajanlar in the shell (shell/areas/ajanlar.js) needs of the extension: the open chats and the actions on them. */
+function shellAjanlarDeps(context) {
+  let models = null;
+  return {
+    log, strings: () => ({ lang: i18n.language(), ...i18n.all() }), entries: () => [...open.values()], topicOf: (ss) => ss.topic() || '',
+    toolColor: (tool) => TOOL_COLORS[tool] || '#ff6a3d', accountName: (a) => `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, loadAccounts,
+    usageOf: (a) => {
+      const status = statuses.get(a.id) || {};
+      const wins = status.windows || [];
+      const pct = (name) => { const w = wins.find((x) => x.name === name && !x.group); return w ? Math.min(100, Math.round(Number(w.percent) || 0)) : null; };
+      const full = wins.find((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt);
+      return { plan: String(status.plan || '').slice(0, 30), h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null, opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok' };
+    },
+    lastModel: (accountId) => {
+      if (!models || Date.now() - models.at > 60000) { const m = new Map(); for (const r of tokenlog.readAll()) { if (r.model) { m.set(r.account, r.model); } } models = { at: Date.now(), m }; }
+      return models.m.get(accountId) || '';
+    },
+    turns: () => tokenlog.readAll(), chatNotes: () => tokenlog.chatNotes(), pastChats: (ids) => chats.all(ids),
+    firstMessage: (accountId, id) => { const a = loadAccounts().find((x) => x.id === accountId); const text = a ? chats.firstMessage(a, id) : ''; chats.flush(); return text; },
+    resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
+    resumeWithOther: (accountId, sessionId, cwd) => resumeWithOther(context, accountId, sessionId, cwd),
+    // Open folders first, then the remembered and found projects.
+    places: () => {
+      const open = (vscode.workspace.workspaceFolders || []).filter((f) => f.uri.scheme === 'file').map((f) => ({ path: f.uri.fsPath, lastUsed: Date.now() }));
+      const seen = new Set(open.map((p) => p.path));
+      return [...open, ...projects.list().filter((p) => !seen.has(p.path))];
+    },
+    remember: (dir) => projects.remember(dir), nextNickname,
+    newSession: (account, nickname, cwd) => new AgentSession({ account, nickname, cwd, command: commandFor(account) }),
+    openPanel: (session) => openPanel(context, session),
+    machines: () => machinesui.forChats(), startThere: (id) => machinesui.startThere(id),
+    workitems: () => workitems.projects, itemAct: (name, node) => workitems.act(name, node),
+    pickHandOver: async (session) => {
+      const pick = await vscode.window.showQuickPick(loadAccounts().filter((a) => a.id !== session.account.id).map((a) => ({ label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, id: a.id })), { placeHolder: t('chMoveAsk') });
+      if (pick) { handOver(context, session, pick.id); }
+    },
+    showFile: (file) => showFile(file, { preview: false }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))),
+  };
+}
+
 function activate(context) {
   // In the snap, what the agents and tools start with is the user's environment, not the snap's.
   require('./snap').restoreEnv();
@@ -2315,7 +2363,7 @@ function activate(context) {
   log('activated', { version: context.extension.packageJSON.version });
   registerViewers(context, log);
   shell = new (require('./shell/window').Shell)(context, {
-    summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => newChat(context), decide: shellDecide, openChat: shellOpenChat,
+    summary: () => { refreshShellJobs(); return shellSummary(); }, log, newChat: () => (ajanlar && ajanlar.openNew()) || newChat(context), decide: shellDecide, openChat: shellOpenChat,
     answer: (project, item, text) => { const p = workitems.projects.get(project); const it = p && p.items.find((x) => x.id === item); if (it) { workitems.act('answer', { p, it, text }); } },
     strings: () => ({ lang: i18n.language(), ...i18n.all() }),
   });
@@ -2334,6 +2382,7 @@ function activate(context) {
     accountAction: { add: addAccount, signIn, rename: renameAccount, color: setAccountColor, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
+  ajanlar = require('./shell/areas/ajanlar').register(shell, shellAjanlarDeps(context));
   shell.activate();
   context.subscriptions.push(workitems.onChange(() => { if (shell) { shell.refresh(); } }));
   // A colour left over from a previous run (the editor closed with a chat focused) is cleared.
@@ -2425,7 +2474,7 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.backup', () => backupData(context)),
     vscode.commands.registerCommand('faustian.restore', () => restoreData(context)),
     vscode.commands.registerCommand('faustian.refreshChats', () => refreshChats(true)),
-    vscode.commands.registerCommand('faustian.newChat', () => newChat(context)),
+    vscode.commands.registerCommand('faustian.newChat', () => (ajanlar && shell.panel && shell.panel.active && ajanlar.openNew()) || newChat(context)),
     vscode.commands.registerCommand('faustian.addAccount', addAccount),
     vscode.commands.registerCommand('faustian.installAdapters', installAdapters),
     vscode.workspace.registerTextDocumentContentProvider('faustian-diff', {

@@ -175,6 +175,7 @@ class Shell {
     panel.onDidChangeViewState(() => {
       // The shell's tab came to the front while the editor's views were shown: back to the shell.
       if (panel.active && !this.drawn().includes(this.area) && !this.switching) { this.setArea(this.lastShellArea); }
+      this.tellAreas('onArea', this.area);
     });
     panel.onDidDispose(() => {
       this.panel = null;
@@ -187,7 +188,7 @@ class Shell {
 
   onMessage(m) {
     if (!m || typeof m !== 'object') { return; }
-    if (m.type === 'ready') { this.refresh(); return; }
+    if (m.type === 'ready') { this.tellAreas('onReady'); this.refresh(); return; }
     if (m.type === 'area' && AREAS.includes(m.area)) {
       const t = Number(m.t) || 0;
       if (t) { this.deps.log('shell area click', { area: m.area, ms: Date.now() - t }); }
@@ -234,6 +235,7 @@ class Shell {
     this.switching = true;
     try {
       this.area = area;
+      this.tellAreas('onArea', area);
       await vscode.commands.executeCommand('setContext', 'faustian.area', area);
       this.refresh();
       if (this.drawn().includes(area)) {
@@ -293,8 +295,24 @@ class Shell {
     const active = vscode.window.tabGroups.activeTabGroup.activeTab;
     if (!active || this.isShell(active)) { return; }
     const next = this.isChat(active) ? 'ajanlar' : ['projeler', 'isler', 'kod'].includes(this.area) ? this.area : 'kod';
-    if (next !== this.area) { this.area = next; this.dropLayer(); vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
+    if (next !== this.area) { this.area = next; this.dropLayer(); this.tellAreas('onArea', next); vscode.commands.executeCommand('setContext', 'faustian.area', next); this.refresh(); }
   }
+
+  /** Calls an optional hook of every registered area (onArea when the area shown changed, onReady when the page loaded). */
+  tellAreas(hook, ...args) {
+    for (const [area, provider] of this.areas) {
+      if (typeof provider[hook] !== 'function') { continue; }
+      try { provider[hook](...args); } catch (err) { this.deps.log('shell area hook failed', { area, hook, error: String(err && err.message || err) }); }
+    }
+  }
+
+  /** A message to an area's page code (FaustianShell.listen); only for a registered area. */
+  postArea(area, msg) {
+    if (this.panel && this.areas.has(area)) { this.panel.webview.postMessage({ type: 'areaMsg', area, msg }); }
+  }
+
+  /** True while the shell's tab is shown in its group. */
+  shown() { return !!this.panel && this.panel.visible !== false; }
 
   isShell(tab) { return tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(VIEW_TYPE); }
   isChat(tab) { return tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(CHAT_VIEW_TYPE); }
