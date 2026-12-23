@@ -66,7 +66,7 @@
 .isler .wk-r .tm { font: 10.5px var(--mono); color: var(--tx3); white-space: nowrap; }
 
 /* runs */
-.isler .thead, .isler .rw { display: grid; grid-template-columns: 116px minmax(0, 1fr) 92px 84px 78px 128px; gap: 10px; align-items: center; padding: 0 20px; }
+.isler .thead, .isler .rw { display: grid; grid-template-columns: 116px minmax(0, 1fr) 92px 84px 78px 150px; gap: 10px; align-items: center; padding: 0 20px; }
 .isler .thead { height: 30px; font-size: 11px; color: var(--tx3); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; border-bottom: 1px solid var(--line); margin-top: 4px; }
 .isler .rw { min-height: 44px; font-size: 12.5px; border-bottom: 1px solid color-mix(in srgb, var(--tx) 3.5%, transparent); }
 .isler .rw .t { font: 11.5px var(--mono); color: var(--tx2); }
@@ -126,3 +126,4 @@
   .isler .i-rp { grid-column: 1; }
   .isler .i-legend { display: none; }
 }
+.isler .i-two { gap: 4px; justify-content: flex-end; }

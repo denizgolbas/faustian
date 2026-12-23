@@ -500,9 +500,9 @@ function check(msg, known) {
   const job = typeof msg.job === 'string' && ID.test(msg.job) && known.jobs.has(msg.job) ? msg.job : null;
   const run = typeof msg.run === 'string' && RUN_ID.test(msg.run) && known.runs.has(msg.run) ? msg.run : null;
   switch (msg.op) {
-    case 'select': case 'run': case 'pause': case 'resume': case 'edit': return job ? { op: msg.op, job } : null;
+    case 'select': case 'run': case 'pause': case 'resume': case 'edit': case 'delete': return job ? { op: msg.op, job } : null;
     case 'new': case 'refresh': case 'resumeAll': return { op: msg.op };
-    case 'openRun': return run ? { op: 'openRun', run } : null;
+    case 'openRun': case 'cancel': return run ? { op: msg.op, run } : null;
     case 'decide': {
       const p = known.permission;
       if (!run || !p || p.run !== run || typeof msg.option !== 'string') { return null; }
@@ -604,6 +604,9 @@ function register(shell, deps) {
       case 'resumeAll': await deps.command('faustian.jobs.resumeAll'); break;
       case 'edit': await inKod(() => deps.command('faustian.jobs.edit', jobArg())); return;
       case 'new': await deps.command('faustian.jobs.new'); break;
+      // Sil asks first (the jobs command's own question); Durdur ends a run that is going.
+      case 'delete': await deps.command('faustian.jobs.delete', jobArg()); break;
+      case 'cancel': await deps.command('faustian.jobs.cancelRun', { run: { run: m.run } }); break;
       case 'openRun': await inKod(() => deps.command('faustian.jobs.openRun', { run: { run: m.run } })); return;
       case 'decide': {
         const r = await deps.answer(m.run, m.item, m.option);
