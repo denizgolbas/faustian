@@ -44,6 +44,8 @@ const accounts = [
   { id: 'claude-work', tool: 'claude', label: 'Work', directory: path.join(dataDir, 'accounts', 'claude-work') },
   { id: 'claude-home', tool: 'claude', label: 'Home', directory: path.join(dataDir, 'accounts', 'claude-home') },
   { id: 'codex-main', tool: 'codex', label: 'Main', directory: path.join(dataDir, 'accounts', 'codex-main') },
+  // DeepSeek runs on OpenCode; the stub offers its model and OpenCode Zen's free ones (STUB_AGENT_TOOL).
+  { id: 'deepseek-test', tool: 'deepseek', label: 'Test', directory: path.join(dataDir, 'accounts', 'deepseek-test') },
 ];
 fs.writeFileSync(path.join(dataDir, 'accounts.json'), JSON.stringify(accounts));
 const settings = { enabled: true, keepAwake: false, maxConcurrent: 2, perAccount: 1, minQuotaLeft: 25, agentsMayRun: false, dailyTokens: 20000000, lang: 'en' };
@@ -176,6 +178,33 @@ async function main() {
   send(editor, { t: 'jobsQuota', accounts: { 'claude-work': { at: Date.now(), windows: [{ name: 'win5h', percent: 10, resetsAt: Date.now() + 3600e3 }] } } });
   await sleep(300);
   check('a window\'s readings replace the old ones', JSON.parse(fs.readFileSync(path.join(dataDir, 'jobs', 'quota.json'), 'utf8'))['claude-work'].windows[0].percent === 10);
+
+  // ---- a zero balance is information, not a block (balance.js)
+  send(editor, { t: 'jobsQuota', accounts: { 'deepseek-test': { at: Date.now(), auth: 'ok', windows: [], balanceEmpty: true, balance: '0.00 USD' } } });
+  await sleep(300);
+  const optionsBefore = agentLog().filter((e) => e.event === 'option').length;
+  await c.call('jobs.create', { job: job('Broke', 'REPLY: free run done', { account: 'deepseek-test' }) });
+  const z1 = await c.call('jobs.run', { job: 'broke', wait: true, timeoutSeconds: 30 });
+  check('a zero balance does not skip the run: it starts on that account', z1.outcome === 'done' && z1.account === 'deepseek-test', z1);
+  const freeSet = agentLog().filter((e) => e.event === 'option').slice(optionsBefore);
+  check('...on the free model its tool offers', freeSet.some((e) => e.id === 'model' && e.value === 'opencode/big-pickle'), freeSet);
+  await c.call('jobs.create', { job: job('Broke Fallback', 'REPLY: ran with credit', { account: 'deepseek-test', fallbackAccounts: ['claude-home'] }) });
+  const z2 = await c.call('jobs.run', { job: 'broke fallback', wait: true, timeoutSeconds: 30 });
+  const z2rec = await c.call('runs.get', { run: z2.run });
+  check('with a fallback that has credit, the zero-balance account ranks below it; the record says why', z2.outcome === 'done' && z2.account === 'claude-home' && z2rec.tried.some((x) => /deepseek-test: balance 0, free models only/.test(x)), { z2, tried: z2rec.tried });
+  await c.call('jobs.create', { job: job('Paid', 'BALANCE\nREPLY: never', { account: 'deepseek-test', model: 'deepseek/deepseek-flash' }) });
+  const z3 = await c.call('jobs.run', { job: 'paid', wait: true, timeoutSeconds: 30 });
+  check('a provider\'s balance error fails the run with a balance reason, not a bare error', z3.outcome === 'failed' && /^balance: Insufficient Balance/.test(z3.reason), z3);
+  check('the window is told why, with the job to run again', await until(() => editor.events.some((e) => e.kind === 'failed' && e.job === 'paid' && /^balance:/.test(e.reason))), editor.events.slice(-2));
+  const z4 = await winOp(editor, 'jobs.run', { job: 'paid', freeModel: true });
+  const z4end = z4.ok ? await c.call('runs.wait', { run: z4.data.run, timeoutSeconds: 30 }) : null;
+  const z4rec = z4end ? await c.call('runs.get', { run: z4.data.run }) : {};
+  check('"run again on a free model" from the window: the free model, not the job\'s paid one, and it works', z4end && z4end.outcome === 'done' && z4rec.freeModel === true && /never/.test(z4end.reply || ''), { z4, z4end });
+  const z5 = await winOp(editor, 'jobs.run', { job: 'broke', account: 'claude-home' });
+  const z5end = z5.ok ? await c.call('runs.wait', { run: z5.data.run, timeoutSeconds: 30 }) : null;
+  check('"run with another account" from the window: that account, this once', z5end && z5end.outcome === 'done' && z5end.account === 'claude-home' && (await c.call('jobs.get', { job: 'broke' })).definition.account === 'deepseek-test', { z5, z5end });
+  const z6 = await c.call('jobs.run', { job: 'paid', freeModel: true, wait: true, timeoutSeconds: 30 }).catch((e) => e);
+  check('from Link a run cannot be changed: no free model is forced there', z6 instanceof Error || (z6.outcome === 'failed' && /^balance:/.test(z6.reason)), z6 instanceof Error ? z6.message : z6);
 
   // ---- concurrency: a second run of one account waits; a third run overall waits
   const slow = (n, account) => job(`Slow ${n}`, 'SLEEP: 1500\nREPLY: slow done', { account });
