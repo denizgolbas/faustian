@@ -116,7 +116,7 @@ const deps = {
 
   // ---- step 2, Gruplar: a proposal from the e-mail's domain, kept on this computer
   {
-    const accs = [{ id: 'w1', tool: 'claude', label: 'İş' }, { id: 'w2', tool: 'codex', label: 'İş' }, { id: 'p1', tool: 'claude', label: 'Altay' }, { id: 'g1', tool: 'grok', label: 'Ekip', group: 'Müşteri' }, { id: 'n1', tool: 'gemini', label: 'Google' }];
+    const accs = [{ id: 'w1', tool: 'claude', label: 'İş' }, { id: 'w2', tool: 'codex', label: 'İş' }, { id: 'p1', tool: 'claude', label: 'Ev' }, { id: 'g1', tool: 'grok', label: 'Ekip', group: 'Müşteri' }, { id: 'n1', tool: 'gemini', label: 'Google' }];
     const mails = { w1: 'someone@example.com', w2: 'other@example.com', p1: 'person@gmail.com' };
     const put = [];
     const gstore = new Map();
