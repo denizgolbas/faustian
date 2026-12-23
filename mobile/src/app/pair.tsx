@@ -34,17 +34,17 @@ function givenLink(params: Record<string, string | string[] | undefined>): strin
   return link && hash && !link.includes('#') ? `${link}#${hash}` : link;
 }
 
-/** The computer's name as its local address says it ("Mac mini.local" → "Mac mini"), or ''. */
-function nameOf(link: PairLink): string {
-  for (const a of link.addresses) {
-    try {
-      const host = decodeURIComponent(new URL(a).hostname);
-      if (/\.local$/i.test(host)) { return host.replace(/\.local$/i, ''); }
-    } catch {
-      // Not an address with a name.
-    }
+/**
+ * The computer's name as its local address in the link says it ("Mac mini.local" → "Mac mini"), or
+ * ''. Read from the link's text: an address with a space in its name is not one the phone dials.
+ */
+function nameOf(raw: string): string {
+  let text = raw;
+  for (let i = 0; i < 3 && /%[0-9a-f]{2}/i.test(text); i++) {
+    try { text = decodeURIComponent(text); } catch { break; }
   }
-  return '';
+  const m = /:\/\/([^/:,#?&]+)\.local\b/i.exec(text);
+  return m ? m[1] : '';
 }
 
 export default function Pair() {
@@ -60,7 +60,7 @@ export default function Pair() {
 
   const close = () => { cancelled.current = true; if (router.canGoBack()) { router.back(); } else { router.replace('/welcome'); } };
 
-  const start = useCallback(async (parsed: PairLink) => {
+  const start = useCallback(async (parsed: PairLink, raw: string) => {
     if (busy.current) { return; }
     busy.current = true;
     // Already paired with this computer: the link only brings new addresses.
@@ -70,7 +70,7 @@ export default function Pair() {
       if (known) { link.select(known.fp); router.dismissTo('/'); } else { setStep({ kind: 'failed', message: W.badCode }); }
       return;
     }
-    const name = nameOf(parsed);
+    const name = nameOf(raw);
     const first = !link.computers.length;
     setStep({ kind: 'pairing', name });
     let conn: Connection | null = null;
@@ -96,20 +96,20 @@ export default function Pair() {
   useEffect(() => {
     const parsed = given && link.loaded ? parsePairLink(given) : null;
     if (!parsed) { return; }
-    const timer = setTimeout(() => start(parsed), 0);
+    const timer = setTimeout(() => start(parsed, given), 0);
     return () => clearTimeout(timer);
   }, [given, link.loaded, start]);
 
   const onScanned = useCallback(({ data }: { data: string }) => {
     if (busy.current || step.kind !== 'scan') { return; }
     const parsed = parsePairLink(data);
-    if (parsed) { start(parsed); }
+    if (parsed) { start(parsed, data); }
   }, [start, step.kind]);
 
   const submit = (value: string) => {
     const parsed = parsePairLink(value);
     if (!parsed) { setStep({ kind: 'paste', error: W.notALink }); return; }
-    start(parsed);
+    start(parsed, value);
   };
 
   const scanning = step.kind === 'scan' && !!permission?.granted;
