@@ -44,6 +44,10 @@ class Shell {
     this.layer = null;
     this.layerArg = null;
     this.layerFrom = null;
+    /** page -> { label, area?, data(): object, onMessage?(msg): void }, see registerPage. */
+    this.pages = new Map();
+    /** The page shown over the area (notes, first start), or null. */
+    this.page = null;
   }
 
   /**
@@ -55,6 +59,19 @@ class Shell {
   registerPanel(name, provider) {
     if (!PANELS.includes(name) || this.panels.has(name) || !provider || typeof provider.data !== 'function') { return false; }
     this.panels.set(name, provider);
+    if (this.panel) { this.panel.webview.html = this.html(this.panel.webview); }
+    return true;
+  }
+
+  /**
+   * A page drawn over the shell's areas (notes, first start): its page code is
+   * media/shell/pages/<name>.js (and .css), which calls FaustianShell.registerPage(name, draw). It
+   * shows until the user picks an area; `area` is the area its tab stands under when that one is
+   * drawn. `label` names it in ⌘K. Call before the panel is created.
+   */
+  registerPage(name, provider) {
+    if (!/^[a-z][a-z-]{1,19}$/.test(name) || this.pages.has(name) || !provider || typeof provider.data !== 'function') { return false; }
+    this.pages.set(name, provider);
     if (this.panel) { this.panel.webview.html = this.html(this.panel.webview); }
     return true;
   }
@@ -106,6 +123,17 @@ class Shell {
     return true;
   }
 
+  /** Shows a registered page over the shell. */
+  async openPage(name) {
+    const provider = this.pages.get(name);
+    if (!provider) { return false; }
+    const under = provider.area && this.drawn().includes(provider.area) ? provider.area : this.drawn().includes(this.area) ? this.area : this.lastShellArea;
+    await this.setArea(under);
+    this.page = name;
+    this.refresh();
+    return true;
+  }
+
   /**
    * An area drawn by the page: its page code is media/shell/areas/<area>.js (and .css when there is
    * one), which calls FaustianShell.register(area, draw). `data()` is sent with the state while the
@@ -128,6 +156,7 @@ class Shell {
       vscode.commands.registerCommand('faustian.shell.open', () => this.open()),
       vscode.commands.registerCommand('faustian.shell.area', (area) => this.setArea(area)),
       vscode.commands.registerCommand('faustian.shell.commandBar', () => this.commandBar()),
+      vscode.commands.registerCommand('faustian.shell.page', (name) => this.openPage(name)),
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: async (panel) => { if (this.enabled()) { this.attach(panel); } else { panel.dispose(); } } }),
       vscode.window.tabGroups.onDidChangeTabs(() => this.followTabs()),
     );
@@ -210,6 +239,13 @@ class Shell {
       if (this.layer === PART_PANEL[m.what]) { this.closeLayer(); } else { this.openLayer(PART_PANEL[m.what]); }
       return;
     }
+    if (m.type === 'pageMsg' && typeof m.page === 'string' && this.pages.has(m.page)) {
+      const provider = this.pages.get(m.page);
+      Promise.resolve().then(() => provider.onMessage && provider.onMessage(m.msg)).catch((err) => this.deps.log('shell page message failed', { page: m.page, error: String(err && err.message || err) }));
+      return;
+    }
+    if (m.type === 'closePage') { this.page = null; this.refresh(); return; }
+    if (m.type === 'openPage' && typeof m.page === 'string' && this.pages.has(m.page)) { this.openPage(m.page); return; }
     if (m.type === 'areaMsg' && this.areas.has(m.area)) {
       const provider = this.areas.get(m.area);
       try { if (provider.onMessage) { provider.onMessage(m.msg); } } catch (err) { this.deps.log('shell area message failed', { area: m.area, error: String(err && err.message || err) }); }
@@ -233,6 +269,8 @@ class Shell {
     if (!keepLayer && this.layer && !this.drawn().includes(area)) { this.dropLayer(); }
     if (!this.panel) { this.open(); }
     this.switching = true;
+    // Picking an area leaves the page shown over it.
+    this.page = null;
     try {
       this.area = area;
       this.tellAreas('onArea', area);
@@ -332,8 +370,9 @@ class Shell {
     this.deps.log('shell command bar', { area: this.area });
     // The drawn command bar (14-komut) when it is there; ⌘K again closes it.
     if (this.panels.has('command')) { if (this.layer === 'command') { this.closeLayer(); } else { await this.openLayer('command'); } return; }
-    const pick = await vscode.window.showQuickPick(['Pano', 'Ajanlar', 'Projeler', 'İşler', 'Kod'].map((label, i) => ({ label, area: AREAS[i] })), { placeHolder: 'Faustian ⌘K: bir alan seç' });
-    if (pick) { this.setArea(pick.area); }
+    const pages = [...this.pages.entries()].filter(([, p]) => p.label).map(([page, p]) => ({ label: p.label, page }));
+    const pick = await vscode.window.showQuickPick([...['Pano', 'Ajanlar', 'Projeler', 'İşler', 'Kod'].map((label, i) => ({ label, area: AREAS[i] })), ...pages], { placeHolder: 'Faustian ⌘K: bir alan seç' });
+    if (pick && pick.page) { this.openPage(pick.page); } else if (pick) { this.setArea(pick.area); }
   }
 
   refresh() {
@@ -347,7 +386,10 @@ class Shell {
     if (layer) { try { panelData = layer.data(this.layerArg); } catch (err) { this.deps.log('shell panel data failed', { panel: this.layer, error: String(err && err.message || err) }); } }
     const panelBadges = {};
     for (const [name, p] of this.panels) { if (p.badge) { try { panelBadges[name] = Math.max(0, Math.min(999, Math.round(Number(p.badge()) || 0))); } catch { /* none */ } } }
-    this.panel.webview.postMessage({ type: 'state', area: this.area, drawn: this.drawn(), logoBase, areaData, panel: layer ? this.layer : null, panelData, panelBadges, ...this.deps.summary() });
+    let pageData = null;
+    const page = this.page && this.pages.get(this.page);
+    if (page) { try { pageData = page.data(); } catch (err) { this.deps.log('shell page data failed', { page: this.page, error: String(err && err.message || err) }); } }
+    this.panel.webview.postMessage({ type: 'state', area: this.area, drawn: this.drawn(), logoBase, areaData, panel: layer ? this.layer : null, panelData, panelBadges, page: page ? this.page : null, pageData, ...this.deps.summary() });
   }
 
   html(webview) {
@@ -357,6 +399,7 @@ class Shell {
     const has = (f) => fs.existsSync(path.join(root.fsPath, f));
     const areas = [...this.areas.keys()];
     const panels = [...this.panels.keys()];
+    const pages = [...this.pages.keys()];
     const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
     return `<!DOCTYPE html>
 <html lang="tr">
@@ -365,14 +408,18 @@ class Shell {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' ${webview.cspSource};">
   <link rel="stylesheet" href="${asset(shared, 'tokens.css')}">
   <link rel="stylesheet" href="${asset(root, 'shell.css')}">
+  <link rel="stylesheet" href="${asset(root, 'states.css')}">
 ${areas.filter((a) => has(`areas/${a}.css`)).map((a) => `  <link rel="stylesheet" href="${asset(root, `areas/${a}.css`)}">`).join('\n')}
 ${panels.filter((p) => has(`panels/${p}.css`)).map((p) => `  <link rel="stylesheet" href="${asset(root, `panels/${p}.css`)}">`).join('\n')}
+${pages.filter((p) => has(`pages/${p}.css`)).map((p) => `  <link rel="stylesheet" href="${asset(root, `pages/${p}.css`)}">`).join('\n')}
 </head>
 <body>
   <main id="root" aria-live="polite"></main>
+  <script nonce="${nonce}" src="${asset(root, 'states.js')}"></script>
   <script nonce="${nonce}" src="${asset(root, 'shell.js')}"></script>
 ${areas.filter((a) => has(`areas/${a}.js`)).map((a) => `  <script nonce="${nonce}" src="${asset(root, `areas/${a}.js`)}"></script>`).join('\n')}
 ${panels.filter((p) => has(`panels/${p}.js`)).map((p) => `  <script nonce="${nonce}" src="${asset(root, `panels/${p}.js`)}"></script>`).join('\n')}
+${pages.filter((p) => has(`pages/${p}.js`)).map((p) => `  <script nonce="${nonce}" src="${asset(root, `pages/${p}.js`)}"></script>`).join('\n')}
 </body>
 </html>`;
   }

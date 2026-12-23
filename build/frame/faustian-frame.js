@@ -67,9 +67,31 @@
     return { level: 3, cmd: 0, shift: 0 };
   }
 
+  /**
+   * Windows, Linux (custom title bar): the editor works out how many of its menus fit in its menu
+   * bar only when it lays the title bar out, and it lays out only parts whose size changed: a plain
+   * "resize" event reaches nothing. Once the bar's CSS holds the menu bar to one button (or lets it
+   * go), the window is laid out 1 px narrower and then at its real width, in the same task (nothing
+   * is painted in between): the title bar's size changes twice, so the editor folds its menus into
+   * its menu button, or lays them out again in full.
+   */
+  function relayoutTitleBar(win) {
+    const own = Object.getOwnPropertyDescriptor(win, 'innerWidth');
+    if (own && own.configurable && typeof own.get === 'function') {
+      const w = win.innerWidth;
+      try {
+        Object.defineProperty(win, 'innerWidth', { configurable: true, enumerable: own.enumerable, get: () => w - 1, set: own.set });
+        win.dispatchEvent(new Event('resize'));
+      } finally {
+        Object.defineProperty(win, 'innerWidth', own);
+      }
+    }
+    win.dispatchEvent(new Event('resize'));
+  }
+
   // Tests (test/shell.test.js) load this file in Node, where there is no page: they get the pure parts.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') { module.exports = { valid, fitBar, RINGS_SHOWN, PANEL_IDS }; }
+    if (typeof module !== 'undefined') { module.exports = { valid, fitBar, RINGS_SHOWN, PANEL_IDS, relayoutTitleBar }; }
     return;
   }
 
@@ -94,8 +116,19 @@
   const SEEN = 'faustian.shell.seen';
   const remembered = (() => { try { return localStorage.getItem(SEEN) === '1'; } catch { return false; } })();
   const remember = (on) => { try { localStorage.setItem(SEEN, on ? '1' : '0'); } catch { /* none */ } };
-  document.documentElement.classList.toggle('faustian-frame-on', remembered);
-  setTimeout(() => { if (!pinned) { document.documentElement.classList.remove('faustian-frame-on'); remember(false); } }, 15000);
+  /**
+   * The bar shows or goes (html.faustian-frame-on). With it the editor's menu bar is held to its menu
+   * button (faustian-frame.css), so the title bar is laid out again when this changes. At start the
+   * class is set before the editor draws, so its first layout already folds the menus.
+   */
+  function frameOn(on) {
+    const root = document.documentElement;
+    if (root.classList.contains('faustian-frame-on') === on) { return; }
+    root.classList.toggle('faustian-frame-on', on);
+    if (document.querySelector('.monaco-workbench .part.titlebar .titlebar-left > .menubar')) { relayoutTitleBar(window); }
+  }
+  frameOn(remembered);
+  setTimeout(() => { if (!pinned) { frameOn(false); remember(false); } }, 15000);
   window.__faustianFrame = { stats, get pinned() { return !!pinned; }, get area() { return area; } };
 
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) { e.className = cls; } if (text != null) { e.textContent = String(text); } return e; };
@@ -261,7 +294,7 @@
       pinned = e.source;
       pinnedFrame = f;
       stats.accepted++;
-      document.documentElement.classList.add('faustian-frame-on');
+      frameOn(true);
       remember(true);
       showArea(area);
       pinned.postMessage({ faustianFrame: 'hello', area, mountedAt: stats.mountedAt == null ? null : Math.round(stats.mountedAt) }, '*');
@@ -274,7 +307,8 @@
   function unpin() {
     pinned = null;
     pinnedFrame = null;
-    document.documentElement.classList.remove('faustian-frame-on', 'faustian-dim');
+    frameOn(false);
+    document.documentElement.classList.remove('faustian-dim');
     remember(false);
     const wb = document.querySelector('.monaco-workbench');
     if (wb) { wb.classList.remove('faustian-shell-on', 'faustian-area-shell', ...AREA_IDS.map((id) => `faustian-area-${id}`)); }
@@ -313,10 +347,22 @@
     const center = document.querySelector('.monaco-workbench .part.titlebar .titlebar-center');
     if (center && !parts.cmd.isConnected) { center.append(parts.cmd); }
     if (stats.mountedAt == null) { stats.mountedAt = performance.now() - T0; showArea(area); }
+    watchMenu();
     fit();
     return true;
   }
+  // The editor folds or unfolds its menu bar at its next frame after a layout: the bar is fitted
+  // again then, since the menu button (or the menus) stand before the tabs.
+  let menuWatched = null;
+  const menuWatch = new MutationObserver(() => fit());
+  function watchMenu() {
+    const menu = document.querySelector('.monaco-workbench .part.titlebar .titlebar-left > .menubar');
+    if (!menu || menu === menuWatched) { return; }
+    menuWatch.disconnect();
+    menuWatch.observe(menu, { attributes: true, attributeFilter: ['class'] });
+    menuWatched = menu;
+  }
   // The title bar is redrawn by the editor at times (full screen, menu bar changes): put the bar back.
-  new MutationObserver(() => { if (!parts.nav.isConnected || !parts.rings.isConnected || !parts.cmd.isConnected) { mount(); } })
+  new MutationObserver(() => { if (!parts.nav.isConnected || !parts.rings.isConnected || !parts.cmd.isConnected) { mount(); } else { watchMenu(); } })
     .observe(document.documentElement, { childList: true, subtree: true });
 })();
