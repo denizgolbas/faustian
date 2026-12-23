@@ -44,8 +44,12 @@
     const shim = `window.STR = ${JSON.stringify(d.strings || {}).replace(/</g, '\\u003c')};
 window.AGENT = ${JSON.stringify(d.agent || {}).replace(/</g, '\\u003c')};
 window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessage({ faustianChat: true, msg }, '*'), getState: () => null, setState: () => {} });
-(() => { const focus = HTMLTextAreaElement.prototype.focus; let first = true; HTMLTextAreaElement.prototype.focus = function (...a) { if (first) { first = false; return undefined; } return focus.apply(this, a); }; })();`;
+(() => { const focus = HTMLTextAreaElement.prototype.focus; let first = true; HTMLTextAreaElement.prototype.focus = function (...a) { if (first) { first = false; return undefined; } return focus.apply(this, a); }; })();
+(() => { const log = document.getElementById('log'); let end = true;
+  log.addEventListener('scroll', () => { if (log.clientHeight > 0) { end = log.scrollHeight - log.scrollTop - log.clientHeight < 80; } });
+  new ResizeObserver(() => { if (end && log.clientHeight > 0) { log.scrollTop = log.scrollHeight; } }).observe(log); })();`;
     // (The chat's page puts the focus in its message box when it loads: beside the code the editor keeps it.)
+    // (A chat drawn while the dock had no size would stay at its top: while at its end, it stays there.)
     // The editor's theme variables (--vscode-*, the tokens' colours), as this page has them.
     const vars = (document.documentElement.getAttribute('style') || '').replace(/[<>"&]/g, '');
     const doc = `<!DOCTYPE html><html lang="tr" style="${vars}"><head><meta charset="utf-8"><style>${d.css.map(String).join('\n').replace(STYLE_END, '<\\/style')}</style></head><body class="k-docked">
