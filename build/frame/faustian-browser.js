@@ -12,9 +12,24 @@
 //   inside its own webview's rectangle: a card can never cover the rest of the editor;
 // - it draws nothing and hides a page whenever anything of the editor's covers its area (menus,
 //   quick input, dialogs, hovers, notifications, the shell's drawn areas) or the webview is hidden.
+//
+// An agent's pages (extension/agentbrowser.js) are made here too, with the editor's own agent
+// browser: owned by the agent, in an agent session of their own for its chat (in memory, never the
+// user's `persist:vscode-browser`), and seen only by that chat's agent (their audience). The agent's
+// steps (read, click, type) go through the editor's Playwright service, which reaches only pages
+// whose audience is that agent; a user's page is never an agent's, and an agent's page never becomes
+// one of the user's. The user's "Stop agent" takes the agent out of the page's audience.
 (function () {
   'use strict';
   const OPS = ['hello', 'show', 'hide', 'go', 'back', 'forward', 'reload', 'close', 'shot', 'focus'];
+  /** An agent's steps (the extension's agentbrowser.js), each answered with an 'agent' event. */
+  const AGENT_OPS = ['open', 'go', 'back', 'forward', 'reload', 'read', 'text', 'shot', 'click', 'type', 'close', 'release'];
+  /** An agent session's name (the chat's), and a step's id. */
+  const SESSION = /^[A-Za-z0-9_.:-]{1,120}$/;
+  const RID = /^[A-Za-z0-9-]{4,60}$/;
+  const BUTTONS = ['left', 'right', 'middle'];
+  /** The longest outline or text handed back (the extension cuts it again, shorter). */
+  const MAX_TEXT = 400000;
   /** A page's id: the cards make their own; pages a card opened (popups) have the editor's. */
   const ID = /^[A-Za-z0-9-]{8,64}$/;
   const MAX_VIEWS = 24;
@@ -35,16 +50,67 @@
   const validRect = (r) => only(r, ['x', 'y', 'w', 'h']) && num(r.x, -1, 20000) && num(r.y, -1, 20000) && num(r.w, 0, 20000) && num(r.h, 0, 20000);
   /** A message from a card. */
   function valid(d) {
-    if (!only(d, ['faustianBrowser', 'id', 'url', 'rect', 't'])) { return false; }
+    if (d && d.faustianBrowser === 'agent') { return validAgent(d); }
+    if (!only(d, ['faustianBrowser', 'id', 'url', 'rect', 'agent', 'released', 't'])) { return false; }
     if (!OPS.includes(d.faustianBrowser)) { return false; }
     if (d.t !== undefined && !num(d.t, 0, 1e14)) { return false; }
-    if (d.faustianBrowser === 'hello') { return d.id === undefined && d.url === undefined && d.rect === undefined; }
+    if (d.faustianBrowser === 'hello') { return d.id === undefined && d.url === undefined && d.rect === undefined && d.agent === undefined; }
     if (typeof d.id !== 'string' || !ID.test(d.id)) { return false; }
     if (d.url !== undefined && !validUrl(d.url)) { return false; }
     if (d.faustianBrowser === 'go' && d.url === undefined) { return false; }
+    // An agent's card, shown: its page is made again (when it is gone) in that agent's session.
+    if (d.agent !== undefined && (d.faustianBrowser !== 'show' || typeof d.agent !== 'string' || !SESSION.test(d.agent))) { return false; }
+    if (d.released !== undefined && (d.released !== true || d.agent === undefined)) { return false; }
     if (d.faustianBrowser === 'show') { return validRect(d.rect); }
     return d.rect === undefined;
   }
+
+  const str = (v, max) => typeof v === 'string' && v.length <= max;
+  /**
+   * An agent's step: its op, its page, the chat's agent session, an address for open and go (http or
+   * https only), and the op's own few arguments.
+   */
+  function validAgent(d) {
+    if (!only(d, ['faustianBrowser', 'rid', 'op', 'id', 'session', 'url', 'args', 'released', 't'])) { return false; }
+    if (d.t !== undefined && !num(d.t, 0, 1e14)) { return false; }
+    if (typeof d.rid !== 'string' || !RID.test(d.rid) || !AGENT_OPS.includes(d.op)) { return false; }
+    if (typeof d.id !== 'string' || !ID.test(d.id) || typeof d.session !== 'string' || !SESSION.test(d.session)) { return false; }
+    if (d.released !== undefined && d.released !== true) { return false; }
+    const needsUrl = d.op === 'open' || d.op === 'go';
+    if (needsUrl ? !(validUrl(d.url) && d.url !== 'about:blank') : d.url !== undefined) { return false; }
+    const a = d.args;
+    if (d.op === 'click') {
+      return only(a, ['selector', 'button', 'dbl']) && str(a.selector, 2200) && !!a.selector && BUTTONS.includes(a.button) && typeof a.dbl === 'boolean';
+    }
+    if (d.op === 'type') {
+      if (!only(a, ['selector', 'text', 'key', 'submit']) || typeof a.submit !== 'boolean') { return false; }
+      if (a.selector !== undefined && !(str(a.selector, 2200) && a.selector)) { return false; }
+      if ((a.text === undefined) === (a.key === undefined)) { return false; }
+      return a.text !== undefined ? str(a.text, 100000) : (str(a.key, 100) && !!a.key);
+    }
+    if (d.op === 'shot') { return only(a, ['fullPage']) && typeof a.fullPage === 'boolean'; }
+    return a === undefined;
+  }
+
+  /**
+   * How the editor's browser makes an agent's page: owned by the agent, in the agent session of its
+   * chat (`affinity`: one for each chat, in memory), seen by that chat's agent only. A page the user
+   * took back is made with no audience.
+   */
+  function agentOptions(session, url, released) {
+    return {
+      owner: { type: 'agent', sessionId: session },
+      session: { scope: 'agent', affinity: session },
+      initialAudiences: released ? [] : [{ type: 'agent', sessionId: session }],
+      ...(url ? { initialUrl: url } : {}),
+    };
+  }
+
+  /** True when the editor's page model is this agent session's own page. */
+  const ownedBy = (model, session) => !!(model && model.owner && model.owner.type === 'agent' && model.owner.sessionId === session);
+
+  /** Text handed back to the extension, cut. */
+  const clip = (s) => String(s == null ? '' : s).slice(0, MAX_TEXT);
 
   /**
    * Where a card's page goes in the window: its area, given by the card in its own page's pixels,
@@ -86,7 +152,7 @@
 
   // Tests (test/preview-browser.test.js) load this file in Node: they get the pure parts.
   if (typeof document === 'undefined') {
-    if (typeof module !== 'undefined') { module.exports = { valid, validUrl, place, overlaps, stateOf, base64, OPS }; }
+    if (typeof module !== 'undefined') { module.exports = { valid, validAgent, validUrl, place, overlaps, stateOf, base64, agentOptions, ownedBy, OPS, AGENT_OPS }; }
     return;
   }
 
@@ -125,23 +191,32 @@
    * open. With as many pages as a window keeps, the one hidden longest goes; its card makes it again
    * (from its address) when it is shown next.
    */
-  async function viewOf(id, url, source, frame) {
+  async function viewOf(id, url, source, frame, agent, released) {
     let v = views.get(id);
     if (!v) {
       if (views.size >= MAX_VIEWS) {
-        const old = [...views.values()].filter((x) => !x.want && x.model).sort((a, b) => a.usedAt - b.usedAt)[0];
+        // An agent's page goes last: the agent would lose where it was.
+        const old = [...views.values()].filter((x) => !x.want && x.model).sort((a, b) => (!!a.agent - !!b.agent) || a.usedAt - b.usedAt)[0];
         if (!old) { return null; }
         tell(old, { faustianBrowserEvent: 'evicted', id: old.id });
         drop(old);
         api().service._browserViewService.destroyBrowserView(old.id).catch(() => {});
       }
-      v = { id, source, frame, rect: null, want: false, shown: false, placed: '', model: null, subs: [], usedAt: Date.now() };
+      v = { id, source, frame, rect: null, want: false, shown: false, placed: '', model: null, subs: [], usedAt: Date.now(), agent: null, released: false };
       views.set(id, v);
-      const input = api().service.getOrCreateLazy({ id, url: url && url !== 'about:blank' ? url : undefined });
+      const address = url && url !== 'about:blank' ? url : undefined;
+      const service = api().service;
+      // An agent's page in its agent session (see agentOptions); the user's in the browser's own.
+      const input = agent ? service._getOrCreateLazy({ id, url: address }, undefined, agentOptions(agent, address, released)) : service.getOrCreateLazy({ id, url: address });
       const model = await input.resolve();
       if (!views.has(id)) { return null; }
+      // A page that was already there (the window reloaded) keeps what it was: it is an agent's only
+      // when the editor says so.
+      if (agent && ownedBy(model, agent)) { v.agent = agent; v.released = !!released; }
       watch(v, model);
       v.fresh = true;
+      v.madeWith = address;
+      v.madeAt = Date.now();
     }
     v.source = source;
     v.frame = frame;
@@ -168,9 +243,17 @@
   function adopt(input, req) {
     const parent = views.get(req.parentViewId);
     if (!parent || views.size >= MAX_VIEWS || !ID.test(String(input.id))) { return false; }
-    const v = { id: input.id, source: parent.source, frame: parent.frame, rect: null, want: false, shown: false, placed: '', model: null, subs: [], usedAt: Date.now() };
+    const v = { id: input.id, source: parent.source, frame: parent.frame, rect: null, want: false, shown: false, placed: '', model: null, subs: [], usedAt: Date.now(), agent: null, released: false };
     views.set(v.id, v);
-    input.resolve().then((model) => { if (views.has(v.id)) { watch(v, model); } }).catch(() => drop(v));
+    input.resolve().then((model) => {
+      if (!views.has(v.id)) { return; }
+      // A popup of an agent's page is in the agent's session already; the agent may use it too.
+      if (parent.agent && !parent.released && ownedBy(model, parent.agent)) {
+        v.agent = parent.agent;
+        api().service._browserViewService.setAudience(v.id, { type: 'agent', sessionId: v.agent }, true).catch(() => {});
+      }
+      watch(v, model);
+    }).catch(() => drop(v));
     tell(parent, { faustianBrowserEvent: 'popup', id: v.id, parent: parent.id, url: String(input.url || '').slice(0, MAX_URL) });
     return true;
   }
@@ -240,6 +323,85 @@
   }
   const schedule = () => { if (!raf) { raf = requestAnimationFrame(tick); } };
 
+  /** The editor's Playwright service (build/patch-browser.js hands its id over), or null. */
+  function playwright(a) {
+    if (!a || !a.playwright || String(a.playwright) !== 'playwrightService') { return null; }
+    try { return a.service.instantiationService.invokeFunction((acc) => acc.get(a.playwright)); } catch { return null; }
+  }
+
+  /** A function for the Playwright service to run against the page (its source, as the editor's own tools hand it over). */
+  const STEPS = {
+    go: 'async (page, url) => { await page.goto(url, { waitUntil: "domcontentloaded" }); }',
+    back: 'async (page) => { await page.goBack({ waitUntil: "domcontentloaded" }); }',
+    forward: 'async (page) => { await page.goForward({ waitUntil: "domcontentloaded" }); }',
+    reload: 'async (page) => { await page.reload({ waitUntil: "domcontentloaded" }); }',
+    text: 'async (page) => page.evaluate(() => (document.body ? document.body.innerText : ""))',
+    click: 'async (page, selector, button, dbl) => { const l = page.locator(selector); if (dbl) { await l.dblclick({ button }); } else { await l.click({ button }); } }',
+    type: 'async (page, selector, text, key, submit) => { if (key) { if (selector) { await page.locator(selector).press(key); } else { await page.keyboard.press(key); } return; } if (selector) { const l = page.locator(selector); await l.fill(text); if (submit) { await l.press("Enter"); } } else { await page.keyboard.type(text); if (submit) { await page.keyboard.press("Enter"); } } }',
+  };
+
+  /**
+   * An agent's step on one of its pages. The page must be this agent session's own (made here, or by
+   * the editor for it), and not taken back by the user.
+   * @returns {Promise<object>} what the extension hands the agent: url, title, and the outline, text or picture
+   */
+  async function agentStep(d, source, frame) {
+    const a = api();
+    const pw = playwright(a);
+    if (!a || !pw) { throw new Error('the editor\'s agent browser is not there'); }
+    let v = views.get(d.id);
+    if (v && v.agent !== d.session) { throw new Error('that page is not yours'); }
+    if (d.op === 'release') {
+      if (v) { v.released = true; }
+      await a.service._browserViewService.setAudience(d.id, { type: 'agent', sessionId: d.session }, false);
+      return {};
+    }
+    if (!v) {
+      // A page of the agent's not made in this window yet (it was evicted, or the window reloaded).
+      v = await viewOf(d.id, d.op === 'open' ? d.url : undefined, source, frame, d.session, d.released);
+      if (!v || v.agent !== d.session) { if (v && !v.agent) { drop(v); } throw new Error('that page is not yours'); }
+    }
+    if (v.released || d.released) { throw new Error('the user took this page back'); }
+    v.usedAt = Date.now();
+    const m = v.model;
+    if (!m) { throw new Error('the page is not ready'); }
+    const state = () => ({ url: String(m.url || '').slice(0, MAX_URL), title: String(m.title || '').slice(0, 300) });
+    const run = async (fn, ...args) => {
+      const r = await pw.invokeFunction(d.session, d.id, fn, args);
+      if (r && r.error) { throw new Error(`${String(r.error).slice(0, 400)}`); }
+      return r || {};
+    };
+    switch (d.op) {
+      case 'open': {
+        // A page made just now for this address loads it by itself.
+        if (m.url !== d.url && !(v.madeWith === d.url && Date.now() - v.madeAt < 15000)) { await m.loadURL(d.url); }
+        const summary = await pw.waitForPageAndGetSummary(d.session, d.id, d.url, 8000);
+        return { ...state(), summary: clip(summary) };
+      }
+      case 'go': case 'back': case 'forward': case 'reload': {
+        const r = await run(STEPS[d.op], ...(d.op === 'go' ? [d.url] : []));
+        return { ...state(), summary: clip(r.summary) };
+      }
+      case 'read': return { ...state(), summary: clip(await pw.getSummary(d.session, d.id)) };
+      case 'text': { const r = await run(STEPS.text); return { ...state(), text: clip(r.result) }; }
+      case 'click': { const r = await run(STEPS.click, d.args.selector, d.args.button, d.args.dbl); return { ...state(), summary: clip(r.summary) }; }
+      case 'type': { const r = await run(STEPS.type, d.args.selector || '', d.args.text || '', d.args.key || '', d.args.submit); return { ...state(), summary: clip(r.summary) }; }
+      case 'shot': {
+        const buf = await m.captureScreenshot({ format: 'jpeg', quality: 80, ...(d.args.fullPage ? { fullPage: true } : {}) });
+        return { ...state(), data: base64(buf) };
+      }
+      case 'close': {
+        v.want = false;
+        if (v.shown) { hideView(v); }
+        drop(v);
+        await a.service._browserViewService.destroyBrowserView(d.id);
+        try { v.source.postMessage({ faustianBrowserEvent: 'closed', id: d.id }, '*'); } catch { /* gone */ }
+        return {};
+      }
+      default: throw new Error(`unknown step ${d.op}`);
+    }
+  }
+
   window.addEventListener('message', async (e) => {
     const d = e.data;
     if (!d || typeof d !== 'object' || !('faustianBrowser' in d)) { return; }
@@ -248,10 +410,16 @@
     if (!frame) { return; }
     const a = api();
     if (d.faustianBrowser === 'hello') { try { e.source.postMessage({ faustianBrowserEvent: 'hello', ok: !!a }, '*'); } catch { /* gone */ } return; }
+    if (d.faustianBrowser === 'agent') {
+      let reply;
+      try { reply = { ok: true, data: await agentStep(d, e.source, frame) }; } catch (err) { reply = { ok: false, error: String(err && err.message || err).slice(0, 500) }; }
+      try { e.source.postMessage({ faustianBrowserEvent: 'agent', rid: d.rid, id: d.id, ...reply }, '*'); } catch { /* gone */ }
+      return;
+    }
     if (!a) { return; }
     try {
       if (d.faustianBrowser === 'show') {
-        const v = await viewOf(d.id, d.url, e.source, frame);
+        const v = await viewOf(d.id, d.url, e.source, frame, d.agent, d.released);
         if (!v) { e.source.postMessage({ faustianBrowserEvent: 'refused', id: d.id }, '*'); return; }
         v.rect = d.rect;
         v.want = true;

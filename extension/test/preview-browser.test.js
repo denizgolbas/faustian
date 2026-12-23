@@ -128,9 +128,10 @@ function memento() {
 
 // ---- the build step: the editor's browser service handed to the script
 {
-  const js = 'var a=1;let x=class{constructor(e){let w=e.getChannel(Dhn);this._browserViewService=iu.toService(w),this._mainWindowId=bt.vscodeWindowId,this._go()}};function lay(){this._model.layout({x:1,zoomFactor:nf(this.window),cornerRadius:g})}';
+  const js = 'var a=1;var _I=pe("playwrightService");let x=class{constructor(e){let w=e.getChannel(Dhn);this._browserViewService=iu.toService(w),this._mainWindowId=bt.vscodeWindowId,this._go()}};function lay(){this._model.layout({x:1,zoomFactor:nf(this.window),cornerRadius:g})}';
   const out = patch.patchScript(js);
-  check('the service is put on its global with the zoom function', !out.error && out.js.includes(`this._browserViewService=iu.toService(w),globalThis.${patch.GLOBAL}=Object.freeze({service:this,zoom:nf}),this._mainWindowId=`), out);
+  check('the service is put on its global with the zoom function and the Playwright service\'s id', !out.error && out.js.includes(`this._browserViewService=iu.toService(w),globalThis.${patch.GLOBAL}=Object.freeze({service:this,zoom:nf,playwright:_I}),this._mainWindowId=`), out);
+  check('without the Playwright service it stops the build', /playwright/.test(patch.patchScript(js.replace('"playwrightService"', '"elseService"')).error || ''));
   check('running it again changes nothing', patch.patchScript(out.js).js === out.js);
   check('without the service it stops the build', /browser service/.test(patch.patchScript(js.replace('this._mainWindowId', 'this._windowId')).error || ''));
   check('without one zoom function it stops the build', /zoom/.test(patch.patchScript(js.replace('nf(this.window)', 'zz(this.window)') + 'f({zoomFactor:nf(this.window)})').error || '') && /zoom/.test(patch.patchScript(js.replace('zoomFactor:nf(this.window)', '')).error || ''));

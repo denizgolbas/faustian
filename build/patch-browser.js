@@ -3,7 +3,8 @@
 // goes into the workbench page, and the editor's browser service is handed to it.
 // - workbench.html gets one script line (marked, replaced when run again);
 // - workbench.desktop.main.js: where the browser service is built, it is put on a private global
-//   (`__faustianBrowserViews`) with the editor's zoom function, for that script only. Code in the
+//   (`__faustianBrowserViews`) with the editor's zoom function and the id of its Playwright service
+//   (which an agent's pages are read and used through, extension/agentbrowser.js), for that script only. Code in the
 //   workbench page can reach the service anyway; webviews and pages cannot (other origins).
 // The checksums the editor keeps of both files are updated. It stops the build when it cannot find
 // what it patches, so a new editor version is noticed at once.
@@ -30,8 +31,11 @@ function patchScript(js) {
   // and keeps the main window's id next to it.
   const at = [...js.matchAll(/this\._browserViewService=[\w$]+\.toService\([\w$]+\),(?=this\._mainWindowId=)/g)];
   if (at.length !== 1) { return { error: `browser service: expected one, found ${at.length}` }; }
+  // The Playwright service's id (the editor's agent browser tools reach pages through it).
+  const pw = [...js.matchAll(/(?:var|let|const) ([\w$]+)=[\w$]+\("playwrightService"\)/g)];
+  if (pw.length !== 1) { return { error: `playwright service: expected one, found ${pw.length}` }; }
   const end = at[0].index + at[0][0].length;
-  return { js: `${js.slice(0, end)}globalThis.${GLOBAL}=Object.freeze({service:this,zoom:${zooms[0]}}),${js.slice(end)}` };
+  return { js: `${js.slice(0, end)}globalThis.${GLOBAL}=Object.freeze({service:this,zoom:${zooms[0]},playwright:${pw[0][1]}}),${js.slice(end)}` };
 }
 
 /** workbench.html with the script line (once), or an error. */

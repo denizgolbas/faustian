@@ -12,6 +12,8 @@ let state = { chat: null, files: [], sub: null, sims: [], runs: [], docker: [], 
 const DK = window.FaustianDocker;
 /** Browser cards: drawn by browsercard.js (the editor's preview only; not on the phone). */
 const BC = window.FaustianBrowser;
+// Agents' steps (agentbrowser.js) pass through the cards to the editor's browser, from the start.
+if (BC && BC.init) { BC.init(vscodeApi); }
 let selected = null;
 /** The newest picture of a device, drawn again when its view is rebuilt. */
 let lastFrame = null;
@@ -473,6 +475,9 @@ window.addEventListener('message', (e) => {
   else if (e.data.type === 'run') { updateRun(e.data.run); }
   else if (e.data.type === 'browserNav' && BC) { BC.nav(e.data.key, e.data.url); }
   else if (e.data.type === 'browserDrop' && BC) { BC.drop(e.data.id); }
+  // An agent's step comes from the extension only (through the webview's host, of this page's own
+  // origin), never from a frame shown here (other origins, or one of this page's frames).
+  else if (e.data.type === 'browserAgent' && BC) { if (e.origin === location.origin && ![...document.querySelectorAll('iframe')].some((f) => f.contentWindow === e.source)) { BC.agent(e.data); } }
   else if (DK && /^docker[A-Z]/.test(e.data.type)) { if (e.data.file === selected) { DK.message(e.data); } }
   else if (e.data.type === 'sub') {
     // A subagent changed: its card is redrawn, and the view when it is the one shown.

@@ -98,6 +98,13 @@ async function tools() {
 
 const toolError = (text) => ({ content: [{ type: 'text', text }], isError: true });
 
+/** An answer's picture (`image: {mimeType, data}`, base64 PNG or JPEG) as MCP image content, or null. */
+function imageOf(data) {
+  const img = data && data.image;
+  if (!img || typeof img !== 'object' || typeof img.data !== 'string' || !/^image\/(png|jpeg)$/.test(img.mimeType) || !/^[A-Za-z0-9+/]+=*$/.test(img.data.slice(0, 200))) { return null; }
+  return { type: 'image', data: img.data, mimeType: img.mimeType };
+}
+
 async function callTool(name, args) {
   const op = ops.OPS.find((o) => o.tool && o.tool === name);
   if (!op) { return null; }
@@ -108,8 +115,11 @@ async function callTool(name, args) {
   const waits = given.wait || op.name === 'reply.wait' || op.name === 'runs.wait' ? (Number(given.timeoutSeconds) || 45) * 1000 : 0;
   try {
     const data = await connection().call(op.name, given, { timeout: 150000 + waits });
-    const structured = Array.isArray(data) ? { [LIST_KEYS[op.name] || 'items']: data } : data && typeof data === 'object' ? data : { result: data };
-    return { content: [{ type: 'text', text: JSON.stringify(structured, null, 2) }], ...(STRUCTURED.has(protocol) ? { structuredContent: structured } : {}) };
+    let structured = Array.isArray(data) ? { [LIST_KEYS[op.name] || 'items']: data } : data && typeof data === 'object' ? data : { result: data };
+    // A picture (screenshot_page) goes to the agent as an image, and its bytes only there.
+    const image = imageOf(structured);
+    if (image) { const { image: _, ...rest } = structured; structured = rest; }
+    return { content: [...(image ? [image] : []), { type: 'text', text: JSON.stringify(structured, null, 2) }], ...(STRUCTURED.has(protocol) ? { structuredContent: structured } : {}) };
   } catch (err) {
     if (err.code === 'NOT_RUNNING') { return toolError(NOT_RUNNING); }
     if (err.code === 'NOT_CONNECTED') { return toolError(NOT_CONNECTED); }

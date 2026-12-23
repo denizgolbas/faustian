@@ -30,3 +30,16 @@
 #main .bview .bnote.err { color: var(--vscode-errorForeground, #f48771); }
 #main .bview .bnote.fallback { margin: 0; max-width: none; border-radius: 0; text-align: left; padding: 4px 12px; border-bottom: 1px solid var(--line); background: none; }
 #main .bview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+/* An agent's card (agentbrowser.js): a badge in the strip, and a band under the bar while the agent has it. */
+.bcard .bbadge { display: inline-block; margin-right: 5px; padding: 0 5px; border-radius: 4px; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; line-height: 15px; vertical-align: 1px; color: var(--vscode-editor-background); background: var(--vscode-charts-orange, var(--accent)); }
+.bcard .bbadge.off { color: var(--muted); background: var(--soft); }
+#main .bagent { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px; font-size: 11.5px; font-weight: 500; color: var(--vscode-foreground); background: color-mix(in srgb, var(--vscode-charts-orange, var(--accent)) 16%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--vscode-charts-orange, var(--accent)) 45%, transparent); }
+#main .bagent[hidden] { display: none; }
+#main .bagent .bagentdot { width: 7px; height: 7px; border-radius: 50%; background: var(--vscode-charts-orange, var(--accent)); animation: bpulse 1.6s ease-in-out infinite; }
+#main .bagent .bagenttext { flex: 1; }
+#main .bagent .bagentstop { font: inherit; font-size: 11px; border: 1px solid color-mix(in srgb, var(--vscode-charts-orange, var(--accent)) 60%, transparent); background: transparent; color: var(--vscode-foreground); border-radius: 6px; padding: 2px 9px; cursor: pointer; }
+#main .bagent .bagentstop:hover { background: color-mix(in srgb, var(--vscode-charts-orange, var(--accent)) 25%, transparent); }
+#main .bagent .bagentstop[hidden] { display: none; }
+#main .bagent.off { background: var(--soft); border-bottom-color: var(--line); color: var(--muted); }
+#main .bagent.off .bagentdot { animation: none; background: var(--muted); }
+@keyframes bpulse { 50% { opacity: .35; } }

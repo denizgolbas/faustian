@@ -19,6 +19,7 @@ const jobsWindow = require('./jobs/window');
 const machinesui = require('./machinesui');
 const { PreviewPanel } = require('./preview');
 const { BrowserCards } = require('./previewbrowser');
+const agentBrowser = require('./agentbrowser');
 const devicesui = require('./devicesui');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
@@ -687,6 +688,34 @@ function newBrowserCard(url) {
   if (entry) { entry.select = key; syncPreview(key); }
   else { preview.show({ id: 'browser', sessionId: 'browser', title: t('browserTitle'), color: '', cwd: (vscode.workspace.workspaceFolders || [])[0]?.uri.fsPath || '' }, [], vscode.ViewColumn.Active, key); }
   preview.reveal();
+}
+
+/**
+ * Agents' own web pages in their chat's preview (agentbrowser.js, link/browser.js): set up in
+ * activate, called by the faustian MCP server's browser tools through the hub.
+ */
+let agentPages = null;
+
+function startAgentPages() {
+  agentPages = agentBrowser.create({
+    cards: preview.browsers,
+    enabled: () => vscode.workspace.getConfiguration('faustian.browser').get('agents', true),
+    // The page relays to the editor's browser: opened beside the chat in front when it is not open.
+    bridge: () => { if (!preview.panel) { syncPreview(); } const f = frontChat(); return preview.browserBridge(f ? f.panel.viewColumn + 1 : vscode.ViewColumn.Beside); },
+    relay: (step, timeout) => preview.relayAgent(step, timeout),
+    // A page an agent opened shows at once when its chat is in front; behind, it waits in its strip.
+    shown: (chat, key) => {
+      const entry = open.get(chat.id);
+      if (!entry) { return; }
+      entry.select = key;
+      if (frontChat() === entry) { syncPreview(key); preview.reveal(); }
+    },
+    changed: (chat) => { const f = frontChat(); if (f && f.session.id === chat.id) { preview.post(); } },
+    log,
+  });
+  preview.onAgentStop = (chat, id) => {
+    agentPages.stop(chat, id).then((done) => { if (done) { vscode.window.setStatusBarMessage(t('browserAgentReleased'), 5000); } });
+  };
 }
 
 /** Puts text into the message box of the chat in front, for the user to add to and send; false when no chat is open. */
@@ -2882,6 +2911,7 @@ function activate(context) {
   preview = new PreviewPanel(context.extensionUri, (file, viewColumn) => showFile(file, { viewColumn, preview: true }).then(undefined, () => vscode.window.showWarningMessage(t('fileOpenFailed', file))), log, previewAction);
   preview.browsers = new BrowserCards(context.globalState);
   preview.onShot = browserShotToChat;
+  startAgentPages();
   selfTest(context);
   // Docker and memory (docs/plans/docker.md) live in their own modules; their logs, compose output
   // and inspect views are cards of the preview panel.
@@ -2956,6 +2986,7 @@ function activate(context) {
     toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     projects: () => projects.list(),
     startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
+    browse: (session, op, args) => agentPages.run({ id: session.id, sessionId: session.sessionId || '' }, op, args),
   });
   mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
