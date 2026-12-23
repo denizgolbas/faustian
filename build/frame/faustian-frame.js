@@ -1,4 +1,4 @@
-// Faustian's top bar inside the editor's own title bar (spike, docs/plans/redesign/shell-architecture.md §4).
+// Faustian's top bar inside the editor's own title bar (docs/plans/redesign/shell-architecture.md §4).
 // Runs in workbench.html, the most privileged page of the window, so it trusts little:
 // - it draws with createElement/textContent only (the page enforces Trusted Types);
 // - it listens only to the Faustian shell webview: the first valid "hello" from a Faustian webview
@@ -12,6 +12,55 @@
   const AREA_IDS = AREAS.map((a) => a[0]);
   const HEX = /^#[0-9a-f]{6}$/i;
   const WEBVIEW = 'iframe.webview[src*="extensionId=faustian.faustian&"]';
+  const TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'deepseek'];
+
+  // --- schema ---------------------------------------------------------------------------------
+  const isStr = (v, max) => typeof v === 'string' && v.length <= max;
+  const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  const only = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((k) => keys.includes(k));
+  function valid(d) {
+    if (!only(d, ['faustianShell', 'area', 'drawn', 'badges', 'accounts', 't'])) { return false; }
+    if (d.t !== undefined && !isInt(d.t, 0, 1e14)) { return false; }
+    if (d.faustianShell === 'hello') { return d.area === undefined && d.badges === undefined && d.accounts === undefined; }
+    if (d.faustianShell !== 'state') { return false; }
+    if (!AREA_IDS.includes(d.area)) { return false; }
+    if (!Array.isArray(d.drawn) || d.drawn.length > AREA_IDS.length || !d.drawn.every((x) => AREA_IDS.includes(x) && x !== 'kod')) { return false; }
+    if (!only(d.badges, AREA_IDS) || !Object.values(d.badges).every((n) => isInt(n, 0, 999))) { return false; }
+    if (!Array.isArray(d.accounts) || d.accounts.length > 8) { return false; }
+    return d.accounts.every((a) => only(a, ['label', 'used', 'color', 'tool']) && (a.tool === undefined || TOOLS.includes(a.tool)) && isStr(a.label, 40) && isInt(a.used, 0, 100) && isStr(a.color, 7) && HEX.test(a.color));
+  }
+
+
+  // --- how much of the bar fits --------------------------------------------------------------
+  /** Rings shown at each level. */
+  const RINGS_SHOWN = [8, 8, 2, 1];
+  /**
+   * The editor keeps the command bar in the middle of the window, so it has as much room as the
+   * wider of the two sides leaves it. `left` is where the left part ends and `right` how far the
+   * right part (with the window's own controls) reaches in from the right edge, both as drawn in
+   * full. In a narrow window the bar gives up, in this order: the "Hesaplar" label (1), the command
+   * bar's text and all but two rings (2), the name next to the logo and all but one ring (3).
+   * @returns {{ level: number, cmd: number }}
+   */
+  function fitBar(width, left, right, rings) {
+    const GAP = 16;
+    for (let level = 0; level <= 3; level++) {
+      const l = left - (level >= 3 ? 100 : 0);
+      const r = right - (level >= 1 ? 64 : 0) - Math.max(0, rings - RINGS_SHOWN[level]) * 28;
+      const room = width - 2 * (Math.max(l, r) + GAP);
+      if (level <= 1 && room >= 240) { return { level, cmd: Math.min(560, room) }; }
+      if (level === 2 && room >= 96) { return { level, cmd: 96 }; }
+      if (level === 3) { return { level, cmd: Math.max(0, Math.min(40, room)) }; }
+    }
+    return { level: 3, cmd: 0 };
+  }
+
+  // Tests (test/shell.test.js) load this file in Node, where there is no page: they get the pure parts.
+  if (typeof document === 'undefined') {
+    if (typeof module !== 'undefined') { module.exports = { valid, fitBar, RINGS_SHOWN }; }
+    return;
+  }
+
   /** The shell page's window, once its hello was accepted. @type {Window|null} */
   let pinned = null;
   /** The webview iframe that holds it. @type {HTMLIFrameElement|null} */
@@ -46,7 +95,6 @@
     settings: () => [svg('line', { x1: 4, y1: 6, x2: 20, y2: 6 }), svg('line', { x1: 4, y1: 12, x2: 20, y2: 12 }), svg('line', { x1: 4, y1: 18, x2: 20, y2: 18 }), svg('circle', { cx: 9, cy: 6, r: 2, style: 'fill:var(--vscode-faustian-bg1)' }), svg('circle', { cx: 15, cy: 12, r: 2, style: 'fill:var(--vscode-faustian-bg1)' }), svg('circle', { cx: 7, cy: 18, r: 2, style: 'fill:var(--vscode-faustian-bg1)' })],
   };
   const LABELS = { computers: 'Bilgisayarlar', phone: 'Telefon', bell: 'Bildirimler', settings: 'Ayarlar' };
-  const TOOLS = ['claude', 'codex', 'gemini', 'antigravity', 'grok', 'opencode', 'deepseek'];
   const open = (what) => { if (pinned) { pinned.postMessage({ faustianFrame: 'open', what, t: Date.now() }, '*'); } };
 
   function build() {
@@ -146,22 +194,6 @@
     pinned.postMessage({ faustianFrame: 'area', area: id, t: Date.now() }, '*');
   }
 
-  // --- schema ---------------------------------------------------------------------------------
-  const isStr = (v, max) => typeof v === 'string' && v.length <= max;
-  const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-  const only = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).every((k) => keys.includes(k));
-  function valid(d) {
-    if (!only(d, ['faustianShell', 'area', 'drawn', 'badges', 'accounts', 't'])) { return false; }
-    if (d.t !== undefined && !isInt(d.t, 0, 1e14)) { return false; }
-    if (d.faustianShell === 'hello') { return d.area === undefined && d.badges === undefined && d.accounts === undefined; }
-    if (d.faustianShell !== 'state') { return false; }
-    if (!AREA_IDS.includes(d.area)) { return false; }
-    if (!Array.isArray(d.drawn) || d.drawn.length > AREA_IDS.length || !d.drawn.every((x) => AREA_IDS.includes(x) && x !== 'kod')) { return false; }
-    if (!only(d.badges, AREA_IDS) || !Object.values(d.badges).every((n) => isInt(n, 0, 999))) { return false; }
-    if (!Array.isArray(d.accounts) || d.accounts.length > 8) { return false; }
-    return d.accounts.every((a) => only(a, ['label', 'used', 'color', 'tool']) && (a.tool === undefined || TOOLS.includes(a.tool)) && isStr(a.label, 40) && isInt(a.used, 0, 100) && isStr(a.color, 7) && HEX.test(a.color));
-  }
-
   function drawState(d) {
     const was = drawn.join();
     drawn = d.drawn.slice();
@@ -180,6 +212,7 @@
       r.title = `${a.label} · %${a.used}`;
       return r;
     }));
+    fit();
   }
 
   // --- bridge ---------------------------------------------------------------------------------
@@ -223,7 +256,24 @@
   }
   setInterval(() => { if (pinnedFrame && !pinnedFrame.isConnected) { unpin(); } }, 1000);
 
-  window.addEventListener('resize', () => fill());
+  /**
+   * Lays the bar out for the window's width (fitBar): its parts are measured as drawn in full, then
+   * the level that fits is set.
+   */
+  function fit() {
+    const root = document.documentElement;
+    if (!parts.nav.isConnected || !parts.rings.isConnected) { return; }
+    for (let i = 1; i <= 3; i++) { root.classList.remove(`faustian-compact-${i}`); }
+    const rings = ringsBox ? [...ringsBox.children] : [];
+    for (const r of rings) { r.hidden = false; }
+    const left = parts.nav.getBoundingClientRect().right;
+    const right = window.innerWidth - parts.rings.getBoundingClientRect().left;
+    const { level, cmd } = fitBar(window.innerWidth, left, right, rings.length);
+    for (let i = 1; i <= 3; i++) { root.classList.toggle(`faustian-compact-${i}`, level >= i); }
+    root.style.setProperty('--faustian-cmd-w', `${cmd}px`);
+    rings.forEach((r, i) => { r.hidden = i >= RINGS_SHOWN[level]; });
+  }
+  window.addEventListener('resize', () => { fit(); fill(); });
 
   // --- mount ----------------------------------------------------------------------------------
   const parts = build();
@@ -236,6 +286,7 @@
     const center = document.querySelector('.monaco-workbench .part.titlebar .titlebar-center');
     if (center && !parts.cmd.isConnected) { center.append(parts.cmd); }
     if (stats.mountedAt == null) { stats.mountedAt = performance.now() - T0; showArea(area); }
+    fit();
     return true;
   }
   // The title bar is redrawn by the editor at times (full screen, menu bar changes): put the bar back.

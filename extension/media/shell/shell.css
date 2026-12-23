@@ -147,3 +147,16 @@ button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 
 .kbd { font: 11px var(--sans); color: var(--tx3); border: 1px solid var(--line2); border-radius: 5px; padding: 1px 6px; background: var(--bg1); }
 .kbd.on-ember { border-color: color-mix(in srgb, var(--ember-on) 20%, transparent); color: var(--ember-on); background: transparent; }
+
+/* A narrow window: Pano's columns give way (the drawings are 1600 px wide). */
+@media (max-width: 1360px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1120px) {
+  .main { grid-template-columns: minmax(0, 1fr); }
+  .right { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .waits { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid, .right { grid-template-columns: 1fr; }
+  .hello { flex-wrap: wrap; gap: 10px; }
+}

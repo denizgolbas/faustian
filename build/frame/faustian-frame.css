@@ -65,7 +65,7 @@
 .monaco-workbench.faustian-shell-on .part.titlebar .titlebar-right .action-toolbar-container { display: none !important; }
 .faustian-cmd { display: none; }
 .monaco-workbench.faustian-shell-on .faustian-cmd {
-  all: unset; display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 34px; width: min(560px, 100%); padding: 0 12px;
+  all: unset; display: flex; align-items: center; gap: 10px; box-sizing: border-box; height: 34px; width: var(--faustian-cmd-w, 560px); max-width: 100%; padding: 0 12px;
   background: var(--vscode-faustian-bg2); border: 1px solid var(--vscode-faustian-line2); border-radius: 10px; color: var(--vscode-faustian-tx3); cursor: default;
   font: 13px -apple-system, "SF Pro Text", "Inter", "Segoe UI", sans-serif; -webkit-app-region: no-drag; position: relative; z-index: 2500;
 }
@@ -81,3 +81,15 @@
 
 /* Nothing of the bar without the shell (faustian.shell.enabled off): the editor looks as before. */
 html:not(.faustian-frame-on) .faustian-left, html:not(.faustian-frame-on) .faustian-right { display: none !important; }
+
+/* A narrow window: the bar gives up parts in steps (compactLevel in faustian-frame.js). */
+.faustian-ring[hidden] { display: none; }
+html.faustian-compact-1 .faustian-lbl { display: none; }
+html.faustian-compact-1 .faustian-rings { padding-right: 4px; }
+html.faustian-compact-2 .faustian-cmd-text { display: none; }
+html.faustian-compact-2 .monaco-workbench.faustian-shell-on .faustian-cmd { justify-content: center; padding: 0 8px; gap: 8px; }
+html.faustian-compact-2 .faustian-right { gap: 6px; }
+html.faustian-compact-3 .faustian-brand > span { display: none; }
+html.faustian-compact-3 .faustian-top { margin-left: 10px; }
+html.faustian-compact-3 .faustian-tab { padding: 5px 8px; }
+html.faustian-compact-3 .faustian-kbd { display: none; }

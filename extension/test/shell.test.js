@@ -153,6 +153,50 @@ async function main() {
     check('no colour is written by hand in the shell or the frame', handWritten.length === 0, handWritten);
   }
 
+  // ---- a narrow window: the bar and Pano give way in steps instead of running over each other
+  {
+    const frame = require('../../build/frame/faustian-frame.js');
+    const widths = [1920, 1600, 1440, 1360, 1280, 1200, 1100, 1024, 960, 900, 800];
+    // The parts as drawn: the left one ends 465 px in on macOS (after the window lights), the right
+    // one reaches 364 px in, or 500 px with the window controls of Windows and Linux; four accounts.
+    for (const [left, right, name] of [[465, 364, 'macOS'], [400, 500, 'Windows and Linux']]) {
+      const fits = widths.map((w) => frame.fitBar(w, left, right, 4));
+      const levels = fits.map((f) => f.level);
+      check(`${name}: the bar gives up more the narrower the window`, levels.every((l, i) => i === 0 || l >= levels[i - 1]) && levels[0] === 0 && levels[levels.length - 1] === 3, levels);
+      check(`${name}: with its text the command bar is never under 240 px`, fits.every((f) => f.level >= 2 || f.cmd >= 240), fits);
+      // The command bar sits in the middle of the window: it must clear both sides.
+      const over = widths.filter((w, i) => {
+        const f = fits[i];
+        const l = left - (f.level >= 3 ? 100 : 0);
+        const r = right - (f.level >= 1 ? 64 : 0) - Math.max(0, 4 - frame.RINGS_SHOWN[f.level]) * 28;
+        return w >= 900 && (w - f.cmd) / 2 < Math.max(l, r);
+      });
+      check(`${name}: from 900 px on the command bar clears both sides`, over.length === 0, over);
+    }
+    check('macOS, 1600 px as drawn: the command bar is 560 px and everything shows', JSON.stringify(frame.fitBar(1600, 465, 364, 4)) === JSON.stringify({ level: 0, cmd: 560 }), frame.fitBar(1600, 465, 364, 4));
+    check('rings shown: all, all, two, one', frame.RINGS_SHOWN.join() === '8,8,2,1');
+    const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'shell.css'), 'utf8');
+    const media = (w) => { const m = new RegExp(`@media \\(max-width: ${w}px\\) \\{([\\s\\S]*?)\\n\\}`).exec(css) || new RegExp(`@media \\(max-width: ${w}px\\) \\{(.*)\\}`).exec(css); return m ? m[1] : ''; };
+    check('Pano: two columns of agents under 1360 px', /\.grid \{ grid-template-columns: repeat\(2/.test(media(1360)), media(1360));
+    check('Pano: the right column goes under the rest under 1120 px', /\.main \{ grid-template-columns: minmax\(0, 1fr\); \}/.test(media(1120)), media(1120));
+    check('Pano: one column of agents under 900 px', /\.grid, \.right \{ grid-template-columns: 1fr; \}/.test(media(900)), media(900));
+  }
+
+  // ---- the bar's schema (the review's criteria): only the shell's own state is drawn
+  {
+    const { valid } = require('../../build/frame/faustian-frame.js');
+    const ok = { faustianShell: 'state', area: 'pano', drawn: ['pano'], badges: { ajanlar: 1 }, accounts: [{ label: 'Claude · İş', used: 40, color: '#a78bfa', tool: 'claude' }] };
+    check('a state as the shell sends it is valid', valid(ok));
+    check('a hello is valid only bare', valid({ faustianShell: 'hello' }) && !valid({ faustianShell: 'hello', area: 'pano' }));
+    check('an unknown key is dropped', !valid({ ...ok, html: '<img onerror=x>' }));
+    check('an unknown area is dropped', !valid({ ...ok, area: 'evil' }));
+    check('Kod cannot be drawn by the page', !valid({ ...ok, drawn: ['pano', 'kod'] }));
+    check('a colour that is not #rrggbb is dropped', !valid({ ...ok, accounts: [{ ...ok.accounts[0], color: 'red;background:url(x)' }] }));
+    check('an unknown tool is dropped', !valid({ ...ok, accounts: [{ ...ok.accounts[0], tool: '../../x' }] }));
+    check('a badge out of range is dropped', !valid({ ...ok, badges: { ajanlar: 5000 } }));
+    check('more than eight accounts are dropped', !valid({ ...ok, accounts: Array(9).fill(ok.accounts[0]) }));
+  }
+
   console.log(`\nshell: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
