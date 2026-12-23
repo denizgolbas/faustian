@@ -11,6 +11,8 @@
 //   node scripts/fake-computer.js --demo     (also account groups, jobs with runs, a week of spending:
 //                                             scripts/demo-data.js; the jobs run with the stub agent)
 //   node scripts/fake-computer.js --lan --port 47403   (the hub's port on the network; any free one by default)
+//   node scripts/fake-computer.js --control 47413   (changes the chats on request, for the Live Activity,
+//                                             the widgets and the notifications; see `control` below)
 // Press Ctrl-C to stop; the scratch home is removed.
 const fs = require('fs');
 const os = require('os');
@@ -30,6 +32,8 @@ const demoProjects = process.argv.includes('--projects');
 /** `--port 47402`: the hub listens on the local network on this port (and the link carries it). */
 const lanPortArg = Number(process.argv[process.argv.indexOf('--port') + 1]) || 0;
 const demo = process.argv.includes('--demo') ? require('./demo-data') : null;
+/** `--control 47413`: http://127.0.0.1:47413/ask?chat=c3 and the like change a chat's state. */
+const controlPort = process.argv.includes('--control') ? Number(process.argv[process.argv.indexOf('--control') + 1]) || 0 : 0;
 const hubPort = lanPortArg;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -142,6 +146,38 @@ async function main() {
       linkWaiters.push((link) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ link, app: `faustian:///pair?link=${encodeURIComponent(link)}`, port: Number(new URL(link).port) })); });
       send({ t: 'pairStart' });
     }).listen(linkPort, '127.0.0.1');
+  }
+  // `--control`: changes a chat while the phone watches, as an agent at work would. Only on this
+  // computer. /ask asks a permission for a command, /question asks a question with choices, /run
+  // starts work, /done finishes it with a short reply, /fail stops it with an error.
+  if (controlPort) {
+    http.createServer((req, res) => {
+      const u = new URL(req.url || '/', 'http://x');
+      const id = u.searchParams.get('chat') || 'c3';
+      const c = state[id];
+      const what = u.pathname.slice(1);
+      if (!c) { res.statusCode = 404; res.end(`no chat ${id}\n`); return; }
+      if (what === 'ask') {
+        c.meta.state = 'permission';
+        changed(id, add(id, { kind: 'permission', title: 'Run git push', detail: u.searchParams.get('cmd') || 'git push origin main', toolKind: 'execute', options: [
+          { id: 'allow', label: 'Allow', kind: 'allow_once' }, { id: 'always', label: 'Always allow', kind: 'allow_always' }, { id: 'deny', label: 'Deny', kind: 'reject_once' }], decision: null }));
+      } else if (what === 'question') {
+        c.meta.state = 'permission';
+        changed(id, add(id, { kind: 'permission', title: u.searchParams.get('q') || 'Which branch shall I push to?', detail: '', options: [
+          { id: 'main', label: 'main', kind: 'choice' }, { id: 'release', label: 'release', kind: 'choice' }], decision: null }));
+      } else if (what === 'run') {
+        c.meta.state = 'running';
+        changed(id, add(id, { kind: 'tool', title: 'npm test', toolKind: 'execute', status: 'in_progress', diffs: [], locations: [], output: '', input: 'npm test', note: '' }));
+      } else if (what === 'done') {
+        c.meta.state = 'idle';
+        changed(id, add(id, { kind: 'agent', text: 'Done: the tests pass.' }));
+      } else if (what === 'fail') {
+        c.meta.state = 'error';
+        changed(id, add(id, { kind: 'notice', text: 'The agent stopped: the process exited with code 1.' }));
+      } else { res.statusCode = 404; res.end('ask, question, run, done or fail\n'); return; }
+      console.log(`Control: ${what} ${id}`);
+      res.end(`${what} ${id}\n`);
+    }).listen(controlPort, '127.0.0.1');
   }
   // Operations this window sends to the hub's projects service, and their answers.
   const opWaiters = new Map();
