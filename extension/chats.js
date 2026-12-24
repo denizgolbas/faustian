@@ -76,6 +76,35 @@ function touch(accountId, chat) {
   save();
 }
 
+/** How many starts are kept (the oldest go first). */
+const MAX_PARENTS = 2000;
+
+/**
+ * Keeps that an agent's chat started another (chattree.js): the child's and the starter's session
+ * ids ('' for an agent from outside), and the starter's nickname. The lists then nest the child under its starter, also after a restart.
+ */
+function noteParent(childSessionId, parentSessionId, name) {
+  // '' as the starter: an agent from outside (an MCP client, another computer's agent).
+  parentSessionId = String(parentSessionId || '');
+  if (!childSessionId || childSessionId === parentSessionId) { return; }
+  const s = load();
+  s.parents = s.parents && typeof s.parents === 'object' ? s.parents : {};
+  const was = s.parents[childSessionId];
+  if (was && was.parent === parentSessionId && was.name === (name || '')) { return; }
+  delete s.parents[childSessionId];
+  s.parents[childSessionId] = { parent: parentSessionId, name: String(name || '').slice(0, 60), at: Date.now() };
+  const keys = Object.keys(s.parents);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_PARENTS))) { delete s.parents[k]; }
+  save();
+}
+
+/** The kept start of a chat: { parent: sessionId, name } or null. */
+function parentOf(sessionId) {
+  const p = sessionId && load().parents;
+  const rec = p && Object.prototype.hasOwnProperty.call(p, sessionId) ? p[sessionId] : null;
+  return rec && typeof rec.parent === 'string' ? { parent: rec.parent, name: String(rec.name || '') } : null;
+}
+
 /** Forgets the lists of accounts that were removed. */
 function prune(accountIds) {
   const s = load();
@@ -183,4 +212,4 @@ function findCodexFile(root, sessionId) {
   return null;
 }
 
-module.exports = { all, stale, put, touch, prune, firstMessage, flush };
+module.exports = { all, stale, put, touch, prune, firstMessage, flush, noteParent, parentOf };

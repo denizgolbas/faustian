@@ -302,6 +302,8 @@
       results = { groups: [], marks: [] }; pick = 0; scope = ''; account = null; folder = null;
       fresh(d);
       const root = build();
+      // ⌘⇧P or F1: the bar opens on its commands, as the editor's palette does.
+      if (d && d.mode === 'commands') { ui.input.value = '>'; }
       drawScopes(); drawList(); drawPreview();
       search();
       return root;

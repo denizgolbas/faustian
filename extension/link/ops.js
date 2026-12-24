@@ -35,7 +35,7 @@ const OPS = [
     name: 'chats.list',
     tool: 'list_chats',
     grant: 'read',
-    description: 'The chats open in every Faustian window, with their state.',
+    description: 'The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat\'s key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died, Faustian quit), limit (the account\'s usage limit; resetsAt), done, ready; working and waiting while a turn runs.',
     args: {
       window: { type: 'string', description: 'Only the chats of this window.' },
       state: { type: 'string', description: 'Only chats in this state: starting, idle, running, permission, failed or ended.' },

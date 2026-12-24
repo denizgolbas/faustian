@@ -419,6 +419,17 @@ export function Tail({ meta, items, w }: { meta: Meta | null; items: Item[]; w: 
   if (!items.length && !isBusy) {
     return <Text style={[t.notice, { textAlign: 'center', marginTop: 24 }]}><Text style={{ fontWeight: '700', color: p.tx }}>{meta.nickname}</Text>{'\n'}{say(w, 'ready', TOOL_NAMES[meta.account.tool] || meta.account.tool, meta.account.label)}</Text>;
   }
+  // Its turn is over but its work is not: sub-tasks still run, it stopped half way, or on the limit.
+  const o = meta.outcome;
+  if (!isBusy && o && o.text && ['children', 'interrupted', 'limit'].includes(o.key)) {
+    const color = o.key === 'children' ? p.ok : o.key === 'limit' ? p.err : p.wait;
+    return (
+      <View testID={`tail-${o.key}`} style={t.working} accessibilityLiveRegion="polite">
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }} />
+        <Text style={[t.workingText, { color }]} numberOfLines={2}>{o.text}</Text>
+      </View>
+    );
+  }
   if (!isBusy) { return null; }
   if (meta.state === 'permission') {
     return (

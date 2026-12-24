@@ -35,11 +35,18 @@ function barBottom(insetBottom: number) {
   return Math.max(insetBottom - 12, 12);
 }
 
-/** The agents at work on the computer being looked at, the latest first. */
+/** The agents at work on the computer being looked at, the latest first (an agent's helpers folded). */
 export function useRunning(): ChatSummary[] {
+  return useAtWork().running;
+}
+
+/** The agents at work, and those their agents started that work with them (counted, not listed). */
+export function useAtWork(): { running: ChatSummary[]; helpers: number } {
   const link = useLink();
   // Out of reach, the last list is old news: nobody is known to be at work.
-  return link.status === 'online' ? nowGroups(link.chats).running : [];
+  if (link.status !== 'online') { return { running: [], helpers: 0 }; }
+  const g = nowGroups(link.chats);
+  return { running: g.running, helpers: g.helpers.length };
 }
 
 /**
@@ -56,12 +63,12 @@ export function Dock({ state, emitter, navigateToTab, badges }: BottomTabBarProp
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const bottom = barBottom(insets.bottom);
-  const running = useRunning();
+  const { running, helpers } = useAtWork();
   const current = state.routes[state.index]?.name;
   return (
     <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
       <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: bottom + BAR + (running.length ? GAP + STRIP : 0) + 60, backgroundImage: `linear-gradient(to bottom, ${p.bg}00, ${p.bg} 48%)` }} />
-      {running.length ? <LiveStrip running={running} style={{ marginBottom: GAP }} /> : null}
+      {running.length ? <LiveStrip running={running} helpers={helpers} style={{ marginBottom: GAP }} /> : null}
       <View pointerEvents="box-none" style={{ flexDirection: 'row', gap: 10, alignItems: 'center', marginHorizontal: 16, marginBottom: bottom }}>
         <Glass radius={BAR / 2} style={{ flex: 1, height: BAR }}>
           <View style={{ flex: 1, flexDirection: 'row', padding: 4 }}>
@@ -108,7 +115,7 @@ export function Dock({ state, emitter, navigateToTab, badges }: BottomTabBarProp
 }
 
 /** The live strip (b.css .live): who works, how many, and the latest one's task; opens its chat. */
-export function LiveStrip({ running, style }: { running: ChatSummary[]; style?: object }) {
+export function LiveStrip({ running, helpers = 0, style }: { running: ChatSummary[]; helpers?: number; style?: object }) {
   const p = usePalette();
   const first = running[0];
   // A job's run is named after the job and titled "⏱ <job>": the name once is enough.
@@ -131,7 +138,7 @@ export function LiveStrip({ running, style }: { running: ChatSummary[]; style?: 
           ))}
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 20, fontWeight: '600', color: p.tx }}>{running.length === 1 ? B.live.one : fill(B.live.many, String(running.length))}</Text>
+          <Text numberOfLines={1} style={{ fontSize: 16, lineHeight: 20, fontWeight: '600', color: p.tx }}>{[running.length === 1 ? B.live.one : fill(B.live.many, String(running.length)), helpers ? fill(B.live.helpers, String(helpers)) : ''].filter(Boolean).join(' · ')}</Text>
           <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 18, color: p.tx2 }}>{what}</Text>
         </View>
         <Dot color={p.ok} pulse size={10} />

@@ -5,7 +5,7 @@ import { LOCALE } from '../i18n';
 
 const en = {
   tabs: { now: 'Now', projects: 'Projects', jobs: 'Jobs', accounts: 'Accounts', newAgent: 'New agent' },
-  live: { one: '1 agent working', many: '{0} agents working', open: 'Open the agent that is working' },
+  live: { one: '1 agent working', many: '{0} agents working', helpers: '+{0} started by them', open: 'Open the agent that is working' },
   now: {
     title: 'Now',
     waiting1: '1 thing is waiting for you',
@@ -161,7 +161,7 @@ const en = {
 
 const tr: typeof en = {
   tabs: { now: 'Şimdi', projects: 'Projeler', jobs: 'İşler', accounts: 'Hesaplar', newAgent: 'Yeni ajan' },
-  live: { one: '1 ajan çalışıyor', many: '{0} ajan çalışıyor', open: 'Çalışan ajanı aç' },
+  live: { one: '1 ajan çalışıyor', many: '{0} ajan çalışıyor', helpers: '+{0} alt ajan', open: 'Çalışan ajanı aç' },
   now: {
     title: 'Şimdi',
     waiting1: '1 şey seni bekliyor',

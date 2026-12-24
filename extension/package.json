@@ -777,6 +777,19 @@
         "when": "faustian.shellOn && (faustian.area != 'kod' || !(editorTextFocus || terminalFocus))"
       },
       {
+        "command": "faustian.shell.commandBar",
+        "args": "commands",
+        "key": "ctrl+shift+p",
+        "mac": "cmd+shift+p",
+        "when": "faustian.shellOn && faustian.area != 'kod'"
+      },
+      {
+        "command": "faustian.shell.commandBar",
+        "args": "commands",
+        "key": "f1",
+        "when": "faustian.shellOn && faustian.area != 'kod'"
+      },
+      {
         "command": "faustian.newChat",
         "key": "ctrl+j",
         "mac": "cmd+j",
@@ -2050,6 +2063,16 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.resources.gauge%"
+        },
+        "faustian.chats.closeHandedOver": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.chats.closeHandedOver%"
+        },
+        "faustian.chats.flatList": {
+          "type": "boolean",
+          "default": false,
+          "description": "%cfg.chats.flatList%"
         },
         "faustian.chats.sleepAfterMinutes": {
           "type": "number",

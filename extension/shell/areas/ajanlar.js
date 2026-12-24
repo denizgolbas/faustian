@@ -27,6 +27,8 @@ const CHAT_KINDS = {
   autoApprove: () => true,
   signin: (m) => str(m.item),
   balanceFree: (m) => str(m.item),
+  openHandedFrom: () => true,
+  continueTurn: () => true,
   balanceOther: (m) => str(m.item) && str(m.account),
   link: (m) => str(m.peer),
   mcpRefresh: () => true,
@@ -985,6 +987,8 @@ class Ajanlar {
     const entry = host && this.entry(host.id);
     if (!entry) { return; }
     if (m.act === 'handover') { this.deps.pickHandOver(entry.session); return; }
+    // "Devam et" on a chat that stopped half way (chatoutcome.js).
+    if (m.act === 'continue' && this.deps.continueChat) { this.deps.continueChat(entry.session); return; }
     if (m.act === 'openCode') {
       const first = this.changesOf(entry.session)[0];
       await this.shell.setArea('kod');
