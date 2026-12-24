@@ -32,6 +32,17 @@
         "icon": "$(add)"
       },
       {
+        "command": "faustian.chat.toggleStar",
+        "title": "%cmd.chatToggleStar%",
+        "category": "Faustian",
+        "icon": "$(star-empty)"
+      },
+      {
+        "command": "faustian.chat.toggleImportant",
+        "title": "%cmd.chatToggleImportant%",
+        "category": "Faustian"
+      },
+      {
         "command": "faustian.addAccount",
         "title": "%cmd.addAccount%",
         "category": "Faustian",

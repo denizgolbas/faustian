@@ -31,6 +31,8 @@
     mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
     x: [['line', { x1: 6, y1: 6, x2: 18, y2: 18 }], ['line', { x1: 18, y1: 6, x2: 6, y2: 18 }]],
     back: [['polyline', { points: '15 18 9 12 15 6' }]],
+    star: [['polygon', { points: '12 2.5 15 8.6 21.7 9.6 16.8 14.3 18 21 12 17.8 6 21 7.2 14.3 2.3 9.6 9 8.6' }]],
+    flag: [['path', { d: 'M5 21V4' }], ['path', { d: 'M5 4h11l-2 4 2 4H5' }]],
   };
   const icon = (name, size) => svg('svg', { width: size || 14, height: size || 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ICONS[name].map(([t, a]) => svg(t, a)));
   const btn = (text, cls, onClick) => { const b = el('button', `btn ${cls || ''}`.trim()); b.type = 'button'; if (text) { b.append(document.createTextNode(text)); } if (onClick) { b.addEventListener('click', onClick); } return b; };
@@ -244,6 +246,35 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
 
   // ---------------------------------------------------------------- Ajanlar: the chat (2-ajan.html)
   let inboxQuery = '';
+  /** The owner's marks on a chat (chatflags.js): the words in the editor's language, and the row's menu open (`{id, x, y}`). */
+  const word = (k, fallback) => (data.words && typeof data.words[k] === 'string' && data.words[k]) || fallback;
+  let rowMenu = null;
+  const setFlag = (c, flag, on) => post({ op: 'flag', chat: c.id, flag, on });
+  /** The star (Takip et) of a row or the head: shown on hover, always when set. */
+  function starBtn(c, cls) {
+    const st = el('button', `${cls}${c.starred ? ' on' : ''}`);
+    st.type = 'button';
+    st.title = c.starred ? word('flagUnfollow', 'Takibi bırak') : word('flagFollow', 'Takip et');
+    st.setAttribute('aria-pressed', c.starred ? 'true' : 'false');
+    st.append(icon('star', 12));
+    st.addEventListener('click', (e) => { e.stopPropagation(); setFlag(c, 'starred', !c.starred); });
+    return st;
+  }
+  /** A row's right-click menu: follow, important, close. */
+  function rowMenuOf(c) {
+    const m = el('div', 'rowmenu');
+    m.style.left = `${rowMenu.x}px`;
+    m.style.top = `${rowMenu.y}px`;
+    const opt = (text, iconName, run) => { const o = el('button', 'o'); o.type = 'button'; if (iconName) { o.append(icon(iconName, 12)); } o.append(document.createTextNode(text)); o.addEventListener('click', (e) => { e.stopPropagation(); rowMenu = null; run(); redraw(); }); return o; };
+    m.append(
+      opt(c.starred ? word('flagUnfollow', 'Takibi bırak') : word('flagFollow', 'Takip et'), 'star', () => setFlag(c, 'starred', !c.starred)),
+      opt(c.important ? word('flagNotImportant', 'Önemli işaretini kaldır') : word('flagImportant', 'Önemli olarak işaretle'), 'flag', () => setFlag(c, 'important', !c.important)),
+      opt(word('flagMenuClose', 'Sohbeti kapat'), 'x', () => closeChat(c)),
+    );
+    return m;
+  }
+  document.addEventListener('click', () => { if (rowMenu) { rowMenu = null; redraw(); } });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && rowMenu) { rowMenu = null; redraw(); } });
 
   /** A chat whose agent is at work: running, starting, or waiting on a permission in its turn. */
   const atWork = (c) => ['running', 'starting', 'permission'].includes(c.state);
@@ -263,7 +294,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const it = el('div', `it${on ? ' on' : ''}`);
     const g = el('div', 'grow');
     const l1 = el('div', 'l1');
-    l1.append(el('span', 'nm ell', c.name), el('span', 'tm', ago(c.last || c.since)));
+    l1.append(el('span', 'nm ell', c.name), ...(c.important ? [flagMark()] : []), el('span', 'tm', ago(c.last || c.since)));
     const l3 = el('div', 'l3 ell');
     if (c.ask) { l3.append(el('span', 'dot wait'), document.createTextNode(`İzin: ${c.ask.title || c.ask.detail}`)); }
     else if (c.asking) { l3.append(el('span', 'dot wait'), document.createTextNode('Soru soruyor')); }
@@ -277,8 +308,18 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     close.title = 'Sohbeti kapat';
     close.append(icon('x', 11));
     close.addEventListener('click', (e) => { e.stopPropagation(); closeChat(c); });
-    it.append(avatar(c.name, c.color, c.tool), g, close);
+    it.append(avatar(c.name, c.color, c.tool), g, starBtn(c, 'star'), close);
+    if (c.starred) { it.classList.add('starred'); }
     it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
+    it.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = it.closest('.inbox');
+      const r = box ? box.getBoundingClientRect() : { left: 0, top: 0, width: 296, height: 600 };
+      // Inside the list's column, which cuts off what goes past it.
+      rowMenu = { id: c.id, x: Math.max(4, Math.min(e.clientX - r.left, r.width - 214)), y: Math.max(4, Math.min(e.clientY - r.top, r.height - 124)) };
+      redraw();
+    });
     return it;
   }
 
@@ -311,7 +352,10 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       ['Bugün', '', chats.filter((c) => !c.ask && !c.asking && !busy(c) && today(c))],
       ['Daha önce', '', chats.filter((c) => !c.ask && !c.asking && !busy(c) && !today(c))],
     ];
-    for (const [title, tone, items] of groups) {
+    // The followed chats on top, in Takipte (media/shell/chat-order.js), folded ones too; important first in each group.
+    const order = window.FaustianChatOrder;
+    const shownGroups = order ? order.pinned(groups, order.followed(s.chats, (c) => !q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q)), word('flagGroup', 'Takipte')) : groups;
+    for (const [title, tone, items] of shownGroups) {
       if (!items.length) { continue; }
       const g = el('div', 'grp');
       g.append(el('span', `h-label${tone ? ` ${tone}` : ''}`, tone || title === 'Çalışıyor' ? `${title} · ${items.length}` : title));
@@ -324,7 +368,19 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘J' : 'Ctrl+J'));
     foot.append(add);
     col.append(top, list, foot);
+    // The row's right-click menu; Takipte's title in its words' own language (its capitals).
+    const menuFor = rowMenu && (s.chats || []).find((c) => c.id === rowMenu.id);
+    if (menuFor) { col.append(rowMenuOf(menuFor)); }
+    if (data.words && typeof data.words.lang === 'string') { list.querySelectorAll('.h-label.star').forEach((x) => { x.lang = data.words.lang; }); }
     return col;
+  }
+
+  /** The important flag (Önemli) beside a chat's name. */
+  function flagMark() {
+    const f = el('span', 'flagmark');
+    f.title = word('flagImportant', 'Önemli');
+    f.append(icon('flag', 11));
+    return f;
   }
 
   function chatColumn(s, c) {
@@ -339,7 +395,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const head = el('div', 'chead');
     const r1 = el('div', 'row');
     const act = (text, iconName, cls, what) => { const x = btn('', `sm ${cls}`, () => post({ op: 'act', chat: c.id, act: what })); x.prepend(icon(iconName)); x.append(document.createTextNode(text)); return x; };
-    r1.append(el('h1', `grow ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
+    r1.append(el('h1', `grow ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), headFlags(c), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
     const r2 = el('div', 'row chips');
     const who = chip(logo(c.tool), b(c.name), document.createTextNode(`· ${c.account || c.toolName}`));
     who.style.borderColor = `color-mix(in srgb, ${c.color} 40%, transparent)`;
@@ -363,6 +419,19 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (!frames.has(c.id)) { slot.append(el('div', 'loading', 'Sohbet açılıyor…')); }
     col.append(head, slot);
     return col;
+  }
+
+  /** The head's marks: follow (the star) and important (the flag), each a toggle. */
+  function headFlags(c) {
+    const box = el('span', 'hflags');
+    const imp = el('button', `hflag${c.important ? ' on' : ''}`);
+    imp.type = 'button';
+    imp.title = c.important ? word('flagNotImportant', 'Önemli işaretini kaldır') : word('flagImportant', 'Önemli olarak işaretle');
+    imp.setAttribute('aria-pressed', c.important ? 'true' : 'false');
+    imp.append(icon('flag', 14));
+    imp.addEventListener('click', () => setFlag(c, 'important', !c.important));
+    box.append(starBtn(c, 'hstar'), imp);
+    return box;
   }
 
   function askPreview(chatId, p, raw) {
@@ -528,6 +597,8 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];
+    // The owner's marks (chatflags.js) and the row's menu redraw the list as well.
+    keys[0] += JSON.stringify([(s.chats || []).map((x) => [x.starred, x.important]), rowMenu, data.words]);
     return columns('chat', 'ajan', [() => inbox(s), () => chatColumn(s, c), () => contextColumn(c)], keys);
   }
 

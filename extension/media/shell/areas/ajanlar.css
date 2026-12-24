@@ -417,3 +417,28 @@
   .ajanlar.na-scrim { padding-top: 24px; }
   .ajanlar .na-modal .accs, .ajanlar .na-modal .where { grid-template-columns: 1fr; }
 }
+
+/* The owner's marks (chatflags.js): the star (Takip et) on a row, on hover and always when set; the
+   important flag beside the name; Takipte's title; the row's right-click menu; the head's toggles. */
+.ajanlar.ajan .h-label.star { color: var(--ember); }
+.ajanlar.ajan .it .star { position: absolute; right: 30px; bottom: 8px; width: 20px; height: 20px; border-radius: 6px; border: 0; background: var(--bg4); color: var(--tx3); display: none; place-items: center; cursor: pointer; }
+.ajanlar.ajan .it:hover .star, .ajanlar.ajan .it .star.on { display: grid; }
+.ajanlar.ajan .it .star:hover { color: var(--tx); }
+.ajanlar.ajan .it .star.on { color: var(--ember); background: transparent; }
+.ajanlar.ajan .it:hover .star.on { background: var(--bg4); }
+.ajanlar.ajan .it .star.on svg, .ajanlar.ajan .hstar.on svg { fill: currentColor; }
+.ajanlar.ajan .it .l1 .flagmark { flex: none; display: grid; place-items: center; color: var(--err); margin-right: auto; }
+.ajanlar.ajan .it .l1 .flagmark svg { fill: color-mix(in srgb, var(--err) 35%, transparent); }
+.ajanlar.ajan .inbox { position: relative; }
+.ajanlar.ajan .rowmenu { position: absolute; z-index: 20; min-width: 200px; padding: 4px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line2); box-shadow: 0 10px 30px var(--shadow); display: flex; flex-direction: column; }
+.ajanlar.ajan .rowmenu .o { all: unset; display: flex; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 7px; font-size: 12.5px; color: var(--tx); cursor: pointer; }
+.ajanlar.ajan .rowmenu .o:hover, .ajanlar.ajan .rowmenu .o:focus-visible { background: var(--bg4); }
+.ajanlar.ajan .rowmenu .o svg { color: var(--tx2); flex: none; }
+.ajanlar.ajan .chead .hflags { display: inline-flex; gap: 2px; flex: none; }
+.ajanlar.ajan .chead .hstar, .ajanlar.ajan .chead .hflag { width: 28px; height: 28px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--tx3); display: grid; place-items: center; cursor: pointer; }
+.ajanlar.ajan .chead .hstar:hover, .ajanlar.ajan .chead .hflag:hover { background: var(--bg3); border-color: var(--line); color: var(--tx); }
+.ajanlar.ajan .chead .hstar svg, .ajanlar.ajan .chead .hflag svg { width: 14px; height: 14px; }
+.ajanlar.ajan .chead .hstar.on { color: var(--ember); }
+.ajanlar.ajan .chead .hflag.on { color: var(--err); }
+.ajanlar.ajan .chead .hflag.on svg { fill: color-mix(in srgb, var(--err) 35%, transparent); }
+.ajanlar.ajan .it.starred .l3 { padding-right: 24px; }
