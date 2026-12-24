@@ -12,6 +12,7 @@
 // with the editor's own Node:
 //   ELECTRON_RUN_AS_NODE=1 <editor> mcp-server/server.js
 const net = require('net');
+const { lineReader } = require('../remote/lines');
 
 // A chat's token always wins: an agent inside Faustian whose tool also reads a `faustian` server
 // from its own settings (set up with a client token) acts as its chat, never as that client.
@@ -25,6 +26,8 @@ try { VERSION = /"version"\s*:\s*"([^"]+)"/.exec(require('fs').readFileSync(requ
 
 function write(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
 const fail = (id, code, message) => write({ jsonrpc: '2.0', id, error: { code, message } });
+/** protocol.js's words for a hub that is gone, without loading it. */
+const NOT_RUNNING = 'Faustian is not running. Open Faustian and try again.';
 
 /** The last initialize's params, so a hub that restarts learns the version spoken and the client's name. */
 let init = null;
@@ -32,8 +35,18 @@ let init = null;
 let hub = null;
 /** A hub of an older build answered: this process runs the protocol itself from then on. */
 let oldHub = false;
-/** Requests sent to the hub and not answered yet: if the hub goes, they are answered here. */
+/** How long a hub that took the connection may take to say welcome; a hub that does not (it hangs) is left alone a while. */
+const JOIN_WAIT = 3000;
+const SILENT_PAUSE = 30000;
+let silentUntil = 0;
+/** Requests sent to the hub and not answered yet, with the connection they went on: if it goes, they are answered here. */
 const pending = new Map();
+/** Takes the requests still waiting on `sock`. */
+function leftOn(sock) {
+  const left = [];
+  for (const [key, p] of pending) { if (p.sock === sock) { pending.delete(key); left.push(p.msg); } }
+  return left;
+}
 const keyOf = (id) => `${typeof id}:${id}`;
 
 /** The protocol run here (protocol.js over a Link connection), loaded only when needed. */
@@ -54,42 +67,48 @@ const clientName = () => (AGENT ? 'faustian-mcp (agent)' : `faustian-mcp (${init
 function join() {
   return new Promise((resolve) => {
     const sock = net.connect(require('../platform').hubSocket(require('os').homedir()));
-    let buffer = '';
     let welcomed = false;
-    sock.once('error', () => { if (!welcomed) { resolve(null); } });
+    // A hub that hangs before its welcome would hold every line, initialize too: run them here.
+    const silent = setTimeout(() => { silentUntil = Date.now() + SILENT_PAUSE; sock.destroy(); }, JOIN_WAIT);
+    sock.once('error', () => { clearTimeout(silent); if (!welcomed) { resolve(null); } });
     sock.on('connect', () => {
       sock.on('error', () => {});
       sock.write(JSON.stringify({ t: 'hello', role: 'client', ...(TOKEN ? { token: TOKEN } : {}), client: { name: clientName(), version: VERSION }, mcp: { agent: AGENT, version: VERSION, ...(init ? { init } : {}) } }) + '\n');
     });
-    sock.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      let at;
-      while ((at = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, at);
-        buffer = buffer.slice(at + 1);
-        let m;
-        try { m = JSON.parse(line); } catch { continue; }
-        if (!welcomed && m.t === 'welcome') {
-          welcomed = true;
-          if (Array.isArray(m.features) && m.features.includes('mcpServe')) { resolve(sock); } else { oldHub = true; sock.destroy(); resolve(null); }
-          continue;
-        }
-        if (m.t === 'mcp' && m.m && typeof m.m === 'object') {
-          if (m.m.id !== undefined && m.m.id !== null) { pending.delete(keyOf(m.m.id)); }
-          write(m.m);
-        }
+    // Read in linear time, and keep a character cut between two chunks whole (see remote/lines.js):
+    // read_chat's answer can be megabytes of any language.
+    sock.on('data', lineReader((line) => {
+      let m;
+      try { m = JSON.parse(line); } catch { return; }
+      if (!welcomed && m.t === 'welcome') {
+        welcomed = true;
+        clearTimeout(silent);
+        if (Array.isArray(m.features) && m.features.includes('mcpServe')) { resolve(sock); } else { oldHub = true; sock.destroy(); resolve(null); }
+        return;
       }
-    });
+      if (m.t === 'mcp' && m.m && typeof m.m === 'object') {
+        if (m.m.id !== undefined && m.m.id !== null) { pending.delete(keyOf(m.m.id)); }
+        write(m.m);
+      }
+      // The hub lets this connection go because its token no longer counts (an outside client was
+      // removed; it answered the calls it had first). New lines join again and hear the reason.
+      if (m.t === 'bye') { sock.bye = true; if (hub === sock) { hub = null; } }
+    }));
     sock.on('close', () => {
+      clearTimeout(silent);
       if (!welcomed) { resolve(null); return; }
+      // Lines the hub got after its bye were refused, not run: they go to it again, for the reason.
+      if (sock.bye) { for (const msg of leftOn(sock)) { route(msg); } return; }
       if (hub !== sock) { return; }
-      // The hub went (it restarts with an update, or crashed): what it had not answered is answered
-      // here, as a call on a closed connection always was ("Faustian is not running"), and the next
-      // line tries the hub again.
+      // The hub went (it restarts with an update, or crashed), and the next line tries it again.
+      // A tool call it had not answered is answered "Faustian is not running", as a call on a closed
+      // connection always was, and never sent again: the hub may have run it already (a message
+      // sent, an agent started). The rest (initialize, tools/list, ping) only read, so they are
+      // answered here.
       hub = null;
-      const left = [...pending.values()];
-      pending.clear();
-      for (const msg of left) { runLocally(msg); }
+      for (const msg of leftOn(sock)) {
+        if (msg.method === 'tools/call') { write({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: NOT_RUNNING }], isError: true } }); } else { runLocally(msg); }
+      }
     });
   });
 }
@@ -100,9 +119,9 @@ function route(msg) {
   if (msg.method === 'initialize' && msg.params && typeof msg.params === 'object') { init = msg.params; }
   queue = queue.then(async () => {
     // (A Link connection made while the hub was away is kept: a call may still be on its way there.)
-    if (!hub && !oldHub) { hub = await join(); }
+    if (!hub && !oldHub && Date.now() >= silentUntil) { hub = await join(); }
     if (!hub) { runLocally(msg); return; }
-    if (msg.id !== undefined && msg.id !== null) { pending.set(keyOf(msg.id), msg); }
+    if (msg.id !== undefined && msg.id !== null) { pending.set(keyOf(msg.id), { msg, sock: hub }); }
     hub.write(JSON.stringify({ t: 'mcp', m: msg }) + '\n');
   });
 }

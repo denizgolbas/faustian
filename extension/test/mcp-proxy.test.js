@@ -20,10 +20,12 @@ const HEAVY = ['link/ops.js', 'link/client.js', 'mcp-server/protocol.js', 'link/
 
 /**
  * A stand-in hub on the hub's socket: `features` in its welcome; it answers Link calls with
- * `answers[op]` and keeps the MCP lines it is sent (and answers only initialize).
+ * `answers[op]` (and keeps their names in `calls`) and keeps the MCP lines it is sent (and answers
+ * only initialize, and a tool call with `opts.toolAnswer` written in two parts). `opts.silent`: it
+ * never says welcome. `opts.dropOn`: it closes the connection when it gets that MCP method.
  */
-function fakeHub(features, answers = {}) {
-  const hub = { lines: [], hellos: [], conns: new Set() };
+function fakeHub(features, answers = {}, opts = {}) {
+  const hub = { lines: [], hellos: [], calls: [], conns: new Set() };
   hub.server = net.createServer((conn) => {
     hub.conns.add(conn);
     conn.on('close', () => hub.conns.delete(conn));
@@ -35,12 +37,21 @@ function fakeHub(features, answers = {}) {
       while ((at = buffer.indexOf('\n')) >= 0) {
         const m = JSON.parse(buffer.slice(0, at));
         buffer = buffer.slice(at + 1);
-        if (m.t === 'hello') { hub.hellos.push(m); conn.write(JSON.stringify({ t: 'welcome', protocol: 3, features, client: 'c1' }) + '\n'); }
+        if (m.t === 'hello') { hub.hellos.push(m); if (!opts.silent) { conn.write(JSON.stringify({ t: 'welcome', protocol: 3, features, client: 'c1' }) + '\n'); } }
         if (m.t === 'mcp') {
           hub.lines.push(m.m);
+          if (opts.dropOn === m.m.method) { conn.destroy(); return; }
+          if (opts.toolAnswer && m.m.method === 'tools/call') {
+            // Cut inside a character, and sent apart, so the server gets the halves as two chunks.
+            const bytes = Buffer.from(JSON.stringify({ t: 'mcp', m: { jsonrpc: '2.0', id: m.m.id, result: { content: [{ type: 'text', text: opts.toolAnswer }] } } }) + '\n', 'utf8');
+            let cut = bytes.length >> 1;
+            while ((bytes[cut] & 0xc0) !== 0x80) { cut++; }
+            conn.write(bytes.subarray(0, cut));
+            setTimeout(() => conn.write(bytes.subarray(cut)), 100);
+          }
           if (m.m.method === 'initialize') { conn.write(JSON.stringify({ t: 'mcp', m: { jsonrpc: '2.0', id: m.m.id, result: { protocolVersion: m.m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'faustian' } } } }) + '\n'); }
         }
-        if (m.t === 'call') { const a = answers[m.op]; conn.write(JSON.stringify({ t: 'result', id: m.id, ...(a ? { ok: true, data: a } : { ok: false, error: `no ${m.op} here` }) }) + '\n'); }
+        if (m.t === 'call') { hub.calls.push(m.op); const a = answers[m.op]; conn.write(JSON.stringify({ t: 'result', id: m.id, ...(a ? { ok: true, data: a } : { ok: false, error: `no ${m.op} here` }) }) + '\n'); }
       }
     });
   });
@@ -69,6 +80,45 @@ async function main() {
   check('...and its tools come from the caller\'s grants', JSON.stringify(await onOld.tools()) === JSON.stringify(['list_chats', 'read_chat', 'send_message', 'stop', 'wait_reply'].concat(['list_accounts', 'list_machines', 'list_projects']).sort()), await onOld.tools());
   onOld.close();
   await old.close();
+
+  // ---- a hub that closes the connection on a tool call but is still there: the call is not sent again
+  // (the hub may have run it: a message sent twice, two agents started), and is answered as on a closed connection.
+  const dropping = fakeHub(['mcp', 'mcpServe'], { whoami: { role: 'chat', grants: ['read', 'message'] }, 'chat.send': { status: 'sent' } }, { dropOn: 'tools/call' });
+  await dropping.listen();
+  const once = client({ FAUSTIAN_CHAT_TOKEN: AGENT_TOKEN });
+  const dropped = await once.call('send_message', { chat: 'Temel', text: 'only once' });
+  await sleep(300);
+  check('a tool call the hub dropped is answered "Faustian is not running"', !dropped.ok && /Faustian is not running/.test(dropped.text), dropped.text);
+  check('...and never sent again, to the hub or over a Link connection', dropping.lines.filter((m) => m.method === 'tools/call').length === 1 && dropping.calls.length === 0, [dropping.lines.map((m) => m.method), dropping.calls]);
+  const listedAfterDrop = once.request('tools/list', {});
+  for (let i = 0; i < 50 && !dropping.lines.some((m) => m.method === 'tools/list'); i++) { await sleep(50); }
+  check('...and the next line goes to the hub again', dropping.lines.filter((m) => m.method === 'tools/list').length === 1, dropping.lines.map((m) => m.method));
+  await dropping.close();
+  check('...and a list the hub left unanswered is answered here', (await listedAfterDrop).result.tools.length > 0);
+  once.close();
+
+  // ---- a hub that takes the connection but never says welcome (it hangs): the server does not wait on it
+  const silent = fakeHub(['mcp', 'mcpServe'], {}, { silent: true });
+  await silent.listen();
+  const patient = client({ FAUSTIAN_CHAT_TOKEN: AGENT_TOKEN });
+  const startedAt = Date.now();
+  const silentInit = await Promise.race([patient.init(), sleep(8000).then(() => null)]);
+  check('with a hub that never welcomes, initialize is answered all the same, in a few seconds', silentInit && silentInit.result && silentInit.result.serverInfo.name === 'faustian' && Date.now() - startedAt < 6000, Date.now() - startedAt);
+  const quick = Date.now();
+  await patient.request('ping', {});
+  check('...and the next lines do not wait on it again', Date.now() - quick < 1000 && silent.hellos.length === 1 && silent.lines.length === 0, [Date.now() - quick, silent.hellos.length]);
+  patient.close();
+  await silent.close();
+
+  // ---- a long answer in any language, in chunks cut inside a character: it arrives whole
+  const text = 'Çağrı şöyle dedi: ğüşıöç — 日本語 ✓ '.repeat(3000);
+  const chunky = fakeHub(['mcp', 'mcpServe'], {}, { toolAnswer: text });
+  await chunky.listen();
+  const reader = client({ FAUSTIAN_CHAT_TOKEN: AGENT_TOKEN });
+  const long = await reader.call('read_chat', { chat: 'Temel' });
+  check('a long answer cut inside a character comes through whole', long.text === text, long.text.length);
+  reader.close();
+  await chunky.close();
 
   // ---- a hub that goes in the middle of a call, then comes back
   const going = fakeHub(['mcp', 'mcpServe']);

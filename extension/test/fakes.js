@@ -340,6 +340,8 @@ function mcpClient(env = {}, home = HOME, nodeArgs = []) {
   let buffer = '';
   let next = 1;
   child.stderr.on('data', (d) => { stderr += d; });
+  // (A character cut between two chunks stays whole.)
+  child.stdout.setEncoding('utf8');
   child.stdout.on('data', (d) => {
     buffer += d;
     let at;
