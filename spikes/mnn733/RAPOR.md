@@ -12,8 +12,8 @@ ve `spikes/s4/fuzz`. İki PR hâlinde teslim edilir; bu dosya ikisini de kapsar.
 
 | Ölçüt | Sonuç |
 |---|---|
-| ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI işi kuyrukta kaldı (§6) |
-| ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Bu maddeye düşen kısmı karşılandı; kutu işaretlenmedi.** T-0.3'ün "04 §8 listesinin sayıları" yarısı ED-S4-11'in (jb9f44) işi ve yok. Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (51.332 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
+| ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI'da hiç koşmadı (§6) |
+| ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Bu maddeye düşen kısmı karşılandı; kutu işaretlenmedi.** T-0.3'ün "04 §8 listesinin sayıları" yarısı ED-S4-11'in (jb9f44) işi ve yok. Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (son baş `6b90d72`'de 51.973 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
 | ED-S4-06, ED-S4-12 | İkinci PR |
 
 T-0.3'ün ikinci yarısı ("04 §8 listesinin sayıları") bu maddenin işi değil: ED-S4-11 (jb9f44).
@@ -83,17 +83,31 @@ K5'te (B ajanı, A'nın az önce yazdığı satırları yeniden yazar) beklenen 
 | A'yı reddet, `KeepLater`, B hepsini yeniden yazmış | Metin değişmez (B'nin satırı kalır), `kept = [A]`, günlüğe kayıt düşmez |
 | A'yı reddet, `KeepLater`, B yalnız ikinci satırı yeniden yazmış | A'nın kalan satırı gider, A'nın değiştirdiği özgün satır geri gelir, B'nin satırı kalır |
 
-**Karar bekleyen iki yorum** (plan §3.4 bunları tek cümleyle söylüyor, ben şöyle okudum):
+**İki yorum, karara bağlandı** (plan §3.4 bunları tek cümleyle söylüyor; koordinatör kararı plan/13, "seçmeli geri
+almada iki anlam seçimi", `6af3bbf`; deneme için geçerli, üretim maddesi başlarken yeniden bakılır):
 
-1. `KeepLater`'da tamamen yeniden yazılmış düzenlemeyi geri **almıyorum**. Sayaç modelinde bir düzenleme ya tümüyle
-   geri alınır ya hiç; A'yı geri alsaydım A'nın sildiği özgün satırlar B'nin satırlarının yanına geri gelirdi (aynı
-   kodun iki hâli alt alta). Planın `RejectMode` yorumu da "yalnız metni hâlâ görünen işlemleri geri al" diyor.
-   Bunun bedeli: A "reddedildi" sayılsa da tamponda yürürlükte kalır; B sonradan reddedilirse A'nın metni geri gelir ve
-   inceleme deposunun (ED-M1-34) o anda A'yı da geri alması gerekir. `kept` listesi bunun için var.
-2. "İçine eklenmiş" metni, eklendiği andaki komşusuna göre değil şimdiki yerine göre sayıyorum. Fark şu durumda
-   çıkar: kullanıcı A'nın hunk'ının içine yazmış, C ajanı da kullanıcının o metninin içine yazmış. Bu kuralda C, A'nın
-   bağımlısıdır (A'yı `Refuse` ile reddetmek C yüzünden sorar). Daha dar kural "C yalnız kullanıcının metnine bağlı"
-   derdi. Geniş olanı seçtim: şüphede sormak, sessizce ortada kalan metinden iyidir.
+1. `KeepLater`'da tamamen yeniden yazılmış düzenleme geri **alınmaz**, `kept` ile bildirilir. Sayaç modelinde bir
+   düzenleme ya tümüyle geri alınır ya hiç; A geri alınsaydı A'nın sildiği özgün satırlar B'nin satırlarının yanına
+   geri gelirdi. Planın `RejectMode` yorumu da "yalnız metni hâlâ görünen işlemleri geri al" diyor. Bedeli: A
+   "reddedildi" sayılsa da tamponda yürürlükte kalır; B sonradan reddedilirse A'nın metni geri gelir ve inceleme
+   deposunun (ED-M1-34) o anda A'yı da geri alması gerekir.
+2. "İçine eklenmiş" metin, eklendiği andaki komşusuna göre değil şimdiki yerine göre sayılır. Kullanıcı A'nın
+   hunk'ının içine yazmış, C ajanı da kullanıcının o metninin içine yazmışsa C, A'nın bağımlısıdır. Bu, planın
+   sözünden ("A'nın eklediği bir fragmentin içine") geniştir.
+
+**Bilinen sınırlar** (aynı karar ve #146 incelemesi):
+
+- **Kısmi yeniden yazımda özgün satır geri gelir.** `KeepLater` ile A geri alınınca A'nın sildiği metnin *tamamı*
+  döner; B yalnız bir satırı yeniden yazmışsa özgün satır B'nin satırının yanında yeniden belirir
+  (`k5_keep_later_takes_what_is_left_of_a_partly_rewritten_hunk` bunu sabitler). Tam yeniden yazımda kaçınılan "iki
+  hâl yan yana" durumunun küçüğüdür; inceleme arayüzü böyle hunk'ları göstermelidir.
+- **`Cascade` C ajanının düzenlemesini de geri alabilir.** 2. yorum yüzünden, A reddedilince yalnız kullanıcının
+  metninin içine yazmış (A'nın fragmentlerine hiç dokunmamış) C'nin düzenlemesi de zincire girer. `Refuse`'da etkisi
+  yalnız fazladan bir sorudur. Bu yüzden `Cascade` hiçbir yerde varsayılan olmamalı; geri alınanlar her zaman
+  `UndoReport::cascaded` içindedir.
+- **Modellenmeyen:** plandaki "başka bir ajan ya da hâlâ Bekleyen başka bir değişiklik seti" ayrımı `kod_text`'te
+  yok. Kullanıcı olmayan her yazar engeller (`Disk`, `Lsp` ve hunk'ı çoktan kabul edilmiş ajan dahil); kendi metni
+  sonradan silinmiş ama yürürlükteki düzenleme de bağımlı sayılır. Hunk durumuna göre süzmek inceleme katmanının işi.
 
 ### 1.4 vpqs1k incelemesinden taşınan bulgular
 
@@ -140,7 +154,10 @@ gezerek yanıtlar; tamponla ortak kodu yok.
 | 23 birim test | — | — | K3, K4 (üç kipte), K5 (beş durum, §1.3 tablosu), K14, K15; içine ekleme bağımlılığı; zincirin geçişliliği; transaction; 100 imleç; inceleme ile kullanıcı geri almasının birlikte çalışması; argüman denetimi; anlık görüntünün kendi sayaçları; reddedilen metindeki çapa; büyük metnin taşınması; `apply`'ın dört ret testi; yabancı çapa |
 
 **Testler hata yakalıyor mu (elle mutasyon, 16 deneme; her biri kodu bozup `undo_tests`'i 150 durumla koşmak):**
-16'sı da yakalandı.
+16'sı da yakalandı. **Günlüğün tamamı saklanmadı:** betiğin kayıtlı çıktısı (`logs/local-mutations-undo.txt`) 13
+bozmayı gösterir; ilk hâli derlenmeyen üç bozmanın (aşağıda 1., 8. ve 16. satır) yeniden koşusunun çıktısı dosyaya
+yazılmadı, o üç satır terminalden okunan sonuçtur. Bağımsız kanıt: #146 inceleyicisi kendi 7 mutasyonunu denedi,
+7'si de yakalandı.
 
 | Bozma | Yakalayan test sayısı |
 |---|---:|
@@ -191,8 +208,8 @@ kapsamasına göre küme örtüsü alındı (`-set_cover_merge=1 -use_counters=0
 kapsama özelliğini taşır. `fuzz/corpus/rope_edits/`; `.gitattributes` satır sonu çevirisini kapatır.
 
 **Yanlış alarm, kayda geçsin:** 60 saniyelik yerel denemenin ilki 303 saniye sürdü ve libFuzzer "slow-unit" dosyası
-yazdı (bir girdi 255 sn). Sebep kod değil: o sırada dizüstünün kapağı kapatılmış, makine uyumuş (`pmset -g log`:
-20:34:02Z "Clamshell Sleep", 258 sn; libFuzzer duvar saatiyle ölçer). Aynı girdi kararlı sürüm derlemesinde 5 ms,
+yazdı (bir girdi 255 sn). Sebep kod değil: o sırada makine uyumuş (güç günlüğünde 20:34:02Z'de 258 saniyelik uyku
+kaydı; libFuzzer duvar saatiyle ölçer). Aynı girdi kararlı sürüm derlemesinde 5 ms,
 fuzz ikilisinde 0,5 sn sürüyor. Deneme `caffeinate -i` ile yinelendi; yukarıdaki satır o koşudur. 10 dakikalık koşu
 (20:21:49–20:31:51Z) uykudan önce bitmişti; güç günlüğünde o aralıkta uyku kaydı yok.
 
@@ -211,6 +228,12 @@ yalnız `libfuzzer-sys` için ve yalnız fuzz çalışma alanında serbest. Buna
   `cargo fetch --locked` (kilit dosyası değişmek zorundaysa hata verir), koşudan sonra
   `git diff --exit-code fuzz/Cargo.lock` (derleme dosyaya dokunduysa hata verir).
 - Nightly tarihli sürüme sabit: `nightly-2026-12-24`.
+
+**Kilit denetimi ilk koşusunda bir şey yakaladı.** `39c2ab0` başındaki koşuda fuzz işi bu yeni adımda kırmızı oldu
+("cannot update the lock file … because --locked was passed"). Dal kesildikten sonra `v3`'e giren #134, `kod_rope`'a
+doğrudan `rayon` bağımlılığı eklemişti; PR'ın `v3` ile birleşiminde `fuzz/Cargo.lock` eskiydi. Ondan önceki bütün
+fuzz koşuları (yerel ve CI) kilitsiz olduğu için bunu sessizce çözüyordu. `v3` dala birleştirildi ve kilit dosyası
+yeniden üretildi (tek satır, `6b90d72`).
 
 ## 4. CI
 
@@ -237,25 +260,41 @@ işletim sisteminde koşar.
 
 ## 6. CI ve yerel koşular
 
-Hepsi GitHub'ın ücretsiz barındırdığı koşucular; referans makine yok. Commit `050111e`, PR #146 (PR koşuları bu
-commit'in `v3` ile birleşimini, elle başlatılan koşu commit'in kendisini dener).
+Hepsi GitHub'ın ücretsiz barındırdığı koşucular; referans makine yok. PR koşuları başın `v3` ile birleşimini, elle
+başlatılan koşular başın kendisini dener. Hangi sayı hangi koşudan, açıkça:
+
+**Son baş `6b90d72`** (`v3` birleştirilmiş, fuzz lisans ve kilit denetimleriyle; inceleme bu başta kabul etti):
 
 | Koşu | Ne | Ubuntu 24.04 (x86_64) | Windows 2025 (x86_64) | macOS 15 (arm64) |
 |---|---|---|---|---|
-| [51666555565](https://github.com/denizgolbas/faustian/actions/runs/51666555565) (`s4-kod-undo`, PR) | Geri alma testleri, sürüm, özellik başına 10.000 durum (27 test) | yeşil, 28,8 sn | yeşil, 36,6 sn | **koşmadı** (iş kuyrukta kaldı) |
+| [51671134343](https://github.com/denizgolbas/faustian/actions/runs/51671134343) (`s4-kod-undo`, PR) | Geri alma testleri, sürüm, özellik başına 10.000 durum (27 test) | yeşil, 32,3 sn | yeşil, 30,4 sn | **koşmadı** (iş kuyrukta) |
 | aynı | Corpus (88 girdi) + 75.000 uydurma girdi, kararlı Rust | yeşil | yeşil | koşmadı |
-| aynı | Fuzz 60 sn (PR hattı), nightly | **çökme yok**, 8.049 koşu, 1.087 yeni girdi | — (hedef yalnız Linux'ta koşar) | — |
-| [51667734822](https://github.com/denizgolbas/faustian/actions/runs/51667734822) (`s4-kod-undo`, elle, `seconds=600`) | Fuzz 10 dakika, nightly | **çökme yok**, 51.332 koşu, 1.814 yeni girdi | — | — |
-| [51666555607](https://github.com/denizgolbas/faustian/actions/runs/51666555607) (`s4-kod`) | Derleme, hata ayıklama testleri (corpus dahil), fmt, clippy, cargo-deny | yeşil | yeşil | koşmadı |
-| [51666555513](https://github.com/denizgolbas/faustian/actions/runs/51666555513) (`s4-kod-text`) | Bütün `kod_text` testleri sürümde ×20 | yeşil | yeşil | koşmadı |
+| aynı | Fuzz alanının `cargo deny`'si, kilit denetimi, fuzz 60 sn (PR hattı) | **çökme yok**, 5.696 koşu, 1.012 yeni girdi | — (hedef yalnız Linux'ta koşar) | — |
+| [51671925477](https://github.com/denizgolbas/faustian/actions/runs/51671925477) (`s4-kod-undo`, elle, `seconds=600`) | Fuzz 10 dakika, nightly | **çökme yok**, 51.973 koşu, 1.779 yeni girdi | — | — |
+| [51671134366](https://github.com/denizgolbas/faustian/actions/runs/51671134366) (`s4-kod`) | Çalışma alanının tamamı: derleme, hata ayıklama testleri (corpus dahil), fmt, clippy, cargo-deny | yeşil | yeşil | koşmadı (kuyrukta) |
+| [51671134351](https://github.com/denizgolbas/faustian/actions/runs/51671134351) (`s4-kod-text`) | Bütün `kod_text` testleri sürümde ×20 | yeşil | yeşil | koşmadı (kuyrukta) |
 
-Ham özetler: `logs/ci-51666555565-050111e/`, `logs/ci-51667734822-050111e/`.
+**Önceki başlar** (kod aynı; fark rapor, günlükler, fuzz kapısı ve `v3`'ten gelenler):
 
+| Baş | Koşu | Sonuç |
+|---|---|---|
+| `39c2ab0` | 51670531265 (`s4-kod-undo`, PR) | Fuzz işi **kilit denetiminde kırmızı** (§3); fuzz koşmadı. Koşu sonraki push ile iptal oldu |
+| `050111e` | [51666555565](https://github.com/denizgolbas/faustian/actions/runs/51666555565) (`s4-kod-undo`, PR) | Geri alma testleri Ubuntu 28,8 sn, Windows 36,6 sn, yeşil. Fuzz 60 sn: çökme yok, 8.049 koşu, 1.087 yeni girdi (kilit denetimi yokken) |
+| `050111e` | [51667734822](https://github.com/denizgolbas/faustian/actions/runs/51667734822) (elle, `seconds=600`) | Fuzz 10 dakika: çökme yok, 51.332 koşu, 1.814 yeni girdi. Bu koşu `v3`'ün `kod_rope` değişikliğinden (#134) **önceki** kodu denedi; o yüzden `6b90d72`'de yinelendi (yukarıda) |
+| `050111e` | 51666555607 (`s4-kod`), 51666555513 (`s4-kod-text`) | Ubuntu ve Windows yeşil |
+| ilk push | 51666410168 (`s4-kod-undo`, PR) | Fuzz işi 25 saniyede **kırmızı**: hazır `cargo-fuzz` ikilisi musl için derlenmiş, varsayılan hedefi de musl alıyor, sanitizer orada bağlanmıyor. İş artık `--target x86_64-unknown-linux-gnu` veriyor |
+
+Ham özetler: `logs/ci-51671134343-6b90d72/`, `logs/ci-51671925477-6b90d72/`, `logs/ci-51666555565-050111e/`,
+`logs/ci-51667734822-050111e/`.
+
+- **macOS CI'da hiç koşmadı.** Önceki başların PR koşularındaki macOS işleri **iptal oldu** (`s4-kod-undo` ve
+  `s4-kod-text` koşuları yeni push gelince iptal edildi; koşucu hiç atanmamıştı; `s4-kod`'un eski koşusundaki macOS
+  işi ise hâlâ kuyrukta). `6b90d72`'deki macOS işleri bu satır yazılırken kuyruktaydı. Hiçbiri yeşil diye yazılmadı.
 - macOS için tek kanıt yerel koşulardır (Apple M5, macOS arm64): geri alma testleri 10.000 durumla yeşil
-  (`logs/local-undo-release.txt`), fuzz 10 dakika çökmesiz (`logs/local-fuzz-10min.txt`). macOS CI işleri bu raporun
-  yazıldığı anda hâlâ kuyruktaydı; yeşil diye yazılmadı.
-- İlk PR koşusunda fuzz işi 25 saniyede **kırmızıydı**: hazır `cargo-fuzz` ikilisi musl için derlenmiş, varsayılan
-  hedefi de musl alıyor, sanitizer orada bağlanmıyor. İş artık `--target x86_64-unknown-linux-gnu` veriyor
-  (commit `050111e`). Nightly ve `cargo-fuzz` ücretsiz koşucuda çalışıyor.
-- CI'daki fuzz hızı yerelden düşük (85 koşu/sn'ye karşı 741): koşucu 4 çekirdekli ve hedef her girdide tamponun bütün
+  (`logs/local-undo-release.txt`), fuzz 10 dakika çökmesiz (`logs/local-fuzz-10min.txt`). Yerel koşular `v3`
+  birleştirilmeden önceki koddandır; birleşimden sonra yerelde geri alma, corpus ve `kod_rope` testleri ile 20
+  saniyelik fuzz yinelendi (yeşil), 10 dakikalık yerel koşu yinelenmedi.
+- "Özellik başına 10.000 durum" iş akışındaki `KOD_TEXT_CASES_X=25` × 400'den gelir; günlükler durum sayısını basmaz.
+- CI'daki fuzz hızı yerelden düşük (86 koşu/sn'ye karşı 741): koşucu 4 çekirdekli ve hedef her girdide tamponun bütün
   değişmezlerini denetliyor. Çökme aramak için yeterli; hız ölçütü değil.
+
