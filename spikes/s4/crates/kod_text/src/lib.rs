@@ -1,8 +1,8 @@
 //! `kod_text`: a text buffer as a tree of fragments, with anchors, author-tagged operations and a
 //! Lamport clock.
 //!
-//! Design: plan/04-editor-core-deep.md §2.2. No GPUI here (§1). Written for spike S4 (ED-S4-04) on
-//! top of `kod_rope`. Transactions, undo and `apply_at` are ED-S4-05/06 and are not here.
+//! Design: plan/04-editor-core-deep.md §2.2. No GPUI here (§1). Written for spike S4 on top of
+//! `kod_rope`: the buffer and anchors are ED-S4-04, transactions and selective undo ED-S4-05.
 //!
 //! # The model
 //!
@@ -31,10 +31,26 @@
 //! insertion: right after the character on the left of the cursor), before any tombstones at that
 //! spot. A replacement therefore sits right after the text it replaced.
 //!
+//! # Undo
+//!
+//! Undo never removes anything either. Each edit has an *undo count*, and text is visible when the
+//! edit that inserted it is in force (even count) and every edit that deleted it is undone (odd
+//! count). So any edit can be undone or redone at any time, in any order, whoever else edited in
+//! between: rejecting an agent's hunk hides the agent's text and brings back what it replaced,
+//! and leaves what the user typed inside it. An undo is itself an [`Operation`] in the log.
+//!
+//! - [`Buffer::start_transaction`] / [`Buffer::end_transaction`] group edits into one step.
+//! - [`Buffer::undo`] / [`Buffer::redo`] are the user's Cmd-Z: only [`Author::User`] transactions.
+//! - [`Buffer::undo_ops`], [`Buffer::undo_transaction`] and [`Buffer::redo_ops`] are review:
+//!   reject and un-reject. What happens when another agent's edit stands on the rejected one is
+//!   the [`RejectMode`].
+//!
 //! # Limits of the spike
 //!
 //! - History is one line: [`Buffer::apply`] takes operations only in the order they were made.
 //!   Merging concurrent operations from two writers is out of scope (the app has one writer).
+//! - Transactions are not in the log: a buffer that replays a log sees one transaction per edit.
+//!   The user's undo has no time grouping yet (the 300 ms rule is ED-M1-03).
 //! - Tombstones are never dropped (`compact` is later work), so memory grows with deletions.
 //! - A buffer's base text and the new text of one operation must each be under 4 GiB.
 
@@ -43,11 +59,17 @@ mod author;
 mod buffer;
 mod clock;
 mod fragment;
+#[doc(hidden)]
+pub mod fuzzing;
+mod history;
 mod operation;
 mod order_key;
+mod undo;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 
 pub use anchor::{Anchor, ToOffset, ToPoint};
 pub use author::{AgentRef, Author, AuthorId, ChangeSetId, ChatId, LspEditKind};
@@ -55,9 +77,11 @@ pub use author::{AgentRef, Author, AuthorId, ChangeSetId, ChatId, LspEditKind};
 pub use buffer::FragmentInfo;
 pub use buffer::{Buffer, BufferId, BufferSnapshot, BufferStats, Span};
 pub use clock::{LamportClock, OpId, ReplicaId, Version};
+pub use history::{Cause, TransactionId, TransactionInfo};
 pub use kod_rope as rope;
 pub use kod_rope::{Bias, Point, PointUtf16, Rope};
 pub use operation::{Applied, ApplyError, Edit, FullOffset, Operation, Patch};
+pub use undo::{RedoReport, RejectMode, UndoConflict, UndoError, UndoReport};
 
 // §1: every public core type is Send + Sync, except `Buffer`, which is Send only by contract (it
 // has one owner thread). Nothing in it stops it from being Sync, so only Send is asserted.

@@ -12,7 +12,7 @@ Komutları bu dizinde çalıştırın.
 |---|---|---|
 | `kod_sum_tree` | `gpui_sum_tree` 0.3.0'ın (Apache-2.0) değiştirilmeden içe alınmış hâli + ince yeniden dışa aktarım; `NOTICE` burada | ED-S4-01 (bu iş) |
 | `kod_rope` | parçalı rope, `TextSummary`, dönüşümler | ED-S4-02 |
-| `kod_text` | fragment ağacı, `Anchor`, yazarlı işlemler | ED-S4-04 |
+| `kod_text` | fragment ağacı, `Anchor`, yazarlı işlemler; transaction ve seçmeli geri alma | ED-S4-04, ED-S4-05 |
 | `kod_select` | çoklu imleç | ED-S4-07 |
 | `kod_bigfile` | büyük dosya görüntüleyici çekirdeği (`pread`) | ED-S4-09 |
 
@@ -42,4 +42,8 @@ scripts/verify-vendor.sh         # içe alınan paket crates.io'dakiyle bayt bay
 - Vendored paketin kendi `Cargo.toml`'undaki `resolver = "2"` için cargo bir uyarı basar
   ("resolver for the non root package will be ignored"). Dosyayı değiştirmediğimiz için zararsız ve beklenen.
 
-CI: `.github/workflows/s4-kod.yml` (macOS, Windows, Linux).
+`fuzz/` ayrı bir çalışma alanıdır (ED-S4-10; nightly ve `cargo-fuzz` ister, `crates/*` üyesi değildir):
+`cargo +nightly fuzz run rope_edits -- -max_total_time=60`. Corpus `fuzz/corpus/rope_edits/` altında depodadır ve
+`cargo test -p kod_text --test fuzz_corpus` ile kararlı Rust'ta da koşar.
+
+CI: `.github/workflows/s4-kod.yml` (macOS, Windows, Linux); geri alma testleri ve fuzz: `s4-kod-undo.yml`.

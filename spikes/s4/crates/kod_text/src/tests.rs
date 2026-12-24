@@ -817,7 +817,10 @@ fn many_ranges_are_one_operation_with_one_id() {
         new_text,
         author,
         ..
-    } = &buffer.operations()[before];
+    } = &buffer.operations()[before]
+    else {
+        panic!("an edit is logged as an Edit");
+    };
     assert_eq!((*id, *author), (applied.id, user));
     assert_eq!((ranges.len(), new_text.len()), (3, 3));
     // Every typed char belongs to that one operation; anchors tell them apart by offset.
@@ -1063,7 +1066,7 @@ fn apply_refuses_what_is_not_the_next_operation() {
     ));
     assert_eq!(target.text(), "aXbc");
 
-    let Operation::Edit { id, version, .. } = ops[1].clone();
+    let (id, version) = (ops[1].id(), ops[1].version());
     // Hand-made operations on the right state: (start, end) full offsets and their texts.
     let edit = |id, author, ranges: &[(usize, usize)], texts: &[&str]| Operation::Edit {
         id,
