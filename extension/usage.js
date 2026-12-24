@@ -75,7 +75,7 @@ async function readStatus(account, opts = {}) {
     else if (account.tool === 'codex') { codex(account, status); }
     else if (account.tool === 'antigravity') { await antigravity(status, opts); }
     else if (account.tool === 'grok') { await grok(account, status, opts); }
-    else if (account.tool === 'opencode') { opencode(account, status); }
+    else if (account.tool === 'opencode') { await opencode(account, status, opts); }
     else if (account.tool === 'deepseek') { await deepseek(account, status, opts); }
     else { gemini(account, status); }
   } catch {
@@ -387,16 +387,52 @@ async function grok(account, s, opts) {
 /**
  * OpenCode keeps one sign-in per model provider in `auth.json` in its data folder (for a separate
  * account: the `opencode` folder inside the account directory, which is its XDG_DATA_HOME). It runs
- * without any sign-in too, on its free models, so it always counts as ready.
+ * without any sign-in too, on its free models; with no key the card is not signed in, but usable. A key saved for
+ * OpenCode Zen (the `opencode` provider) is used for every Zen model, the free ones too: a key Zen
+ * refuses makes every turn fail with "Invalid credential", so such a card is not signed in.
+ * @param {{force?: boolean, fetch?: typeof fetch}} [opts] `fetch`: tests only.
  */
-function opencode(account, s) {
+async function opencode(account, s, opts = {}) {
   const dir = account.isDefault ? account.directory : path.join(account.directory, 'opencode');
-  const providers = Object.keys(readJSON(path.join(dir, 'auth.json')) || {});
-  s.auth = 'ok';
+  const auth = readJSON(path.join(dir, 'auth.json')) || {};
+  const providers = Object.keys(auth);
+  // No provider signed in (a card whose sign-in never finished, or every key logged out): not signed
+  // in, though the free models still run; the note says so.
+  s.auth = providers.length ? 'ok' : 'missing';
   s.empty = providers.length === 0;
   s.plan = providers.length > 3 ? `${providers.slice(0, 3).join(', ')} +${providers.length - 3}` : providers.join(', ') || null;
   // Each provider bills on its own; OpenCode has no overall limit to show.
   s.note = s.empty ? 'freeModelsOnly' : 'usageNotAvailable';
+  const zen = auth.opencode;
+  const key = zen && zen.type === 'api' && typeof zen.key === 'string' ? zen.key : '';
+  if (key && await zenRefuses(account, key, opts)) { s.auth = 'expired'; s.note = 'ocKeyRejected'; }
+}
+
+/** Last answer of OpenCode Zen per card and key, so a redraw of the panel does not ask again each time. */
+const zenReads = new Map();
+const ZEN_INTERVAL = 10 * 60 * 1000;
+
+/**
+ * Whether OpenCode Zen refuses a key. Asked with an empty request, which Zen turns down before any
+ * model runs: 401 "Invalid credential" for a key it does not know, a 400 about the request for one
+ * it takes. Nothing is spent. Offline or any other answer: not refused (the turn will say).
+ */
+async function zenRefuses(account, key, opts) {
+  const fingerprint = crypto.createHash('sha256').update(key).digest('hex');
+  const cached = zenReads.get(account.id);
+  if (cached && cached.fingerprint === fingerprint && !opts.force && Date.now() - cached.at < ZEN_INTERVAL) { return cached.refused; }
+  let refused = false;
+  try {
+    const response = await (opts.fetch || fetch)('https://opencode.ai/zen/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(15000),
+    });
+    refused = response.status === 401 || response.status === 403;
+  } catch { /* offline: not known to be refused */ }
+  zenReads.set(account.id, { fingerprint, at: Date.now(), refused });
+  return refused;
 }
 
 // ---- DeepSeek ----

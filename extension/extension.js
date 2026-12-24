@@ -1608,6 +1608,9 @@ async function signIn(account) {
   terminal.show();
   terminal.sendText(win ? `$env:${TOOLS[account.tool].env}=${quoted}; ${TOOLS[account.tool].login}` : `${TOOLS[account.tool].env}=${quoted} ${TOOLS[account.tool].login}`);
   watchSignIn(account);
+  // OpenCode asks which provider: its free models need no key at all, and a DeepSeek key typed into
+  // OpenCode Zen's slot makes every Zen model fail, so the way is said before anything is typed.
+  if (account.tool === 'opencode') { vscode.window.showInformationMessage(t('ocLoginHint')); }
 }
 
 /**
@@ -2859,6 +2862,8 @@ function activate(context) {
   AgentSession.log = log;
   // A new chat of an account whose balance is used up starts on a free model (balance.js).
   AgentSession.balanceOf = (account) => statuses.get(account.id) || null;
+  // A provider refused a card's saved key in a chat: its status is read again (no longer signed in).
+  AgentSession.onCredentialRejected = () => { refreshUsage(true); };
   // Agents learn that the user has a preview beside the chat, so that they point at files there
   // instead of opening them in another app.
   // Agents with the `faustian` server also learn that they can reach the other agents with it.

@@ -276,7 +276,9 @@ async function answer(m) {
           const st = host.statusOf ? host.statusOf(a.id) : null;
           // A zero balance is said in words too (list_accounts): the account stays usable on free models.
           const line = balance.line(st, { lang: 'en', tool: a.tool });
-          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}) };
+          // Not signed in: why, and what to do, in words an agent can pass on (list_accounts).
+          const why = st && st.auth !== 'ok' && st.note ? (require('../i18n').tables().en || {})[st.note] : '';
+          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}), ...(why ? { signInNote: why } : {}) };
         }) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.

@@ -384,7 +384,10 @@ class AgentSession {
         // Out of balance or credit: a card with the way on instead of the provider's raw words.
         if (!err || err.code !== 'AGENT_EXITED') {
           const why = err && (err.message || (err.data && JSON.stringify(err.data)));
-          if (balance.isBalanceError(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`)) { this.balanceFailed(why, text); } else { this.append({ kind: 'notice', text: t('error', err && err.message) }); }
+          if (balance.isBalanceError(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`)) { this.balanceFailed(why, text); } else {
+            this.append({ kind: 'notice', text: t('error', err && err.message) });
+            this.credentialRejected(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`);
+          }
         }
         used(null, 'error');
         // A turn cut short because the agent's process exited stays failed (exited() set it).
@@ -759,6 +762,21 @@ class AgentSession {
     this.waiters.delete(itemId);
     if (resolve) { resolve(optionId); }
     if (!this.waiters.size && this.state === 'permission') { this.setState('running'); }
+  }
+
+  /**
+   * A turn of an OpenCode-based card failed because a provider refused the saved key ("Invalid
+   * credential"): the chat says what to do, and the card's status is read again, so it shows as not
+   * signed in. A key saved for OpenCode Zen is used even for its free models.
+   */
+  credentialRejected(text) {
+    if (!['opencode', 'deepseek'].includes(this.account.tool) || !/invalid credential|authentication_error|invalid api key|\b401\b|unauthori[sz]ed/i.test(String(text || ''))) { return false; }
+    const model = (this.options.find((o) => o.category === 'model') || {}).current || '';
+    const zen = /^opencode\//i.test(model) || (this.account.tool === 'opencode' && !model);
+    this.append({ kind: 'notice', text: t(zen ? 'ocKeyRejected' : this.account.tool === 'deepseek' ? 'dsKeyInvalid' : 'signInExpired') });
+    AgentSession.log('credential refused', { chat: this.nickname, account: this.account.id, zen });
+    try { AgentSession.onCredentialRejected(this.account); } catch { /* only a refresh */ }
+    return true;
   }
 
   /** Changes one of the agent's settings (model, effort, mode). */
@@ -1206,6 +1224,9 @@ AgentSession.balanceOf = () => null;
 
 /** What Faustian adds to an agent's instructions when a chat opens (given the session); set by the extension. */
 AgentSession.systemNote = () => '';
+
+/** A provider refused an account's saved key (see credentialRejected); the extension reads its status again. */
+AgentSession.onCredentialRejected = () => {};
 
 /** Writes to the extension's log; set by the extension. */
 AgentSession.log = () => {};
