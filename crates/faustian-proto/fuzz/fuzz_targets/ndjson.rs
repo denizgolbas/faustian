@@ -2,7 +2,9 @@
 //! - the decoder never panics, and gives the same results however the bytes are cut (but the
 //!   `len` of a line refused before its newline, which is the bytes read so far);
 //! - a fatal error comes once, and nothing after it;
-//! - every message it reads is written back and read again as the same message;
+//! - every message it reads is written back and read again as the same message, but one holding
+//!   a value read as `Unknown` (a newer peer's word), which the writer refuses and leaves no
+//!   bytes for;
 //! - `detect` never panics on the first bytes.
 #![no_main]
 
@@ -67,7 +69,16 @@ fuzz_target!(|data: &[u8]| {
             continue;
         }
         let mut line = Vec::new();
-        ndjson::encode(&m, &mut line).expect("a message read is a message written");
+        match ndjson::encode(&m, &mut line) {
+            Ok(()) => {}
+            // A newer peer's word (a role, a code) is read as Unknown and never written back.
+            Err(CodecError::NotSendable(_)) => {
+                assert!(format!("{m:?}").contains("Unknown"), "not written: {m:?}");
+                assert!(line.is_empty(), "half-written");
+                continue;
+            }
+            Err(e) => panic!("a message read is a message written: {e}"),
+        }
         assert_eq!(line.iter().filter(|b| **b == b'\n').count(), 1);
         let again = read(&line, line.len(), usize::MAX >> 1);
         assert_eq!(again, vec![Ok(m)], "a message changed on the way back");

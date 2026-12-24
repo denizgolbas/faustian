@@ -2,7 +2,9 @@
 //! into reads of a size the input picks:
 //! - the decoder never panics, and gives the same results however the bytes are cut;
 //! - a fatal error comes once, and nothing after it;
-//! - every frame it reads (but an unknown kind) is written back and read again as the same frame;
+//! - every frame it reads (but an unknown kind, or a message holding a value read as `Unknown`,
+//!   which the writer refuses and leaves no bytes for) is written back and read again as the same
+//!   frame;
 //! - `detect` never panics on the first bytes.
 #![no_main]
 
@@ -60,7 +62,16 @@ fuzz_target!(|data: &[u8]| {
             continue;
         }
         let mut out = Vec::new();
-        frame::encode(&f, &mut out).expect("a frame read is a frame written");
+        match frame::encode(&f, &mut out) {
+            Ok(()) => {}
+            // A newer peer's word (a role, a code) is read as Unknown and never written back.
+            Err(CodecError::NotSendable(_)) => {
+                assert!(format!("{f:?}").contains("Unknown"), "not written: {f:?}");
+                assert!(out.is_empty(), "half-written");
+                continue;
+            }
+            Err(e) => panic!("a frame read is a frame written: {e}"),
+        }
         let again = read(&out, out.len(), FrameDecoder::without_magic);
         assert_eq!(again, vec![Ok(f)], "a frame changed on the way back");
     }

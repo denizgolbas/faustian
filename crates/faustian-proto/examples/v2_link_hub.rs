@@ -7,8 +7,13 @@
 //! `READY <port>`, serves one connection and exits. Each message it reads is printed as
 //! `GOT <json>`, and a hello as `HELLO role=<r> speaks=<n> agreed=<n> valid=<yes|why>`.
 //!
-//! Ops: `hub.status` answers; `test.bye` closes with `bye NOT_CONNECTED` (a failed cookie);
+//! Ops: `hub.status` answers; `test.bye` closes with `bye UNAUTHENTICATED` (a failed cookie);
 //! anything else is `UNKNOWN_OP` with v2's text.
+//!
+//! With the argument `auth` it asks for the local cookie as faustiand will (CLI-0.5, plan/11
+//! §6.1): the welcome carries a nonce, and any message but `auth` closes the connection with
+//! `bye UNAUTHENTICATED`. A v2 client knows nothing of the cookie, so this shows what it does
+//! when a v3 hub refuses it.
 
 use faustian_proto::frame::{self, FrameDecoder};
 use faustian_proto::ndjson::{self, NdjsonDecoder};
@@ -21,7 +26,14 @@ fn main() -> std::io::Result<()> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     println!("READY {}", listener.local_addr()?.port());
     let (conn, _) = listener.accept()?;
-    serve(conn)
+    serve(conn, std::env::args().nth(1).as_deref() == Some("auth"))
+}
+
+fn unauthenticated() -> Msg {
+    Msg::Bye(Bye {
+        code: ErrorCode::Unauthenticated,
+        error: Some("unauthenticated: the local cookie did not match".into()),
+    })
 }
 
 enum Reader {
@@ -30,7 +42,7 @@ enum Reader {
     Frames(FrameDecoder),
 }
 
-fn serve(mut conn: TcpStream) -> std::io::Result<()> {
+fn serve(mut conn: TcpStream, auth: bool) -> std::io::Result<()> {
     let mut reader = Reader::Unknown(Vec::new());
     let mut buf = [0u8; 4096];
     loop {
@@ -102,7 +114,12 @@ fn serve(mut conn: TcpStream) -> std::io::Result<()> {
                 .expect("encode");
             };
             let mut bye = false;
+            let hello = matches!(msg, Msg::Hello(_));
             match msg {
+                _ if auth && !hello && !matches!(msg, Msg::Auth(_)) => {
+                    send(unauthenticated());
+                    bye = true;
+                }
                 Msg::Hello(h) => {
                     let raw = serde_json::to_value(Msg::Hello(h.clone())).unwrap_or(Value::Null);
                     let why = validate("Msg", Some(&raw));
@@ -133,7 +150,7 @@ fn serve(mut conn: TcpStream) -> std::io::Result<()> {
                             limits: None,
                             schema: Some(SCHEMA_HASH.into()),
                             resume: None,
-                            nonce: None,
+                            nonce: auth.then(|| "7f".repeat(32)),
                         })),
                         Err(code) => {
                             send(Msg::Bye(Bye {
@@ -155,10 +172,7 @@ fn serve(mut conn: TcpStream) -> std::io::Result<()> {
                         detail: None,
                     })),
                     "test.bye" => {
-                        send(Msg::Bye(Bye {
-                            code: ErrorCode::NotConnected,
-                            error: Some("unauthenticated: the local cookie did not match".into()),
-                        }));
+                        send(unauthenticated());
                         bye = true;
                     }
                     op => send(Msg::Result(CallResult {

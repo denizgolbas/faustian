@@ -1,12 +1,13 @@
 name: faustian-proto
 
 # HUB-10 (item s0dggk): faustian-proto's codecs.
-#   - both fuzz targets (NDJSON, framed) for 60 s each, seeded from schema/tests/samples.json, on a
-#     dated nightly confined to this job; cargo-deny on the fuzz workspace's own deny.toml (plan/13:
-#     NCSA only for libfuzzer-sys) and its lock file enforced (Linux)
+#   - both fuzz targets (NDJSON, framed) for 60 s each, seeded from schema/tests/samples.json and
+#     the inputs that once crashed them (fuzz/regressions), on a dated nightly confined to this
+#     job; cargo-deny on the fuzz workspace's own deny.toml (plan/13: NCSA only for libfuzzer-sys)
+#     and its lock file enforced (Linux)
 #   - v2's own Link client (link/client.js at the commit schema/ was exported from) against a hub
-#     on these codecs: the v2 hello is accepted, and v2 reads the welcome, results and bye
-#     (Linux, Windows)
+#     on these codecs: the v2 hello is accepted, v2 reads the welcome, results and bye, and a hub
+#     that asks for the cookie refuses it with bye UNAUTHENTICATED (Linux, Windows)
 # fmt, clippy and the Rust tests run in crates.yml; drift and golden cases in schema.yml. macOS is
 # left out: the free macOS queue does not get a runner in time.
 on:
@@ -83,12 +84,24 @@ jobs:
         working-directory: crates/faustian-proto/fuzz
         run: |
           echo "### ndjson" >> "$GITHUB_STEP_SUMMARY"
-          cargo fuzz run ndjson -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+          # The seed lines show the corpus was loaded; the tail shows the result (or the crash).
+          set +e
+          cargo fuzz run ndjson -- -max_total_time=60 > "$RUNNER_TEMP/fuzz-ndjson.log" 2>&1
+          rc=$?
+          set -e
+          { grep -E "seed corpus|INITED" "$RUNNER_TEMP/fuzz-ndjson.log"; tail -5 "$RUNNER_TEMP/fuzz-ndjson.log"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: fuzz frame
         working-directory: crates/faustian-proto/fuzz
         run: |
           echo "### frame" >> "$GITHUB_STEP_SUMMARY"
-          cargo fuzz run frame -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+          # The seed lines show the corpus was loaded; the tail shows the result (or the crash).
+          set +e
+          cargo fuzz run frame -- -max_total_time=60 > "$RUNNER_TEMP/fuzz-frame.log" 2>&1
+          rc=$?
+          set -e
+          { grep -E "seed corpus|INITED" "$RUNNER_TEMP/fuzz-frame.log"; tail -5 "$RUNNER_TEMP/fuzz-frame.log"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $rc
       - name: Cargo.lock still unchanged
         run: git diff --exit-code crates/faustian-proto/fuzz/Cargo.lock
 

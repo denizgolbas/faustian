@@ -3,7 +3,8 @@
 //!
 //! The decoder takes bytes as they arrive ([`NdjsonDecoder::push`]) and keeps a cursor, so each
 //! byte is scanned for a newline once however the line is cut: reading a line of n bytes is O(n),
-//! not O(n²) as with v2's `buf.indexOf('\n')` from the start on every chunk (`hub.js:1030`).
+//! not O(n²). (v2's hub reads the same way since `remote/lines.js`; plan/05-deep §3.1 still cites
+//! the older `hub.js:1030` scan.)
 
 use crate::Msg;
 use crate::error::CodecError;
@@ -124,8 +125,13 @@ impl NdjsonDecoder {
     }
 }
 
-/// Appends `msg` as one line (compact JSON and `\n`) to `out`. Refuses `Msg::Unknown` and a line
-/// over the protocol's limit; `out` is unchanged then.
+/// Why a message the types read cannot be written: the only serialisation error the generated
+/// types have is an `Unknown` tag or enum value (a newer peer's word, kept as `Unknown`).
+pub(crate) const UNKNOWN_VALUE: &str = "an unknown type or enum value (a newer peer's word)";
+
+/// Appends `msg` as one line (compact JSON and `\n`) to `out`. Refuses `Msg::Unknown`, a value
+/// read as `Unknown` anywhere in it (a role, a code, …: it would go out as the word `Unknown`) and
+/// a line over the protocol's limit; `out` is unchanged then.
 pub fn encode(msg: &Msg, out: &mut Vec<u8>) -> Result<(), CodecError> {
     encode_with_max(msg, out, MAX_LINE)
 }
@@ -137,13 +143,10 @@ pub fn encode_with_max(msg: &Msg, out: &mut Vec<u8>, max_line: usize) -> Result<
     }
     let from = out.len();
     // serde_json escapes control characters, so the line has no raw newline in it.
-    serde_json::to_writer(&mut *out, msg).map_err(|e| {
-        CodecError::NotSendable(if e.is_io() {
-            "write failed"
-        } else {
-            "not JSON"
-        })
-    })?;
+    if serde_json::to_writer(&mut *out, msg).is_err() {
+        out.truncate(from);
+        return Err(CodecError::NotSendable(UNKNOWN_VALUE));
+    }
     let len = out.len() - from;
     if len > max_line {
         out.truncate(from);

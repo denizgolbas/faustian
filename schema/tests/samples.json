@@ -92,7 +92,7 @@
           "defaultWindow": 32,
           "maxSubs": 64
         },
-        "schema": "636110e6a8b5a27df39f959e407798db9a5e6e80947b3e80322bf91f7943d12b",
+        "schema": "9c689dd112c6a5f4bff32b75e0de9fda3423186e5418808950019a5f7236bc2c",
         "resume": "r2"
       },
       {
@@ -136,6 +136,15 @@
         "ops": []
       },
       {
+        "t": "event",
+        "event": "x",
+        "v": 0.21360247783178374,
+        "w": 1234.5678,
+        "epoch": 5.555555555555556e+110,
+        "tiny": 5e-324,
+        "big": 1.7976931348623157e+308
+      },
+      {
         "t": "cancel",
         "id": 3
       },
@@ -152,7 +161,7 @@
       },
       {
         "t": "bye",
-        "code": "NOT_CONNECTED",
+        "code": "UNAUTHENTICATED",
         "error": "unauthenticated: the local cookie did not match"
       },
       {

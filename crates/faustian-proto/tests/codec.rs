@@ -391,6 +391,22 @@ fn detect_tells_the_framings_apart() {
     assert_eq!(detect(b"FHP\x03"), Some(Err(CodecError::BadStart)));
     assert_eq!(detect(b"GET / HTTP/1.1"), Some(Err(CodecError::BadStart)));
     assert_eq!(detect(b" FHP\x04"), Some(Err(CodecError::BadStart)));
+    // At most x-wire startMax bytes of white space are held before the framing is known.
+    let ws = |n: usize| vec![b' '; n];
+    assert_eq!(detect(&ws(wire::START_MAX)), None);
+    assert_eq!(
+        detect(&ws(wire::START_MAX + 1)),
+        Some(Err(CodecError::BadStart))
+    );
+    let mut at_max = ws(wire::START_MAX);
+    at_max.push(b'{');
+    assert_eq!(detect(&at_max), Some(Ok(Framing::Ndjson)));
+    let mut over = ws(wire::START_MAX + 1);
+    over.push(b'{');
+    assert_eq!(detect(&over), Some(Err(CodecError::BadStart)));
+    // Fatal: nothing is read after it.
+    assert!(CodecError::BadStart.is_fatal());
+    assert_eq!(CodecError::BadStart.bye_code(), None);
 }
 
 #[test]
@@ -426,6 +442,14 @@ fn protocol_agreement() {
     assert_eq!(check_welcome(&welcome(3)), Ok(3));
     assert_eq!(check_welcome(&welcome(4)), Ok(4));
     assert_eq!(check_welcome(&welcome(1)), Err(ErrorCode::Protocol));
+    // A newer hub is spoken to at this build's protocol.
+    assert_eq!(check_welcome(&welcome(9)), Ok(PROTOCOL));
+    // A role this build does not know is refused; known roles are the hub's call.
+    let mut h = hello(Some(4));
+    h.role = Role::Unknown;
+    assert_eq!(negotiate(&h), Err(ErrorCode::Protocol));
+    h.role = Role::Window;
+    assert_eq!(negotiate(&h), Ok(4));
     let ours = ["page", "bin", "credits"].map(String::from);
     let theirs = ["credits", "mcp", "page"].map(String::from);
     assert_eq!(common_features(&ours, Some(&theirs)), ["page", "credits"]);
@@ -438,8 +462,16 @@ fn the_codes_nf7db4_named_are_in_the_schema() {
     assert_eq!(ErrorCode::Refused.word(None), "not-allowed");
     assert_eq!(ErrorCode::Refused.exit(), 5);
     // A failed cookie MAC is bye NOT_CONNECTED: word unauthenticated, exit 5.
-    assert!(BYE_CODES.contains(&ErrorCode::NotConnected));
-    assert_eq!(ErrorCode::NotConnected.word(None), "unauthenticated");
+    // A failed cookie closes with its own code (plan/11 §6.1), not NOT_CONNECTED (a token the hub
+    // does not know): word unauthenticated, exit 5.
+    assert!(BYE_CODES.contains(&ErrorCode::Unauthenticated));
+    assert!(!BYE_CODES.contains(&ErrorCode::NotConnected));
+    assert_eq!(ErrorCode::Unauthenticated.word(None), "unauthenticated");
+    assert_eq!(ErrorCode::Unauthenticated.exit(), 5);
+    assert_eq!(
+        serde_json::to_string(&ErrorCode::Unauthenticated).unwrap(),
+        "\"UNAUTHENTICATED\""
+    );
     // Client states with no hub error.
     assert_eq!(ClientCode::NotRunning.word(), "not-running");
     assert_eq!(ClientCode::NotRunning.exit(), 3);
@@ -462,4 +494,183 @@ fn the_codes_nf7db4_named_are_in_the_schema() {
     let long = json!({"t": "auth", "mac": "ab".repeat(33)});
     assert_ne!(validate("Msg", Some(&long)), "");
     assert_ne!(validate("Msg", Some(&json!({"t": "auth"}))), "");
+}
+
+#[test]
+fn frames_at_exactly_the_limit_are_read_and_written() {
+    // Reader: a payload of exactly max_frame is a frame; one byte more is refused.
+    let mut d = FrameDecoder::without_magic().with_max_frame(10);
+    d.push(&[0, 0, 0, 10, 9]);
+    d.push(&[7; 10]);
+    assert_eq!(d.next_frame(), Some(Ok(Frame::Unknown { kind: 9 })));
+    assert!(!d.is_closed());
+    // Writer: a ping's payload is 8 bytes.
+    let mut out = Vec::new();
+    frame::encode_with_max(&Frame::Ping(1), &mut out, 8).unwrap();
+    assert_eq!(out.len(), FRAME_HEAD + 8);
+    assert!(matches!(
+        frame::encode_with_max(&Frame::Ping(1), &mut out, 7),
+        Err(CodecError::TooLarge { len: 8, max: 7 })
+    ));
+    assert_eq!(out.len(), FRAME_HEAD + 8, "nothing half-written");
+}
+
+#[test]
+fn encode_msg_leaves_nothing_behind_when_too_large() {
+    let mut data = Map::new();
+    data.insert("text".into(), Value::String("a".repeat(wire::MAX_FRAME)));
+    let big = Msg::Event(Event {
+        event: "x".into(),
+        sub: None,
+        seq: None,
+        data,
+    });
+    let mut out = b"kept".to_vec();
+    assert!(matches!(
+        frame::encode_msg(&big, &mut out),
+        Err(CodecError::TooLarge { .. })
+    ));
+    assert_eq!(out, b"kept");
+    let mut line = b"kept".to_vec();
+    assert!(matches!(
+        ndjson::encode(&big, &mut line),
+        Err(CodecError::TooLarge { .. })
+    ));
+    assert_eq!(line, b"kept");
+}
+
+#[test]
+fn unknown_words_are_read_but_never_written_back() {
+    // A newer peer's role and code read as Unknown; writing them would send the word `Unknown`.
+    for line in [
+        r#"{"t":"hello","role":"voice"}"#,
+        r#"{"t":"bye","code":"NEW_CODE"}"#,
+        r#"{"t":"result","id":1,"ok":false,"code":"NEW_CODE"}"#,
+    ] {
+        let m: Msg = serde_json::from_str(line).unwrap();
+        let mut out = b"kept".to_vec();
+        assert!(
+            matches!(
+                ndjson::encode(&m, &mut out),
+                Err(CodecError::NotSendable(_))
+            ),
+            "{line}"
+        );
+        assert!(
+            matches!(
+                frame::encode_msg(&m, &mut out),
+                Err(CodecError::NotSendable(_))
+            ),
+            "{line}"
+        );
+        assert_eq!(out, b"kept", "{line}");
+    }
+}
+
+/// `{"t":"event","event":"x","v":<text>}` read and written back: the text of v as written.
+fn number_back(text: &str) -> String {
+    let line = format!("{{\"t\":\"event\",\"event\":\"x\",\"v\":{text}}}\n");
+    let mut d = NdjsonDecoder::new();
+    d.push(line.as_bytes());
+    let m = d.next_msg().unwrap().unwrap();
+    let mut out = Vec::new();
+    ndjson::encode(&m, &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    out.strip_prefix("{\"t\":\"event\",\"event\":\"x\",\"v\":")
+        .and_then(|s| s.strip_suffix("}\n"))
+        .unwrap_or_else(|| panic!("{out}"))
+        .to_string()
+}
+
+#[test]
+fn numbers_come_back_as_javascript_writes_them() {
+    // (what was sent, what JSON.stringify(JSON.parse(sent)) gives in Node 24, what this crate
+    // writes). Doubles are read correctly rounded (serde_json float_roundtrip) and written in
+    // their shortest form, byte for byte as JavaScript writes them. Integers beyond 2^53 stay
+    // exact here (u64), where JS rounds them.
+    let cases = [
+        (
+            "0.213602477831783741",
+            "0.21360247783178374",
+            "0.21360247783178374",
+        ),
+        (
+            "0.21360247783178374",
+            "0.21360247783178374",
+            "0.21360247783178374",
+        ),
+        ("1234.5678000000001", "1234.5678", "1234.5678"),
+        ("0.1", "0.1", "0.1"),
+        ("1e-7", "1e-7", "1e-7"),
+        ("5e-324", "5e-324", "5e-324"),
+        (
+            "5.555555555555556e110",
+            "5.555555555555556e+110",
+            "5.555555555555556e+110",
+        ),
+        (
+            "1.7976931348623157e308",
+            "1.7976931348623157e+308",
+            "1.7976931348623157e+308",
+        ),
+        ("1e21", "1e+21", "1e+21"),
+        ("9007199254740993", "9007199254740992", "9007199254740993"),
+    ];
+    for (sent, js, ours) in cases {
+        let back = number_back(sent);
+        assert_eq!(back, ours, "{sent}");
+        let a: f64 = back.parse().unwrap();
+        let b: f64 = js.parse().unwrap();
+        if sent != "9007199254740993" {
+            assert_eq!(back, js, "{sent}");
+            assert_eq!(a.to_bits(), b.to_bits(), "{sent}: {back} vs JS {js}");
+        }
+        // Written back and read again, nothing moves.
+        assert_eq!(number_back(&back), back, "{sent}");
+    }
+}
+
+/// The fuzz targets' crash inputs (fuzz/regressions), run as the targets run them, so they stay
+/// covered without a fuzz budget.
+#[test]
+fn fuzz_regressions_round_trip() {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/fuzz/regressions");
+    let mut seen = 0;
+    for entry in std::fs::read_dir(format!("{dir}/ndjson")).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        let mut d = NdjsonDecoder::new();
+        d.push(&bytes[1..]);
+        while let Some(m) = d.next_msg() {
+            let Ok(m) = m else { continue };
+            let mut line = Vec::new();
+            match ndjson::encode(&m, &mut line) {
+                // A value read as Unknown is not written (unknown_words_are_read_but_never_...).
+                Err(CodecError::NotSendable(_)) => continue,
+                r => r.unwrap(),
+            }
+            assert_eq!(ndjson_all(&line, 1), vec![m]);
+            seen += 1;
+        }
+    }
+    for entry in std::fs::read_dir(format!("{dir}/frame")).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        let mut wire_bytes = Vec::new();
+        if bytes[0] & 0x10 != 0 {
+            wire_bytes.extend_from_slice(frame::magic());
+        }
+        wire_bytes.extend_from_slice(&bytes[1..]);
+        let mut d = FrameDecoder::new();
+        d.push(&wire_bytes);
+        while let Some(f) = d.next_frame() {
+            let Ok(f) = f else { continue };
+            let mut out = frame::magic().to_vec();
+            match frame::encode(&f, &mut out) {
+                Err(CodecError::NotSendable(_)) => continue,
+                r => r.unwrap(),
+            }
+            assert_eq!(frames_all(&out, 1), vec![f]);
+            seen += 1;
+        }
+    }
+    assert!(seen >= 3, "{seen}");
 }

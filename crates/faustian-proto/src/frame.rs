@@ -193,8 +193,9 @@ pub fn magic() -> &'static [u8] {
     MAGIC
 }
 
-/// Appends `frame` to `out`. Refuses `Msg::Unknown`, `Frame::Unknown`, a binary header over
-/// 65535 bytes and a payload over the protocol's frame limit; `out` is unchanged then.
+/// Appends `frame` to `out`. Refuses `Msg::Unknown` (and a message with an `Unknown` value in
+/// it), `Frame::Unknown`, a binary header over 65535 bytes and a payload over the protocol's frame
+/// limit; `out` is unchanged then.
 pub fn encode(frame: &Frame, out: &mut Vec<u8>) -> Result<(), CodecError> {
     encode_with_max(frame, out, MAX_FRAME)
 }
@@ -265,7 +266,8 @@ fn write_msg(msg: &Msg, out: &mut Vec<u8>, max: usize) -> Result<(), CodecError>
         return Err(CodecError::NotSendable("a message of unknown type"));
     }
     let at = head(out, JSON);
-    serde_json::to_writer(&mut *out, msg).map_err(|_| CodecError::NotSendable("not JSON"))?;
+    serde_json::to_writer(&mut *out, msg)
+        .map_err(|_| CodecError::NotSendable(crate::ndjson::UNKNOWN_VALUE))?;
     finish(out, at, max)
 }
 

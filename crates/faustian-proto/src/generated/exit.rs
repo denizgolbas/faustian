@@ -13,6 +13,7 @@ impl ErrorCode {
             ErrorCode::Ambiguous => 4,
             ErrorCode::Refused => 5,
             ErrorCode::NotConnected => 5,
+            ErrorCode::Unauthenticated => 5,
             ErrorCode::NeedsConfirm => 5,
             ErrorCode::Managed => 5,
             ErrorCode::PermissionWaiting => 6,
@@ -43,6 +44,7 @@ impl ErrorCode {
             ErrorCode::Ambiguous => "ambiguous",
             ErrorCode::Refused => "not-allowed",
             ErrorCode::NotConnected => "unauthenticated",
+            ErrorCode::Unauthenticated => "unauthenticated",
             ErrorCode::NeedsConfirm => "needs-confirmation",
             ErrorCode::Managed => "managed",
             ErrorCode::PermissionWaiting => "permission",
@@ -78,6 +80,7 @@ pub const ERROR_CODES: &[(&str, &str, i32)] = &[
     ("AMBIGUOUS", "ambiguous", 4),
     ("REFUSED", "not-allowed", 5),
     ("NOT_CONNECTED", "unauthenticated", 5),
+    ("UNAUTHENTICATED", "unauthenticated", 5),
     ("NEEDS_CONFIRM", "needs-confirmation", 5),
     ("MANAGED", "managed", 5),
     ("PERMISSION_WAITING", "permission", 6),
@@ -99,8 +102,8 @@ pub const ERROR_CODES: &[(&str, &str, i32)] = &[
 
 /// The codes a hub may close a connection with (`bye.code`; envelope x-byeCodes).
 pub const BYE_CODES: &[ErrorCode] = &[
-    // the local cookie MAC was wrong or missing, or a message came before auth (CLI-0.5)
-    ErrorCode::NotConnected,
+    // the local cookie's MAC was wrong or missing, or a message came before auth (CLI-0.5, plan/11 §6.1)
+    ErrorCode::Unauthenticated,
     // hello.protocol is below x-minProtocol, or a role this hub no longer serves
     ErrorCode::Protocol,
     // an NDJSON line or a frame over x-wire maxLine / maxFrame

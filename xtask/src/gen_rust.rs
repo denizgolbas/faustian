@@ -246,7 +246,7 @@ impl Emitter {
                 }
                 let _ = writeln!(
                     out,
-                    "    /// A {} this build does not know (a newer peer's): readers drop it.\n    #[serde(other)]\n    Unknown,\n}}",
+                    "    /// A {} this build does not know (a newer peer's): readers drop it. Writing it is an\n    /// error, so it is never sent on as the word `Unknown`.\n    #[serde(other, skip_serializing)]\n    Unknown,\n}}",
                     u.tag
                 );
                 out
@@ -287,7 +287,7 @@ fn string_enum(name: &str, values: &[String], description: &str) -> String {
     }
     let _ = writeln!(
         out,
-        "    /// A value this build does not know (a newer peer's).\n    #[serde(other)]\n    Unknown,\n}}"
+        "    /// A value this build does not know (a newer peer's). Writing it is an error, so it is\n    /// never sent on as the word `Unknown`.\n    #[serde(other, skip_serializing)]\n    Unknown,\n}}"
     );
     let _ = writeln!(
         out,

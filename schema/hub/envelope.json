@@ -6,7 +6,7 @@
   "x-protocol": 4,
   "x-minProtocol": 3,
   "x-byeCodes": {
-    "NOT_CONNECTED": "the local cookie MAC was wrong or missing, or a message came before auth (CLI-0.5)",
+    "UNAUTHENTICATED": "the local cookie's MAC was wrong or missing, or a message came before auth (CLI-0.5, plan/11 §6.1)",
     "PROTOCOL": "hello.protocol is below x-minProtocol, or a role this hub no longer serves",
     "TOO_LARGE": "an NDJSON line or a frame over x-wire maxLine / maxFrame",
     "TOO_SLOW": "over the outbound byte cap for 30 s (plan/05-deep §3.8.1); resume",
@@ -33,6 +33,7 @@
   },
   "x-wire": {
     "magic": "FHP\u0004",
+    "startMax": 4096,
     "maxLine": 16777216,
     "maxFrame": 16777216,
     "kindJson": 0,
@@ -43,7 +44,7 @@
     "binAbove": 65536,
     "chunkBytes": 262144
   },
-  "x-wireNotes": "plan/05-deep §3.1. A connection whose first byte (after any ASCII white space) is '{' is NDJSON: one JSON object per line, at most maxLine bytes (then bye TOO_LARGE); an empty line is skipped, a trailing CR is dropped. One whose first bytes are magic is framed: the client writes magic once, then each side writes frames u32 BE length | u8 kind | payload, where length counts the payload only and is at most maxFrame. kindJson: a UTF-8 JSON message. kindBin: u16 BE header length | JSON object header | raw bytes; for bodies above binAbove bytes, terminal and device data. kindPing, kindPong: an 8-byte BE timestamp (ms). A kind a reader does not know is dropped. Large results go as chunks of chunkBytes.",
+  "x-wireNotes": "plan/05-deep §3.1. A connection whose first byte (after at most startMax bytes of ASCII white space) is '{' is NDJSON: one JSON object per line, at most maxLine bytes (then bye TOO_LARGE); an empty line is skipped, a trailing CR is dropped. One whose first bytes are magic is framed: the client writes magic once, then each side writes frames u32 BE length | u8 kind | payload, where length counts the payload only and is at most maxFrame. kindJson: a UTF-8 JSON message. kindBin: u16 BE header length | JSON object header | raw bytes; for bodies above binAbove bytes, terminal and device data. kindPing, kindPong: an 8-byte BE timestamp (ms). A kind a reader does not know is dropped. Large results go as chunks of chunkBytes.",
   "$defs": {
     "Msg": {
       "type": "object",
@@ -216,7 +217,7 @@
     },
     "Auth": {
       "type": "object",
-      "description": "The answer to welcome.nonce (CLI-0.5, plan/11 §6.1): mac = hex(HMAC-SHA256(local.cookie, nonce ‖ client.name)). A wrong or missing mac, or any other message first, gets bye NOT_CONNECTED (CLI word unauthenticated, exit 5).",
+      "description": "The answer to welcome.nonce (CLI-0.5, plan/11 §6.1): mac = hex(HMAC-SHA256(local.cookie, nonce ‖ client.name)). A wrong or missing mac, or any other message first, gets bye UNAUTHENTICATED (CLI word unauthenticated, exit 5). The validators check only the length; the hub checks that mac is 64 lower-case hex characters and compares it in constant time.",
       "properties": {
         "t": {
           "const": "auth"
@@ -464,6 +465,7 @@
         "AMBIGUOUS",
         "REFUSED",
         "NOT_CONNECTED",
+        "UNAUTHENTICATED",
         "NEEDS_CONFIRM",
         "MANAGED",
         "PERMISSION_WAITING",
@@ -511,7 +513,12 @@
         "NOT_CONNECTED": {
           "word": "unauthenticated",
           "exit": 5,
-          "meaning": "token not known"
+          "meaning": "token not known (v2: a chat token or an outside client's token the hub does not know)"
+        },
+        "UNAUTHENTICATED": {
+          "word": "unauthenticated",
+          "exit": 5,
+          "meaning": "the local cookie's MAC was wrong or missing, or a message came before auth (CLI-0.5, plan/11 §6.1); only as a bye"
         },
         "NEEDS_CONFIRM": {
           "word": "needs-confirmation",

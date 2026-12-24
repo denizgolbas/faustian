@@ -35,6 +35,11 @@
       "exit": 5
     },
     {
+      "code": "UNAUTHENTICATED",
+      "word": "unauthenticated",
+      "exit": 5
+    },
+    {
       "code": "NEEDS_CONFIRM",
       "word": "needs-confirmation",
       "exit": 5

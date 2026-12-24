@@ -20,8 +20,8 @@ const ROOT = path.join(__dirname, '..', '..', '..');
 const HUB = process.env.FAUSTIAN_PROTO_HUB
   || path.join(ROOT, 'target', 'debug', 'examples', process.platform === 'win32' ? 'v2_link_hub.exe' : 'v2_link_hub');
 
-function startHub() {
-  const hub = spawn(HUB, [], { stdio: ['ignore', 'pipe', 'inherit'] });
+function startHub(...args) {
+  const hub = spawn(HUB, args, { stdio: ['ignore', 'pipe', 'inherit'] });
   const lines = [];
   let buf = '';
   const ready = new Promise((resolve, reject) => {
@@ -54,7 +54,7 @@ test('v2 link/client.js: hello, welcome, calls and bye against the Rust codecs',
   assert.strictEqual(status.protocol, 4);
 
   await assert.rejects(c.call('no.such.op'), (e) => e.code === 'UNKNOWN_OP' && /unknown operation: no\.such\.op/.test(e.message));
-  await assert.rejects(c.call('test.bye'), (e) => e.code === 'NOT_CONNECTED' && /cookie/.test(e.message));
+  await assert.rejects(c.call('test.bye'), (e) => e.code === 'UNAUTHENTICATED' && /cookie/.test(e.message));
   c.close();
   assert.strictEqual(await exited, 0);
 
@@ -65,4 +65,30 @@ test('v2 link/client.js: hello, welcome, calls and bye against the Rust codecs',
   assert.deepStrictEqual(got[0], { t: 'hello', role: 'client', client: { name: 'faustian-cli', version: '2.2.0' } });
   assert.deepStrictEqual(got.slice(1).map((m) => m.op), ['hub.status', 'no.such.op', 'test.bye']);
   assert.ok(!lines.some((l) => /^(SKIPPED|FATAL|REFUSED)/.test(l)), lines.join('\n'));
+});
+
+// What v2's client does when a v3 hub that asks for the local cookie (CLI-0.5) refuses it: v2 has
+// no cookie, reads the welcome (the nonce is an unknown field to it), sends its call, and gets
+// `bye UNAUTHENTICATED`. It rejects the call with that code and the hub's text, drops the
+// connection and says `disconnect`; the next call finds no hub (`NOT_RUNNING`).
+test('v2 link/client.js refused by a hub that asks for the cookie: bye UNAUTHENTICATED', { skip: !V2 && 'FAUSTIAN_V2 is not set' }, async () => {
+  const { LinkClient } = require(path.join(V2, 'link', 'client.js'));
+  const { lines, ready, exited } = startHub('auth');
+  const port = await ready;
+  const c = new LinkClient({ name: 'faustian-cli', version: '2.2.0', socket: { host: '127.0.0.1', port }, reconnect: false, timeout: 10000 });
+  await c.open();
+  assert.strictEqual(c.id, 'c0ffee01', 'v2 reads a welcome with a nonce');
+  let disconnected = false;
+  c.on('disconnect', () => { disconnected = true; });
+  await assert.rejects(c.call('hub.status'), (e) => {
+    assert.strictEqual(e.code, 'UNAUTHENTICATED');
+    assert.strictEqual(e.message, 'unauthenticated: the local cookie did not match');
+    return true;
+  });
+  assert.strictEqual(await exited, 0);
+  assert.ok(disconnected, 'v2 drops the connection on the bye');
+  await assert.rejects(c.call('hub.status'), (e) => e.code === 'NOT_RUNNING');
+  c.close();
+  assert.ok(lines.includes('BYE'), lines.join('\n'));
+  assert.strictEqual(lines.find((l) => l.startsWith('HELLO ')), 'HELLO role=client speaks=3 agreed=3 valid=yes');
 });

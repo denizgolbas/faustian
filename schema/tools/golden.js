@@ -151,10 +151,12 @@ const SAMPLES = {
     { t: 'result', id: 1, ok: true, data: { anything: [1, 2] } },
     { t: 'result', id: 2, ok: false, error: 'no such chat', code: 'NOT_FOUND', detail: { what: 'chat' } },
     { t: 'event', event: 'chat.delta', sub: 's1', seq: 7, chat: 'w:c', epoch: 1, total: 10, ops: [] },
+    // Numbers that a reader without correct rounding misreads by one ULP (PR #152 review).
+    { t: 'event', event: 'x', v: 0.21360247783178374, w: 1234.5678000000001, epoch: 5.555555555555556e110, tiny: 5e-324, big: 1.7976931348623157e308 },
     { t: 'cancel', id: 3 },
     { t: 'ack', sub: 's1', seq: 7, window: 32 },
     { t: 'bye', code: 'DRAINING', error: 'upgrading' },
-    { t: 'bye', code: 'NOT_CONNECTED', error: 'unauthenticated: the local cookie did not match' },
+    { t: 'bye', code: 'UNAUTHENTICATED', error: 'unauthenticated: the local cookie did not match' },
     { t: 'bye', code: 'TOO_SLOW' },
     { t: 'chunk', id: 4, n: 0, of: 2, data: 'AAAA' },
   ],

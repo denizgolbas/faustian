@@ -5,7 +5,8 @@
 //!   cargo run -p faustian-proto --example fuzz_seeds -- crates/faustian-proto/fuzz/corpus
 //!
 //! Each input is a knob byte (the read size, whether the magic is put in front, the limits; see
-//! the targets) and the bytes: one message, then all of them, as NDJSON lines and as frames.
+//! the targets) and the bytes: one message, then all of them, as NDJSON lines and as frames. The
+//! inputs that once crashed a target (fuzz/regressions/<target>/) are copied in as well.
 
 use faustian_proto::frame::{self, Frame};
 use faustian_proto::{Msg, ndjson};
@@ -62,8 +63,23 @@ fn main() -> std::io::Result<()> {
         std::fs::write(frames_dir.join(format!("seed-{i:02}")), one)?;
     }
     std::fs::write(frames_dir.join("seed-all"), &all_frames)?;
+    let mut regressions = 0;
+    for target in ["ndjson", "frame"] {
+        let from =
+            PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/fuzz/regressions")).join(target);
+        for entry in std::fs::read_dir(&from)? {
+            let path = entry?.path();
+            let name = path
+                .file_name()
+                .expect("a file name")
+                .to_string_lossy()
+                .into_owned();
+            std::fs::copy(&path, dir.join(target).join(format!("regression-{name}")))?;
+            regressions += 1;
+        }
+    }
     println!(
-        "{} NDJSON seeds, {} frame seeds in {}",
+        "{} NDJSON seeds, {} frame seeds, {regressions} regression inputs in {}",
         msgs.len() + 1,
         frames.len() + 1,
         dir.display()
