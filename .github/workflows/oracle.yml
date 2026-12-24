@@ -180,8 +180,11 @@ jobs:
       - name: oracle report --json
         run: |
           cargo build --locked -p faustian-oracle
-          shopt -s nullglob
-          files=(results/oracle-*.json)
+          # The node jobs upload two paths (the result file and the logs), so the artifact keeps
+          # the result file below their common ancestor and it is not at the top of results/.
+          # A top-level glob found nothing and the report said "node: no result".
+          files=()
+          while IFS= read -r file; do files+=("$file"); done < <(find results -name 'oracle-*.json' | sort)
           skipped=()
           [ -z "${{ needs.rust-hub.outputs.crate }}" ] && [ "${{ needs.rust-hub.result }}" = success ] && skipped=(--rust-skipped)
           target/debug/oracle report "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
