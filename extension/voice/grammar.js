@@ -18,6 +18,11 @@ const PHRASES = {
   available: ['şimdi müsaitim', 'müsaitim', 'döndüm', 'hazırım', 'neler bekliyor', 'ne bekliyor', 'şimdi sor', 'sor bakalım', 'bekleyenleri sor'],
   stop: ['sus', 'dur', 'sessiz', 'sessiz ol', 'kes', 'yeter'],
 };
+/**
+ * Words that change or take back an answer ("evet değil", "evet ama", "evet şimdi değil"): with an
+ * acting answer they make it unclear.
+ */
+const NEGATORS = new Set(['değil', 'degil', 'ama', 'fakat', 'ancak', 'lakin', 'sonra', 'şimdi', 'simdi', 'bekle', 'belki', 'dur', 'yoksa', 'galiba', 'sanırım', 'emin', 'değilim']);
 /** Intents that act on a card or a chat: they need the strict thresholds. */
 const ACTING = new Set(['yes', 'no']);
 /** Words that only fill an utterance; "tamam" alone is one too (said all the time, §2.3). */
@@ -118,6 +123,13 @@ function match(text, confidence) {
     const known = words.filter((w) => Object.values(PHRASES).some((list) => list.some((p) => p.split(' ').some((q) => similar(w, q) >= 0.85)))).length;
     if (ACTING.has(only) ? known === words.length : known / words.length >= 0.5) { intent = only; score = LIMITS.other.score + 0.05 + (ACTING.has(only) ? 0.05 : 0); }
   }
+  // An acting answer is that answer alone: every other word is a filler or says the same, and
+  // nothing takes it back.
+  if (ACTING.has(intent)) {
+    if (words.some((w) => NEGATORS.has(w))) { return { intent: 'unclear', score, heard, why: 'taken back or put off' }; }
+    const same = (w) => PHRASES[intent].some((p) => p.split(' ').some((q) => similar(w, q) >= 0.85));
+    if (!words.every(same)) { return { intent: 'unclear', score, heard, why: 'more than the answer' }; }
+  }
   const lim = ACTING.has(intent) ? LIMITS.act : LIMITS.other;
   if (score < lim.score) { return { intent: 'unclear', score, heard, why: 'no phrase matches well' }; }
   if (conf < lim.confidence) { return { intent: 'unclear', score, heard, why: `low confidence ${conf.toFixed(2)}` }; }
@@ -128,4 +140,4 @@ function match(text, confidence) {
 /** The phrases as one list, given to the recognizer as hints (contextual strings). */
 const hints = () => [...new Set(Object.values(PHRASES).flat())];
 
-module.exports = { match, normalize, similar, hints, PHRASES, LIMITS, ACTING, FILLERS };
+module.exports = { NEGATORS, match, normalize, similar, hints, PHRASES, LIMITS, ACTING, FILLERS };
