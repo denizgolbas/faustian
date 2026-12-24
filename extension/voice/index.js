@@ -53,6 +53,7 @@ class VoiceMode {
       return;
     }
     this.deaf = '';
+    this.checking = null;
     this.desk = new Desk({
       speak: (text, opts) => this.deps.speaker.speak(text, opts),
       stopSpeaking: () => this.deps.speaker.stop(),
@@ -68,13 +69,14 @@ class VoiceMode {
     this.log('voice on');
     if (!quiet) { this.desk.tell({ text: phrases.SAY.on }); }
     // The system asks for the microphone and speech recognition now, not in the middle of a question.
-    Promise.resolve(this.deps.listener.check()).then((r) => { if (r && r.error) { this.cannotHear(r); } }, () => {});
+    const checking = this.checking = Promise.resolve(this.deps.listener.check()).then((r) => { if (r && r.error) { this.cannotHear(r); } }, () => {});
+    checking.finally(() => { if (this.checking === checking) { this.checking = null; } });
   }
 
   /** A permission card waits for a person (session.onPermission). */
   permission(session, item) {
     if (!this.enabled || !item || item.decision) { return; }
-    const p = phrases.permission({ nickname: session.nickname, title: item.title, detail: item.detail, toolKind: item.toolKind });
+    const p = phrases.permission({ nickname: session.nickname, title: item.title, detail: item.detail, toolKind: item.toolKind, cwd: session.cwd });
     this.desk.ask({ id: `${session.id}:${item.id}`, kind: 'perm', name: phrases.nameOf(session.nickname), text: p.text, core: p.core, tier: p.tier, session, item });
   }
 
@@ -93,7 +95,11 @@ class VoiceMode {
   isOpen(entry) {
     const s = entry.session;
     if (!s || ['ended', 'failed'].includes(s.state)) { return false; }
-    if (entry.kind === 'perm') { return !entry.item.decision && !entry.item.chosenId && s.items.includes(entry.item); }
+    // A card counts only while its agent still waits on it: a cancelled turn leaves cards undecided
+    // that nobody waits on any more.
+    if (entry.kind === 'perm') {
+      return s.state === 'permission' && !!s.waiters && s.waiters.has(entry.item.id) && !entry.item.decision && !entry.item.chosenId && s.items.includes(entry.item);
+    }
     return s.state === 'idle' && s.items.filter((i) => i.kind === 'user').length === entry.users;
   }
 
@@ -110,10 +116,14 @@ class VoiceMode {
   async listen(seconds = ANSWER_SECONDS) {
     const desk = this.desk;
     if (!desk) { return; }
-    if (this.deaf) { desk.release(); return; }
-    if (this.deps.listener.listening()) { return; }
     desk.hold(true);
     try {
+      // The permission check of turning on may still be open (up to a minute): wait for it.
+      if (this.checking) { await this.checking; }
+      if (desk !== this.desk) { return; }
+      // Nothing can be heard, or another listen holds the microphone: the question is left to the
+      // screen and the phone, and the queue goes on.
+      if (this.deaf || this.deps.listener.listening()) { desk.release(); return; }
       const said = await this.deps.listener.listen({ seconds });
       if (desk !== this.desk) { return; }
       if (said && said.error && (said.code === 'denied' || said.code === 'unavailable')) { this.cannotHear(said); return; }

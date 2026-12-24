@@ -46,6 +46,8 @@ class Desk {
     /** How many times the last sentence was asked again. */
     this.repeats = 0;
     this.speaking = false;
+    /** "sus": nothing is said until "şimdi müsaitim"; questions still wait. */
+    this.quiet = false;
     /** While above 0 the owner is being listened to: nothing new is said meanwhile. */
     this.holding = 0;
     /** Owner's answers and what they did, for tests and the log. */
@@ -64,7 +66,8 @@ class Desk {
 
   /** A line said once in the next gap: { text, core }. */
   tell(line) {
-    if (!line || !line.text) { return; }
+    // Kept quiet ("sus"): a line said once is not kept for later either.
+    if (!line || !line.text || this.quiet) { return; }
     this.info.push(line);
     this.pump();
   }
@@ -93,7 +96,7 @@ class Desk {
 
   /** Says the next thing when nothing is being said and no answer is awaited. */
   pump() {
-    if (this.speaking || this.current || this.holding > 0) { return; }
+    if (this.speaking || this.current || this.holding > 0 || this.quiet) { return; }
     const next = [...this.pending.values()].find((e) => !e.deferred && e.heard !== 'full');
     if (next) { this.repeats = 0; this.put(next); return; }
     const line = this.info.shift();
@@ -179,6 +182,7 @@ class Desk {
       }
       case 'available': {
         // Everything put aside comes back, oldest first, after one line of what waits.
+        this.quiet = false;
         if (e) { e.deferred = true; this.current = null; }
         const list = this.waiting();
         for (const x of list) { x.deferred = false; x.heard = 'no'; x.unclear = 0; }
@@ -192,6 +196,7 @@ class Desk {
         for (const x of this.waiting()) { x.deferred = true; }
         this.info = [];
         this.current = null;
+        this.quiet = true;
         return 'quiet';
       }
       case 'yes': case 'no': return this.answer(m.intent);

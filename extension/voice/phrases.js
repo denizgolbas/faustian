@@ -5,9 +5,12 @@
 // hayır mı?"). Nothing that looks like a secret, code, a path, a URL or a hash is ever said: such
 // words are dropped before a sentence is built (clean).
 //
-// A card's tier (§3): 1 ordinary, inside and undoable, may be approved by voice; 2 outward (push,
-// PR, publish, network scripts); 3 destructive or a release. Tiers 2 and 3 are never approved by
-// voice: the owner is told to tap on the screen or the phone. "Hayır" still works for every tier.
+// A card's tier (§3) comes from an allowlist: 1 is work known to be safe (reading, searching, an
+// edit inside the chat's folder that holds no secrets, a few test, build and install commands) and
+// may be approved by voice; anything else is 2, and destructive work or a release is 3. Tiers 2
+// and 3 are never approved by voice: the owner is told to tap on the screen or the phone. "Hayır"
+// still works for every tier. An agent's closing question is said (at most 12 words, filtered as
+// above) and is approvable only when it names nothing risky.
 
 /** Words that only fill an utterance or a title. */
 const POLITE = new Set(['lütfen', 'rica', 'ederim', 'please', 'abi', 'hocam']);
@@ -126,36 +129,74 @@ function done({ nickname, message, reply, stop, state }) {
   return { kind: 'question', text: parts.join(' '), core: `${name} soruyor. Evet mi, hayır mı?`, question: q, tier };
 }
 
-/** Commands and words that make a card outward-facing (2) or destructive / a release (3). */
+/**
+ * Voice may approve only work known to be safe (an allowlist, §3): reading and searching, editing
+ * a file inside the chat's folder that holds no secrets, and a short list of commands that only
+ * test, build, install or look. Everything else is tier 2 or 3: "hayır" by voice, "evet" by a tap.
+ */
+const SAFE_KINDS = new Set(['read', 'search', 'think']);
+const SAFE_COMMANDS = [
+  /^(npm|pnpm|yarn|bun) (test|t|install|i|ci)$/,
+  /^(npm|pnpm|yarn|bun) run (test|lint|build|typecheck|check|format)(:[\w-]+)?$/,
+  /^npx (tsc --noEmit|jest|vitest run)$/,
+  /^git (status|diff|log|show)( (-{1,2}[a-z][\w-]*|[\w.~^/-]+))*$/,
+  /^(ls|pwd)( -[a-zA-Z]+)?( [\w./-]+)?$/,
+];
+/** Files whose change voice never approves: secrets, keys, the repository's own data. */
+const SENSITIVE = /(^|[\\/])(\.env[^\\/]*|\.git|\.ssh|\.aws|\.gnupg|\.npmrc|\.netrc|\.pypirc|id_[a-z0-9]+|[^\\/]*\.(pem|key|p12|pfx|keystore)|credentials[^\\/]*|secrets?[^\\/]*)([\\/]|$)/i;
+/** Destructive work, only to say "Geri alınamaz" rather than "Bu dışarı gider". */
 const TIER3 = [
-  /\brm\s+-\w*[rf]/, /\bgit\s+(push\s+.*(--force|-f\b)|reset\s+--hard|clean\s+-\w*f|branch\s+-D|tag\b.*\bpush)/, /\bnpm\s+(publish|unpublish)\b/, /\b(yarn|pnpm)\s+publish\b/,
-  /\bgh\s+release\b/, /\bdocker\s+(rm|rmi|system\s+prune|volume\s+(rm|prune)|image\s+prune|compose\s+down\s+.*-v)/, /\bsimctl\s+(erase|delete)\b/, /\bemulator\b.*-wipe-data/,
-  /\b(drop|truncate)\s+(table|database)\b/i, /\bkubectl\s+delete\b/, /\bterraform\s+(apply|destroy)\b/, /\b(release|sürüm çıkar|deploy|publish)\b/i, /\bmkfs\b|\bdd\s+if=/, /\bsudo\b/,
-];
-const TIER2 = [
-  /\bgit\s+push\b/, /\bgh\s+pr\s+(create|merge|close|comment|review)\b/, /\bgh\s+(issue|api|repo|secret|workflow)\b/, /\bgit\s+merge\b/, /\b(curl|wget)\b[^|]*\|\s*(sh|bash|zsh|node|python)/,
-  /\b(scp|rsync|ssh|ftp|sftp)\b/, /\bnpm\s+(login|adduser|token)\b/, /\b(vercel|netlify|fly|heroku|firebase)\b/, /\bmail\b|\bsendmail\b/, /\bchmod\s+-R\b|\bchown\b/,
+  /\brm\b/, /\brmdir\b/, /\bunlink\b/, /\bfind\b.*\s-delete\b/, /\bgit\s+(push\b.*(--force|-f\b)|reset\b|clean\b|branch\s+-D|checkout\s+--|restore\b|stash\s+(drop|clear)|rebase\b)/,
+  /\b(npm|yarn|pnpm)\s+(publish|unpublish)\b/, /\bgh\s+release\b/, /\bdocker\s+(rm|rmi|system|volume|image|compose\s+down)/, /\bsimctl\s+(erase|delete)\b/, /-wipe-data/,
+  /\b(drop|truncate)\s+(table|database)\b/i, /\bkubectl\s+delete\b/, /\bterraform\s+(apply|destroy)\b/, /\b(release|deploy|publish)\b/i, /\bmkfs\b|\bdd\s+if=/, /\bsudo\b/, /-X\s*DELETE\b/i, /\bkill(all)?\b/,
 ];
 
-/** Turkish words that make an agent's question destructive (silme, zorla) or outward (gönder, yayınla). */
-const Q_TIER3 = /\b(sil|siliyim|sileyim|silelim|silinsin|silmemi|silmek|zorla|geri alınamaz|biçimlendir|sıfırla)\b|\b(yayınla|yayınlayayım|sürüm çıkar)/i;
-const Q_TIER2 = /\b(gönder|göndereyim|push|pushla|merge|birleştir|paylaş)/i;
-
-/** The tier of an agent's question at the end of its reply, by the same rules as a card. */
-function questionTier(reply) {
-  const s = String(reply || '').trim();
-  const last = s.split(/(?<=[.!?])\s+|\n+/).filter(Boolean).pop() || '';
-  const t = tierOf({ detail: last });
-  if (t >= 3 || Q_TIER3.test(last)) { return 3; }
-  if (t >= 2 || Q_TIER2.test(last)) { return 2; }
-  return 1;
+/** True for a file path inside `cwd` (relative paths are taken from it) that is not sensitive. */
+function insideFolder(file, cwd) {
+  const f = String(file || '').trim();
+  if (!f || !cwd || SENSITIVE.test(f)) { return false; }
+  const path = require('path');
+  const full = path.resolve(cwd, f);
+  const rel = path.relative(path.resolve(cwd), full);
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel) && !SENSITIVE.test(rel);
 }
 
-/** A card's tier: 1 ordinary, 2 outward-facing, 3 destructive or a release. */
-function tierOf({ title, detail, toolKind }) {
+/** A command that only tests, builds, installs or looks: one command, no chaining, no redirection. */
+function safeCommand(cmd) {
+  const c = String(cmd || '').trim().replace(/\s+/g, ' ');
+  if (!c || /[;&|<>`$(){}\n\\]/.test(c)) { return false; }
+  return SAFE_COMMANDS.some((r) => r.test(c));
+}
+
+/** A card's tier: 1 voice may approve, 2 outward or unknown, 3 destructive or a release. */
+function tierOf({ title, detail, toolKind, cwd }) {
   const s = `${title || ''} ${detail || ''}`;
   if (toolKind === 'delete' || TIER3.some((r) => r.test(s))) { return 3; }
-  if (TIER2.some((r) => r.test(s))) { return 2; }
+  if (SAFE_KINDS.has(toolKind)) { return 1; }
+  if ((toolKind === 'edit' || toolKind === 'move') && insideFolder(detail, cwd)) { return 1; }
+  if (toolKind === 'execute' && safeCommand(detail || title)) { return 1; }
+  return 2;
+}
+
+/**
+ * Stems of verbs that destroy, undo or send something, Turkish and English, matched at a word's
+ * start so every suffix counts ("silip", "silinecek", "kaldırayım", "deleting").
+ */
+const Q_RISKY = /(^|[^\p{L}])(sil|kaldır|geri al|temizle|sıfırla|zorla|ez|üzerine yaz|boşalt|biçimlendir|yayınla|yayımla|gönder|birleştir|paylaş|sürüm|dağıt|yükle|iptal|delete|remov|drop|reset|wipe|eras|purg|prun|destroy|truncat|overwrit|forc|push|publish|merge|deploy|releas|upload|send|revert|rebase|uninstall|kill|rm|sudo)/iu;
+
+/**
+ * The tier of an agent's question at the end of its reply. When in doubt it is not approvable: a
+ * risky verb, a command or path in it, or a question too long to say.
+ */
+function questionTier(reply) {
+  const s = String(reply || '').replace(/```[\s\S]*?```/g, ' ').trim();
+  const last = s.split(/(?<=[.!?])\s+|\n+/).filter(Boolean).pop() || '';
+  if (TIER3.some((r) => r.test(last))) { return 3; }
+  if (Q_RISKY.test(last)) { return 3; }
+  const q = questionOf(reply);
+  if (!q) { return 2; }
+  const words = last.split(/\s+/).filter(Boolean).length;
+  if (q.split(' ').length < words) { return 2; } // something in it could not be said: code, a path
   return 1;
 }
 
@@ -174,12 +215,12 @@ function workOf({ title, detail, toolKind }) {
  * The question said for a permission card: { text, core, tier }. Tiers 2 and 3 say that voice does
  * not approve them.
  */
-function permission({ nickname, title, detail, toolKind }) {
+function permission({ nickname, title, detail, toolKind, cwd }) {
   const name = nameOf(nickname);
   const work = workOf({ title, detail, toolKind });
-  const tier = tierOf({ title, detail, toolKind });
+  const tier = tierOf({ title, detail, toolKind, cwd });
   if (tier >= 2) {
-    const why = tier === 3 ? 'Geri alınamaz' : 'Bu dışarı gider';
+    const why = tier === 3 ? 'Geri alınamaz' : 'Sesle onaylanmaz';
     return { tier, text: `${name} izin istiyor: ${work}. ${why}; onay için ekrana ya da telefona dokun.`, core: `${name}: ${work}. Ekrandan onayla.` };
   }
   return { tier, text: `${name} izin istiyor: ${work}. Onaylayayım mı?`, core: `${name}: ${work}. Evet mi, hayır mı?` };
@@ -231,4 +272,4 @@ function waiting(entries) {
   return `${entries.length} soru bekliyor: ${shown}. Sırayla soruyorum.`;
 }
 
-module.exports = { questionTier, clean, unsayable, nameOf, topicOf, testsOf, questionOf, done, permission, tierOf, workOf, suffix, fixSuffix, waiting, SAY };
+module.exports = { safeCommand, insideFolder, questionTier, clean, unsayable, nameOf, topicOf, testsOf, questionOf, done, permission, tierOf, workOf, suffix, fixSuffix, waiting, SAY };
