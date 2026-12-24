@@ -107,10 +107,32 @@ pub struct ErrorCode {
     pub meaning: String,
 }
 
+/// A client-side state with a CLI word and exit but no hub error behind it (envelope `x-clientCodes`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientCode {
+    pub word: String,
+    pub exit: i64,
+    pub meaning: String,
+}
+
+/// A constant of the wire format (envelope `x-wire`, plan/05-deep §3.1): an integer or a byte string.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WireValue {
+    Int(i64),
+    Bytes(Vec<u8>),
+}
+
 pub struct Schema {
     pub defs: Vec<Def>,
     pub ops: Vec<Op>,
     pub codes: Vec<ErrorCode>,
+    /// The ErrorCodes a hub may close a connection with (`x-byeCodes`), with why.
+    pub bye_codes: Vec<(String, String)>,
+    pub client_codes: Vec<ClientCode>,
+    /// (camelCase name, value), in schema order.
+    pub wire: Vec<(String, WireValue)>,
+    /// What the wire constants mean.
+    pub wire_notes: String,
     pub protocol: i64,
     pub min_protocol: i64,
     pub items_ui: i64,
@@ -280,6 +302,57 @@ pub fn load(root: &Path) -> Result<Schema, String> {
     if table.len() != listed.len() {
         return Err("ErrorCode: x-codes has codes the enum does not list".into());
     }
+    let mut bye_codes = Vec::new();
+    for (code, why) in env
+        .get("x-byeCodes")
+        .and_then(Value::as_object)
+        .ok_or("envelope: no x-byeCodes")?
+    {
+        if !codes.iter().any(|c| &c.code == code) {
+            return Err(format!("x-byeCodes: {code} is not an ErrorCode"));
+        }
+        bye_codes.push((code.clone(), why.as_str().unwrap_or_default().to_string()));
+    }
+    let mut client_codes = Vec::new();
+    for (word, c) in env
+        .get("x-clientCodes")
+        .and_then(Value::as_object)
+        .ok_or("envelope: no x-clientCodes")?
+    {
+        let exit = c
+            .get("exit")
+            .and_then(Value::as_i64)
+            .ok_or(format!("{word}: no exit"))?;
+        // A word may name a client state and a hub code (disconnected), but never with two exits.
+        if let Some(e) = codes.iter().find(|e| &e.word == word && e.exit != exit) {
+            return Err(format!(
+                "x-clientCodes: {word} exits {exit}, but {} gives it {}",
+                e.code, e.exit
+            ));
+        }
+        client_codes.push(ClientCode {
+            word: word.clone(),
+            exit,
+            meaning: text_of(c, "meaning"),
+        });
+    }
+    let mut wire = Vec::new();
+    for (name, v) in env
+        .get("x-wire")
+        .and_then(Value::as_object)
+        .ok_or("envelope: no x-wire")?
+    {
+        let value = match v {
+            Value::Number(n) => WireValue::Int(
+                n.as_i64()
+                    .filter(|n| *n >= 0)
+                    .ok_or(format!("x-wire {name}: not a whole number"))?,
+            ),
+            Value::String(t) => WireValue::Bytes(t.as_bytes().to_vec()),
+            _ => return Err(format!("x-wire {name}: a number or a string")),
+        };
+        wire.push((name.clone(), value));
+    }
     let int = |doc: &Value, key: &str| {
         doc.get(key)
             .and_then(Value::as_i64)
@@ -289,6 +362,14 @@ pub fn load(root: &Path) -> Result<Schema, String> {
         defs,
         ops,
         codes,
+        bye_codes,
+        client_codes,
+        wire,
+        wire_notes: env
+            .get("x-wireNotes")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
         protocol: int(env, "x-protocol")?,
         min_protocol: int(env, "x-minProtocol")?,
         items_ui: int(&docs["chat-items.json"], "x-itemsUi")?,

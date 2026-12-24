@@ -23,6 +23,51 @@
         "role": "client"
       },
       {
+        "t": "hello",
+        "role": "client",
+        "client": {
+          "name": "faustian-cli",
+          "version": ""
+        }
+      },
+      {
+        "t": "hello",
+        "role": "client",
+        "token": "chat-token",
+        "chat": "w:c",
+        "client": {
+          "name": "faustian-mcp",
+          "version": "2.2.0"
+        }
+      },
+      {
+        "t": "welcome",
+        "protocol": 3,
+        "features": [
+          "mcp",
+          "projects",
+          "devices",
+          "docker",
+          "previews",
+          "jobs",
+          "machines"
+        ],
+        "client": "a1b2c3d4"
+      },
+      {
+        "t": "welcome",
+        "protocol": 4,
+        "features": [
+          "page"
+        ],
+        "client": "c2",
+        "nonce": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f"
+      },
+      {
+        "t": "auth",
+        "mac": "0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e"
+      },
+      {
         "t": "welcome",
         "protocol": 4,
         "features": [
@@ -47,7 +92,7 @@
           "defaultWindow": 32,
           "maxSubs": 64
         },
-        "schema": "2dbefa23c96437c835d8a907e2f9b694c059da002b62c56c113949d55f8bcab4",
+        "schema": "636110e6a8b5a27df39f959e407798db9a5e6e80947b3e80322bf91f7943d12b",
         "resume": "r2"
       },
       {
@@ -104,6 +149,15 @@
         "t": "bye",
         "code": "DRAINING",
         "error": "upgrading"
+      },
+      {
+        "t": "bye",
+        "code": "NOT_CONNECTED",
+        "error": "unauthenticated: the local cookie did not match"
+      },
+      {
+        "t": "bye",
+        "code": "TOO_SLOW"
       },
       {
         "t": "chunk",

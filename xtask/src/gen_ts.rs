@@ -6,7 +6,7 @@
 //! JS. The golden cases (schema/tests/golden.json) run against both files and the Rust crate.
 
 use crate::gen_rust::pascal;
-use crate::ir::{Node, Prop, Schema};
+use crate::ir::{Node, Prop, Schema, WireValue};
 use crate::vir::Tables;
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -218,6 +218,30 @@ fn codes(s: &Schema) -> Value {
     Value::Object(m)
 }
 
+fn client_codes(s: &Schema) -> Value {
+    let mut m = Map::new();
+    for c in &s.client_codes {
+        m.insert(c.word.clone(), json!({ "exit": c.exit }));
+    }
+    Value::Object(m)
+}
+
+fn bye_codes(s: &Schema) -> Value {
+    json!(s.bye_codes.iter().map(|(c, _)| c).collect::<Vec<_>>())
+}
+
+fn wire(s: &Schema) -> Value {
+    let mut m = Map::new();
+    for (name, v) in &s.wire {
+        let v = match v {
+            WireValue::Int(n) => json!(n),
+            WireValue::Bytes(b) => json!(String::from_utf8_lossy(b)),
+        };
+        m.insert(name.clone(), v);
+    }
+    Value::Object(m)
+}
+
 pub fn js(s: &Schema, hash: &str, tables: &Tables) -> String {
     let mut o = header(s);
     o.push_str("'use strict';\n\n");
@@ -230,6 +254,13 @@ pub fn js(s: &Schema, hash: &str, tables: &Tables) -> String {
         o,
         "/** Each ErrorCode's CLI word and exit (plan/11 §4.4). */\nconst ERROR_CODES = {};",
         serde_json::to_string(&codes(s)).expect("codes")
+    );
+    let _ = writeln!(
+        o,
+        "/** Client-side states with a CLI word and exit but no hub error (x-clientCodes). */\nconst CLIENT_CODES = {};\n/** The codes a hub may close a connection with (x-byeCodes). */\nconst BYE_CODES = {};\n/** The wire format's constants (x-wire, plan/05-deep §3.1). */\nconst WIRE = {};",
+        client_codes(s),
+        bye_codes(s),
+        wire(s)
     );
     let rows: Vec<Value> = s.ops.iter().map(|op| v2_row(&op.row, &op.args)).collect();
     let _ = writeln!(
@@ -246,7 +277,7 @@ pub fn js(s: &Schema, hash: &str, tables: &Tables) -> String {
         tables.json
     );
     o.push_str(&strip(CHECKER, false));
-    o.push_str("\n/** v2's check(op, args) signature: `op` is a row of OPS. */\nfunction check(op, args) { return checkArgs(op.name, args); }\n\nmodule.exports = { PROTOCOL, MIN_PROTOCOL, ITEMS_UI, SCHEMA_HASH, ERROR_CODES, OPS, byName, TABLES, check, checkArgs, checkData, validate };\n");
+    o.push_str("\n/** v2's check(op, args) signature: `op` is a row of OPS. */\nfunction check(op, args) { return checkArgs(op.name, args); }\n\nmodule.exports = { PROTOCOL, MIN_PROTOCOL, ITEMS_UI, SCHEMA_HASH, ERROR_CODES, CLIENT_CODES, BYE_CODES, WIRE, OPS, byName, TABLES, check, checkArgs, checkData, validate };\n");
     o
 }
 
@@ -334,6 +365,13 @@ pub fn ts(s: &Schema, hash: &str, tables: &Tables) -> Result<String, String> {
         o,
         "export const ERROR_CODES: Record<ErrorCode, {{ word: string; exit: number }}> = {};\n",
         serde_json::to_string(&codes(s)).expect("codes")
+    );
+    let _ = writeln!(
+        o,
+        "export const CLIENT_CODES: Record<string, {{ exit: number }}> = {};\nexport const BYE_CODES: readonly ErrorCode[] = {};\nexport const WIRE = {} as const;\n",
+        client_codes(s),
+        bye_codes(s),
+        wire(s)
     );
     for d in &s.defs {
         if !d.description.is_empty() {

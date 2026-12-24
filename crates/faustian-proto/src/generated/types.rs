@@ -13,6 +13,8 @@ pub enum Msg {
     Hello(Hello),
     #[serde(rename = "welcome")]
     Welcome(Welcome),
+    #[serde(rename = "auth")]
+    Auth(Auth),
     #[serde(rename = "call")]
     Call(Call),
     #[serde(rename = "result")]
@@ -119,6 +121,16 @@ pub struct Welcome {
     pub schema: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<String>,
+    /// CLI-0.5 (plan/11 §6.1): 32 random bytes as 64 hex characters, fresh on every connection. A local client answers with auth before anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nonce: Option<String>,
+}
+
+/// The answer to welcome.nonce (CLI-0.5, plan/11 §6.1): mac = hex(HMAC-SHA256(local.cookie, nonce ‖ client.name)). A wrong or missing mac, or any other message first, gets bye NOT_CONNECTED (CLI word unauthenticated, exit 5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Auth {
+    /// 64 lower-case hex characters.
+    pub mac: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,6 +217,7 @@ pub struct Ack {
     pub window: Option<u64>,
 }
 
+/// Either side closes, with a reason. The hub's codes are listed in x-byeCodes (envelope root).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bye {
     pub code: ErrorCode,
@@ -264,6 +277,8 @@ pub enum ErrorCode {
     Draining,
     #[serde(rename = "TOO_LARGE")]
     TooLarge,
+    #[serde(rename = "TOO_SLOW")]
+    TooSlow,
     #[serde(rename = "INTERNAL")]
     Internal,
     #[serde(rename = "FAILED")]
@@ -297,6 +312,7 @@ impl ErrorCode {
             ErrorCode::RateLimited => "RATE_LIMITED",
             ErrorCode::Draining => "DRAINING",
             ErrorCode::TooLarge => "TOO_LARGE",
+            ErrorCode::TooSlow => "TOO_SLOW",
             ErrorCode::Internal => "INTERNAL",
             ErrorCode::Failed => "FAILED",
             ErrorCode::Unknown => "",

@@ -6,6 +6,7 @@ pub mod exit;
 pub mod ops;
 pub mod tables;
 pub mod types;
+pub mod wire;
 
 /// The hub protocol (plan/05-deep §3.3): raised only when a message changes meaning.
 pub const PROTOCOL: u32 = 4;
@@ -14,6 +15,6 @@ pub const MIN_PROTOCOL: u32 = 3;
 /// The chat item schema version (`items-ui:N`).
 pub const ITEMS_UI: u32 = 2;
 /// sha256 of schema/ops.json: `welcome.schema`.
-pub const SCHEMA_HASH: &str = "2dbefa23c96437c835d8a907e2f9b694c059da002b62c56c113949d55f8bcab4";
+pub const SCHEMA_HASH: &str = "636110e6a8b5a27df39f959e407798db9a5e6e80947b3e80322bf91f7943d12b";
 /// The light form's limits (chat-items.json x-light), as JSON.
 pub const LIGHT: &str = "{\"textMax\":16384,\"outputHeadBytes\":2048,\"outputHeadLines\":8}";
