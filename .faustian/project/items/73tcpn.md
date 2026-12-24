@@ -3,12 +3,12 @@ id: 73tcpn
 parent: 37fmyg
 order: xy
 title: "Test T-0.9: \"her v2 özelliği hâlâ çalışıyor\" listesinin iskeleti"
-status: toReview
+status: accepted
 flags: [haiku]
 createdBy: agent
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T16:50:04Z
-rev: 11
+updated: 2026-12-24T17:17:55Z
+rev: 12
 account: claude-ravenbord
 effort: medium
 mode: auto
