@@ -47,6 +47,8 @@ jobs:
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
             --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
           cp target/nextest/ci/junit.xml junit-main.xml
+      - name: harness=false test binaries (cargo test)
+        run: cargo test --locked -p t02-headless --all-features --test render_image
       - name: stress, whole workspace x10
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci --retries 0 \

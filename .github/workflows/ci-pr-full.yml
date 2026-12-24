@@ -68,6 +68,8 @@ jobs:
         run: |
           cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
             --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
+      - name: harness=false test binaries (cargo test)
+        run: cargo test --locked -p t02-headless --all-features --test render_image
       - name: doc tests
         run: cargo test --locked --workspace --all-features --doc
       - name: Flaky-test report
