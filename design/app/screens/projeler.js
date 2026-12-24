@@ -25,7 +25,8 @@
   .pj-det .crit { display: flex; gap: 8px; align-items: center; font-size: var(--t-ui); min-height: 26px; width: 100%; border-radius: var(--r-sm); padding: 0 4px; }
   .pj-det .crit:hover { background: var(--bg-3); }
   .pj-det .crit .check { margin-top: 1px; }
-  .pj-det .asg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pj-det .asg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .pj-det .asg > * { min-width: 0; }
   .strike { text-decoration: line-through; color: var(--tx-2); }
   .tbl tr.sel td { background: var(--bg-3); }
   .pj-main .tbl tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--ember); }

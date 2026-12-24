@@ -90,7 +90,7 @@
       return `<li role="treeitem" aria-level="${lv}" ${kind === 'folder' ? `aria-expanded="${x.open ? 'true' : 'false'}"` : ''} aria-selected="${x.sel ? 'true' : 'false'}" tabindex="${x.sel ? 0 : -1}" class="titem ${x.sel ? 'sel' : ''}" style="padding-left:${8 + (lv - 1) * 14}px">${kind === 'folder' ? ic(x.open ? 'chev-d' : 'chev-r', 'xs tx-3') : '<span style="width:12px;flex:none"></span>'}${ic(kind, 'sm tx-3')}<span class="ell grow">${name}</span>${mark}</li>`;
     }).join('');
     return `<aside class="ktree" aria-label="${t('Dosyalar', 'Files')}">
-      <div class="ktree-h"><b>kumbara</b><span class="tag ember">${t('3 değişen', '3 changed')}</span><span class="ml-auto row" style="gap:2px">${ib('search', t('Dosyalarda ara', 'Search files'), { sm: true, kbd: '⌘⇧F' })}${ib('plus', t('Yeni dosya', 'New file'), { sm: true })}</span></div>
+      <div class="ktree-h"><b class="ell">kumbara</b><span class="tag ember" style="flex:none">${t('3 değişen', '3 changed')}</span><span class="ml-auto row" style="gap:2px;flex:none">${ib('search', t('Dosyalarda ara', 'Search files'), { sm: true, kbd: '⌘⇧F' })}${ib('plus', t('Yeni dosya', 'New file'), { sm: true })}</span></div>
       <ul role="tree" aria-label="${t('Dosya ağacı', 'File tree')}" class="col">${items}</ul>
       ${o.foot || ''}
     </aside>`;
@@ -237,7 +237,7 @@
   const CSS = `
       .kwrap { flex: 1; min-height: 0; display: grid; gap: var(--s2); padding: var(--s2); }
       .ktree { background: var(--bg-2); border: 1px solid var(--line-1); border-radius: var(--r-lg); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-      .ktree-h { display: flex; align-items: center; gap: 6px; height: var(--h-pane-head); padding: 0 6px 0 12px; border-bottom: 1px solid var(--line-1); white-space: nowrap; flex: none; }
+      .ktree-h { display: flex; align-items: center; gap: 6px; height: var(--h-pane-head); padding: 0 6px 0 12px; border-bottom: 1px solid var(--line-1); white-space: nowrap; flex: none; min-width: 0; overflow: hidden; }
       .ktree ul { padding: 6px; gap: 1px; flex: 1; min-height: 0; overflow: hidden; }
       .titem { display: flex; align-items: center; gap: 6px; height: 26px; padding-right: 6px; border-radius: var(--r-sm); color: var(--tx-2); white-space: nowrap; min-width: 0; }
       .titem:hover { background: var(--bg-3); }
