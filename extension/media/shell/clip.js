@@ -42,6 +42,24 @@
       e.preventDefault();
       tell(frame, { op: 'selectAll' });
     });
+    // The window left and come back (another app, another window): the editor gives this page the focus
+    // again, but not the frame that had it, so the next key would go nowhere. It goes back to that frame
+    // (which puts it back in its message box), unless a click put it somewhere else.
+    let left = null;
+    let pointed = 0;
+    window.addEventListener('blur', (e) => { if (e.target === window) { left = focused(); } });
+    document.addEventListener('pointerdown', () => { pointed = Date.now(); }, true);
+    window.addEventListener('focus', (e) => {
+      if (e.target !== window) { return; }
+      const frame = left;
+      left = null;
+      if (!frame) { return; }
+      setTimeout(() => {
+        const a = document.activeElement;
+        const lost = !a || a === document.body || a === document.documentElement;
+        if (lost && Date.now() - pointed > 500 && frame.isConnected && served().includes(frame) && frame.getClientRects().length) { frame.focus(); }
+      }, 0);
+    });
     window.addEventListener('message', (e) => {
       const d = e.data;
       const c = d && typeof d === 'object' ? d.faustianClip : null;

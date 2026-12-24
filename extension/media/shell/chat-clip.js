@@ -115,6 +115,23 @@
     if (!c || typeof c !== 'object' || e.source !== window.parent) { return; }
     if (['copy', 'cut', 'paste', 'selectAll'].includes(c.op)) { run(c.op, c.op === 'paste' ? c : null); }
   });
+  // The window left and come back: the focus goes back into the message box if it was there (the page
+  // gives this frame the focus again, shell/clip.js), unless a click put it somewhere else.
+  let boxHad = false;
+  let pointed = 0;
+  if (input) {
+    input.addEventListener('focus', () => { boxHad = true; });
+    // Left for something else in this frame: not given back. Left with the frame (the window, the page): given back.
+    input.addEventListener('blur', () => { boxHad = !document.hasFocus(); });
+  }
+  document.addEventListener('pointerdown', () => { pointed = Date.now(); }, true);
+  window.addEventListener('focus', (e) => {
+    if (e.target !== window || !boxHad || !input) { return; }
+    setTimeout(() => {
+      const a = document.activeElement;
+      if ((!a || a === document.body) && Date.now() - pointed > 500) { input.focus({ preventScroll: true }); }
+    }, 0);
+  });
   // A right click: the editor's menu, which the shell's page opens over this frame.
   document.addEventListener('contextmenu', (e) => {
     if (e.defaultPrevented) { return; }
