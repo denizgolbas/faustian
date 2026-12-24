@@ -61,7 +61,7 @@ ledger.close();
 - **`seq`** rises by one per record within a project, across segments and restarts.
 - **Crash safety.** One `write` per batch. A batch with a `hunk.decided` is synced before `append()` returns; any other within 100 ms (`flush()` syncs now). A batch is not one unit on disk: a cut can leave its first records without its last, so a `cs.open` may be read without its `file.observed`.
 - **Torn end.** A last line without `\n`, or lines that are not JSON objects with no record after them, are a torn write: cut off when the ledger is opened (`ledger.repaired` says where), and the cut is synced before anything is appended.
-- **Damage is not repaired.** A broken line with records after it, a broken end of the last non-empty segment's predecessor, a record of a known type that does not fit the schema, a `seq` that does not rise: `openLedger()` throws `damaged` and changes nothing. The writer reads back only as far as the last `seq`; the Rust reader checks every segment.
+- **Damage is not repaired.** A broken line with records after it, a broken end of a segment that is not the last, a record of a known type that does not fit the schema, a `seq` that does not rise: `openLedger()` throws `damaged` and changes nothing. The writer reads back only as far as the last `seq`; the Rust reader checks every segment.
 - **A higher `v`**, in `format.json` or on a record, opens the ledger read-only: nothing is made, locked, cut off or appended.
 - **Segments** are closed when the next batch would take them past 16 MB (a batch larger than that gets a segment of its own) and a new one is never opened over an existing file.
 - **Privacy.** Folders are made `0700`, files `0600` (Unix). The ledger holds prompt excerpts (`said`).
