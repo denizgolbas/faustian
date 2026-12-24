@@ -21,6 +21,11 @@
   "contributes": {
     "commands": [
       {
+        "command": "faustian.voice.talk",
+        "title": "%cmd.voiceTalk%",
+        "category": "Faustian"
+      },
+      {
         "command": "faustian.newChat",
         "title": "%cmd.newChat%",
         "category": "Faustian",
@@ -1290,6 +1295,10 @@
       ],
       "commandPalette": [
         {
+          "command": "faustian.voice.talk",
+          "when": "isMac && config.faustian.voice.enabled"
+        },
+        {
           "command": "faustian.editNote",
           "when": "false"
         },
@@ -1883,6 +1892,11 @@
           "type": "boolean",
           "default": true,
           "description": "%cfg.mcp.agents%"
+        },
+        "faustian.voice.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%cfg.voice.enabled%"
         },
         "faustian.shell.enabled": {
           "type": "boolean",

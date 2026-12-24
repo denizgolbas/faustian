@@ -242,5 +242,7 @@
   "cmd.kodViewHistory": "History",
   "cmd.kodReveal": "Reveal in Explorer",
   "cmd.kodSimRefresh": "Refresh",
-  "cmd.kodShowDevice": "Show in Preview"
+  "cmd.kodShowDevice": "Show in Preview",
+  "cmd.voiceTalk": "Answer By Voice (Voice Mode)",
+  "cfg.voice.enabled": "**Voice mode (trial).** macOS only. When an agent finishes or asks for permission, Faustian says so briefly in Turkish with the system voice Yelda, then listens for a short answer: *evet*, *hayır*, *sonra*, *tekrar*, *şimdi müsaitim*. Speech is recognized on this Mac only (Apple's on-device recognition); nothing is sent anywhere. An unclear answer does nothing. Destructive or outward work (rm -rf, force push, sudo, publishing) is never approved by voice: it waits for a tap on the screen or the phone."
 }

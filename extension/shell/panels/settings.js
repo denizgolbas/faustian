@@ -34,6 +34,8 @@ const CONTROLS = {
   tailnet: { key: 'faustian.machines.privateNetworks', kind: 'toggle' },
   // This window itself: off goes back to the classic Faustian window (the window opens again).
   shell: { key: 'faustian.shell.enabled', kind: 'toggle' },
+  // Voice mode, trial (voice/index.js): macOS only for now, so the toggle is not drawn elsewhere.
+  ...(process.platform === 'darwin' ? { voice: { key: 'faustian.voice.enabled', kind: 'toggle' } } : {}),
 };
 const THEMES = { dark: 'Faustian Dark', light: 'Default Light Modern' };
 
