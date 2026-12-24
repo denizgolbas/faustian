@@ -67,23 +67,25 @@ const tag = (r) => r && r.tag_name;
   const trap = async () => { fetched++; throw new Error('should not be fetched'); };
   const v3 = { tag_name: 'v3.0.0-beta.1', assets: [{ name: 'Faustian-3.0.0-beta.1-darwin-arm64.zip', size: 1, browser_download_url: 'https://example.test/a' }, { name: 'Faustian-3.0.0-beta.1-darwin-x64.zip', size: 1, browser_download_url: 'https://example.test/b' }, { name: 'Faustian-3.0.0-beta.1-win32-x64.zip', size: 1, browser_download_url: 'https://example.test/c' }, { name: 'Faustian-3.0.0-beta.1-win32-arm64.zip', size: 1, browser_download_url: 'https://example.test/d' }] };
   const attempt = async (mod, root, release) => { try { await mod.prepare(release, root, log, { fetch: trap, dir: path.join(app, 'dl') }); return null; } catch (e) { return e.message; } };
+  // macupdate.js finds the .app in a path with `/` (it only runs on a Mac); on Windows the same folder is spelled with `/` too.
+  const macRoot = resources.split(path.sep).join('/');
   const mac = require('../macupdate');
   const win = require('../winupdate');
   fs.writeFileSync(path.join(resources, 'product.json'), JSON.stringify({ faustianVersion: '2.0.0-beta.21' }));
-  check('macOS prepare refuses a 3.x release before downloading', /another major/.test(await attempt(mac, resources, v3)) && fetched === 0 && !logs.includes('update downloading'));
+  check('macOS prepare refuses a 3.x release before downloading', /another major/.test(await attempt(mac, macRoot, v3)) && fetched === 0 && !logs.includes('update downloading'));
   const winRoot = path.join(app, 'win', 'resources', 'app');
   fs.mkdirSync(winRoot, { recursive: true });
   fs.writeFileSync(path.join(winRoot, 'product.json'), JSON.stringify({ faustianVersion: '2.0.0-beta.21' }));
   check('Windows prepare refuses a 3.x release before downloading', /another major/.test(await attempt(win, winRoot, v3)) && fetched === 0 && !logs.includes('update downloading'));
   fs.rmSync(path.join(resources, 'product.json'));
-  check('macOS prepare refuses when the running version cannot be read', /another major/.test(await attempt(mac, resources, { ...v3, tag_name: 'v2.0.0-beta.22' })) && fetched === 0);
+  check('macOS prepare refuses when the running version cannot be read', /another major/.test(await attempt(mac, macRoot, { ...v3, tag_name: 'v2.0.0-beta.22' })) && fetched === 0);
   fs.writeFileSync(path.join(resources, 'product.json'), '{ not json');
-  check('...also when product.json is broken', /another major/.test(await attempt(mac, resources, { ...v3, tag_name: 'v2.0.0-beta.22' })) && fetched === 0);
+  check('...also when product.json is broken', /another major/.test(await attempt(mac, macRoot, { ...v3, tag_name: 'v2.0.0-beta.22' })) && fetched === 0);
   fs.writeFileSync(path.join(resources, 'product.json'), JSON.stringify({ faustianVersion: '2.0.0-beta.21' }));
   // A same-major release passes the gate: it gets as far as the download (its first request is ours, which fails at once).
   const same = { ...v3, tag_name: 'v2.0.0-beta.22' };
   const slow = { ...same, assets: [] };
-  const noBuild = await attempt(mac, resources, slow);
+  const noBuild = await attempt(mac, macRoot, slow);
   check('a release of the same major passes the gate (it reaches the asset check, not the refusal)', /no build for this Mac/.test(String(noBuild)) && fetched === 0, noBuild);
   fs.rmSync(app, { recursive: true, force: true });
 
@@ -98,6 +100,7 @@ const tag = (r) => r && r.tag_name;
   check('.. cannot step out of the root', !inside(path.join(home, '.faustian-preview', 'accounts', '..', '..', '.claude')) && !inside(`${path.join(home, '.faustian', 'accounts')}/../../.ssh`));
   check('a relative or missing directory is not inside', !inside('accounts/x') && !inside('') && !inside(undefined) && !inside(null));
   check('on Windows the case does not matter', roots.inRoots('C:\\Users\\U\\.Faustian-Preview\\Accounts\\x', 'C:\\Users\\U', 'win32') === (process.platform === 'win32'));
+  check('the roots are resolved like the path asked about (a home spelled without a drive, as on Windows, still matches)', roots.roots(path.join('rel', 'home')).every((r) => path.isAbsolute(r)) && roots.roots(home).every((r) => path.isAbsolute(r)));
   check('roots lists the two folders with a separator', roots.roots(home).length === 2 && roots.roots(home).every((r) => r.endsWith(path.sep)));
 
   console.log(failed ? `${failed} failed` : 'all passed');

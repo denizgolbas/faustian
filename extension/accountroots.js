@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 
 /** The folders accounts are kept in, each ending with a separator. */
-const roots = (home = os.homedir()) => ['.faustian', '.faustian-preview'].map((dir) => path.join(home, dir, 'accounts') + path.sep);
+const roots = (home = os.homedir()) => ['.faustian', '.faustian-preview'].map((dir) => path.resolve(home, dir, 'accounts') + path.sep);
 
 /** Whether `directory` is inside one of the roots (a plain prefix of the cleaned-up path, so `..` cannot step out). */
 function inRoots(directory, home = os.homedir(), platform = process.platform) {
