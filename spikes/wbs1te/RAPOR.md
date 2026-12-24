@@ -35,7 +35,7 @@ Yerelde (macOS) `cargo test --release --workspace`: 27 test, hepsi geçti. `carg
 - **CI üç kez kesildi; sonuçlar tek bir tam koşudan geliyor.**
   - Özel depoda (`faustian-v3`) ilk koşu derleme ve test hatalarını gösterdi; ikincisi "recent account payments have failed or your spending limit needs to be increased" ile hiç başlamadı.
   - Çalışma sırasında v3, herkese açık `denizgolbas/faustian` deposunun `v3` dalına taşındı (PR #122). Orada commit `e19b699` için koşu **tamamlandı**: `wbs1te-spike` #51621750331 ve `wbs1te-delta-bench` #51621750354. Bu rapordaki Linux x64, Windows ve Zed sayıları o koşudandır.
-  - Sonraki iki commit'in (`185d18c`, `cd75e89`) koşuları başladıktan bir dakika sonra elle iptal edildi; aynı anda bütün `item/*` dallarının koşuları iptal ediliyordu ve v2.0.0-beta.22 sürüm işi çalışıyordu. Zorlanmadı. **`e19b699`'dan sonraki değişiklikler (aşağıda işaretli) yalnızca yerelde, macOS ve Linux arm64'te doğrulandı.**
+  - Sonraki commit'lerin (`185d18c`, `cd75e89`, `4cc6955`) koşuları başladıktan bir dakika sonra elle iptal edildi; aynı anda bütün `item/*` dallarının koşuları iptal ediliyordu ve v2.0.0-beta.22 sürüm işi çalışıyordu. Zorlanmadı. **`e19b699`'dan sonraki değişiklikler (aşağıda işaretli) yalnızca yerelde, macOS ve Linux arm64'te doğrulandı.**
 
 ## REL-0.4: sürdürülebilir güncelleyici
 
@@ -217,6 +217,18 @@ Ayrıca: rustls 0.23.49 `ring` sağlayıcısını **kullanımdan kalkmış** iş
 3. **Delta crate'i:** öneri `bidiff` + zstd.
 4. **CI önceliği:** `item/*` koşuları sürüm işi sırasında iptal ediliyor. Bu PR'ın iş akışı sürüm bittikten sonra bir kez yeniden çalıştırılmalı (Windows arm64 temizleme doğrulaması).
 5. **Sentry test projesi:** bir hesap ve DSN gerekiyor (aşağıda).
+
+## Duraklatma anındaki açık noktalar (2026-12-24)
+
+v3, beta.22 çıkana kadar sahibin kararıyla duraklatıldı. Bu madde şu hâlde bırakıldı:
+
+1. **Windows arm64'te temizleme doğrulanmadı.** Düzeltme `185d18c`'de. O commit'ten sonraki dört koşunun hepsi (`185d18c`, `cd75e89`, `4cc6955`) başladıktan kısa süre sonra iptal edildi. Yapılacak: PR #122'de `wbs1te-spike` iş akışını bir kez çalıştırmak. Geçerse REL-0.6'nın "yakalama ve temizleme" kısmı kapanır.
+2. **Sentry'de sembol çözme denenmedi.** Bir Sentry test projesi ve DSN gerekiyor. Yapılacak: `rel06-check.sh`'ın ürettiği bir dökümü ve hata ayıklama dosyalarını oraya yüklemek, yığında `crashy::crash_site` adını görmek.
+3. **Son kod hâli Linux x64 ve Windows'ta koşmadı.** `e19b699`'dan sonraki değişiklikler (ilerleme aralığı 200 ms, `ping()`, parçacık temizleme, lisans ve uyarı istisnaları) yalnızca macOS'ta, çökme denetimi ayrıca Linux arm64'te doğrulandı. Aynı iş akışı bunu da kapatır.
+4. **Sahibin kararları** ("Sahibin karar vermesi gerekenler" bölümü): `CDLA-Permissive-2.0`, TLS sağlayıcısı, delta crate'i.
+5. **Gözden geçirme:** bu işi Fable 5.2 yazdı; atamadaki gözden geçiren de fable. Yazandan farklı model kuralı için başka bir model atanmalı.
+
+Kabul kutuları: REL-0.4 ve REL-0.5 işaretli, REL-0.6 işaretsiz.
 
 ## Yapılamayanlar
 
