@@ -6,7 +6,7 @@
     "input": "null is the same as absent everywhere (item, args, project, defaults, accounts, extra).",
     "fieldType": "An item field, or args.account, that is present but not a string (a number, true/false, a list, an object) is refused, naming the field. Values elsewhere (project defaults, lastAccount, an account's id/label/tool/group/resetsAt) that are not strings count as absent.",
     "space": "Trimming and runs of space use exactly these characters: U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF.",
-    "fold": "Group names and labels compare after: trim, collapse space runs to one U+0020, map I, İ and ı to i, drop U+0307, lowercase each character (Unicode simple lowercase), map ς to σ.",
+    "fold": "Group names and labels compare after: trim, collapse space runs to one U+0020, map I, İ and ı to i, drop U+0307, lowercase each character (Unicode full lowercase mapping, character by character, as JS String.toLowerCase and Rust char::to_lowercase give it), map ς to σ.",
     "accountLookup": "An account record without a string id is ignored. An exact id first; else a label that folds equal. Two or more accounts with that label: refused, asking for the id.",
     "limitFull": "An account is full unless limitFull is absent, null or false.",
     "projectDefaultMode": "A project default mode that does not fit the tool, or is never taken (bypassPermissions), is not used; the tool's default is used and a warning says so whenever the fallback is used."
