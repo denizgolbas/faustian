@@ -3,14 +3,14 @@ id: a2nmkz
 parent: 8s4v35
 order: "n"
 title: "tree-sitter: anlık görüntü üzerinde arka planda artımlı ayrıştırma, iptal, pencereli ayrıştırma"
-status: todo
+status: running
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
+owner: agent Kara Lastik Şükrü
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T18:25:07Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto
