@@ -1,0 +1,21 @@
+# Deneme wbs1te (REL-0.4/0.5/0.6): ayrı, geçici çalışma alanı.
+# plan/08-platforms-release-deep.md §3.9 (güncelleyici, delta) ve §3.10 (çökme yakalama).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.release]
+debug = "line-tables-only"

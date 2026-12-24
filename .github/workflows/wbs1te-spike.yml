@@ -1,0 +1,93 @@
+name: wbs1te-spike
+
+# Deneme wbs1te (REL-0.4/0.5/0.6): spikes/wbs1te must build and pass its tests on Linux and
+# Windows, and the crash-capture check (panic, segfault, hang) must pass on Linux, Windows x64
+# and Windows arm64. macOS is measured locally (spikes/wbs1te/RAPOR.md) to save macOS minutes.
+on:
+  pull_request:
+    paths: ["spikes/wbs1te/**", ".github/workflows/wbs1te-spike.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wbs1te-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/wbs1te
+
+jobs:
+  crash:
+    name: crash capture ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/wbs1te
+      - name: build
+        run: cargo build --locked --release -p wbs_crash
+      - name: unit tests (scrubbing)
+        run: cargo test --locked --release -p wbs_crash
+      - name: panic, segfault and hang are captured, scrubbed and symbolicated
+        run: scripts/rel06-check.sh target/release "$RUNNER_TEMP/rel06"
+      - name: summaries
+        if: always()
+        run: |
+          rustc -vV | grep host
+          for f in "$RUNNER_TEMP"/rel06/*.json; do echo "== $f"; cat "$f"; echo; done
+          for f in "$RUNNER_TEMP"/rel06/*.log; do echo "== $f"; head -40 "$f"; done
+
+  test:
+    name: test ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/wbs1te
+      - name: test (updater against a local server, delta round trips)
+        run: cargo test --locked --release -p wbs_upd -p wbs_delta
+
+  lint:
+    name: fmt, clippy, cargo-deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/wbs1te
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (licences, bans, sources, advisories incl. yanked)
+        run: cargo deny --locked check licenses bans sources advisories
