@@ -495,3 +495,93 @@ fn large_rope_spot_checks() {
         .collect();
     check_all(&rope, &model, &samples);
 }
+
+// ---- ED-S4-03: `from_reader_parallel` ----
+
+/// A reader that hands out its bytes in the given read sizes (cycled), to hit every read seam.
+struct ShortReads<'a> {
+    bytes: &'a [u8],
+    sizes: Vec<usize>,
+    next: usize,
+}
+
+impl std::io::Read for ShortReads<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let size = self.sizes[self.next % self.sizes.len()].max(1);
+        self.next += 1;
+        let n = size.min(buf.len()).min(self.bytes.len());
+        buf[..n].copy_from_slice(&self.bytes[..n]);
+        self.bytes = &self.bytes[n..];
+        Ok(n)
+    }
+}
+
+fn load(bytes: &[u8], threads: usize, block: usize, sizes: Vec<usize>) -> std::io::Result<Rope> {
+    let reader = ShortReads {
+        bytes,
+        sizes,
+        next: 0,
+    };
+    Rope::from_reader_parallel_with_block(reader, threads, &crate::CancelFlag::default(), block)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases() / 10, ..ProptestConfig::default() })]
+
+    /// Tiny blocks put block seams inside 2/3/4-byte chars; the result must equal `from_str`
+    /// in text, summary and chunk rules, and every conversion must still match the model.
+    #[test]
+    fn parallel_load_matches_string_model(
+        text in text_strategy(160),
+        threads in 1usize..4,
+        block in 4usize..40,
+        sizes in prop::collection::vec(1usize..50, 1..4),
+        samples in prop::collection::vec((any::<usize>(), any::<usize>()), 8),
+    ) {
+        let rope = load(text.as_bytes(), threads, block, sizes).unwrap();
+        check_all(&rope, &Model::new(&text), &samples);
+    }
+
+    /// One bad byte anywhere: `InvalidData`, and the message names the first bad offset.
+    #[test]
+    fn parallel_load_reports_first_bad_byte(
+        text in text_strategy(80),
+        at in any::<usize>(),
+        bad in prop_oneof![Just(0x80u8), Just(0xFF), Just(0xC3), Just(0xF0)],
+        block in 4usize..40,
+    ) {
+        let mut bytes = text.into_bytes();
+        let at = at % (bytes.len() + 1);
+        bytes.insert(at, bad);
+        let expected = std::str::from_utf8(&bytes).unwrap_err().valid_up_to();
+        let err = load(&bytes, 2, block, vec![7]).unwrap_err();
+        prop_assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        prop_assert_eq!(err.to_string(), format!("not UTF-8 at byte {expected}"));
+    }
+}
+
+#[test]
+fn parallel_load_edge_cases() {
+    assert!(load(b"", 2, 8, vec![3]).unwrap().is_empty());
+    // A char cut by end of input is an error, not dropped.
+    let err = load("ab😀".as_bytes()[..5].as_ref(), 1, 4, vec![2]).unwrap_err();
+    assert_eq!(err.to_string(), "not UTF-8 at byte 2");
+    // The default block size and the global pool.
+    let text = "satır ünlü 😀 €\n".repeat(200_000); // ~4 MB, several blocks
+    let rope =
+        Rope::from_reader_parallel(text.as_bytes(), 0, &crate::CancelFlag::default()).unwrap();
+    assert_eq!(rope.summary(), TextSummary::from_text(&text));
+    assert_eq!(rope.to_string(), text);
+    assert!(
+        rope.raw_chunks()
+            .all(|c| !c.is_empty() && c.len() <= CHUNK_MAX)
+    );
+}
+
+#[test]
+fn parallel_load_stops_when_cancelled() {
+    let cancel = crate::CancelFlag::default();
+    cancel.cancel();
+    let err = Rope::from_reader_parallel("abc\n".repeat(1000).as_bytes(), 2, &cancel).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
+}

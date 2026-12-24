@@ -22,6 +22,7 @@
 
 mod chunk;
 mod iter;
+mod load;
 mod summary;
 
 #[cfg(test)]
@@ -32,10 +33,11 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-pub use chunk::{CHUNK_MAX, CHUNK_MIN, Chunk};
+pub use chunk::{CHUNK_MAX, CHUNK_MIN, Chunk, ChunkData};
 pub use iter::{Bytes, Chunks};
 pub use kod_sum_tree as sum_tree;
 pub use kod_sum_tree::Bias;
+pub use load::BLOCK;
 pub use summary::{OffsetUtf16, Point, PointUtf16, TextSummary};
 
 use kod_sum_tree::{Dimensions, SumTree};
