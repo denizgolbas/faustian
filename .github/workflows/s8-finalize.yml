@@ -3,15 +3,16 @@ name: s8-finalize
 # S8 spike (y92dkr): the watcher of 08-deep §3.2/§3.4. For every open s8-v* draft release it
 #   - reports which of the six targets are live in the test feed,
 #   - deletes a stale mac.claim (older than 45 min with no mac.done) and starts s8-mac.yml again.
-# `workflow_run` and `schedule` fire only for workflow files on the default branch, so this file
+# `workflow_run` (and `schedule`) fire only for workflow files on the default branch, so this file
 # does nothing until the spike is merged; its claim logic (ci/claim.sh recover) is tested by
 # s8-claim-test.yml. See RAPOR.md §5.
 on:
   workflow_run:
     workflows: [s8-release, s8-mac]
     types: [completed]
-  schedule:
-    - cron: "*/15 * * * *"
+  # Production also polls every 15 minutes while a draft is open (08-deep §3.2):
+  #   schedule: [{ cron: "*/15 * * * *" }]
+  # Left out of the spike so that merging it does not spend Actions minutes around the clock.
   workflow_dispatch:
     inputs:
       stale_seconds: { description: "claim age limit", default: "2700" }
