@@ -101,6 +101,13 @@ check('mcp: the refusal is told every time (the user just edited)', heard.length
 heard = both('chats.json (the chat cache)', 'chats.json', () => chats.put('claude-a', [{ sessionId: 's1', title: 't', updatedAt: Date.now(), cwd: HOME }]));
 check('chats cache: refused quietly (a cache, nothing typed)', heard.length === 0);
 
+heard = both('chatflags.json (chat stars)', 'chatflags.json', () => chatflags.set({ sessionId: 'sess-1' }, 'starred', true));
+check('chat stars: the refusal is told', heard.length === 1 && heard[0].kind === 'chatFlags', heard);
+// mcp-always.json: the window module needs the editor, so its source (the function that writes it asks first).
+const alwaysSrc = src('mcp-server/window.js');
+const rf = alwaysSrc.slice(alwaysSrc.indexOf('function rememberFolder('), alwaysSrc.indexOf('/** A phone answered a question'));
+check('always-allowed folders: rememberFolder asks the guard before it writes', /allow\('mcpAlways'\)/.test(rf) && rf.indexOf("allow('mcpAlways')") < rf.indexOf('writeFileSync'), rf.slice(0, 120));
+
 heard = both('docker/state.json', path.join('docker', 'state.json'), () => new DockerService({ home: HOME, system: false }).writeState({ global: 'colima' }));
 check('docker choice: the refusal is told', heard.length === 1 && heard[0].kind === 'docker', heard);
 
@@ -134,12 +141,10 @@ if (process.platform !== 'win32') {
 
 // What is NOT stopped, said in the warning: these still write (v3 does not use the files / appends are safe).
 (function notStopped() {
-  v3(); wipe('chatflags.json', 'usage');
-  chatflags.set({ sessionId: 'sess-1', id: 'sess-1' }, 'starred', true);
-  check('not stopped: the chat stars are still written (Faustian 3 does not use that file)', exists('chatflags.json'));
+  v3(); wipe('usage');
   tokenlog.record({ at: Date.now(), account: 'a', accountName: 'a', chat: 'c', tokens: { total: 1, input: 1, output: 0, cacheRead: 0, cacheWrite: 0 } });
   check('not stopped: usage lines are still appended (append-only, safe to interleave)', fs.existsSync(path.join(DATA, 'usage')) && fs.readdirSync(path.join(DATA, 'usage')).some((f) => /\.jsonl$/.test(f)));
-  none(); wipe('chatflags.json', 'usage');
+  none(); wipe('usage');
 })();
 
 // ---------------------------------------------------------------- extension.js, from its source
