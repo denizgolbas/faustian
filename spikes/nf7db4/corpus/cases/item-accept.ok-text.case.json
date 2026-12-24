@@ -1,0 +1,15 @@
+{
+  "id": "item-accept.ok-text",
+  "group": "item-accept",
+  "args": [
+    "item",
+    "accept",
+    "2"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.status",
+  "exit": 0,
+  "stdout": "Cart: accepted.\n",
+  "stderr": ""
+}

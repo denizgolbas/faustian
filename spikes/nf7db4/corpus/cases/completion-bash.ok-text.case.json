@@ -1,0 +1,13 @@
+{
+  "id": "completion-bash.ok-text",
+  "group": "completion-bash",
+  "args": [
+    "completion",
+    "bash"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "# Faustian: eval \"$(faustian completion bash)\" in ~/.bashrc.\n_faustian() {\n  local cur=\"${COMP_WORDS[COMP_CWORD]}\" prev=\"${COMP_WORDS[COMP_CWORD-1]}\"\n  if [ \"$COMP_CWORD\" -eq 1 ]; then COMPREPLY=($(compgen -W \"status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run open completion help\" -- \"$cur\")); return; fi\n  case \"$prev\" in\n    --account) COMPREPLY=($(compgen -W \"$(faustian __complete accounts 2>/dev/null | tr ' ' '_')\" -- \"$cur\")); return ;;\n    --folder|--attach) COMPREPLY=($(compgen -f -- \"$cur\")); return ;;\n  esac\n  case \"${COMP_WORDS[1]}\" in\n    show|follow|permissions|send|stop|close|reveal|allow|reject|decide|mode|model|effort|auto-approve)\n      # A chat answers to the last word of its nickname, which needs no quoting.\n      if [ \"$COMP_CWORD\" -eq 2 ]; then COMPREPLY=($(compgen -W \"$(faustian __complete chats 2>/dev/null | awk '{print $NF}')\" -- \"$cur\")); fi ;;\n    completion) COMPREPLY=($(compgen -W \"zsh bash fish\" -- \"$cur\")) ;;\n  esac\n}\ncomplete -o default -F _faustian faustian\n",
+  "stderr": ""
+}

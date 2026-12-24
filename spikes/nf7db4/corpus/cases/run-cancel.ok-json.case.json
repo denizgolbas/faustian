@@ -1,0 +1,15 @@
+{
+  "id": "run-cancel.ok-json",
+  "group": "run-cancel",
+  "args": [
+    "run",
+    "cancel",
+    "r1",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"run\":\"r1\",\"outcome\":\"cancelled\"}\n",
+  "stderr": ""
+}

@@ -1,0 +1,17 @@
+{
+  "id": "usage-30-account.ok-json",
+  "group": "usage-30-account",
+  "args": [
+    "usage",
+    "--days",
+    "30",
+    "--account",
+    "claude/work",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "usage",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"days\":30,\"limits\":true,\"accounts\":[{\"id\":\"claude-work\",\"tool\":\"claude\",\"toolName\":\"Claude Code\",\"label\":\"Work\",\"group\":\"work\",\"signedIn\":true,\"plan\":\"Max\",\"usage\":[{\"name\":\"5 hours\",\"percent\":91,\"resetsAt\":1}]}],\"history\":{\"span\":30,\"days\":[{\"day\":\"2026-12-24\",\"accounts\":[{\"account\":\"claude-work\",\"cost\":1.5,\"tokens\":5000,\"turns\":3}]}],\"accounts\":[{\"id\":\"claude-work\",\"name\":\"Claude Code · Work\",\"tool\":\"claude\"}],\"total\":{\"cost\":1.5,\"tokens\":5000,\"turns\":3}}}\n",
+  "stderr": ""
+}

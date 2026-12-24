@@ -1,0 +1,15 @@
+{
+  "id": "item-show.usage-sub-text",
+  "group": "item-show",
+  "args": [
+    "item",
+    "frob",
+    "2"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian item: item takes show, add, start, continue, accept, reopen, answer, drop; see faustian help item\n"
+}

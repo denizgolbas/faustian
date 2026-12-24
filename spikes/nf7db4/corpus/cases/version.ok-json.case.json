@@ -1,0 +1,13 @@
+{
+  "id": "version.ok-json",
+  "group": "version",
+  "args": [
+    "--version",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "version",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"version\":\"0.1.79\"}\n",
+  "stderr": ""
+}

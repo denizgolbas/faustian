@@ -1,0 +1,13 @@
+{
+  "id": "allow.usage-json",
+  "group": "allow",
+  "args": [
+    "allow",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"allow needs an argument: faustian allow <chat> [--card ID] [--always]\",\"exit\":2}}\n",
+  "stderr": ""
+}

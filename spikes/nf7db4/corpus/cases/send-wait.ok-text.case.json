@@ -1,0 +1,17 @@
+{
+  "id": "send-wait.ok-text",
+  "group": "send-wait",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "--wait",
+    "--timeout",
+    "10"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Hello from Recep\n",
+  "stderr": "Sent to Deli Recep (delivered); waiting for the reply…\n"
+}

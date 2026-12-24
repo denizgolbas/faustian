@@ -1,0 +1,14 @@
+{
+  "id": "project-new.usage-no-title-json",
+  "group": "project-new",
+  "args": [
+    "project",
+    "new",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"project new needs --title T\",\"exit\":2}}\n",
+  "stderr": ""
+}

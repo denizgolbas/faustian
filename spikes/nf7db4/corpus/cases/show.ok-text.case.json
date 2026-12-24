@@ -1,0 +1,13 @@
+{
+  "id": "show.ok-text",
+  "group": "show",
+  "args": [
+    "show",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "show",
+  "exit": 0,
+  "stdout": "› earlier question\nDeli Recep: earlier answer\n• Read a.js · done\n  /p/proj/a.js\n[idle]\n",
+  "stderr": ""
+}

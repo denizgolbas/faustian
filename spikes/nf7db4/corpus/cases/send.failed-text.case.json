@@ -1,0 +1,22 @@
+{
+  "id": "send.failed-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "chat.send"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian send: the thing broke in the hub\n"
+}

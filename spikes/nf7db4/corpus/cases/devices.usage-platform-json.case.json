@@ -1,0 +1,15 @@
+{
+  "id": "devices.usage-platform-json",
+  "group": "devices",
+  "args": [
+    "devices",
+    "--platform",
+    "palm",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"--platform takes ios or android\",\"exit\":2}}\n",
+  "stderr": ""
+}

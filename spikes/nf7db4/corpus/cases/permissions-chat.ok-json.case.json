@@ -1,0 +1,14 @@
+{
+  "id": "permissions-chat.ok-json",
+  "group": "permissions-chat",
+  "args": [
+    "permissions",
+    "Can",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "permissions",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"permissions\":[{\"chat\":\"w:c3\",\"nickname\":\"Bekleyen Can\",\"id\":\"p1\",\"title\":\"Run npm test\",\"detail\":\"npm test\",\"options\":[{\"id\":\"o-once\",\"label\":\"Allow\",\"kind\":\"allow_once\"},{\"id\":\"o-always\",\"label\":\"Always\",\"kind\":\"allow_always\"},{\"id\":\"o-no\",\"label\":\"Reject\",\"kind\":\"reject_once\"}]}]}\n",
+  "stderr": ""
+}

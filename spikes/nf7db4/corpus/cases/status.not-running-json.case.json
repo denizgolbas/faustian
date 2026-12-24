@@ -1,0 +1,15 @@
+{
+  "id": "status.not-running-json",
+  "group": "status",
+  "args": [
+    "status",
+    "--json"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "status",
+  "exit": 3,
+  "stdout": "{\"v\":1,\"running\":false}\n",
+  "stderr": ""
+}

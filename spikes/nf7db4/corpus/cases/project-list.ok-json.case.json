@@ -1,0 +1,14 @@
+{
+  "id": "project-list.ok-json",
+  "group": "project-list",
+  "args": [
+    "project",
+    "list",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "project.list",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"projects\":[{\"id\":\"pshop\",\"title\":\"Shop\",\"folder\":\"$TMP/shop\",\"personal\":false,\"items\":3,\"progress\":\"1/2 ▰▰▱▱▱\",\"complete\":false},{\"id\":\"psite\",\"title\":\"Site\",\"folder\":\"$TMP/site\",\"personal\":false,\"items\":1,\"progress\":\"\",\"complete\":false}]}\n",
+  "stderr": ""
+}

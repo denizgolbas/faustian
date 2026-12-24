@@ -1,0 +1,14 @@
+{
+  "id": "run-show.ok-text",
+  "group": "run-show",
+  "args": [
+    "run",
+    "show",
+    "r1"
+  ],
+  "scenario": {},
+  "schema": "run",
+  "exit": 0,
+  "stdout": "Nightly tests · r1 · done\n  schedule · claude-work · 12/24/2026, 10:00:00 AM → 12/24/2026, 10:01:40 AM · 3 turns · 1200 tokens\nNightly tests: All green.\n",
+  "stderr": ""
+}

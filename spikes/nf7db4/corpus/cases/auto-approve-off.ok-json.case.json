@@ -1,0 +1,15 @@
+{
+  "id": "auto-approve-off.ok-json",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "off",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "auto-approve",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"autoApprove\":false,\"result\":{\"autoApprove\":false}}\n",
+  "stderr": ""
+}

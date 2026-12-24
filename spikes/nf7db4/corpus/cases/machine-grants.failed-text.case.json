@@ -1,0 +1,21 @@
+{
+  "id": "machine-grants.failed-text",
+  "group": "machine-grants",
+  "args": [
+    "machine",
+    "grants",
+    "Desktop"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "machine.grants"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian machine: the thing broke in the hub\n"
+}

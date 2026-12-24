@@ -1,0 +1,13 @@
+{
+  "id": "job-show.usage-text",
+  "group": "job-show",
+  "args": [
+    "job",
+    "show"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian job: faustian job show <job>\n"
+}

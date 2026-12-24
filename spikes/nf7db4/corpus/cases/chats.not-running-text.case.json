@@ -1,0 +1,14 @@
+{
+  "id": "chats.not-running-text",
+  "group": "chats",
+  "args": [
+    "chats"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian chats: Faustian is not running. Start it, or pass --launch.\n"
+}

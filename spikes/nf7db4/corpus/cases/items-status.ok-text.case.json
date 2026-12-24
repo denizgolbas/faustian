@@ -1,0 +1,15 @@
+{
+  "id": "items-status.ok-text",
+  "group": "items-status",
+  "args": [
+    "items",
+    "shop",
+    "--status",
+    "running"
+  ],
+  "scenario": {},
+  "schema": "items",
+  "exit": 0,
+  "stdout": "Shop · $TMP/shop\nShop  todo  1/2\n2 Cart  todo  [risky]\n  2.1 Totals  running\n",
+  "stderr": ""
+}

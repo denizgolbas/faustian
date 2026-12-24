@@ -1,0 +1,22 @@
+{
+  "id": "run-show.norun-json",
+  "group": "run-show",
+  "args": [
+    "run",
+    "show",
+    "r1",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "no such run zz",
+      "ops": [
+        "runs.get"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-job\",\"message\":\"no such run zz\",\"exit\":4}}\n",
+  "stderr": ""
+}

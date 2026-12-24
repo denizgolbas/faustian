@@ -1,0 +1,14 @@
+{
+  "id": "reveal.no-chat-json",
+  "group": "reveal",
+  "args": [
+    "reveal",
+    "Nobody",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-chat\",\"message\":\"no chat named Nobody\",\"exit\":4}}\n",
+  "stderr": ""
+}

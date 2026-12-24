@@ -1,0 +1,13 @@
+{
+  "id": "show.ambiguous-text",
+  "group": "show",
+  "args": [
+    "show",
+    "Ayşe"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian show: Ayşe names 2 chats: Şaşkın Ayşe (w:c2), Kaçak Ayşe (w:c4)\n"
+}

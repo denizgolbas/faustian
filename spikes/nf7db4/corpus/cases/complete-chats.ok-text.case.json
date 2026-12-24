@@ -1,0 +1,13 @@
+{
+  "id": "complete-chats.ok-text",
+  "group": "complete-chats",
+  "args": [
+    "__complete",
+    "chats"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Deli Recep\nŞaşkın Ayşe\nBekleyen Can\nKaçak Ayşe\n",
+  "stderr": ""
+}

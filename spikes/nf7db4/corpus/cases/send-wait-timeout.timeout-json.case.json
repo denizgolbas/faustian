@@ -1,0 +1,22 @@
+{
+  "id": "send-wait-timeout.timeout-json",
+  "group": "send-wait-timeout",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "--wait",
+    "--timeout",
+    "1",
+    "--json"
+  ],
+  "scenario": {
+    "silent": [
+      "reply.wait"
+    ]
+  },
+  "schema": "error",
+  "exit": 124,
+  "stdout": "{\"v\":1,\"event\":\"sent\",\"chat\":\"w:c1\",\"messageId\":\"m1\",\"nickname\":\"Deli Recep\",\"status\":\"delivered\",\"state\":\"running\"}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c1\",\"state\":\"running\"}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":3,\"kind\":\"user\",\"text\":\"hello\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":4,\"kind\":\"agent\",\"text\":\"Hel\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":4,\"kind\":\"agent\",\"text\":\"Hello from Recep\"}}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c1\",\"state\":\"idle\"}\n{\"v\":1,\"ok\":false,\"error\":{\"code\":\"timeout\",\"message\":\"no reply from Deli Recep in 1 s\",\"exit\":124,\"messageId\":\"m1\"}}\n",
+  "stderr": ""
+}

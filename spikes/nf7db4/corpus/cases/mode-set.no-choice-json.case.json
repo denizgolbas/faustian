@@ -1,0 +1,15 @@
+{
+  "id": "mode-set.no-choice-json",
+  "group": "mode-set",
+  "args": [
+    "mode",
+    "Can",
+    "turbo",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-choice\",\"message\":\"turbo is not a mode of Bekleyen Can: default, plan, bypassPermissions\",\"exit\":4}}\n",
+  "stderr": ""
+}

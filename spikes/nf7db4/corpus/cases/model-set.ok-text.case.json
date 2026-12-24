@@ -1,0 +1,14 @@
+{
+  "id": "model-set.ok-text",
+  "group": "model-set",
+  "args": [
+    "model",
+    "Can",
+    "sonnet"
+  ],
+  "scenario": {},
+  "schema": "option.set",
+  "exit": 0,
+  "stdout": "Bekleyen Can: model is now Sonnet.\n",
+  "stderr": ""
+}

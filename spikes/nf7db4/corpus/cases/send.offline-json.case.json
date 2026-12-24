@@ -1,0 +1,24 @@
+{
+  "id": "send.offline-json",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "Desktop is offline",
+      "code": "OFFLINE",
+      "ops": [
+        "chat.send"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 8,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"offline\",\"message\":\"Desktop is offline\",\"exit\":8}}\n",
+  "stderr": ""
+}

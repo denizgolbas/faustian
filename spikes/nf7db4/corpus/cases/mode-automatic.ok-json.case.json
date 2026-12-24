@@ -1,0 +1,15 @@
+{
+  "id": "mode-automatic.ok-json",
+  "group": "mode-automatic",
+  "args": [
+    "mode",
+    "Can",
+    "bypassPermissions",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"needs-confirmation\",\"message\":\"Bekleyen Can will act without asking in Bypass Permissions mode. Pass --yes to confirm.\",\"exit\":5}}\n",
+  "stderr": ""
+}

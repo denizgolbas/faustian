@@ -1,0 +1,18 @@
+{
+  "id": "item-reopen.ok-json",
+  "group": "item-reopen",
+  "args": [
+    "item",
+    "reopen",
+    "2",
+    "--comment",
+    "totals are wrong",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.status",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"item\":\"2\",\"status\":\"reopened\",\"result\":{\"project\":\"pshop\",\"id\":\"a2\",\"number\":\"2\",\"title\":\"Cart\",\"status\":\"reopened\",\"rev\":4}}\n",
+  "stderr": ""
+}

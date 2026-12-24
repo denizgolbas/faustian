@@ -1,0 +1,19 @@
+{
+  "id": "runs.failed-text",
+  "group": "runs",
+  "args": [
+    "runs"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "jobs.history"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian runs: the thing broke in the hub\n"
+}

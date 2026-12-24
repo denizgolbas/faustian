@@ -1,0 +1,14 @@
+{
+  "id": "usage-bad-days.usage-text",
+  "group": "usage-bad-days",
+  "args": [
+    "usage",
+    "--days",
+    "5"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian usage: --days takes 1, 7 or 30\n"
+}

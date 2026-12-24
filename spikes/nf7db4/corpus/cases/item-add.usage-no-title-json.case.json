@@ -1,0 +1,15 @@
+{
+  "id": "item-add.usage-no-title-json",
+  "group": "item-add",
+  "args": [
+    "item",
+    "add",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"faustian item add <title> [--parent I] [--description D] [--criteria T]... [--size S|M|L] [--draft]\",\"exit\":2}}\n",
+  "stderr": ""
+}

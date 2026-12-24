@@ -1,0 +1,18 @@
+{
+  "id": "follow-until-idle.usage-json",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "--json"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"follow needs an argument: faustian follow <chat> [--last N] [--until idle]\",\"exit\":2}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,21 @@
+{
+  "id": "stop.failed-json",
+  "group": "stop",
+  "args": [
+    "stop",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "chat.stop"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"the thing broke in the hub\",\"exit\":1}}\n",
+  "stderr": ""
+}

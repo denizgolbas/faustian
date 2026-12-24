@@ -1,0 +1,23 @@
+{
+  "id": "send.offline-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "Desktop is offline",
+      "code": "OFFLINE",
+      "ops": [
+        "chat.send"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 8,
+  "stdout": "",
+  "stderr": "faustian send: Desktop is offline\n"
+}

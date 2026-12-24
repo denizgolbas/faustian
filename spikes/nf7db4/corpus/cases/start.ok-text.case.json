@@ -1,0 +1,16 @@
+{
+  "id": "start.ok-text",
+  "group": "start",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop"
+  ],
+  "scenario": {},
+  "schema": "start",
+  "exit": 0,
+  "stdout": "Started Yeni Veli (w:new) with Claude Code/Work in $TMP/shop.\n",
+  "stderr": ""
+}

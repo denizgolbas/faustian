@@ -1,0 +1,14 @@
+{
+  "id": "help-flag.ok-json",
+  "group": "help-flag",
+  "args": [
+    "status",
+    "--help",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "help",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"version\":\"0.1.79\",\"commands\":[{\"name\":\"status\",\"usage\":\"faustian status\",\"about\":\"Whether Faustian runs: its windows, and whether phone access is on.\",\"op\":\"hub.status\",\"options\":[{\"flag\":\"--json\",\"type\":\"bool\",\"about\":\"print JSON for scripts: one document, or one object per line for follow and --wait\",\"global\":true},{\"flag\":\"--launch\",\"type\":\"bool\",\"about\":\"start Faustian when it is not running (or FAUSTIAN_LAUNCH=1)\",\"global\":true},{\"flag\":\"--launch-timeout\",\"type\":\"int\",\"about\":\"seconds to wait for Faustian to start (30)\",\"global\":true},{\"flag\":\"--help\",\"type\":\"bool\",\"about\":\"this help\",\"global\":true},{\"flag\":\"--yes\",\"type\":\"bool\",\"about\":\"confirm without asking (automatic modes, automatic approval, deleting)\",\"global\":true},{\"flag\":\"--color\",\"type\":\"bool\",\"about\":\"colours even when not on a terminal\",\"global\":true},{\"flag\":\"--no-color\",\"type\":\"bool\",\"about\":\"no colours (or NO_COLOR)\",\"global\":true},{\"flag\":\"--machine\",\"type\":\"string\",\"about\":\"another computer linked to this one (-m, or FAUSTIAN_MACHINE)\",\"global\":true}]}],\"exitCodes\":{\"0\":\"done\",\"1\":\"failed\",\"2\":\"wrong usage\",\"3\":\"Faustian is not running\",\"4\":\"no such chat, account, folder, project, item, job or device (or more than one)\",\"5\":\"not allowed, or not confirmed\",\"6\":\"a permission card is waiting (--wait)\",\"7\":\"the run was skipped\",\"8\":\"the other computer is offline\",\"124\":\"timed out\"}}\n",
+  "stderr": ""
+}

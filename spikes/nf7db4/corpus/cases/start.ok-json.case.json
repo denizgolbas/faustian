@@ -1,0 +1,17 @@
+{
+  "id": "start.ok-json",
+  "group": "start",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "start",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"key\":\"w:new\",\"nickname\":\"Yeni Veli\",\"folder\":\"$TMP/shop\",\"messageId\":\"start1\",\"account\":\"claude-work\"}\n",
+  "stderr": ""
+}

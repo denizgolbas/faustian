@@ -1,0 +1,6 @@
+RESULT parity-node: ok
+RESULT parity-sea: ok
+RESULT corpus-schema: ok
+RESULT corpus-v2-replay: ok
+RESULT corpus-rust: ok
+RESULT auth: ok

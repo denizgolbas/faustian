@@ -1,0 +1,14 @@
+{
+  "id": "job-run.ok-text",
+  "group": "job-run",
+  "args": [
+    "job",
+    "run",
+    "j1"
+  ],
+  "scenario": {},
+  "schema": "job.run",
+  "exit": 0,
+  "stdout": "Started: run r1\n",
+  "stderr": ""
+}

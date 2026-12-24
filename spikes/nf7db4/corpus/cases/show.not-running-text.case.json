@@ -1,0 +1,15 @@
+{
+  "id": "show.not-running-text",
+  "group": "show",
+  "args": [
+    "show",
+    "Recep"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian show: Faustian is not running. Start it, or pass --launch.\n"
+}

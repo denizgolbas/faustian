@@ -1,0 +1,21 @@
+{
+  "id": "project-list.failed-json",
+  "group": "project-list",
+  "args": [
+    "project",
+    "list",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "project.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"the thing broke in the hub\",\"exit\":1}}\n",
+  "stderr": ""
+}

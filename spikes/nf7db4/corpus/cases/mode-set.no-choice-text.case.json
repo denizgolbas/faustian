@@ -1,0 +1,14 @@
+{
+  "id": "mode-set.no-choice-text",
+  "group": "mode-set",
+  "args": [
+    "mode",
+    "Can",
+    "turbo"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian mode: turbo is not a mode of Bekleyen Can: default, plan, bypassPermissions\n"
+}

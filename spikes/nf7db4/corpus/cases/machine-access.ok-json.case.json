@@ -1,0 +1,17 @@
+{
+  "id": "machine-access.ok-json",
+  "group": "machine-access",
+  "args": [
+    "machine",
+    "access",
+    "on",
+    "--hours",
+    "2",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"access\":{\"on\":true,\"expiresAt\":1798117200000}}\n",
+  "stderr": ""
+}

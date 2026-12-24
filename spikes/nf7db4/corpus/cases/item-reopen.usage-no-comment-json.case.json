@@ -1,0 +1,16 @@
+{
+  "id": "item-reopen.usage-no-comment-json",
+  "group": "item-reopen",
+  "args": [
+    "item",
+    "reopen",
+    "2",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"reopen needs --comment: what must change\",\"exit\":2}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,14 @@
+{
+  "id": "effort-show.ok-json",
+  "group": "effort-show",
+  "args": [
+    "effort",
+    "Can",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "option.show",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"option\":\"effort\",\"current\":\"high\",\"choices\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"high\",\"name\":\"High\"}]}\n",
+  "stderr": ""
+}

@@ -1,0 +1,14 @@
+{
+  "id": "device-open-url.usage-no-url-text",
+  "group": "device-open-url",
+  "args": [
+    "device",
+    "open-url",
+    "iPhone 17"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian device: faustian device open-url <device> <url>\n"
+}

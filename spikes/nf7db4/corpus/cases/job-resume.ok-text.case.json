@@ -1,0 +1,14 @@
+{
+  "id": "job-resume.ok-text",
+  "group": "job-resume",
+  "args": [
+    "job",
+    "resume",
+    "j1"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Nightly tests resumed.\n",
+  "stderr": ""
+}

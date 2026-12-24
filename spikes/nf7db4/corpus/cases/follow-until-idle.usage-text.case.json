@@ -1,0 +1,17 @@
+{
+  "id": "follow-until-idle.usage-text",
+  "group": "follow-until-idle",
+  "args": [
+    "follow"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian follow: follow needs an argument: faustian follow <chat> [--last N] [--until idle]\n"
+}

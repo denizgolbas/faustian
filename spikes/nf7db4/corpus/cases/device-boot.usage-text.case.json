@@ -1,0 +1,13 @@
+{
+  "id": "device-boot.usage-text",
+  "group": "device-boot",
+  "args": [
+    "device",
+    "boot"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian device: faustian device boot <device>\n"
+}

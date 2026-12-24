@@ -1,0 +1,21 @@
+{
+  "id": "device-boot.failed-text",
+  "group": "device-boot",
+  "args": [
+    "device",
+    "boot",
+    "iPhone 17"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "device.boot"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian device: the thing broke in the hub\n"
+}

@@ -1,0 +1,16 @@
+{
+  "id": "send.no-chat-json",
+  "group": "send",
+  "args": [
+    "send",
+    "Nobody",
+    "hello",
+    "there",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-chat\",\"message\":\"no chat named Nobody\",\"exit\":4}}\n",
+  "stderr": ""
+}

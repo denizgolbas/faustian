@@ -1,0 +1,19 @@
+{
+  "id": "machines.failed-text",
+  "group": "machines",
+  "args": [
+    "machines"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "machines.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian machines: the thing broke in the hub\n"
+}
