@@ -2,7 +2,6 @@
 //! oracle preload switching the hub they start, and reads the runner's summary.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -55,9 +54,11 @@ pub struct FileResult {
     pub failed: u32,
     pub exit: Option<i32>,
     pub seconds: u64,
-    /// Hub processes the test started, as the preload saw them. A hub test that started none of
-    /// the chosen hub did not test it, so that is red too.
+    /// Hub processes the test started, as the preload saw them.
     pub hub_spawns: u32,
+    /// Which hub answered: the preload's evidence for this file (node/rust runs).
+    #[serde(default)]
+    pub evidence: Evidence,
     /// The runner's FAIL lines (check names), at most 20.
     pub failures: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +68,8 @@ pub struct FileResult {
 pub struct RunOpts {
     pub hub: Hub,
     pub hub_bin: Option<PathBuf>,
+    /// The `build` the chosen hub writes into hub.json (node: `node-sea`, rust: `rust`).
+    pub expect_build: String,
     pub ext: PathBuf,
     pub preload: PathBuf,
     pub node: String,
@@ -118,18 +121,114 @@ pub fn failures(out: &str) -> Vec<String> {
         .collect()
 }
 
-/// Counts hub spawns per test file from the preload log (`hub <test> <program>`).
-pub fn spawns_by_test(log: &str) -> BTreeMap<String, u32> {
-    let mut m = BTreeMap::new();
+/// What the preload saw in one test file (see testing/oracle/preload.js for the log lines).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Evidence {
+    /// Hub starts redirected to these programs (node/rust), or seen (v2).
+    pub programs: Vec<String>,
+    /// The pids of those starts (`-` when unknown).
+    #[serde(default)]
+    pub start_pids: Vec<String>,
+    /// `<pid> <build>` from hub.json state ready, one per redirected start.
+    pub answered: Vec<String>,
+    /// Starts with no ready hub.json within 30 s (or before the test ended).
+    pub noanswer: u32,
+    /// Hub starts that were not redirected, by how they were made.
+    pub unredirected: Vec<String>,
+}
+
+impl Evidence {
+    pub fn spawns(&self) -> u32 {
+        self.programs.len() as u32
+    }
+    pub fn builds(&self) -> Vec<&str> {
+        self.answered
+            .iter()
+            .map(|a| a.split_once(' ').map(|(_, b)| b).unwrap_or(a.as_str()))
+            .collect()
+    }
+    /// Why this file cannot count as tested against a hub writing `expect_build`; None when it can.
+    /// Every start must be redirected, at least one start made, and every answer (at least one)
+    /// must name the chosen hub. A start that got no answer is no proof either way and is red too.
+    pub fn verdict(&self, expect_build: &str) -> Option<String> {
+        if !self.unredirected.is_empty() {
+            return Some(format!(
+                "hub started without the oracle: {}",
+                self.unredirected.join(", ")
+            ));
+        }
+        if self.programs.is_empty() {
+            return Some("the test started no hub of the chosen kind".into());
+        }
+        let wrong: Vec<&str> = self
+            .builds()
+            .into_iter()
+            .filter(|b| *b != expect_build)
+            .collect();
+        if !wrong.is_empty() {
+            return Some(format!(
+                "hub.json named build {:?}, expected {expect_build:?}",
+                wrong
+            ));
+        }
+        if self.answered.is_empty() {
+            return Some("no hub.json answer from the chosen hub".into());
+        }
+        // The hub that answered must be one the oracle started (not a hub from elsewhere that
+        // happens to write the same build).
+        let strangers: Vec<&str> = self
+            .answered
+            .iter()
+            .filter_map(|a| a.split_once(' ').map(|(pid, _)| pid))
+            .filter(|pid| !self.start_pids.iter().any(|s| s == pid))
+            .collect();
+        if !strangers.is_empty() {
+            return Some(format!(
+                "hub.json named pid(s) {strangers:?}, not a hub the oracle started"
+            ));
+        }
+        let unaccounted = self
+            .spawns()
+            .saturating_sub(self.answered.len() as u32 + self.noanswer);
+        if unaccounted > 0 {
+            return Some(format!(
+                "{unaccounted} hub start(s) with no answer line by the end of the run"
+            ));
+        }
+        if self.noanswer > 0 {
+            return Some(format!(
+                "{} hub start(s) without a hub.json answer",
+                self.noanswer
+            ));
+        }
+        None
+    }
+}
+
+/// Reads the preload log (all lines belong to the file being run).
+pub fn evidence(log: &str) -> Evidence {
+    let mut e = Evidence::default();
     for line in log.lines() {
-        let mut it = line.splitn(3, ' ');
-        if it.next() == Some("hub")
-            && let Some(test) = it.next()
-        {
-            *m.entry(test.to_string()).or_default() += 1;
+        let mut it = line.splitn(4, ' ');
+        let (kind, _test, a, b) = (it.next(), it.next(), it.next(), it.next());
+        match kind {
+            Some("hub") => {
+                e.start_pids.push(a.unwrap_or("-").to_string());
+                e.programs.push(b.unwrap_or("-").to_string());
+            }
+            Some("answered") => {
+                e.answered
+                    .push(format!("{} {}", a.unwrap_or("-"), b.unwrap_or("(none)")))
+            }
+            Some("noanswer") => e.noanswer += 1,
+            Some("unredirected") => {
+                e.unredirected
+                    .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
+            }
+            _ => {}
         }
     }
-    m
+    e
 }
 
 fn base(file: &str) -> &str {
@@ -179,18 +278,25 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         ),
     };
     let _ = std::fs::write(o.log_dir.join(format!("{name}.txt")), &out);
-    let spawns = std::fs::read_to_string(&log)
-        .map(|t| spawns_by_test(&t).values().sum())
-        .unwrap_or(0);
+    let ev = evidence(&std::fs::read_to_string(&log).unwrap_or_default());
+    let spawns = ev.spawns();
     let (passed, failed, exit) = parse_summary(&out, &name).unwrap_or((0, 0, None));
     let ok = spawn_err.is_none() && exit == Some(0) && failed == 0 && passed > 0;
     let mut note = spawn_err;
     if note.is_none() && exit.is_none() {
         note = Some("no summary line from test/run.js".into());
     }
-    let redirected = o.hub == Hub::V2 || spawns > 0;
-    if ok && !redirected {
-        note = Some("the test started no hub of the chosen kind".into());
+    let proof = if o.hub == Hub::V2 {
+        None
+    } else {
+        ev.verdict(&o.expect_build)
+    };
+    let redirected = proof.is_none();
+    if let Some(p) = proof {
+        note = Some(match note {
+            Some(n) => format!("{n}; {p}"),
+            None => p,
+        });
     }
     let status = match (ok && redirected, o.hub) {
         (true, _) => Status::Green,
@@ -205,6 +311,7 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         exit,
         seconds,
         hub_spawns: spawns,
+        evidence: ev,
         failures: failures(&out),
         note,
     }
@@ -227,8 +334,17 @@ pub fn run_files(o: &RunOpts, files: &[String]) -> Vec<FileResult> {
                     let Some((i, f)) = next else { break };
                     let r = run_one(o, &f);
                     eprintln!(
-                        "oracle: {:<28} {:?} {} passed, {} failed, {}s",
-                        r.file, r.status, r.passed, r.failed, r.seconds
+                        "oracle: {:<28} {:?} {} passed, {} failed, {}s; hub starts {}, answered {:?}, no answer {}, unredirected {}{}",
+                        r.file,
+                        r.status,
+                        r.passed,
+                        r.failed,
+                        r.seconds,
+                        r.hub_spawns,
+                        r.evidence.builds(),
+                        r.evidence.noanswer,
+                        r.evidence.unredirected.len(),
+                        r.note.as_deref().map(|n| format!(" ({n})")).unwrap_or_default()
                     );
                     results.lock().unwrap().push((i, r));
                 }
@@ -273,11 +389,41 @@ mod tests {
     }
 
     #[test]
-    fn counts_spawns_per_test() {
-        let log =
-            "hub a.test.js /bin/faustiand\nhub a.test.js /bin/faustiand\nhub b.test.js node\n";
-        let m = spawns_by_test(log);
-        assert_eq!(m["a.test.js"], 2);
-        assert_eq!(m["b.test.js"], 1);
+    fn reads_the_evidence() {
+        let log = "hub a.test.js 10 /bin/faustiand\nhub a.test.js 11 /bin/faustiand\nanswered a.test.js 10 node-sea\nanswered a.test.js 10 node-sea\n";
+        let e = evidence(log);
+        assert_eq!(e.spawns(), 2);
+        assert_eq!(e.builds(), vec!["node-sea", "node-sea"]);
+        assert_eq!(e.verdict("node-sea"), None);
+    }
+
+    #[test]
+    fn any_unredirected_start_is_red() {
+        let e = evidence(
+            "hub a.test.js 10 /bin/faustiand\nanswered a.test.js 10 node-sea\nunredirected a.test.js exec\n",
+        );
+        assert!(e.verdict("node-sea").unwrap().contains("exec"));
+    }
+
+    #[test]
+    fn a_wrong_or_missing_build_is_red() {
+        let stranger = evidence("hub a.test.js 10 /bin/x\nanswered a.test.js 99 node-sea\n");
+        assert!(
+            stranger
+                .verdict("node-sea")
+                .unwrap()
+                .contains("not a hub the oracle started")
+        );
+        let wrong = evidence("hub a.test.js 10 /bin/x\nanswered a.test.js 10 v2\n");
+        assert!(wrong.verdict("node-sea").unwrap().contains("\"v2\""));
+        let none = evidence("hub a.test.js 10 /bin/x\nanswered a.test.js 10 (none)\n");
+        assert!(none.verdict("node-sea").is_some());
+        let silent = evidence("hub a.test.js 10 /bin/x\n");
+        assert!(silent.verdict("node-sea").is_some());
+        let partly = evidence(
+            "hub a.test.js 10 /bin/x\nhub a.test.js 11 /bin/x\nanswered a.test.js 10 node-sea\nnoanswer a.test.js 11\n",
+        );
+        assert!(partly.verdict("node-sea").is_some());
+        assert!(evidence("").verdict("node-sea").is_some());
     }
 }

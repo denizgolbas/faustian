@@ -61,6 +61,33 @@ Kümenin dışında kalanlar:
 
 Kümeden bir dosyayı koşmamak da kırmızıdır: yüzde, manifest'teki 29 dosyaya göre hesaplanır.
 
+## Hangi hub cevap verdi (kandırılamazlık)
+
+Bir dosyanın node ya da rust için yeşil sayılması için testlerinin geçmesi yetmez. Şunların hepsi tutmalı (`crates/faustian-oracle/src/run.rs`, `Evidence::verdict`):
+
+1. **Her başlatma yönlendirilmiş olmalı.** Preload şu çağrıları sarar: `spawn`, `execFile`, `fork`, `spawnSync`, `execFileSync`, `exec`, `execSync`. Hub'ı komut satırıyla başlatan bir çağrı yeniden yazılmaz; `unredirected` olarak yazılır ve dosyayı kırmızı yapar. Bu çağrılar: `exec` ya da `execSync`, `shell: true`, ve hub'ı argv[0] dışında anan çağrılar. Preload, testin sıfırdan kurduğu env'e de geri konur. Böylece v2'nin hub'ı Node altında yine de başlarsa kendini `unredirected … v2-hub-process` diye ele verir.
+2. **Cevap veren hub seçilen hub olmalı.** Her yönlendirilmiş başlatmadan sonra o başlatmanın HOME'undaki `~/.faustian/run/hub.json` okunur. Okunan `state: ready` kaydında iki şart aranır:
+   - `build` beklenen değer olmalı. node için `node-sea`, rust için `rust`; `--expect-build` ile değiştirilebilir.
+   - `pid` kâhinin bu dosyada başlattığı hub'lardan birinin olmalı.
+
+   v2'nin hub'ı `hub.json` yazmaz, yani onun cevabı hiçbir zaman kanıt sayılmaz.
+3. **Her başlatmanın bir cevap satırı olmalı.** 30 sn içinde cevap gelmeyen ya da koşu sonunda hiç satırı olmayan başlatma da kırmızıdır. Başlatan süreç erken çıkabilir; örneğin `jobs/tick.js` hub'ı ayrık başlatıp hemen çıkar. Bu durumda bekleme işini preload'suz, ayrık küçük bir izleyici devralır.
+
+Kanıt, `oracle report --json` çıktısının `proof` alanında dosya başına yazılır: başlatma sayısı, ikili, `pid build` çiftleri, cevapsız başlatmalar ve yönlendirilmeyen başlatmalar. Sarılamayan yollar `unwrapped_paths` alanında adlarıyla listelenir.
+
+Bu kuralların düşebildiğini `tests/cannot_be_fooled.rs` gösterir. Sahte bir v2 ağacına ve sahte bir hub'a karşı gerçek `oracle run` koşulur:
+- doğru build söyleyen hub: yeşil;
+- başka bir build söyleyen hub: kırmızı;
+- hub'ı bir de `exec` ile başlatan test: kırmızı.
+
+Bu test yalnız Unix'te koşar.
+
+Ölçüm (macOS, 824d0c7, SEA): 29/29 yeşil. 41 hub başlatmasının 41'i de `node-sea` olarak, kâhinin başlattığı bir pid'den cevaplandı. Cevapsız 0, yönlendirilmeyen 0.
+
 ## Rust hub
 
-Rust hub'ın ikilisi gelince (2mwct1) gece işine `--hub-bin` eklenir. O zamana kadar her dosya "iletimde" görünür ve notu "no Rust hub binary yet" olur. Hub'ın tel biçimi v2 ile birebir aynı olduğu sürece testlerde değişecek bir şey yok. Hub `<bin> <yol>/hub.js` biçiminde başlatılır ve ikinci argüman yok sayılabilir.
+Rust hub'ın ikilisi gelince (2mwct1) gece işine `--hub-bin` eklenir. O zamana kadar her dosya "iletimde" görünür ve notu "no Rust hub binary yet" olur. Hub'ın tel biçimi v2 ile birebir aynı olduğu sürece testlerde değişecek bir şey yok. Rust hub'ın kâhin için iki sözleşmesi var:
+- `<bin> <yol>/hub.js` biçiminde başlatılır; ikinci argümanı yok sayabilir.
+- Hazır olunca `~/.faustian/run/hub.json` dosyasına `{"pid": <kendi pid'i>, "build": "rust", "state": "ready"}` yazar (HUB-05 biçimi).
+
+SEA derlemesi `ORACLE_TRACE=1` ile adım adım izlenir.

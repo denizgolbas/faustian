@@ -10,7 +10,7 @@
 
 use faustian_oracle::manifest::{self, Entry, Manifest, Role};
 use faustian_oracle::report::{self, RunResult};
-use faustian_oracle::run::{self, FileResult, Hub, RunOpts, Status};
+use faustian_oracle::run::{self, Evidence, FileResult, Hub, RunOpts, Status};
 use faustian_oracle::{abs, parity, platform, repo_root};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -88,9 +88,17 @@ fn opts(a: &Args, hub: Hub, hub_bin: Option<PathBuf>, ext: PathBuf) -> RunOpts {
             std::process::id()
         )),
     );
+    let expect_build = a
+        .get("expect-build")
+        .map(str::to_string)
+        .unwrap_or_else(|| match hub {
+            Hub::Rust => "rust".into(),
+            _ => "node-sea".into(),
+        });
     RunOpts {
         hub,
         hub_bin,
+        expect_build,
         ext,
         preload: repo_root()
             .join("testing")
@@ -311,6 +319,7 @@ fn run_cmd(a: &Args) -> ExitCode {
                 exit: None,
                 seconds: 0,
                 hub_spawns: 0,
+                evidence: Evidence::default(),
                 failures: Vec::new(),
                 note: Some("no Rust hub binary yet (2mwct1)".into()),
             })

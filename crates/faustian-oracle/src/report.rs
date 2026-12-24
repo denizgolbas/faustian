@@ -48,6 +48,28 @@ pub struct TransitLine {
     pub note: Option<String>,
 }
 
+/// Per file: how the oracle knows which hub answered.
+#[derive(Debug, Serialize)]
+pub struct ProofLine {
+    pub hub: Hub,
+    pub platform: String,
+    pub file: String,
+    pub hub_starts: u32,
+    pub programs: Vec<String>,
+    /// `<pid> <build>` from hub.json, one per start.
+    pub answered: Vec<String>,
+    pub noanswer: u32,
+    pub unredirected: Vec<String>,
+}
+
+/// Ways a hub could start that the preload does not rewrite. Each one, when it happens, is logged
+/// `unredirected` and makes its file red; this list names them so there is no silent gap.
+pub const UNWRAPPED_PATHS: &[&str] = &[
+    "exec / execSync, and spawn-family calls with shell: true or the hub named outside argv[0] (a command line): logged and red, never rewritten",
+    "a v2 hub started by a non-Node program (a shell script, Electron) whose env has no NODE_OPTIONS: not seen at start; caught only if that hub runs under Node with the preload (the v2-hub-process catch-all) and, otherwise, by the hub.json build check of the starts the test did make",
+    "worker_threads and native addons starting processes: not wrapped (no v2 test does this at the pinned commit)",
+];
+
 #[derive(Debug, Serialize)]
 pub struct Report {
     pub v2_commit: String,
@@ -58,6 +80,9 @@ pub struct Report {
     /// Node/v2 files that failed: these are errors.
     pub red: Vec<TransitLine>,
     pub registered: Vec<Registered>,
+    /// Which hub answered, per file and run.
+    pub proof: Vec<ProofLine>,
+    pub unwrapped_paths: Vec<String>,
     pub parity_cli: Option<crate::parity::ParityCli>,
 }
 
@@ -85,7 +110,27 @@ pub fn build(
     let mut hubs = Vec::new();
     let mut transit = Vec::new();
     let mut red = Vec::new();
+    let mut proof = Vec::new();
     for r in results {
+        if r.hub != Hub::V2 {
+            for f in &r.files {
+                proof.push(ProofLine {
+                    hub: r.hub,
+                    platform: r.platform.clone(),
+                    file: f.file.clone(),
+                    hub_starts: f.hub_spawns,
+                    programs: {
+                        let mut p = f.evidence.programs.clone();
+                        p.sort();
+                        p.dedup();
+                        p
+                    },
+                    answered: f.evidence.answered.clone(),
+                    noanswer: f.evidence.noanswer,
+                    unredirected: f.evidence.unredirected.clone(),
+                });
+            }
+        }
         let by: BTreeMap<&str, &FileResult> =
             r.files.iter().map(|f| (f.file.as_str(), f)).collect();
         let green = set
@@ -133,6 +178,8 @@ pub fn build(
         transit,
         red,
         registered: manifest.registered.clone(),
+        proof,
+        unwrapped_paths: UNWRAPPED_PATHS.iter().map(|s| s.to_string()).collect(),
         parity_cli: parity,
     }
 }

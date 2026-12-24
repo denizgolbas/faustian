@@ -1,14 +1,27 @@
 // The oracle's switch (w0mzyq), loaded into every Node process of a v2 test run through
 // NODE_OPTIONS=--require. v2's black-box tests start the hub as `<node> <ext>/remote/hub.js`
-// (test/fakes.js startHub, test/machines-fakes.js, and the tests that spawn it themselves). With
-// FAUSTIAN_ORACLE_HUB set, that spawn starts the chosen hub instead, so the tests run unchanged.
+// (test/fakes.js startHub, test/machines-fakes.js, jobs/tick.js, the CLI, and tests that spawn it
+// themselves). With FAUSTIAN_ORACLE_HUB set, every such start runs the chosen hub instead, so the
+// tests run unchanged, and the run leaves evidence of which hub answered.
 //
 //   FAUSTIAN_ORACLE_HUB=<binary>   the hub to start (Node SEA faustiand, later the Rust hub);
 //                                  unset: nothing is redirected (discovery and the v2 baseline)
-//   FAUSTIAN_ORACLE_LOG=<file>     one line per hub spawn: `hub <test file> <program>`
-//   FAUSTIAN_ORACLE_TEST           set here, from the test file the run started; children inherit it
+//   FAUSTIAN_ORACLE_LOG=<file>     the evidence, one line per event (below)
+//   FAUSTIAN_ORACLE_TEST           set here from the test file the run started; children inherit it
 //
-// Derived from spikes/nbhdjh/oracle/preload.js (the MCP redirect is left to that spike).
+// Log lines (the test name has no spaces; free text goes last):
+//   hub <test> <pid> <program>           a hub start (redirected to <program> when HUB is set)
+//   answered <test> <pid> <build>        hub.json of that start's HOME said state ready: who answered
+//   noanswer <test> <pid>                no ready hub.json within 30 s of that start
+//   (a start with neither line by the end of the run is "unaccounted": red as well)
+//   unredirected <test> <how>            a hub start the oracle could not redirect; the file is red
+//
+// Covered: spawn, execFile, fork, exec, spawnSync, execFileSync, execSync (any call whose command
+// or arguments name remote/hub.js). exec/execSync and shell:true take a command line, which is
+// not rewritten: such a start is logged `unredirected`. The preload is put back into the env of
+// every child (a test may build the child's env from scratch), and a Node process that finds
+// itself running v2's remote/hub.js while HUB is set logs `unredirected <test> v2-hub-process`:
+// the catch-all for starts made some other way (e.g. a shell script the test runs).
 const cp = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -18,29 +31,143 @@ if (!process.env.FAUSTIAN_ORACLE_TEST && process.argv[1] && /\.test\.js$/.test(p
 }
 const HUB = process.env.FAUSTIAN_ORACLE_HUB;
 const LOG = process.env.FAUSTIAN_ORACLE_LOG;
-const isHubScript = (a) => typeof a === 'string' && a.split(path.sep).join('/').endsWith('remote/hub.js');
+const SELF = __filename;
+const norm = (a) => String(a).split('\\').join('/');
+const isHubScript = (a) => typeof a === 'string' && norm(a).endsWith('remote/hub.js');
+const namesHub = (s) => typeof s === 'string' && /remote[\\/]+hub\.js/.test(s);
+const testOf = (options) => (options && options.env && options.env.FAUSTIAN_ORACLE_TEST) || process.env.FAUSTIAN_ORACLE_TEST || '-';
 
 function log(line) {
   if (!LOG) { return; }
   try { fs.appendFileSync(LOG, `${line}\n`); } catch { /* best effort */ }
 }
 
-function redirect(command, args, options) {
-  if (!Array.isArray(args) || !args.length || !isHubScript(args[0])) { return null; }
-  const test = (options && options.env && options.env.FAUSTIAN_ORACLE_TEST) || process.env.FAUSTIAN_ORACLE_TEST || '-';
-  if (!HUB) { log(`hub ${test} ${command}`); return null; }
-  // The hub binary is not this Node: keep the preload out of its environment (a SEA would load it).
-  // Its own children (job runners, stub agents) are started by the hub, not by the test.
-  const env = { ...((options && options.env) || process.env) };
-  delete env.NODE_OPTIONS;
-  log(`hub ${test} ${HUB}`);
-  return [HUB, args.slice(1), { ...(options || {}), env }];
+// The catch-all: v2's hub running under Node in a run that redirects hubs.
+if (HUB && isHubScript(process.argv[1])) { log(`unredirected ${process.env.FAUSTIAN_ORACLE_TEST || '-'} v2-hub-process ${process.pid}`); }
+
+/** The env a child gets: the given one (or ours) with the oracle's variables put back. */
+function withOracle(env) {
+  const base = env || process.env;
+  const out = { ...base };
+  for (const k of ['FAUSTIAN_ORACLE_HUB', 'FAUSTIAN_ORACLE_LOG', 'FAUSTIAN_ORACLE_TEST']) {
+    if (out[k] === undefined && process.env[k] !== undefined) { out[k] = process.env[k]; }
+  }
+  const opts = out.NODE_OPTIONS || '';
+  if (!opts.includes(SELF)) { out.NODE_OPTIONS = `${opts} --require "${SELF}"`.trim(); }
+  return out;
+}
+
+// Polls a hub.json until state ready (or a deadline) and appends the answer line to the log.
+// Also the source of the detached watcher below, so both say the same thing.
+const WATCH = `
+const fs = require('fs');
+const [file, test, pid, until, logFile] = process.argv.slice(1);
+const end = Number(until);
+const t = setInterval(() => {
+  let j = null;
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not yet */ }
+  const line = j && j.state === 'ready' ? 'answered ' + test + ' ' + j.pid + ' ' + (j.build === undefined ? '(none)' : j.build)
+    : Date.now() > end ? 'noanswer ' + test + ' ' + pid : null;
+  if (line) { clearInterval(t); try { fs.appendFileSync(logFile, line + '\\n'); } catch {} }
+}, 50);
+`;
+
+/** Watches the HOME a redirected hub was given for hub.json state ready, and logs who it names. */
+function watchAnswer(test, pid, env) {
+  const home = (process.platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || require('os').homedir();
+  const file = path.join(home, '.faustian', 'run', 'hub.json');
+  const end = Date.now() + 30000;
+  let done = false;
+  const finish = (line) => { if (!done) { done = true; clearInterval(timer); log(line); } };
+  const timer = setInterval(() => {
+    let j = null;
+    try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not yet */ }
+    if (j && j.state === 'ready') { finish(`answered ${test} ${j.pid} ${j.build === undefined ? '(none)' : j.build}`); }
+    else if (Date.now() > end) { finish(`noanswer ${test} ${pid}`); }
+  }, 50);
+  timer.unref();
+  // The starter may end first (jobs/tick.js starts a detached hub and exits): a detached watcher
+  // with no preload carries on, so the answer is still written.
+  process.once('exit', () => {
+    if (done || !LOG) { return; }
+    done = true;
+    clearInterval(timer);
+    try {
+      const w = ORIG.spawn(process.execPath, ['-e', WATCH, file, test, String(pid || '-'), String(end), LOG], { detached: true, stdio: 'ignore', env: {}, windowsHide: true });
+      w.unref();
+    } catch { log(`noanswer ${test} ${pid}`); }
+  });
+}
+
+const ORIG = {};
+let depth = 0; // inside one of our own calls: Node's internals (execFile → spawn) pass straight through
+function passThrough(orig, self, argv) { depth++; try { return orig.apply(self, argv); } finally { depth--; } }
+
+/** [args, options] of the (command, args?, options?) and (module, args?, options?) shapes. */
+function split(args, options) {
+  return Array.isArray(args) ? [args, options] : [[], args && typeof args === 'object' ? args : undefined];
+}
+/** The same call with the env replaced. */
+function rebuild(command, args, opts, more, env) {
+  const o = { ...(opts || {}), env };
+  return Array.isArray(args) ? [command, args, o, ...more] : [command, o, ...more];
 }
 
 for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
-  const orig = cp[name];
+  const orig = ORIG[name] = cp[name];
   cp[name] = function oracleWrapped(command, args, options, ...more) {
-    const r = redirect(command, args, options);
-    return r ? orig.call(this, r[0], r[1], r[2], ...more) : orig.call(this, command, args, options, ...more);
+    if (depth) { return orig.call(this, command, args, options, ...more); }
+    const [list, opts] = split(args, options);
+    const test = testOf(opts);
+    const hubStart = list.length > 0 && isHubScript(list[0]);
+    const named = namesHub(String(command)) || list.some(namesHub);
+    const childEnv = withOracle(opts && opts.env);
+    if (!hubStart) {
+      // A hub named some other way (a shell line, a flag, a wrapper script): not rewritten.
+      if (named) { log(HUB ? `unredirected ${test} ${name}-command-line` : `hub ${test} - ${name}-command-line`); }
+      return passThrough(orig, this, rebuild(command, args, opts, more, childEnv));
+    }
+    if (!HUB) { log(`hub ${test} - ${command}`); return passThrough(orig, this, rebuild(command, args, opts, more, childEnv)); }
+    if (opts && opts.shell) { log(`unredirected ${test} ${name}-shell`); return passThrough(orig, this, rebuild(command, args, opts, more, childEnv)); }
+    // The hub binary is not this Node: keep the preload out of its environment (a SEA would load it).
+    const env = { ...((opts && opts.env) || process.env) };
+    delete env.NODE_OPTIONS;
+    const child = passThrough(orig, this, [HUB, list.slice(1), { ...(opts || {}), env }, ...more]);
+    const pid = child && child.pid;
+    log(`hub ${test} ${pid || '-'} ${HUB}`);
+    if (name === 'spawn' || name === 'execFile') { watchAnswer(test, pid, env); }
+    return child;
+  };
+}
+
+// fork(module, args, options) runs Node on module: a hub there becomes a spawn of the hub binary.
+const origFork = cp.fork;
+cp.fork = function oracleFork(modulePath, args, options) {
+  if (depth) { return origFork.call(this, modulePath, args, options); }
+  const [list, opts] = split(args, options);
+  const test = testOf(opts);
+  if (!isHubScript(modulePath) || !HUB) {
+    if (isHubScript(modulePath)) { log(`hub ${test} - fork`); }
+    const o = { ...(opts || {}), env: withOracle(opts && opts.env) };
+    return passThrough(origFork, this, Array.isArray(args) ? [modulePath, args, o] : [modulePath, o]);
+  }
+  const env = { ...((opts && opts.env) || process.env) };
+  delete env.NODE_OPTIONS;
+  const stdio = opts && opts.silent ? 'pipe' : Array.isArray(opts && opts.stdio) ? opts.stdio.filter((x) => x !== 'ipc') : (opts && opts.stdio) || 'inherit';
+  const child = passThrough(ORIG.spawn, this, [HUB, list, { cwd: opts && opts.cwd, detached: opts && opts.detached, env, stdio }]);
+  log(`hub ${test} ${child.pid || '-'} ${HUB}`);
+  watchAnswer(test, child.pid, env);
+  return child;
+};
+
+// exec / execSync take a shell command line: logged, never rewritten.
+for (const name of ['exec', 'execSync']) {
+  const orig = cp[name];
+  cp[name] = function oracleShell(command, options, ...more) {
+    if (depth) { return orig.call(this, command, options, ...more); }
+    const opts = options && typeof options === 'object' ? options : undefined;
+    if (namesHub(String(command))) { log(HUB ? `unredirected ${testOf(opts)} ${name}` : `hub ${testOf(opts)} - ${name}`); }
+    const argv = opts ? [command, { ...opts, env: withOracle(opts.env) }, ...more] : [command, { env: withOracle() }, ...(options === undefined ? more : [options, ...more])];
+    return passThrough(orig, this, argv);
   };
 }
