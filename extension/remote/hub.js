@@ -87,8 +87,16 @@ const RING_FOR = Number(process.env.FAUSTIAN_RING_MS) || 10 * 60 * 1000;
 const UNNUMBERED = new Set(['reply', 'chunk', 'devFrame', 'sims', 'pong', 'ready']);
 /** The requests done once for one `cid`; how many ids and for how long each phone's are kept. */
 const ONCE = new Set(['post', 'upload', 'start', 'askAnswer', 'op', 'job']);
-const CIDS_KEPT = 256;
-const CIDS_FOR = 10 * 60 * 1000;
+const CIDS_KEPT = 512;
+const CIDS_FOR = 30 * 60 * 1000;
+/** How long a request sent again waits for the first one's answer before it says it does not know yet. */
+const CID_WAIT = 60 * 1000;
+/**
+ * The answers that say a request was not done at all (refused before anything happened): its id is
+ * forgotten, so the same request may go again. Any other failure (the window did not answer in
+ * time…) may have been done: the id is kept, and the same id again gets the same answer.
+ */
+const REFUSED = new Set(['no such chat', 'not allowed from a phone', 'too many requests', 'gone', 'denied', 'no Faustian window is open', 'no window is open', 'unknown request']);
 /**
  * The job operations a phone may ask for (`job`), as docs/plans/jobs.md's "Who may do what" table
  * has it: list, read, history, run now, cancel, pause and resume; never create, change or delete.
@@ -520,7 +528,6 @@ function authPhone(phone, m) {
       old.channel = phone.channel;
       old.client = phone.client;
       old.packs = phone.packs; old.tails = phone.tails; old.pages = phone.pages;
-      old.posts = [];
       if (before && before !== old.conn) { deviceSvc.gone(old.viewer); old.watching = null; try { before.close(1000); } catch { /* gone */ } }
       target = old;
       resumed = true;
@@ -536,7 +543,7 @@ function authPhone(phone, m) {
   }
   const missed = resumed ? target.ring.filter((x) => x.s > m.last) : [];
   log('phone connected', { device: target.device.id, ...(target.sid ? { resumed, missed: missed.length } : {}) });
-  transmit(target, { t: 'ready', device: target.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: stringsFor(m.lang), api: PHONE_API, features: PHONE_FEATURES, ...(target.sid ? { sid: target.sid, resumed } : {}) });
+  transmit(target, { t: 'ready', device: target.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: stringsFor(m.lang), api: PHONE_API, features: PHONE_FEATURES, cidFor: CIDS_FOR, ...(target.sid ? { sid: target.sid, resumed } : {}) });
   if (resumed) {
     // What it missed, in order, as it was sent: nothing else, since it has everything before.
     for (const x of missed) { transmit(target, x.msg); }
@@ -623,10 +630,15 @@ async function phoneRequest(phone, m) {
   if (cid) {
     cids = cidsByDevice.get(phone.device.id);
     if (!cids) { cids = new Map(); cidsByDevice.set(phone.device.id, cids); }
+    // Ids older than CIDS_FOR are forgotten (the oldest are first in the map).
+    const old = Date.now() - CIDS_FOR;
+    for (const [id, x] of cids) { if (x.at >= old) { break; } cids.delete(id); }
     const seen = cids.get(cid);
-    if (seen && Date.now() - seen.at < CIDS_FOR) {
+    if (seen) {
       log('phone request again', { device: phone.device.id, kind: m.t });
-      const answer = await seen.done;
+      let timer;
+      const answer = await Promise.race([seen.done, new Promise((r) => { timer = setTimeout(() => r({ ok: false, error: 'still being done' }), CID_WAIT); })]);
+      clearTimeout(timer);
       if (answer && m.id !== undefined) { send(answer); }
       return;
     }
@@ -644,7 +656,7 @@ async function phoneRequest(phone, m) {
   try { await onPhoneMessage(phone, m, reply); } catch (err) { reply({ ok: false, error: err.message }); }
   // What did not get done may be asked again (the chat is back under a new key): only what was
   // done is remembered as done.
-  if (entry && answered && answered.ok === false && cids.get(cid) === entry) { cids.delete(cid); }
+  if (entry && answered && answered.ok === false && REFUSED.has(answered.error) && cids.get(cid) === entry) { cids.delete(cid); }
   finish(answered || { ok: true });
 }
 

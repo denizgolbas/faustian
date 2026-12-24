@@ -46,7 +46,7 @@ function fakeWindow() {
         if (m.t === 'approve') { w.send({ t: 'approveAnswer', id: m.id, ok: true }); }
         if (m.t === 'askAnswer') { w.answers.push(m); }
         if (m.t === 'request' && (m.kind === 'tail' || m.kind === 'full')) { w.send({ t: 'reply', id: m.id, ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'running' }, order: ['i0'], items: [{ id: 'i0', kind: 'user', text: 'start' }], before: 0 } }); }
-        if (m.t === 'request' && m.kind === 'post') { w.posts.push(m); setTimeout(() => w.send({ t: 'reply', id: m.id, ok: true, data: { n: w.posts.length } }), w.postDelay); }
+        if (m.t === 'request' && m.kind === 'post') { w.posts.push(m); setTimeout(() => w.send({ t: 'reply', id: m.id, ...(m.msg && m.msg.text === 'fails' ? { ok: false, error: 'the agent is busy' } : { ok: true, data: { n: w.posts.length } }) }), w.postDelay); }
       }
     });
     w.send = (m) => s.write(JSON.stringify(m) + '\n');
@@ -236,6 +236,13 @@ async function main() {
   a.ws.say({ t: 'post', id: 14, cid: 'phone-msg-3', chat: key, msg: { type: 'send', text: 'third' } });
   const taken = await a.ws.take(['reply'], 3000, 14);
   check('a request refused is done when its id comes again', !!refused && refused.ok === false && !!taken && taken.ok === true && w.posts.length === before + 3, JSON.stringify({ refused, taken }));
+  // A failure that is not a refusal (the window said something went wrong) may have been done: kept.
+  a.ws.say({ t: 'post', id: 15, cid: 'phone-msg-4', chat: key, msg: { type: 'send', text: 'fails' } });
+  const failed1 = await a.ws.take(['reply'], 3000, 15);
+  a.ws.say({ t: 'post', id: 16, cid: 'phone-msg-4', chat: key, msg: { type: 'send', text: 'fails' } });
+  const failed2 = await a.ws.take(['reply'], 3000, 16);
+  check('a failure that may have been done is not done again for the same id', !!failed1 && failed1.ok === false && !!failed2 && failed2.ok === false && w.posts.filter((p) => p.msg && p.msg.text === 'fails').length === 1, JSON.stringify({ failed1, failed2 }));
+  check('the ready says how long ids are remembered', a.ready.cidFor >= 10 * 60 * 1000, JSON.stringify(a.ready.cidFor));
 
   // A permission answer with its own id: answered, and done once.
   a.ws.say({ t: 'askAnswer', id: 10, cid: 'ans-1', ask: 'q1', allow: true });
@@ -282,6 +289,21 @@ async function main() {
   const c = await connect(phone, { resume: true, sid: sid2, last: acked - 2 });
   check('what the phone said it had is not kept: asking from before it starts anew', c.ready.resumed === false, JSON.stringify(c.ready));
   c.ws.close();
+
+  // ---- the limit of requests is not reset by coming back
+  let limited = await connect(phone, { resume: true });
+  const lsid = limited.ready.sid;
+  for (let i = 0; i < 40; i++) { limited.ws.say({ t: 'trouble', log: [] }); }
+  await sleep(200);
+  const lastL = last(limited.ws);
+  limited.ws.close();
+  await sleep(100);
+  limited = await connect(phone, { resume: true, sid: lsid, last: lastL });
+  limited.ws.say({ t: 'post', id: 30, cid: 'phone-msg-limit', chat: key, msg: { type: 'send', text: 'over' } });
+  const over = await limited.ws.take(['reply'], 3000, 30);
+  check('coming back does not reset the limit of requests', limited.ready.resumed === true && !!over && over.error === 'too many requests', JSON.stringify(over));
+  limited.ws.close();
+  await sleep(100);
 
   // ---- a phone that does not say `resume`
   const old = await connect(phone, {});
