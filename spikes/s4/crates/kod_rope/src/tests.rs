@@ -1,0 +1,497 @@
+//! ED-S4-02 acceptance: every §2.1 conversion agrees with a plain `String` model.
+//!
+//! The model (`Model`) works on a `String` with per-byte tables built by one obvious walk over
+//! `char_indices`; it shares no code with the rope. Each proptest runs 10,000 cases.
+//! Ropes are built either with normal chunks or with tiny ones (4–32 bytes) so short texts still
+//! give deep trees and many chunk boundaries.
+
+use proptest::prelude::*;
+
+use crate::{Bias, CHUNK_MAX, OffsetUtf16, Point, PointUtf16, Rope, TextSummary};
+
+/// 10,000 cases per proptest (ED-S4-02); `PROPTEST_CASES` overrides it for quick local runs.
+fn cases() -> u32 {
+    std::env::var("PROPTEST_CASES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(10_000)
+}
+
+/// Per-byte tables of a `String`, built by one walk over `char_indices`.
+struct Model {
+    text: String,
+    /// For each byte offset 0..=len (mid-char offsets keep their byte column).
+    point: Vec<Point>,
+    /// For each byte offset: the UTF-16 point of the start of the char holding it.
+    point_utf16: Vec<PointUtf16>,
+    utf16: Vec<usize>,
+    chars: Vec<usize>,
+    boundary: Vec<bool>,
+    row_starts: Vec<usize>,
+}
+
+impl Model {
+    fn new(text: &str) -> Self {
+        let len = text.len();
+        let mut m = Model {
+            text: text.to_string(),
+            point: vec![Point::default(); len + 1],
+            point_utf16: vec![PointUtf16::default(); len + 1],
+            utf16: vec![0; len + 1],
+            chars: vec![0; len + 1],
+            boundary: vec![false; len + 1],
+            row_starts: vec![0],
+        };
+        let (mut row, mut row_start, mut units, mut chars, mut row_units) = (0u32, 0, 0, 0, 0u32);
+        for (i, ch) in text.char_indices() {
+            for o in i..i + ch.len_utf8() {
+                m.point[o] = Point::new(row, (o - row_start) as u32);
+                m.point_utf16[o] = PointUtf16::new(row, row_units);
+                m.utf16[o] = units;
+                m.chars[o] = chars;
+                m.boundary[o] = o == i;
+            }
+            chars += 1;
+            units += ch.len_utf16();
+            row_units += ch.len_utf16() as u32;
+            if ch == '\n' {
+                row += 1;
+                row_start = i + 1;
+                row_units = 0;
+                m.row_starts.push(row_start);
+            }
+        }
+        m.point[len] = Point::new(row, (len - row_start) as u32);
+        m.point_utf16[len] = PointUtf16::new(row, row_units);
+        m.utf16[len] = units;
+        m.chars[len] = chars;
+        m.boundary[len] = true;
+        m
+    }
+
+    fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    fn rows(&self) -> u32 {
+        self.row_starts.len() as u32
+    }
+
+    /// (start, end) of `row` without its `\n`.
+    fn row_span(&self, row: u32) -> Option<(usize, usize)> {
+        let start = *self.row_starts.get(row as usize)?;
+        let end = self
+            .row_starts
+            .get(row as usize + 1)
+            .map_or(self.len(), |next| next - 1);
+        Some((start, end))
+    }
+
+    fn clip_left(&self, o: usize) -> usize {
+        let mut o = o.min(self.len());
+        while !self.boundary[o] {
+            o -= 1;
+        }
+        o
+    }
+
+    fn clip_offset(&self, o: usize, bias: Bias) -> usize {
+        let mut o = o.min(self.len());
+        while !self.boundary[o] {
+            match bias {
+                Bias::Left => o -= 1,
+                Bias::Right => o += 1,
+            }
+        }
+        o
+    }
+
+    fn offset_to_point(&self, o: usize) -> Point {
+        self.point[o.min(self.len())]
+    }
+
+    fn point_to_offset(&self, p: Point) -> usize {
+        match self.row_span(p.row) {
+            Some((start, end)) => (start + p.column as usize).min(end),
+            None => self.len(),
+        }
+    }
+
+    fn offset_to_point_utf16(&self, o: usize) -> PointUtf16 {
+        self.point_utf16[o.min(self.len())]
+    }
+
+    fn point_utf16_to_offset(&self, p: PointUtf16) -> usize {
+        let Some((start, end)) = self.row_span(p.row) else {
+            return self.len();
+        };
+        // The last char boundary in the row whose UTF-16 column is <= p.column.
+        (start..=end)
+            .rev()
+            .find(|&o| self.boundary[o] && self.point_utf16[o].column <= p.column)
+            .unwrap_or(start)
+    }
+
+    fn offset_to_offset_utf16(&self, o: usize) -> usize {
+        self.utf16[o.min(self.len())]
+    }
+
+    fn offset_utf16_to_offset(&self, u: usize) -> usize {
+        let idx = self.utf16.partition_point(|&v| v <= u);
+        self.clip_left(idx.saturating_sub(1))
+    }
+
+    fn offset_to_chars(&self, o: usize) -> usize {
+        self.chars[o.min(self.len())]
+    }
+
+    fn chars_to_offset(&self, n: usize) -> usize {
+        self.text
+            .char_indices()
+            .nth(n)
+            .map_or(self.len(), |(i, _)| i)
+    }
+
+    fn clip_point(&self, p: Point, bias: Bias) -> Point {
+        if p.row >= self.rows() {
+            return self.point[self.len()];
+        }
+        self.point[self.clip_offset(self.point_to_offset(p), bias)]
+    }
+
+    fn clip_point_utf16(&self, p: PointUtf16, bias: Bias) -> PointUtf16 {
+        let Some((_, end)) = self.row_span(p.row) else {
+            return self.point_utf16[self.len()];
+        };
+        let mut o = self.point_utf16_to_offset(p);
+        if bias == Bias::Right && self.point_utf16[o].column < p.column && o < end {
+            o = self.clip_offset(o + 1, Bias::Right);
+        }
+        self.point_utf16[o]
+    }
+
+    fn line_len(&self, row: u32) -> u32 {
+        self.row_span(row).map_or(0, |(s, e)| (e - s) as u32)
+    }
+
+    fn line_len_utf16(&self, row: u32) -> u32 {
+        self.row_span(row)
+            .map_or(0, |(s, e)| self.text[s..e].encode_utf16().count() as u32)
+    }
+
+    fn summary(&self) -> TextSummary {
+        let rows: Vec<&str> = self.text.split('\n').collect();
+        let row_chars: Vec<u32> = rows.iter().map(|r| r.chars().count() as u32).collect();
+        let max = *row_chars.iter().max().unwrap();
+        let longest = row_chars.iter().position(|&c| c == max).unwrap();
+        let last = rows.last().unwrap();
+        TextSummary {
+            len: self.len(),
+            chars: self.text.chars().count(),
+            len_utf16: OffsetUtf16(self.text.encode_utf16().count()),
+            lines: Point::new(rows.len() as u32 - 1, last.len() as u32),
+            first_line_chars: row_chars[0],
+            last_line_chars: *row_chars.last().unwrap(),
+            last_line_len_utf16: last.encode_utf16().count() as u32,
+            longest_row: longest as u32,
+            longest_row_chars: max,
+        }
+    }
+}
+
+/// Text made of runs that stress every width: ASCII, `\n`, 2-, 3- and 4-byte chars.
+fn text_strategy(max_atoms: usize) -> impl Strategy<Value = String> {
+    let atom = prop_oneof![
+        8 => "[a-z ]{1,24}",
+        3 => Just("\n".to_string()),
+        1 => Just("\n\n".to_string()),
+        2 => "[éßñü]{1,4}",
+        2 => "[€한中]{1,4}",
+        2 => "[😀𝄞🦀]{1,3}",
+        1 => "[a😀\n]{1,8}",
+    ];
+    prop::collection::vec(atom, 0..max_atoms).prop_map(|atoms| atoms.concat())
+}
+
+/// `None`: normal chunks; `Some(n)`: chunks of at most n bytes.
+fn chunk_max_strategy() -> impl Strategy<Value = Option<usize>> {
+    prop_oneof![1 => Just(None), 2 => (4usize..=32).prop_map(Some)]
+}
+
+fn build(text: &str, chunk_max: Option<usize>) -> Rope {
+    match chunk_max {
+        None => Rope::from_str(text),
+        Some(n) => Rope::from_str_with_chunk_max(text, n),
+    }
+}
+
+fn check_structure(rope: &Rope, model: &Model) {
+    assert_eq!(rope.to_string(), model.text);
+    assert_eq!(rope.len(), model.len());
+    assert_eq!(rope.summary(), model.summary());
+    assert_eq!(rope.max_point(), model.point[model.len()]);
+    assert_eq!(rope.max_point_utf16(), model.point_utf16[model.len()]);
+    for chunk in rope.raw_chunks() {
+        assert!(!chunk.is_empty() && chunk.len() <= CHUNK_MAX);
+        assert_eq!(
+            chunk.compute_summary(),
+            TextSummary::from_text(chunk.as_str())
+        );
+    }
+}
+
+/// Checks every conversion at one sample. `a`, `b` are raw random numbers mapped into range.
+fn check_sample(rope: &Rope, m: &Model, a: usize, b: usize) {
+    let len = m.len();
+    let rows = m.rows();
+    // Offsets go up to 2 past the end; rows 1 past the last; columns past the row end.
+    let o = a % (len + 3);
+    let row = (a % (rows as usize + 1)) as u32;
+    let col = (b % (m.line_len(row) as usize + 4)) as u32;
+    let p = Point::new(row, col);
+    let pu = PointUtf16::new(row, col);
+    let u = b % (m.utf16[len] + 3);
+    let n = b % (m.chars[len] + 3);
+
+    assert_eq!(
+        rope.offset_to_point(o),
+        m.offset_to_point(o),
+        "offset_to_point({o})"
+    );
+    assert_eq!(
+        rope.point_to_offset(p),
+        m.point_to_offset(p),
+        "point_to_offset({p:?})"
+    );
+    assert_eq!(
+        rope.offset_to_point_utf16(o),
+        m.offset_to_point_utf16(o),
+        "offset_to_point_utf16({o})"
+    );
+    assert_eq!(
+        rope.point_utf16_to_offset(pu),
+        m.point_utf16_to_offset(pu),
+        "point_utf16_to_offset({pu:?})"
+    );
+    assert_eq!(
+        rope.offset_to_offset_utf16(o).0,
+        m.offset_to_offset_utf16(o),
+        "offset_to_offset_utf16({o})"
+    );
+    assert_eq!(
+        rope.offset_utf16_to_offset(OffsetUtf16(u)),
+        m.offset_utf16_to_offset(u),
+        "offset_utf16_to_offset({u})"
+    );
+    assert_eq!(
+        rope.offset_to_chars(o),
+        m.offset_to_chars(o),
+        "offset_to_chars({o})"
+    );
+    assert_eq!(
+        rope.chars_to_offset(n),
+        m.chars_to_offset(n),
+        "chars_to_offset({n})"
+    );
+    assert_eq!(
+        rope.point_to_point_utf16(p),
+        m.offset_to_point_utf16(m.point_to_offset(p)),
+        "point_to_point_utf16({p:?})"
+    );
+    assert_eq!(
+        rope.point_utf16_to_point(pu),
+        m.offset_to_point(m.point_utf16_to_offset(pu)),
+        "point_utf16_to_point({pu:?})"
+    );
+    for bias in [Bias::Left, Bias::Right] {
+        assert_eq!(
+            rope.clip_offset(o, bias),
+            m.clip_offset(o, bias),
+            "clip_offset({o}, {bias:?})"
+        );
+        assert_eq!(
+            rope.clip_point(p, bias),
+            m.clip_point(p, bias),
+            "clip_point({p:?}, {bias:?})"
+        );
+        assert_eq!(
+            rope.clip_point_utf16(pu, bias),
+            m.clip_point_utf16(pu, bias),
+            "clip_point_utf16({pu:?}, {bias:?})"
+        );
+    }
+    assert_eq!(rope.line_len(row), m.line_len(row), "line_len({row})");
+    assert_eq!(
+        rope.line_len_utf16(row),
+        m.line_len_utf16(row),
+        "line_len_utf16({row})"
+    );
+    assert_eq!(
+        rope.is_char_boundary(o),
+        o <= len && m.boundary[o],
+        "is_char_boundary({o})"
+    );
+
+    // Range views, between two char boundaries.
+    let (x, y) = (m.clip_left(a % (len + 1)), m.clip_left(b % (len + 1)));
+    let range = x.min(y)..x.max(y);
+    let expected = &m.text[range.clone()];
+    assert_eq!(
+        rope.chunks_in_range(range.clone()).collect::<String>(),
+        expected
+    );
+    let mut reversed: Vec<&str> = rope.reversed_chunks_in_range(range.clone()).collect();
+    reversed.reverse();
+    assert_eq!(reversed.concat(), expected);
+    assert_eq!(rope.slice(range.clone()).to_string(), expected);
+    assert_eq!(
+        rope.chars_at(range.start).take(20).collect::<String>(),
+        m.text[range.start..].chars().take(20).collect::<String>()
+    );
+    assert_eq!(
+        rope.reversed_chars_at(range.end)
+            .take(20)
+            .collect::<String>(),
+        m.text[..range.end]
+            .chars()
+            .rev()
+            .take(20)
+            .collect::<String>()
+    );
+    // Bytes allow bounds inside a char.
+    let (bx, by) = (a % (len + 1), b % (len + 1));
+    let brange = bx.min(by)..bx.max(by);
+    assert_eq!(
+        rope.bytes_in_range(brange.clone()).collect::<Vec<u8>>(),
+        m.text.as_bytes()[brange]
+    );
+}
+
+fn check_all(rope: &Rope, model: &Model, samples: &[(usize, usize)]) {
+    check_structure(rope, model);
+    // Every offset of short texts, plus random samples of long ones.
+    if model.len() <= 48 {
+        for o in 0..model.len() + 3 {
+            check_sample(rope, model, o, o * 7 + 1);
+        }
+    }
+    for &(a, b) in samples {
+        check_sample(rope, model, a, b);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases(), ..ProptestConfig::default() })]
+
+    /// Every §2.1 conversion, clip, slice and iterator against the `String` model.
+    #[test]
+    fn conversions_match_string_model(
+        text in text_strategy(160),
+        chunk_max in chunk_max_strategy(),
+        samples in prop::collection::vec((any::<usize>(), any::<usize>()), 24),
+    ) {
+        let rope = build(&text, chunk_max);
+        check_all(&rope, &Model::new(&text), &samples);
+    }
+
+    /// Random `replace`s (insert, delete, replace) keep the rope equal to the model, and
+    /// every conversion stays right on the edited tree.
+    #[test]
+    fn edits_match_string_model(
+        text in text_strategy(120),
+        chunk_max in chunk_max_strategy(),
+        edits in prop::collection::vec((any::<usize>(), any::<usize>(), text_strategy(6)), 1..8),
+        samples in prop::collection::vec((any::<usize>(), any::<usize>()), 8),
+    ) {
+        let mut rope = build(&text, chunk_max);
+        let mut model_text = text;
+        for (a, b, insert) in edits {
+            let m = Model::new(&model_text);
+            let (x, y) = (m.clip_left(a % (m.len() + 1)), m.clip_left(b % (m.len() + 1)));
+            let range = x.min(y)..x.max(y);
+            rope.replace(range.clone(), &insert);
+            model_text.replace_range(range, &insert);
+            check_all(&rope, &Model::new(&model_text), &samples);
+        }
+    }
+
+    /// `TextSummary` += is associative: summing the pieces of any split gives the summary of the whole.
+    #[test]
+    fn summary_of_pieces_sums_to_whole(
+        text in text_strategy(80),
+        cuts in prop::collection::vec(any::<usize>(), 0..6),
+    ) {
+        let model = Model::new(&text);
+        let mut cuts: Vec<usize> = cuts.iter().map(|c| model.clip_left(c % (text.len() + 1))).collect();
+        cuts.push(0);
+        cuts.push(text.len());
+        cuts.sort_unstable();
+        let mut sum = TextSummary::default();
+        for w in cuts.windows(2) {
+            sum += &TextSummary::from_text(&text[w[0]..w[1]]);
+        }
+        prop_assert_eq!(sum, model.summary());
+        prop_assert_eq!(TextSummary::from_text(&text), model.summary());
+    }
+}
+
+#[test]
+fn empty_rope() {
+    let rope = Rope::new();
+    let model = Model::new("");
+    check_all(&rope, &model, &[(0, 0), (5, 9)]);
+    assert_eq!(rope.chunk_count(), 0);
+}
+
+#[test]
+fn surrogate_pairs_clip_left_and_right() {
+    // "a😀b": 😀 is 4 bytes, 2 UTF-16 units at columns 1..3.
+    let rope = Rope::from_str("a😀b\nx");
+    assert_eq!(rope.point_utf16_to_offset(PointUtf16::new(0, 2)), 1);
+    assert_eq!(
+        rope.clip_point_utf16(PointUtf16::new(0, 2), Bias::Left),
+        PointUtf16::new(0, 1)
+    );
+    assert_eq!(
+        rope.clip_point_utf16(PointUtf16::new(0, 2), Bias::Right),
+        PointUtf16::new(0, 3)
+    );
+    assert_eq!(rope.offset_to_point_utf16(3), PointUtf16::new(0, 1));
+    assert_eq!(rope.offset_to_offset_utf16(5), OffsetUtf16(3));
+    assert_eq!(rope.offset_utf16_to_offset(OffsetUtf16(2)), 1);
+    assert_eq!(rope.point_to_offset(Point::new(0, 99)), 6);
+    assert_eq!(rope.point_to_offset(Point::new(9, 0)), 8);
+}
+
+#[test]
+fn typing_merges_into_neighbouring_chunks() {
+    let mut rope = Rope::new();
+    let mut text = String::new();
+    for i in 0..10_000 {
+        let ch = if i % 50 == 49 { "\n" } else { "x" };
+        rope.push(ch);
+        text.push_str(ch);
+    }
+    assert_eq!(rope.to_string(), text);
+    // Appending one byte at a time must not leave one chunk per keystroke.
+    let min_chunks = text.len().div_ceil(CHUNK_MAX);
+    assert!(
+        rope.chunk_count() <= 2 * min_chunks + 1,
+        "{} chunks for {} bytes",
+        rope.chunk_count(),
+        text.len()
+    );
+}
+
+#[test]
+fn large_rope_spot_checks() {
+    // ~600 KB with a deep tree; compares against the model at chosen points.
+    let line = "fn main() { let ü = \"😀\"; }\n";
+    let text = line.repeat(20_000);
+    let rope = Rope::from_str(&text);
+    let model = Model::new(&text);
+    let samples: Vec<(usize, usize)> = (0..300)
+        .map(|i| (i * 1_234_567 + 3, i * 7_654_321 + 5))
+        .collect();
+    check_all(&rope, &model, &samples);
+}

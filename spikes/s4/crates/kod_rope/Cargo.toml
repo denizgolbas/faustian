@@ -1,7 +1,7 @@
 [package]
 name = "kod_rope"
 version = "0.0.0"
-description = "S4 spike: chunked rope on kod_sum_tree (ED-S4-02 fills this in)"
+description = "S4 spike: chunked rope on kod_sum_tree, TextSummary, byte/char/UTF-16/line conversions (ED-S4-02)"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -12,3 +12,12 @@ workspace = true
 
 [dependencies]
 kod_sum_tree.workspace = true
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
+# ED-S4-02: conversion cost at 1 MB … 100 MB. Plain harness (no criterion; the shared bench
+# kit is ED-S4-05). Run: cargo bench -p kod_rope --bench conversions
+[[bench]]
+name = "conversions"
+harness = false
