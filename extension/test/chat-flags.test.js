@@ -74,9 +74,66 @@ function keeping() {
   check('only starred and important are marks', /no such mark/.test(threw));
   check('callers\' words for the marks', flags.flagNamed('star') === 'starred' && flags.flagNamed('follow') === 'starred' && flags.flagNamed('flag') === 'important' && flags.flagNamed('nope') === '');
 
+  // Written beside the file and moved over it: no half-written file, nothing left behind.
+  const dir = path.dirname(file);
+  check('the file is written whole, by a move: no temp file left', !fs.readdirSync(dir).some((f) => /chatflags\.json\..*tmp$/.test(f)) && JSON.parse(fs.readFileSync(file, 'utf8')).chats['sess-c'].starred === true);
+
+  // A handover's new chat, and a chat that could not be reopened and went on as a new one, keep the marks.
+  const old = { sessionId: 'hand-old' };
+  flags.set(old, 'starred', true);
+  flags.set(old, 'important', true);
+  const next = {};
+  check('a handover gives the marks to the new chat, before it has an id', flags.carry(old, next) === true && flags.of(next).starred === true && flags.of(next).important === true);
+  next.sessionId = 'hand-new';
+  check('...kept under its id once it has one; the old chat keeps its own', flags.of(next).important === true && JSON.parse(fs.readFileSync(file, 'utf8')).chats['hand-new'].important === true && flags.of(old).starred === true);
+  check('a chat with no marks gives none', flags.carry({ sessionId: 'nothing' }, {}) === false);
+  flags.carry('hand-old', { sessionId: 'reopened-new' }, { move: true });
+  const moved = JSON.parse(fs.readFileSync(file, 'utf8')).chats;
+  check('moved to a new id: the new id has them, the old id is forgotten', moved['reopened-new'].starred === true && !('hand-old' in moved), moved);
+
+  // A file that cannot be read is left as it is: nothing is written over it.
   fs.writeFileSync(file, '{broken');
-  check('a broken file is no marks, not an error', fresh('../chatflags').of({ sessionId: 'sess-b' }).starred === false);
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (m) => warned.push(String(m));
+  const broken = fresh('../chatflags');
+  check('a broken file is no marks, not an error', broken.of({ sessionId: 'sess-b' }).starred === false);
+  broken.set({ sessionId: 'sess-z' }, 'starred', true);
+  console.warn = warn;
+  check('...and it is not written over by a new mark', fs.readFileSync(file, 'utf8') === '{broken');
+  check('...said in the log', warned.some((m) => /chat marks/.test(m) && /cannot be read/.test(m)), warned);
   fs.rmSync(file);
+  check('once it is gone, marks are kept again', broken.set({ sessionId: 'sess-z' }, 'starred', true).starred === true && JSON.parse(fs.readFileSync(file, 'utf8')).chats['sess-z'].starred === true);
+  fs.rmSync(file);
+}
+
+/** Where a chat goes on as another one: Devret (extension.js handedOver) and a reopen that fell back to a new chat (session.js). */
+async function goingOn() {
+  const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  const handed = ext.slice(ext.indexOf('function handedOver('), ext.indexOf('function handedOver(') + 400);
+  check('Devret: the new chat gets the old one\'s marks', /chatflags\.carry\(old, next\)/.test(handed), handed);
+
+  // A real session with the stand-in agent, whose session/load fails: it goes on as a new chat.
+  const flags = fresh('../chatflags');
+  const { AgentSession } = fresh('../session');
+  const failFile = path.join(HOME, 'cannot-load');
+  fs.writeFileSync(failFile, '');
+  flags.set({ sessionId: 'gone-chat' }, 'starred', true);
+  flags.set({ sessionId: 'gone-chat' }, 'important', true);
+  const s = new AgentSession({
+    account: { id: 'a1', tool: 'claude', label: 'Test' },
+    nickname: 'Deli Recep',
+    cwd: HOME,
+    command: { executable: process.execPath, args: [path.join(__dirname, 'stub-agent.js')], env: { ELECTRON_RUN_AS_NODE: '1', STUB_AGENT_RESUME: 'load', STUB_AGENT_FAIL_FILE: failFile } },
+  });
+  s.reopening = 'gone-chat';
+  await s.start(undefined, 'gone-chat');
+  await until(() => s.sessionId && s.sessionId !== 'gone-chat' && s.state === 'idle', 10000);
+  const kept = flags.of(s);
+  check('a chat that could not be reopened goes on as a new one with its marks', s.sessionId !== 'gone-chat' && kept.starred && kept.important, [s.sessionId, kept]);
+  check('...moved: the gone id keeps none', !(('gone-chat') in JSON.parse(fs.readFileSync(flags.file(), 'utf8')).chats));
+  s.close();
+  fs.rmSync(flags.file(), { force: true });
 }
 
 function ordering() {
@@ -95,7 +152,11 @@ function ordering() {
   const shown = order.pinned(groups, starred, 'Takipte');
   check('Takipte comes first, with its own tone', shown[0][0] === 'Takipte' && shown[0][1] === 'star');
   check('...important first inside it', shown[0][2].map((x) => x.id).join() === 'd,run3', shown[0][2].map((x) => x.id));
-  check('a followed chat leaves the group it would be in', !shown.slice(1).some((g) => g[2].some((x) => x.starred)));
+  check('a followed chat leaves the group it would be in', !shown.slice(2).some((g) => g[2].some((x) => x.starred)));
+  // One waiting for the owner (a permission, a question) stays in Seni bekliyor too, counted there.
+  const asking = c('perm', { asking: {}, state: 'permission', starred: true, last: 10 });
+  const withAsk = order.pinned([['Seni bekliyor', 'wait', [asking, c('ask', { ask: {}, last: 9 })]], ...groups.slice(1)], order.followed([asking, ...all]), 'Takipte');
+  check('a followed chat waiting for a permission stays in Seni bekliyor as well as Takipte, and counts there', withAsk[0][2].some((x) => x.id === 'perm') && withAsk[1][0] === 'Seni bekliyor' && withAsk[1][2].map((x) => x.id).join() === 'perm,ask', withAsk.map((g) => g[2].map((x) => x.id)));
   check('important first in every group, the rest in their order', shown[2][2].map((x) => x.id).join() === 'run2,run1' && shown[3][2].map((x) => x.id).join() === 'b,a,c', shown.map((g) => g[2].map((x) => x.id)));
   check('the other groups keep their titles and order', shown.slice(1).map((g) => g[0]).join() === 'Seni bekliyor,Çalışıyor,Bugün,Daha önce');
   check('no followed chat: no Takipte group', order.pinned(groups, [], 'Takipte')[0][0] === 'Seni bekliyor');
@@ -103,6 +164,14 @@ function ordering() {
   const kids = [c('top', { last: 5 }), c('kid', { last: 9, under: 'top', starred: true }), c('lost', { last: 1, orphan: true, starred: true })];
   check('a followed agent\'s chat, folded under its starter or its starter gone, is in Takipte too', order.followed(kids).map((x) => x.id).join() === 'kid,lost');
   check('a search keeps only the followed chats it finds', order.followed(all, (x) => x.id === 'd').map((x) => x.id).join() === 'd');
+  // An owner's chat's fold leaves out its followed agents' chats: they are in Takipte (not twice).
+  const top = c('top', { kids: 3, kidsWaiting: 1, kidsRunning: 1 });
+  const under = [top, c('k1', { under: 'top', starred: true, state: 'running' }), c('k2', { under: 'top', ask: {} }), c('k3', { under: 'top' })];
+  const f = order.foldOf(top, under);
+  check('the fold counts leave out a followed agent\'s chat ("N alt ajan", working, waiting)', f.kids === 2 && f.kidsRunning === 0 && f.kidsWaiting === 1 && f.id === 'top', f);
+  check('...and the chat itself is untouched when none is followed', order.foldOf(top, [top, c('k3', { under: 'top' })]) === top && top.kids === 3);
+  const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+  check('Ajanlar: a followed agent\'s chat is out of its starter\'s fold and of "Diğer"', /order\.foldOf\(c, all\)/.test(page) && /k\.under === c\.id && !inTakipte\(k\)/.test(page) && /c\.orphan && !inTakipte\(c\)/.test(page));
   check('important first keeps the order otherwise', order.importantFirst([c('x'), c('y', { important: true }), c('z'), c('w', { important: true })]).map((x) => x.id).join() === 'y,w,x,z');
 }
 
@@ -169,6 +238,7 @@ async function endToEnd() {
 async function main() {
   keeping();
   ordering();
+  await goingOn();
   await endToEnd();
   const { passed, failed } = counts();
   console.log(`\nchat marks: ${passed} passed, ${failed} failed`);
