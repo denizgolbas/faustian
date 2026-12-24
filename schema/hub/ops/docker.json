@@ -1,0 +1,352 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "docker",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "docker.engines",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "The container engines found on this computer, and the one in use.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.projects",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Compose projects with their services: state, health, ports, CPU and memory.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Only the projects of this folder.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.containers",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Containers with their state, health, exit code and ports.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Only this compose project's.",
+            "maxLength": 10000
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Stopped ones too (true by default)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.inspect",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "A container's summary: image, command, mounts, ports, health check, restart policy, limits. Environment values are never included.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.logs",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Log lines of a container, newest last.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          },
+          "tail": {
+            "type": "integer",
+            "description": "How many lines (200 by default).",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "grep": {
+            "type": "string",
+            "description": "Only lines containing this text, or matching /a regular expression/.",
+            "maxLength": 10000
+          },
+          "stderrOnly": {
+            "type": "boolean",
+            "description": "Only lines written to stderr."
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.stats",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "CPU and memory of running containers, with their limits.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Only this compose project's.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.images",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Images with their size and the containers using them.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.volumes",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Volumes with their size and the containers using them.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.networks",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Networks with the containers on them.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.start",
+      "grant": "docker",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Starts a container.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.stop",
+      "grant": "docker",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Stops a container.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.restart",
+      "grant": "docker",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Restarts a container.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.pause",
+      "grant": "docker",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Pauses a container (frees CPU, not memory).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.unpause",
+      "grant": "docker",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Resumes a paused container.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "docker.composeUp",
+      "grant": "docker",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "app and MCP only in v2 (docker/ops.js)"
+      },
+      "description": "Starts a compose project and waits until its services are healthy.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The compose project.",
+            "maxLength": 10000
+          },
+          "build": {
+            "type": "boolean",
+            "description": "Build the images first."
+          }
+        },
+        "required": [
+          "project"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

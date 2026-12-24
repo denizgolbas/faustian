@@ -1,0 +1,93 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "hub",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "whoami",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Who is calling, and what it may do.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "hub.status",
+      "grant": "read",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "status"
+        ]
+      },
+      "description": "Whether Faustian runs: its windows, and whether phone access is on.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "phone": {
+            "type": "boolean"
+          },
+          "phones": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "windows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "chats": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          },
+          "jobs": {},
+          "version": {
+            "type": "string"
+          },
+          "pid": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "protocol"
+        ]
+      }
+    }
+  ]
+}

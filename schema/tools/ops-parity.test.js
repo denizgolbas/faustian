@@ -1,0 +1,113 @@
+// CLI-0.2: v2's Link op table (extension/link/ops.js with its sub-tables) and the v3 schema
+// (schema/hub/ops/*.json, generated into schema/ops.json and schema/gen/proto.js) have the same
+// ops, grants and arguments. Also: every op name the v2 CLI calls has a `cli` path.
+//
+//   FAUSTIAN_V2=<v2 extension dir> node --test schema/tools/ops-parity.test.js
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const V2 = process.env.FAUSTIAN_V2 || path.join(process.env.HOME || '', 'Projects/faustian/extension');
+const SCHEMA = path.join(__dirname, '..');
+const v2 = require(path.join(V2, 'link', 'ops'));
+const machines = require(path.join(V2, 'link', 'machines'));
+const table = JSON.parse(fs.readFileSync(path.join(SCHEMA, 'ops.json'), 'utf8'));
+const gen = require(path.join(SCHEMA, 'gen', 'proto.js'));
+const fromV2 = table.ops.filter((o) => o.since === 'v2');
+
+/** A v2 arg spec with ops.js check()'s implicit limits written out, as the export does. */
+function v2Arg(spec) {
+  return {
+    type: spec.type,
+    required: !!spec.required,
+    min: spec.min,
+    max: spec.max,
+    maxLength: spec.type === 'string' ? (spec.maxLength || 10000) : undefined,
+    maxItems: spec.type === 'array' ? spec.maxItems : undefined,
+    maxJson: spec.type === 'array' || spec.type === 'object' ? 200000 : undefined,
+    cli: !!spec.cli,
+    description: spec.description,
+  };
+}
+function jsonArg(name, s, required) {
+  return {
+    type: s.type,
+    required: required.includes(name),
+    min: s.minimum,
+    max: s.maximum,
+    maxLength: s.maxLength,
+    maxItems: s.maxItems,
+    maxJson: s['x-maxJson'],
+    cli: !!s['x-cli'],
+    description: s.description,
+  };
+}
+const clean = (o) => JSON.parse(JSON.stringify(o));
+
+test('the same ops, in the same order', () => {
+  assert.deepEqual(fromV2.map((o) => o.name).sort(), v2.OPS.map((o) => o.name).sort());
+  // Order within an area follows v2's (the order MCP tools and help list them in).
+  const v2Order = v2.OPS.map((o) => o.name);
+  for (const area of new Set(fromV2.map((o) => o.area))) {
+    const names = fromV2.filter((o) => o.area === area).map((o) => o.name);
+    assert.deepEqual(names, v2Order.filter((n) => names.includes(n)), area);
+  }
+});
+
+test('every op: the same grant, tool, agents, agentsIf, agentGrant, flags and description', () => {
+  for (const op of v2.OPS) {
+    const j = table.ops.find((o) => o.name === op.name);
+    const pick = (o) => clean({
+      grant: o.grant, tool: o.tool, agents: o.agents !== false, agentsIf: o.agentsIf, agentGrant: o.agentGrant,
+      readOnly: !!o.readOnly, destructive: !!o.destructive, confirm: o.confirm, description: o.description,
+    });
+    assert.deepEqual(pick(j), pick(op), op.name);
+    assert.equal(!!j.routable, machines.ROUTABLE.has(op.name), `${op.name} routable`);
+  }
+});
+
+test('every op: the same arguments, in the same order, with the same types and limits', () => {
+  let args = 0;
+  for (const op of v2.OPS) {
+    const j = table.ops.find((o) => o.name === op.name);
+    const v2Args = Object.entries(op.args).map(([n, s]) => [n, clean(v2Arg(s))]);
+    const jArgs = Object.entries(j.args.properties).map(([n, s]) => [n, clean(jsonArg(n, s, j.args.required))]);
+    assert.deepEqual(jArgs, v2Args, op.name);
+    assert.equal(j.args.additionalProperties, false, op.name);
+    args += v2Args.length;
+  }
+  assert.ok(args > 250, `${args} arguments compared`);
+});
+
+test('the generated JS table (schema/gen/proto.js) is the same table', () => {
+  for (const op of v2.OPS) {
+    const g = gen.byName[op.name];
+    assert.ok(g, op.name);
+    assert.equal(g.grant, op.grant, op.name);
+    assert.equal(g.tool, op.tool, op.name);
+    assert.equal(g.agents, op.agents, op.name);
+    assert.deepEqual(Object.keys(g.args), Object.keys(op.args), op.name);
+    for (const [n, s] of Object.entries(op.args)) {
+      const want = clean({ ...s, maxLength: s.type === 'string' ? (s.maxLength || 10000) : undefined });
+      assert.deepEqual(clean(g.args[n]), want, `${op.name}.${n}`);
+    }
+  }
+});
+
+test('ops_coverage: every op has a cli block, and every op the v2 CLI calls has a path', () => {
+  for (const op of table.ops) {
+    const c = op.cli || {};
+    assert.ok((Array.isArray(c.path) && c.path.length) || (typeof c.none === 'string' && c.none), op.name);
+  }
+  // Every op name written as a literal in the v2 CLI's files, plus the ones it builds
+  // (`device.${sub}`, `jobs.${sub}`, `item.${sub}`).
+  const files = ['cli/faustian.js', 'cli/items.js', 'cli/devices.js', 'cli/machines.js', 'jobs/cli.js'];
+  const text = files.map((f) => fs.readFileSync(path.join(V2, f), 'utf8')).join('\n');
+  const called = v2.OPS.map((o) => o.name).filter((n) => new RegExp(`['"\`]${n.replace(/\./g, '\\.')}['"\`]`).test(text));
+  called.push('device.shutdown', 'jobs.pause', 'jobs.resume', 'item.accept', 'item.reopen', 'item.drop');
+  const missing = called.filter((n) => !(table.ops.find((o) => o.name === n).cli || {}).path);
+  assert.deepEqual(missing, []);
+  assert.ok(called.length >= 50, `${called.length} ops called by the v2 CLI`);
+});

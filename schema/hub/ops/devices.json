@@ -1,0 +1,882 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "devices",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "devices.list",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "devices"
+        ]
+      },
+      "description": "Simulators and emulators with their state, runtime, and whether Faustian booted them.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "description": "ios or android.",
+            "maxLength": 10000
+          },
+          "state": {
+            "type": "string",
+            "description": "booted or shutdown.",
+            "maxLength": 10000
+          },
+          "memory": {
+            "type": "boolean",
+            "description": "Also measure the memory each running device uses."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runtimes.list",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "The installed simulator runtimes and the device types each supports.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.boot",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "device",
+          "boot"
+        ]
+      },
+      "description": "Boots a device and waits until it is usable. Fails with over-budget and the running devices when memory is short.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.shutdown",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "device",
+          "shutdown"
+        ]
+      },
+      "description": "Shuts a device down.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.create",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Makes a simulator from a device type and runtime, or clones a shut-down one.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The new device's name.",
+            "maxLength": 10000
+          },
+          "deviceType": {
+            "type": "string",
+            "description": "A device type name or identifier, e.g. \"iPhone 17\".",
+            "maxLength": 10000
+          },
+          "runtime": {
+            "type": "string",
+            "description": "A runtime name or identifier, e.g. \"iOS 26.5\"; the newest when left out.",
+            "maxLength": 10000
+          },
+          "from": {
+            "type": "string",
+            "description": "A shut-down device to clone instead, with its apps and settings.",
+            "maxLength": 10000
+          },
+          "platform": {
+            "type": "string",
+            "description": "ios (default) or android.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.erase",
+      "grant": "devices",
+      "agents": true,
+      "destructive": true,
+      "confirm": "always",
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Erases a device's contents and settings. Always asks the user first.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.delete",
+      "grant": "devices",
+      "agents": true,
+      "destructive": true,
+      "confirm": "always",
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Deletes a device. Asks the user first, except for devices Faustian made.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.screenshot",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "device",
+          "screenshot"
+        ]
+      },
+      "description": "A picture of the screen, saved as a JPEG file.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "inline": {
+            "type": "boolean",
+            "description": "Also return the picture as base64."
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.input",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "A touch, swipe, typing, a key or the home button. Points are fractions (0 to 1) of the screen.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "action": {
+            "type": "string",
+            "description": "tap, swipe, text, key or home.",
+            "maxLength": 10000
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "x2": {
+            "type": "number"
+          },
+          "y2": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "key": {
+            "type": "string",
+            "description": "return, delete, escape or tab.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.openUrl",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "device",
+          "open-url"
+        ]
+      },
+      "description": "Opens a link (a deep link or a web address) on the device.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.push",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Sends a push notification to an app (a JSON payload with aps, or plain text).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "bundle": {
+            "type": "string",
+            "description": "The app's bundle identifier (iOS) or application id (Android).",
+            "maxLength": 10000
+          },
+          "payload": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "bundle",
+          "payload"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.location",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Sets the simulated location, or clears it.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "lat": {
+            "type": "number"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.appearance",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Light or dark appearance.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "mode": {
+            "type": "string",
+            "description": "light or dark.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.statusBar",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "A clean status bar for screenshots (9:41, full battery), or the real one back.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "clear": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.privacy",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Grants or revokes a privacy permission of an app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "bundle": {
+            "type": "string",
+            "description": "The app's bundle identifier (iOS) or application id (Android).",
+            "maxLength": 10000
+          },
+          "action": {
+            "type": "string",
+            "description": "grant or revoke.",
+            "maxLength": 10000
+          },
+          "service": {
+            "type": "string",
+            "description": "photos, location, contacts, microphone, calendar, …",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "bundle",
+          "action",
+          "service"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.record",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Starts or stops recording the screen to a video file (ten minutes at most).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "action": {
+            "type": "string",
+            "description": "start or stop.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.apps",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "device",
+          "apps"
+        ]
+      },
+      "description": "The apps installed on a device.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runs.configs",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "The run configurations of a project folder: saved in .faustian/runs.json, and found (Xcode, Expo, React Native, Gradle).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runs.list",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "The runs, and the Metro servers with their ports.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run.start",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Builds, installs and launches a configuration on a device (booting it). Expo rebuilds only when native code changed.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "The project folder.",
+            "maxLength": 10000
+          },
+          "config": {
+            "type": "string",
+            "description": "The configuration's name; the first found one when left out.",
+            "maxLength": 10000
+          },
+          "device": {
+            "type": "string",
+            "description": "The device; the last one used for the folder when left out.",
+            "maxLength": 10000
+          },
+          "platform": {
+            "type": "string",
+            "description": "ios or android, to pick a found configuration.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run.status",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "A run's state, step and build errors.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The run; the newest when left out.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run.stop",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Stops a run and its app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "run.reload",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Reloads the app: through Metro for JavaScript apps, a new launch otherwise.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "app.logs",
+      "grant": "devices",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "A run's log lines (build, Metro and the app's own), since a mark.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "maxLength": 10000
+          },
+          "since": {
+            "type": "integer",
+            "description": "Only lines after this one (from an earlier answer's next).",
+            "minimum": 0
+          },
+          "filter": {
+            "type": "string",
+            "description": "Only lines with this text.",
+            "maxLength": 10000
+          },
+          "maxLines": {
+            "type": "integer",
+            "description": "At most this many lines (200 by default).",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "app.install",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Installs an app (.app on iOS, .apk on Android) from a path.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "app.launch",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Launches an installed app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "bundle": {
+            "type": "string",
+            "description": "The app's bundle identifier (iOS) or application id (Android).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "bundle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "app.terminate",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Ends a running app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "bundle": {
+            "type": "string",
+            "description": "The app's bundle identifier (iOS) or application id (Android).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "bundle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "app.uninstall",
+      "grant": "devices",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Removes an app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+            "maxLength": 10000
+          },
+          "bundle": {
+            "type": "string",
+            "description": "The app's bundle identifier (iOS) or application id (Android).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "device",
+          "bundle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "device.surface",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Shows a running device in the preview beside the caller's chat (the shims' call; boots nothing).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "description": "ios or android.",
+            "maxLength": 10000
+          },
+          "device": {
+            "type": "string",
+            "description": "The device; the one booted last when left out.",
+            "maxLength": 10000
+          },
+          "why": {
+            "type": "string",
+            "description": "What the command did: open, activate, boot or emulator.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

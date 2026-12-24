@@ -3,14 +3,14 @@ id: w0mzyq
 parent: 37fmyg
 order: zzyn
 title: "Kâhin düzeneği: v2 kara kutu hub testleri değiştirilmeden `--hub=node|rust`"
-status: running
+status: toReview
 flags: [p0, hub, opus, test]
 blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
 owner: agent Sinsi Tahsin
 created: 2026-12-24T11:49:04Z
-updated: 2026-12-24T17:51:09Z
-rev: 4
+updated: 2026-12-24T19:02:36Z
+rev: 5
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
