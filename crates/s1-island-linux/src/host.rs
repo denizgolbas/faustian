@@ -8,20 +8,66 @@
 //! protocol, so a second connection may create a child inside the GPUI window given only the
 //! parent's window id. Calls cross to that thread as queued closures; the web view itself
 //! never leaves it.
+//!
+//! The bridge (s1-bridge) is the same on every OS. This host only feeds it: every IPC message
+//! with the URL of the page that sent it, and every navigation or new window it refused.
 
-use std::{borrow::Cow, cell::RefCell, sync::mpsc, thread, time::Duration};
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    sync::{Arc, mpsc},
+    thread,
+    time::Duration,
+};
 
 use gtk::glib;
+use s1_bridge::{
+    assets::Asset,
+    origin::{self, CSP, Platform},
+};
 use wry::{
-    Rect, WebView, WebViewBuilder,
+    NewWindowResponse, Rect, WebView, WebViewBuilder,
     dpi::{PhysicalPosition, PhysicalSize},
-    http::{Response, header},
+    http::{Response, StatusCode, header},
     raw_window_handle::{
         HandleError, HasWindowHandle, RawWindowHandle, WindowHandle, XlibWindowHandle,
     },
 };
 
-use crate::{geometry::PhysRect, page};
+use crate::geometry::PhysRect;
+
+/// Which pages the island shows.
+#[derive(Clone, Copy)]
+pub struct IslandSpec {
+    /// The island kind, which is also its origin (`faustian-island://<kind>/`).
+    pub kind: &'static str,
+    /// Path of the start page on that origin.
+    pub start: &'static str,
+    /// The files of that origin.
+    pub serve: fn(&str) -> Option<Asset>,
+}
+
+/// What the engine reported. Runs on the island thread.
+#[derive(Debug, Clone)]
+pub enum HostEvent {
+    /// A page → host message, with the URL of the page that sent it.
+    Message {
+        from: String,
+        body: String,
+    },
+    NavigationDenied(String),
+    NewWindowDenied(String),
+}
+
+/// What the island thread should do in answer to an event.
+#[derive(Debug, Clone)]
+pub enum HostAction {
+    /// Evaluate this script in the page (a host → page envelope).
+    Script(String),
+    Load(String),
+}
+
+type OnEvent = Arc<dyn Fn(HostEvent) -> Vec<HostAction> + Send + Sync>;
 
 thread_local! {
     /// The web view, on the GTK thread only. Any other thread sees `None`.
@@ -46,22 +92,26 @@ pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct IslandHost {
     closed: bool,
+    #[cfg(feature = "test-hooks")]
     close_stall: Option<Duration>,
 }
 
 impl IslandHost {
-    /// Creates the island inside the X window `parent_xid` and loads the probe page.
-    /// `on_message` runs on the island's thread for every message the page posts.
+    /// Creates the island inside the X window `parent_xid` and loads `spec`'s start page.
+    /// `on_event` runs on the island's thread for every message and refusal; the actions it
+    /// returns run there too, in order.
     pub fn spawn(
         parent_xid: u32,
         rect: PhysRect,
-        on_message: impl Fn(String) + Send + 'static,
+        spec: IslandSpec,
+        on_event: impl Fn(HostEvent) -> Vec<HostAction> + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let (ready_tx, ready_rx) = mpsc::channel();
+        let on_event: OnEvent = Arc::new(on_event);
         // Detached on purpose: see the module comment.
         thread::Builder::new()
             .name("island-gtk".into())
-            .spawn(move || match build(parent_xid, rect, on_message) {
+            .spawn(move || match build(parent_xid, rect, spec, on_event) {
                 Ok(view) => {
                     VIEW.with(|v| *v.borrow_mut() = Some(view));
                     let _ = ready_tx.send(Ok(()));
@@ -75,6 +125,7 @@ impl IslandHost {
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
                 closed: false,
+                #[cfg(feature = "test-hooks")]
                 close_stall: None,
             }),
             Ok(Err(e)) => Err(e),
@@ -98,18 +149,20 @@ impl IslandHost {
         });
     }
 
-    /// Host → page: calls `window.__fromHost(<json>)`. `json` must be a JSON value.
-    pub fn post(&self, json: String) {
-        on_island_thread(move |view| {
-            if let Err(e) = view.evaluate_script(&format!("window.__fromHost({json})")) {
-                eprintln!("island: post failed: {e}");
-            }
-        });
+    /// Host → page: evaluates `script`, which is an envelope's `to_page_script()`.
+    pub fn post(&self, script: String) {
+        on_island_thread(move |view| run(view, HostAction::Script(script)));
     }
 
-    /// Test only: after acknowledging `close`, the island thread sleeps this long before it
-    /// goes back to its loop. That holds the island thread back while the caller goes on to
-    /// destroy the parent window, which is the order that once made quit fail (see `close`).
+    pub fn load_url(&self, url: String) {
+        on_island_thread(move |view| run(view, HostAction::Load(url)));
+    }
+
+    /// Test only (cargo feature `test-hooks`): after acknowledging `close`, the island thread
+    /// sleeps this long before it goes back to its loop. That holds the island thread back
+    /// while the caller goes on to destroy the parent window, which is the order that once
+    /// made quit fail (see `close`).
+    #[cfg(feature = "test-hooks")]
     pub fn set_close_stall(&mut self, stall: Option<Duration>) {
         self.close_stall = stall;
     }
@@ -138,6 +191,7 @@ impl IslandHost {
         }
         self.closed = true;
         let (done_tx, done_rx) = mpsc::channel();
+        #[cfg(feature = "test-hooks")]
         let stall = self.close_stall;
         queue(move || {
             VIEW.with(|v| v.borrow_mut().take());
@@ -145,6 +199,7 @@ impl IslandHost {
                 display.sync();
             }
             let _ = done_tx.send(());
+            #[cfg(feature = "test-hooks")]
             if let Some(stall) = stall {
                 thread::sleep(stall);
             }
@@ -181,6 +236,24 @@ fn on_island_thread(f: impl FnOnce(&WebView) + Send + 'static) {
     });
 }
 
+fn run(view: &WebView, action: HostAction) {
+    let result = match &action {
+        HostAction::Script(script) => view.evaluate_script(script),
+        HostAction::Load(url) => view.load_url(url),
+    };
+    if let Err(e) = result {
+        eprintln!("island: {action:?} failed: {e}");
+    }
+}
+
+/// Runs `on_event` and its actions on the island thread. The actions are queued rather than
+/// run inline: the engine is inside a signal handler when it reports an event.
+fn dispatch(on_event: &OnEvent, event: HostEvent) {
+    for action in on_event(event) {
+        on_island_thread(move |view| run(view, action));
+    }
+}
+
 fn to_wry(rect: PhysRect) -> Rect {
     Rect {
         position: PhysicalPosition::new(rect.x, rect.y).into(),
@@ -191,30 +264,65 @@ fn to_wry(rect: PhysRect) -> Rect {
 fn build(
     parent_xid: u32,
     rect: PhysRect,
-    on_message: impl Fn(String) + 'static,
+    spec: IslandSpec,
+    on_event: OnEvent,
 ) -> Result<WebView, String> {
     // On a Wayland session GDK would pick Wayland, and a Wayland client cannot be a child of
     // an X window. The island is always an X11 client (of XWayland there).
     gtk::gdk::set_allowed_backends("x11");
     gtk::init().map_err(|e| format!("gtk init: {e}"))?;
 
+    let kind = spec.kind;
+    let (on_ipc, on_nav, on_window) = (on_event.clone(), on_event.clone(), on_event);
     WebViewBuilder::new()
         .with_bounds(to_wry(rect))
-        .with_custom_protocol(page::SCHEME.into(), |_id, request| {
-            let (status, mime, body) = match page::asset(request.uri().path()) {
-                Some((mime, body)) => (200, mime, body),
-                None => (404, "text/plain; charset=utf-8", &b"not found"[..]),
+        .with_incognito(true)
+        .with_custom_protocol(origin::SCHEME.into(), move |_id, request| {
+            let uri = request.uri().to_string();
+            let asset = origin::request_path(&uri, kind).and_then(spec.serve);
+            let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
+            let body: &'static [u8] = match asset {
+                Some(a) => {
+                    response = response
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, a.content_type);
+                    if a.csp_header {
+                        response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
+                    }
+                    a.body
+                }
+                None => {
+                    response = response
+                        .status(StatusCode::NOT_FOUND)
+                        .header(header::CONTENT_TYPE, "text/plain; charset=utf-8");
+                    b"not found"
+                }
             };
-            Response::builder()
-                .status(status)
-                .header(header::CONTENT_TYPE, mime)
-                .header(header::CONTENT_SECURITY_POLICY, page::CSP)
-                .body(Cow::Borrowed(body))
-                .expect("static response")
+            response.body(Cow::Borrowed(body)).expect("static response")
         })
-        .with_navigation_handler(|url| page::navigation_allowed(&url))
-        .with_ipc_handler(move |request| on_message(request.into_body()))
-        .with_url(page::ENTRY_URL)
+        .with_navigation_handler(move |url| {
+            let allowed = origin::navigation_allowed(&url, kind, Platform::Linux);
+            if !allowed {
+                dispatch(&on_nav, HostEvent::NavigationDenied(url));
+            }
+            allowed
+        })
+        .with_new_window_req_handler(move |url, _| {
+            dispatch(&on_window, HostEvent::NewWindowDenied(url));
+            NewWindowResponse::Deny
+        })
+        .with_download_started_handler(|_, _| false)
+        .with_ipc_handler(move |request| {
+            let from = request.uri().to_string();
+            dispatch(
+                &on_ipc,
+                HostEvent::Message {
+                    from,
+                    body: request.into_body(),
+                },
+            );
+        })
+        .with_url(origin::start_url(kind, spec.start))
         .build_as_child(&Parent(parent_xid))
         .map_err(|e| format!("web view: {e}"))
 }

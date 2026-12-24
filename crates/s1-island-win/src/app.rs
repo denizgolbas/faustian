@@ -119,7 +119,7 @@ pub fn run(args: Args) -> i32 {
     let app = gpui_platform::application();
     let exit = code.clone();
     app.run(move |cx: &mut App| {
-        let shared = Rc::new(Shared::default());
+        let shared = Rc::new(Shared::new(args.bridge_test));
         let bounds = Bounds::centered(None, size(px(640.), px(400.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -154,6 +154,7 @@ pub fn run(args: Args) -> i32 {
 
         cx.spawn(async move |cx| {
             let result = match opened.await {
+                Ok(window) if args.bridge_test => bridge_test(window, shared, cx).await,
                 Ok(window) => measure(&args, window, shared, cx).await,
                 Err(e) => Err(format!("window did not open: {e}")),
             };
@@ -202,17 +203,13 @@ fn set_status(window: WindowHandle<IslandView>, cx: &mut AsyncApp, status: Strin
     });
 }
 
-async fn measure(
-    args: &Args,
+/// Creates the island in the window's slot. No GPUI state is borrowed here: wry pumps
+/// messages while it waits for WebView2, and GPUI must be free to handle them.
+async fn place_island(
     window: WindowHandle<IslandView>,
-    shared: Rc<Shared>,
+    shared: &Rc<Shared>,
     cx: &mut AsyncApp,
-) -> Result<Value, String> {
-    let mut problems: Vec<String> = Vec::new();
-    let mut lag_problems: Vec<String> = Vec::new();
-
-    // 1. Create the island. No GPUI state is borrowed here: wry pumps messages while it
-    //    waits for WebView2, and GPUI must be free to handle them.
+) -> Result<(Rc<Host>, Instant, u64), String> {
     let (parent, first_rect, scale) = window
         .update(cx, |_, window, _| {
             let hwnd = parent_hwnd(window)?;
@@ -234,16 +231,56 @@ async fn measure(
             cx.notify();
         })
         .map_err(|e| e.to_string())?;
+    Ok((host, before, create_ms))
+}
 
-    // 2. The page loads from the island origin and says it is ready.
-    if !wait_until(cx, Duration::from_secs(20), || {
-        shared.ready.borrow().is_some()
-    })
-    .await
-    {
-        return Err("the page never sent ready".into());
+/// `--bridge-test`: the scripted bridge v0 test from s1-bridge, the same one the macOS and
+/// Linux hosts run. Its report is the summary.
+async fn bridge_test(
+    window: WindowHandle<IslandView>,
+    shared: Rc<Shared>,
+    cx: &mut AsyncApp,
+) -> Result<Value, String> {
+    let (host, _, _) = place_island(window, &shared, cx).await?;
+    let test = shared.test.as_ref().ok_or("not in bridge test mode")?;
+    loop {
+        sleep(cx, Duration::from_millis(20)).await;
+        // The borrow ends before the engine is called.
+        let (actions, report) = {
+            let mut test = test.borrow_mut();
+            let actions = test.tick(Instant::now());
+            (actions, test.finished().cloned())
+        };
+        host.run(actions);
+        if let Some(report) = report {
+            let mut summary = json!(report);
+            summary["ok"] = report.pass.into();
+            summary["target"] =
+                format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS).into();
+            emit("bridge_test", json!(report));
+            return Ok(summary);
+        }
     }
-    let ready = shared.ready.borrow().clone().ok_or("ready vanished")?;
+}
+
+async fn measure(
+    args: &Args,
+    window: WindowHandle<IslandView>,
+    shared: Rc<Shared>,
+    cx: &mut AsyncApp,
+) -> Result<Value, String> {
+    let mut problems: Vec<String> = Vec::new();
+    let mut lag_problems: Vec<String> = Vec::new();
+
+    // 1. Create the island.
+    let (host, before, create_ms) = place_island(window, &shared, cx).await?;
+
+    // 2. The page loads from the island origin, says sys.hello, gets sys.init, sends
+    //    sys.ready and its probe.state.
+    if !wait_until(cx, Duration::from_secs(20), || shared.ready().is_some()).await {
+        return Err("the page never sent sys.ready and probe.state".into());
+    }
+    let ready = shared.ready().ok_or("ready vanished")?;
     let runtime = webview2_version(&ready.ua).unwrap_or("unknown").to_string();
     emit(
         "ready",
@@ -297,17 +334,18 @@ async fn measure(
         format!("S1.3 · gpui {GPUI_VERSION} · ölçek {scale} · WebView2 {runtime}"),
     );
 
-    // 4. Host → page → host round trip, to know how much of the resize lag is transport.
+    // 4. Host → page → host round trip (sys.ping → sys.pong), to know how much of the
+    //    resize lag is transport.
     let mut round_trips: Vec<u64> = Vec::new();
-    for seq in 0..args.pings {
-        let sent = Instant::now();
-        host.ping(seq)?;
-        if !wait_until(cx, Duration::from_secs(2), || shared.pong_at(seq).is_some()).await {
-            problems.push(format!("ping {seq} got no pong"));
+    for _ in 0..args.pings {
+        let (n, script) = shared.ping();
+        host.post(&script)?;
+        if !wait_until(cx, Duration::from_secs(2), || shared.rtt(n).is_some()).await {
+            problems.push(format!("sys.ping {n} got no sys.pong"));
             break;
         }
-        if let Some(at) = shared.pong_at(seq) {
-            round_trips.push(at.duration_since(sent).as_micros() as u64);
+        if let Some(rtt) = shared.rtt(n) {
+            round_trips.push(rtt.as_micros() as u64);
         }
     }
     round_trips.sort_unstable();
@@ -396,10 +434,10 @@ async fn measure(
         emit("resize", resize.clone());
     }
 
-    if shared.bad_messages.get() > 0 {
+    if shared.refused.get() > 0 {
         problems.push(format!(
-            "{} page messages did not parse",
-            shared.bad_messages.get()
+            "{} page messages were refused or did not parse",
+            shared.refused.get()
         ));
     }
     if args.strict_lag {
@@ -419,6 +457,8 @@ async fn measure(
         "ping": ping,
         "resize": resize,
         "blocked_navigations": shared.blocked_navigations.get(),
+        "blocked_windows": shared.blocked_windows.get(),
+        "bridge": shared.counts(),
     }))
 }
 

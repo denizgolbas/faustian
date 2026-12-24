@@ -4,7 +4,9 @@
 #   matrix.sh <binary> <out-dir> [session ...]
 #
 # ISLAND_ARGS, if set, is added to the app's command line (word-split), for example
-# ISLAND_ARGS="--close-stall-ms 10" for the quit race check.
+# ISLAND_ARGS="--close-stall-ms 10" for the quit race check (a `test-hooks` build only).
+# MATRIX_MODE=bridge runs the scripted bridge test (`--bridge-test`, s1-bridge) in each
+# session instead of driving the probe page; each check of its report becomes a line.
 #
 # <out-dir> should be new or empty. Sessions (default: all five):
 #   x11-bare        Xvfb, no window manager
@@ -49,7 +51,7 @@ if [ "${1:-}" = "--inner" ]; then
   shot() { xwd -silent -id "$wid" 2>/dev/null | convert xwd:- "$1" 2>/dev/null; }
   no_errors() { ! grep -Eiq 'BadWindow|BadDrawable|X Window System error|Gdk-ERROR|panicked' "$out/stderr.txt"; }
   last_resize_is() {
-    local last; last=$(grep '"t":"resize"' "$log" | tail -1)
+    local last; last=$(grep '"t":"probe.resize"' "$log" | tail -1)
     grep -q "\"w\":$1[,}]" <<<"$last" && grep -q "\"h\":$2[,}]" <<<"$last"
   }
   viewable() { xwininfo -id "$wid" 2>/dev/null | grep -q 'Map State: IsViewable'; }
@@ -70,16 +72,41 @@ if [ "${1:-}" = "--inner" ]; then
     xdpyinfo 2>/dev/null | grep -E "vendor string|vendor release|dimensions" || echo "xdpyinfo failed"
   } >"$out/session.txt"
 
+  if [ "${MATRIX_MODE:-}" = bridge ]; then
+    # shellcheck disable=SC2086
+    "$bin" --bridge-test --exit-after-ms 60000 ${ISLAND_ARGS:-} >"$log" 2>"$out/stderr.txt" &
+    pid=$!
+    code=timeout
+    for _ in $(seq 1 700); do
+      if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; code=$?; break; fi
+      sleep 0.1
+    done
+    [ "$code" = timeout ] && kill -9 "$pid" 2>/dev/null
+    echo "  exit code: $code" >>"$res"
+    report=$(grep '"event":"bridge_test"' "$log" | tail -1)
+    printf '%s\n' "$report" >"$out/bridge.json"
+    check "bridge test wrote its report" [ -n "$report" ]
+    # One line per check of the report: {"detail":…,"name":"…","pass":true|false}
+    grep -o '"name":"[^"]*","pass":\(true\|false\)' <<<"$report" | while IFS= read -r c; do
+      name=${c#\"name\":\"}; name=${name%%\",\"pass\"*}
+      case "$c" in *'"pass":true') echo "PASS bridge: $name" ;; *) echo "FAIL bridge: $name" ;; esac
+    done | tee -a "$res"
+    check "bridge test exited 0" [ "$code" = 0 ]
+    check "no X or GTK error on stderr" no_errors
+    grep -c '^FAIL' "$res" >"$out/done"
+    exit 0
+  fi
+
   # shellcheck disable=SC2086
   "$bin" --exit-after-ms 90000 ${ISLAND_ARGS:-} >"$log" 2>"$out/stderr.txt" &
   pid=$!
 
-  check "page reported ready" wait_count '"t":"ready"' 1 40
+  check "page reported ready" wait_count '"t":"sys.ready"' 1 40
   case "$session" in
     wayland-*) check "backend: x11 through XWayland" grep -q '"backend":"x11".*"via_xwayland":true' "$log" ;;
     *)         check "backend: x11, no Wayland"      grep -q '"backend":"x11".*"via_xwayland":false' "$log" ;;
   esac
-  check "page is the top document on its own origin" grep -q '"origin":"faustian-island://chat".*"top":true' "$log"
+  check "page is the top document on its own origin" grep -q '"origin":"faustian-island://probe".*"top":true' "$log"
   check "CSP header blocked the inline script"       grep -q '"inlineRan":false' "$log"
   check "host → page → host ping"                    wait_count '"event":"ping_rtt"' 1 10
 
@@ -112,9 +139,9 @@ if [ "${1:-}" = "--inner" ]; then
   xdotool mousemove --window "$wid" 68 20 click 1
   check "click reaches the native button" wait_count '"event":"native_click"' 1 5
   xdotool mousemove --window "$wid" 100 205 click 1
-  check "click reaches the island button" wait_count '"t":"click"' 1 5
+  check "click reaches the island button" wait_count '"t":"probe.click"' 1 5
   xdotool mousemove --window "$wid" 120 155 click 1
-  check "island field takes focus"        wait_count '"t":"focus"' 1 5
+  check "island field takes focus"        wait_count '"t":"probe.focus"' 1 5
   xdotool type --delay 40 "merhaba"
   check "typing reaches the island field" wait_count '"value":"merhaba"' 1 5
   xdotool mousemove --window "$wid" 68 20 click 1
@@ -169,10 +196,10 @@ if [ "${1:-}" = "--inner" ]; then
     echo "resize_lag_us: $(us resize_lag)"
     echo "ping_rtt_us: $(us ping_rtt)"
     echo "island_create_ms: $(grep '"event":"island_create"' "$log" | grep -o '"ms":[0-9]*' | cut -d: -f2)"
-    echo "ready_t_us: $(grep '"t":"ready"' "$log" | grep -o '"t_us":[0-9]*' | cut -d: -f2)"
-    echo "raf_frames_per_s: $(grep '"t":"raf"' "$log" | grep -o '"frames":[0-9]*' | cut -d: -f2 | tr '\n' ' ')"
+    echo "ready_t_us: $(grep '"t":"sys.ready"' "$log" | grep -o '"t_us":[0-9]*' | cut -d: -f2)"
+    echo "raf_frames_per_s: $(grep '"t":"probe.raf"' "$log" | grep -o '"frames":[0-9]*' | cut -d: -f2 | tr '\n' ' ')"
     echo "first_paint: $painted"
-    echo "dpr: $(grep '"t":"ready"' "$log" | grep -o '"dpr":[0-9.]*' | cut -d: -f2)"
+    echo "dpr: $(grep '"t":"probe.state"' "$log" | grep -o '"dpr":[0-9.]*' | cut -d: -f2)"
   } >"$out/numbers.txt"
   echo "$fails" >"$out/done"
   exit 0

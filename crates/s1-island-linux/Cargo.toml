@@ -10,6 +10,14 @@ description = "S1.4 spike: a WebKitGTK island as an X11 child of a GPUI window (
 name = "faustian-island-linux"
 path = "src/main.rs"
 
+[features]
+# Test-only hooks (`--close-stall-ms`). Off in a normal build, so no normal binary can reach
+# them; CI builds them in only for its quit-race step.
+test-hooks = []
+
+[dependencies]
+s1-bridge = { path = "../s1-bridge" }
+
 # The island itself is Linux-only; on macOS and Windows only the pure parts (backend choice,
 # geometry, arguments) build and are tested.
 [target.'cfg(target_os = "linux")'.dependencies]

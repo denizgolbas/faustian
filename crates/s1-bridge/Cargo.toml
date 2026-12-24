@@ -1,0 +1,11 @@
+[package]
+name = "s1-bridge"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "UI-S1.6 spike: bridge v0 shared by the three island hosts (envelope, sys.hello/init/ready/ping, origin and CSP rules, page-side bridge.js, scripted bridge test)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

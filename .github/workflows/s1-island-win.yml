@@ -1,13 +1,14 @@
 name: s1-island-win
 
 # UI-S1.3: the WebView2 island below a native GPUI top bar must sit on its slot at 100/150/200%
-# display scale and stay within 2 frames of the window during a live resize.
+# display scale and stay within 2 frames of the window during a live resize. UI-S1.6: the
+# scripted bridge v0 test (s1-bridge) passes on the same host.
 on:
   push:
     branches: [v3]
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", ".github/workflows/s1-island-win.yml"]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", "crates/s1-bridge/**", ".github/workflows/s1-island-win.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", ".github/workflows/s1-island-win.yml"]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", "crates/s1-bridge/**", ".github/workflows/s1-island-win.yml"]
   workflow_dispatch:
 
 permissions:
@@ -44,15 +45,30 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: clippy
-        run: cargo clippy --locked -p s1-island-win --all-targets -- -D warnings
+        run: cargo clippy --locked -p s1-bridge -p s1-island-win --all-targets -- -D warnings
 
       - name: test
-        run: cargo test --locked -p s1-island-win
+        run: cargo test --locked -p s1-bridge -p s1-island-win
 
       - name: build release
+        id: build
         run: cargo build --locked --release -p s1-island-win
 
+      # The same script the macOS and Linux hosts run: handshake, pings, page and host
+      # requests, malformed messages, CSP as header and as <meta>, four outside navigations.
+      - name: bridge test
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p out-bridge
+          code=0
+          target/release/faustian-island-win.exe --bridge-test --exit-after-ms 120000 \
+            --out out-bridge/report.json >out-bridge/run.jsonl 2>out-bridge/stderr.txt || code=$?
+          cat out-bridge/run.jsonl
+          echo "exit code: $code"
+          if [ "$code" -ne 0 ]; then tail -n 40 out-bridge/stderr.txt; exit 1; fi
+
       - name: measure at 100 / 150 / 200 % (and 175 % as an extra)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: pwsh
         run: crates/s1-island-win/ci/measure.ps1 -Exe target/release/faustian-island-win.exe -Out out
 
@@ -62,6 +78,8 @@ jobs:
           {
             echo "### ${{ matrix.target }} (${{ matrix.runner }})"
             echo "- scales: $(cat out/result.json 2>/dev/null || echo 'no result')"
+            echo "#### bridge test"
+            echo '```'; cat out-bridge/report.json 2>/dev/null || echo "no bridge report"; echo '```'
             for dir in out/scale-*; do
               [ -d "$dir" ] || continue
               echo "#### ${dir#out/}"
@@ -73,5 +91,7 @@ jobs:
         if: always()
         with:
           name: s1-island-win-${{ matrix.target }}
-          path: out/
+          path: |
+            out/
+            out-bridge/
           if-no-files-found: warn

@@ -1,34 +1,34 @@
 //! The probe page, compiled into the binary and served on the island's own origin
-//! (`faustian-island://<kind>/`, plan/03 §4). No file or network access is involved.
+//! (`faustian-island://probe/`, plan/03 §4.5). No file or network access is involved. The
+//! origin rule, the CSP and `/bridge.js` come from s1-bridge, as on the other two hosts.
 
-pub const SCHEME: &str = "faustian-island";
-pub const ENTRY_URL: &str = "faustian-island://chat/index.html";
+use s1_bridge::assets::{self, Asset};
 
-/// Sent as a response header with every file. No inline script, no network.
-pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'";
+/// This host's own page kind (the bridge test uses `s1_bridge::assets::TEST_KIND`).
+pub const KIND: &str = "probe";
+pub const START: &str = "/index.html";
 
-/// Returns the MIME type and bytes for a path under the origin.
-pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
-    match path {
-        "/" | "/index.html" => Some((
-            "text/html; charset=utf-8",
-            include_bytes!("../assets/index.html"),
-        )),
-        "/island.css" => Some((
+const HTML: &str = "text/html; charset=utf-8";
+
+/// The file behind a path on the probe origin. Every file gets the CSP header.
+pub fn asset(path: &str) -> Option<Asset> {
+    let (content_type, body): (_, &'static [u8]) = match path {
+        "/" | "/index.html" => (HTML, include_bytes!("../assets/index.html")),
+        "/island.css" => (
             "text/css; charset=utf-8",
             include_bytes!("../assets/island.css"),
-        )),
-        "/island.js" => Some((
+        ),
+        "/island.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../assets/island.js"),
-        )),
-        _ => None,
-    }
-}
-
-/// Only the island's own origin may be loaded in the island.
-pub fn navigation_allowed(url: &str) -> bool {
-    url.starts_with("faustian-island://")
+        ),
+        _ => return assets::shared(path),
+    };
+    Some(Asset {
+        content_type,
+        body,
+        csp_header: true,
+    })
 }
 
 #[cfg(test)]
@@ -36,26 +36,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn serves_the_three_files_and_nothing_else() {
-        for path in ["/", "/index.html", "/island.css", "/island.js"] {
-            assert!(asset(path).is_some(), "{path}");
+    fn serves_the_page_files_and_the_shared_bridge() {
+        for path in [
+            "/",
+            "/index.html",
+            "/island.css",
+            "/island.js",
+            "/bridge.js",
+        ] {
+            assert!(asset(path).is_some_and(|a| a.csp_header), "{path}");
         }
+        assert_eq!(asset("/bridge.js").unwrap().body, assets::BRIDGE_JS);
         assert!(asset("/../Cargo.toml").is_none());
         assert!(asset("/other.js").is_none());
     }
 
     #[test]
     fn page_has_no_inline_script_besides_the_canary() {
-        let html = std::str::from_utf8(asset("/index.html").unwrap().1).unwrap();
-        assert_eq!(html.matches("<script").count(), 2);
+        let html = std::str::from_utf8(asset("/index.html").unwrap().body).unwrap();
+        assert_eq!(html.matches("<script").count(), 3);
         assert!(html.contains("window.__inlineRan = true"));
-        assert!(html.contains(r#"<script src="island.js">"#));
-    }
-
-    #[test]
-    fn navigation_stays_on_the_island_origin() {
-        assert!(navigation_allowed(ENTRY_URL));
-        assert!(!navigation_allowed("https://example.com/"));
-        assert!(!navigation_allowed("file:///etc/passwd"));
+        assert!(html.contains(r#"<script src="/bridge.js"></script>"#));
+        assert!(html.contains(r#"<script src="/island.js"></script>"#));
     }
 }
