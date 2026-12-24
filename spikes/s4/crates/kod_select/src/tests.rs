@@ -239,6 +239,84 @@ fn newest_survives_merging() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// What an undo step needs: the selections before, ids and directions
+// ---------------------------------------------------------------------------------------------
+
+/// `EditStep::before` is exactly the set the command started from (same anchors, ids,
+/// directions), and resolves to where the cursors were, both in the old text and in the new one.
+#[test]
+fn step_before_is_the_selection_set_before_the_keystroke() {
+    let (mut buffer, user, _) = new_buffer("ab\ncd\nef\n");
+    let mut sel = SelectionSet::from_offsets(&buffer, [2..2, 5..5, 8..6]);
+    let old = buffer.snapshot();
+    let start = sel.clone();
+    let step = insert_at_selections(&mut buffer, &mut sel, "X", user).unwrap();
+    assert_eq!(buffer.text(), "abX\ncdX\nX\n");
+
+    assert_eq!(step.before.anchors(), start.anchors());
+    assert_eq!(ranges(&step.before, &old), vec![2..2, 5..5, 6..8]);
+    // In the new text: the cursors were left-biased, so they sit before the typed text; the
+    // replaced selection collapsed to where it was.
+    assert_eq!(ranges(&step.before, &buffer), vec![2..2, 6..6, 8..8]);
+    assert_eq!(ranges(&step.after, &buffer), vec![3..3, 7..7, 9..9]);
+    assert_eq!(step.after.anchors(), sel.anchors());
+    assert!(step.before.all(&old)[2].reversed);
+}
+
+#[test]
+fn ids_survive_edits_and_merges_keep_the_newest() {
+    let (mut buffer, user, _) = new_buffer("abcdef");
+    let mut sel = SelectionSet::from_offsets(&buffer, [1..1, 2..2, 5..5]);
+    let ids = |sel: &SelectionSet, b: &Buffer| -> Vec<u32> {
+        sel.all(b).iter().map(|s| s.id.0).collect()
+    };
+    assert_eq!(ids(&sel, &buffer), vec![0, 1, 2]);
+    insert_at_selections(&mut buffer, &mut sel, "_", user).unwrap();
+    assert_eq!(buffer.text(), "a_b_cde_f");
+    assert_eq!(ids(&sel, &buffer), vec![0, 1, 2]);
+    // Two backspaces: the first two cursors meet at 1; the merged one keeps the newer id.
+    delete_backward(&mut buffer, &mut sel, user).unwrap();
+    delete_backward(&mut buffer, &mut sel, user).unwrap();
+    assert_eq!(buffer.text(), "cdf");
+    assert_eq!(ids(&sel, &buffer), vec![1, 2]);
+    assert_eq!(sel.newest().id, SelectionId(2));
+}
+
+#[test]
+fn a_selection_that_collapses_is_no_longer_reversed() {
+    let (mut buffer, user, agent) = new_buffer("abcdef");
+    let mut sel = SelectionSet::from_offsets(&buffer, [4..1]);
+    let s = sel.all(&buffer)[0];
+    assert!(s.reversed);
+    assert_eq!((s.range(), s.head()), (1..4, 1));
+    // Another author deletes the selected text; the selection becomes a cursor.
+    buffer.edit(agent, [(0..5, "")]);
+    sel.refresh(&buffer);
+    let s = sel.all(&buffer)[0];
+    assert_eq!(s.range(), 0..0);
+    assert!(!s.reversed);
+    assert!(!sel.anchors()[0].reversed);
+    // A cursor made by typing is never reversed either.
+    let mut sel = SelectionSet::from_offsets(&buffer, [1..0]);
+    insert_at_selections(&mut buffer, &mut sel, "x", user).unwrap();
+    assert!(!sel.all(&buffer)[0].reversed);
+}
+
+#[test]
+fn select_nothing_keeps_the_newest_as_a_cursor_at_its_head() {
+    let (buffer, _, _) = new_buffer("0123456789");
+    for (newest, head) in [(7..3, 3), (3..7, 7)] {
+        let mut sel = SelectionSet::from_offsets(&buffer, [0..1]);
+        let id = sel.add(&buffer, newest);
+        sel.select(&buffer, Vec::new());
+        let all = sel.all(&buffer);
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].range(), all[0].id), (head..head, id));
+        assert!(!all[0].reversed);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The model test (plan/10 T-0.3)
 // ---------------------------------------------------------------------------------------------
 
