@@ -12,7 +12,7 @@ Source of truth for the rows: `plan/08-platforms-release-deep.md` §2.3-2.5 (tab
 ## The generator and the checks
 
 ```sh
-cargo run -p faustian-v2home -- generate /tmp/v2home      # builds the home (81 files)
+cargo run -p faustian-v2home -- generate /tmp/v2home      # builds the home (83 files)
 # `generate` only builds into an empty or new folder, and refuses a target that is, is inside or contains the real
 # home's .faustian, .faustian-preview or Library/LaunchAgents (links resolved). There is no --force.
 cargo run -p faustian-v2home -- check                     # what CI runs (.github/workflows/v2-files.yml)

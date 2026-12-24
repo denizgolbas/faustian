@@ -18,6 +18,12 @@ target = "AGENTS.md"
 path = ".faustian/mcp.json"
 mode = 0o600
 [[mode]]
+path = ".faustian/chatflags.json"
+mode = 0o600
+[[mode]]
+path = ".faustian/mcp-always.json"
+mode = 0o600
+[[mode]]
 path = ".faustian/remote/key.json"
 mode = 0o600
 [[mode]]

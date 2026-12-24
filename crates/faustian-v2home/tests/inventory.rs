@@ -54,6 +54,91 @@ fn every_plan_row_has_a_toml_row_in_the_plans_order() {
     );
 }
 
+/// The rows that are not in the plan's tables are a list that is kept on purpose: a row added here
+/// without a plan row, or a plan row dropped from here, fails this test instead of passing unnoticed.
+#[test]
+fn the_rows_that_are_additions_to_the_plan_are_exactly_these() {
+    let inv = inventory();
+    let mut added: Vec<(&str, &str)> = inv
+        .file
+        .iter()
+        .filter(|f| f.plan_cell.is_none())
+        .map(|f| (f.section.as_str(), f.id.as_str()))
+        .collect();
+    added.sort();
+    assert_eq!(
+        added,
+        vec![
+            ("2.2", "faustiand-lock"),
+            ("2.2", "owner-file"),
+            ("2.2", "schema-file"),
+            ("2.3+", "chat-flags"),
+            ("2.3+", "mcp-always"),
+            ("2.5+", "cfg-carried-over"),
+            ("2.6", "jobs-sidecars"),
+            ("2.6", "owners-json"),
+            ("2.6", "owners-lock"),
+            ("2.9", "export-snapshot"),
+        ],
+        "the additions to the plan's tables changed: say so here, and in the PR"
+    );
+}
+
+/// The two files v2 writes that the plan's tables miss are carried over, with fixtures in the shape v2 writes.
+#[test]
+fn chat_flags_and_mcp_always_are_carried_over_and_have_fixtures() {
+    let inv = inventory();
+    for (id, file) in [
+        ("chat-flags", "chatflags.json"),
+        ("mcp-always", "mcp-always.json"),
+    ] {
+        let r = inv.file.iter().find(|r| r.id == id).unwrap();
+        assert_eq!(r.preview, "copy", "{id}");
+        assert_eq!(r.p4, "adopt", "{id}");
+        assert!(
+            r.plan_cell.is_none() && r.section == "2.3+",
+            "{id} is an addition"
+        );
+        assert_eq!(r.paths, vec![format!("data:{file}")], "{id}");
+        assert!(r.no_fixture.is_none(), "{id} has a fixture");
+    }
+    let (dir, created) = home();
+    for f in [".faustian/chatflags.json", ".faustian/mcp-always.json"] {
+        assert!(created.contains(&f.to_string()), "{f} is generated");
+    }
+    let flags: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(dir.path().join(".faustian/chatflags.json")).unwrap(),
+    )
+    .unwrap();
+    let chats = flags["chats"].as_object().expect("chats is an object");
+    assert!(
+        chats
+            .values()
+            .all(|m| m["at"].is_number() && (m["starred"] == true || m["important"] == true)),
+        "every entry has a mark and a time"
+    );
+    let always: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(dir.path().join(".faustian/mcp-always.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        always["folders"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty() && a.iter().all(|f| f.is_string())),
+        "folders is a list of paths"
+    );
+    // The orphan check knows them: with their rows gone, their files have none.
+    let fixtures = read_fixtures(&root()).unwrap();
+    for gone in ["chat-flags", "mcp-always"] {
+        let mut without = inv.clone();
+        without.file.retain(|r| r.id != gone);
+        assert!(
+            !without.orphans(&created, &fixtures.scaffold).is_empty(),
+            "without {gone}, its file has no row"
+        );
+    }
+}
+
 #[test]
 fn a_file_with_no_row_is_found() {
     let (dir, mut created) = home();

@@ -1326,6 +1326,30 @@ p4 = "create"
 no_fixture = "Held by v3's hub while it runs."
 note = "v2 notes its presence (V2G-2)."
 
+# Written by v2 but absent from the plan's tables (found when the v2 window's writes were audited, V2G review);
+# the owner decided they are carried over to v3 with the same meaning. Section "2.3+" marks them as additions.
+[[file]]
+id = "chat-flags"
+section = "2.3+"
+paths = ["data:chatflags.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Not in the plan's table. `{chats: {<agent session id>: {starred?, important?, at}}}`, 0600, written through a tmp file and renamed (chatflags.js). The chat stars and importance marks: carried over with the same meaning (owner decision)."
+
+[[file]]
+id = "mcp-always"
+section = "2.3+"
+paths = ["data:mcp-always.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Not in the plan's table. `{folders: [absolute path]}`, 0600 (mcp-server/window.js): the folders where the user said Always allow for agents starting agents. Carried over with the same meaning (owner decision)."
+
 [[file]]
 id = "cfg-carried-over"
 section = "2.5+"
