@@ -2,10 +2,11 @@
 //
 // A chat is a sandboxed frame inside the shell's webview. Keys pressed in it never reach the editor:
 // the webview only passes on the keys of its own page, and on macOS a key the frame leaves alone does
-// not come back to the Edit menu either. So ⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z (Ctrl+… elsewhere, and Shift+Insert,
-// Ctrl+Insert, Shift+Delete) are done here, on the key (`clipKey` says which). The paste is the one
-// thing a frame cannot do itself (it has no right to read the clipboard): it asks the page, which
-// pastes in its own document and passes the clipboard's text and files back here.
+// not come back to the Edit menu either, which is where ⌘C ⌘X ⌘V ⌘A ⌘Z ⇧⌘Z are done. So on macOS they
+// are done here, on the key (`clipKey` says which; on Windows and Linux the browser does Ctrl+… in the
+// frame itself). The paste is the one thing a frame cannot do itself (it has no right to read the
+// clipboard): it asks the page, which pastes in its own document, for a key really pressed only, and
+// passes the clipboard's text and files back here.
 //
 // The editor's own copy, cut, paste and select all (its Edit menu clicked, its right-click menu) act
 // on the shell's page: the page passes them on as { faustianClip } and they are done here the same
@@ -30,7 +31,9 @@
     const mod = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
     if (!mod || e.altKey) { return null; }
     // The letter as typed (a Turkish F keyboard's too); a keyboard without Latin letters gives its place.
-    const letter = /^[a-z]$/.test(key) ? key : /^Key[A-Z]$/.test(String(e.code || '')) ? e.code.slice(3).toLowerCase() : '';
+    // (Only a key with no Latin letter: Cmd+Ö on a Turkish F keyboard, where X's place is, is no cut.)
+    const latin = /\p{Script=Latin}/u.test(key);
+    const letter = /^[a-z]$/.test(key) ? key : !latin && /^Key[A-Z]$/.test(String(e.code || '')) ? e.code.slice(3).toLowerCase() : '';
     switch (letter) {
       case 'c': return e.shiftKey ? null : 'copy';
       case 'x': return e.shiftKey ? null : 'cut';
@@ -103,8 +106,10 @@
     return false;
   }
 
-  // The keys, before chat.js's own (its ⌘C on the chat's text is this same copy).
+  // The keys, before chat.js's own (its ⌘C on the chat's text is this same copy). macOS only: on
+  // Windows and Linux the browser itself does Ctrl+V, Ctrl+C, Ctrl+Z… in the frame's message box.
   window.addEventListener('keydown', (e) => {
+    if (!MAC) { return; }
     const op = clipKey(e, MAC);
     if (!op || e.defaultPrevented) { return; }
     if (run(op, null)) { e.preventDefault(); e.stopPropagation(); }

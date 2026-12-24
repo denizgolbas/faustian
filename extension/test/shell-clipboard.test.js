@@ -44,11 +44,15 @@ function page() {
   const focusedFrames = [];
   for (const f of [chat, other]) { Object.assign(f, { isConnected: true, getClientRects: () => [1], focus() { focusedFrames.push(f.name); doc.activeElement = f; } }); }
   class MouseEvent { constructor(type, init) { Object.assign(this, event(type), init); } }
-  const ctx = { window: win, document: doc, MouseEvent, Number, setTimeout: (fn) => timers.push(fn), Date: { now: () => now } };
+  const userActivation = { isActive: true };
+  // A stand-in parser: tags dropped, <br> and block ends as line breaks (what clip.js asks of the real one).
+  class DOMParser { parseFromString(html) { const text = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]+>/g, '');
+    return { querySelectorAll: () => [], body: { textContent: text } }; } }
+  const ctx = { window: win, document: doc, navigator: { userActivation }, DOMParser, MouseEvent, Number, String, setTimeout: (fn) => timers.push(fn), Date: { now: () => now } };
   vm.runInNewContext(read('media', 'shell', 'clip.js'), ctx);
   win.FaustianClip(() => [chat], (t) => copied.push(t));
   const flush = () => { while (timers.length) { timers.shift()(); } };
-  return { doc, win, chat, other, sent, copied, commands, focusedFrames, flush, later: (ms) => { now += ms; } };
+  return { doc, win, chat, other, sent, copied, commands, focusedFrames, flush, userActivation, later: (ms) => { now += ms; } };
 }
 
 {
@@ -214,6 +218,7 @@ function chatFrame({ commands = false, mac = true } = {}) {
   check('a key in the middle of typing a composed letter is left alone', key(k('meta+v', { isComposing: true }), true) === null);
   check('a keyboard without Latin letters: the key\'s place counts (⌘V on a Russian layout)', key({ key: 'м', code: 'KeyV', metaKey: true }, true) === 'paste');
   check('the letter as typed counts (a Turkish F keyboard puts V elsewhere)', key({ key: 'v', code: 'KeyB', metaKey: true }, true) === 'paste');
+  check('… and a Latin letter that is no command is none, wherever it is (⌘Ö on Turkish F, in X\'s place)', key({ key: 'ö', code: 'KeyX', metaKey: true }, true) === null && key({ key: 'ş', code: 'KeyV', ctrlKey: true }, false) === null);
 }
 
 {
@@ -264,14 +269,10 @@ function chatFrame({ commands = false, mac = true } = {}) {
 {
   const f = chatFrame({ commands: true, mac: false });
   f.input.focus();
-  let e = f.press({ key: 'v', code: 'KeyV', ctrlKey: true });
-  check('Windows and Linux: Ctrl+V in the message box asks the page to paste', e.defaultPrevented && f.clips().includes('pasteKey'));
-  e = f.press({ key: 'Insert', code: 'Insert', shiftKey: true });
-  check('… Shift+Insert too', e.defaultPrevented && f.clips().filter((c) => c === 'pasteKey').length === 2);
-  e = f.press({ key: 'v', code: 'KeyV', metaKey: true });
-  check('… and the Windows key with V is not a paste', !e.defaultPrevented && f.clips().filter((c) => c === 'pasteKey').length === 2);
-  e = f.press({ key: 'y', code: 'KeyY', ctrlKey: true });
-  check('… Ctrl+Y redoes', e.defaultPrevented && f.ran.slice(-1)[0] === 'redo');
+  const keys = [{ key: 'v', code: 'KeyV', ctrlKey: true }, { key: 'Insert', code: 'Insert', shiftKey: true }, { key: 'c', code: 'KeyC', ctrlKey: true }, { key: 'x', code: 'KeyX', ctrlKey: true }, { key: 'a', code: 'KeyA', ctrlKey: true }, { key: 'z', code: 'KeyZ', ctrlKey: true }, { key: 'y', code: 'KeyY', ctrlKey: true }];
+  Object.assign(f.input, { value: 'abc', selectionStart: 0, selectionEnd: 3 });
+  const taken = keys.map((k) => f.press(k)).filter((e) => e.defaultPrevented || e.stopped);
+  check('Windows and Linux: the Ctrl keys are left to the browser, which does them in the frame itself', taken.length === 0 && !f.clips().includes('pasteKey') && f.ran.length === 0 && f.copies().length === 0, f.toParent);
 }
 
 {
@@ -283,12 +284,20 @@ function chatFrame({ commands = false, mac = true } = {}) {
   p.doc.activeElement = p.chat;
   said(p.other.contentWindow, { op: 'pasteKey' });
   check('… nor one asked by a frame that is not served', p.commands.length === 0);
+  p.userActivation.isActive = false;
+  said(p.chat.contentWindow, { op: 'pasteKey' });
+  check('… nor one with no key really pressed (a script in the frame cannot read the clipboard by asking)', p.commands.length === 0);
+  p.userActivation.isActive = true;
   said(p.chat.contentWindow, { op: 'pasteKey' });
   check('the focused chat\'s ⌘V: the page pastes in its own document', p.commands.length === 1 && p.commands[0] === 'paste', p.commands);
   const e = event('paste', { clipboardData: { getData: (t) => (t === 'text/plain' ? 'düz metin' : '<b>kalın</b>'), files: [] } });
   p.doc.dispatchEvent(e);
   const last = p.sent.slice(-1)[0];
   check('… and that paste goes to the chat as plain text (a browser\'s rich text loses its formatting)', e.defaultPrevented && last[0] === 'chat' && last[1].faustianClip.op === 'paste' && last[1].faustianClip.text === 'düz metin', last);
+  const h = event('paste', { clipboardData: { getData: (t) => (t === 'text/html' ? '<p>bir <b>iki</b></p><p>üç<br>dört</p><script>alert(1)</script>' : ''), files: [] } });
+  p.doc.dispatchEvent(h);
+  const html = p.sent.slice(-1)[0][1].faustianClip;
+  check('… copied HTML with no plain text goes in as its text, with its lines', html.text === 'bir iki\nüç\ndört', html);
 }
 
 // ------------------------------------------------------------ the focus, when the window comes back
@@ -313,6 +322,12 @@ function chatFrame({ commands = false, mac = true } = {}) {
   p.win.dispatchEvent(event('focus', { target: p.win }));
   p.flush();
   check('… but not when it came back by a click (the click says where the focus goes)', p.focusedFrames.length === 2);
+  p.later(1000);
+  p.doc.activeElement = p.doc.body;
+  p.win.dispatchEvent(event('focus', { target: p.win }));
+  p.flush();
+  check('… nor later, once a click in the page (a row, empty space) has left the chat', p.focusedFrames.length === 2);
+  said(p.chat.contentWindow, { op: 'focus' });
   p.later(1000);
   const search = { tagName: 'INPUT' };
   p.doc.dispatchEvent(event('focusin', { target: search }));
@@ -361,15 +376,20 @@ function chatFrame({ commands = false, mac = true } = {}) {
     vm.runInNewContext(script.replace(/\baddEventListener\(/g, 'window.addEventListener('), { window: win, parent, document: { body: {} }, getSelection: () => ({ toString: () => selection, selectAllChildren: () => { all++; } }), String });
     const key = (init) => { const e = event('keydown', { key: '', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...init }); win.dispatchEvent(e); return e; };
     const mod = MAC ? { metaKey: true } : { ctrlKey: true };
+    if (!MAC) {
+      const e = key({ key: 'c', ...mod });
+      check('the review\'s document on Windows and Linux: Ctrl+C is the browser\'s own', !e.defaultPrevented && toParent.length === 0);
+      continue;
+    }
     let e = key({ key: 'c', ...mod });
-    check(`the review's document: ${MAC ? '⌘C' : 'Ctrl+C'} copies the selection through the page`, e.defaultPrevented && toParent.length === 1 && toParent[0].faustianClip.op === 'copied' && toParent[0].faustianClip.text === 'Satır toplamları', toParent);
+    check('the review\'s document: ⌘C copies the selection through the page', e.defaultPrevented && toParent.length === 1 && toParent[0].faustianClip.op === 'copied' && toParent[0].faustianClip.text === 'Satır toplamları', toParent);
     e = key({ key: 'a', ...mod });
-    check(`… ${MAC ? '⌘A' : 'Ctrl+A'} selects the document`, e.defaultPrevented && all === 1);
+    check('… ⌘A selects the document', e.defaultPrevented && all === 1);
     selection = '';
     e = key({ key: 'c', ...mod });
     check('… nothing selected, nothing copied', !e.defaultPrevented && toParent.length === 1);
-    e = key({ key: 'c', ...(MAC ? { ctrlKey: true } : { metaKey: true }) });
-    check('… the other platform\'s modifier is not a copy', !e.defaultPrevented);
+    e = key({ key: 'c', ctrlKey: true });
+    check('… Ctrl+C on macOS is not a copy', !e.defaultPrevented);
   }
 }
 

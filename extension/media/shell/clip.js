@@ -19,6 +19,15 @@
     /** The served frame with the focus, or null (the focus is in this page itself). */
     const focused = () => { const a = document.activeElement; return a && a.tagName === 'IFRAME' && served().includes(a) ? a : null; };
     const tell = (frame, clip) => frame.contentWindow.postMessage({ faustianClip: clip }, '*');
+    /** Text of copied HTML with no plain text beside it: its words, with its lines and blocks as line breaks. Parsed inert (no scripts, no loads). */
+    const htmlText = (html) => {
+      if (!html || typeof DOMParser !== 'function') { return ''; }
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      doc.querySelectorAll('script,style,template').forEach((n) => n.remove());
+      doc.querySelectorAll('br').forEach((n) => n.replaceWith('\n'));
+      doc.querySelectorAll('p,div,li,tr,h1,h2,h3,h4,h5,h6,pre,blockquote,section,article').forEach((n) => n.append('\n'));
+      return String(doc.body ? doc.body.textContent : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    };
 
     for (const op of ['copy', 'cut', 'paste']) {
       document.addEventListener(op, (e) => {
@@ -28,7 +37,7 @@
         e.preventDefault();
         const clip = { op };
         if (op === 'paste' && e.clipboardData) {
-          clip.text = e.clipboardData.getData('text/plain');
+          clip.text = e.clipboardData.getData('text/plain') || htmlText(e.clipboardData.getData('text/html'));
           // A pasted picture or file: the chat keeps it as it keeps a dropped one.
           clip.files = Array.from(e.clipboardData.files || []);
         }
@@ -54,7 +63,8 @@
       const t = e.target;
       if (t && t.tagName === 'IFRAME' && served().includes(t)) { left = t; } else if (t && t !== document.body && t !== document.documentElement) { left = null; }
     });
-    document.addEventListener('pointerdown', () => { pointed = Date.now(); }, true);
+    // A click in this page (a list's row, empty space): the focus is where the click puts it.
+    document.addEventListener('pointerdown', () => { pointed = Date.now(); left = null; }, true);
     window.addEventListener('focus', (e) => {
       if (e.target !== window) { return; }
       const frame = left;
@@ -76,7 +86,13 @@
       if (c.op === 'copied') { if (copied && typeof c.text === 'string' && c.text) { copied(c.text); } return; }
       // ⌘V (Ctrl+V) pressed in a frame, which may not read the clipboard: pasted here, in this page,
       // whose paste (above) hands the clipboard's text and files to the frame with the focus.
-      if (c.op === 'pasteKey') { if (focused() === frame) { document.execCommand('paste'); } return; }
+      // Only for a key really pressed (this page shares the frame's user activation): a script in the
+      // frame cannot read the clipboard by asking.
+      if (c.op === 'pasteKey') {
+        const pressed = !!(navigator.userActivation && navigator.userActivation.isActive);
+        if (focused() === frame && pressed) { document.execCommand('paste'); }
+        return;
+      }
       // A right click in a frame: the editor's menu (cut, copy, paste) opens where it was, over the frame.
       if (c.op !== 'menu') { return; }
       const x = Number(c.x);
