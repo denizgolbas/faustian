@@ -252,8 +252,10 @@ function register(shell, deps) {
     const last = seen();
     acts = new Map();
     menus = new Map();
-    // Refs come from the item's own id, so they stay the same from one list to the next: a click on
-    // a row drawn from the list before this one still finds its action, and an open row menu stays open.
+    // Refs come from the item's own id and the action's label, so they stay the same from one list to
+    // the next: a click on a row drawn from the list before this one still finds its action, and an
+    // open row menu stays open. Never the action's place in the row: a row's actions change (a full
+    // account gains "… ile sürdür"), and a click must not run whatever now sits in the same place.
     const used = new Set();
     const stable = (base) => { let ref = base; while (used.has(ref)) { ref = `${base}~${nextRef++}`; } used.add(ref); return ref; };
     const shown = all.map((it) => {
@@ -264,7 +266,7 @@ function register(shell, deps) {
         chat: undefined,
         menu: mref,
         unread: (it.time || 0) > last,
-        acts: (it.acts || []).slice(0, 4).map((a, i) => { const ref = stable(`a:${it.id}:${i}`); acts.set(ref, a.run); return { label: a.label, primary: !!a.primary, ghost: !!a.ghost, ref }; }),
+        acts: (it.acts || []).slice(0, 4).map((a) => { const ref = stable(`a:${it.id}:${a.label}`); acts.set(ref, a.run); return { label: a.label, primary: !!a.primary, ghost: !!a.ghost, ref }; }),
       };
     });
     const rules = [];

@@ -46,7 +46,7 @@
     post({ op: 'act', ref });
     if (last) { draw(last); }
     clearTimeout(busyTimer);
-    busyTimer = setTimeout(() => { for (const [r, at] of busy) { if (Date.now() - at >= BUSY_MS) { busy.delete(r); } } if (last && shownRoot && shownRoot.isConnected) { draw(last); } }, BUSY_MS + 50);
+    busyTimer = setTimeout(() => { for (const [r, at] of busy) { if (Date.now() - at >= BUSY_MS) { busy.delete(r); } } if (last && shownRoot && shownRoot.isConnected) { if (held) { waiting = last; } else { draw(last); } } }, BUSY_MS + 50);
   }
 
   function buttons(acts) {
@@ -175,7 +175,7 @@
   let held = false;
   let waiting = null;
   const listen = (type, f) => { if (typeof window.addEventListener === 'function') { window.addEventListener(type, f, true); } };
-  listen('pointerdown', (e) => { if (shownRoot && shownRoot.isConnected && shownRoot.contains(e.target)) { held = true; } });
+  listen('pointerdown', (e) => { if (e.button === 0 && shownRoot && shownRoot.isConnected && shownRoot.contains(e.target)) { held = true; } });
   const release = () => {
     if (!held) { return; }
     // After the click that follows this release.
@@ -183,6 +183,9 @@
   };
   listen('pointerup', release);
   listen('pointercancel', release);
+  // A release the page never sees (a menu, another window taking the pointer) must not park the list.
+  listen('blur', release);
+  listen('contextmenu', release);
 
   let last = null;
   function draw(d) {

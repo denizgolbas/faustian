@@ -105,8 +105,9 @@
 .layer-bell .n-tab:hover:not(.on), .layer-bell .n-more:hover, .layer-bell .n-mute:hover { background: var(--bg3); color: var(--tx); }
 .layer-bell .n-srow.go:active { background: var(--bg4); }
 .layer-bell .btn, .layer-bell .n-srow, .layer-bell .n-tab, .layer-bell .n-mi { transition: background .08s, transform .06s, filter .08s, opacity .12s; }
-.layer-bell .btn.busy { opacity: .6; position: relative; padding-left: 26px; }
-.layer-bell .btn.busy::before { content: ""; position: absolute; left: 9px; top: 50%; width: 10px; height: 10px; margin-top: -6px; border-radius: 50%; border: 1.5px solid currentColor; border-top-color: transparent; animation: n-spin .7s linear infinite; }
+.layer-bell .btn.primary:active:not(:disabled) { filter: brightness(.9); }
+.layer-bell .btn.busy { opacity: .6; position: relative; overflow: hidden; }
+.layer-bell .btn.busy::before { content: ""; position: absolute; left: 0; bottom: 0; width: 40%; height: 2px; background: currentColor; animation: n-run .8s linear infinite; }
 .layer-bell .n-srow.busy { opacity: .55; background: var(--bg3); }
-@keyframes n-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .layer-bell .btn.busy::before { animation: none; } .layer-bell .btn, .layer-bell .n-srow { transition: none; } }
+@keyframes n-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .layer-bell .btn.busy::before { animation: none; width: 100%; } .layer-bell .btn, .layer-bell .n-srow, .layer-bell .n-tab, .layer-bell .n-mi { transition: none; } }

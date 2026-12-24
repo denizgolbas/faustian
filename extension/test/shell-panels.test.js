@@ -310,6 +310,7 @@ async function main() {
     check('a row keeps its refs from one list to the next', first && second && first.acts[0].ref === second.acts[0].ref && first.menu === second.menu, [first && first.acts, second && second.acts]);
     const all = provider.data().items.flatMap((x) => [x.menu, ...x.acts.map((a) => a.ref)]);
     check('refs are unique in a list', new Set(all).size === all.length, all);
+    check('an action’s ref names the action, not its place in the row', first && first.acts.every((x) => x.ref.endsWith(`:${x.label}`)), first && first.acts);
     refreshed = 0;
     provider.onMessage({ op: 'act', ref: 'a:gone:0' });
     check('an action that is gone answers with a fresh list', refreshed === 1, refreshed);
