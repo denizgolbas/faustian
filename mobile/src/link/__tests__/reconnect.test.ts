@@ -144,6 +144,15 @@ test('a change of network: a new connection at once, the session carried on, not
     expect(Date.now() - dropped).toBeLessThan(3000);
     expect(numbers(updates).filter((x) => x === n)).toHaveLength(1);
 
+    // Closed again soon after it was up (two copies of the app taking the session from each
+    // other): a failure, not a drop of a working connection, so the waits grow instead of a loop.
+    expect((connection as any).failures).toBe(1);
+    (connection as any).sock.close();
+    await until(() => connection.status !== 'online', 2000);
+    expect(await until(() => connection.status === 'online', 6000)).toBe(true);
+    expect((connection as any).failures).toBe(2);
+    expect(connection.cidFor).toBeGreaterThanOrEqual(10 * 60 * 1000);
+
     connection.close();
     win.close();
   } finally {
@@ -213,4 +222,37 @@ test('the outbox outlives the app, and a message in it goes once with its own id
   } finally {
     comp.clean();
   }
+});
+
+test('a message sent once long ago is not sent again on its own; the user may send it again', async () => {
+  const { outbox, flush, fitting } = fresh();
+  outbox.clear();
+  const posted: any[] = [];
+  const conn = { cidFor: 10 * 60 * 1000, request: async (m: any) => { posted.push(m); return m.chat === 'w1:gone' ? { ok: false, error: 'no such chat' } : { ok: true }; } };
+  const old = outbox.add('fp1', 'w1:c1', 'maybe there', '', 'cid-old', Date.now() - 20 * 60 * 1000);
+  outbox.add('fp1', 'w1:c1', 'after it', '', 'cid-after');
+  await flush(conn, 'fp1');
+  // Neither goes: the first may be there already, and the chat's order is kept.
+  expect(posted).toHaveLength(0);
+  expect(outbox.all().find((w) => w.id === old.id)?.stale).toBe(true);
+  // The user says send it again: a new id, and both go in order.
+  outbox.resend(old.id);
+  expect(outbox.all()[0].id).not.toBe('cid-old');
+  await flush(conn, 'fp1');
+  expect(posted.map((m) => m.msg.text)).toEqual(['maybe there', 'after it']);
+  expect(posted[0].cid).not.toBe('cid-old');
+  expect(outbox.all()).toHaveLength(0);
+
+  // One refused (no such chat) was not taken: it is not marked as sent.
+  const r = outbox.add('fp1', 'w1:gone', 'refused', '');
+  await flush(conn, 'fp1');
+  expect(outbox.all().find((w) => w.id === r.id)?.sent || 0).toBe(0);
+  outbox.clear();
+
+  // What is written to the phone has a limit: the newest that fit.
+  const many = Array.from({ length: 50 }, (_, i) => ({ id: `m${i}`, fp: 'f', chat: 'c', text: 'x'.repeat(1000), at: i }));
+  const kept = fitting(many, 10000);
+  expect(kept.length).toBeLessThan(10);
+  expect(kept[kept.length - 1].id).toBe('m49');
+  expect(JSON.stringify(kept).length).toBeLessThanOrEqual(10000);
 });

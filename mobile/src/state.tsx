@@ -148,8 +148,9 @@ export function LinkProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const follows = useRef(new Map<string, number>());
-  // A new connection (or session) follows nothing yet: the screens ask again.
-  useEffect(() => { follows.current = new Map(); }, [connection, epoch]);
+  // A new connection follows nothing yet: the screens ask again. A new session of the same
+  // connection (epoch) keeps the counts: each screen lets go and follows again, so they stay right.
+  useEffect(() => { follows.current = new Map(); }, [connection]);
   const follow = useCallback((chat: string) => {
     const conn = connection;
     follows.current.set(chat, (follows.current.get(chat) || 0) + 1);
