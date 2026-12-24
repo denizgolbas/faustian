@@ -1,4 +1,0 @@
-tag=plain
-package=Faustian.CliSpike.Local_0.0.1.0_x64__v294ztbcsr9pr
-exe=C:\Program Files\WindowsApps\Faustian.CliSpike.Local_0.0.1.0_x64__v294ztbcsr9pr\faustian.exe
-marker=C:\Users\runneradmin\AppData\Roaming\NF7Probe\plain.txt

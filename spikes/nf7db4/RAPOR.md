@@ -9,7 +9,7 @@ Tüm sayılar `logs/` altındaki günlüklere dayanır (macOS yerel, Linux ve Wi
 | Ölçüt | Sonuç |
 |---|---|
 | CLI-0.1 bağlantı: macOS, Linux, Windows (x64 + arm64) | Geçti. Rust istemci v2 hub'ına bağlanır; `status` ve `chats` çıktısı v2 CLI'siyle bayt bayt aynı (42 denetim, her platformda). |
-| CLI-0.1 `--version` ≤ 5 ms, `chats --json` ≤ 30 ms (bu Mac) | Geçti. Sakin makinede ortanca 1,55 ms ve 2,13 ms (aşağıda). |
+| CLI-0.1 `--version` ≤ 5 ms, `chats --json` ≤ 30 ms (bu Mac) | Geçti. Yük ≈ 10'da ortanca 2,71 ms ve 2,81 ms (aşağıda). |
 | CLI-0.3 altın derleme | Kayıt ve şema dönüşümü tamam. 377 vaka v2 CLI'sinden, **bizim yazdığımız sahte hub'a** karşı kaydedildi (gerçek bir v2 penceresine karşı değil). "377/377" **v2'nin kendi kaydını yeniden oynatmasıdır**: kaydın belirleyici olduğunu ve şemayla uyuştuğunu gösterir, Rust'ı değil. **Rust istemci yalnızca 16 vakalık alt kümeyi koşar** (`status`, `chats`, `chats-empty`, `version`). 191 JSON belgesi şemaya uyuyor; şema JSON Schema 2020-12'ye çevrildi. |
 | CLI-0.4 MSIX takma adı, boru sahibi denetimi, Ctrl+C, Türkçe | Geçti (x64 ve arm64 gerçek Windows'ta). Hub'ın takma addan başlatılması: kopuk (aşağıda). |
 | CLI-0.5 çerez, nonce, HMAC, boru kapma | Geçti (Node örnek hub'ı; gerçek v2 hub'ına yama yapılmadı). |
@@ -24,16 +24,16 @@ Desteklenen: `--version`, `status`, `chats` (metin ve `--json`), `--home`. Hub'a
 **Doğruluk.** `harness/parity.js` Rust CLI'sini ve v2'nin `cli/faustian.js`'ini aynı hub'a karşı koşar; çıkış kodu, stdout ve stderr bayt bayt eşit, `--json` belgeleri v2'nin `matches()` kurallarıyla denetlenir. 42/42, şu hub'larla:
 macOS Node hub, macOS Node SEA hub, Linux Node hub, Linux Node SEA hub, Windows (adlı boru) Node hub'ı, hem x64 hem arm64. Windows'ta SEA ikilisi kurulmadı; orada `remote/hub.js` kullanıldı.
 
-**Süre (bu Mac, sakin: yük ortalaması ≈ 10, Node SEA hub, 100 koşu, `spawnSync`):**
+**Süre (bu Mac, yük ortalaması ≈ 10, Node SEA hub, 100 koşu, `spawnSync`; son kodla, `faustian-proto` bağımlılığı dahil):**
 
 | Komut | min | ortanca | p90 | v2 JS (ortanca) |
 |---|---|---|---|---|
-| `--version` | 1,27 ms | **1,55 ms** | 2,06 ms | 40,6 ms |
-| `status --json` | 1,51 ms | 2,00 ms | 2,85 ms | |
-| `chats --json` | 1,50 ms | **2,13 ms** | 4,79 ms | 47,9 ms |
+| `--version` | 1,82 ms | **2,71 ms** | 3,77 ms | 34,1 ms |
+| `status --json` | 2,39 ms | 3,06 ms | 4,30 ms | |
+| `chats --json` | 2,15 ms | **2,81 ms** | 3,83 ms | 36,4 ms |
 
-Eşikler: `--version` ≤ 5 ms ve `chats --json` ≤ 30 ms: ikisi de rahat altında. Makine çok yüklüyken (yük 30–50) ortanca `--version` 5,2 ms, `chats --json` 6,8 ms çıktı (en küçük değerler 2,4 ve 2,6 ms); yani 5 ms sınırı yüklü makinede ortancada aşılabilir, sakin makinede aşılmaz. Günlük: `logs/macos/bench-sea.txt`.
-Karşılaştırma için hosted koşucular (bilgi amaçlı): Linux ortanca 1,04 / 1,48 / 1,40 ms; Windows x64 6,6 / 7,8 / 7,5 ms; Windows arm64 8,6 / 10,9 / 9,5 ms. Windows'ta süreç başlatma maliyeti yüksek ve ölçüm `node`'dan `spawnSync` ile yapılıyor; sınır Mac için konmuştu, Windows sayıları yalnızca kayıt.
+Eşikler: `--version` ≤ 5 ms ve `chats --json` ≤ 30 ms: ikisi de altında (günlük: `logs/macos/bench-sea.txt`). Aynı makinede aynı yükte `faustian-proto` bağımlılığından önceki koşu ortanca 1,55 ms ve 2,13 ms vermişti; iki koşu arasındaki fark makinenin gürültüsü (başka işlemler) ile bağımlılığın etkisini ayıramıyor; ikisi de eşiklerin rahat altında. Makine çok yüklüyken (yük 30–50) ortanca `--version` 5,2 ms, `chats --json` 6,8 ms çıkmıştı (en küçük değerler 2,4 ve 2,6 ms): yüklü makinede 5 ms sınırı ortancada aşılabilir.
+Karşılaştırma için hosted koşucular (bilgi amaçlı): Linux ortanca 1,32 / 1,87 / 1,73 ms; Windows x64 4,4 / 5,6 / 5,4 ms; Windows arm64 7,7 / 10,1 / 9,7 ms. Windows'ta süreç başlatma maliyeti yüksek ve ölçüm `node`'dan `spawnSync` ile yapılıyor; sınır Mac için konmuştu, Windows sayıları yalnızca kayıt.
 
 ## CLI-0.3: v2 altın derlemi
 
@@ -97,7 +97,7 @@ Rust istemci çıkış kodlarını, hata sözcüklerini ve op adlarını `fausti
 - Unix'te eş kimliği denetimi (`SO_PEERCRED` / `getpeereid`) yok. Yolu koruyan şey 0700 `~/.faustian` klasörü ve çerez; ama MAC hub'ı doğrulamıyor.
 - Rust CLI yalnızca `status`, `chats`, `--version`; `follow`, `send --wait` vb. ve `--machine` yok.
 - Windows'ta Node SEA hub'ı denenmedi (Node hub kullanıldı); SEA macOS ve Linux'ta denendi.
-- Süre ölçümü macOS için yerel, makine yüklüyken değişken; kayıtlı olan sakin koşu. Windows ve Linux sayıları paylaşımlı koşucudan.
+- Süre ölçümü macOS için yerel ve makine yüklüyken değişken; kayıtlı olan yük ≈ 10'daki koşu. Windows ve Linux sayıları paylaşımlı koşucudan.
 
 ## Üretim için gerekenler (for production)
 

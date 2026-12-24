@@ -1,6 +1,0 @@
-squatter up as sqt
-listening
-connection
-connection
-connection
-received 82 bytes: "{\"t\":\"hello\",\"role\":\"client\",\"client\":{\"name\":\"faustian-cli\",\"version\":\"0.1.79\"}}\n"

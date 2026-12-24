@@ -1,3 +1,0 @@
-﻿rust  --version      {"runs":50,"min":6.4,"median":6.61,"p90":7.01,"max":7.45}
-rust  status --json  {"runs":50,"min":7.56,"median":7.78,"p90":8.15,"max":9.35}
-rust  chats --json   {"runs":50,"min":7.25,"median":7.54,"p90":8.35,"max":9.11}
