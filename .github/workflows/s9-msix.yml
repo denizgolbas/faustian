@@ -1,0 +1,132 @@
+name: s9-msix
+
+# S9 (2n1p85): MSIX breakaway spike. Builds the spike exe, packs it with the outcome-A manifest
+# (runFullTrust only), runs the Windows App Certification Kit, installs it with a throwaway
+# certificate and runs spikes/2n1p85/scripts/checks.ps1 on Windows 11 x64 and arm64.
+on:
+  push:
+    branches: [main]
+    paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
+  pull_request:
+    paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s9-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  breakaway:
+    name: breakaway ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x64, target: x86_64-pc-windows-msvc }
+          - { os: windows-11-arm, arch: arm64, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: powershell
+    env:
+      # Set once the "Faustian Preview" name is reserved in Partner Center (REL-0.8). Placeholders otherwise.
+      MSIX_PREVIEW_IDENTITY_NAME: ${{ vars.MSIX_PREVIEW_IDENTITY_NAME }}
+      MSIX_PREVIEW_PUBLISHER: ${{ vars.MSIX_PREVIEW_PUBLISHER }}
+      MSIX_PREVIEW_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PREVIEW_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build, lint and test the spike exe
+        working-directory: spikes/2n1p85
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          cargo fmt --check
+          if ($LASTEXITCODE -ne 0) { throw 'cargo fmt' }
+          cargo clippy --target ${{ matrix.target }} --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'cargo clippy' }
+          cargo test --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { throw 'cargo test' }
+          cargo build --release --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build' }
+
+      - name: Pack and sign with a throwaway certificate, trusted on this runner only
+        run: |
+          $publisher = if ($env:MSIX_PREVIEW_PUBLISHER) { $env:MSIX_PREVIEW_PUBLISHER } else { 'CN=Faustian Local Build' }
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Faustian S9 CI test' `
+            -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $password = [guid]::NewGuid().ToString('N')
+          $pfx = Join-Path $env:RUNNER_TEMP 's9-test.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 's9-test.cer'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+          $exe = "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe"
+          & spikes/2n1p85/scripts/pack.ps1 -Exe $exe -Arch ${{ matrix.arch }} -Version 0.0.1.0 -Out dist -Pfx $pfx -PfxPassword $password
+          & spikes/2n1p85/scripts/pack.ps1 -Exe $exe -Arch ${{ matrix.arch }} -Version 0.0.2.0 -Out dist -Pfx $pfx -PfxPassword $password
+          Remove-Item $pfx
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item spikes/2n1p85/msix/AppxManifest.xml out/AppxManifest.template.xml
+          Copy-Item dist/stage-0.0.1.0/AppxManifest.xml out/AppxManifest.xml
+
+      - name: Windows App Certification Kit (check 8)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $appcert)) { Write-Host 'WACK: appcert.exe is not on this runner'; 'appcert.exe is not on this runner' | Set-Content out/wack-missing.txt; exit 0 }
+          $msix = (Get-ChildItem dist -Filter '*-0.0.1.0-*.msix').FullName
+          $report = Join-Path (Resolve-Path out).Path 'wack-report.xml'
+          & $appcert reset
+          & $appcert test -appxpackagepath $msix -reportoutputpath $report
+          if (-not (Test-Path $report)) { throw "WACK wrote no report (exit $LASTEXITCODE)" }
+          [xml]$r = Get-Content $report
+          Write-Host "WACK overall: $($r.REPORT.OVERALL_RESULT)"
+          foreach ($t in $r.SelectNodes('//TEST')) {
+            $res = $t.RESULT.InnerText; if (-not $res) { $res = $t.RESULT }
+            Write-Host ("  {0,-8} {1}" -f $res, $t.NAME)
+            if ($res -ne 'PASS') { $t.SelectNodes('.//MESSAGE') | Select-Object -First 8 | ForEach-Object { Write-Host "           $($_.Text)" } }
+          }
+
+      - name: Install
+        run: |
+          Add-AppxPackage -Path (Get-ChildItem dist -Filter '*-0.0.1.0-*.msix').FullName
+          Get-AppxPackage -Name 'Faustian.Preview*' | Format-List Name, PackageFullName, PackageFamilyName, InstallLocation
+          & "$env:LOCALAPPDATA\Microsoft\WindowsApps\faustian-s9.exe" version
+
+      - uses: actions/setup-python@v5
+        if: matrix.arch == 'arm64'
+        continue-on-error: true
+        with:
+          python-version: "3.13"
+
+      - name: Tools the checks use
+        continue-on-error: true
+        run: |
+          node --version; npm --version; python --version; gh --version
+          npm config get prefix
+
+      - name: Breakaway checks (1-7)
+        run: |
+          $name = if ($env:MSIX_PREVIEW_IDENTITY_NAME) { $env:MSIX_PREVIEW_IDENTITY_NAME } else { 'Faustian.Preview.Local' }
+          & spikes/2n1p85/scripts/checks.ps1 -Out out/checks -UpdateMsix (Get-ChildItem dist -Filter '*-0.0.2.0-*.msix').FullName `
+            -WackReport out/wack-report.xml -PackageName $name -Arch ${{ matrix.arch }}
+
+      - name: Remove the package
+        if: always()
+        continue-on-error: true
+        run: Get-AppxPackage -Name 'Faustian.Preview*' | Remove-AppxPackage
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s9-${{ matrix.arch }}
+          path: |
+            out/**
+            dist/*.msix
+          retention-days: 30
