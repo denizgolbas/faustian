@@ -9,8 +9,8 @@ blockedBy: [yz9pm4, 00fyzh, 3n1by1, v57vpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:24:03Z
+rev: 5
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -45,3 +45,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [ ] UI-1.12: açılış ≤ 16 ms; 50 bin dosyada sonuç ≤ 30 ms
 - [ ] UI-1.13: P1 özellikleri kullanıyor; zile ve AccessKit'e yansıyor
+- [ ] v2'nin 124 komutunun her biri komut çubuğunda karşılığıyla var ya da parite dosyasında sahip onaylı 'bırakıldı' (tablo testi)

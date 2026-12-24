@@ -9,8 +9,8 @@ blockedBy: [srgfc4, drtzqw]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 5
+updated: 2026-12-24T10:24:03Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -49,3 +49,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] HUB-24: Two clients answer at once → one decision and one "already answered"; stop cancels open cards; phone `ask` still works
 - [ ] HUB-25: `kill -9` with 3 queued messages → after restart all 3 are sent in order; `onDone` senders told `restarted`
 - [ ] HUB-26: Fixtures for Claude, Codex, DeepSeek errors map to `LimitInfo`; the queue is held; fake clock passes `resetsAt` → retry; CLI exits 12
+- [ ] Olağan miktar aşılınca 'İzin verilsin mi?' (8 otomatik mesaj, saatte 30 mesaj, 4 bekleyen, 3 başlatma, iç içe başlatma, 50/200 madde) bilgisayarda ve telefonda soruluyor; 2 dk cevapsızlık reddediyor (v2 mcp-agents ve phone-ask testleri)

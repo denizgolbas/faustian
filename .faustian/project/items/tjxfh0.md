@@ -8,8 +8,8 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:24:03Z
+rev: 5
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -39,3 +39,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [ ] Girdi paketi referans makinelerde her gece yeşil
 - [ ] Erişilebilirlik paketi ya da elle betik G2 için yapıldı
+- [ ] Yüksek karşıtlık teması ve yazı boyutu büyütme çalışıyor; telefonun VoiceOver etiketleri v3 hub'la da okunuyor (denetim)

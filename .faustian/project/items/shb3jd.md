@@ -9,8 +9,8 @@ blockedBy: [ydm9g7]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:24:03Z
+rev: 3
 account: claude-retrocket
 effort: high
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] UI-1.6: rozetler hub kopyalarını izliyor
+- [ ] Çalışan ajan ve izin bekleyen sayısı üst çubukta; tıklayınca o sohbet öne geliyor; yeniden yükle düğmesi çalışan ajanları adlarıyla sorup onay istiyor (E2E)

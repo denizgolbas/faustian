@@ -9,8 +9,8 @@ blockedBy: [g95szh]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:24:03Z
+rev: 5
 account: claude-altay-ea-claude
 effort: medium
 mode: acceptEdits
@@ -36,7 +36,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Bağlantı · Telefonda iroh yolu, WSS röle yedek… (g95szh)
 - Bunu bekleyenler: Kapı G3: açık beta tamam, geçişe hazır (k6wbhb); v2 kimliklerini devral (tcyt4n)
-- Dalga: 33 (P3) · süre: ~0,4 kişi-hafta (insan ölçeği) · **ajan ~10 saat** (aralık 4–21 sa; plan/15 Tur 3b)
+- Dalga: 34 (P3) · süre: ~0,4 kişi-hafta (insan ölçeği) · **ajan ~10 saat** (aralık 4–21 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

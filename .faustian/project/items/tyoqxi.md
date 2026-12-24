@@ -9,8 +9,8 @@ blockedBy: [srgfc4, m9wvsn, 63d8g9, hnka7x, s8svxg, erfmnc, 79sv81, rfmv8x, 7yk7
 createdBy: agent Kayıkçı Nuri
 draft: true
 created: 2026-12-24T09:42:41Z
-updated: 2026-12-24T10:07:40Z
-rev: 3
+updated: 2026-12-24T10:24:03Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] Açık sohbetin modeli değiştirilince sonraki tur yeni modelle çalışıyor (test)
 - [ ] Bakiyesi 0 olan DeepSeek hesabında sohbet opencode/deepseek-v4.1-flash-free ile açılıyor; başka modele düşme 0 (test)
 - [ ] Geçersiz DeepSeek anahtarı kaydedilince hesap 'girişli' görünmüyor ve ne yapılacağını söyleyen ileti çıkıyor (birim testi)
+- [ ] Yönlendirici sohbetlerinde modelin sahibinin logosu; Hesaplar'da her limit kendi satırında, tam genişlik çubukla (vendors testi, E2E)

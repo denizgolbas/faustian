@@ -8,8 +8,8 @@ flags: [opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 5
+updated: 2026-12-24T10:24:03Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -32,7 +32,7 @@ Tur 2 (plan/12 §4): kalıcı değişiklik kümeleri M1'e taşındı (hub'daki i
 - Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
-- Dalga: 40 (P5) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
+- Dalga: 41 (P5) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

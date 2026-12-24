@@ -9,8 +9,8 @@ blockedBy: [v57vpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:24:03Z
+rev: 5
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -47,3 +47,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] UI-1.9: her eylemin TR/EN başlığı, yüzeyleri ve şeması var; altın döküm testi
 - [ ] UI-1.10: bütün `cmd+k *` akorları çalışıyor; kapsam raporu üretiliyor
 - [ ] UI-1.11: içe aktarılan VS Code dosyası çalışıyor; `keymap check` JSON veriyor
+- [ ] v2 kısayolları aynı: ⌘J ve ⌘⇧J yeni sohbet, ⌘⌥J sohbet araması, ⌘K ve ⌘⇧P komut çubuğu (Windows/Linux Ctrl karşılıkları; tuş testi)

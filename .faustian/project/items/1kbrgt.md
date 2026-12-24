@@ -9,8 +9,8 @@ blockedBy: [q2xhk8, srgfc4, m9wvsn, 63d8g9]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:24:03Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] BAG-22: Hub yeniden başlarken iroh uç noktası yaşar; 13/5 notu yazılı.
+- [ ] Aynı Wi-Fi Windows'un ayırdığı portlarda bir sonrakine geçiyor (v2 lan-port testi)

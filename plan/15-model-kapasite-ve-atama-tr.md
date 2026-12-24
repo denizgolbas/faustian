@@ -1,6 +1,6 @@
 # 15 · Model kapasitesi ve iş ataması
 
-> **Güncel sayılar §10'da (Tur 3).** §1–§9 Tur 1–2'nin kaydıdır. Tur 3'te maddeler bölündü, süreler yeni yöntemle hesaplandı; eski dalga ve kritik yol sayıları artık geçerli değil.
+> **Güncel sayılar §12'de (Tur 4); yöntem §10 ve §11'de.** §1–§9 Tur 1–2'nin kaydıdır. Tur 3'te maddeler bölündü, süreler yeni yöntemle hesaplandı; eski dalga ve kritik yol sayıları artık geçerli değil.
 
 *24 Aralık 2026. Yalnız plan: hiçbir iş başlamadı, hiçbir madde kabul edilmedi, taslaklar taslak kaldı. Kota sayıları Faustian'ın hesap listesinden (24 Aralık sabahı). "Tahmin" yazan yerler ölçüm değil, yargıdır.*
 
@@ -368,3 +368,37 @@ Okuma:
 - **v2 ölçümünün sınırları.** 6 günlük bir dönem ve tek proje; büyük kısmı mevcut koda ekleme. Sayılar kaba; G0'da S4 ve S1 denemelerinin gerçek ajan saatleriyle yeniden ayarlanmalı.
 
 **G0'da ilk ayar:** P0 denemeleri bittiğinde her alt işin gerçek ajan-saati (başlangıç–kabul) ve düzeltme oranı ölçülür. v3 çarpanı ve madde süreleri bu ölçümle yeniden yazılır.
+
+## 12. Tur 4: v2 eşitlik denetimi sonrası
+
+Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md ve `acceptance/v2-parity.yaml`.
+
+**Ne değişti**
+- v2'nin 142 özelliği tarandı. 77'si eksik ya da kısmiydi.
+- 45 eksik özellik için **11 yeni taslak madde** açıldı:
+  - P1: j7br22, btdpg3, dvvkc0, 7mbds8, 9m2nc5;
+  - P2: ffpya0, va2qqd, 6b969t, 2fv6gv, m9v7bv, q80vmy.
+- 32 kısmi özellik için 20 mevcut maddeye 23 ölçüt eklendi.
+- Yeni maddelerin modelleri: Opus 5 (dördü acceptEdits: hesap, giriş, iş zamanlayıcısı, bilgisayar yetkileri), Sonnet 5, Haiku 1. Fable ya da DeepSeek'e yeni iş verilmedi.
+- Hesap akışları §10'daki kurala göre.
+- Hiçbir madde başlatılmadı; hepsi `draft: true`, `todo`.
+
+**Sayılar (Tur 4)**
+- 260 madde: 229 iş maddesi, 31 kapsayıcı.
+- 41 dalga.
+- Kritik yol G4'e kadar 41,0 kişi-hafta (önce 40,0). G1'e kadar 20,7 (değişmedi).
+- Kritik yola giren yeni madde: `m9v7bv` (Kod alanı eşliği). Editör zincirinin sonunda, G2'nin önünde duruyor.
+- 41 maddenin dalga satırı güncellendi.
+
+**Ölçülmüş hızla takvim (§11 yöntemi, gün)**
+
+| Senaryo | Toplam ajan-saati | G1 (8 / 6 yazar) | G2 (8 yazar) | G4 (8 / 6 yazar) |
+|---|---|---|---|---|
+| iyimser | 2.514 | 20 / 23 | 34 | 59 / 62 |
+| **olası** | **7.004** | **58 / 69** | **99** | **153 / 164** |
+| kötümser | 17.312 | 147 / 178 | 245 | 344 / 375 |
+
+- Yalnız iş, kapı beklemesi yok (olası, 8 yazar): G1 42 gün, G4 81 gün.
+- Kapı beklemesi bir sonraki fazla örtüşürse: G4 125 gün.
+- Fark Tur 3b'ye göre küçük (G4 +3 gün): yeni maddelerin çoğu paralel kollarda ve kritik yolun dışında.
+- Asıl yük toplam ajan-saatinde: +~300 saat, yani her hesabın haftalık kotasından pay.

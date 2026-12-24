@@ -9,8 +9,8 @@ blockedBy: [e1yyhy]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 6
+updated: 2026-12-24T10:24:03Z
+rev: 7
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -41,7 +41,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: kod_text Buffer API'sini sabitle: Patch, Subsc… (e1yyhy)
 - Bunu bekleyenler: Kapı G3: açık beta tamam, geçişe hazır (k6wbhb); Yeniden adlandırma, biçimlendirme, kod eylemle… (ba5d0x); Inlay ipuçları ve semantik token katmanı (me8rks); 5 gerçek sunucuyla ve sahte sunucuyla LSP test… (xzqsk9) ve 3 madde daha
-- Dalga: 33 (P3) · süre: ~3,2 kişi-hafta (insan ölçeği) · **ajan ~70 saat** (aralık 25–177 sa; plan/15 Tur 3b) · **kritik yolda**
+- Dalga: 34 (P3) · süre: ~3,2 kişi-hafta (insan ölçeği) · **ajan ~70 saat** (aralık 25–177 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

@@ -9,8 +9,8 @@ blockedBy: [mdzfkp, 9782w1, 0393tx, a58qk6, kr8nm0, 540jf7, w0b4ev, x1j6ew, ba5d
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:24:03Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (8h49b6); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — LSP özellikleri II alt işleri
 - Önce bitmesi gerekenler: MultiBuffer: alıntılar, anlık görüntü, MultiAn… (mdzfkp); MultiBuffer üzerinden düzenleme: tampon başına… (9782w1); Satır içi inceleme arayüzü: ajan rengi, Kabul … (0393tx); Tümünü incele çoklu tampon görünümü (tembel yü… (a58qk6) ve 5 madde daha
 - Bunu bekleyenler: Kapı G3: açık beta tamam, geçişe hazır (k6wbhb)
-- Dalga: 35 (P3) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b) · **kritik yolda**
+- Dalga: 36 (P3) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

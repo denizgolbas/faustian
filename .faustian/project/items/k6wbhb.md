@@ -9,8 +9,8 @@ blockedBy: [kr8nm0, vwzzjz, 11vxf7, 8638q4, 4htd99, qzcep4, rfpw2y, 5h9ca0, 540j
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 10
+updated: 2026-12-24T10:24:03Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: plan
@@ -33,7 +33,7 @@ Kaynak: plan/00-master-plan.md §5 P3, Gate G3 (Türkçesi: plan/00-ana-plan-tr.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: LSP istemcisi ve dil sunucusu kaydı (kr8nm0); WASM ile yüklenen gramerler (vwzzjz); İçe aktarma sihirbazı ve kapsam raporu (11vxf7); Telefon API 3 ve uyumluluk matrisi (8638q4) ve 15 madde daha
 - Bunu bekleyenler: P4 · Faustian 3.0'a geçiş (~1,5 ay) (kthd20)
-- Dalga: 36 (P3) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b) · **kritik yolda**
+- Dalga: 37 (P3) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b) · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

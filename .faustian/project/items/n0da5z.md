@@ -9,8 +9,8 @@ blockedBy: [9k7wqw, g3y7t7, 3d71k6]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:24:03Z
+rev: 5
 account: claude-retrocket
 effort: high
 mode: auto
@@ -47,3 +47,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] UI-1.21: bir yerde verilen karar öbürünü kapatıyor (F-PERM)
 - [ ] UI-1.22: çerezlerin adalardan ve ajan tarayıcısından ayrı olduğu denetlendi
 - [ ] UI-1.23: 15 fps sahte akış; onaylı geri basınç; dokunma ±1 px kesire eşleniyor
+- [ ] Önizlemede dosya, fark, resim, PDF ve HTML için Önizle / Kaynak; devam ettirilen sohbetin dosyaları yeniden bulunuyor (v2 shell-preview ve html-preview testleri)

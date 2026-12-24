@@ -1,0 +1,1286 @@
+# v2 → v3 eşitlik listesi: "her v2 özelliği hâlâ çalışıyor" (plan/10, plan/17).
+# G2: P1–P2 satırları yeşil. G3: bütün satırlar yeşil ya da sahip onaylı 'bırakıldı', elle denetim ≤ %5. G4: sürüm adayında yeniden.
+# durum alanını CI yazar (kirmizi / yesil / birakildi). 'birakildi' yalnız sahibin kararıyla.
+# 'v2-test: X' = v2'nin extension/test/X.test.js dosyası, v3 hub'ına (faustiand) karşı (plan/10 §3, j66e58). PASS adları T-0.9 (73tcpn) betiğiyle satır altına açılır.
+surum: 1
+v2_kaynak: "v2.0.0-beta.21 + main (beta.22 adayı) + açık PR #103 #108 #109 #110 #111 + birleşmiş #77 #107"
+denetim_tarihi: "2026-12-24"
+satirlar:
+  - id: SOH-01
+    alan: "Sohbet"
+    ozellik: "Her sekmede seçilen araç ve hesapla sohbet; araç başına bağdaştırıcı"
+    kaynak: "README, 0.1-b5"
+    maddeler: [srgfc4, btdpg3]
+    faz: P1
+    denetim: "v2-test: session-exit, stub-agent (faustiand'a karşı)"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SOH-02
+    alan: "Sohbet"
+    ozellik: "İzin kartları: izin ver / reddet / hep izin ver; bilgisayar, telefon ve CLI'den cevap"
+    kaynak: "2.0-b1"
+    maddeler: [ptvskp]
+    faz: P1
+    denetim: "v2-test: phone-ask, cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-03
+    alan: "Sohbet"
+    ozellik: "Tur sürerken yazılan mesaj çalışan tura katılır; kuyruktaki mesaj ↑ ile hemen gider"
+    kaynak: "0.1-b15"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü (sahte ajan senaryosu)"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-04
+    alan: "Sohbet"
+    ozellik: "MCP araçlarını yenile düğmesi (/mcp reconnect), meşgulken kuyrukta bekler"
+    kaynak: "0.1-b12"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-05
+    alan: "Sohbet"
+    ozellik: "Dosya bırak / yapıştır; kopya .faustian/attachments altında, git yok sayar"
+    kaynak: "0.1-b11"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü (E2E bırakma)"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-06
+    alan: "Sohbet"
+    ozellik: "HEIC resim bırakılınca gerçek JPEG olur (macOS)"
+    kaynak: "0.1-b18"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-07
+    alan: "Sohbet"
+    ozellik: "Düz yazılmış adresler bağlantı olur; tıklayınca tarayıcı / önizleme / pano sorulur"
+    kaynak: "0.1-b9, 0.1-b11"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-08
+    alan: "Sohbet"
+    ozellik: "Kopyala düğmeleri, ⌘C/⌘X/⌘V/⌘A/⌘Z sohbet çerçevelerinde, seçim altında yeniden çizim yok"
+    kaynak: "0.1-b8, #83, #110"
+    maddeler: [d8514d]
+    faz: P1
+    denetim: "v2-test: shell-clipboard"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SOH-09
+    alan: "Sohbet"
+    ozellik: "Sıkıştırma (compaction) sohbette görünür"
+    kaynak: "2.0-b1"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü (sahte ajan)"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-10
+    alan: "Sohbet"
+    ozellik: "Alt ajan kutuları: tam ad, etiketler, çalışan yeşil; alt ajan sohbetin model/kip listesini bozmaz"
+    kaynak: "0.1-b13, 0.1-b17"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-11
+    alan: "Sohbet"
+    ozellik: "Boştaki sohbet uyur, yarım saniyede uyanır (chats.sleepAfterMinutes)"
+    kaynak: "2.0-b7"
+    maddeler: [srgfc4]
+    faz: P1
+    denetim: "v2-test: sleep"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-12
+    alan: "Sohbet"
+    ozellik: "Gizli sekme bellek tutmaz; taslak, kaydırma, açık kutular geri gelir; taslak yeniden başlatmada korunur"
+    kaynak: "2.0-b7"
+    maddeler: [g3y7t7]
+    faz: P1
+    denetim: "madde ölçütü (E2E)"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SOH-13
+    alan: "Sohbet"
+    ozellik: "Sohbeti başka hesaba devret (özetle ya da transkriptle)"
+    kaynak: "0.1-b5"
+    maddeler: [nn6yff]
+    faz: P1
+    denetim: "HUB-27 testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-14
+    alan: "Sohbet"
+    ozellik: "Devirde eski sohbet kapanır"
+    kaynak: "#111"
+    maddeler: [kji5r2]
+    faz: P1
+    denetim: "v2-test: handover-close"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-15
+    alan: "Sohbet"
+    ozellik: "Ajanların açtığı sohbetler başlatanın altında katlanır; chats.flatList düz listeyi geri getirir"
+    kaynak: "#111"
+    maddeler: [kji5r2]
+    faz: P1
+    denetim: "v2-test: chat-tree"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SOH-16
+    alan: "Sohbet"
+    ozellik: "Dürüst durumlar: alt işler, yarım kaldı + Devam et, limit doldu + başka hesapla"
+    kaynak: "#111"
+    maddeler: [forgt9]
+    faz: P1
+    denetim: "v2-test: chat-outcome"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-17
+    alan: "Sohbet"
+    ozellik: "Uzun sohbet hızlı açılır (son önce, öncesi sayfalı, sıkıştırılmış)"
+    kaynak: "2.0-b13, #99"
+    maddeler: [srhsf7, vax89e]
+    faz: P1
+    denetim: "v2-test: remote-paging"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-18
+    alan: "Sohbet"
+    ozellik: "Sohbet seçenekleri: model, efor, kip, otomatik onay"
+    kaynak: "0.1-b8"
+    maddeler: [79sv81]
+    faz: CLI
+    denetim: "v2-test: cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SOH-19
+    alan: "Sohbet"
+    ozellik: "Araç adımları tek satır, ```console satırı yok; yeniden başlatmada boş sekme kalmaz; çalışan ajanı kapatırken onay"
+    kaynak: "2.0-b10, 2.0-b16, #100"
+    maddeler: [g3y7t7]
+    faz: P1
+    denetim: "v2-test: tool-output, ghost-tabs, shell-leftovers"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SOH-20
+    alan: "Sohbet"
+    ozellik: "Sohbet geçmişi paneli: gün, hesap rengi, ara, süz, Devam et, Klasörü göster"
+    kaynak: "0.1-b6"
+    maddeler: [7mbds8]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-21
+    alan: "Sohbet"
+    ozellik: "Hızlı sohbet araması (⌘⌥J)"
+    kaynak: "0.1-b6"
+    maddeler: [7mbds8]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: SOH-22
+    alan: "Sohbet"
+    ozellik: "Notlar görünümü: ara, düzenle, yenile"
+    kaynak: "shell Notlar, #93"
+    maddeler: [7mbds8]
+    faz: P1
+    denetim: "v2-test: shell-notes"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-01
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Hesap kartları: ekle / kaldır, kullanım yüzdesi, 5 saat / haftalık / model limitleri ve sıfırlanma"
+    kaynak: "0.1-b6, 2.0-b19, #109"
+    maddeler: [j7br22, zrwa3g]
+    faz: P1
+    denetim: "madde ölçütü + v2-test: report-groups"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-02
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Kullanılmayan Claude hesabının anahtarı arka planda yenilenir (yarım saatte en çok bir)"
+    kaynak: "0.1-b14"
+    maddeler: [j7br22]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-03
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Hesap grupları; ajan yalnız kendi grubunun hesabıyla ajan başlatır"
+    kaynak: "2.0-b14"
+    maddeler: [j7br22]
+    faz: P1
+    denetim: "v2-test: report-groups, mcp-agents"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-04
+    alan: "Ajanlar/hesaplar"
+    ozellik: "DeepSeek bakiyesi; sıfır bakiye engel değil, ücretsiz model kullanılır"
+    kaynak: "2.0-b14, #95"
+    maddeler: [j7br22, tyoqxi]
+    faz: P1
+    denetim: "v2-test: zero-balance, deepseek"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-05
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Hesap başına varsayılan model"
+    kaynak: "#109"
+    maddeler: [tyoqxi]
+    faz: P1
+    denetim: "start-options testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: HES-06
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Hesaba giriş: hesap başına tarayıcı profili, Claude e-posta önerisi, Codex cihaz kodu"
+    kaynak: "0.1-b7"
+    maddeler: [btdpg3, xxn13c]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-07
+    alan: "Ajanlar/hesaplar"
+    ozellik: "MCP sunucu girişleri hesap başına; gerektiğinde sorulur; sayfanın açılacağı yer sorulur"
+    kaynak: "0.1-b8, 0.1-b10"
+    maddeler: [btdpg3]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-08
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Bağdaştırıcıları kur; OpenCode ücretsiz modeller; Zen anahtarı boş istekle denetlenir"
+    kaynak: "0.1-b5, #109"
+    maddeler: [btdpg3, tyoqxi]
+    faz: P1
+    denetim: "v2-test: opencode-signin"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-09
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Araç logoları; yönlendirici sohbetlerinde modelin sahibinin logosu; Hesaplar'da limit satırları tam genişlik"
+    kaynak: "0.1-b5, 2.0-b17, #109"
+    maddeler: [tyoqxi]
+    faz: P1
+    denetim: "v2-test: vendors"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: HES-10
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Kullanım raporu: hesap ve gün seç, PDF (grafikli) ve Excel; gruplara göre tablo"
+    kaynak: "0.1-b6, 2.0-b14"
+    maddeler: [6b969t]
+    faz: P2
+    denetim: "v2-test: report-groups"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-11
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Token kullanımı görünümü (tokenUsage) ve kullanım veritabanı"
+    kaynak: "komut tokenUsage"
+    maddeler: [6b969t]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-12
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Ajan adları: dil stilleri, mitoloji, özel liste; @Ad: ile hitap"
+    kaynak: "0.1-b22, 0.1-b8"
+    maddeler: [q80vmy]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HES-13
+    alan: "Ajanlar/hesaplar"
+    ozellik: "start_agent / Link / CLI model, efor, kip alır; set_chat_option"
+    kaynak: "#109"
+    maddeler: [tyoqxi, 79sv81]
+    faz: P1
+    denetim: "start-options testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: HES-14
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Ajanlar sayfası, Pano kartları, zil (bekleyenler), alt ajan sayısı"
+    kaynak: "2.0-b18…21"
+    maddeler: [6ywhky]
+    faz: P1
+    denetim: "v2-test: shell-ajanlar, shell-panels"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: HES-15
+    alan: "Ajanlar/hesaplar"
+    ozellik: "Çalışan ajan sayısı ve izin bekleyen sayısı durum çubuğunda; tıklayınca o sohbet"
+    kaynak: "0.1-b16"
+    maddeler: [shb3jd]
+    faz: P1
+    denetim: "madde ölçütü (E2E)"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: PRJ-01
+    alan: "Projeler/işler"
+    ozellik: "Proje ağacı; madde kendi worktree'sinde ajanla başlar; Kabul / Yeniden aç; ilerleme toplamı"
+    kaynak: "2.0-b1"
+    maddeler: [dvvkc0, hsshy9]
+    faz: P1
+    denetim: "v2-test: workitems, workitems-hub"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRJ-02
+    alan: "Projeler/işler"
+    ozellik: "Plan, planı kabul / at, böl, alt ekle, taşı, bayrak, blockedBy, durum, id kopyala"
+    kaynak: "komutlar projects.*"
+    maddeler: [dvvkc0]
+    faz: P1
+    denetim: "v2-test: workitems, shell-projeler"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRJ-03
+    alan: "Projeler/işler"
+    ozellik: "İnceleme kuyruğu, gözden geçirene sor, inceleme sayfası"
+    kaynak: "komutlar, #93"
+    maddeler: [dvvkc0, 6ywhky]
+    faz: P1
+    denetim: "v2-test: shell-projeler"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRJ-04
+    alan: "Projeler/işler"
+    ozellik: "Ajan proje oluşturur (create_project): klasör kuralları, bildirim Aç/Sil, agentsMayCreate"
+    kaynak: "2.0-b5, 2.0-b12"
+    maddeler: [dvvkc0]
+    faz: P1
+    denetim: "v2-test: workitems-agents"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRJ-05
+    alan: "Projeler/işler"
+    ozellik: "Ajan madde üstlenir (agentsMayClaim); ajan asla kabul etmez"
+    kaynak: "2.0-b5"
+    maddeler: [dvvkc0]
+    faz: P1
+    denetim: "v2-test: workitems-agents"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRJ-06
+    alan: "Projeler/işler"
+    ozellik: "Bitmiş maddenin sohbeti kendiliğinden kapanır; Sohbeti aç devam ettirir"
+    kaynak: "#87"
+    maddeler: [dvvkc0]
+    faz: P1
+    denetim: "v2-test: workitems-close"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRJ-07
+    alan: "Projeler/işler"
+    ozellik: "Proje kaldırma"
+    kaynak: "#100"
+    maddeler: [dvvkc0]
+    faz: P1
+    denetim: "v2-test: shell-leftovers"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: JOB-01
+    alan: "Projeler/işler"
+    ozellik: "İşler (jobs): hesap, klasör, istem, sınırlar; panel; çalıştır / duraklat / sil / düzenle"
+    kaynak: "2.0-b3"
+    maddeler: [ffpya0, d3yj51]
+    faz: P2
+    denetim: "v2-test: jobs"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: JOB-02
+    alan: "Projeler/işler"
+    ozellik: "Zamanlama (saat dilimi, yaz saati); uygulama kapalıyken launchd / systemd / Görev Zamanlayıcı; kaçırılan çalıştırma"
+    kaynak: "2.0-b3"
+    maddeler: [ffpya0]
+    faz: P2
+    denetim: "v2-test: jobs-schedule"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: JOB-03
+    alan: "Projeler/işler"
+    ozellik: "İzin listesi; dışı 'seni bekliyor' + bildirim; ajan iş oluşturamaz"
+    kaynak: "2.0-b3"
+    maddeler: [ffpya0]
+    faz: P2
+    denetim: "v2-test: jobs-hub"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: JOB-04
+    alan: "Projeler/işler"
+    ozellik: "Sınırlar: süre, tur, token, maliyet, günlük; kalan kota ve yedek hesap; sessiz saatler"
+    kaynak: "2.0-b3"
+    maddeler: [ffpya0]
+    faz: P2
+    denetim: "v2-test: jobs"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: JOB-05
+    alan: "Projeler/işler"
+    ozellik: "Çalıştırma görünümü, geçmiş, iptal, devam; sohbeti iş olarak kaydet"
+    kaynak: "2.0-b3"
+    maddeler: [ffpya0, d3yj51]
+    faz: P2
+    denetim: "v2-test: jobs-runview"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: JOB-06
+    alan: "Projeler/işler"
+    ozellik: "İşler telefondan izlenir ve cevaplanır"
+    kaynak: "2.0-b3"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "v2-test: phone-jobs"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: JOB-07
+    alan: "Projeler/işler"
+    ozellik: "Store güncellemesinde işler ve MCP sunucusu çalışmaya devam eder"
+    kaynak: "2.0-b6"
+    maddeler: [ffpya0]
+    faz: P2
+    denetim: "v2-test: msstore"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: HUB-01
+    alan: "Hub/Link/MCP"
+    ozellik: "Arka plan hub'ı; güncellemeden sonra yeni sürüm hemen devralır"
+    kaynak: "2.0-b9"
+    maddeler: [vymb19, b353bx]
+    faz: P1
+    denetim: "v2-test: link-hub"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: HUB-02
+    alan: "Hub/Link/MCP"
+    ozellik: "Ajanlar MCP ile mesajlaşır, bekler, başlatır"
+    kaynak: "2.0-b1"
+    maddeler: [g19yb1]
+    faz: P1
+    denetim: "v2-test: mcp-agents"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: HUB-03
+    alan: "Hub/Link/MCP"
+    ozellik: "v2'nin 24 MCP aracı aynı ad ve şemayla (sohbet 8, iş 4, proje 2, hesap/bilgisayar 2, tarayıcı 8)"
+    kaynak: "kaynak kod"
+    maddeler: [g19yb1]
+    faz: P1
+    denetim: "v2-test: mcp-server"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: HUB-04
+    alan: "Hub/Link/MCP"
+    ozellik: "Aynı iştekiler serbestçe ulaşır, öbür sorular gruplu gelir"
+    kaynak: "#96"
+    maddeler: [g19yb1]
+    faz: P1
+    denetim: "v2-test: mcp-same-work"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: HUB-05
+    alan: "Hub/Link/MCP"
+    ozellik: "Olağan miktar aşılınca 'İzin verilsin mi?' (8 oto mesaj, saatte 30, 4 bekleyen, 3 başlatma, 50/200 madde)"
+    kaynak: "2.0-b12"
+    maddeler: [ptvskp]
+    faz: P1
+    denetim: "v2-test: mcp-agents, phone-ask"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: HUB-06
+    alan: "Hub/Link/MCP"
+    ozellik: "Dış MCP istemcileri: faustian-mcp, istemci bağla, istemci listesi"
+    kaynak: "2.0-b1"
+    maddeler: [g19yb1, 460n92]
+    faz: P1
+    denetim: "v2-test: mcp-server"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: HUB-07
+    alan: "Hub/Link/MCP"
+    ozellik: "Her sohbetin MCP sunucusu ince boru; asılı hub'da 3 sn'de yerel cevap"
+    kaynak: "#103"
+    maddeler: [g19yb1]
+    faz: P1
+    denetim: "mcp-proxy testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: HUB-08
+    alan: "Hub/Link/MCP"
+    ozellik: "Link işlem tablosu ve şema"
+    kaynak: "kaynak kod"
+    maddeler: [vbcdsh]
+    faz: P1
+    denetim: "altın test (op tablosu)"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: LNK-01
+    alan: "Hub/Link/MCP"
+    ozellik: "İki bilgisayarı eşle (altı hane), machine accept / add"
+    kaynak: "2.0-b3"
+    maddeler: [53q4cd, zzn1p8]
+    faz: P3
+    denetim: "v2-test: machines, machines-cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: LNK-02
+    alan: "Hub/Link/MCP"
+    ozellik: "Bilgisayarlar kenar çubuğu ve sayfası; sağ tık: yetki, ad, sürekli kabul, orada başlat, bağlantıyla yeniden bağlan, eşlemeyi kaldır"
+    kaynak: "2.0-b4"
+    maddeler: [2fv6gv]
+    faz: P2
+    denetim: "v2-test: machines-ui, computers-tree"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: LNK-03
+    alan: "Hub/Link/MCP"
+    ozellik: "Öbür bilgisayarın sohbetini aç, izle, yaz, izin cevapla; Başlat yetkisiyle ajan başlat; giden kutusu"
+    kaynak: "2.0-b3"
+    maddeler: [53q4cd, 2fv6gv]
+    faz: P3
+    denetim: "v2-test: machines-hub"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LNK-04
+    alan: "Hub/Link/MCP"
+    ozellik: "Güvenli varsayılanlar: yeni bağlantı başlatamaz, ajan ulaşamaz, hesaplar yalnız Başlat ile; uçtan uca şifre"
+    kaynak: "2.0-b3"
+    maddeler: [2fv6gv, bykmte]
+    faz: P3
+    denetim: "v2-test: machines-agents, remote-crypto"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LNK-05
+    alan: "Hub/Link/MCP"
+    ozellik: "Bilgisayar erişimi 12 saatte kapanır; 'Faustian çalışırken kabul et'"
+    kaynak: "2.0-b3"
+    maddeler: [2fv6gv]
+    faz: P2
+    denetim: "v2-test: machines"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: LNK-06
+    alan: "Hub/Link/MCP"
+    ozellik: "Sohbetler bilgisayara göre gruplu ve süzülür; sohbette bilgisayar adı"
+    kaynak: "2.0-b3"
+    maddeler: [2fv6gv]
+    faz: P2
+    denetim: "v2-test: computers-tree"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: LNK-07
+    alan: "Hub/Link/MCP"
+    ozellik: "machines.* ayarları: denyFiles, privateNetworks, discovery, outboxHours, agentReach"
+    kaynak: "ayarlar"
+    maddeler: [2fv6gv]
+    faz: P2
+    denetim: "v2-test: machines"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: LNK-08
+    alan: "Hub/Link/MCP"
+    ozellik: "Kabuk eşleme ve Bilgisayarlar sayfası artıkları; kaldırılan telefon listeden hemen düşer"
+    kaynak: "#88, #81"
+    maddeler: [2fv6gv]
+    faz: P2
+    denetim: "v2-test: pair-leftovers, remove-phone"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: CLI-01
+    alan: "CLI"
+    ozellik: "chats, follow, send, allow, start, stop, answer"
+    kaynak: "2.0-b1"
+    maddeler: [b5s5ej, zzn1p8]
+    faz: CLI
+    denetim: "v2-test: cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-02
+    alan: "CLI"
+    ozellik: "machines, --all-machines, --machine, Masa:Temel"
+    kaynak: "2.0-b3"
+    maddeler: [zzn1p8]
+    faz: CLI
+    denetim: "v2-test: machines-cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-03
+    alan: "CLI"
+    ozellik: "usage, items, devices, close, reveal"
+    kaynak: "#101"
+    maddeler: [gw19d6, rc0bns, hsshy9]
+    faz: CLI
+    denetim: "v2-test: cli-audit"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-04
+    alan: "CLI"
+    ozellik: "job run, jobs, runs, run"
+    kaynak: "2.0-b3"
+    maddeler: [zzn1p8]
+    faz: CLI
+    denetim: "v2-test: cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-05
+    alan: "CLI"
+    ozellik: "option show / set, auto-approve"
+    kaynak: "beta"
+    maddeler: [79sv81]
+    faz: CLI
+    denetim: "v2-test: cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-06
+    alan: "CLI"
+    ozellik: "project list / new, item add / status"
+    kaynak: "#101"
+    maddeler: [hsshy9]
+    faz: CLI
+    denetim: "v2-test: cli-audit"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-07
+    alan: "CLI"
+    ozellik: "device screenshot"
+    kaynak: "#101"
+    maddeler: [rc0bns]
+    faz: CLI
+    denetim: "v2-test: cli-audit"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-08
+    alan: "CLI"
+    ozellik: "event.* akışı (madde, durum, izin, son)"
+    kaynak: "şema"
+    maddeler: [460n92, ktn3hv]
+    faz: CLI
+    denetim: "v2-test: cli"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-09
+    alan: "CLI"
+    ozellik: "Komut kurulumu yönetici parolasız; Windows PATH; Store'da yerleşik"
+    kaynak: "2.0-b1, 2.0-b2, 2.0-b6"
+    maddeler: [3j15ct]
+    faz: CLI
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: CLI-10
+    alan: "CLI"
+    ozellik: "start --model / --effort / --mode"
+    kaynak: "#109"
+    maddeler: [tyoqxi]
+    faz: P1
+    denetim: "start-options testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: CLI-11
+    alan: "CLI"
+    ozellik: "JSON çıktı ve çıkış kodları v2 ile aynı"
+    kaynak: "şema"
+    maddeler: [rfmv8x, ap8j9e]
+    faz: CLI
+    denetim: "CLI altın testleri"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-01
+    alan: "Telefon"
+    ozellik: "QR ile eşleme; yol seçimi (Aynı Wi-Fi, hızlı tünel, adlı tünel); kod tek yola"
+    kaynak: "2.0-b16, #82"
+    maddeler: [t76b31, bykmte, c436nc]
+    faz: P3
+    denetim: "v2-test: pair-method"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-02
+    alan: "Telefon"
+    ozellik: "Sohbet listesi, canlı izleme, izin, mesaj, ajan başlat, dosya / fark / resim / PDF"
+    kaynak: "2.0-b1"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "maestro: 01-pair…05-files"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-03
+    alan: "Telefon"
+    ozellik: "Telefonda hesap limitleri"
+    kaynak: "2.0-b9"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "jest: usage"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-04
+    alan: "Telefon"
+    ozellik: "'İzin verilsin mi?' sorusu telefonda"
+    kaynak: "2.0-b14"
+    maddeler: [ptvskp]
+    faz: P1
+    denetim: "v2-test: phone-ask"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: TEL-05
+    alan: "Telefon"
+    ozellik: "Sohbet telefonun dilinde"
+    kaynak: "2.0-b10"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "v2-test: phone-language"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-06
+    alan: "Telefon"
+    ozellik: "Telefonda önizlemeler, projeler, işler, dosya açma"
+    kaynak: "2.0-b1…20"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "v2-test: phone-previews, phone-projects, phone-jobs, phone-open"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-07
+    alan: "Telefon"
+    ozellik: "Yerel uygulama (tasarım B): Face ID, iş süreleri, çevrimdışı kuyruk, yüzde"
+    kaynak: "2.0-b19, 2.0-b20"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "maestro + jest"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-08
+    alan: "Telefon"
+    ozellik: "Live Activity, Dynamic Island, widget'lar, yerel bildirimler"
+    kaynak: "#77"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "sahte bilgisayar --control ile simülatör testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: TEL-09
+    alan: "Telefon"
+    ozellik: "Kopmayan bağlantı: resume, paralel adres, kalıcı giden kutusu"
+    kaynak: "#108"
+    maddeler: [c436nc]
+    faz: P1
+    denetim: "phone-resume testi + jest: reconnect"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: TEL-10
+    alan: "Telefon"
+    ozellik: "Telefon kaldırma, tek taramada yeniden eşleme, hayalet telefon yok"
+    kaynak: "2.0-b9, #81, #84"
+    maddeler: [c436nc]
+    faz: P1
+    denetim: "v2-test: remove-phone"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-11
+    alan: "Telefon"
+    ozellik: "Telefona öğe sürümü bildirilir (eski uygulama uyarısı)"
+    kaynak: "2.0-b15"
+    maddeler: [8638q4]
+    faz: P3
+    denetim: "uyumluluk matrisi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: TEL-12
+    alan: "Telefon"
+    ozellik: "Telefon web sayfası ve ana ekran uygulaması (eski yol)"
+    kaynak: "2.0-b8, 2.0-b10"
+    maddeler: [vax89e]
+    faz: P1
+    denetim: "v2-test: remote-flows"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: PRV-01
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "Sohbetin yanında önizleme: dosya, fark, resim, PDF; devam eden sohbetin dosyaları; ajan önizlemeyi bilir"
+    kaynak: "0.1-b16"
+    maddeler: [n0da5z]
+    faz: P1
+    denetim: "v2-test: shell-preview"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: PRV-02
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "HTML dosyası için Önizle / Kaynak"
+    kaynak: "2.0-b14"
+    maddeler: [n0da5z]
+    faz: P1
+    denetim: "v2-test: html-preview"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: PRV-03
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "Tarayıcı kartları; ajanlar sohbetin önizlemesinde sayfa açar, okur, kullanır"
+    kaynak: "2.0-b19, #72"
+    maddeler: [n7aczp]
+    faz: P2
+    denetim: "v2-test: agent-browser, preview-browser"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: PRV-04
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "iOS / Android cihaz listesi; canlı ekran, dokunma (idb), Masaüstüne kaydet; yalnız seçilince"
+    kaynak: "0.1-b11, 0.1-b15, 2.0-b1"
+    maddeler: [tfpc7q, d3yj51, va2qqd]
+    faz: P2
+    denetim: "v2-test: devices, devices-live"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: PRV-05
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "Çalıştırma yapılandırmaları (Xcode, Expo, RN, Gradle): çalıştır / durdur / yeniden yükle / kayıt"
+    kaynak: "2.0-b1"
+    maddeler: [va2qqd]
+    faz: P2
+    denetim: "v2-test: devices-hub"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRV-06
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "Cihaz bellek bütçesi, açık cihaz sınırı, boşta kapanma, FPS, Android SDK yolu, PATH ara katmanları"
+    kaynak: "ayarlar devices.*"
+    maddeler: [va2qqd]
+    faz: P2
+    denetim: "v2-test: device-shims"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: PRV-07
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "Docker: compose, konteyner, log, inspect, silmeden önce onay, motor seç, temizlik, terminal"
+    kaynak: "2.0-b1"
+    maddeler: [va2qqd, d3yj51, xxn13c]
+    faz: P2
+    denetim: "v2-test: docker"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: PRV-08
+    alan: "Önizleme/tarayıcı/simülatör"
+    ozellik: "RAM göstergesi ve Kaynaklar görünümü (ajan, konteyner, simülatör; uyuyan sohbetler)"
+    kaynak: "2.0-b1, 2.0-b7"
+    maddeler: [va2qqd]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: KOD-01
+    alan: "Kod/editör"
+    ozellik: "Metin editörü (VS Code'un yerine kendi editör)"
+    kaynak: "plan"
+    maddeler: [3j7e6v, epykpd, qkzqje]
+    faz: P5
+    denetim: "v3 editör testleri"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-02
+    alan: "Kod/editör"
+    ozellik: "Ajan değişiklik işaretleri: hesap rengi, ad, dosya rozeti, bir saatte solma"
+    kaynak: "0.1-b16"
+    maddeler: [p7tnh0]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-03
+    alan: "Kod/editör"
+    ozellik: "Kod alanında Sor / Düzelt / Test yaz / Açıkla"
+    kaynak: "kod.ask.*"
+    maddeler: [30t1z4]
+    faz: P2
+    denetim: "v2-test: shell-kod"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-04
+    alan: "Kod/editör"
+    ozellik: "Kod başlığı, dal görünümü, dosya geçmişi, Gezginde göster, süzgeç"
+    kaynak: "kod.*, #93"
+    maddeler: [m9v7bv]
+    faz: P2
+    denetim: "v2-test: shell-kod, shell-reveals"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: KOD-05
+    alan: "Kod/editör"
+    ozellik: "Kod'da Docker ve simülatör kartları; çizili alanın altındaki görünüm / terminal Kod'da açılır"
+    kaynak: "#90"
+    maddeler: [m9v7bv]
+    faz: P2
+    denetim: "v2-test: shell-kod"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: KOD-06
+    alan: "Kod/editör"
+    ozellik: "Fark görünümü ve hepsini incele"
+    kaynak: "kod.viewDiff"
+    maddeler: [p7tnh0, a58qk6]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-07
+    alan: "Kod/editör"
+    ozellik: "Dosya ağacı, dosya bulucu, proje araması"
+    kaynak: "VS Code"
+    maddeler: [npw0wm]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-08
+    alan: "Kod/editör"
+    ozellik: "Terminal"
+    kaynak: "VS Code"
+    maddeler: [b02v7z]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-09
+    alan: "Kod/editör"
+    ozellik: "Dil sunucusu özellikleri (tanı, hover, tanıma git, yeniden adlandır)"
+    kaynak: "VS Code"
+    maddeler: [k848at, 8h49b6]
+    faz: P3
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: KOD-10
+    alan: "Kod/editör"
+    ozellik: "VS Code ayar ve kısayollarını içe aktar"
+    kaynak: "shell vscode-import"
+    maddeler: [nxx60h, 11vxf7]
+    faz: P3
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-01
+    alan: "Güncelleme/yayın"
+    ozellik: "Yeni sürüm bildirimi; kanal (beta / kararlı); 6 saatte bir denetim; elle denetim"
+    kaynak: "0.1-b21"
+    maddeler: [6z0rqg, xgnyww]
+    faz: P1
+    denetim: "v2-test: update-download"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-02
+    alan: "Güncelleme/yayın"
+    ozellik: "macOS'ta Kur ve Yeniden Başlat (aynı geliştirici imzası denetlenir)"
+    kaynak: "2.0-b11"
+    maddeler: [6z0rqg, 3r3s9w]
+    faz: P1
+    denetim: "v2-test: mac-update"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-03
+    alan: "Güncelleme/yayın"
+    ozellik: "Akışlı, sürdürülebilir indirme ve ilerleme"
+    kaynak: "#97"
+    maddeler: [6z0rqg]
+    faz: P1
+    denetim: "v2-test: update-download"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-04
+    alan: "Güncelleme/yayın"
+    ozellik: "macOS imzalı ve noterli; Intel ve arm64 paketleri"
+    kaynak: "2.0-b2, #94, #106"
+    maddeler: [gehhva]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-05
+    alan: "Güncelleme/yayın"
+    ozellik: "Windows kurulumu (yönetici gerekmez, PATH) ve zip"
+    kaynak: "2.0-b2"
+    maddeler: [k3mpm5]
+    faz: P1
+    denetim: "kurulum duman testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-06
+    alan: "Güncelleme/yayın"
+    ozellik: "Microsoft Store paketi (x64, arm64)"
+    kaynak: "2.0-b6, #66"
+    maddeler: [2n1p85, 4htd99]
+    faz: P3
+    denetim: "v2-test: msstore"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-07
+    alan: "Güncelleme/yayın"
+    ozellik: "Linux arşivi ve install.sh"
+    kaynak: "2.0-b1"
+    maddeler: [z3gr7n]
+    faz: P1
+    denetim: "kurulum duman testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: GNC-08
+    alan: "Güncelleme/yayın"
+    ozellik: "Yeniden yükle düğmesi; çalışan ajanları adlarıyla sorar"
+    kaynak: "0.1-b18"
+    maddeler: [shb3jd]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: GNC-09
+    alan: "Güncelleme/yayın"
+    ozellik: "Site, mağaza ve README metinleri; gizlilik sayfası"
+    kaynak: "2.0-b6, #98"
+    maddeler: [4htd99]
+    faz: P3
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: GNC-10
+    alan: "Güncelleme/yayın"
+    ozellik: "Yedekle / geri yükle"
+    kaynak: "komutlar backup / restore"
+    maddeler: [7mbds8]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: GNC-11
+    alan: "Güncelleme/yayın"
+    ozellik: "Ayarlar, sohbetler, hesaplar güncellemede korunur"
+    kaynak: "her sürüm"
+    maddeler: [nxx60h, tcyt4n]
+    faz: P4
+    denetim: "T-4.2 kimlik devralma"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SES-01
+    alan: "Ses"
+    ozellik: "Bitti ve izin sorusunu sesle söyler (Yelda, kısa kalıplar)"
+    kaynak: "#107"
+    maddeler: [c5jpnq, gg70kv]
+    faz: P1
+    denetim: "v2-test: voice"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SES-02
+    alan: "Ses"
+    ozellik: "Cihazda konuşma tanıma, 8 sn cevap penceresi, bas-konuş komutu"
+    kaynak: "#107"
+    maddeler: [knsxff, 2f13h8]
+    faz: P1
+    denetim: "v2-test: voice"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SES-03
+    alan: "Ses"
+    ozellik: "evet / hayır / sonra / tekrar, anlamadım; belirsizde işlem yok"
+    kaynak: "#107"
+    maddeler: [4s209w, gg70kv]
+    faz: P1
+    denetim: "v2-test: voice"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SES-04
+    alan: "Ses"
+    ozellik: "Yalnız izin listesindeki onaylar sesle; gizli / yol süzgeci"
+    kaynak: "#107"
+    maddeler: [5j249t]
+    faz: P1
+    denetim: "v2-test: voice"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SES-05
+    alan: "Ses"
+    ozellik: "Kuyruk, sonra / müsaitim; mikrofon izni yoksa bir kez söyler"
+    kaynak: "#107"
+    maddeler: [e3zy5s, gg70kv]
+    faz: P1
+    denetim: "v2-test: voice"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SES-06
+    alan: "Ses"
+    ozellik: "faustian-listen yardımcısı iki mimaride derlenir, imzayla kimliği korunur"
+    kaynak: "#107"
+    maddeler: [2f13h8]
+    faz: P0
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: BAG-01
+    alan: "Bağlantı"
+    ozellik: "Aynı Wi-Fi (LAN, .local); Windows'un ayırdığı portları atlar"
+    kaynak: "2.0-b1, #102"
+    maddeler: [1kbrgt]
+    faz: P1
+    denetim: "v2-test: lan-port"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: BAG-02
+    alan: "Bağlantı"
+    ozellik: "Hızlı tünel: adres yayımlanınca QR; 2 dk'da vazgeç; Cloudflare reddinde bekle"
+    kaynak: "2.0-b16, #80"
+    maddeler: [c436nc, b0ct5z]
+    faz: P2
+    denetim: "v2-test: tunnel-publish"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: BAG-03
+    alan: "Bağlantı"
+    ozellik: "Ölü tüneli 2 dk içinde fark edip yeniden başlatır; hub kapanınca tünel kapanır"
+    kaynak: "2.0-b9, 2.0-b12"
+    maddeler: [c436nc]
+    faz: P1
+    denetim: "v2-test: tunnel-watch"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: BAG-04
+    alan: "Bağlantı"
+    ozellik: "Adlı tünel (token, host adı); telefon erişimi süresi, süre bitince ne olacağı, uyanık tut"
+    kaynak: "ayarlar remote.*"
+    maddeler: [c436nc]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: BAG-05
+    alan: "Bağlantı"
+    ozellik: "'Bilgisayara ulaşılamıyor' nedenini söyler; sayfa kendini yeniler"
+    kaynak: "2.0-b10"
+    maddeler: [g95szh]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: BAG-06
+    alan: "Bağlantı"
+    ozellik: "Meşgul bilgisayarda eşleme el sıkışması kaybolmaz"
+    kaynak: "2.0-b14"
+    maddeler: [53q4cd]
+    faz: P3
+    denetim: "v2-test: machines"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: AYR-01
+    alan: "Ayarlar/i18n"
+    ozellik: "Ayarlar paneli"
+    kaynak: "2.0-b20, #86"
+    maddeler: [415m81, pwfs1v]
+    faz: P1
+    denetim: "v2-test: shell-panels-audit"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: AYR-02
+    alan: "Ayarlar/i18n"
+    ozellik: "v2'nin 54 faustian.* ayarı karşılığıyla okunur"
+    kaynak: "package.json"
+    maddeler: [415m81]
+    faz: CLI
+    denetim: "tablo testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: AYR-03
+    alan: "Ayarlar/i18n"
+    ozellik: "v2'nin 124 komutu v3'te karşılığıyla (komut çubuğunda)"
+    kaynak: "package.json"
+    maddeler: [gymy0f]
+    faz: P1
+    denetim: "tablo testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: AYR-04
+    alan: "Ayarlar/i18n"
+    ozellik: "Kısayollar: ⌘J / ⌘⇧J yeni sohbet, ⌘⌥J arama, ⌘K ve ⌘⇧P komut çubuğu"
+    kaynak: "package.json, #111"
+    maddeler: [00fyzh]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: AYR-05
+    alan: "Ayarlar/i18n"
+    ozellik: "Türkçe / İngilizce arayüz"
+    kaynak: "2.0-b1"
+    maddeler: [v57vpn]
+    faz: P1
+    denetim: "v2-test: shell"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: AYR-06
+    alan: "Ayarlar/i18n"
+    ozellik: "Faustian Dark tema, logo, boş editörde filigran"
+    kaynak: "0.1-b5, 0.1-b16, 0.1-b20"
+    maddeler: [v57vpn, 0mf43w]
+    faz: P1
+    denetim: "v2-test: shell-theme"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: AYR-07
+    alan: "Ayarlar/i18n"
+    ozellik: "Hoş geldin sayfası ve 'Ajanlarını kur' rehberi; güvenilmeyen klasörde çalışır"
+    kaynak: "2.0-b1, 0.2-a1"
+    maddeler: [q80vmy]
+    faz: P2
+    denetim: "v2-test: shell-welcome"
+    tur4_bulgu: eksik-yeni-madde
+    durum: kirmizi
+  - id: AYR-08
+    alan: "Ayarlar/i18n"
+    ozellik: "Hiç telemetri yok; çökme raporu yalnız onayla"
+    kaynak: "2.0-b6"
+    maddeler: [xq2je7]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: ERS-01
+    alan: "Erişilebilirlik"
+    ozellik: "Ekran okuyucu ağacı (v2'de VS Code'dan bedava geliyordu)"
+    kaynak: "01 §3.17"
+    maddeler: [vzc23z, zna5th]
+    faz: P1
+    denetim: "S2 + T-2.8"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: ERS-02
+    alan: "Erişilebilirlik"
+    ozellik: "Klavyeyle her yere ulaşma ve odak devri"
+    kaynak: "VS Code"
+    maddeler: [h5mf9j]
+    faz: P0
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: ERS-03
+    alan: "Erişilebilirlik"
+    ozellik: "Yüksek karşıtlık teması ve yazı boyutu büyütme; telefonda VoiceOver etiketleri"
+    kaynak: "VS Code, mobile"
+    maddeler: [tjxfh0]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi

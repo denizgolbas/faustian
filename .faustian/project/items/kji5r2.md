@@ -9,8 +9,8 @@ blockedBy: [srgfc4, m9wvsn, 63d8g9, nn6yff, g3y7t7, 6ywhky, d8514d]
 createdBy: agent Kayıkçı Nuri
 draft: true
 created: 2026-12-24T09:42:41Z
-updated: 2026-12-24T10:07:40Z
-rev: 3
+updated: 2026-12-24T10:24:03Z
+rev: 4
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] İzin bekleyen alt sohbet 1 sn içinde zilde ve ana sohbet satırında işaretle görünüyor (E2E)
 - [ ] Devirden sonra eski sohbet, yeni sohbet ilk turunu bitirince kapanıyor; bekleyen izin varsa izin cevaplanınca kapanıyor; kayıt silinmiyor (E2E)
 - [ ] Düz liste ayarı açılınca bütün sohbetler tek seviyede; `list_chats` ağaç döndürüyor (birim testi)
+- [ ] faustian.chats.flatList ayarı ve Ayarlar'daki anahtar düz listeyi her yerde geri getiriyor (chat-tree testi)
