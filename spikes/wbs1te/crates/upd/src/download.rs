@@ -32,7 +32,8 @@ pub struct Options {
     /// Backoff after the n-th failure in a row: `backoff_base * 2^(n-1)`, capped (1, 2, 4 … 60 s).
     pub backoff_base: Duration,
     pub backoff_max: Duration,
-    /// Progress period (250 ms).
+    /// Progress period. 200 ms, so that with timer jitter two updates are never more than the
+    /// plan's 250 ms apart.
     pub tick: Duration,
     /// Journal period. A killed process loses at most this much of each chunk in flight.
     pub journal_every: Duration,
@@ -49,7 +50,7 @@ impl Default for Options {
             max_retries: 10,
             backoff_base: Duration::from_secs(1),
             backoff_max: Duration::from_secs(60),
-            tick: Duration::from_millis(250),
+            tick: Duration::from_millis(200),
             journal_every: Duration::from_secs(1),
             proxy: None,
         }

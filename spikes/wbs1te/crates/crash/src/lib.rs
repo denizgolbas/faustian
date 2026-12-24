@@ -235,6 +235,9 @@ pub fn install(dir: &Path, meta: Meta) -> Result<Capture> {
     client
         .send_message(MSG_META, serde_json::to_vec(&meta)?)
         .map_err(|e| anyhow::anyhow!("meta: {e}"))?;
+    // On macOS messages and crash events travel on different channels. The ping returns only
+    // after the handler has read the message above, so an early crash cannot overtake it.
+    client.ping().map_err(|e| anyhow::anyhow!("crash handler ping: {e}"))?;
     let client = Arc::new(client);
 
     let in_handler = client.clone();

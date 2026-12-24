@@ -1,0 +1,50 @@
+{
+ "scenario": "kill",
+ "size": 39358506,
+ "runs": [
+  {
+   "events": 185,
+   "progress_events": 183,
+   "first_progress_ms": 2,
+   "first_byte_ms": 2424,
+   "max_gap_ms": 250,
+   "median_gap_ms": 202,
+   "p99_gap_ms": 246,
+   "gaps_over_250ms": 0,
+   "last_done": 21119744,
+   "received": 21119744,
+   "retries": 0,
+   "last_phase": "downloading",
+   "duration_ms": 37107,
+   "peak_rate_bps": 2799136,
+   "progress_events_in_first_second": 5,
+   "resumed": 0,
+   "retry_reasons": []
+  },
+  {
+   "events": 71,
+   "progress_events": 68,
+   "first_progress_ms": 2,
+   "first_byte_ms": 1010,
+   "max_gap_ms": 243,
+   "median_gap_ms": 200,
+   "p99_gap_ms": 243,
+   "gaps_over_250ms": 0,
+   "last_done": 39358506,
+   "received": 18658410,
+   "retries": 0,
+   "last_phase": "staged",
+   "duration_ms": 13473,
+   "peak_rate_bps": 2402791,
+   "progress_events_in_first_second": 5,
+   "resumed": 20700096,
+   "retry_reasons": []
+  }
+ ],
+ "sha256_ok": true,
+ "lost_bytes": 419648,
+ "lost_mib": 0.4,
+ "proxy_down_bytes": 41022874,
+ "proxy_overhead_and_lost_mib": 1.587,
+ "netem": []
+}

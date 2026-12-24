@@ -10,7 +10,12 @@
 pub struct Scrubber {
     /// Home folder spellings to remove, longest first.
     homes: Vec<String>,
+    /// The home folder's own name (the user name), if it is long enough to search for alone.
+    name: Option<String>,
 }
+
+/// A user name shorter than this is not searched for on its own: it would hit unrelated bytes.
+const MIN_NAME_LEN: usize = 4;
 
 const USER_ROOTS: [&str; 6] = [
     "/Users/",
@@ -24,8 +29,14 @@ const USER_ROOTS: [&str; 6] = [
 impl Scrubber {
     pub fn new(home: Option<&str>) -> Self {
         let mut homes = Vec::new();
+        let mut name = None;
         if let Some(h) = home.map(|h| h.trim_end_matches(['/', '\\'])).filter(|h| h.len() > 1) {
             homes.push(h.to_string());
+            name = h
+                .rsplit(['/', '\\'])
+                .next()
+                .filter(|n| n.chars().count() >= MIN_NAME_LEN)
+                .map(str::to_owned);
             // The same path as it appears inside JSON (escaped backslashes) and with `/`.
             for alt in [h.replace('\\', "\\\\"), h.replace('\\', "/")] {
                 if !homes.contains(&alt) {
@@ -34,7 +45,7 @@ impl Scrubber {
             }
         }
         homes.sort_by_key(|h| std::cmp::Reverse(h.len()));
-        Self { homes }
+        Self { homes, name }
     }
 
     pub fn from_env() -> Self {
@@ -54,21 +65,30 @@ impl Scrubber {
 
     /// Overwrite the home path inside binary data (a minidump), as UTF-8 and as UTF-16LE, with a
     /// same-length filler so that no offset in the file moves. Returns how many were replaced.
+    ///
+    /// Stack memory also holds **fragments** of the path: a buffer that once held it and was
+    /// partly reused (seen on Linux: `…06/home-name/bin/app`). The whole path does not match
+    /// those, so the home folder's own name is overwritten wherever it still appears.
     pub fn binary(&self, data: &mut [u8]) -> usize {
         let mut count = 0;
         for h in &self.homes {
             let utf8 = h.as_bytes().to_vec();
             let utf16: Vec<u8> = h.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            count += overwrite(data, &utf8, 1);
-            count += overwrite(data, &utf16, 2);
+            count += overwrite(data, &utf8, 1, 1);
+            count += overwrite(data, &utf16, 2, 1);
+        }
+        if let Some(n) = &self.name {
+            let utf16: Vec<u8> = n.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            count += overwrite(data, n.as_bytes(), 1, 0);
+            count += overwrite(data, &utf16, 2, 0);
         }
         count
     }
 }
 
-/// Replace every `needle` by a filler of the same length: the first unit stays (so a path still
-/// starts with its separator), the rest become `x`. `unit` is the bytes per character.
-fn overwrite(data: &mut [u8], needle: &[u8], unit: usize) -> usize {
+/// Replace every `needle` by a filler of the same length: the first `keep` characters stay (so a
+/// path still starts with its separator), the rest become `x`. `unit` is the bytes per character.
+fn overwrite(data: &mut [u8], needle: &[u8], unit: usize, keep: usize) -> usize {
     if needle.len() < 2 * unit || data.len() < needle.len() {
         return 0;
     }
@@ -76,7 +96,7 @@ fn overwrite(data: &mut [u8], needle: &[u8], unit: usize) -> usize {
     let mut i = 0;
     while i + needle.len() <= data.len() {
         if data[i..i + needle.len()] == *needle {
-            for k in (unit..needle.len()).step_by(unit) {
+            for k in (keep * unit..needle.len()).step_by(unit) {
                 data[i + k] = b'x';
                 for extra in 1..unit {
                     data[i + k + extra] = 0;
@@ -256,5 +276,18 @@ mod tests {
         let text = String::from_utf8_lossy(&data).replace('\0', "");
         assert!(!text.contains("testhome"), "{text}");
         assert!(text.contains("/xxxxxxxxxxxxxxxxxx/bin/app"), "{text}");
+    }
+
+    #[test]
+    fn binary_overwrite_catches_fragments() {
+        // What a reused stack buffer looked like in a Linux dump: the tail of the path only.
+        let s = Scrubber::new(Some("/tmp/rel06/testhome-zz9"));
+        let mut data = b"on-the-stack.txt06/testhome-zz9/bin/crashy\0\0".to_vec();
+        assert_eq!(s.binary(&mut data), 1);
+        assert_eq!(&data[..], &b"on-the-stack.txt06/xxxxxxxxxxxx/bin/crashy\0\0"[..]);
+        // A short name is left alone: it would match unrelated bytes.
+        let short = Scrubber::new(Some("/home/al"));
+        let mut data = b"signal handler".to_vec();
+        assert_eq!(short.binary(&mut data), 0);
     }
 }

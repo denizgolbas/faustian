@@ -2,7 +2,7 @@
 //!
 //! - `feed`: a JSON feed with a detached Ed25519 signature; a bad signature refuses everything.
 //! - `download`: 8 MiB `Range` chunks (≤ 2 in flight) into a `.part` file with a journal, a
-//!   30 s no-byte stall timeout with backoff retries, and progress every 250 ms.
+//!   30 s no-byte stall timeout with backoff retries, and progress every 200 ms (≤ 250 ms apart).
 
 pub mod download;
 pub mod feed;

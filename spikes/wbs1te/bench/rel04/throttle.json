@@ -1,0 +1,27 @@
+{
+ "scenario": "throttle",
+ "size": 39358506,
+ "runs": [
+  {
+   "events": 200,
+   "progress_events": 198,
+   "first_progress_ms": 4,
+   "first_byte_ms": 1005,
+   "max_gap_ms": 234,
+   "median_gap_ms": 201,
+   "p99_gap_ms": 234,
+   "gaps_over_250ms": 0,
+   "last_done": 4436425,
+   "received": 4436425,
+   "retries": 0,
+   "last_phase": "downloading",
+   "duration_ms": 39899,
+   "peak_rate_bps": 127799,
+   "progress_events_in_first_second": 5,
+   "resumed": 0,
+   "retry_reasons": []
+  }
+ ],
+ "proxy_down_bytes": 4514603,
+ "netem": []
+}

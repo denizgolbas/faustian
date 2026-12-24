@@ -24,11 +24,18 @@ netem() { # proxy flags…
   for _ in $(seq 50); do [ -s "$D/port" ] && break; sleep 0.1; done
   PROXY=http://127.0.0.1:$(cat "$D/port")
 }
-stop_netem() { sleep 0.5; cp "$D/netem-stats.json" "$D/netem-final.json"; kill "$NETEM_PID" 2>/dev/null || true; }
-fetch() { # log name, extra flags…
+stop_netem() { sleep 0.5; cp "$D/netem-stats.json" "$D/netem-final.json"; kill "$NETEM_PID" 2>/dev/null || true; wait "$NETEM_PID" 2>/dev/null || true; }
+UPD_PID=
+fetch_bg() { # log name, extra flags… → UPD_PID
   local log=$1; shift
-  "$BIN/wbs-upd" fetch --feed "$D/feed.json" --pubkey "$D/keys/root.pub" --out "$D/dl" --proxy "$PROXY" "$@" > "$D/$log" || echo "exit=$?" >> "$D/$log.exit"
+  "$BIN/wbs-upd" fetch --feed "$D/feed.json" --pubkey "$D/keys/root.pub" --out "$D/dl" --proxy "$PROXY" "$@" > "$D/$log" &
+  UPD_PID=$!
 }
+fetch() { # log name, extra flags…
+  fetch_bg "$@"
+  wait "$UPD_PID" || echo "exit=$?" >> "$D/$1.exit"
+}
+kill_upd() { kill -9 "$UPD_PID" 2>/dev/null || true; wait "$UPD_PID" 2>/dev/null || true; }
 
 case $SCEN in
   badsig)
@@ -40,7 +47,7 @@ case $SCEN in
   throttle)
     # 1 Mbit/s = 125000 bytes/s. 40 s is enough to see the first second and the tick spacing.
     netem --rate-bps 125000
-    fetch run1.jsonl & sleep 40; kill -9 $! 2>/dev/null || true; wait 2>/dev/null || true
+    fetch_bg run1.jsonl; sleep 40; kill_upd
     stop_netem ;;
   cut)
     # The link dies at 50% for 20 s: every connection closes and new ones are refused.
@@ -50,14 +57,13 @@ case $SCEN in
   kill)
     # The process is killed (-9) at 50%, then started again.
     netem
-    fetch run1.jsonl &
-    PID=$!
+    fetch_bg run1.jsonl
     while :; do
       done_now=$(grep -o '"done":[0-9]*' "$D/run1.jsonl" 2>/dev/null | tail -1 | cut -d: -f2 || true)
       [ "${done_now:-0}" -ge "$HALF" ] && break
       sleep 0.2
     done
-    pkill -9 -P $PID wbs-upd 2>/dev/null || true; kill -9 $PID 2>/dev/null || true; wait 2>/dev/null || true
+    kill_upd
     ls -la "$D/dl" > "$D/after-kill.txt"
     fetch run2.jsonl
     stop_netem ;;

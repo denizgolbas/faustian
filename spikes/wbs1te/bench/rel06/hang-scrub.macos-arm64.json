@@ -1,0 +1,1 @@
+{"backtrace_lines":0,"kind":"hang","minidump":{"cpu":"arm64","dump_bytes":42287,"marker_thread_frames":6,"marker_thread_symbols":[],"modules":48,"os":"mac","reason":null,"threads":2},"minidump_scrubbed":6,"report_bytes":250}

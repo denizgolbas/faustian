@@ -1,4 +1,4 @@
-# cargo-deny for the S4 spike workspace.
+# cargo-deny for the wbs1te spike workspace (same policy as spikes/s4/deny.toml).
 # Licence allow-list: plan/04-editor-core-deep.md §1 (+ owner decision 36 in plan/13: MPL is allowed).
 # Anything not listed is denied, so GPL/AGPL/LGPL/SSPL and unlicensed crates fail the check.
 
@@ -23,6 +23,20 @@ allow = [
 ]
 # The allow-list is the policy, not the current inventory, so unused entries are fine.
 unused-allowed-license = "allow"
+
+# Licences the allow-list does not have, each tied to the one crate that needs it. They are
+# findings of this spike, not policy: RAPOR.md lists them as open decisions for the owner.
+exceptions = [
+    # Mozilla's CA list as data. Comes with rustls (reqwest → rustls-platform-verifier), so the
+    # updater cannot avoid it while it uses rustls.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+    # bzip2's own licence (BSD-like). Only on the qbsdiff path; the bidiff + zstd path has none.
+    { allow = ["bzip2-1.0.6"], crate = "libbz2-rs-sys" },
+    # Only in the test tool wbs-dumpcheck (minidump-processor's disassembler); never shipped.
+    { allow = ["0BSD"], crate = "yaxpeax-arch" },
+    { allow = ["0BSD"], crate = "yaxpeax-x86" },
+]
 
 [licenses.private]
 # Our own workspace crates (publish = false) are MIT; check them too.

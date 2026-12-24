@@ -1,0 +1,47 @@
+== hotfix-bidiff-build
+{
+  "files": 27,
+  "kept": 12,
+  "patched": 3,
+  "full": 0,
+  "delta_bytes": 7934464,
+  "build_secs": 117.64505097,
+  "per_file": [
+    {
+      "path": "zed.app/bin/zed",
+      "op": "patch",
+      "new_size": 3134408,
+      "blob_size": 210,
+      "secs": 0.17939835
+    },
+    {
+      "path": "zed.app/libexec/zed-editor",
+      "op": "patch",
+      "new_size": 232859912,
+      "blob_size": 7924841,
+      "secs": 117.032362384
+    },
+    {
+      "path": "zed.app/licenses.md",
+      "op": "patch",
+      "new_size": 1569490,
+      "blob_size": 114,
+      "secs": 0.074476231
+    }
+  ]
+}
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:57.64
+	Maximum resident set size (kbytes): 1617064
+== hotfix-bidiff-apply
+{
+  "files": 27,
+  "linked": 12,
+  "patched": 3,
+  "full": 0,
+  "verified": 27,
+  "apply_secs": 0.50111966,
+  "verify_secs": 0.145002812
+}
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.64
+	Maximum resident set size (kbytes): 467272
+== hotfix-bidiff: staging tree is identical to 1.29.3
