@@ -50,16 +50,17 @@ Kodda GPUI dışı bağımlılık yalnız `image` ve `anyhow`. Windows'ta ayrıc
 
 ## Ölçümler
 
-### macOS arm64 (yerel, bu Mac; yük ortalaması ~200, `nice -n 19 -j 2`, `runtime-shaders`)
+### macOS arm64 (yerel, bu Mac; yük ortalaması ~200, `nice -n 19 -j 2`, `runtime-shaders`; iki koşu: 1. stable, 2. sabitlenen 1.100.1)
 
 | Ölçüm | Değer |
 |---|---|
 | Katman 1–2: 5 test (`view_logic`) + 2 birim test | geçti; test süresi 0,03–0,19 sn (cargo test "finished in") |
-| Katman 3: başsız çizici (Metal) açılışı | 2001 ms |
-| Katman 3: bağlam + pencere (gerçek metin sistemi) | 1398 ms |
-| 1× (480×300): ilk resim / p50 / max | 203 / 358 / 992 ms |
-| 2× (960×600): ilk resim / p50 / max | 1203 / 1721 / 3534 ms |
-| Tekrar çizimde bayt bayt aynı | evet (1× ve 2×) |
+| Katman 3: başsız çizici (Metal) açılışı | 2001 / 556 ms |
+| Katman 3: bağlam + pencere (gerçek metin sistemi) | 1398 / 1016 ms |
+| 1× (480×300): ilk resim / p50 / max | 203 / 358 / 992 ms; 31 / 271 / 766 ms |
+| 2× (960×600): ilk resim / p50 / max | 1203 / 1721 / 3534 ms; 292 / 723 / 1248 ms |
+| Tekrar çizimde bayt bayt aynı | evet (1× ve 2×, iki koşuda) |
+| Katman 3 testinin toplamı | 55,4 / 23,7 sn |
 | Başlık satırındaki farklı renk sayısı | 215 (1×), 251 (2×) |
 | Pencere / Dock / odak | yok; ekrana hiçbir şey gelmedi |
 

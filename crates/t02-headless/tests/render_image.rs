@@ -5,7 +5,7 @@
 //! Prints one JSON object per line. Environment:
 //! - `T02_RENDERER`: `platform` (default; `gpui_platform::current_headless_renderer`) or
 //!   `wgpu` (Windows only: gpui's wgpu headless renderer, Vulkan/GL backends).
-//! - `T02_OUT`: directory for PNGs (default `target/t02`).
+//! - `T02_OUT`: directory for PNGs (default `target/t02` at the workspace root).
 //! - `T02_REQUIRE_IMAGE=1`: fail when no renderer is available instead of reporting it.
 
 use std::{path::PathBuf, sync::Arc, time::Instant};
@@ -115,7 +115,10 @@ fn check(img: &RgbaImage, scale: f32) -> Result<usize> {
 fn run() -> Result<()> {
     let renderer = std::env::var("T02_RENDERER").unwrap_or_else(|_| "platform".into());
     let require = std::env::var_os("T02_REQUIRE_IMAGE").is_some();
-    let out = PathBuf::from(std::env::var("T02_OUT").unwrap_or_else(|_| "target/t02".into()));
+    // cargo runs tests in the crate folder, so the default is anchored to the workspace root.
+    let out = std::env::var_os("T02_OUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/t02"));
     std::fs::create_dir_all(&out)?;
     report_adapters();
 

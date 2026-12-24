@@ -5,9 +5,9 @@ name: t02-headless
 on:
   push:
     branches: [main, "item/615h7m"]
-    paths: ["Cargo.toml", "Cargo.lock", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
   pull_request:
-    paths: ["Cargo.toml", "Cargo.lock", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
   workflow_dispatch:
 
 permissions:
@@ -34,12 +34,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Rust toolchain
+      - name: Rust toolchain (from rust-toolchain.toml)
         run: |
-          rustup toolchain install stable --profile minimal -c clippy,rustfmt
-          rustup default stable
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
 
       # No Xvfb and no compositor: layer 3 must work with no display server at all.
       # mesa-vulkan-drivers gives lavapipe (CPU Vulkan); libegl-mesa0 gives llvmpipe GL.
@@ -58,13 +58,12 @@ jobs:
           if ! xcrun metal --version >/dev/null 2>&1; then
             xcodebuild -downloadComponent MetalToolchain || true
           fi
-          if xcrun metal --version >/dev/null 2>&1; then
-            echo "FEATURES=" >>"$GITHUB_ENV"
-          else
+          if ! xcrun metal --version >/dev/null 2>&1; then
             echo "FEATURES=--features runtime-shaders" >>"$GITHUB_ENV"
+            echo "HELLO_EXTRA=,runtime-shaders" >>"$GITHUB_ENV"
           fi
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: t02-${{ matrix.os }}
 
@@ -134,7 +133,7 @@ jobs:
         if: runner.os != 'Linux'
         continue-on-error: true
         run: |
-          cargo build --locked -p s1-hello ${FEATURES:-}
+          cargo build --locked -p s1-hello --features "screenshot${HELLO_EXTRA:-}"
           exe=target/debug/faustian-hello; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
           "$exe" --hidden --screenshot out/hello-hidden.png --exit-after-ms 30000 | tee out/hello-hidden.jsonl
           grep -q '"ok":true' out/hello-hidden.jsonl
@@ -150,7 +149,7 @@ jobs:
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: t02-${{ matrix.os }}
