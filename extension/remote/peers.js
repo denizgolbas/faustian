@@ -740,7 +740,8 @@ function create(hub) {
 
   /** This computer's chats as another computer sees them (with See). */
   function chatsFor() {
-    return hub.allChats().map((x) => ({ ...hub.chatSummary(x), color: x.color || '' }));
+    // With the owner's marks (chatflags.js), so the other computer's list_chats and `faustian chats --all-machines` show them.
+    return hub.allChats().map((x) => ({ ...hub.chatSummary(x), color: x.color || '', starred: !!x.starred, important: !!x.important }));
   }
 
   function sendChats(peer) {
