@@ -1,0 +1,16 @@
+[package]
+name = "faustian-parity"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "T-0.9 (73tcpn): schema and coverage check for acceptance/v2-parity.yaml, and the v2 PASS names under each row."
+publish = false
+
+# Stand-alone until the repo has a root workspace; the root may list it as a member then.
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+regex = "1"

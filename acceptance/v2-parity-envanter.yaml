@@ -1,0 +1,86 @@
+# plan/01-inventory.md özellik başlıkları → acceptance/v2-parity.yaml satırları (T-0.9, 73tcpn).
+# crates/faustian-parity her başlığın burada aynı adla ve en az bir var olan satırla durduğunu denetler;
+# plan/01'e başlık eklenir ya da adı değişirse CI kırılır. §2 API gruplarıdır, özellik değil; okunmaz.
+kaynak: "plan/01-inventory.md §3 (VS Code features, one by one) ve §6 (Minimum feature set for day one)"
+basliklar:
+  - bolum: "3.1"
+    baslik: "The editor (Monaco)"
+    satirlar: [KOD-01, KOD-02, KOD-03, KOD-06]
+  - bolum: "3.2"
+    baslik: "Terminal"
+    satirlar: [KOD-08, HES-06, DGW-02]
+  - bolum: "3.3"
+    baslik: "Extension host and extension APIs"
+    satirlar: [KOD-11, DGW-03, KOD-10]
+  - bolum: "3.4"
+    baslik: "Webviews"
+    satirlar: [HES-14, PRV-01, AYR-01, AYR-07]
+  - bolum: "3.5"
+    baslik: "SCM and git"
+    satirlar: [DGW-07, DGW-10, DGW-11]
+  - bolum: "3.6"
+    baslik: "Search"
+    satirlar: [KOD-07, SOH-21]
+  - bolum: "3.7"
+    baslik: "Settings"
+    satirlar: [AYR-01, AYR-02, KOD-10]
+  - bolum: "3.8"
+    baslik: "Keybindings"
+    satirlar: [AYR-04, KOD-10]
+  - bolum: "3.9"
+    baslik: "Themes"
+    satirlar: [AYR-06, ERS-03]
+  - bolum: "3.10"
+    baslik: "i18n"
+    satirlar: [AYR-05, TEL-05]
+  - bolum: "3.11"
+    baslik: "File explorer"
+    satirlar: [KOD-07, KOD-02, KOD-04]
+  - bolum: "3.12"
+    baslik: "Diff view"
+    satirlar: [KOD-06, DGW-07]
+  - bolum: "3.13"
+    baslik: "Notebooks"
+    satirlar: [KOD-12]
+  - bolum: "3.14"
+    baslik: "Debug"
+    satirlar: [KOD-13]
+  - bolum: "3.15"
+    baslik: "The integrated browser patches"
+    satirlar: [PRV-03, SEC-10]
+  - bolum: "3.16"
+    baslik: "The other build patches"
+    satirlar: [GNC-04, GNC-05, GNC-06, GNC-07, GNC-11]
+  - bolum: "3.17"
+    baslik: "Things that come for free today and are easy to forget"
+    satirlar: [AYR-09, KOD-01, PRV-01, ERS-01, CLI-09, GNC-01]
+  - bolum: "6.1"
+    baslik: "Window and shell"
+    satirlar: [AYR-09, HES-14, AYR-03, AYR-06]
+  - bolum: "6.2"
+    baslik: "Agents"
+    satirlar: [SOH-01, SOH-02, SOH-11, SOH-20, HES-01, HES-03, GNC-11]
+  - bolum: "6.3"
+    baslik: "Login terminal"
+    satirlar: [HES-06, KOD-08, DGW-02]
+  - bolum: "6.4"
+    baslik: "Preview"
+    satirlar: [PRV-01, PRV-02, PRV-03]
+  - bolum: "6.5"
+    baslik: "Kod, reduced"
+    satirlar: [KOD-01, KOD-02, KOD-03, KOD-06, KOD-07]
+  - bolum: "6.6"
+    baslik: "Projects and jobs"
+    satirlar: [PRJ-01, PRJ-03, DGW-06, JOB-01, JOB-02]
+  - bolum: "6.7"
+    baslik: "Hub"
+    satirlar: [TEL-01, LNK-01, HUB-03, CLI-01]
+  - bolum: "6.8"
+    baslik: "Docker and simulators"
+    satirlar: [PRV-07, PRV-04]
+  - bolum: "6.9"
+    baslik: "Settings and languages"
+    satirlar: [AYR-02, AYR-05]
+  - bolum: "6.10"
+    baslik: "Install and update"
+    satirlar: [GNC-02, GNC-04, GNC-05, GNC-06, GNC-07, GNC-11]
