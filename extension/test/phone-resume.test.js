@@ -230,6 +230,12 @@ async function main() {
   a.ws.say({ t: 'post', id: 9, cid: 'phone-msg-2', chat: key, msg: { type: 'send', text: 'second' } });
   await a.ws.take(['reply'], 3000, 9);
   check('another id is another message', w.posts.length === before + 2);
+  // One that was refused (no such chat) is not remembered: the same id may go again, to the right chat.
+  a.ws.say({ t: 'post', id: 13, cid: 'phone-msg-3', chat: 'nowhere:c1', msg: { type: 'send', text: 'third' } });
+  const refused = await a.ws.take(['reply'], 3000, 13);
+  a.ws.say({ t: 'post', id: 14, cid: 'phone-msg-3', chat: key, msg: { type: 'send', text: 'third' } });
+  const taken = await a.ws.take(['reply'], 3000, 14);
+  check('a request refused is done when its id comes again', !!refused && refused.ok === false && !!taken && taken.ok === true && w.posts.length === before + 3, JSON.stringify({ refused, taken }));
 
   // A permission answer with its own id: answered, and done once.
   a.ws.say({ t: 'askAnswer', id: 10, cid: 'ans-1', ask: 'q1', allow: true });

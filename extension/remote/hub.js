@@ -632,14 +632,19 @@ async function phoneRequest(phone, m) {
     }
   }
   let finish = () => {};
+  let entry = null;
   if (cids) {
     const done = new Promise((resolve) => { finish = resolve; });
-    cids.set(cid, { at: Date.now(), done });
+    entry = { at: Date.now(), done };
+    cids.set(cid, entry);
     while (cids.size > CIDS_KEPT) { cids.delete(cids.keys().next().value); }
   }
   let answered = null;
   const reply = (data) => { answered = data; return send(data); };
   try { await onPhoneMessage(phone, m, reply); } catch (err) { reply({ ok: false, error: err.message }); }
+  // What did not get done may be asked again (the chat is back under a new key): only what was
+  // done is remembered as done.
+  if (entry && answered && answered.ok === false && cids.get(cid) === entry) { cids.delete(cid); }
   finish(answered || { ok: true });
 }
 
