@@ -198,6 +198,16 @@ start_xvfb() {
   echo "Xvfb did not start"; return 1
 }
 
+# A window manager is up once it has set _NET_SUPPORTING_WM_CHECK on the root window. On a slow
+# runner kwin_x11 needs well over 3 s; an app started before that is adopted half-way through.
+wait_wm() {
+  for _ in $(seq 1 300); do
+    xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id' && return 0
+    sleep 0.1
+  done
+  echo "window manager did not start"; return 1
+}
+
 failed_sessions=0
 display=90
 for session in "$@"; do
@@ -210,9 +220,9 @@ for session in "$@"; do
     x11-bare)
       start_xvfb $display && "${inner[@]}" ;;
     x11-mutter)
-      start_xvfb $display && { mutter --x11 >"$dir/wm.txt" 2>&1 & pids="$pids $!"; sleep 2; "${inner[@]}"; } ;;
+      start_xvfb $display && { mutter --x11 >"$dir/wm.txt" 2>&1 & pids="$pids $!"; wait_wm && "${inner[@]}"; } ;;
     x11-kwin)
-      start_xvfb $display && { kwin_x11 >"$dir/wm.txt" 2>&1 & pids="$pids $!"; sleep 3; "${inner[@]}"; } ;;
+      start_xvfb $display && { kwin_x11 >"$dir/wm.txt" 2>&1 & pids="$pids $!"; wait_wm && "${inner[@]}"; } ;;
     wayland-mutter)
       mutter --wayland --headless --virtual-monitor 1280x800 --wayland-display "wl-$session" \
         -- "${inner[@]}" >"$dir/wm.txt" 2>&1 &

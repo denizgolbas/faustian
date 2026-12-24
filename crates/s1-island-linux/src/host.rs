@@ -1,18 +1,15 @@
 //! The Linux island host: one WebKitGTK web view in an X11 child window of a GPUI window.
 //!
 //! GPUI's Linux backend has no GTK main loop, and WebKitGTK needs one. So the island lives on
-//! its own thread that runs `gtk::main()` with its own X connection. X is a client-server
+//! its own thread that runs `gtk::main()` with its own X connection. That thread is never
+//! ended: closing an island destroys its web view and leaves the loop running. WebKitGTK's
+//! thread-exit cleanup (`WTF::RunLoop::threadWillExit`) was seen to block forever when the
+//! thread that ran its main loop exits while the process lives (spikes/a155pd/RAPOR.md). X is a client-server
 //! protocol, so a second connection may create a child inside the GPUI window given only the
 //! parent's window id. Calls cross to that thread as queued closures; the web view itself
 //! never leaves it.
 
-use std::{
-    borrow::Cow,
-    cell::RefCell,
-    sync::mpsc::{self, RecvTimeoutError},
-    thread::{self, JoinHandle},
-    time::Duration,
-};
+use std::{borrow::Cow, cell::RefCell, sync::mpsc, thread, time::Duration};
 
 use gtk::glib;
 use wry::{
@@ -44,13 +41,11 @@ impl HasWindowHandle for Parent {
     }
 }
 
-/// How long `close` waits for the island thread before giving up on it.
+/// How long `close` waits for the island thread to destroy the web view.
 pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct IslandHost {
-    thread: Option<JoinHandle<()>>,
-    /// Disconnects when the island thread ends, however it ends.
-    exited: mpsc::Receiver<()>,
+    closed: bool,
 }
 
 impl IslandHost {
@@ -62,29 +57,22 @@ impl IslandHost {
         on_message: impl Fn(String) + Send + 'static,
     ) -> Result<Self, String> {
         let (ready_tx, ready_rx) = mpsc::channel();
-        let (exited_tx, exited) = mpsc::channel::<()>();
-        let thread = thread::Builder::new()
+        // Detached on purpose: see the module comment.
+        thread::Builder::new()
             .name("island-gtk".into())
-            .spawn(move || {
-                let _exited_tx = exited_tx;
-                match build(parent_xid, rect, on_message) {
-                    Ok(view) => {
-                        VIEW.with(|v| *v.borrow_mut() = Some(view));
-                        let _ = ready_tx.send(Ok(()));
-                        gtk::main();
-                        VIEW.with(|v| v.borrow_mut().take());
-                    }
-                    Err(e) => {
-                        let _ = ready_tx.send(Err(e));
-                    }
+            .spawn(move || match build(parent_xid, rect, on_message) {
+                Ok(view) => {
+                    VIEW.with(|v| *v.borrow_mut() = Some(view));
+                    let _ = ready_tx.send(Ok(()));
+                    gtk::main();
+                }
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
                 }
             })
             .map_err(|e| e.to_string())?;
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
-                thread: Some(thread),
-                exited,
-            }),
+            Ok(Ok(())) => Ok(Self { closed: false }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("the island thread died while starting".into()),
         }
@@ -115,30 +103,27 @@ impl IslandHost {
         });
     }
 
-    /// Destroys the island and waits for its thread. Must run before the parent window is
-    /// destroyed: GTK aborts the process on an X error for a window that vanished under it.
+    /// Destroys the island's web view and X window, and waits until that is done. Must run
+    /// before the parent window is destroyed: GTK aborts the process on an X error for a
+    /// window that vanished under it.
     ///
-    /// Returns false if the island thread did not finish within [`CLOSE_TIMEOUT`]. The caller
-    /// is the UI thread, so it must not wait forever; the thread is then left behind.
+    /// Returns false if the island thread did not answer within [`CLOSE_TIMEOUT`]. The caller
+    /// is the UI thread, so it must not wait forever.
     pub fn close(mut self) -> bool {
         self.shut_down()
     }
 
     fn shut_down(&mut self) -> bool {
-        let Some(thread) = self.thread.take() else {
+        if self.closed {
             return true;
-        };
-        queue(|| {
-            VIEW.with(|v| v.borrow_mut().take());
-            gtk::main_quit();
-        });
-        match self.exited.recv_timeout(CLOSE_TIMEOUT) {
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
-                let _ = thread.join();
-                true
-            }
-            Err(RecvTimeoutError::Timeout) => false,
         }
+        self.closed = true;
+        let (done_tx, done_rx) = mpsc::channel();
+        queue(move || {
+            VIEW.with(|v| v.borrow_mut().take());
+            let _ = done_tx.send(());
+        });
+        done_rx.recv_timeout(CLOSE_TIMEOUT).is_ok()
     }
 }
 
