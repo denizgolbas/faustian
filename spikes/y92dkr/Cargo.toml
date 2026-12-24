@@ -1,0 +1,21 @@
+# S8 spike (y92dkr): throwaway release-plumbing workspace. Not part of the product workspace.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+version = "0.0.0"
+
+[workspace.dependencies]
+# Same pin as the product workspace (plan/00 §R2).
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
+
+# The release profile 08-deep §3.3 budgets for: thin LTO.
+[profile.release]
+lto = "thin"
+codegen-units = 16
+strip = "debuginfo"

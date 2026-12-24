@@ -1,0 +1,162 @@
+name: t02-headless
+
+# T-0.2: do GPUI view tests (layers 1-2) and render-to-image (layer 3) run on
+# GitHub-hosted runners of all three OSes, with no window, no display server and no GPU?
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MESA_WIN: "26.3.2"
+
+jobs:
+  headless:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos,   runner: macos-15 }
+          - { os: windows, runner: windows-2025 }
+          - { os: linux,   runner: ubuntu-24.04 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      # No Xvfb and no compositor: layer 3 must work with no display server at all.
+      # mesa-vulkan-drivers gives lavapipe (CPU Vulkan); libegl-mesa0 gives llvmpipe GL.
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 mesa-vulkan-drivers libegl-mesa0 \
+            fonts-dejavu-core
+
+      - name: macOS Metal toolchain (precompiled shaders)
+        if: runner.os == 'macOS'
+        run: |
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            echo "FEATURES=--features runtime-shaders" >>"$GITHUB_ENV"
+            echo "HELLO_EXTRA=,runtime-shaders" >>"$GITHUB_ENV"
+          fi
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: t02-${{ matrix.os }}
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --locked -p t02-headless ${FEATURES:-} --all-targets -- -D warnings
+
+      - name: build test binaries
+        run: |
+          start=$(date +%s)
+          cargo test --locked -p t02-headless ${FEATURES:-} --no-run
+          echo "BUILD_S=$(( $(date +%s) - start ))" >>"$GITHUB_ENV"
+
+      - name: display check
+        run: |
+          echo "DISPLAY='${DISPLAY:-}' WAYLAND_DISPLAY='${WAYLAND_DISPLAY:-}'"
+          mkdir -p out
+          # cargo test runs in the crate folder, so give the tests an absolute (native) path.
+          echo "T02_OUT=$(cd out && { pwd -W 2>/dev/null || pwd; })" >>"$GITHUB_ENV"
+
+      - name: layers 1-2 (view logic, frame dump)
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY
+          cargo test --locked -p t02-headless ${FEATURES:-} --lib --test view_logic 2>&1 | tee out/layers12.txt
+
+      - name: layer 3 (platform headless renderer)
+        run: |
+          unset DISPLAY WAYLAND_DISPLAY
+          [ "$RUNNER_OS" = Windows ] || export T02_REQUIRE_IMAGE=1
+          T02_RENDERER=platform \
+            cargo test --locked -p t02-headless ${FEATURES:-} --test render_image 2>&1 | tee out/layer3-platform.txt
+          grep -q '"event":"done".*"ok":true' out/layer3-platform.txt
+
+      # Windows: gpui_platform 0.3.0 has no headless renderer there. Try gpui's wgpu one
+      # (Vulkan/GL backends only) on the bare runner, then with Mesa's CPU drivers.
+      - name: layer 3 Windows (wgpu, bare runner)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: |
+          ls -l /c/Windows/System32/vulkan-1.dll || echo "no Vulkan loader"
+          T02_RENDERER=wgpu \
+            cargo test --locked -p t02-headless --test render_image 2>&1 | tee out/layer3-wgpu-bare.txt
+
+      - name: layer 3 Windows (wgpu + Mesa llvmpipe / lavapipe)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$MESA_WIN" -R pal1000/mesa-dist-win -p "mesa3d-$MESA_WIN-release-msvc.7z" -D "$RUNNER_TEMP"
+          7z x -y -o"$RUNNER_TEMP/mesa" "$RUNNER_TEMP/mesa3d-$MESA_WIN-release-msvc.7z" >/dev/null
+          ls "$RUNNER_TEMP/mesa/x64"
+          # Per-app deployment: Mesa's opengl32.dll next to the test binary wins over System32's.
+          # cargo 1.100 keeps test binaries under target/debug/build/…, so ask cargo where.
+          exe=$(cargo test --locked -p t02-headless --test render_image --no-run --message-format=json \
+            | grep -o '"executable":"[^"]*render_image[^"]*"' | tail -1 | cut -d'"' -f4 | sed 's|\\\\|/|g')
+          echo "test binary: $exe"
+          deps=$(dirname "$exe")
+          cp "$RUNNER_TEMP"/mesa/x64/*.dll "$deps"/
+          export GALLIUM_DRIVER=llvmpipe
+          export VK_DRIVER_FILES="$(cygpath -w "$RUNNER_TEMP/mesa/x64/lvp_icd.x86_64.json")"
+          T02_RENDERER=wgpu T02_REQUIRE_IMAGE=1 \
+            cargo test --locked -p t02-headless --test render_image 2>&1 | tee out/layer3-wgpu-mesa.txt
+          rm -f "$deps"/opengl32.dll "$deps"/libgallium_wgl.dll "$deps"/libglapi.dll
+
+      # The fallback on Windows (and the comparison on macOS): a real window that is never
+      # shown or focused, drawn by hand once and read back by the OS renderer (D3D11 / Metal).
+      # It does not wait for a frame: run 51622098234 showed a hidden window on windows-2025
+      # never gets one, so s1-hello `--hidden --screenshot` timed out there.
+      - name: hidden window render_to_image (examples/hidden_window)
+        if: runner.os != 'Linux'
+        continue-on-error: true
+        run: |
+          cargo run --locked -p t02-headless ${FEATURES:-} --example hidden_window -- "$T02_OUT/hidden-window.png" \
+            | tee out/hidden-window.jsonl
+          grep -q '"event":"hidden_capture".*"ok":true' out/hidden-window.jsonl
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.os }} (${{ matrix.runner }})"
+            echo "- test build: ${BUILD_S:-?} s, features: '${FEATURES:-}'"
+            echo '```'
+            grep -h -E '^\{"event"|test result|passed|failed' out/*.txt out/*.jsonl 2>/dev/null || echo "no logs"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: t02-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn

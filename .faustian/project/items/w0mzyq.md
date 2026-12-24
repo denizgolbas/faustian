@@ -3,14 +3,14 @@ id: w0mzyq
 parent: 37fmyg
 order: zzyn
 title: "Kâhin düzeneği: v2 kara kutu hub testleri değiştirilmeden `--hub=node|rust`"
-status: todo
+status: running
 flags: [p0, hub, opus, test]
 blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
-draft: true
+owner: agent Sinsi Tahsin
 created: 2026-12-24T11:49:04Z
-updated: 2026-12-24T11:49:04Z
-rev: 1
+updated: 2026-12-24T17:51:09Z
+rev: 4
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -19,6 +19,7 @@ reviewAccount: claude-ravenbord
 reviewModel: fable
 size: M
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/132
 ---
 Hub dili kararı (plan/13 'Karar: hub dili', plan/tartisma/hub-hakem-karari.md): kâhin, dilden bağımsız kabul düzeneğidir ve iki hub'ı aynı testlerle ölçer. v2'nin hub'a soketten bağlanan bütün kara kutu testleri (en az 29 dosya) değiştirilmeden `--hub=node|rust` ile koşar. Kalan ~30 birim test Rust testine ya da altın dosyaya çevrilir (kripto: `remote-vectors.json`). Ekransız uçtan uca hat ve `v2-parity.yaml`'ın CLI sütunu kâhine kayıtlıdır. Alfa Node SEA hub ile çıkar; kâhin geçiş kriterinin ölçüsüdür. S5'in parçası, G0'ı bekletir (plan/00 §5).
 
@@ -40,7 +41,7 @@ Kaynak: plan/13 'Karar: hub dili' ve plan/tartisma/hub-hakem-karari.md (Tur 4g).
 ## Acceptance
 
 - [ ] `oracle run --hub=node` v2'nin hub'a soketten bağlanan bütün kara kutu test dosyalarını (liste betikle çıkarılıyor, en az 29) değiştirmeden Node SEA hub'a karşı koşuyor ve yeşil (CI, 3 OS)
-- [ ] `--hub=rust` aynı testleri Rust hub ikilisine karşı koşuyor; geçmeyen testler hata değil 'iletimde' olarak tabloya yazılıyor (her gece)
+- [x] `--hub=rust` aynı testleri Rust hub ikilisine karşı koşuyor; geçmeyen testler hata değil 'iletimde' olarak tabloya yazılıyor (her gece)
 - [ ] ~30 birim test Rust testine ya da altın dosyaya çevrildi; kripto vektörleri `remote-vectors.json`'dan iki tarafta aynı sonucu veriyor (test)
-- [ ] Ekransız uçtan uca hat (6nq8bx) ve `v2-parity.yaml` CLI sütunu kâhin kümesine kayıtlı; `oracle report --json` hub başına yüzde ve iletim tablosunu veriyor
-- [ ] Bir v2 testi değiştirilirse ya da karantinaya alınırsa kâhin kırmızı (değişmezlik denetimi)
+- [x] Ekransız uçtan uca hat (6nq8bx) ve `v2-parity.yaml` CLI sütunu kâhin kümesine kayıtlı; `oracle report --json` hub başına yüzde ve iletim tablosunu veriyor
+- [x] Bir v2 testi değiştirilirse ya da karantinaya alınırsa kâhin kırmızı (değişmezlik denetimi)

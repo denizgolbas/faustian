@@ -1,0 +1,14 @@
+# S9 (2n1p85): throwaway spike. A stand-in for the packaged Faustian.exe / faustiand / faustian-term,
+# used to test the MSIX desktop-app breakaway policy. No dependencies: the Win32 calls are declared by hand.
+[package]
+name = "s9"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+strip = true

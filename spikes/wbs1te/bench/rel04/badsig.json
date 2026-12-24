@@ -1,0 +1,15 @@
+{
+ "scenario": "badsig",
+ "size": 39358506,
+ "runs": [
+  {
+   "events": 1,
+   "progress_events": 0,
+   "failed": "bad-signature",
+   "retry_reasons": []
+  }
+ ],
+ "proxy_down_bytes": 0,
+ "netem": [],
+ "run1.jsonl.exit": "exit=3"
+}

@@ -6,10 +6,9 @@ title: "Deneme S4: editör çekirdeği (rope, çapalar, çoklu imleç)"
 status: todo
 flags: [p0, editor]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:01:40Z
-rev: 6
+updated: 2026-12-24T17:08:00Z
+rev: 7
 account: claude-ravenbord
 effort: medium
 mode: plan

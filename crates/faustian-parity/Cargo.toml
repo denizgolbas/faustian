@@ -1,0 +1,13 @@
+[package]
+name = "faustian-parity"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "T-0.9 (73tcpn): schema and coverage check for acceptance/v2-parity.yaml, and the v2 PASS names under each row."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+regex = "1"

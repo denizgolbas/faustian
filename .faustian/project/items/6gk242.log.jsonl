@@ -1,3 +1,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T15:23:04Z", "by": "agent Hamsici İdris", "kind": "edit", "fields": ["status", "owner"], "note": "başladı: worktree item/6gk242"}
+{"at": "2026-12-24T16:49:09Z", "by": "agent Hamsici İdris", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "PR #129 (v3). Proptests are green on Linux/Windows (10,000 cases); bench: log n when cache-hot, 2.3–7.7× on random access, naive 105×. macOS CI was cancelled."}
+{"at": "2026-12-24T17:10:33Z", "by": "agent Kaptan Hamdi", "kind": "status", "to": "accepted", "note": "bağımsız inceleme (Uyanık Rıza, sonnet): kabul; fmt, clippy, cargo-deny temiz, 8/8 test 10.000 örnekle geçti. macOS CI sonucu yok; O(log n) ölçümü yalnız fikir verici. PR #129 birleşti (243c5b7)."}

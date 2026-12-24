@@ -1,0 +1,270 @@
+name: s8-target
+
+# S8 spike (y92dkr): one Linux or Windows target, from build to live in the test feed.
+# s8-release.yml calls this once per target, so each target goes live on its own
+# (build -> smoke on a clean machine -> publish), without waiting for any other.
+#
+# Privilege separation (this is a public repository):
+#   build, smoke, snap   compile and run third-party code (crates.io build scripts, the built
+#                        binaries). They get a read-only token, no secret, and checkout leaves
+#                        no credentials on disk.
+#   publish              holds the write token and the test feed key. It runs only this
+#                        repository's scripts and the runner's own tools, and never executes
+#                        anything a build job produced; artifacts are only hashed and uploaded.
+on:
+  workflow_call:
+    inputs:
+      target: { type: string, required: true }        # linux-x64 | linux-arm64 | win32-x64 | win32-arm64
+      triple: { type: string, required: true }
+      os: { type: string, required: true }            # linux | windows
+      arch: { type: string, required: true }          # x64 | arm64
+      build_runner: { type: string, required: true }
+      smoke_runner: { type: string, required: true }
+      version: { type: string, required: true }
+      tag: { type: string, required: true }
+      release_id: { type: string, required: true }
+      t0: { type: string, required: true }            # epoch seconds of the tag's run
+
+permissions:
+  contents: read
+
+# Inputs reach the shell only as environment variables, never spliced into a script.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  S8_TARGET: ${{ inputs.target }}
+  S8_TRIPLE: ${{ inputs.triple }}
+  S8_OS: ${{ inputs.os }}
+  S8_ARCH: ${{ inputs.arch }}
+  BUILD_RUNNER: ${{ inputs.build_runner }}
+  SMOKE_RUNNER: ${{ inputs.smoke_runner }}
+  S8_VER: ${{ inputs.version }}
+  S8_TAG: ${{ inputs.tag }}
+  RELEASE_ID: ${{ inputs.release_id }}
+  T0: ${{ inputs.t0 }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/y92dkr
+
+jobs:
+  build:
+    name: build ${{ inputs.target }}
+    runs-on: ${{ inputs.build_runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$S8_TRIPLE"
+          rustc -vV
+
+      - name: Linux build packages
+        if: inputs.os == 'linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev
+
+      - name: sccache
+        id: sccache
+        continue-on-error: true
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+
+      - name: Use sccache if it runs here
+        env:
+          SCCACHE_OUTCOME: ${{ steps.sccache.outcome }}
+        run: |
+          if [ "$SCCACHE_OUTCOME" = success ] && sccache --version; then
+            echo "RUSTC_WRAPPER=sccache" >>"$GITHUB_ENV"
+            echo "SCCACHE_GHA_ENABLED=true" >>"$GITHUB_ENV"
+            # sccache's GitHub cache outlives the run (and is not tied to one workflow), so only
+            # the very first build is cold. A tag ending in -cold gets a cache namespace of its
+            # own, which makes a cold build measurable at any time.
+            case "$S8_TAG" in *-cold) echo "SCCACHE_GHA_VERSION=cold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_ENV" ;; esac
+          else
+            echo "::warning::no sccache on $BUILD_RUNNER: every build of this target is cold"
+          fi
+
+      - name: Release build
+        run: |
+          ext=""; [ "$S8_OS" = windows ] && ext=".exe"
+          start=$(date +%s)
+          S8_VERSION="$S8_VER" cargo build --locked --release --target "$S8_TRIPLE" -p s8-hello -p s8-rel
+          echo "BUILD_S=$(( $(date +%s) - start ))" >>"$GITHUB_ENV"
+          mkdir -p out/bin out/swap
+          cp "target/$S8_TRIPLE/release/s8-hello$ext" "target/$S8_TRIPLE/release/s8-rel$ext" out/bin/
+          # The "next version" of the small tool, for the updater swap test.
+          S8_VERSION="$S8_VER-next" cargo build --locked --release --target "$S8_TRIPLE" -p s8-rel
+          cp "target/$S8_TRIPLE/release/s8-rel$ext" "out/swap/s8-rel-next$ext"
+          cp "out/bin/s8-rel$ext" out/swap/
+          if [ -n "${RUSTC_WRAPPER:-}" ]; then sccache --show-stats | tee out/sccache.txt; fi
+
+      - name: Package (Linux)
+        if: inputs.os == 'linux'
+        run: ci/package-linux.sh "$S8_ARCH" "$S8_VER" out/bin out/pkg
+
+      - name: Package (Windows)
+        if: inputs.os == 'windows'
+        shell: pwsh
+        run: ci/package-windows.ps1 -Arch "$env:S8_ARCH" -Version "$env:S8_VER" -Bins out/bin -Out out/pkg
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: s8-${{ inputs.target }}
+          path: |
+            spikes/y92dkr/out/pkg
+            spikes/y92dkr/out/swap
+          if-no-files-found: error
+
+      - name: Summary
+        if: always()
+        run: |
+          hits=$(grep -E "^Cache hits +[0-9]" out/sccache.txt 2>/dev/null | awk '{print $3}' || true)
+          miss=$(grep -E "^Cache misses +[0-9]" out/sccache.txt 2>/dev/null | awk '{print $3}' || true)
+          {
+            echo "### build $S8_TARGET on $BUILD_RUNNER"
+            echo "- release build (s8-hello + s8-rel, thin LTO): **${BUILD_S:-?} s**; sccache hits ${hits:-n/a}, misses ${miss:-n/a}"
+            echo '```'; ls -l out/pkg 2>/dev/null || true; echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  smoke:
+    name: smoke ${{ inputs.target }}
+    needs: build
+    runs-on: ${{ inputs.smoke_runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: s8-${{ inputs.target }}
+          path: spikes/y92dkr/out
+
+      - name: Tarball on this machine
+        if: inputs.os == 'linux'
+        run: ci/smoke/linux.sh tar out/pkg/*.tar.gz "$S8_VER"
+
+      # A clean machine: nothing but the distribution's base image, so the deb's Depends must be complete.
+      - name: deb in clean containers
+        if: inputs.os == 'linux'
+        run: |
+          for image in ubuntu:22.04 ubuntu:24.04 debian:12; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD:/w" -w /w "$image" bash ci/smoke/linux.sh deb "$(ls out/pkg/*.deb)" "$S8_VER"
+            echo "::endgroup::"
+          done
+
+      - name: zip
+        if: inputs.os == 'windows'
+        shell: pwsh
+        run: ci/smoke/windows.ps1 -Kind zip -File (Get-ChildItem out/pkg/*.zip).FullName -Version "$env:S8_VER"
+
+      - name: MSIX install and WACK
+        if: inputs.os == 'windows'
+        shell: pwsh
+        timeout-minutes: 40
+        run: ci/smoke/windows.ps1 -Kind msix -File (Get-ChildItem out/pkg/*.msix).FullName -Version "$env:S8_VER" -Wack
+
+      - name: Updater swap (Ed25519 chain, self-replacing binary)
+        run: |
+          ext=""; [ "$S8_OS" = windows ] && ext=".exe"
+          chmod +x out/swap/* || true
+          ci/smoke/swap.sh "out/swap/s8-rel$ext" "out/swap/s8-rel-next$ext" "$S8_VER-next" "$S8_TARGET"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && inputs.os == 'windows'
+        with:
+          name: s8-wack-${{ inputs.target }}
+          path: ${{ runner.temp }}/wack-report.xml
+          if-no-files-found: ignore
+
+      - name: Summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### smoke $S8_TARGET on $SMOKE_RUNNER: $JOB_STATUS"
+            [ "$S8_OS" = windows ] && echo "- WACK: ${WACK_RESULT:-not run} (${WACK_SECONDS:-?} s)"
+            true
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  # Classic snap: built and installed in CI only, never published (plan/12 §5).
+  snap:
+    name: snap ${{ inputs.target }}
+    if: inputs.os == 'linux'
+    needs: build
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: s8-${{ inputs.target }}
+          path: spikes/y92dkr/out
+      - name: Snap project from the tarball
+        run: |
+          mkdir -p snapproj/payload
+          tar -C snapproj/payload --strip-components 1 -xzf out/pkg/*.tar.gz
+          sed "s/@VERSION@/$S8_VER/" ci/snap/snapcraft.yaml >snapproj/snapcraft.yaml
+      - name: Build the snap
+        id: snap
+        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1
+        with:
+          path: spikes/y92dkr/snapproj
+      - name: Install and smoke
+        working-directory: ${{ github.workspace }}
+        env:
+          SNAP_FILE: ${{ steps.snap.outputs.snap }}
+        run: spikes/y92dkr/ci/smoke/linux.sh snap "$SNAP_FILE" "$S8_VER"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: s8-snap-${{ inputs.target }}
+          path: ${{ steps.snap.outputs.snap }}
+
+  # The only job of this lane with a write token and a secret. No cargo, no built binary is run.
+  publish:
+    name: publish ${{ inputs.target }}
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The feed key is an environment secret of `release` (required reviewers).
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: s8-${{ inputs.target }}
+          path: spikes/y92dkr/out
+      - name: Upload to the draft release, then go live in the test feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
+        run: |
+          ci/release.sh upload "$RELEASE_ID" out/pkg/*
+          file=$(find out/pkg -name '*.tar.gz' -o -name '*.zip' | head -n 1)
+          [ -n "$file" ] || { echo "no payload in out/pkg"; exit 1; }
+          ci/feed-publish.sh "$S8_TARGET" "$S8_VER" "$S8_TAG" "$file"
+          live=$(( $(date +%s) - $T0 ))
+          echo "### $S8_TARGET live in the test feed **${live} s** after the tag's run started" >>"$GITHUB_STEP_SUMMARY"

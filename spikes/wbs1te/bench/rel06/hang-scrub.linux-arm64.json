@@ -1,0 +1,1 @@
+{"backtrace_lines":0,"kind":"hang","minidump":{"cpu":"arm64","dump_bytes":35861,"marker_thread_frames":8,"marker_thread_symbols":[],"modules":5,"os":"linux","reason":"SIGALRM","threads":2},"minidump_scrubbed":13,"report_bytes":258}

@@ -14,3 +14,6 @@
 {"at": "2026-12-24T15:47:28Z", "by": "agent Uzun Hasan", "kind": "edit", "note": "HUB-01 tablosu plan/05-hub01-mcp-yetenekleri-tr.md (6/7 araç; Antigravity sahip kuralı gereği başlatılmadı)"}
 {"at": "2026-12-24T15:50:35Z", "by": "agent Uzun Hasan", "kind": "status", "to": "toReview", "fields": ["pr"], "note": "PR açıldı; T-0.4 (1 SEA kontrolü), HUB-01 (6/7), HUB-05 (Windows yok) işaretsiz bırakıldı, nedenleri RAPOR.md'de"}
 {"at": "2026-12-24T16:07:30Z", "by": "agent Koordinatör (Kaptan Hamdi)", "kind": "edit", "fields": ["pr"], "note": "PR ana depoya taşındı (eski özel depoda #12)"}
+{"at": "2026-12-24T16:21:26Z", "by": "agent Uzun Hasan", "kind": "status", "to": "running", "fields": ["criteria"], "note": "inceleme düzeltmeleri; HUB-02 işareti kaldırıldı (HTTP/ACP satırları aslında soket üstünden koşmuştu)"}
+{"at": "2026-12-24T16:50:40Z", "by": "agent Uzun Hasan", "kind": "status", "to": "toReview", "fields": ["criteria"], "note": "inceleme düzeltmeleri gönderildi (4912c92); HUB-02 gerçek HTTP/ACP koşularıyla yeniden işaretlendi: mcp-server 42/42, mcp-agents 81/81 üç taşımada"}
+{"at": "2026-12-24T16:51:42Z", "by": "agent Kaptan Hamdi", "kind": "status", "to": "accepted", "note": "inceleme düzeltmeleri doğrulandı (gerçek HTTP/ACP günlükleri, seçenek ayrıştırıcı); PR #116 birleşti (b0726cd). T-0.4, HUB-01, HUB-05 açık kaldı."}

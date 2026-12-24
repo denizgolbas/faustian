@@ -1,1 +1,3 @@
 {"at":"2026-12-24T11:49:04Z","by":"agent Planlayıcı","kind":"created","draft":true}
+{"at":"2026-12-24T17:09:36Z","by":"agent Sinsi Tahsin","kind":"status","to":"running","note":"Kayıkçı Nuri başlattı; worktree .worktrees/w0mzyq"}
+{"at":"2026-12-24T17:51:09Z","by":"agent Sinsi Tahsin","kind":"progress","note":"PR #132 açıldı. Kâhin kümesi betikle çıkarıldı: 29 dosya. --hub=node yerelde macOS 29/29 (1171 kontrol), CI Linux 29/29 (1169); macOS/Windows CI kuyrukta. Kutu 2, 4, 5 işaretlendi. Kutu 3 kısmi: yalnız kripto vektörleri."}

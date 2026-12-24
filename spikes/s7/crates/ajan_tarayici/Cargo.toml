@@ -1,0 +1,16 @@
+[package]
+name = "ajan_tarayici"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "S7 spike: agent browser over CDP (--remote-debugging-pipe), read_page and click_element"
+
+[dependencies]
+serde_json = "1"
+base64 = "0.22"
+libc = "0.2"
+
+[lints]
+workspace = true

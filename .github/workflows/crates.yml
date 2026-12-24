@@ -80,3 +80,14 @@ jobs:
           tool: cargo-deny
       - name: cargo deny (licences, bans, sources, advisories incl. yanked)
         run: cargo deny --locked check licenses bans sources advisories
+      # Stand-alone crates are outside the root workspace, so the step above does not see
+      # them. Each one with its own deny.toml (same policy, plus its listed exceptions) is
+      # checked here.
+      - name: cargo deny (stand-alone crates with their own deny.toml)
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            dir=$(dirname "$manifest")
+            [ -f "$dir/deny.toml" ] || continue
+            echo "== $dir"
+            cargo deny --manifest-path "$manifest" --locked check licenses bans sources advisories
+          done

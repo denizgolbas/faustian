@@ -1,0 +1,2658 @@
+- link "Jump to content" [ref=e2408]
+- banner [ref=e2411]
+  - navigation "Site" [ref=e2413]
+    - button "Main menu" [ref=e4]
+  - link "Wikipedia The Free Encyclopedia" [ref=e2469]
+    - image "Wikipedia" [ref=e2472]
+    - image "The Free Encyclopedia" [ref=e2473]
+  - search [ref=e58]
+    - form [ref=e2]
+      - searchbox "Search Wikipedia" [ref=e3]
+      - button "Search" [ref=e2485]
+  - navigation "Personal tools" [ref=e2487]
+    - list [ref=e2501]
+      - listitem [ref=e71]
+        - link "Donate" [ref=e2502]
+      - listitem [ref=e72]
+        - link "Create account" [ref=e2505]
+      - listitem [ref=e73]
+        - link "Log in" [ref=e2508]
+- navigation "Contents" [ref=e84]
+  - heading "Contents" [level=2] [ref=e2536]
+  - button "Hide Contents" [ref=e2540]
+    - text: "hide"
+  - list [ref=e87]
+    - listitem [ref=e88]
+      - link "(Top)" [ref=e2542]
+    - listitem [ref=e89]
+      - link "Licensing" [ref=e2545]
+      - list [ref=e90]
+    - listitem [ref=e91]
+      - link "Differences from Google Chrome" [ref=e2551]
+      - button "Toggle Differences from Google Chrome subsection" [expanded] [ref=e92]
+      - list [ref=e93]
+        - listitem [ref=e94]
+          - link "Features" [ref=e2560]
+          - list [ref=e95]
+        - listitem [ref=e96]
+          - link "Branding and licensing" [ref=e2566]
+          - list [ref=e97]
+    - listitem [ref=e98]
+      - link "Development" [ref=e2572]
+      - button "Toggle Development subsection" [expanded] [ref=e99]
+      - list [ref=e100]
+        - listitem [ref=e101]
+          - link "Contributors" [ref=e2581]
+          - list [ref=e102]
+        - listitem [ref=e103]
+          - link "Architecture" [ref=e2587]
+          - list [ref=e104]
+        - listitem [ref=e105]
+          - link "Programming languages" [ref=e2593]
+          - list [ref=e106]
+        - listitem [ref=e107]
+          - link "Logistics" [ref=e2599]
+          - list [ref=e108]
+    - listitem [ref=e109]
+      - link "History" [ref=e2605]
+      - button "Toggle History subsection" [expanded] [ref=e110]
+      - list [ref=e111]
+        - listitem [ref=e112]
+          - link "2008 to 2010" [ref=e2614]
+          - list [ref=e113]
+        - listitem [ref=e114]
+          - link "2011" [ref=e2620]
+          - list [ref=e115]
+        - listitem [ref=e116]
+          - link "Since 2012" [ref=e2626]
+          - list [ref=e117]
+    - listitem [ref=e118]
+      - link "Third-party ports" [ref=e2632]
+      - list [ref=e119]
+    - listitem [ref=e120]
+      - link "Browsers based on Chromium" [ref=e2638]
+      - button "Toggle Browsers based on Chromium subsection" [expanded] [ref=e121]
+      - list [ref=e122]
+        - listitem [ref=e123]
+          - link "Proprietary" [ref=e2647]
+          - list [ref=e124]
+        - listitem [ref=e125]
+          - link "Free and open-source" [ref=e2653]
+          - list [ref=e126]
+    - listitem [ref=e127]
+      - link "Use in app frameworks" [ref=e2659]
+      - list [ref=e128]
+    - listitem [ref=e129]
+      - link "See also" [ref=e2665]
+      - list [ref=e130]
+    - listitem [ref=e131]
+      - link "References" [ref=e2671]
+      - list [ref=e132]
+    - listitem [ref=e133]
+      - link "External links" [ref=e2677]
+      - list [ref=e134]
+- main [ref=e135]
+  - sectionheader [ref=e2684]
+    - heading "Chromium (web browser)" [level=1] [ref=e139]
+    - button "51 languages" [ref=e8]
+  - navigation "Namespaces" [ref=e2910]
+    - list [ref=e2912]
+      - listitem [ref=e144]
+        - link "Article" [ref=e2913]
+      - listitem [ref=e145]
+        - link "Talk" [ref=e2917]
+  - navigation "Views" [ref=e2926]
+    - list [ref=e2928]
+      - listitem [ref=e151]
+        - link "Read" [ref=e2929]
+      - listitem [ref=e152]
+        - link "Edit" [ref=e2933]
+      - listitem [ref=e153]
+        - link "View history" [ref=e2937]
+      - listitem [ref=e154]
+        - link "Save" [ref=e155]
+  - navigation "Page tools" [ref=e2944]
+    - button "Tools" [ref=e10]
+  - navigation "Appearance" [ref=e3032]
+    - button "Hide Appearance" [ref=e3038]
+      - text: "hide"
+    - text: "Text"
+    - list [ref=e12060]
+      - listitem [ref=e12061]
+        - form [ref=e12063]
+          - radio "Small" [ref=e12024]
+          - LabelText [ref=e12066]
+            - text: "Small"
+          - radio "Standard" [checked] [ref=e12025]
+          - LabelText [ref=e12071]
+            - text: "Standard"
+          - radio "Large" [ref=e12026]
+          - LabelText [ref=e12076]
+            - text: "Large"
+    - text: "Width"
+    - list [ref=e12084]
+      - listitem [ref=e12085]
+        - form [ref=e12087]
+          - radio "Standard" [checked] [ref=e12028]
+          - LabelText [ref=e12090]
+            - text: "Standard"
+          - radio "Wide" [ref=e12029]
+          - LabelText [ref=e12095]
+            - text: "Wide"
+    - text: "Color"
+    - list [ref=e12105]
+      - listitem [ref=e12106]
+        - form [ref=e12108]
+          - radio "Automatic" [ref=e12031]
+          - LabelText [ref=e12111]
+            - text: "Automatic"
+          - radio "Light" [checked] [ref=e12032]
+          - LabelText [ref=e12116]
+            - text: "Light"
+          - radio "Dark" [ref=e12033]
+          - LabelText [ref=e12121]
+            - text: "Dark"
+  - generic "Chromium (web browser)" [ref=e182]
+    - text: "From Wikipedia, the free encyclopedia"
+    - note [ref=e189]
+      - text: "This article is about the web browser. For other uses, see"
+      - link "Chromium (disambiguation)" [ref=e3045]
+      - text: "."
+    - table [ref=e195]
+      - row [ref=e3053]
+        - columnheader "Chromium" [ref=e3054]
+      - row [ref=e3056]
+        - cell [ref=e3057]
+          - link [ref=e3059]
+            - image [ref=e3060]
+      - row [ref=e3061]
+        - cell "Desktop Android Show both Chromium Screenshot" [ref=e3062]
+          - link [ref=e3066]
+            - image [ref=e3067]
+          - LabelText [ref=e11978]
+            - radio "Desktop" [checked] [ref=e11979]
+            - text: "Desktop"
+          - radio "Android" [ref=e11981]
+          - radio "Show both" [ref=e11983]
+      - row [ref=e3078]
+        - rowheader "Original author" [ref=e3079]
+          - link "Original author" [ref=e3080]
+        - cell "Google[1]" [ref=e3085]
+          - link "Google" [ref=e3086]
+          - superscript [ref=e196]
+            - link "[1]" [ref=e197]
+      - row [ref=e3091]
+        - rowheader "Developers" [ref=e3092]
+          - link "Developers" [ref=e3093]
+        - cell "The Chromium Projects,[2] controlled by Google[3]" [ref=e3095]
+          - superscript [ref=e201]
+            - link "[2]" [ref=e202]
+          - superscript [ref=e206]
+            - link "[3]" [ref=e37]
+      - row [ref=e3104]
+        - rowheader "Release" [ref=e3105]
+        - cell "2 September 2008; 18 years ago[1]" [ref=e3107]
+          - superscript [ref=e210]
+            - link "[1]" [ref=e211]
+      - row [ref=e3128]
+        - rowheader "Written in" [ref=e3129]
+        - cell "C++ primarily,[4] Rust secondary[5]; HTML, CSS, JavaScript for UI and test suite[6][7]" [ref=e3134]
+          - link "C++" [ref=e31]
+          - superscript [ref=e215]
+            - link "[4]" [ref=e216]
+          - link "Rust" [ref=e3141]
+          - superscript [ref=e220]
+            - link "[5]" [ref=e221]
+          - link "HTML" [ref=e3148]
+          - link "CSS" [ref=e3151]
+          - link "JavaScript" [ref=e3154]
+          - link "UI" [ref=e3157]
+          - superscript [ref=e225]
+            - link "[6]" [ref=e226]
+          - superscript [ref=e230]
+            - link "[7]" [ref=e231]
+      - row [ref=e3166]
+        - rowheader "Engines" [ref=e3167]
+          - link "Engines" [ref=e3168]
+        - cell "V8, Blink (WebKit on iOS/iPadOS)[8]" [ref=e3170]
+          - link "V8" [ref=e3171]
+          - link "Blink" [ref=e3174]
+          - link "WebKit" [ref=e3177]
+          - link "iOS" [ref=e3180]
+          - link "iPadOS" [ref=e3183]
+          - superscript [ref=e235]
+            - link "[8]" [ref=e236]
+      - row [ref=e3189]
+        - rowheader "Operating system" [ref=e3190]
+          - link "Operating system" [ref=e3191]
+        - cell "BSD iOS 18 or later iPadOS 18 or later Linux macOS 13 or later Windows 10 or later" [ref=e3196]
+          - list [ref=e3198]
+            - listitem [ref=e3199]
+              - link "BSD" [ref=e3200]
+            - listitem [ref=e3202]
+              - link "iOS 18" [ref=e3203]
+              - text: "or later"
+            - listitem [ref=e3206]
+              - link "iPadOS 18" [ref=e3207]
+              - text: "or later"
+            - listitem [ref=e3210]
+              - link "Linux" [ref=e3211]
+            - listitem [ref=e3213]
+              - link "macOS 13" [ref=e3214]
+              - text: "or later"
+            - listitem [ref=e3217]
+              - link "Windows 10" [ref=e3218]
+              - text: "or later"
+      - row [ref=e3221]
+        - rowheader "Platform" [ref=e3222]
+          - link "Platform" [ref=e3223]
+        - cell "IA-32, x86-64, ARM, ARM64" [ref=e3225]
+          - link "IA-32" [ref=e3226]
+          - link "x86-64" [ref=e3229]
+          - link "ARM" [ref=e3232]
+          - link "ARM64" [ref=e3235]
+      - row [ref=e3237]
+        - rowheader "License" [ref=e3238]
+          - link "License" [ref=e3239]
+        - cell "LGPL, BSD-3 and others[9][10]" [ref=e3241]
+          - link "LGPL" [ref=e3242]
+          - link "BSD-3" [ref=e3245]
+          - superscript [ref=e240]
+            - link "[9]" [ref=e241]
+          - superscript [ref=e245]
+            - link "[10]" [ref=e246]
+      - row [ref=e3254]
+        - rowheader "Website" [ref=e3255]
+        - cell "Official URL" [ref=e3257]
+          - link "Official URL" [ref=e3258]
+      - row [ref=e3260]
+        - rowheader "Repository" [ref=e3261]
+          - link "Repository" [ref=e3262]
+        - cell "chromium .googlesource .com /chromium /src Edit this at Wikidata" [ref=e3264]
+          - list [ref=e3267]
+            - listitem [ref=e3268]
+              - link "chromium .googlesource .com /chromium /src" [ref=e3270]
+              - link "Edit this at Wikidata" [ref=e3282]
+                - image "Edit this at Wikidata" [ref=e3283]
+    - paragraph [ref=e250]
+      - text: "Chromium"
+      - text: "is a"
+      - link "free and open-source" [ref=e252]
+      - link "web browser" [ref=e253]
+      - text: "project, primarily developed and maintained by"
+      - link "Google" [ref=e254]
+      - text: "."
+      - superscript [ref=e255]
+        - link "[3]" [ref=e256]
+      - text: "It is a widely used"
+      - link "codebase" [ref=e260]
+      - text: ", providing the vast majority of"
+      - link "code" [ref=e261]
+      - text: "for"
+      - link "Google Chrome" [ref=e262]
+      - text: "and many other browsers, including"
+      - link "Microsoft Edge" [ref=e263]
+      - text: ","
+      - link "Samsung Browser" [ref=e264]
+      - text: ", and"
+      - link "Opera" [ref=e265]
+      - text: ". The code is also used by several"
+      - link "app frameworks" [ref=e266]
+      - text: "."
+    - region "Licensing" [ref=e268]
+      - heading "Licensing" [level=2] [ref=e269]
+      - link "edit" [ref=e3315]
+      - paragraph [ref=e270]
+        - text: "Chromium is a"
+        - link "free and open-source software" [ref=e271]
+        - text: "project. Owing to its origins in the"
+        - link "WebKit" [ref=e272]
+        - text: "project, Chromium incorporates code subject to a variety of licenses, including"
+        - link "LGPL" [ref=e273]
+        - text: ","
+        - link "MIT" [ref=e274]
+        - text: ","
+        - link "Ms-PL" [ref=e275]
+        - text: ", and"
+        - link "MPL" [ref=e30]
+        - text: "(with the MPL/"
+        - link "GPL" [ref=e276]
+        - text: "/LGPL"
+        - link "tri-license" [ref=e277]
+        - text: "clause)."
+        - superscript [ref=e278]
+          - link "[10]" [ref=e279]
+        - text: "Original Google-authored portions and some portions written by Apple are shared under the"
+        - link "3-clause BSD license" [ref=e283]
+        - text: "."
+        - superscript [ref=e284]
+          - link "[9]" [ref=e285]
+      - paragraph [ref=e289]
+        - text: "This licensing permits any party to"
+        - link "build" [ref=e290]
+        - text: "the codebase and share the resulting"
+        - link "browser" [ref=e291]
+        - link "executable" [ref=e292]
+        - text: "with the Chromium name and logo. Thus many"
+        - link "Linux distributions" [ref=e36]
+        - text: "do this, as well as"
+        - link "FreeBSD" [ref=e293]
+        - text: "and"
+        - link "OpenBSD" [ref=e294]
+        - text: "."
+        - superscript [ref=e296]
+          - text: "["
+          - link "citation needed" [ref=e3363]
+          - text: "]"
+        - text: "Chromium also forms the basis of"
+        - link "Electron" [ref=e297]
+        - text: ", which in turn is used for many commercial and proprietary"
+        - link "cross-platform" [ref=e298]
+        - text: "applications, such as"
+        - link "Slack" [ref=e299]
+        - text: "."
+      - paragraph [ref=e300]
+        - text: "Many Chromium-based browsers, such as"
+        - link "Google Chrome" [ref=e301]
+        - text: "and"
+        - link "Microsoft Edge" [ref=e302]
+        - text: ", include the proprietary components, such as proprietary wrapper libraries for"
+        - link "hardware acceleration" [ref=e303]
+        - text: "."
+        - superscript [ref=e304]
+          - link "[11]" [ref=e305]
+    - region "Differences from Google Chrome" [ref=e309]
+      - heading "Differences from Google Chrome" [level=2] [ref=e310]
+      - link "edit" [ref=e3392]
+      - paragraph [ref=e311]
+        - text: "Chromium provides the vast majority of source code for"
+        - link "Google Chrome" [ref=e312]
+        - text: ", but there are some differences."
+        - superscript [ref=e313]
+          - link "[12]" [ref=e314]
+      - region "Features" [ref=e318]
+        - heading "Features" [level=3] [ref=e319]
+        - link "edit" [ref=e3408]
+        - paragraph [ref=e320]
+          - text: "Chromium lacks the following"
+          - link "Chrome" [ref=e321]
+          - text: "features:"
+        - list [ref=e322]
+          - listitem [ref=e323]
+            - ListMarker "•" [ref=e3416]
+            - text: "Automatic browser updates"
+            - superscript [ref=e324]
+              - link "[13]" [ref=e325]
+          - listitem [ref=e329]
+            - ListMarker "•" [ref=e3421]
+            - text: "API keys for some"
+            - link "Google services" [ref=e330]
+            - text: ", including browser sync"
+            - superscript [ref=e331]
+              - link "[14]" [ref=e332]
+          - listitem [ref=e336]
+            - ListMarker "•" [ref=e3428]
+            - text: "The"
+            - link "Widevine" [ref=e337]
+            - link "DRM" [ref=e338]
+            - text: "module"
+            - superscript [ref=e339]
+              - link "[15]" [ref=e340]
+          - listitem [ref=e344]
+            - ListMarker "•" [ref=e3437]
+            - text: "Licensed"
+            - link "codecs" [ref=e345]
+            - text: "for the"
+            - link "H.264" [ref=e346]
+            - text: "video and"
+            - link "AAC" [ref=e347]
+            - text: "audio formats"
+            - superscript [ref=e348]
+              - link "[16]" [ref=e349]
+          - listitem [ref=e353]
+            - ListMarker "•" [ref=e3448]
+            - link "Tracking mechanisms" [ref=e354]
+            - text: "for usage"
+            - superscript [ref=e355]
+              - link "[17]" [ref=e356]
+            - text: "and crash reports"
+            - superscript [ref=e360]
+              - link "[18]" [ref=e361]
+      - region "Branding and licensing" [ref=e365]
+        - heading "Branding and licensing" [level=3] [ref=e366]
+        - link "edit" [ref=e3463]
+        - paragraph [ref=e367]
+          - text: "Google first chose the name \"Chrome\" with intention to minimize"
+          - link "chrome" [ref=e368]
+          - text: "for its browser."
+          - superscript [ref=e370]
+            - link "[19]" [ref=e371]
+          - text: "Then the open-source release was named \"Chromium\" because"
+          - link "chromium" [ref=e375]
+          - text: "metal is used to make"
+          - link "chrome plating" [ref=e376]
+          - text: "."
+          - superscript [ref=e377]
+            - link "[1]" [ref=e378]
+        - paragraph [ref=e382]
+          - text: "Chrome has the same"
+          - link "user interface" [ref=e383]
+          - text: "functionality as Chromium, but with a Google-branded color scheme. Unlike Chromium, Chrome is not open-source; its binaries are licensed as"
+          - link "freeware" [ref=e384]
+          - text: "under the Google Chrome Terms of Service."
+          - superscript [ref=e385]
+            - link "[20]" [ref=e386]
+    - region "Development" [ref=e390]
+      - heading "Development" [level=2] [ref=e391]
+      - link "edit" [ref=e3495]
+      - region "Contributors" [ref=e392]
+        - heading "Contributors" [level=3] [ref=e393]
+        - link "edit" [ref=e3505]
+        - paragraph [ref=e394]
+          - text: "Chromium has been a Google project since its inception,"
+          - superscript [ref=e395]
+            - link "[1]" [ref=e396]
+          - superscript [ref=e400]
+            - link "[3]" [ref=e401]
+          - text: "and Google employees have done the bulk of the"
+          - link "development" [ref=e405]
+          - text: "work."
+          - superscript [ref=e406]
+            - link "[21]" [ref=e407]
+        - paragraph [ref=e411]
+          - text: "Google refers to this project and the offshoot"
+          - link "ChromiumOS" [ref=e412]
+          - text: "as \"the Chromium projects\","
+          - superscript [ref=e413]
+            - link "[2]" [ref=e414]
+          - text: "and its employees use @chromium.org"
+          - link "email" [ref=e418]
+          - text: "addresses for this development work. However, in terms of governance, the Chromium projects are not independent entities; Google retains firm control of them."
+          - superscript [ref=e419]
+            - link "[3]" [ref=e420]
+        - paragraph [ref=e424]
+          - text: "The Chromium"
+          - link "browser" [ref=e425]
+          - text: "codebase is widely used, so others have made important contributions, most notably"
+          - link "Microsoft" [ref=e426]
+          - text: ","
+          - link "Avast" [ref=e427]
+          - text: ","
+          - link "Igalia" [ref=e428]
+          - text: ","
+          - link "Yandex" [ref=e429]
+          - text: ","
+          - link "Intel" [ref=e430]
+          - text: ","
+          - link "Samsung" [ref=e431]
+          - text: ","
+          - link "LG" [ref=e432]
+          - text: ","
+          - link "Opera" [ref=e433]
+          - text: ","
+          - link "Vivaldi" [ref=e434]
+          - text: ", and"
+          - link "Brave" [ref=e435]
+          - text: "."
+          - superscript [ref=e436]
+            - link "[3]" [ref=e437]
+          - superscript [ref=e441]
+            - link "[21]" [ref=e442]
+          - text: "Some employees of these companies also have @chromium.org email addresses."
+      - region "Architecture" [ref=e446]
+        - heading "Architecture" [level=3] [ref=e447]
+        - link "edit" [ref=e3570]
+        - paragraph [ref=e448]
+          - text: "Google designed the first multi-"
+          - link "process" [ref=e449]
+          - text: "browser."
+          - superscript [ref=e450]
+            - link "[22]" [ref=e451]
+          - text: "Compared to single-process designs, this architecture has better responsiveness with many browser"
+          - link "tabs" [ref=e455]
+          - text: "open and security benefits of"
+          - link "process isolation" [ref=e456]
+          - text: ", but with the trade-off of higher memory usage."
+          - superscript [ref=e457]
+            - link "[23]" [ref=e458]
+          - superscript [ref=e462]
+            - link "[24]" [ref=e463]
+          - text: "This was later refined as per-process website isolation, providing additional security."
+          - superscript [ref=e467]
+            - link "[23]" [ref=e468]
+        - paragraph [ref=e472]
+          - text: "Another important design decision was for the browser's"
+          - link "user interface" [ref=e473]
+          - text: "to be"
+          - link "minimalistic" [ref=e474]
+          - text: "."
+          - superscript [ref=e475]
+            - link "[22]" [ref=e476]
+          - superscript [ref=e480]
+            - link "[25]" [ref=e481]
+          - superscript [ref=e485]
+            - link "[26]" [ref=e486]
+        - paragraph [ref=e490]
+          - text: "The"
+          - link "browser engine" [ref=e491]
+          - text: "was originally based on"
+          - link "Apple" [ref=e492]
+          - text: "'s"
+          - link "WebKit" [ref=e493]
+          - text: ", which Google deemed the \"obvious choice\" of available options."
+          - superscript [ref=e494]
+            - link "[27]" [ref=e495]
+          - text: "However, Google's novel multi-process design required engine changes. This divergence from Apple's version increased over time, so in 2013 Google officially"
+          - link "forked" [ref=e499]
+          - text: "its version as the"
+          - link "Blink" [ref=e500]
+          - text: "engine."
+          - superscript [ref=e501]
+            - link "[27]" [ref=e502]
+          - superscript [ref=e506]
+            - link "[28]" [ref=e507]
+          - text: "However,"
+          - text: "as of 2025"
+          - text: ","
+          - text: "Google is still working on getting the Blink engine onto"
+          - link "iOS" [ref=e513]
+          - text: ", and has released experimental code for it."
+          - superscript [ref=e514]
+            - link "[29]" [ref=e515]
+      - region "Programming languages" [ref=e519]
+        - heading "Programming languages" [level=3] [ref=e520]
+        - link "edit" [ref=e3656]
+        - paragraph [ref=e521]
+          - text: "As of 2026"
+          - text: ","
+          - text: "the Chromium browser codebase contains over 39 million"
+          - link "source lines of code" [ref=e524]
+          - text: ", excluding"
+          - link "comments" [ref=e525]
+          - text: "and"
+          - link "blank lines" [ref=e526]
+          - text: "."
+          - superscript [ref=e527]
+            - link "[4]" [ref=e528]
+        - paragraph [ref=e532]
+          - link "C++" [ref=e533]
+          - text: "is the primary"
+          - link "language" [ref=e534]
+          - text: ", comprising over half of the codebase."
+          - superscript [ref=e535]
+            - link "[4]" [ref=e536]
+          - text: "This includes the"
+          - link "Blink" [ref=e540]
+          - text: "and"
+          - link "V8" [ref=e541]
+          - link "engines" [ref=e542]
+          - text: ", the implementation of"
+          - link "HTTP" [ref=e543]
+          - text: "and other"
+          - link "protocols" [ref=e544]
+          - text: ", the internal"
+          - link "caching" [ref=e33]
+          - text: "system, the"
+          - link "extension" [ref=e545]
+          - text: "API, and most of the"
+          - link "user interface" [ref=e546]
+          - text: "."
+          - superscript [ref=e547]
+            - link "[30]" [ref=e548]
+        - paragraph [ref=e552]
+          - text: "The rest of the user interface, called the WebUI, is implemented in"
+          - link "HTML" [ref=e553]
+          - text: ","
+          - link "CSS" [ref=e554]
+          - text: ", and"
+          - link "JavaScript" [ref=e555]
+          - text: "(usually via"
+          - link "TypeScript" [ref=e556]
+          - link "transpilation" [ref=e557]
+          - text: ")."
+          - superscript [ref=e558]
+            - link "[6]" [ref=e559]
+          - superscript [ref=e563]
+            - link "[30]" [ref=e564]
+          - text: "An extensive collection of"
+          - link "web platform" [ref=e568]
+          - text: "tests is also written in these languages plus"
+          - link "XML" [ref=e569]
+          - text: "."
+          - superscript [ref=e570]
+            - link "[4]" [ref=e571]
+          - superscript [ref=e575]
+            - link "[7]" [ref=e576]
+        - paragraph [ref=e580]
+          - text: "Third-party"
+          - link "libraries" [ref=e581]
+          - text: "that provide essential functionality,"
+          - superscript [ref=e582]
+            - link "[31]" [ref=e583]
+          - text: "such as"
+          - link "SQLite" [ref=e587]
+          - text: "and numerous"
+          - link "codecs" [ref=e588]
+          - text: ", are written in"
+          - link "C" [ref=e589]
+          - text: ", C++, or beginning in 2023,"
+          - superscript [ref=e590]
+            - link "[32]" [ref=e591]
+          - superscript [ref=e595]
+            - link "[33]" [ref=e596]
+          - text: "the newer"
+          - link "Rust" [ref=e600]
+          - text: "language."
+          - superscript [ref=e601]
+            - link "[4]" [ref=e602]
+        - paragraph [ref=e606]
+          - text: "Support for"
+          - link "mobile" [ref=e607]
+          - link "operating systems" [ref=e608]
+          - text: "requires special languages: for"
+          - link "Android" [ref=e609]
+          - text: "both"
+          - link "Java" [ref=e610]
+          - text: "and"
+          - link "Kotlin" [ref=e611]
+          - text: ", and for"
+          - link "iOS" [ref=e612]
+          - text: "both"
+          - link "Objective-C" [ref=e613]
+          - text: "and"
+          - link "Swift" [ref=e614]
+          - text: "."
+          - superscript [ref=e615]
+            - link "[4]" [ref=e616]
+          - superscript [ref=e620]
+            - link "[6]" [ref=e621]
+        - paragraph [ref=e625]
+          - link "Python" [ref=e626]
+          - text: "is the main language of the build system,"
+          - superscript [ref=e627]
+            - link "[4]" [ref=e628]
+          - text: "which also has special configuration files for Google's GN tool."
+          - superscript [ref=e632]
+            - link "[34]" [ref=e633]
+      - region "Logistics" [ref=e637]
+        - heading "Logistics" [level=3] [ref=e638]
+        - link "edit" [ref=e3801]
+        - paragraph [ref=e639]
+          - text: "The"
+          - link "bug tracking system" [ref=e640]
+          - text: "is a publicly accessible website."
+          - superscript [ref=e641]
+            - link "[35]" [ref=e642]
+          - text: "Participants are identified by their"
+          - link "email" [ref=e646]
+          - text: "addresses."
+        - paragraph [ref=e647]
+          - text: "The Chromium"
+          - link "continuous integration" [ref=e648]
+          - text: "system automatically"
+          - link "builds" [ref=e649]
+          - text: "and tests the codebase several times a day."
+          - superscript [ref=e650]
+            - link "[36]" [ref=e651]
+        - paragraph [ref=e655]
+          - text: "Builds are identified by a four-part"
+          - link "version number" [ref=e656]
+          - text: "that is major.minor.build.patch."
+          - superscript [ref=e657]
+            - link "[37]" [ref=e658]
+          - text: "This versioning scheme and the"
+          - link "branch points" [ref=e662]
+          - text: "that occur every six to seven weeks are from"
+          - link "Google Chrome" [ref=e663]
+          - text: "and its"
+          - link "development cycle" [ref=e664]
+          - text: "."
+          - superscript [ref=e665]
+            - link "[38]" [ref=e666]
+          - superscript [ref=e671]
+            - text: "["
+            - link "unreliable source?" [ref=e3843]
+            - text: "]"
+    - region "History" [ref=e672]
+      - heading "History" [level=2] [ref=e673]
+      - link "edit" [ref=e3853]
+      - region "2008 to 2010" [ref=e674]
+        - heading "2008 to 2010" [level=3] [ref=e675]
+        - link "edit" [ref=e3863]
+        - paragraph [ref=e676]
+          - link "Google Chrome" [ref=e677]
+          - text: "debuted in September 2008, and along with its release, the Chromium source code was also made available, allowing builds to be constructed from it."
+          - superscript [ref=e678]
+            - link "[1]" [ref=e679]
+          - superscript [ref=e683]
+            - link "[39]" [ref=e684]
+          - superscript [ref=e688]
+            - link "[40]" [ref=e689]
+        - figure [ref=e693]
+          - link [ref=e694]
+            - image [ref=e695]
+          - Figcaption [ref=e696]
+            - text: "An alpha build of Chromium 3 for Linux"
+        - paragraph [ref=e697]
+          - text: "Version 3 was the first"
+          - link "alpha" [ref=e698]
+          - text: "available for"
+          - link "Linux" [ref=e699]
+          - text: ". Chromium soon incorporated native theming for Linux, using the"
+          - link "GTK+" [ref=e700]
+          - text: "toolkit to allow it fit into the"
+          - link "GNOME" [ref=e701]
+          - text: "desktop environment."
+          - superscript [ref=e702]
+            - link "[41]" [ref=e703]
+          - superscript [ref=e707]
+            - link "[42]" [ref=e708]
+          - superscript [ref=e712]
+            - link "[43]" [ref=e713]
+          - superscript [ref=e717]
+            - link "[44]" [ref=e718]
+          - text: "Version 3 also introduced"
+          - link "JavaScript engine" [ref=e722]
+          - text: "optimizations and user-selectable themes."
+          - superscript [ref=e723]
+            - link "[45]" [ref=e724]
+        - paragraph [ref=e728]
+          - text: "Version 6 introduced features for user interface"
+          - link "minimalism" [ref=e729]
+          - text: ", as one of Google's goals was to make the browser \"feel lightweight (cognitively and physically) and fast\"."
+          - superscript [ref=e730]
+            - link "[26]" [ref=e731]
+          - text: "The changes were a unified tools menu, no home button by default (although user configurable), a combined reload/stop button, and the bookmark bar deactivated by default. It also introduced an integra…"
+          - link "PDF" [ref=e735]
+          - text: "reader,"
+          - link "WebM" [ref=e736]
+          - text: "and"
+          - link "VP8" [ref=e737]
+          - text: "support for use with"
+          - link "HTML video" [ref=e738]
+          - text: ", and a smarter"
+          - link "URL" [ref=e739]
+          - text: "bar."
+          - superscript [ref=e740]
+            - link "[46]" [ref=e741]
+        - paragraph [ref=e745]
+          - text: "Version 7 boosted performance to twice that of prior versions via"
+          - link "hardware acceleration" [ref=e746]
+          - text: "."
+          - superscript [ref=e747]
+            - link "[47]" [ref=e748]
+          - superscript [ref=e752]
+            - link "[48]" [ref=e753]
+          - superscript [ref=e757]
+            - link "[49]" [ref=e758]
+        - paragraph [ref=e762]
+          - text: "Version 8 focused on improved integration into"
+          - link "ChromeOS" [ref=e763]
+          - text: "and improved"
+          - link "cloud" [ref=e764]
+          - text: "features. These include background"
+          - link "web applications" [ref=e765]
+          - text: ", host remoting (allowing users centrally to control features and settings on other computers) and cloud printing."
+          - superscript [ref=e766]
+            - link "[49]" [ref=e767]
+        - paragraph [ref=e771]
+          - text: "Version 9 introduced a number of features, including a URL bar feature for exposing"
+          - link "phishing" [ref=e772]
+          - text: "attacks and"
+          - link "sandboxing" [ref=e773]
+          - text: "for the"
+          - link "Adobe Flash" [ref=e774]
+          - text: "plug-in. Other additions were the"
+          - link "WebGL" [ref=e775]
+          - text: "library and access for the new"
+          - link "Chrome Web Store" [ref=e776]
+          - text: "."
+          - superscript [ref=e777]
+            - link "[50]" [ref=e778]
+          - superscript [ref=e782]
+            - link "[51]" [ref=e783]
+          - superscript [ref=e787]
+            - link "[52]" [ref=e788]
+      - region "2011" [ref=e792]
+        - heading "2011" [level=3] [ref=e793]
+        - link "edit" [ref=e3974]
+        - figure [ref=e794]
+          - link [ref=e795]
+            - image [ref=e796]
+          - Figcaption [ref=e797]
+            - text: "Chromium logo introduced in 2011"
+            - superscript [ref=e798]
+              - link "[53]" [ref=e799]
+        - paragraph [ref=e803]
+          - text: "In February, Google announced that it was considering large-scale"
+          - link "user interface" [ref=e804]
+          - text: "(UI) changes, including at least partial elimination of the"
+          - link "URL" [ref=e805]
+          - text: "bar, which had been a mainstay of browsers since the early years of"
+          - link "the Web" [ref=e806]
+          - text: ". The proposed UI was to be a consolidation of the row of tabs and the row of navigation buttons, the menu, and URL bar into a single row. The justification was freeing up more screen space for"
+          - link "web page" [ref=e807]
+          - text: "content. Google acknowledged that this would result in URLs not always being visible to the user, that navigation controls and menus may lose their context, and that the resulting single line could be…"
+          - superscript [ref=e808]
+            - link "[54]" [ref=e809]
+          - text: "However, by August, Google decided that these changes were too risky and shelved the idea."
+          - superscript [ref=e813]
+            - link "[55]" [ref=e814]
+        - paragraph [ref=e818]
+          - text: "In March, Google announced other directions for the project. Development priorities focused on reducing the size of the"
+          - link "executable" [ref=e819]
+          - text: ", integrating"
+          - link "web applications" [ref=e820]
+          - text: "and"
+          - link "plug-ins" [ref=e821]
+          - text: ","
+          - link "cloud computing" [ref=e28]
+          - text: ", and"
+          - link "touch" [ref=e822]
+          - text: "interface support."
+          - superscript [ref=e823]
+            - link "[56]" [ref=e824]
+          - superscript [ref=e828]
+            - link "[57]" [ref=e829]
+          - text: "Thus a multi-profile button was introduced to the UI, allowing users to log into multiple Google and other accounts in the same browser instance. Other additions were"
+          - link "malware" [ref=e833]
+          - text: "detection and support for hardware-accelerated"
+          - link "CSS" [ref=e34]
+          - text: "transforms."
+          - superscript [ref=e834]
+            - link "[58]" [ref=e835]
+          - superscript [ref=e839]
+            - link "[59]" [ref=e840]
+        - paragraph [ref=e844]
+          - text: "By May, the results of Google's attempts to reduce the file size of Chromium were already being noted. Much of the early work in this area concentrated on shrinking the size of"
+          - link "WebKit" [ref=e845]
+          - text: ", the"
+          - link "image" [ref=e846]
+          - text: "resizer, and the"
+          - link "Android" [ref=e847]
+          - text: "build system."
+          - superscript [ref=e848]
+            - link "[60]" [ref=e29]
+          - text: "Subsequent work introduced a more compact mobile version that reduced the vertical space of the UI."
+          - superscript [ref=e852]
+            - link "[61]" [ref=e853]
+          - superscript [ref=e857]
+            - link "[62]" [ref=e858]
+        - paragraph [ref=e862]
+          - text: "Other changes in 2011 were"
+          - link "GPU" [ref=e863]
+          - text: "acceleration on all pages, adding support for the new"
+          - link "Web Audio API" [ref=e864]
+          - text: ", and the"
+          - link "Google Native Client" [ref=e865]
+          - text: "(NaCl) which permits native code supplied by third parties as platform-neutral binaries to be securely executed within the browser itself."
+          - superscript [ref=e866]
+            - link "[63]" [ref=e867]
+          - superscript [ref=e871]
+            - link "[64]" [ref=e872]
+          - text: "Google's"
+          - link "Skia" [ref=e876]
+          - text: "graphics library was also made available for all Chromium versions."
+          - superscript [ref=e877]
+            - link "[65]" [ref=e878]
+          - superscript [ref=e882]
+            - link "[66]" [ref=e883]
+      - region "Since 2012" [ref=e887]
+        - heading "Since 2012" [level=3] [ref=e888]
+        - link "edit" [ref=e4071]
+        - figure [ref=e889]
+          - link [ref=e890]
+            - image [ref=e891]
+          - Figcaption [ref=e892]
+            - text: "The Chromium Material Icon used until 2022"
+        - paragraph [ref=e893]
+          - text: "The sync service added for Google Chrome in 2012 could also be used by Chromium builds."
+          - superscript [ref=e894]
+            - link "[67]" [ref=e895]
+          - superscript [ref=e899]
+            - link "[68]" [ref=e900]
+          - text: "The same year, a new"
+          - link "API" [ref=e904]
+          - text: "for high-quality video and audio communication was added, enabling"
+          - link "web applications" [ref=e905]
+          - text: "to access the user's"
+          - link "webcam" [ref=e906]
+          - text: "and"
+          - link "microphone" [ref=e907]
+          - text: "after asking permission to do so."
+          - superscript [ref=e908]
+            - link "[69]" [ref=e909]
+          - superscript [ref=e913]
+            - link "[70]" [ref=e914]
+          - text: "Then"
+          - link "GPU" [ref=e918]
+          - text: "accelerated video decoding for"
+          - link "Windows" [ref=e919]
+          - text: "and support for the"
+          - link "QUIC" [ref=e920]
+          - text: "protocol were added."
+          - superscript [ref=e921]
+            - link "[71]" [ref=e922]
+          - superscript [ref=e926]
+            - link "[72]" [ref=e927]
+        - paragraph [ref=e931]
+          - text: "In 2013, Chromium's modified"
+          - link "WebKit" [ref=e932]
+          - link "rendering engine" [ref=e933]
+          - text: "was officially"
+          - link "forked" [ref=e934]
+          - text: "as the"
+          - link "Blink" [ref=e935]
+          - text: "engine."
+          - superscript [ref=e936]
+            - link "[27]" [ref=e937]
+          - superscript [ref=e941]
+            - link "[28]" [ref=e942]
+        - paragraph [ref=e946]
+          - text: "Other changes in 2013 were the ability to reset user profiles and new"
+          - link "browser extension" [ref=e947]
+          - text: "APIs."
+          - superscript [ref=e948]
+            - link "[73]" [ref=e949]
+          - text: "Tab indicators for audio and webcam usage were also added, as was automatic blocking of files detected as"
+          - link "malware" [ref=e953]
+          - text: "."
+          - superscript [ref=e954]
+            - link "[74]" [ref=e955]
+        - paragraph [ref=e959]
+          - text: "Version 67 added the security benefit of per-"
+          - link "process" [ref=e960]
+          - text: "website isolation."
+          - superscript [ref=e961]
+            - link "[23]" [ref=e962]
+          - text: "Then version 69 introduced a new browser theme, as part of the tenth anniversary of Google Chrome."
+          - superscript [ref=e966]
+            - link "[75]" [ref=e967]
+          - text: "The same year, new measures were added to curtail abusive advertising."
+          - superscript [ref=e971]
+            - link "[76]" [ref=e972]
+        - paragraph [ref=e976]
+          - text: "Since 2021, the Google Chrome sync service can no longer be used by Chromium builds."
+          - superscript [ref=e977]
+            - link "[77]" [ref=e978]
+          - text: "Also, starting with version 89, only"
+          - link "Intel" [ref=e982]
+          - text: "and"
+          - link "AMD" [ref=e983]
+          - text: "processors with the"
+          - link "SSE3" [ref=e984]
+          - text: "instruction set or later are supported."
+          - superscript [ref=e985]
+            - link "[78]" [ref=e986]
+        - paragraph [ref=e990]
+          - text: "Starting with version 110, only"
+          - link "Windows 10" [ref=e991]
+          - text: "and later are supported for Windows users."
+          - superscript [ref=e992]
+            - link "[79]" [ref=e993]
+    - region "Third-party ports" [ref=e997]
+      - heading "Third-party ports" [level=2] [ref=e998]
+      - link "edit" [ref=e4178]
+      - table [ref=e999]
+        - rowgroup [ref=e12035]
+          - row [ref=e1001]
+            - columnheader "Operating system" [ref=e1002]
+              - link "Operating system" [ref=e1003]
+            - columnheader "Status" [ref=e1004]
+        - rowgroup [ref=e1000]
+          - row [ref=e1005]
+            - cell "FreeBSD (Tier 1)" [ref=e1006]
+              - link "FreeBSD" [ref=e27]
+            - cell "13 and later" [ref=e1007]
+            - cell "current (x64, ARM64)" [ref=e1008]
+              - link "current (x64, ARM64)" [ref=e1009]
+          - row [ref=e1010]
+            - cell "12" [ref=e1011]
+            - cell "historic (120.0.6099.129 (IA-32))" [ref=e1012]
+              - link "historic (120.0.6099.129 (IA-32))" [ref=e1013]
+          - row [ref=e1014]
+            - cell "OpenBSD -current" [ref=e1015]
+              - link "OpenBSD" [ref=e1016]
+            - cell "current (x64, ARM64)" [ref=e1017]
+              - link "current (x64, ARM64)" [ref=e1018]
+          - row [ref=e1019]
+            - cell "OpenBSD -stable" [ref=e1020]
+            - cell "7.8" [ref=e1021]
+            - cell "historic (145.0.7632.109 (x64, ARM64))" [ref=e1022]
+              - link "historic (145.0.7632.109 (x64, ARM64))" [ref=e32]
+          - row [ref=e1023]
+            - cell "7.5" [ref=e1024]
+            - cell "historic (122.0.6261.111 (IA-32))" [ref=e1025]
+              - link "historic (122.0.6261.111 (IA-32))" [ref=e1026]
+        - rowgroup [ref=e12036]
+    - region "Browsers based on Chromium" [ref=e1027]
+      - heading "Browsers based on Chromium" [level=2] [ref=e1028]
+      - link "edit" [ref=e4204]
+      - paragraph [ref=e1030]
+        - text: "In addition to"
+        - link "Google Chrome" [ref=e1031]
+        - text: ","
+        - link "Microsoft Edge" [ref=e1032]
+        - text: ","
+        - link "Opera" [ref=e1033]
+        - text: ","
+        - link "Vivaldi" [ref=e1034]
+        - text: "and"
+        - link "Brave" [ref=e1035]
+        - text: ", many other actively"
+        - link "developed" [ref=e1036]
+        - text: "browsers are based on the Chromium code. Most of these are"
+        - link "proprietary" [ref=e1037]
+        - text: ", like Chrome, but some remain"
+        - link "free and open-source software" [ref=e1038]
+        - text: "(FOSS), like Chromium."
+        - superscript [ref=e1039]
+          - link "[80]" [ref=e1040]
+        - superscript [ref=e1044]
+          - link "[81]" [ref=e1045]
+        - superscript [ref=e1049]
+          - link "[82]" [ref=e1050]
+        - superscript [ref=e1054]
+          - link "[83]" [ref=e1055]
+      - region "Proprietary" [ref=e1059]
+        - heading "Proprietary" [level=3] [ref=e1060]
+        - link "edit" [ref=e4243]
+        - list [ref=e4248]
+          - listitem [ref=e4249]
+            - ListMarker "•" [ref=e4250]
+            - link "360 Secure Browser" [ref=e4251]
+            - text: ", for the Chinese market"
+          - listitem [ref=e4254]
+            - ListMarker "•" [ref=e4255]
+            - link "Arc" [ref=e4256]
+          - listitem [ref=e4258]
+            - ListMarker "•" [ref=e4259]
+            - link "Amazon Silk" [ref=e4260]
+          - listitem [ref=e4262]
+            - ListMarker "•" [ref=e4263]
+            - link "Atlas" [ref=e4264]
+          - listitem [ref=e4266]
+            - ListMarker "•" [ref=e4267]
+            - link "Avast Secure Browser" [ref=e4268]
+          - listitem [ref=e4270]
+            - ListMarker "•" [ref=e4271]
+            - link "Cốc Cốc" [ref=e4272]
+            - text: ", for the Vietnamese market"
+          - listitem [ref=e4275]
+            - ListMarker "•" [ref=e4276]
+            - link "Comet" [ref=e4277]
+          - listitem [ref=e4279]
+            - ListMarker "•" [ref=e4280]
+            - link "Comodo Dragon" [ref=e4281]
+          - listitem [ref=e4283]
+            - ListMarker "•" [ref=e4284]
+            - text: "Dia"
+            - superscript [ref=e1063]
+              - link "[84]" [ref=e1064]
+          - listitem [ref=e4289]
+            - ListMarker "•" [ref=e4290]
+            - link "DuckDuckGo" [ref=e4291]
+          - listitem [ref=e4293]
+            - ListMarker "•" [ref=e4294]
+            - link "Ecosia" [ref=e4295]
+          - listitem [ref=e4297]
+            - ListMarker "•" [ref=e4298]
+            - link "Epic" [ref=e4299]
+          - listitem [ref=e4301]
+            - ListMarker "•" [ref=e4302]
+            - link "Huawei" [ref=e4303]
+          - listitem [ref=e4305]
+            - ListMarker "•" [ref=e4306]
+            - link "JioSphere" [ref=e4307]
+          - listitem [ref=e4309]
+            - ListMarker "•" [ref=e4310]
+            - link "Maxthon" [ref=e4311]
+          - listitem [ref=e4313]
+            - ListMarker "•" [ref=e4314]
+            - link "Microsoft Edge" [ref=e4315]
+            - text: "(not legacy, as that is built on"
+            - link "EdgeHTML" [ref=e4318]
+            - text: ")"
+          - listitem [ref=e4321]
+            - ListMarker "•" [ref=e4322]
+            - link "Naver Whale" [ref=e35]
+          - listitem [ref=e4324]
+            - ListMarker "•" [ref=e4325]
+            - link "NetFront" [ref=e4326]
+          - listitem [ref=e4328]
+            - ListMarker "•" [ref=e4329]
+            - link "Opera" [ref=e4330]
+            - text: "(previously used"
+            - link "Presto" [ref=e4333]
+            - text: "until 2 July 2013)"
+          - listitem [ref=e4336]
+            - ListMarker "•" [ref=e4337]
+            - link "Puffin" [ref=e4338]
+          - listitem [ref=e4340]
+            - ListMarker "•" [ref=e4341]
+            - link "QQ Browser" [ref=e4342]
+            - text: ", for the Chinese market"
+          - listitem [ref=e4345]
+            - ListMarker "•" [ref=e4346]
+            - link "Samsung Browser" [ref=e4347]
+          - listitem [ref=e4349]
+            - ListMarker "•" [ref=e4350]
+            - link "Sleipnir" [ref=e4351]
+          - listitem [ref=e4353]
+            - ListMarker "•" [ref=e4354]
+            - link "SRWare Iron" [ref=e4355]
+          - listitem [ref=e4357]
+            - ListMarker "•" [ref=e4358]
+            - link "UC Browser" [ref=e4359]
+          - listitem [ref=e4361]
+            - ListMarker "•" [ref=e4362]
+            - link "Vivaldi" [ref=e4363]
+          - listitem [ref=e4365]
+            - ListMarker "•" [ref=e4366]
+            - link "Yandex" [ref=e4367]
+            - text: ", for the Russian market"
+      - region "Free and open-source" [ref=e1068]
+        - heading "Free and open-source" [level=3] [ref=e1069]
+        - link "edit" [ref=e4375]
+        - list [ref=e4381]
+          - listitem [ref=e4382]
+            - ListMarker "•" [ref=e4383]
+            - link "Brave" [ref=e4384]
+          - listitem [ref=e4386]
+            - ListMarker "•" [ref=e4387]
+            - link "Dooble" [ref=e4388]
+          - listitem [ref=e4390]
+            - ListMarker "•" [ref=e4391]
+            - link "Falkon" [ref=e4392]
+          - listitem [ref=e4394]
+            - ListMarker "•" [ref=e4395]
+            - link "Konqueror" [ref=e4396]
+          - listitem [ref=e4398]
+            - ListMarker "•" [ref=e4399]
+            - link "Otter" [ref=e4400]
+          - listitem [ref=e4402]
+            - ListMarker "•" [ref=e4403]
+            - link "qutebrowser" [ref=e4404]
+          - listitem [ref=e4406]
+            - ListMarker "•" [ref=e4407]
+            - link "Supermium" [ref=e4408]
+          - listitem [ref=e4410]
+            - ListMarker "•" [ref=e4411]
+            - link "Ungoogled Chromium" [ref=e4412]
+          - listitem [ref=e4414]
+            - ListMarker "•" [ref=e4415]
+            - link "Helium" [ref=e4416]
+    - region "Use in app frameworks" [ref=e1072]
+      - heading "Use in app frameworks" [level=2] [ref=e1073]
+      - link "edit" [ref=e4423]
+      - paragraph [ref=e1074]
+        - text: "These notable"
+        - link "app frameworks" [ref=e1075]
+        - text: "embed a Chromium browser as the functional core of custom"
+        - link "apps" [ref=e1076]
+        - text: ":"
+      - list [ref=e1077]
+        - listitem [ref=e1078]
+          - ListMarker "•" [ref=e4433]
+          - link "Chromium Embedded Framework" [ref=e1079]
+        - listitem [ref=e1080]
+          - ListMarker "•" [ref=e4435]
+          - link "Electron" [ref=e1081]
+        - listitem [ref=e1082]
+          - ListMarker "•" [ref=e4437]
+          - text: "NW.js"
+          - superscript [ref=e1083]
+            - link "[85]" [ref=e1084]
+          - superscript [ref=e1088]
+            - link "[86]" [ref=e1089]
+        - listitem [ref=e1093]
+          - ListMarker "•" [ref=e4445]
+          - link "Qt" [ref=e1094]
+          - text: "WebEngine"
+          - superscript [ref=e1095]
+            - link "[87]" [ref=e1096]
+      - paragraph [ref=e1100]
+        - text: "The two prominent Chromium-based"
+        - link "WebView" [ref=e1101]
+        - text: "components also provide a similar way to make apps:"
+      - list [ref=e1102]
+        - listitem [ref=e1103]
+          - ListMarker "•" [ref=e4454]
+          - link "Android" [ref=e1104]
+          - text: "System WebView"
+          - superscript [ref=e1105]
+            - link "[88]" [ref=e1106]
+        - listitem [ref=e1110]
+          - ListMarker "•" [ref=e4460]
+          - link "Microsoft Edge" [ref=e1111]
+          - text: "WebView2"
+          - superscript [ref=e1112]
+            - link "[89]" [ref=e1113]
+      - paragraph [ref=e1117]
+        - text: "With either approach, the custom app is implemented with"
+        - link "HTML" [ref=e1118]
+        - text: ","
+        - link "CSS" [ref=e1119]
+        - text: ","
+        - link "JavaScript" [ref=e1120]
+        - text: ", and other web technologies. Moreover, the app can be readily deployed on the"
+        - link "operating systems" [ref=e1121]
+        - text: "supported by Chromium. Since the 2010s, many apps have been created this way, including"
+        - link "Spotify" [ref=e1122]
+        - text: "and"
+        - link "Slack" [ref=e1123]
+        - text: "."
+        - superscript [ref=e1124]
+          - link "[90]" [ref=e1125]
+        - superscript [ref=e1129]
+          - link "[91]" [ref=e1130]
+    - region "See also" [ref=e1134]
+      - heading "See also" [level=2] [ref=e1135]
+      - link "edit" [ref=e4490]
+      - list [ref=e1136]
+        - listitem [ref=e1137]
+          - ListMarker "•" [ref=e4495]
+          - link "Google Chrome" [ref=e1138]
+        - listitem [ref=e1139]
+          - ListMarker "•" [ref=e4497]
+          - link "ChromiumOS" [ref=e1140]
+    - region "References" [ref=e1141]
+      - heading "References" [level=2] [ref=e1142]
+      - link "edit" [ref=e4504]
+      - list [ref=e1146]
+        - listitem [ref=e1147]
+          - ListMarker "1." [ref=e4509]
+          - text: "^"
+          - link "Jump up to:" [ref=e1149]
+            - text: "a"
+          - link [ref=e1151]
+            - text: "b"
+          - link [ref=e1153]
+            - text: "c"
+          - link [ref=e1155]
+            - text: "d"
+          - link [ref=e1157]
+            - text: "e"
+          - text: "Google (2 September 2008)."
+          - link "\"Welcome to Chromium\"" [ref=e1162]
+          - text: "."
+          - text: "Blog.Chromium.org"
+          - text: ". Retrieved"
+          - text: "28 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1167]
+          - ListMarker "2." [ref=e4535]
+          - text: "^"
+          - link "Jump up to:" [ref=e1169]
+            - text: "a"
+          - link [ref=e1171]
+            - text: "b"
+          - link "\"The Chromium Projects\"" [ref=e1176]
+          - text: ". Google"
+          - text: ". Retrieved"
+          - text: "28 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1180]
+          - ListMarker "3." [ref=e4550]
+          - text: "^"
+          - link "Jump up to:" [ref=e1182]
+            - text: "a"
+          - link [ref=e1184]
+            - text: "b"
+          - link [ref=e1186]
+            - text: "c"
+          - link [ref=e1188]
+            - text: "d"
+          - link [ref=e1190]
+            - text: "e"
+          - text: "Shankland, Stephen (30 November 2020)."
+          - link "\"Google Gets Web Allies by Letting Outsiders Help Build Chrome's Foundation\"" [ref=e1195]
+          - text: "."
+          - link "CNET" [ref=e1197]
+          - text: "."
+          - link "Ziff Davis" [ref=e1198]
+          - text: ". Retrieved"
+          - text: "27 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1202]
+          - ListMarker "4." [ref=e4578]
+          - text: "^"
+          - link "Jump up to:" [ref=e1204]
+            - text: "a"
+          - link [ref=e1206]
+            - text: "b"
+          - link [ref=e1208]
+            - text: "c"
+          - link [ref=e1210]
+            - text: "d"
+          - link [ref=e1212]
+            - text: "e"
+          - link [ref=e1214]
+            - text: "f"
+          - link [ref=e1216]
+            - text: "g"
+          - link "\"Chromium (Google Chrome)\"" [ref=e1221]
+          - text: "."
+          - text: "OpenHub.net"
+          - text: "."
+          - link "Black Duck Software" [ref=e1223]
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1227]
+          - ListMarker "5." [ref=e4611]
+          - link "Jump up" [ref=e1229]
+            - text: "^"
+          - link "\"Memory safety for web fonts | Blog\"" [ref=e1234]
+          - text: "."
+          - text: "Chrome for Developers"
+          - text: "."
+        - listitem [ref=e1238]
+          - ListMarker "6." [ref=e4621]
+          - text: "^"
+          - link "Jump up to:" [ref=e1240]
+            - text: "a"
+          - link [ref=e1242]
+            - text: "b"
+          - link [ref=e1244]
+            - text: "c"
+          - link "\"Chromium Coding Style\"" [ref=e1249]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Google Source"
+          - text: ". Retrieved"
+          - text: "22 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1254]
+          - ListMarker "7." [ref=e4641]
+          - text: "^"
+          - link "Jump up to:" [ref=e1256]
+            - text: "a"
+          - link [ref=e1258]
+            - text: "b"
+          - link "\"Web Platform Tests\"" [ref=e1263]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "27 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1268]
+          - ListMarker "8." [ref=e4657]
+          - link "Jump up" [ref=e1270]
+            - text: "^"
+          - link "\"Open-Sourcing Chrome on iOS!\"" [ref=e1275]
+          - text: ". 2017"
+          - text: ". Retrieved"
+          - text: "26 April"
+          - text: "2021"
+          - text: "."
+          - text: "\""
+          - text: "Due to constraints of the iOS platform, all browsers must be built on top of the WebKit rendering engine."
+          - text: "\""
+        - listitem [ref=e1280]
+          - ListMarker "9." [ref=e4670]
+          - text: "^"
+          - link "Jump up to:" [ref=e1282]
+            - text: "a"
+          - link [ref=e1284]
+            - text: "b"
+          - link "\"BSD license\"" [ref=e1289]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "27 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1294]
+          - ListMarker "10." [ref=e4686]
+          - text: "^"
+          - link "Jump up to:" [ref=e1296]
+            - text: "a"
+          - link [ref=e1298]
+            - text: "b"
+          - link "\"Chromium Terms and Conditions\"" [ref=e1303]
+          - text: "."
+          - link "Google Code" [ref=e1305]
+          - text: ". 2 September 2008. Archived from"
+          - link "the original" [ref=e1306]
+          - text: "on 22 October 2008"
+          - text: ". Retrieved"
+          - text: "27 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1310]
+          - ListMarker "11." [ref=e4705]
+          - link "Jump up" [ref=e1312]
+            - text: "^"
+          - link "\"928630 – chrome/chromium va-api support failing\"" [ref=e1317]
+          - text: "."
+          - text: "Bugs.Gentoo.org"
+          - text: ". Retrieved"
+          - text: "31 May"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1322]
+          - ListMarker "12." [ref=e4716]
+          - link "Jump up" [ref=e1324]
+            - text: "^"
+          - text: "Sawant, Sujay."
+          - link "\"Chrome vs Chromium: Core Differences\"" [ref=e1329]
+          - text: "."
+          - text: "BrowserStack"
+          - text: ". Retrieved"
+          - text: "24 October"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1334]
+          - ListMarker "13." [ref=e4728]
+          - link "Jump up" [ref=e1336]
+            - text: "^"
+          - link "\"How to update Chromium - Chromium\"" [ref=e1341]
+          - text: "."
+          - text: "Chromium Builds"
+          - text: ". Retrieved"
+          - text: "24 October"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1346]
+          - ListMarker "14." [ref=e4739]
+          - link "Jump up" [ref=e1348]
+            - text: "^"
+          - link "\"API Keys\"" [ref=e1353]
+          - text: "."
+          - text: "www.chromium.org"
+          - text: ". Retrieved"
+          - text: "24 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1358]
+          - ListMarker "15." [ref=e4750]
+          - link "Jump up" [ref=e1360]
+            - text: "^"
+          - text: "Fortuna, Andrea (24 September 2019)."
+          - link "\"How to install latest Widevine plugin on Chromium\"" [ref=e1365]
+          - text: "."
+          - text: "Andrea Fortuna"
+          - text: ". Retrieved"
+          - text: "24 October"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1370]
+          - ListMarker "16." [ref=e4762]
+          - link "Jump up" [ref=e1372]
+            - text: "^"
+          - link "\"FFmpeg Codec Enabler for Chromium\"" [ref=e1377]
+          - text: "."
+          - text: "Fluendo"
+          - text: ". Retrieved"
+          - text: "24 October"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1382]
+          - ListMarker "17." [ref=e4773]
+          - link "Jump up" [ref=e1384]
+            - text: "^"
+          - text: "Okafor, Daniel (12 July 2026)."
+          - link "\"Best Chromium Browsers 2026: Top Picks Compared\"" [ref=e1389]
+          - text: "."
+          - text: "Unanswered"
+          - text: ". Retrieved"
+          - text: "24 October"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1394]
+          - ListMarker "18." [ref=e4785]
+          - link "Jump up" [ref=e1396]
+            - text: "^"
+          - link "\"Crash Reports\"" [ref=e1401]
+          - text: "."
+          - text: "www.chromium.org"
+          - text: ". Retrieved"
+          - text: "24 October"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1406]
+          - ListMarker "19." [ref=e4796]
+          - link "Jump up" [ref=e1408]
+            - text: "^"
+          - text: "Dougerty, Conor (12 July 2015)."
+          - link "\"Sundar Pichai of Google Talks About Phone Intrusion\"" [ref=e1413]
+          - text: "."
+          - link "The New York Times" [ref=e1415]
+          - text: ". Archived from"
+          - link "the original" [ref=e1416]
+          - text: "on 19 July 2015"
+          - text: ". Retrieved"
+          - text: "25 April"
+          - text: "2019"
+          - text: "."
+          - text: "\""
+          - text: "There is a reason when we built Chrome we minimized everything to do with Chrome so that all you spent time on was the website you cared about at the given time. We wanted the users to focus on the co…"
+          - text: "\""
+        - listitem [ref=e1421]
+          - ListMarker "20." [ref=e4814]
+          - link "Jump up" [ref=e1423]
+            - text: "^"
+          - link "\"Google Chrome Terms of Service\"" [ref=e1428]
+          - text: "."
+          - text: "Google.com"
+          - text: ". Retrieved"
+          - text: "26 September"
+          - text: "2017"
+          - text: "."
+        - listitem [ref=e1433]
+          - ListMarker "21." [ref=e4825]
+          - text: "^"
+          - link "Jump up to:" [ref=e1435]
+            - text: "a"
+          - link [ref=e1437]
+            - text: "b"
+          - link "\"Intent to Explain: Demystifying the Blink Shipping Process\"" [ref=e1442]
+          - text: "."
+          - text: "Blog.Chromium.org"
+          - text: ". 12 November 2019"
+          - text: ". Retrieved"
+          - text: "27 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1447]
+          - ListMarker "22." [ref=e4842]
+          - text: "^"
+          - link "Jump up to:" [ref=e1449]
+            - text: "a"
+          - link [ref=e1451]
+            - text: "b"
+          - link "The Story behind Google Chrome" [ref=e1456]
+          - text: ". Google. 26 August 2008"
+          - text: ". Retrieved"
+          - text: "5 December"
+          - text: "2023"
+          - text: "–"
+          - text: "via YouTube."
+        - listitem [ref=e1462]
+          - ListMarker "23." [ref=e4859]
+          - text: "^"
+          - link "Jump up to:" [ref=e1464]
+            - text: "a"
+          - link [ref=e1466]
+            - text: "b"
+          - link [ref=e1468]
+            - text: "c"
+          - text: "Kosaka, Mariko."
+          - link "\"Inside look at modern web browser (part 1)\"" [ref=e1473]
+          - text: "."
+          - text: "Developer.Chrome.com"
+          - text: ". Retrieved"
+          - text: "1 December"
+          - text: "2023"
+          - text: "."
+        - listitem [ref=e1478]
+          - ListMarker "24." [ref=e4879]
+          - link "Jump up" [ref=e1480]
+            - text: "^"
+          - link "\"Multi-process Architecture\"" [ref=e1485]
+          - text: "."
+          - text: "Chromium.org"
+          - text: ". Retrieved"
+          - text: "18 November"
+          - text: "2023"
+          - text: "."
+        - listitem [ref=e1490]
+          - ListMarker "25." [ref=e4890]
+          - link "Jump up" [ref=e1492]
+            - text: "^"
+          - text: "Pilcher, Pat (13 July 2009)."
+          - link "\"Battle of the Browsers – Which Is Master of the Web?\"" [ref=e1498]
+          - text: "."
+          - text: "The Independent"
+          - text: ". London."
+          - link "Archived" [ref=e1500]
+          - text: "from the original on 15 May 2022."
+        - listitem [ref=e1502]
+          - ListMarker "26." [ref=e4901]
+          - text: "^"
+          - link "Jump up to:" [ref=e1504]
+            - text: "a"
+          - link [ref=e1506]
+            - text: "b"
+          - link "\"User Experience\"" [ref=e1511]
+          - text: "."
+          - text: "Dev.Chromium.org"
+          - text: ". 2009"
+          - text: ". Retrieved"
+          - text: "5 July"
+          - text: "2009"
+          - text: "."
+        - listitem [ref=e1516]
+          - ListMarker "27." [ref=e4918]
+          - text: "^"
+          - link "Jump up to:" [ref=e1518]
+            - text: "a"
+          - link [ref=e1520]
+            - text: "b"
+          - link [ref=e1522]
+            - text: "c"
+          - text: "Barth, Adam (3 April 2013)."
+          - link "\"Blink: A Rendering Engine for the Chromium Project\"" [ref=e1527]
+          - text: "."
+          - text: "Blog.Chromium.org"
+          - text: ". Retrieved"
+          - text: "12 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e1532]
+          - ListMarker "28." [ref=e4938]
+          - text: "^"
+          - link "Jump up to:" [ref=e1534]
+            - text: "a"
+          - link [ref=e1536]
+            - text: "b"
+          - text: "Bright, Peter (3 April 2013)."
+          - link "\"Google Going Its Own Way, Forking WebKit Rendering Engine\"" [ref=e1541]
+          - text: "."
+          - link "Ars Technica" [ref=e1543]
+          - text: "."
+          - link "Conde Nast" [ref=e1544]
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1548]
+          - ListMarker "29." [ref=e4957]
+          - link "Jump up" [ref=e1550]
+            - text: "^"
+          - link "\"Chromium Docs – Checking Out and Building Chromium for iOS\"" [ref=e1555]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "8 December"
+          - text: "2025"
+          - text: "."
+        - listitem [ref=e1560]
+          - ListMarker "30." [ref=e4968]
+          - text: "^"
+          - link "Jump up to:" [ref=e1562]
+            - text: "a"
+          - link [ref=e1564]
+            - text: "b"
+          - link "\"chrome/browser/ui - chromium/src.git - Git at Google\"" [ref=e1569]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "20 December"
+          - text: "2023"
+          - text: "."
+        - listitem [ref=e1574]
+          - ListMarker "31." [ref=e4984]
+          - link "Jump up" [ref=e1576]
+            - text: "^"
+          - link "\"third_party - chromium/src.git - Git at Google\"" [ref=e1581]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "27 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1586]
+          - ListMarker "32." [ref=e4995]
+          - link "Jump up" [ref=e1588]
+            - text: "^"
+          - text: "Jansens, Dana (12 January 2023)."
+          - link "\"Supporting the Use of Rust in the Chromium Project\"" [ref=e1593]
+          - text: "."
+          - text: "Security.GoogleBlog.com"
+          - text: ". Google"
+          - text: ". Retrieved"
+          - text: "13 January"
+          - text: "2023"
+          - text: "."
+        - listitem [ref=e1598]
+          - ListMarker "33." [ref=e5008]
+          - link "Jump up" [ref=e1600]
+            - text: "^"
+          - link "\"Rust in Chromium\"" [ref=e1605]
+          - text: "."
+          - text: "Chromium.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "2 December"
+          - text: "2023"
+          - text: "."
+        - listitem [ref=e1610]
+          - ListMarker "34." [ref=e5019]
+          - link "Jump up" [ref=e1612]
+            - text: "^"
+          - link "\"gn - Git at Google\"" [ref=e1617]
+          - text: "."
+          - text: "Gn.GoogleSource.com"
+          - text: ". Retrieved"
+          - text: "3 December"
+          - text: "2023"
+          - text: "."
+        - listitem [ref=e1622]
+          - ListMarker "35." [ref=e5030]
+          - link "Jump up" [ref=e1624]
+            - text: "^"
+          - link "\"Chromium Bug Tracking System\"" [ref=e1629]
+          - text: "."
+          - text: "Bugs.Chromium.org"
+          - text: ". Retrieved"
+          - text: "28 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1634]
+          - ListMarker "36." [ref=e5041]
+          - link "Jump up" [ref=e1636]
+            - text: "^"
+          - link "\"Tour of the Chromium Continuous Integration Console\"" [ref=e1641]
+          - text: "."
+          - text: "Dev.Chromium.org"
+          - text: ". Retrieved"
+          - text: "26 April"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e1646]
+          - ListMarker "37." [ref=e5052]
+          - link "Jump up" [ref=e1648]
+            - text: "^"
+          - text: "Frysinger, Mike (14 March 2014)."
+          - link "\"Version Numbers\"" [ref=e1653]
+          - text: "."
+          - text: "The Chromium Projects"
+          - text: ". Retrieved"
+          - text: "1 May"
+          - text: "2015"
+          - text: "."
+        - listitem [ref=e1658]
+          - ListMarker "38." [ref=e5064]
+          - link "Jump up" [ref=e1660]
+            - text: "^"
+          - text: "LaForge, Anthony (16 December 2010)."
+          - link "\"Chrome Release Cycle\"" [ref=e1665]
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "–"
+          - text: "via"
+          - link "Google Docs" [ref=e1669]
+          - text: "."
+        - listitem [ref=e1671]
+          - ListMarker "39." [ref=e5078]
+          - link "Jump up" [ref=e1673]
+            - text: "^"
+          - text: "Paul, Ryan (2 September 2008)."
+          - link "\"Google Unveils Chrome Source Code and Linux Port\"" [ref=e1678]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1683]
+          - ListMarker "40." [ref=e5091]
+          - link "Jump up" [ref=e1685]
+            - text: "^"
+          - text: "Paul, Ryan (11 December 2008)."
+          - link "\"Google Releases Chrome 1.0\"" [ref=e1690]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1695]
+          - ListMarker "41." [ref=e5104]
+          - link "Jump up" [ref=e1697]
+            - text: "^"
+          - text: "Paul, Ryan (27 May 2009)."
+          - link "\"Hands On: Google Chromium Browser Alpha for Linux\"" [ref=e1702]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1707]
+          - ListMarker "42." [ref=e5117]
+          - link "Jump up" [ref=e1709]
+            - text: "^"
+          - text: "Paul, Ryan (5 June 2009)."
+          - link "\"Google Releases Chrome Preview for Mac OS X and Linux\"" [ref=e1714]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1719]
+          - ListMarker "43." [ref=e5130]
+          - link "Jump up" [ref=e1721]
+            - text: "^"
+          - text: "Paul, Ryan (8 July 2009)."
+          - link "\"Google Chromium Gains Native Theming Support on Linux\"" [ref=e1726]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1731]
+          - ListMarker "44." [ref=e5143]
+          - link "Jump up" [ref=e1733]
+            - text: "^"
+          - text: "Smith, Mike; Grunberg, Karen (4 June 2009)."
+          - link "\"Danger: Mac and Linux builds available\"" [ref=e1738]
+          - text: "."
+          - text: "Blog.Chromium.org"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1743]
+          - ListMarker "45." [ref=e5155]
+          - link "Jump up" [ref=e1745]
+            - text: "^"
+          - text: "Paul, Ryan (16 September 2009)."
+          - link "\"Chrome 3 Out, JavaScript Performance Increased 150% Since v1\"" [ref=e1750]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1755]
+          - ListMarker "46." [ref=e5168]
+          - link "Jump up" [ref=e1757]
+            - text: "^"
+          - text: "Gruener, Wolfgang (July 2010)."
+          - link "\"Overview: Chrome 6, The Naked Browser\"" [ref=e1762]
+          - text: ". Archived from"
+          - link "the original" [ref=e1763]
+          - text: "on 6 April 2012"
+          - text: ". Retrieved"
+          - text: "14 July"
+          - text: "2010"
+          - text: "."
+        - listitem [ref=e1767]
+          - ListMarker "47." [ref=e5181]
+          - link "Jump up" [ref=e1769]
+            - text: "^"
+          - text: "Nakano, Chelsi (August 2010)."
+          - link "\"Chromium 7 Has Arrived and It's Not That Awesome\"" [ref=e1774]
+          - text: ". Retrieved"
+          - text: "20 August"
+          - text: "2010"
+          - text: "."
+        - listitem [ref=e1778]
+          - ListMarker "48." [ref=e5191]
+          - link "Jump up" [ref=e1780]
+            - text: "^"
+          - text: "Gruener, Wolfgang (August 2010)."
+          - link "\"First Look: Google Increases Graphics Performance With Chrome 7\"" [ref=e1785]
+          - text: ". Archived from"
+          - link "the original" [ref=e1786]
+          - text: "on 24 July 2012"
+          - text: ". Retrieved"
+          - text: "20 August"
+          - text: "2010"
+          - text: "."
+        - listitem [ref=e1790]
+          - ListMarker "49." [ref=e5204]
+          - text: "^"
+          - link "Jump up to:" [ref=e1792]
+            - text: "a"
+          - link [ref=e1794]
+            - text: "b"
+          - text: "Gruener, Wolfgang (October 2010)."
+          - link "\"A Preview of Chrome 8: Clouds Ahead\"" [ref=e1799]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1801]
+          - text: "on 24 July 2012"
+          - text: ". Retrieved"
+          - text: "14 October"
+          - text: "2010"
+          - text: "."
+        - listitem [ref=e1805]
+          - ListMarker "50." [ref=e5224]
+          - link "Jump up" [ref=e1807]
+            - text: "^"
+          - text: "Bakke, Kurt (November 2010)."
+          - link "\"Google's Next Big Browser Play: Prerendering and False Start?\"" [ref=e1812]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1814]
+          - text: "on 24 July 2012"
+          - text: ". Retrieved"
+          - text: "23 October"
+          - text: "2010"
+          - text: "."
+        - listitem [ref=e1818]
+          - ListMarker "51." [ref=e5239]
+          - link "Jump up" [ref=e1820]
+            - text: "^"
+          - text: "Schuh, Justin; Pizano, Carlos (December 2010)."
+          - link "\"Rolling Out a Sandbox for Adobe Flash Player\"" [ref=e1825]
+          - text: "."
+          - text: "Blog.Chromium.org"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1830]
+          - ListMarker "52." [ref=e5251]
+          - link "Jump up" [ref=e1832]
+            - text: "^"
+          - text: "Gruener, Wolfgang (February 2011)."
+          - link "\"Chrome 9 and 11: Instant Search, More Speed\"" [ref=e1837]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1839]
+          - text: "on 18 October 2012"
+          - text: ". Retrieved"
+          - text: "6 February"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1843]
+          - ListMarker "53." [ref=e5266]
+          - link "Jump up" [ref=e1845]
+            - text: "^"
+          - text: "Protalinski, Emil (16 March 2011)."
+          - link "\"Google Chrome and Chromium to get new logos\"" [ref=e1850]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Retrieved"
+          - text: "10 December"
+          - text: "2017"
+          - text: "."
+        - listitem [ref=e1855]
+          - ListMarker "54." [ref=e5278]
+          - link "Jump up" [ref=e1857]
+            - text: "^"
+          - text: "Gruener, Wolfgang (February 2011)."
+          - link "\"Google May Kill Chrome URL Bar\"" [ref=e1862]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1864]
+          - text: "on 26 March 2013"
+          - text: ". Retrieved"
+          - text: "6 February"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1868]
+          - ListMarker "55." [ref=e5293]
+          - link "Jump up" [ref=e1870]
+            - text: "^"
+          - text: "Gruener, Wolfgang (August 2011)."
+          - link "\"Google Shelves Hidden Location Bar\"" [ref=e1875]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1877]
+          - text: "on 6 April 2012"
+          - text: ". Retrieved"
+          - text: "9 August"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1881]
+          - ListMarker "56." [ref=e5308]
+          - link "Jump up" [ref=e1883]
+            - text: "^"
+          - text: "Gruener, Wolfgang (March 2011)."
+          - link "\"Google Chrome in 2011: The Biggest Loser?\"" [ref=e1888]
+          - text: ". Archived from"
+          - link "the original" [ref=e1889]
+          - text: "on 18 August 2012"
+          - text: ". Retrieved"
+          - text: "27 March"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1893]
+          - ListMarker "57." [ref=e5321]
+          - link "Jump up" [ref=e1895]
+            - text: "^"
+          - text: "Shankland, Stephen (March 2011)."
+          - link "\"Google Working to Reverse Chrome Bloat\"" [ref=e1900]
+          - text: "."
+          - text: "CNET"
+          - text: ". Ziff Davis"
+          - text: ". Retrieved"
+          - text: "27 March"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1905]
+          - ListMarker "58." [ref=e5334]
+          - link "Jump up" [ref=e38]
+            - text: "^"
+          - text: "Gruener, Wolfgang (April 2011)."
+          - link "\"Google Preps Huge UI Update For Chrome\"" [ref=e1911]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1913]
+          - text: "on 6 April 2012"
+          - text: ". Retrieved"
+          - text: "20 April"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1917]
+          - ListMarker "59." [ref=e5349]
+          - link "Jump up" [ref=e1919]
+            - text: "^"
+          - text: "Paul, Ryan (9 June 2011)."
+          - link "\"Chrome 12 Arrives with Security, Rendering Improvements\"" [ref=e1924]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1929]
+          - ListMarker "60." [ref=e5362]
+          - link "Jump up" [ref=e1931]
+            - text: "^"
+          - text: "Bailey, Dan (May 2011)."
+          - link "\"Google Trims Fat From Chrome\"" [ref=e1936]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1938]
+          - text: "on 6 April 2012"
+          - text: ". Retrieved"
+          - text: "5 May"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1942]
+          - ListMarker "61." [ref=e5377]
+          - link "Jump up" [ref=e1944]
+            - text: "^"
+          - text: "Paul, Ryan (19 May 2011)."
+          - link "\"Chrome 13 Introduces Experimental Hidden Nav Bar Option\"" [ref=e1949]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1954]
+          - ListMarker "62." [ref=e5390]
+          - link "Jump up" [ref=e1956]
+            - text: "^"
+          - text: "Gruener, Wolfgang (May 2011)."
+          - link "\"Google Is Serious: You Can Kill Chrome's URL Bar\"" [ref=e1961]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1963]
+          - text: "on 19 April 2012"
+          - text: ". Retrieved"
+          - text: "19 May"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1967]
+          - ListMarker "63." [ref=e5405]
+          - link "Jump up" [ref=e1969]
+            - text: "^"
+          - text: "Bailey, Dan (June 2011)."
+          - link "\"No More Updates for Firefox 4, Chromium 14 Released\"" [ref=e1974]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e1976]
+          - text: "on 6 April 2012"
+          - text: ". Retrieved"
+          - text: "3 June"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e1980]
+          - ListMarker "64." [ref=e5420]
+          - link "Jump up" [ref=e1982]
+            - text: "^"
+          - text: "Paul, Ryan (16 September 2011)."
+          - link "\"Chrome 14 Arrives with Improved Lion Support and NaCl\"" [ref=e1987]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e1992]
+          - ListMarker "65." [ref=e5433]
+          - link "Jump up" [ref=e1994]
+            - text: "^"
+          - text: "Bailey, Dan (September 2011)."
+          - link "\"3D Web Browsing Sneaks into Google Chrome\"" [ref=e1999]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e2001]
+          - text: "on 18 August 2012"
+          - text: ". Retrieved"
+          - text: "19 September"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e2005]
+          - ListMarker "66." [ref=e5448]
+          - link "Jump up" [ref=e2007]
+            - text: "^"
+          - text: "Bailey, Dan (September 2011)."
+          - link "\"Google to Switch Chromium for Mac Graphics to Skia\"" [ref=e2012]
+          - text: "."
+          - text: "Conceivably Tech"
+          - text: ". Archived from"
+          - link "the original" [ref=e2014]
+          - text: "on 16 June 2012"
+          - text: ". Retrieved"
+          - text: "19 September"
+          - text: "2011"
+          - text: "."
+        - listitem [ref=e2018]
+          - ListMarker "67." [ref=e5463]
+          - link "Jump up" [ref=e2020]
+            - text: "^"
+          - text: "Mathias, Raz (15 May 2012)."
+          - link "\"Keeping tabs on your tabs\"" [ref=e2025]
+          - text: ". Retrieved"
+          - text: "15 May"
+          - text: "2012"
+          - text: "."
+        - listitem [ref=e2029]
+          - ListMarker "68." [ref=e5473]
+          - link "Jump up" [ref=e2031]
+            - text: "^"
+          - text: "Paul, Ryan (16 May 2012)."
+          - link "\"Hands-On with the New Tab Synchronization Feature in Chrome 19\"" [ref=e2036]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e2041]
+          - ListMarker "69." [ref=e5486]
+          - link "Jump up" [ref=e2043]
+            - text: "^"
+          - text: "Grunberg, Karen (31 July 2012)."
+          - link "\"Stable Channel Release\"" [ref=e2048]
+          - text: ". Retrieved"
+          - text: "31 July"
+          - text: "2012"
+          - text: "."
+        - listitem [ref=e2052]
+          - ListMarker "70." [ref=e5496]
+          - link "Jump up" [ref=e2054]
+            - text: "^"
+          - text: "Paul, Ryan (31 July 2012)."
+          - link "\"Chrome 21 Launches with Webcam API and Retina Mac Support\"" [ref=e2059]
+          - text: "."
+          - text: "Ars Technica"
+          - text: ". Conde Nast"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e2064]
+          - ListMarker "71." [ref=e5509]
+          - link "Jump up" [ref=e2066]
+            - text: "^"
+          - text: "Grunberg, Karen (6 November 2012)."
+          - link "\"Stable Channel Release and Beta Channel\"" [ref=e2071]
+          - text: "."
+          - text: "Chrome Releases"
+          - text: "."
+          - link "Google" [ref=e2073]
+          - text: ". Retrieved"
+          - text: "6 November"
+          - text: "2012"
+          - text: "."
+        - listitem [ref=e2077]
+          - ListMarker "72." [ref=e5523]
+          - link "Jump up" [ref=e2079]
+            - text: "^"
+          - link "\"Issue 11125002: Add QuicFramer and Friends\"" [ref=e2084]
+          - text: "."
+          - text: "ChromiumCodeReview.appspot.com"
+          - text: ". 12 October 2012"
+          - text: ". Retrieved"
+          - text: "25 December"
+          - text: "2020"
+          - text: "."
+        - listitem [ref=e2089]
+          - ListMarker "73." [ref=e5535]
+          - link "Jump up" [ref=e2091]
+            - text: "^"
+          - text: "Cho, Eddie (20 August 2013)."
+          - link "\"Chrome 29 Adds a Reset Button\"" [ref=e2096]
+          - text: "."
+          - text: "CNET"
+          - text: ". Ziff Davis. Archived from"
+          - link "the original" [ref=e2098]
+          - text: "on 8 April 2014."
+        - listitem [ref=e2100]
+          - ListMarker "74." [ref=e5546]
+          - link "Jump up" [ref=e2102]
+            - text: "^"
+          - text: "Grunberg, Karen; Xie, Daniel (14 January 2014)."
+          - link "\"Stable Channel Update\"" [ref=e2107]
+          - text: "."
+          - text: "GoogleChromeReleases.Blogspot.ca"
+          - text: "."
+          - link "Archived" [ref=e2109]
+          - text: "from the original on 16 January 2014"
+          - text: ". Retrieved"
+          - text: "14 January"
+          - text: "2014"
+          - text: "."
+        - listitem [ref=e2113]
+          - ListMarker "75." [ref=e5561]
+          - link "Jump up" [ref=e2115]
+            - text: "^"
+          - link "\"Google Chrome Browser – New Material Design – 10 Years Anniversary\"" [ref=e2120]
+          - text: "."
+          - text: "TehnoBlog.org"
+          - text: ". 7 September 2018."
+          - link "Archived" [ref=e2122]
+          - text: "from the original on 9 March 2024."
+        - listitem [ref=e2124]
+          - ListMarker "76." [ref=e5571]
+          - link "Jump up" [ref=e2126]
+            - text: "^"
+          - text: "Bradbury, Danny (6 December 2018)."
+          - link "\"Chrome 71 Stomps on Abusive Advertising\"" [ref=e2131]
+          - text: "."
+          - text: "NakedSecurity.Sophos.com"
+          - text: ". Archived from"
+          - link "the original" [ref=e2133]
+          - text: "on 9 December 2018."
+        - listitem [ref=e2135]
+          - ListMarker "77." [ref=e5582]
+          - link "Jump up" [ref=e2137]
+            - text: "^"
+          - text: "Eisinger, Jochen (15 January 2021)."
+          - link "\"Limiting private API availability in Chromium\"" [ref=e2142]
+          - text: "."
+          - text: "Blog.Chromium.org"
+          - text: ". Retrieved"
+          - text: "20 March"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e2147]
+          - ListMarker "78." [ref=e5594]
+          - link "Jump up" [ref=e2149]
+            - text: "^"
+          - text: "Weatherbed, Jess (8 February 2021)."
+          - link "\"Google Chrome will no longer support some older processors\"" [ref=e2154]
+          - text: "."
+          - link "TechRadar" [ref=e2156]
+          - text: "."
+          - link "Archived" [ref=e2157]
+          - text: "from the original on 11 February 2021"
+          - text: ". Retrieved"
+          - text: "16 February"
+          - text: "2021"
+          - text: "."
+        - listitem [ref=e2161]
+          - ListMarker "79." [ref=e5609]
+          - link "Jump up" [ref=e2163]
+            - text: "^"
+          - link "\"Chrome browser system requirements\"" [ref=e2168]
+          - text: "."
+          - text: "Chrome Enterprise and Education Help"
+          - text: ". Retrieved"
+          - text: "10 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e2173]
+          - ListMarker "80." [ref=e5620]
+          - link "Jump up" [ref=e2175]
+            - text: "^"
+          - text: "Nakutavičiūtė, Jomilė (7 June 2019)."
+          - link "\"What Are the Best Chrome Based Browsers?\"" [ref=e2180]
+          - text: "."
+          - link "NordVPN" [ref=e2182]
+          - text: ". Nord Security"
+          - text: ". Retrieved"
+          - text: "8 September"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e2186]
+          - ListMarker "81." [ref=e5633]
+          - link "Jump up" [ref=e2188]
+            - text: "^"
+          - link "\"Chromium-Based Browsers\"" [ref=e2193]
+          - text: "."
+          - text: "AlternativeTo"
+          - text: "."
+        - listitem [ref=e2196]
+          - ListMarker "82." [ref=e5641]
+          - link "Jump up" [ref=e2198]
+            - text: "^"
+          - link "\"10 Best Chromium-Based Browsers 2024\"" [ref=e2203]
+          - text: "."
+          - text: "BrowserScan"
+          - text: ". Retrieved"
+          - text: "4 October"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e2208]
+          - ListMarker "83." [ref=e5652]
+          - link "Jump up" [ref=e2210]
+            - text: "^"
+          - link "\"16 Best Chromium Browsers 2024 [Ranked & Reviewed]\"" [ref=e2215]
+          - text: ". Alvaro Trigo. 25 November 2022"
+          - text: ". Retrieved"
+          - text: "4 October"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e2221]
+          - ListMarker "84." [ref=e5666]
+          - link "Jump up" [ref=e2223]
+            - text: "^"
+          - text: "Wallen, Jack (15 November 2026)."
+          - link "\"I tested Dia browser – it beats Chrome's built-in Gemini tool in one big way\"" [ref=e2228]
+          - text: ". ZDNET"
+          - text: ". Retrieved"
+          - text: "15 December"
+          - text: "2026"
+          - text: "."
+        - listitem [ref=e2232]
+          - ListMarker "85." [ref=e5677]
+          - link "Jump up" [ref=e2234]
+            - text: "^"
+          - link "\"What Is Nwjs In Task Manager\"" [ref=e2239]
+          - text: ". Retrieved"
+          - text: "15 July"
+          - text: "2025"
+          - text: "."
+        - listitem [ref=e2243]
+          - ListMarker "86." [ref=e5686]
+          - link "Jump up" [ref=e2245]
+            - text: "^"
+          - link "\"NW.js Web-Based Desktop Application Development\"" [ref=e2250]
+          - text: ". Retrieved"
+          - text: "15 July"
+          - text: "2025"
+          - text: "."
+        - listitem [ref=e2254]
+          - ListMarker "87." [ref=e5695]
+          - link "Jump up" [ref=e2256]
+            - text: "^"
+          - link "\"Qt WebEngine Overview - Qt WebEngine 5.11\"" [ref=e2261]
+          - text: "."
+          - text: "doc.qt.io"
+          - text: ". Retrieved"
+          - text: "9 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e2266]
+          - ListMarker "88." [ref=e5706]
+          - link "Jump up" [ref=e2268]
+            - text: "^"
+          - text: "Hildenbrand, Jerry (23 March 2021)."
+          - link "\"What Is the Android System WebView and Why Do So Many Apps Depend on It?\"" [ref=e2273]
+          - text: "."
+          - text: "AndroidCentral.com"
+          - text: ". Retrieved"
+          - text: "9 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e2278]
+          - ListMarker "89." [ref=e5718]
+          - link "Jump up" [ref=e2280]
+            - text: "^"
+          - link "\"Introduction to Microsoft Edge WebView2\"" [ref=e2285]
+          - text: "."
+          - text: "Learn.Microsoft.com"
+          - text: ". Retrieved"
+          - text: "9 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e2290]
+          - ListMarker "90." [ref=e5729]
+          - link "Jump up" [ref=e2292]
+            - text: "^"
+          - link "\"Open Source - Spotify\"" [ref=e2297]
+          - text: ". Retrieved"
+          - text: "1 December"
+          - text: "2023"
+          - text: "."
+          - text: "\""
+          - text: "Here are the sources to the great Chromium Embedded Framework that is used by the Spotify Desktop client."
+          - text: "\""
+        - listitem [ref=e2302]
+          - ListMarker "91." [ref=e5741]
+          - link "Jump up" [ref=e2304]
+            - text: "^"
+          - text: "Betts, Anaïs (25 October 2016)."
+          - link "\"Building Hybrid Applications with Electron\"" [ref=e2309]
+          - text: "."
+          - text: "Slack Engineering"
+          - text: ". Slack"
+          - text: ". Retrieved"
+          - text: "1 December"
+          - text: "2023"
+          - text: "."
+    - region "External links" [ref=e2314]
+      - heading "External links" [level=2] [ref=e2315]
+      - link "edit" [ref=e5759]
+      - link "Wikimedia Commons logo" [ref=e5768]
+        - image "Wikimedia Commons logo" [ref=e5769]
+      - text: "Wikimedia Commons has media related to"
+      - link "Chromium (web browser)" [ref=e5772]
+      - text: "."
+      - list [ref=e2318]
+        - listitem [ref=e2319]
+          - ListMarker "•" [ref=e5777]
+          - link "Official website" [ref=e5779]
+          - link "Edit this at Wikidata" [ref=e5784]
+            - image "Edit this at Wikidata" [ref=e5785]
+      - navigation "Timeline of web browsers" [ref=e2322]
+        - table [ref=e5786]
+          - row [ref=e5788]
+            - columnheader "[show] v · t · e Timeline of web browsers" [ref=e5789]
+              - button "[show]" [ref=e12037]
+              - list [ref=e5793]
+                - listitem [ref=e5794]
+                  - link "v" [ref=e5795]
+                    - Abbr "View this template" [ref=e5796]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e5799]
+                  - link "t" [ref=e5800]
+                    - Abbr "Discuss this template" [ref=e5801]
+                  - text: "·"
+                - listitem [ref=e5804]
+                  - link "e" [ref=e5805]
+                    - Abbr "Edit this template" [ref=e5806]
+              - link "Timeline" [ref=e5808]
+              - link "web browsers" [ref=e5811]
+          - row [ref=e5813]
+          - row [ref=e5847]
+          - row [ref=e6114]
+          - row [ref=e6331]
+          - row [ref=e6771]
+          - row [ref=e7030]
+      - navigation "Web browsers" [ref=e2331]
+        - table [ref=e7142]
+          - row [ref=e7144]
+            - columnheader "[show] v · t · e Web browsers" [ref=e7145]
+              - button "[show]" [ref=e12042]
+              - list [ref=e7150]
+                - listitem [ref=e7151]
+                  - link "v" [ref=e7152]
+                    - Abbr "View this template" [ref=e7153]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e7156]
+                  - link "t" [ref=e7157]
+                    - Abbr "Discuss this template" [ref=e7158]
+                  - text: "·"
+                - listitem [ref=e7161]
+                  - link "e" [ref=e7162]
+                    - Abbr "Edit this template" [ref=e7163]
+              - link "Web browsers" [ref=e7165]
+          - row [ref=e7167]
+          - row [ref=e7266]
+          - row [ref=e7529]
+          - row [ref=e7850]
+      - navigation "Google free and open-source software" [ref=e2337]
+        - table [ref=e7867]
+          - row [ref=e7869]
+            - columnheader "[show] v · t · e Google free and open-source software" [ref=e7870]
+              - button "[show]" [ref=e12047]
+              - list [ref=e7875]
+                - listitem [ref=e7876]
+                  - link "v" [ref=e7877]
+                    - Abbr "View this template" [ref=e7878]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e7881]
+                  - link "t" [ref=e7882]
+                    - Abbr "Discuss this template" [ref=e7883]
+                  - text: "·"
+                - listitem [ref=e7886]
+                  - link "e" [ref=e7887]
+                    - Abbr "Edit this template" [ref=e7888]
+              - link "Google" [ref=e7890]
+          - row [ref=e7893]
+          - row [ref=e8111]
+      - navigation "Google" [ref=e2340]
+        - table [ref=e8137]
+          - row [ref=e8139]
+            - columnheader "[show] v · t · e Google" [ref=e8140]
+              - button "[show]" [ref=e12052]
+              - list [ref=e8145]
+                - listitem [ref=e8146]
+                  - link "v" [ref=e8147]
+                    - Abbr "View this template" [ref=e8148]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e8151]
+                  - link "t" [ref=e8152]
+                    - Abbr "Discuss this template" [ref=e8153]
+                  - text: "·"
+                - listitem [ref=e8156]
+                  - link "e" [ref=e8157]
+                    - Abbr "Edit this template" [ref=e8158]
+              - link "Google" [ref=e8160]
+          - row [ref=e8162]
+          - row [ref=e8168]
+          - row [ref=e9075]
+          - row [ref=e9969]
+          - row [ref=e10819]
+          - row [ref=e11126]
+          - row [ref=e11326]
+          - row [ref=e11728]
+      - navigation "Portals" [ref=e2351]
+        - link "Portals" [ref=e11751]
+        - text: ":"
+        - list [ref=e11754]
+          - listitem [ref=e11755]
+            - link "Free and open-source software" [ref=e11761]
+          - listitem [ref=e11763]
+            - link "icon" [ref=e11766]
+              - image "icon" [ref=e11767]
+            - link "Internet" [ref=e11769]
+          - listitem [ref=e11771]
+            - link "icon" [ref=e11774]
+              - image "icon" [ref=e11775]
+            - link "Linux" [ref=e11777]
+    - link "Categories" [ref=e11786]
+    - text: ":"
+    - list [ref=e11789]
+      - listitem [ref=e11790]
+        - link "2008 software" [ref=e11791]
+      - listitem [ref=e11793]
+        - link "Cloud clients" [ref=e11794]
+      - listitem [ref=e11796]
+        - link "Cross-platform free software" [ref=e11797]
+      - listitem [ref=e11799]
+        - link "Free and open-source Android software" [ref=e11800]
+      - listitem [ref=e11802]
+        - link "Free software programmed in C++" [ref=e11803]
+      - listitem [ref=e11805]
+        - link "Free web browsers" [ref=e11806]
+      - listitem [ref=e11808]
+        - link "Google Chrome" [ref=e11809]
+      - listitem [ref=e11811]
+        - link "Google software" [ref=e11812]
+      - listitem [ref=e11814]
+        - link "MacOS web browsers" [ref=e11815]
+      - listitem [ref=e11817]
+        - link "Portable software" [ref=e11818]
+      - listitem [ref=e11820]
+        - link "Software based on WebKit" [ref=e11821]
+      - listitem [ref=e11823]
+        - link "Software that uses FFmpeg" [ref=e11824]
+      - listitem [ref=e11826]
+        - link "Software using the BSD license" [ref=e11827]
+      - listitem [ref=e11829]
+        - link "Windows web browsers" [ref=e11830]
+- contentinfo [ref=e2369]
+  - list [ref=e2370]
+    - listitem [ref=e2371]
+      - text: "This page was last edited on 21 December 2026, at 18:17"
+      - text: "(UTC)"
+      - text: "."
+    - listitem [ref=e2372]
+      - text: "Page was rendered with"
+      - link "Parsoid" [ref=e11873]
+      - text: "."
+    - listitem [ref=e2373]
+      - text: "Text is available under the"
+      - link "Creative Commons Attribution-ShareAlike 4.0 License" [ref=e11877]
+      - text: "; additional terms may apply. By using this site, you agree to the"
+      - link "Terms of Use" [ref=e11880]
+      - text: "and"
+      - link "Privacy Policy" [ref=e11883]
+      - text: ". Wikipedia® is a registered trademark of the"
+      - link "Wikimedia Foundation, Inc." [ref=e11886]
+      - text: ", a non-profit organization."
+  - list [ref=e2374]
+    - listitem [ref=e2375]
+      - link "Privacy policy" [ref=e11889]
+    - listitem [ref=e2376]
+      - link "About Wikipedia" [ref=e11891]
+    - listitem [ref=e2377]
+      - link "Disclaimers" [ref=e11893]
+    - listitem [ref=e2378]
+      - link "Contact Wikipedia" [ref=e11895]
+    - listitem [ref=e2379]
+      - link "Legal & safety contacts" [ref=e11897]
+    - listitem [ref=e2380]
+      - link "Code of Conduct" [ref=e11899]
+    - listitem [ref=e2381]
+      - link "Developers" [ref=e11901]
+    - listitem [ref=e2382]
+      - link "Statistics" [ref=e11903]
+    - listitem [ref=e2383]
+      - link "Cookie statement" [ref=e11905]
+    - listitem [ref=e2384]
+      - link "Mobile view" [ref=e11907]
+  - list [ref=e2385]
+    - listitem [ref=e2386]
+      - link "Wikimedia Foundation" [ref=e11909]
+        - image "Wikimedia Foundation" [ref=e11912]
+    - listitem [ref=e2387]
+      - link "Powered by MediaWiki" [ref=e11913]
+        - image "Powered by MediaWiki" [ref=e11916]
+- list [ref=e11969]

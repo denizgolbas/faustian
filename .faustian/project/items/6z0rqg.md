@@ -55,3 +55,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] REL-1.6: Throttled to 1 Mbit/s, the app notice shows MB, rate and ETA within 1 s, and Pause/Cancel work. Quitting at 60% resumes at the next start. `faustian update apply --json` streams `update.progress`. Metered networks wait or ask.
 - [ ] Güncelleme kanalı (kararlı / beta) Ayarlar'dan ve `faustian update channel` ile seçiliyor; kullanılan kanal Hakkında'da ve `faustian update status`'ta görünüyor (test)
 - [ ] Güncelleme denetim aralığı (6 sa) ve denetim açık/kapalı limit kaydında (test)
+
+- **wbs1te incelemesinden şart (24 Aralık 2026):** delta uygulama sembolik bağ üzerinden yazmamalı (hedef yolun her parçası denetlenir), ve delta arşivi imzalı feed ile bağlanmalı (feed, delta dosyasının özetini taşır; özet tutmayan delta uygulanmaz). Ayrıntı: PR #122 inceleme yorumu.

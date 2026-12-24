@@ -1,0 +1,103 @@
+{
+ "scenario": "cut",
+ "size": 39358506,
+ "runs": [
+  {
+   "events": 417,
+   "progress_events": 404,
+   "first_progress_ms": 0,
+   "first_byte_ms": 1022,
+   "max_gap_ms": 263,
+   "median_gap_ms": 200,
+   "p99_gap_ms": 219,
+   "gaps_over_250ms": 1,
+   "last_done": 39358506,
+   "received": 39358506,
+   "retries": 10,
+   "last_phase": "staged",
+   "duration_ms": 80939,
+   "peak_rate_bps": 6847337,
+   "progress_events_in_first_second": 5,
+   "resumed": 0,
+   "retry_reasons": [
+    {
+     "t_ms": 46528,
+     "chunk": 3,
+     "reason": "read: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof",
+     "backoff_ms": 1000
+    },
+    {
+     "t_ms": 46528,
+     "chunk": 2,
+     "reason": "read: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof",
+     "backoff_ms": 1000
+    },
+    {
+     "t_ms": 47530,
+     "chunk": 3,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 2000
+    },
+    {
+     "t_ms": 47530,
+     "chunk": 2,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 2000
+    },
+    {
+     "t_ms": 49553,
+     "chunk": 3,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 4000
+    },
+    {
+     "t_ms": 49553,
+     "chunk": 2,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 4000
+    },
+    {
+     "t_ms": 53565,
+     "chunk": 3,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 8000
+    },
+    {
+     "t_ms": 53565,
+     "chunk": 2,
+     "reason": "connect: tunnel error: unexpected end of file",
+     "backoff_ms": 8000
+    },
+    {
+     "t_ms": 61590,
+     "chunk": 3,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 16000
+    },
+    {
+     "t_ms": 61590,
+     "chunk": 2,
+     "reason": "connect: Connection reset by peer (os error 54)",
+     "backoff_ms": 16000
+    }
+   ]
+  }
+ ],
+ "sha256_ok": true,
+ "lost_bytes": 0,
+ "lost_mib": 0.0,
+ "proxy_down_bytes": 39496607,
+ "proxy_overhead_and_lost_mib": 0.132,
+ "netem": [
+  {
+   "down": 19682734,
+   "netem": "cut-start",
+   "t_ms": 46756
+  },
+  {
+   "down": 19682734,
+   "netem": "cut-end",
+   "t_ms": 66757
+  }
+ ]
+}

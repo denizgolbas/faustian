@@ -3,3 +3,5 @@
 {"at":"2026-12-24T07:54:00Z","by":"agent Planlayıcı","kind":"edit","fields":["description","flags"]}
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","description","criteria"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at":"2026-12-24T17:36:25Z","by":"agent Fırtına Murat","kind":"edit","fields":["status","owner","account","draft"]}
+{"at":"2026-12-24T18:04:35Z","by":"agent Fırtına Murat","kind":"edit","fields":["status","pr","criteria"]}

@@ -1,0 +1,36 @@
+name: faustian-listen
+
+# Voice mode's on-device speech helper (helpers/faustian-listen): built for arm64 and x86_64 (and
+# universal), and its code signing identifier must stay dev.faustian.listen after the release-style
+# re-sign (hardened runtime, no -i, renamed), or macOS would ask the owner for the microphone again
+# after every update. Item 2f13h8 / SES-06. Free GitHub-hosted runner; runs only when the helper
+# changes. v3 lives on the v3 branch.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [v3]
+    paths:
+      - 'helpers/faustian-listen/**'
+      - '.github/workflows/faustian-listen.yml'
+  push:
+    branches: [v3]
+    paths:
+      - 'helpers/faustian-listen/**'
+      - '.github/workflows/faustian-listen.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-identity:
+    # DictationTranscriber needs the macOS 26 SDK (Xcode 26).
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Toolchain
+        run: |
+          xcrun swiftc --version
+          xcrun --show-sdk-version
+      - name: Build both architectures and check the identifier survives re-signing
+        run: helpers/faustian-listen/check-identity.sh

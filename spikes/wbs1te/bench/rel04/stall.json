@@ -1,0 +1,55 @@
+{
+ "scenario": "stall",
+ "size": 39358506,
+ "runs": [
+  {
+   "events": 271,
+   "progress_events": 266,
+   "first_progress_ms": 0,
+   "first_byte_ms": 801,
+   "max_gap_ms": 221,
+   "median_gap_ms": 201,
+   "p99_gap_ms": 217,
+   "gaps_over_250ms": 0,
+   "last_done": 39358506,
+   "received": 39358506,
+   "retries": 2,
+   "last_phase": "staged",
+   "duration_ms": 53235,
+   "peak_rate_bps": 9745585,
+   "progress_events_in_first_second": 6,
+   "resumed": 0,
+   "retry_reasons": [
+    {
+     "t_ms": 33567,
+     "chunk": 0,
+     "reason": "stall: no byte for 30 s",
+     "backoff_ms": 1000
+    },
+    {
+     "t_ms": 33568,
+     "chunk": 1,
+     "reason": "stall: no byte for 30 s",
+     "backoff_ms": 1000
+    }
+   ]
+  }
+ ],
+ "sha256_ok": true,
+ "lost_bytes": 0,
+ "lost_mib": 0.0,
+ "proxy_down_bytes": 39567663,
+ "proxy_overhead_and_lost_mib": 0.199,
+ "netem": [
+  {
+   "down": 8002960,
+   "netem": "stall-start",
+   "t_ms": 3812
+  },
+  {
+   "down": 8007148,
+   "netem": "stall-end",
+   "t_ms": 48813
+  }
+ ]
+}

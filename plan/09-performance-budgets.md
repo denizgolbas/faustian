@@ -144,7 +144,7 @@ Budgets are for R-mac unless a column says otherwise. "Gate" values must hold at
 | B32 | End of utterance → result: closed set ("onayla") / grammar command / optional LLM command | — | p95 ≤ 0.8 s / ≤ 1.8 s / ≤ 3 s | target |
 | B33 | Barge-in: owner starts speaking → TTS silent | — | ≤ 300 ms | target |
 | **B34** | **Voice safety:** wrong actions in T2–T3; lost questions (hub cards vs voice queue); the same item both spoken and sent as a phone notification | — | **0; 0; 0** (T1 wrong actions ≤ 1/1000) | **G2 gate** |
-| B35 | First-try command success on the recorded set: quiet / café noise at 5 dB SNR / with one "tekrar" | — | ≥ 90% / ≥ 75% / ≥ 97% | target; re-set from the P0 voice spike |
+| B35 | First-try success on the 200-utterance set (S16), SNR at the headset mic: **B35a answers** (closed set, two-engine rule) quiet / café 10 dB / quiet with one "tekrar"; **B35b commands** quiet / café 10 dB / with one "tekrar". At café 5 dB no target: voice mode switches to crowd mode | S16 (synthetic voice, local stack): a 94.6 / 73.9 / 95.7 %; b 71.3 / 35.2 / 73.1 %; 5 dB: 35.9 / 9.3 % | a ≥ 95 / ≥ 75 / ≥ 97 %; b ≥ 85 / ≥ 50 / ≥ 90 % | target; re-set by S16 (2f13h8, `spikes/2f13h8/RAPOR.md`); checked again on the owner's own recordings |
 | B36 | `faustian-voice` while waiting (VAD + Vosk): CPU / memory, STT model reported separately; with voice mode off | — | ≤ 3% of one core / ≤ 150 MB; not running | target (outside B13–B14: voice is opt-in) |
 | B37 | Phone endpoint: finished → heard | — | p95 ≤ 3.5 s | G3 gate |
 | **B38** | **Session resume:** 500 events produced during a 30 s disconnect arrive in order; a disconnect under 4 s leaves no trace on screen | updates lost; "offline" after ~15 s | **0 lost; no trace** | **G2 gate** |

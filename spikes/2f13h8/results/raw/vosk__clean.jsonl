@@ -1,0 +1,400 @@
+{"file": "c001_t1.wav", "text": "evet", "conf": 1.0, "ms": 10636}
+{"file": "c001_t2.wav", "text": "evet", "conf": 1.0, "ms": 7448}
+{"file": "c002_t1.wav", "text": "onayla", "conf": 0.969648, "ms": 9109}
+{"file": "c002_t2.wav", "text": "onayla", "conf": 0.963347, "ms": 9656}
+{"file": "c003_t1.wav", "text": "i̇zin ver", "conf": 0.9375165, "ms": 15104}
+{"file": "c003_t2.wav", "text": "i̇zin ver", "conf": 0.937492, "ms": 14639}
+{"file": "c004_t1.wav", "text": "evet onayla", "conf": 0.8925265, "ms": 12073}
+{"file": "c004_t2.wav", "text": "evet onayla", "conf": 0.9617815000000001, "ms": 5708}
+{"file": "c005_t1.wav", "text": "evet izin ver", "conf": 0.942635, "ms": 6233}
+{"file": "c005_t2.wav", "text": "evet izin ver", "conf": 0.942638, "ms": 8989}
+{"file": "c006_t1.wav", "text": "onaylı yorum", "conf": 0.776924, "ms": 13688}
+{"file": "c006_t2.wav", "text": "onay yorum", "conf": 0.5647875, "ms": 15597}
+{"file": "c007_t1.wav", "text": "olur", "conf": 0.996428, "ms": 2843}
+{"file": "c007_t2.wav", "text": "olur", "conf": 1.0, "ms": 5299}
+{"file": "c008_t1.wav", "text": "tamam ver", "conf": 0.9967874999999999, "ms": 8126}
+{"file": "c008_t2.wav", "text": "tamam ver", "conf": 0.998334, "ms": 5717}
+{"file": "c009_t1.wav", "text": "kabul", "conf": 0.972248, "ms": 6083}
+{"file": "c009_t2.wav", "text": "kabul", "conf": 0.945447, "ms": 5105}
+{"file": "c010_t1.wav", "text": "evet yaz", "conf": 0.7334465, "ms": 16145}
+{"file": "c010_t2.wav", "text": "evet", "conf": 1.0, "ms": 11495}
+{"file": "c011_t1.wav", "text": "ver gitsin", "conf": 1.0, "ms": 14084}
+{"file": "c011_t2.wav", "text": "ver gitsin", "conf": 1.0, "ms": 5552}
+{"file": "c012_t1.wav", "text": "tamam onayla", "conf": 0.7503485000000001, "ms": 11761}
+{"file": "c012_t2.wav", "text": "tamam onayla", "conf": 0.8895945000000001, "ms": 12544}
+{"file": "c013_t1.wav", "text": "kabul ediyorum", "conf": 1.0, "ms": 10189}
+{"file": "c013_t2.wav", "text": "kabul ediyorum", "conf": 1.0, "ms": 5816}
+{"file": "c014_t1.wav", "text": "evet lütfen", "conf": 0.9974025, "ms": 12852}
+{"file": "c014_t2.wav", "text": "evet lütfen", "conf": 1.0, "ms": 13094}
+{"file": "c015_t1.wav", "text": "onaylı lütfen", "conf": 0.728296, "ms": 17884}
+{"file": "c015_t2.wav", "text": "onaylı lütfen", "conf": 0.6849285, "ms": 19464}
+{"file": "c016_t1.wav", "text": "i̇zin ver gitsin", "conf": 0.9751726666666666, "ms": 11607}
+{"file": "c016_t2.wav", "text": "i̇zin ver gitsin", "conf": 0.9751989999999999, "ms": 7112}
+{"file": "c017_t1.wav", "text": "evet evet", "conf": 1.0, "ms": 7120}
+{"file": "c017_t2.wav", "text": "evet evet", "conf": 1.0, "ms": 7866}
+{"file": "c018_t1.wav", "text": "yaz", "conf": 0.609878, "ms": 7717}
+{"file": "c018_t2.wav", "text": "ya", "conf": 0.415575, "ms": 7701}
+{"file": "c019_t1.wav", "text": "evet ver", "conf": 0.661512, "ms": 4070}
+{"file": "c019_t2.wav", "text": "evet ver", "conf": 0.9112525, "ms": 7862}
+{"file": "c020_t1.wav", "text": "onayladım", "conf": 0.988635, "ms": 8195}
+{"file": "c020_t2.wav", "text": "onayladım", "conf": 0.958134, "ms": 3410}
+{"file": "c021_t1.wav", "text": "hayır", "conf": 1.0, "ms": 6892}
+{"file": "c021_t2.wav", "text": "hayır", "conf": 1.0, "ms": 8829}
+{"file": "c022_t1.wav", "text": "reddet", "conf": 0.901956, "ms": 16357}
+{"file": "c022_t2.wav", "text": "reddet", "conf": 0.98665, "ms": 8111}
+{"file": "c023_t1.wav", "text": "olmaz", "conf": 1.0, "ms": 5040}
+{"file": "c023_t2.wav", "text": "olmaz", "conf": 1.0, "ms": 4351}
+{"file": "c024_t1.wav", "text": "i̇stemiyorum", "conf": 0.754074, "ms": 5015}
+{"file": "c024_t2.wav", "text": "i̇stemiyorum", "conf": 0.754115, "ms": 4508}
+{"file": "c025_t1.wav", "text": "hayır reddet", "conf": 0.9942595000000001, "ms": 6191}
+{"file": "c025_t2.wav", "text": "hayır reddet", "conf": 0.925164, "ms": 6012}
+{"file": "c026_t1.wav", "text": "izin verme", "conf": 0.7614475, "ms": 4693}
+{"file": "c026_t2.wav", "text": "izin verme", "conf": 0.7591445, "ms": 6322}
+{"file": "c027_t1.wav", "text": "yapma", "conf": 0.93414, "ms": 4699}
+{"file": "c027_t2.wav", "text": "yapma", "conf": 0.989669, "ms": 2787}
+{"file": "c028_t1.wav", "text": "reddediyorum", "conf": 1.0, "ms": 10144}
+{"file": "c028_t2.wav", "text": "reddediyorum", "conf": 1.0, "ms": 10467}
+{"file": "c029_t1.wav", "text": "hayır yapma", "conf": 0.9840135, "ms": 13521}
+{"file": "c029_t2.wav", "text": "hayır yapma", "conf": 0.9907889999999999, "ms": 4843}
+{"file": "c030_t1.wav", "text": "mermi", "conf": 0.631765, "ms": 3555}
+{"file": "c030_t2.wav", "text": "mermi", "conf": 0.896458, "ms": 6129}
+{"file": "c031_t1.wav", "text": "hayır olmaz", "conf": 1.0, "ms": 7391}
+{"file": "c031_t2.wav", "text": "hayır olmaz", "conf": 1.0, "ms": 9147}
+{"file": "c032_t1.wav", "text": "lütfen", "conf": 1.0, "ms": 11648}
+{"file": "c032_t2.wav", "text": "reddet lütfen", "conf": 0.908576, "ms": 4481}
+{"file": "c033_t1.wav", "text": "hayır hayır", "conf": 1.0, "ms": 3879}
+{"file": "c033_t2.wav", "text": "hayır hayır", "conf": 1.0, "ms": 6095}
+{"file": "c034_t1.wav", "text": "olmaz reddet", "conf": 0.9899965, "ms": 6728}
+{"file": "c034_t2.wav", "text": "olmaz reddet", "conf": 0.9766005, "ms": 4303}
+{"file": "c035_t1.wav", "text": "hayır istemiyorum", "conf": 0.9965955, "ms": 5210}
+{"file": "c035_t2.wav", "text": "hayır istemiyorum", "conf": 0.9965925, "ms": 5003}
+{"file": "c036_t1.wav", "text": "yok", "conf": 0.763013, "ms": 7992}
+{"file": "c036_t2.wav", "text": "yok", "conf": 0.977566, "ms": 9840}
+{"file": "c037_t1.wav", "text": "sonra", "conf": 0.958805, "ms": 4867}
+{"file": "c037_t2.wav", "text": "sonra", "conf": 0.829703, "ms": 4789}
+{"file": "c038_t1.wav", "text": "son ve sor", "conf": 0.47308666666666666, "ms": 4467}
+{"file": "c038_t2.wav", "text": "son mesaj", "conf": 0.6620195, "ms": 4415}
+{"file": "c039_t1.wav", "text": "daha sonra", "conf": 1.0, "ms": 4513}
+{"file": "c039_t2.wav", "text": "daha sonra", "conf": 1.0, "ms": 2044}
+{"file": "c040_t1.wav", "text": "son durak", "conf": 0.9457565, "ms": 5907}
+{"file": "c040_t2.wav", "text": "sonraya bırak", "conf": 0.93101, "ms": 4318}
+{"file": "c041_t1.wav", "text": "şimdi değil", "conf": 1.0, "ms": 5022}
+{"file": "c041_t2.wav", "text": "şimdi değil", "conf": 1.0, "ms": 2077}
+{"file": "c042_t1.wav", "text": "bekle", "conf": 1.0, "ms": 2424}
+{"file": "c042_t2.wav", "text": "bekle", "conf": 1.0, "ms": 2879}
+{"file": "c043_t1.wav", "text": "son ve bak", "conf": 0.9734259999999999, "ms": 2101}
+{"file": "c043_t2.wav", "text": "son ve bak", "conf": 0.8353286666666667, "ms": 5558}
+{"file": "c044_t1.wav", "text": "daha sonra sor", "conf": 0.927489, "ms": 4252}
+{"file": "c044_t2.wav", "text": "daha sonra sor", "conf": 0.9051856666666667, "ms": 4912}
+{"file": "c045_t1.wav", "text": "son söyle", "conf": 0.566025, "ms": 2343}
+{"file": "c045_t2.wav", "text": "son ve söyle", "conf": 0.562885, "ms": 1266}
+{"file": "c046_t1.wav", "text": "beklesin", "conf": 1.0, "ms": 978}
+{"file": "c046_t2.wav", "text": "beklesin", "conf": 1.0, "ms": 3480}
+{"file": "c047_t1.wav", "text": "şimdi değil sonra", "conf": 0.8665083333333333, "ms": 2025}
+{"file": "c047_t2.wav", "text": "şimdi değil sonra", "conf": 0.828342, "ms": 632}
+{"file": "c048_t1.wav", "text": "son durak lütfen", "conf": 0.6910673333333334, "ms": 714}
+{"file": "c048_t2.wav", "text": "sonraya bırak lütfen", "conf": 0.926127, "ms": 905}
+{"file": "c049_t1.wav", "text": "tebrikler", "conf": 0.783789, "ms": 1657}
+{"file": "c049_t2.wav", "text": "tekrar", "conf": 0.755811, "ms": 1113}
+{"file": "c050_t1.wav", "text": "tekrarla", "conf": 1.0, "ms": 1588}
+{"file": "c050_t2.wav", "text": "tekrarla", "conf": 0.995516, "ms": 600}
+{"file": "c051_t1.wav", "text": "tekrar et", "conf": 1.0, "ms": 958}
+{"file": "c051_t2.wav", "text": "tekrar et", "conf": 0.9652875000000001, "ms": 767}
+{"file": "c052_t1.wav", "text": "bir daha söyle", "conf": 1.0, "ms": 542}
+{"file": "c052_t2.wav", "text": "bir daha söyle", "conf": 1.0, "ms": 446}
+{"file": "c053_t1.wav", "text": "ne dedin", "conf": 0.9928355, "ms": 1003}
+{"file": "c053_t2.wav", "text": "ne dedin", "conf": 0.9960385, "ms": 755}
+{"file": "c054_t1.wav", "text": "anlamadım", "conf": 0.765675, "ms": 940}
+{"file": "c054_t2.wav", "text": "anlamadım", "conf": 0.887343, "ms": 525}
+{"file": "c055_t1.wav", "text": "duyamadım", "conf": 1.0, "ms": 457}
+{"file": "c055_t2.wav", "text": "duyamadım", "conf": 1.0, "ms": 652}
+{"file": "c056_t1.wav", "text": "tekrar söyler misin", "conf": 1.0, "ms": 1179}
+{"file": "c056_t2.wav", "text": "tekrar söyler misin", "conf": 1.0, "ms": 910}
+{"file": "c057_t1.wav", "text": "son soruyu tekrar zor", "conf": 0.971117, "ms": 1328}
+{"file": "c057_t2.wav", "text": "son soruyu tekrar zor", "conf": 0.99196725, "ms": 1245}
+{"file": "c058_t1.wav", "text": "bir daha zor", "conf": 0.990643, "ms": 1175}
+{"file": "c058_t2.wav", "text": "bir daha zor", "conf": 0.9545893333333333, "ms": 727}
+{"file": "c059_t1.wav", "text": "efendim", "conf": 0.976457, "ms": 1969}
+{"file": "c059_t2.wav", "text": "efendim", "conf": 0.989768, "ms": 692}
+{"file": "c060_t1.wav", "text": "pardon", "conf": 1.0, "ms": 281}
+{"file": "c060_t2.wav", "text": "pardon", "conf": 1.0, "ms": 306}
+{"file": "c061_t1.wav", "text": "tekrar söyle", "conf": 1.0, "ms": 408}
+{"file": "c061_t2.wav", "text": "tekrar söyle", "conf": 1.0, "ms": 967}
+{"file": "c062_t1.wav", "text": "bir daha söyler misin", "conf": 1.0, "ms": 609}
+{"file": "c062_t2.wav", "text": "bir daha söyler misin", "conf": 1.0, "ms": 344}
+{"file": "c063_t1.wav", "text": "tekrar zor", "conf": 0.800621, "ms": 378}
+{"file": "c063_t2.wav", "text": "tekrar zor", "conf": 0.8143754999999999, "ms": 440}
+{"file": "c064_t1.wav", "text": "duymadım", "conf": 0.681768, "ms": 361}
+{"file": "c064_t2.wav", "text": "duymadım", "conf": 0.940066, "ms": 465}
+{"file": "c065_t1.wav", "text": "yavaşla söyle", "conf": 0.5165635, "ms": 323}
+{"file": "c065_t2.wav", "text": "yavaşla öyle", "conf": 0.618931, "ms": 398}
+{"file": "c066_t1.wav", "text": "daha yavaş", "conf": 1.0, "ms": 242}
+{"file": "c066_t2.wav", "text": "daha yavaş", "conf": 1.0, "ms": 277}
+{"file": "c067_t1.wav", "text": "yavaş", "conf": 1.0, "ms": 265}
+{"file": "c067_t2.wav", "text": "yavaş", "conf": 1.0, "ms": 266}
+{"file": "c068_t1.wav", "text": "yavaşça", "conf": 1.0, "ms": 1104}
+{"file": "c068_t2.wav", "text": "yavaşça", "conf": 1.0, "ms": 907}
+{"file": "c069_t1.wav", "text": "kısaca", "conf": 1.0, "ms": 1066}
+{"file": "c069_t2.wav", "text": "kısaca", "conf": 1.0, "ms": 875}
+{"file": "c070_t1.wav", "text": "kısa söyle", "conf": 0.792243, "ms": 1080}
+{"file": "c070_t2.wav", "text": "kısa söyle", "conf": 0.8673575, "ms": 1323}
+{"file": "c071_t1.wav", "text": "kısaca şöyle", "conf": 0.961854, "ms": 447}
+{"file": "c071_t2.wav", "text": "kısaca şöyle", "conf": 0.9618815000000001, "ms": 548}
+{"file": "c072_t1.wav", "text": "daha kısa", "conf": 1.0, "ms": 520}
+{"file": "c072_t2.wav", "text": "daha kısa", "conf": 1.0, "ms": 320}
+{"file": "c073_t1.wav", "text": "şimdi müsaitim", "conf": 1.0, "ms": 2169}
+{"file": "c073_t2.wav", "text": "şimdi müsaitim", "conf": 1.0, "ms": 1690}
+{"file": "c074_t1.wav", "text": "müsaitim", "conf": 0.965702, "ms": 3415}
+{"file": "c074_t2.wav", "text": "münazara yedim", "conf": 0.6206825, "ms": 1843}
+{"file": "c075_t1.wav", "text": "döndüm", "conf": 0.951459, "ms": 741}
+{"file": "c075_t2.wav", "text": "döndüm", "conf": 0.930871, "ms": 376}
+{"file": "c076_t1.wav", "text": "hazırım", "conf": 0.991961, "ms": 484}
+{"file": "c076_t2.wav", "text": "hazırım", "conf": 0.993277, "ms": 778}
+{"file": "c077_t1.wav", "text": "neler bekliyor", "conf": 1.0, "ms": 689}
+{"file": "c077_t2.wav", "text": "neler bekliyor", "conf": 1.0, "ms": 919}
+{"file": "c078_t1.wav", "text": "ne bekliyor", "conf": 0.9887205, "ms": 1511}
+{"file": "c078_t2.wav", "text": "ne bekliyor", "conf": 1.0, "ms": 899}
+{"file": "c079_t1.wav", "text": "şimdi sor", "conf": 0.8499479999999999, "ms": 1348}
+{"file": "c079_t2.wav", "text": "şimdi sor", "conf": 0.8617035, "ms": 793}
+{"file": "c080_t1.wav", "text": "bekleyenleri sor", "conf": 0.6030504999999999, "ms": 389}
+{"file": "c080_t2.wav", "text": "bekle yönleri sor", "conf": 0.743637, "ms": 608}
+{"file": "c081_t1.wav", "text": "sus", "conf": 0.911517, "ms": 777}
+{"file": "c081_t2.wav", "text": "sus", "conf": 0.992115, "ms": 445}
+{"file": "c082_t1.wav", "text": "dur", "conf": 1.0, "ms": 374}
+{"file": "c082_t2.wav", "text": "dur", "conf": 1.0, "ms": 501}
+{"file": "c083_t1.wav", "text": "sessiz ol", "conf": 0.989598, "ms": 570}
+{"file": "c083_t2.wav", "text": "sessiz ol", "conf": 0.9790235, "ms": 839}
+{"file": "c084_t1.wav", "text": "yeter", "conf": 1.0, "ms": 2984}
+{"file": "c084_t2.wav", "text": "yeter", "conf": 1.0, "ms": 1213}
+{"file": "c085_t1.wav", "text": "kes", "conf": 0.933276, "ms": 1709}
+{"file": "c085_t2.wav", "text": "kes", "conf": 0.982274, "ms": 911}
+{"file": "c086_t1.wav", "text": "sus lütfen", "conf": 0.9696875, "ms": 3126}
+{"file": "c086_t2.wav", "text": "sus lütfen", "conf": 0.9531235, "ms": 1574}
+{"file": "c087_t1.wav", "text": "tamamdır", "conf": 0.652763, "ms": 462}
+{"file": "c087_t2.wav", "text": "tamam dur", "conf": 0.503386, "ms": 2222}
+{"file": "c088_t1.wav", "text": "sessiz", "conf": 1.0, "ms": 1505}
+{"file": "c088_t2.wav", "text": "sessiz", "conf": 1.0, "ms": 847}
+{"file": "c089_t1.wav", "text": "evet ama sonra", "conf": 0.7289223333333333, "ms": 562}
+{"file": "c089_t2.wav", "text": "evet ama sonra", "conf": 0.983399, "ms": 1223}
+{"file": "c090_t1.wav", "text": "olur mu", "conf": 0.9533065000000001, "ms": 742}
+{"file": "c090_t2.wav", "text": "olur mu", "conf": 0.9929034999999999, "ms": 724}
+{"file": "c091_t1.wav", "text": "evet yok hayır", "conf": 0.8974603333333334, "ms": 1193}
+{"file": "c091_t2.wav", "text": "evet yok hayır", "conf": 0.9630923333333333, "ms": 1416}
+{"file": "c092_t1.wav", "text": "tamam tamam", "conf": 1.0, "ms": 701}
+{"file": "c092_t2.wav", "text": "tamam tamam", "conf": 1.0, "ms": 1961}
+{"file": "c093_t1.wav", "text": "hastane söyle testleri de yazdım", "conf": 0.8385108000000001, "ms": 1789}
+{"file": "c093_t2.wav", "text": "hastane söyle testleri de yazdım", "conf": 0.7273404, "ms": 3222}
+{"file": "c094_t1.wav", "text": "ayşe söyle girişi sayfasını bitirin cihan haber versin", "conf": 0.846843125, "ms": 2049}
+{"file": "c094_t2.wav", "text": "ayşe söyle girişi sayfasını bitirin haber versin", "conf": 0.8287324285714287, "ms": 5795}
+{"file": "c095_t1.wav", "text": "cemal söyle önceliğiniz hatalarını düzelt", "conf": 0.5993648, "ms": 7469}
+{"file": "c095_t2.wav", "text": "cemal aksoy ile önceliğiniz hatalarını düzelttim", "conf": 0.693272, "ms": 3866}
+{"file": "c096_t1.wav", "text": "ece söyle tablolarda yüz yüze olsun", "conf": 0.6636553333333334, "ms": 8706}
+{"file": "c096_t2.wav", "text": "ece tablo adlı olursa olsun", "conf": 0.5090726, "ms": 8205}
+{"file": "c097_t1.wav", "text": "recep şöyle bu dalını yeni ile birleştirme etsin", "conf": 0.745638, "ms": 5448}
+{"file": "c097_t2.wav", "text": "recep şöyle bu da yeni ile birleştirmesi", "conf": 0.7091472857142858, "ms": 9356}
+{"file": "c098_t1.wav", "text": "osman'a söyle testleri bir daha konuştum", "conf": 0.6931593333333333, "ms": 8494}
+{"file": "c098_t2.wav", "text": "osman söyle testleri bir daha koştu", "conf": 0.7378911666666667, "ms": 7617}
+{"file": "c099_t1.wav", "text": "hastanın dosyasını güncel etsin", "conf": 0.91963125, "ms": 11237}
+{"file": "c099_t2.wav", "text": "hastanın dosyasını güncel etsin", "conf": 0.88610575, "ms": 7511}
+{"file": "c100_t1.wav", "text": "ayşe yazın hata mesajlarını türkçe yapsın", "conf": 0.8522646666666667, "ms": 4728}
+{"file": "c100_t2.wav", "text": "ayşe yaz hata mesajlarını türkçe yapsın", "conf": 0.8255998333333333, "ms": 2277}
+{"file": "c101_t1.wav", "text": "cemal söyle bekleme süresini beş saniye çıkarsın", "conf": 0.8033304285714287, "ms": 6453}
+{"file": "c101_t2.wav", "text": "cemal aksoy bekleme süresini beş saniye çıkarsın", "conf": 0.881118857142857, "ms": 3298}
+{"file": "c102_t1.wav", "text": "ece söyle giriş büyümesini sağlar mısın", "conf": 0.8017846666666665, "ms": 6339}
+{"file": "c102_t2.wav", "text": "ece söyle giriş büyümesini sağlar mısın", "conf": 0.7954831666666666, "ms": 10711}
+{"file": "c103_t1.wav", "text": "recep beyaz yok satırların az alsın", "conf": 0.5149431666666667, "ms": 5537}
+{"file": "c103_t2.wav", "text": "recep beyaz yok satırların az alsın", "conf": 0.5332761666666667, "ms": 7408}
+{"file": "c104_t1.wav", "text": "osman'a söyle com metin mesajını kısa alsın", "conf": 0.6801105714285715, "ms": 5749}
+{"file": "c104_t2.wav", "text": "osman nasıl öylece com metin mesajını kısa alsın", "conf": 0.64088075, "ms": 6026}
+{"file": "c105_t1.wav", "text": "hasan ne yapıyor", "conf": 0.9627506666666666, "ms": 5038}
+{"file": "c105_t2.wav", "text": "hasan ne yapıyor", "conf": 0.9055020000000001, "ms": 4019}
+{"file": "c106_t1.wav", "text": "ayşe ne yazıyor", "conf": 0.96076, "ms": 3823}
+{"file": "c106_t2.wav", "text": "ayşe ne yapıyor", "conf": 0.9229226666666667, "ms": 3617}
+{"file": "c107_t1.wav", "text": "cemal ne durumda", "conf": 1.0, "ms": 3232}
+{"file": "c107_t2.wav", "text": "cemal ne durumda", "conf": 1.0, "ms": 4021}
+{"file": "c108_t1.wav", "text": "ece ne yazıyor", "conf": 0.8057249999999999, "ms": 2086}
+{"file": "c108_t2.wav", "text": "ece ne yapıyor", "conf": 0.9227436666666667, "ms": 2625}
+{"file": "c109_t1.wav", "text": "recep ne durumda", "conf": 0.9950003333333334, "ms": 6596}
+{"file": "c109_t2.wav", "text": "recep ne durumda", "conf": 0.984773, "ms": 6735}
+{"file": "c110_t1.wav", "text": "osman ne yapıyor", "conf": 0.8456243333333333, "ms": 1656}
+{"file": "c110_t2.wav", "text": "osman ne yazıyor", "conf": 0.9649526666666667, "ms": 1586}
+{"file": "c111_t1.wav", "text": "hastanın durumu ne", "conf": 1.0, "ms": 1030}
+{"file": "c111_t2.wav", "text": "hastanın durumu ne", "conf": 0.9944289999999999, "ms": 644}
+{"file": "c112_t1.wav", "text": "ayşe nin durumu ne", "conf": 0.9931235, "ms": 631}
+{"file": "c112_t2.wav", "text": "ayşe nin durumu ne", "conf": 0.9929815, "ms": 1481}
+{"file": "c113_t1.wav", "text": "ve projesinde yeni ajan ağaç girişi sayfasını yapsın", "conf": 0.8326301250000001, "ms": 4278}
+{"file": "c113_t2.wav", "text": "ve projesinde yeni aşağıda ağaç girişi sayfasını yatsın", "conf": 0.8048407499999999, "ms": 2860}
+{"file": "c114_t1.wav", "text": "mobil projesinde yeni ajanda ağaç bildirimleri düzeltin", "conf": 0.8219587142857143, "ms": 8592}
+{"file": "c114_t2.wav", "text": "mobil projesinde yeni yazan ağaç bildirimleri düzeltin", "conf": 0.872329, "ms": 4425}
+{"file": "c115_t1.wav", "text": "abi projesinde yeni ajan ağaç testleri yazdın", "conf": 0.7662425714285713, "ms": 4215}
+{"file": "c115_t2.wav", "text": "abi projesinde yeni yazan ağaç testleri yazdın", "conf": 0.7735778571428572, "ms": 12569}
+{"file": "c116_t1.wav", "text": "ve projesinde yeni ya sen başlat", "conf": 0.8365865, "ms": 6319}
+{"file": "c116_t2.wav", "text": "ve projesinde yeni yazan başlat", "conf": 0.9307448, "ms": 3950}
+{"file": "c117_t1.wav", "text": "mobil projesinde yeni action başlat", "conf": 0.8878628000000001, "ms": 4776}
+{"file": "c117_t2.wav", "text": "mobil projesinde yeni ajan başlat", "conf": 0.9089148, "ms": 3320}
+{"file": "c118_t1.wav", "text": "abi projesinde yeni avşar", "conf": 0.72315425, "ms": 5430}
+{"file": "c118_t2.wav", "text": "abi projesinde yeni aç", "conf": 0.7040377499999999, "ms": 3224}
+{"file": "c119_t1.wav", "text": "ve projesinde bir ajanda ağaç belgeleri yazdın", "conf": 0.7680687142857143, "ms": 2929}
+{"file": "c119_t2.wav", "text": "ve projesinde bir ajan ağaç belgeleri yazdın", "conf": 0.8291108571428571, "ms": 8700}
+{"file": "c120_t1.wav", "text": "mobil projesinde bir ajan aç", "conf": 0.7436961999999999, "ms": 8842}
+{"file": "c120_t2.wav", "text": "mobil projesinde bir efsane", "conf": 0.81697, "ms": 7378}
+{"file": "c121_t1.wav", "text": "hastane durdur", "conf": 0.7483185, "ms": 3202}
+{"file": "c121_t2.wav", "text": "hastane durdur", "conf": 0.8225285, "ms": 1868}
+{"file": "c122_t1.wav", "text": "ayşe durdur", "conf": 0.9450035, "ms": 2487}
+{"file": "c122_t2.wav", "text": "ayşe yi durdur", "conf": 0.734226, "ms": 1308}
+{"file": "c123_t1.wav", "text": "çiğ mali durdur", "conf": 0.6715606666666667, "ms": 1396}
+{"file": "c123_t2.wav", "text": "cem ali durdur", "conf": 0.598842, "ms": 1133}
+{"file": "c124_t1.wav", "text": "recep durdur", "conf": 0.892943, "ms": 1350}
+{"file": "c124_t2.wav", "text": "recep durdur", "conf": 0.9361115, "ms": 3530}
+{"file": "c125_t1.wav", "text": "ece uyut", "conf": 0.5399085, "ms": 5917}
+{"file": "c125_t2.wav", "text": "ece yoğurt", "conf": 0.578413, "ms": 2186}
+{"file": "c126_t1.wav", "text": "osman uyut", "conf": 0.7266885, "ms": 1580}
+{"file": "c126_t2.wav", "text": "osman uyuyup", "conf": 0.724167, "ms": 2342}
+{"file": "c127_t1.wav", "text": "hastanın uyut", "conf": 0.7096735000000001, "ms": 2103}
+{"file": "c127_t2.wav", "text": "hastanın uyut", "conf": 0.6495085, "ms": 2695}
+{"file": "c128_t1.wav", "text": "ayşe yi uyandır", "conf": 0.9401616666666667, "ms": 1537}
+{"file": "c128_t2.wav", "text": "ayşe yi uyandır", "conf": 0.8898526666666666, "ms": 2218}
+{"file": "c129_t1.wav", "text": "cemal ünlü uyandır", "conf": 0.7273983333333334, "ms": 4570}
+{"file": "c129_t2.wav", "text": "cemal in uyandır", "conf": 0.689169, "ms": 6966}
+{"file": "c130_t1.wav", "text": "osman uyandır", "conf": 0.7010375, "ms": 2730}
+{"file": "c130_t2.wav", "text": "osman uyandır", "conf": 0.7849595, "ms": 5058}
+{"file": "c131_t1.wav", "text": "özetle", "conf": 0.98611, "ms": 1020}
+{"file": "c131_t2.wav", "text": "özetle", "conf": 0.981899, "ms": 1710}
+{"file": "c132_t1.wav", "text": "ne oldu", "conf": 1.0, "ms": 705}
+{"file": "c132_t2.wav", "text": "ne oldu", "conf": 1.0, "ms": 1857}
+{"file": "c133_t1.wav", "text": "neler oldu", "conf": 0.9755095, "ms": 940}
+{"file": "c133_t2.wav", "text": "neler oldu", "conf": 1.0, "ms": 1573}
+{"file": "c134_t1.wav", "text": "durumu özetle", "conf": 0.8319725, "ms": 3063}
+{"file": "c134_t2.wav", "text": "durumu özetle", "conf": 0.7782005000000001, "ms": 6421}
+{"file": "c135_t1.wav", "text": "son durumu özetle", "conf": 0.8291339999999999, "ms": 3922}
+{"file": "c135_t2.wav", "text": "son durumu özetle", "conf": 0.8481683333333333, "ms": 1544}
+{"file": "c136_t1.wav", "text": "ben yokken ne oldu", "conf": 1.0, "ms": 602}
+{"file": "c136_t2.wav", "text": "ben yok ya ne oldu", "conf": 0.9326574000000001, "ms": 821}
+{"file": "c137_t1.wav", "text": "bana özet geç", "conf": 0.9986973333333333, "ms": 554}
+{"file": "c137_t2.wav", "text": "bana özet geç", "conf": 0.9989496666666667, "ms": 680}
+{"file": "c138_t1.wav", "text": "ne oldu son yarım saati", "conf": 0.9705766, "ms": 1244}
+{"file": "c138_t2.wav", "text": "ne oldu son yarım saati", "conf": 0.9490929999999999, "ms": 814}
+{"file": "c139_t1.wav", "text": "son hatayı oku", "conf": 0.9695623333333333, "ms": 1167}
+{"file": "c139_t2.wav", "text": "son hatayı oku", "conf": 0.8632833333333334, "ms": 1314}
+{"file": "c140_t1.wav", "text": "hata ne", "conf": 0.8465315, "ms": 1798}
+{"file": "c140_t2.wav", "text": "hata ne", "conf": 0.757625, "ms": 935}
+{"file": "c141_t1.wav", "text": "son hatayı söyle", "conf": 0.9478013333333334, "ms": 883}
+{"file": "c141_t2.wav", "text": "son hatayı söyle", "conf": 0.9436816666666666, "ms": 1312}
+{"file": "c142_t1.wav", "text": "hatay iyi oku", "conf": 0.7859543333333333, "ms": 1389}
+{"file": "c142_t2.wav", "text": "hatayı oku", "conf": 0.6871725, "ms": 1107}
+{"file": "c143_t1.wav", "text": "son hata neydi", "conf": 0.8950983333333333, "ms": 1187}
+{"file": "c143_t2.wav", "text": "son hata neydi", "conf": 0.839228, "ms": 1882}
+{"file": "c144_t1.wav", "text": "hangi hata çıktı", "conf": 0.9849286666666667, "ms": 1356}
+{"file": "c144_t2.wav", "text": "hangi hata çıktı", "conf": 0.9493136666666667, "ms": 1197}
+{"file": "c145_t1.wav", "text": "değişiklikleri kabul et", "conf": 1.0, "ms": 1376}
+{"file": "c145_t2.wav", "text": "değişiklikleri kabul et", "conf": 1.0, "ms": 1482}
+{"file": "c146_t1.wav", "text": "değişiklikleri onayla", "conf": 0.9707414999999999, "ms": 2309}
+{"file": "c146_t2.wav", "text": "değişiklikleri onayla", "conf": 0.982498, "ms": 1157}
+{"file": "c147_t1.wav", "text": "değişiklikleri al", "conf": 0.8049115, "ms": 1364}
+{"file": "c147_t2.wav", "text": "değişiklikleri al", "conf": 0.77845, "ms": 902}
+{"file": "c148_t1.wav", "text": "bütün değişiklikleri kabul et", "conf": 1.0, "ms": 1021}
+{"file": "c148_t2.wav", "text": "bütün değişiklikleri kabul et", "conf": 1.0, "ms": 1175}
+{"file": "c149_t1.wav", "text": "farkı kabul et", "conf": 0.875235, "ms": 1261}
+{"file": "c149_t2.wav", "text": "farkı kabul et", "conf": 0.9123753333333333, "ms": 1021}
+{"file": "c150_t1.wav", "text": "değişiklikleri kabul ediyorum", "conf": 1.0, "ms": 1255}
+{"file": "c150_t2.wav", "text": "değişiklikleri kabul ediyorum", "conf": 1.0, "ms": 1460}
+{"file": "c151_t1.wav", "text": "john mithat", "conf": 0.9839899999999999, "ms": 4418}
+{"file": "c151_t2.wav", "text": "john mithat", "conf": 0.9750775, "ms": 3691}
+{"file": "c152_t1.wav", "text": "john middle", "conf": 0.6014115, "ms": 3272}
+{"file": "c152_t2.wav", "text": "camili", "conf": 0.85135, "ms": 2033}
+{"file": "c153_t1.wav", "text": "bir çoğu mithat", "conf": 0.7701313333333334, "ms": 2816}
+{"file": "c153_t2.wav", "text": "bir çoğu mithat", "conf": 0.710033, "ms": 2422}
+{"file": "c154_t1.wav", "text": "değişiklikleri com middle", "conf": 0.903981, "ms": 3311}
+{"file": "c154_t2.wav", "text": "değişiklikleri com middle", "conf": 0.8659979999999999, "ms": 2325}
+{"file": "c155_t1.wav", "text": "john midyat", "conf": 0.9515885, "ms": 1641}
+{"file": "c155_t2.wav", "text": "john midyat", "conf": 0.9429909999999999, "ms": 3037}
+{"file": "c156_t1.wav", "text": "şimdi com mithat", "conf": 0.92543, "ms": 2030}
+{"file": "c156_t2.wav", "text": "şimdi com mithat", "conf": 0.882367, "ms": 3060}
+{"file": "c157_t1.wav", "text": "boşuna", "conf": 0.651884, "ms": 2168}
+{"file": "c157_t2.wav", "text": "kuşlar", "conf": 0.677064, "ms": 1572}
+{"file": "c158_t1.wav", "text": "bu şehit", "conf": 0.7104984999999999, "ms": 2224}
+{"file": "c158_t2.wav", "text": "bu şey", "conf": 0.610881, "ms": 1334}
+{"file": "c159_t1.wav", "text": "balık kuşla", "conf": 0.4651585, "ms": 3010}
+{"file": "c159_t2.wav", "text": "balık tuşla", "conf": 0.5971885, "ms": 2307}
+{"file": "c160_t1.wav", "text": "uzak o yapmışlar", "conf": 0.6652810000000001, "ms": 3466}
+{"file": "c160_t2.wav", "text": "uzak şey yapmışlar", "conf": 0.76694, "ms": 1795}
+{"file": "c161_t1.wav", "text": "şimdi kuşla", "conf": 0.77222, "ms": 1928}
+{"file": "c161_t2.wav", "text": "şimdi kuşlar", "conf": 0.6965345000000001, "ms": 1277}
+{"file": "c162_t1.wav", "text": "bu koşuya", "conf": 0.4466525, "ms": 2087}
+{"file": "c162_t2.wav", "text": "bu seyahat", "conf": 0.7606085, "ms": 2493}
+{"file": "c163_t1.wav", "text": "perry araç", "conf": 0.4341075, "ms": 4171}
+{"file": "c163_t2.wav", "text": "pierre ağaç", "conf": 0.4810715, "ms": 1774}
+{"file": "c164_t1.wav", "text": "gümrük ve saç", "conf": 0.8988673333333334, "ms": 1311}
+{"file": "c164_t2.wav", "text": "bu vücut ve saç", "conf": 0.77836175, "ms": 1472}
+{"file": "c165_t1.wav", "text": "bir araç", "conf": 0.7903325, "ms": 1090}
+{"file": "c165_t2.wav", "text": "bir değeri ağaç", "conf": 0.564601, "ms": 2112}
+{"file": "c166_t1.wav", "text": "beste oluştur", "conf": 0.406928, "ms": 1188}
+{"file": "c166_t2.wav", "text": "beste olmuştur", "conf": 0.6172595, "ms": 2573}
+{"file": "c167_t1.wav", "text": "pierre oluştur", "conf": 0.7490209999999999, "ms": 1786}
+{"file": "c167_t2.wav", "text": "pierre olmuştur", "conf": 0.9327285000000001, "ms": 1199}
+{"file": "c168_t1.wav", "text": "şimdi köylü", "conf": 0.378031, "ms": 3649}
+{"file": "c168_t2.wav", "text": "şimdi veriyor", "conf": 0.44303649999999994, "ms": 4353}
+{"file": "c169_t1.wav", "text": "maine et", "conf": 0.998629, "ms": 2971}
+{"file": "c169_t2.wav", "text": "maine et", "conf": 0.9644349999999999, "ms": 3895}
+{"file": "c170_t1.wav", "text": "anladığını et", "conf": 0.4347495, "ms": 3441}
+{"file": "c170_t2.wav", "text": "ana dal ömer", "conf": 0.33384133333333327, "ms": 6083}
+{"file": "c171_t1.wav", "text": "maine birleştir", "conf": 1.0, "ms": 3829}
+{"file": "c171_t2.wav", "text": "maine birleştir", "conf": 1.0, "ms": 1989}
+{"file": "c172_t1.wav", "text": "magic", "conf": 0.548895, "ms": 668}
+{"file": "c172_t2.wav", "text": "magic", "conf": 0.700483, "ms": 2038}
+{"file": "c173_t1.wav", "text": "anladığına birleştir", "conf": 0.8683955, "ms": 1293}
+{"file": "c173_t2.wav", "text": "anadolu birleştir", "conf": 0.6761645000000001, "ms": 2640}
+{"file": "c174_t1.wav", "text": "bu dalı maine et", "conf": 0.9912535, "ms": 4554}
+{"file": "c174_t2.wav", "text": "bu dalı maine et", "conf": 0.81417925, "ms": 3612}
+{"file": "c175_t1.wav", "text": "sürüm çıkar", "conf": 0.9117770000000001, "ms": 3703}
+{"file": "c175_t2.wav", "text": "sürüm çıkar", "conf": 0.9454875, "ms": 539}
+{"file": "c176_t1.wav", "text": "ruhsal", "conf": 0.996627, "ms": 2956}
+{"file": "c176_t2.wav", "text": "ruhsal", "conf": 0.853755, "ms": 5206}
+{"file": "c177_t1.wav", "text": "yeni sürüm çıkar", "conf": 0.9813386666666667, "ms": 3772}
+{"file": "c177_t2.wav", "text": "yeni sürüm çıkar", "conf": 0.9294586666666667, "ms": 3886}
+{"file": "c178_t1.wav", "text": "sürüm yayında", "conf": 0.7307110000000001, "ms": 5260}
+{"file": "c178_t2.wav", "text": "sürüm yayında", "conf": 0.6544890000000001, "ms": 4009}
+{"file": "c179_t1.wav", "text": "madde etkileyici kış düğmesi", "conf": 0.95329025, "ms": 8306}
+{"file": "c179_t2.wav", "text": "madde etkileyici kış düğmesi", "conf": 0.88310375, "ms": 7473}
+{"file": "c180_t1.wav", "text": "madde ikili karanlık tema", "conf": 0.72658875, "ms": 10664}
+{"file": "c180_t2.wav", "text": "madde ikili karanlık tema", "conf": 0.78531, "ms": 10720}
+{"file": "c181_t1.wav", "text": "madde ile şifre sıfırlama", "conf": 0.8185365, "ms": 5575}
+{"file": "c181_t2.wav", "text": "madde ile şifre sıfırlama", "conf": 0.8965332500000001, "ms": 3480}
+{"file": "c182_t1.wav", "text": "madde on iki bitti", "conf": 0.978364, "ms": 2006}
+{"file": "c182_t2.wav", "text": "madde on iki bitti", "conf": 0.965215, "ms": 6508}
+{"file": "c183_t1.wav", "text": "madde yedi bitti", "conf": 0.9749666666666666, "ms": 6416}
+{"file": "c183_t2.wav", "text": "madde yedi bitti", "conf": 0.988585, "ms": 3836}
+{"file": "c184_t1.wav", "text": "madde üç tamam", "conf": 1.0, "ms": 5423}
+{"file": "c184_t2.wav", "text": "madde üç tamam", "conf": 1.0, "ms": 4327}
+{"file": "c185_t1.wav", "text": "hastane odaklan", "conf": 0.9831019999999999, "ms": 5516}
+{"file": "c185_t2.wav", "text": "hastane odaklan", "conf": 0.9914879999999999, "ms": 3251}
+{"file": "c186_t1.wav", "text": "ayşe yi odaklan", "conf": 0.9099493333333334, "ms": 2918}
+{"file": "c186_t2.wav", "text": "ayşe yi odaklan", "conf": 0.7709816666666667, "ms": 3167}
+{"file": "c187_t1.wav", "text": "recep odaklan", "conf": 0.6347255, "ms": 2941}
+{"file": "c187_t2.wav", "text": "recep odaklan", "conf": 0.897633, "ms": 3789}
+{"file": "c188_t1.wav", "text": "ocaktan çık", "conf": 0.758582, "ms": 2015}
+{"file": "c188_t2.wav", "text": "odaktan çık", "conf": 0.8201615, "ms": 2537}
+{"file": "c189_t1.wav", "text": "kalabalıkta yıl", "conf": 0.6663055, "ms": 2146}
+{"file": "c189_t2.wav", "text": "kalabalık sayım", "conf": 0.9076835000000001, "ms": 1267}
+{"file": "c190_t1.wav", "text": "meşgulüm", "conf": 1.0, "ms": 939}
+{"file": "c190_t2.wav", "text": "meşgulüm", "conf": 1.0, "ms": 2487}
+{"file": "c191_t1.wav", "text": "sessiz ol bir sanat", "conf": 0.9456260000000001, "ms": 3524}
+{"file": "c191_t2.wav", "text": "sessiz ol bir zat", "conf": 0.9637957500000001, "ms": 5353}
+{"file": "c192_t1.wav", "text": "toplantıda yıl", "conf": 0.976124, "ms": 5047}
+{"file": "c192_t2.wav", "text": "toplantıda yıl", "conf": 0.9480725, "ms": 3775}
+{"file": "c193_t1.wav", "text": "ne diyebilirim", "conf": 0.9876725, "ms": 5383}
+{"file": "c193_t2.wav", "text": "ne diyebilirim", "conf": 1.0, "ms": 4631}
+{"file": "c194_t1.wav", "text": "neler diyebilirim", "conf": 0.918442, "ms": 2828}
+{"file": "c194_t2.wav", "text": "neler diyebilirim", "conf": 0.963346, "ms": 2408}
+{"file": "c195_t1.wav", "text": "yardım", "conf": 0.995802, "ms": 2568}
+{"file": "c195_t2.wav", "text": "yardım", "conf": 0.993953, "ms": 1453}
+{"file": "c196_t1.wav", "text": "hangi konutlar var", "conf": 0.9815133333333333, "ms": 3396}
+{"file": "c196_t2.wav", "text": "hangi konutlar var", "conf": 0.9874689999999999, "ms": 3373}
+{"file": "c197_t1.wav", "text": "hepsini evet", "conf": 0.8324720000000001, "ms": 9373}
+{"file": "c197_t2.wav", "text": "hepsine evet", "conf": 0.425418, "ms": 8492}
+{"file": "c198_t1.wav", "text": "hepsini onayla", "conf": 0.944276, "ms": 3711}
+{"file": "c198_t2.wav", "text": "hepsini onayla", "conf": 0.9244425000000001, "ms": 1742}
+{"file": "c199_t1.wav", "text": "bu sohbeti hep izin ver", "conf": 0.9631726, "ms": 1854}
+{"file": "c199_t2.wav", "text": "bu sohbet telef izin ver", "conf": 0.8226366, "ms": 1950}
+{"file": "c200_t1.wav", "text": "bu sohbeti hep onayla", "conf": 0.97526625, "ms": 11298}
+{"file": "c200_t2.wav", "text": "bu sohbeti melek onayla", "conf": 0.7956862499999999, "ms": 8135}

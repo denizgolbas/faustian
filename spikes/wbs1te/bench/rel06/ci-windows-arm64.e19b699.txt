@@ -1,0 +1,12 @@
+panic (scrub run): exit code 101
+  PASS scrub  {"backtrace_lines":16,"kind":"panic","minidump_scrubbed":0,"report_bytes":738}
+  PASS symbols: panic_site is in the backtrace
+segv (scrub run): exit code 139
+Error: minidump contains the forbidden text "home-zz9test" (UTF-8)
+  FAIL scrub
+  PASS symbols {"backtrace_lines":0,"kind":"native","minidump":{"cpu":"arm64","dump_bytes":57113,"marker_thread_frames":8,"marker_thread_symbols":["crashy::crash_site()","std::sys::backtrace::__rust_begin_short_backtrace<enum2$<core::result::Result<tuple$<>,anyhow::Error> > (*)(),enum2$<core::result::Result<tuple$<>,anyhow::Error> > >()","std::rt::lang_start::closure$0<enum2$<core::result::Result<tuple$<>,anyhow::Error> > >()","std::rt::lang_start_internal()","main","_scrt_common_main_seh()"],"modules":18,"os":"windows","reason":"EXCEPTION_ACCESS_VIOLATION_WRITE","threads":4},"minidump_scrubbed":1,"report_bytes":263}
+hang (scrub run): exit code 3
+  PASS scrub  {"backtrace_lines":0,"kind":"hang","minidump":{"cpu":"arm64","dump_bytes":60129,"marker_thread_frames":8,"marker_thread_symbols":[],"modules":18,"os":"windows","reason":"unknown 0x0cca11ed","threads":5},"minidump_scrubbed":1,"report_bytes":260}
+  PASS symbols {"backtrace_lines":0,"kind":"hang","minidump":{"cpu":"arm64","dump_bytes":61541,"marker_thread_frames":8,"marker_thread_symbols":["crashy::hang_site()","std::sys::backtrace::__rust_begin_short_backtrace<enum2$<core::result::Result<tuple$<>,anyhow::Error> > (*)(),enum2$<core::result::Result<tuple$<>,anyhow::Error> > >()","std::rt::lang_start::closure$0<enum2$<core::result::Result<tuple$<>,anyhow::Error> > >()","std::rt::lang_start_internal()","main","_scrt_common_main_seh()"],"modules":18,"os":"windows","reason":"unknown 0x0cca11ed","threads":5},"minidump_scrubbed":0,"report_bytes":261}
+ok run: exit code 0 (no report expected: 0 found)
+host: aarch64-pc-windows-msvc

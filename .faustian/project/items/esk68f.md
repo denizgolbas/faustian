@@ -3,14 +3,16 @@ id: esk68f
 parent: 63sd4d
 order: t
 title: "macOS ada barındırıcısı (WKWebView, özel şema, köprü v0)"
-status: todo
+status: toReview
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
+owner: agent esk68f
+pr: https://github.com/denizgolbas/faustian/pull/126
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 3
+updated: 2026-12-24T18:18:49Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,3 +45,14 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] UI-S1.2: yerel üst çubuğun altında ada; R-mac'te canlı boyutlandırmada gecikme ≤ 1 kare
+
+## Açık noktalar (PR #126, taslak değil)
+
+- Kabul kutusu işaretlenmedi:
+  - yerel çerçeve her koşuda 0 kare geride (debug + iki release koşusu);
+  - sayfa içeriği gecikmesi p50 20,9–23,4 ms, ölçülen karenin (~33–37 ms) altında; yük ortalaması ~49 iken ölçüldü;
+  - ekranda görülen gecikme "öne çıkmama" kuralı altında **ölçülemez**. RAPOR'da öneri var: GitHub macOS koşucusunda görünür pencere + yalnız bu pencereden ScreenCaptureKit kaydı; yedek olarak sahibin bilerek başlattığı kısa koşu. Ayrı madde olarak açılmalı (d264ax'e bağlı).
+- Ada üst çubuğun altında: sayısal olarak gösterildi (y=40); görüntü yok.
+- CI (30c79bc): 8/10 geçti. `clippy + test macos-15` ve `aarch64-apple-darwin` koşucu kuyruğunda (>1 sa, iki koşuda da). Birleştirmeden önce beklenmeli.
+- Cargo.lock, #127 ile çakışacak (ikisi de wry =0.58.2 ekliyor). İkinci birleşen yeniden taban alır.
+- Ayrıntı: spikes/esk68f/RAPOR.md.

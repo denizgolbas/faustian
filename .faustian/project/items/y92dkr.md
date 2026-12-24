@@ -3,14 +3,15 @@ id: y92dkr
 parent: 37fmyg
 order: qq
 title: "Deneme S8: imzalı yayın hattı"
-status: running
-owner: agent y92dkr-s8
+status: done
+pr: https://github.com/denizgolbas/faustian/pull/118
+owner: agent Sonnet 5.5 (devralan)
 flags: [p0, release, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T14:03:04Z
-rev: 8
-account: claude-ravenboard
+updated: 2026-12-24T17:39:04Z
+rev: 14
+account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
 model: opus
@@ -44,10 +45,10 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Altı yapıt temiz makinelerde kuruluyor ve açılıyor
-- [ ] MSIX WACK testini geçti
-- [ ] Sürüm derleme süresi ölçüldü
-- [ ] T-0.7: her paket için kurulum duman testi betiği ve WACK çalıştırması var
+- [ ] Altı yapıt temiz makinelerde kuruluyor ve açılıyor (kanıt depoda yok: eski özel depodaki koşu numaralarına dayanıyor; RAPOR §3.1/§7)
+- [x] MSIX WACK testini geçti
+- [x] Sürüm derleme süresi ölçüldü
+- [x] T-0.7: her paket için kurulum duman testi betiği ve WACK çalıştırması var
 - [ ] REL-0.1: A GPUI + web view hello-world tag builds 6 targets. Linux and Windows go live in the test feed without waiting for Mac. 3 Mac pools run; exactly one uploads (claim test: start all 3 at once, 10 times). A stale claim is recovered. The run summary shows each pool's queue and run times.
 - [ ] REL-0.2: An unsigned hello-world `.app` from a Mac job is signed, notarized and stapled on `ubuntu-latest` with our p12 and API key. On a clean Mac, `spctl --assess` passes and the app opens with no warning. Times recorded.
 - [ ] REL-0.7: Cold and warm release-build times for each of the 6 targets and 3 Mac pools, recorded in this file's §3.3. Queue times from 10 tag runs.

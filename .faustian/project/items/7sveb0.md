@@ -7,8 +7,8 @@ status: toReview
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-24T16:07:30Z
-rev: 11
+updated: 2026-12-24T16:16:27Z
+rev: 13
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -39,6 +39,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [x] start-cold, type-200, scroll-100k, open-1gb, chats-5, idle-cpu senaryoları çalışıyor
-- [ ] v2 temel sayıları referans makinelerde aynı senaryolarla ölçüldü
-- [ ] Üç referans makine yalnız main ve etiketler için CI makinesi olarak bağlı
+- [ ] ~~v2 temel sayıları referans makinelerde aynı senaryolarla ölçüldü~~ (sahip kararı 2026-12-24: referans makine alınmayacak)
+- [ ] ~~Üç referans makine yalnız main ve etiketler için CI makinesi olarak bağlı~~ (sahip kararı 2026-12-24: referans makine alınmayacak)
 - [ ] T-0.6: dört ölçülmemiş bütçe (B6, B8, B10, B16) dahil bütün B bütçelerinin v2 temel ölçümü alındı
