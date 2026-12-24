@@ -9,9 +9,16 @@ blockedBy: [amv2br]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: L
+tool: claude
 ---
 F-REV-1..6 (parça kabul/ret, seçmeli geri alma), F-PROJ-1..4, F-JOB-1..4, F-PHONE-1..4 (sahte telefon, el sıkışma v1), F-LINK-1..4 (iki v3 hub, loopback), F-PREV-1..3, F-ACC-2.
 
@@ -19,15 +26,16 @@ Kaynak: plan/00-master-plan.md §5 P2 madde 8 ve §8 (Türkçesi: plan/00-ana-pl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Test T-1.4: E2E Harness, sahneler ve ilk işlev… (amv2br)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 17 (P2)
+- Dalga: 23 (P2) · süre tahmini ~2.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

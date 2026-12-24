@@ -4,14 +4,18 @@ parent: zy2eac
 order: fu
 title: "Ajan incelemesi: parça parça kabul · ret · sor"
 status: todo
-flags: [p2, editor, opus]
-blockedBy: [3j7e6v, epykpd, avj5r5]
+flags: [p2, editor]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 3
+updated: 2026-12-24T10:01:40Z
+rev: 5
+account: claude-ravenbord
+effort: medium
+mode: plan
+model: opus
 size: L
+tool: claude
 ---
 Ajan değişiklik kümeleri (ACP araç çağrıları ve dosya izleyiciden), satır içi renkli parçalar, Kabul · Ret · Sor düğmeleri, hepsini incele görünümü, herhangi bir tabana karşı yan yana fark, ajan işaretleri.
 
@@ -25,24 +29,15 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 3,4 kişi-hafta; kabul ölç
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 
+Tur 3'te bölündü: alt işlerin her biri ayrı bir alt madde oldu (4 madde), böylece kritik yolda paralel yürüyebilirler.
+
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — inceleme zinciri: Yeniden oynatma, ReviewStore,  → **bu iş** → Yan yana diff, ajan işaretleri
-- Önce bitmesi gerekenler: Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v); Görüntü haritası ve editör görünümü (GPUI) (epykpd); Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5)
-- Bunu bekleyenler: LSP özellikleri II: yeniden adlandırma, ipuçla… (8h49b6); Kapı G2: kapalı beta tamam (dfcm3g); LSP özellikleri I: tanılar, hover, tanıma git,… (k848at); Dosya ağacı, dosya bulucu ve proje araması (npw0wm); Yan yana diff, ajan işaretleri ve satır içi ça… (p7tnh0); Editör ölçüm senaryoları ve PR komut sayımı (B… (p82967)
-- Dalga: 21 (P2)
+- Kapsayıcı: kendi işi yok, 4 alt madde ayrı ayrı atandı.
+- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-ravenbord` (ravenbord). Yalnız alt madde eklemek için.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Bir ajanın tek bir çağrısı, sonraki düzenlemeleri bozmadan geri alınabiliyor
-- [ ] Diskten gelen ajan düzenlemeleri doğru ajana bağlanıyor
-- [ ] Çakışmada sessiz üzerine yazma yok
-- [ ] ED-M1-13: proptest: multi offsets map to buffer offsets and back. Removing an excerpt makes its anchors resolve to `None`
-- [ ] ED-M1-14: Unit test: an edit spanning 3 excerpts of 2 buffers gives 2 transactions with the same author
-- [ ] ED-M1-49: F-REV-1, F-REV-2 and F-REV-5 pass. Each button has a `test_id`
-- [ ] ED-M1-50: F-REV-4 passes. B22 bench: 500 files and 10,000 hunks give a first frame ≤ 200 ms and 0 dropped frames while scrolling
+- [ ] Bütün alt maddeler kabul edildi; üst maddenin kendi işi yok

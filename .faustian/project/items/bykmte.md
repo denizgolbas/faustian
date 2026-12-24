@@ -9,9 +9,16 @@ blockedBy: [g95szh]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: medium
+mode: acceptEdits
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: fable
 size: S
+tool: claude
 ---
 P4'te iroh varsayılan olur, WSS röle yedekte kalır; eşleşmeler (`remote/key.json`) korunur. Bu madde P4'teki "v2 kimliklerini devral" işine girdi verir.
 
@@ -22,15 +29,16 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: medium` · `mode: acceptEdits`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Bağlantı · Telefonda iroh yolu, WSS röle yedek… (g95szh)
 - Bunu bekleyenler: Kapı G3: açık beta tamam, geçişe hazır (k6wbhb); v2 kimliklerini devral (tcyt4n)
-- Dalga: 24 (P3)
+- Dalga: 33 (P3) · süre tahmini ~0.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

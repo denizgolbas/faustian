@@ -5,13 +5,20 @@ order: zw
 title: "Oturum durum makinesi, izin kartları v3, kalıcı kuyruk ve limit/bakiye"
 status: todo
 flags: [p1, hub, opus]
-blockedBy: [b353bx, srhsf7]
+blockedBy: [srgfc4, drtzqw]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:58:44Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: fable
 size: L
+tool: claude
 ---
 Açık durum makinesi (başlıyor, boşta, çalışıyor, izin, iptal, uyuyor, uyanıyor, engelli, hata, kapalı); izin kartları veri olarak, ilk yanıt kazanır; kuyruk hub yeniden başlasa da korunur; hesap limiti ya da bakiye bitince "engelli" durumu, sıfırlanınca yeniden deneme (CLI çıkış 12).
 
@@ -25,15 +32,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — hub çekirdek zinciri: Protokol crate'leri ve faustia → faustiand tel katmanı ve gözle → faustiand → Transkript deposu ve sayfalama → **bu iş**
-- Önce bitmesi gerekenler: faustiand: oturumlar hub'a taşınır, UI protoko… (b353bx); Transkript deposu ve sayfalama: chat.subscribe… (srhsf7)
-- Bunu bekleyenler: Ses · Güvenlik katları T0–T3, okuma-geri ve ka… (5j249t); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Ses · Bekleyen sorular kuyruğu ve çok ajan özeti (e3zy5s); Ses · Hub: dikkat durumu, bildirim yönlendiric… (ftzhrg); Ses · İzin sorusu ve sesli cevap; tekrar, anla… (gg70kv); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 10 (P1)
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — hub çekirdek zinciri
+- Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw)
+- Bunu bekleyenler: Ses · Güvenlik katları T0–T3, okuma-geri ve ka… (5j249t); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Ses · Bekleyen sorular kuyruğu ve çok ajan özeti (e3zy5s); Sohbet · Gerçek durumlar: alt işler, yarım kal… (forgt9) ve 3 madde daha
+- Dalga: 15 (P1) · süre tahmini ~2.8 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

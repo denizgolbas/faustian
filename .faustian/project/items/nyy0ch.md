@@ -4,13 +4,18 @@ parent: 37fmyg
 order: jg
 title: "Deneme S4: editör çekirdeği (rope, çapalar, çoklu imleç)"
 status: todo
-flags: [p0, editor, fable]
+flags: [p0, editor]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:01:40Z
+rev: 6
+account: claude-ravenbord
+effort: medium
+mode: plan
+model: opus
 size: L
+tool: claude
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). sum-tree rope + çapa (anchor) + yazarlı işlem günlüğü; 100 MB dosya; 10 imleç; anlık görüntüde tree-sitter yeniden ayrıştırma.
 
@@ -25,24 +30,15 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 2,7 kişi-hafta; kabul ölç
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 
+Tur 3'te bölündü: alt işlerin her biri ayrı bir alt madde oldu (5 madde), böylece kritik yolda paralel yürüyebilirler.
+
 ## Atama
 
-- Model: Fable 5.2 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — S4 zinciri: **bu iş** → Deneme S4-b → Deneme S4-c
-- Bunu bekleyenler: Deneme S4-c: tree-sitter, 1 GB görüntüleyici (… (8s4v35); Deneme S4-b: seçmeli geri alma, apply_at, deft… (mnn733); Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 1 (P0)
+- Kapsayıcı: kendi işi yok, 5 alt madde ayrı ayrı atandı.
+- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-ravenbord` (ravenbord). Yalnız alt madde eklemek için.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Sayılar 09 bütçeleriyle karşılaştırıldı
-- [ ] gpui_sum_tree mi Ropey mi kararı yazıldı
-- [ ] T-0.3: proptest model testi ve bir fuzz hedefi denemeyle birlikte var
-- [ ] ED-S4-01: `cargo build` passes on macOS, Windows and Linux. `cargo deny check licenses` is green with the §1 allow-list. A NOTICE file exists for the vendored crate. `cargo tree -i gpui` is empty for every core crate
-- [ ] ED-S4-02: proptest against a `String` model (10,000 cases) is green for every conversion in §2.1. A bench shows conversions grow O(log n) between 1 MB and 100 MB
-- [ ] ED-S4-03: Report: open time and memory at CHUNK_MAX 64/128/256/512. 100 MB opens in ≤ 1 s on R-mac. Rope memory is ≤ 1.5× the file at the chosen size
-- [ ] ED-S4-04: proptest: after 1,000 random edits, each anchor stays next to the same character (the model tracks it). Resolving 10,000 anchors takes ≤ 2 ms on R-mac
-- [ ] ED-S4-07: A 100-cursor keystroke is one op and one undo step. An instruction-count bench is recorded, with a target ≤ 3 ms on R-mac
+- [ ] Bütün alt maddeler kabul edildi; üst maddenin kendi işi yok

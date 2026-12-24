@@ -9,9 +9,16 @@ blockedBy: [kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenbord
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: fable
 size: L
+tool: claude
 ---
 Defterin blob deposu, çöp toplama ve boyut sınırları; ACP araç çağrısı farklarından değişiklik kaydı (çift yazma yarışı dahil); uygulama açıkken yol talebi (claim), kapalıyken CLI için kiralama (lease).
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
-- Bunu bekleyenler: Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); Kapı G2: kapalı beta tamam (dfcm3g); faustian changes: ajan değişikliklerini CLI'de… (e5c8ag)
-- Dalga: 17 (P2)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Uygulamada izleyici atfı: hub araç çağrısı ola… (a8g8xb); Ajan değişiklikleri: changes list/show/diff/ac… (8wdysy); faustian changes accept/reject/ask: dry-run, ç… (8q00hq)
+- Dalga: 23 (P2) · süre tahmini ~3.1 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

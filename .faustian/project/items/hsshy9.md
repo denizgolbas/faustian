@@ -5,13 +5,20 @@ order: zz
 title: "faustian diff, open --wait, proje maddesi komutları ve editör CLI sözleşme testleri"
 status: todo
 flags: [p2, cli, editor, sonnet]
-blockedBy: [wvqdbr, e5c8ag, w8cq5q, kzejng, egt6g1]
+blockedBy: [wvqdbr, kjexwx, 8q00hq, 6s5pts, w8cq5q, kzejng, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenbord
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: L
+tool: claude
 ---
 `faustian diff` hub olmadan çalışır (git tabanları, `--stat`, `--json`, `--exit-code`); `faustian open yol:satır:sütun --wait --diff --viewer`; proje, madde, plan ve inceleme (proje maddeleri) işlemlerinin hepsine komut; editör ve inceleme komutlarının her biri için JSON altın dosyası ve çıkış kodu testi.
 
@@ -25,15 +32,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — changes zinciri: faustian changes → **bu iş**
-- Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); faustian changes: ajan değişikliklerini CLI'de… (e5c8ag); Kapı G1: iç kullanım tamam (w8cq5q); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); faustian changes list/show/watch (kjexwx); faustian changes accept/reject/ask: dry-run, ç… (8q00hq); faustian changes record ve changes wait (CI) (6s5pts) ve 3 madde daha
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 22 (CLI)
+- Dalga: 30 (CLI) · süre tahmini ~2.8 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

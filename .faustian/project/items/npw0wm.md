@@ -5,13 +5,20 @@ order: ir
 title: "Dosya ağacı, dosya bulucu ve proje araması"
 status: todo
 flags: [p2, editor, sonnet]
-blockedBy: [3j7e6v, kf6mbg]
+blockedBy: [e1yyhy, 9782w1]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-ravenbord
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 Yalnız değişenler süzgeci ve ajan rozetleri olan dosya ağacı; dosya adı bulucu; ripgrep crate'leriyle proje araması (kaydedilmemiş tamponlar dahil).
 
@@ -26,20 +33,21 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v); Ajan incelemesi: parça parça kabul · ret · sor (kf6mbg)
+- Önce bitmesi gerekenler: kod_text Buffer API'sini sabitle: Patch, Subsc… (e1yyhy); MultiBuffer üzerinden düzenleme: tampon başına… (9782w1)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 22 (P2)
+- Dalga: 31 (P2) · süre tahmini ~2.4 kişi-hafta · **kritik yolda**
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Büyük bir depoda arama süresi ölçüldü
-- [ ] Ajan rozetleri görünüyor
+- [ ] Linux çekirdeği deposunda proje araması p95 ≤ 1 sn (ölçüm raporu)
+- [ ] Ajanın değiştirdiği dosyalar ağaçta rozetle görünüyor (görünüm anlık görüntüsü testi)
 - [ ] ED-M1-37: Fixture tree: results equal `rg` output. A dirty buffer's text wins over disk. Cancellation ≤ 50 ms
 - [ ] ED-M1-38: Unit test: replace in 20 files is undoable per file. Closed files are written atomically
 - [ ] ED-M1-54: View tests. The finder returns results for a 100k-file index in ≤ 16 ms per keystroke (bench). The watcher keeps the index current

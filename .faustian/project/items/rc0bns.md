@@ -9,9 +9,16 @@ blockedBy: [n7aczp, w8cq5q, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 Yaklaşık 30 cihaz işlemi ve cihaz çalıştırmaları; Docker'ın okuma, işletme ve yok etme katmanları (yok etme her zaman bir insana sorar) ve `docker shell` (faustian-term'de `docker exec`); terminalden ajan tarayıcısı (`--chat`, kartta "terminalden sürülüyor") ve kullanıcının önizlemesi (`preview …`, uygulama yoksa çıkış 9).
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Ajan tarayıcısı tamam (8 araç) (n7aczp); Kapı G1: iç kullanım tamam (w8cq5q); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 18 (CLI)
+- Dalga: 24 (CLI) · süre tahmini ~2.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

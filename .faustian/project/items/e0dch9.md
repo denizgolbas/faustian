@@ -8,9 +8,16 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: S
+tool: claude
 ---
 Geçişten sonra 3 ay yalnız güvenlik düzeltmeleri, sonra v2 güncelleyicisi v3'ü gösterir ve dal arşivlenir.
 
@@ -18,13 +25,14 @@ Kaynak: plan/00-master-plan.md §5 P5 (Türkçesi: plan/00-ana-plan-tr.md); ayr�
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
-- Dalga: 31 (P5)
+- Dalga: 40 (P5) · süre tahmini ~0.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

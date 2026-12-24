@@ -8,9 +8,16 @@ flags: [p0, hub, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: sonnet
 size: M
+tool: claude
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Hub Node SEA olarak uygulama paketinden çalışır; Rust ile yazılmış faustian-mcp, test/link-hub.test.js akışlarını geçer. Tur 2: bütün sohbetlere tek bir ortak `faustian-mcp serve` süreci (MCP-over-ACP, yerel HTTP ya da ince stdio rölesi); hub tek kopya kilidiyle çalışır.
 
@@ -25,20 +32,21 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/05-agents-terminal-hub-deep.md
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
-- Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4); Kapı G0: yapıma geç / geçme (pekyk9); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); Deneme: sohbet sayfalama prototipi ve tek prot… (vs799w)
-- Dalga: 1 (P0)
+- Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4); Kapı G0: yapıma geç / geçme (pekyk9); Deneme: sohbet sayfalama prototipi ve tek prot… (vs799w); faustiand yaşam döngüsü: kilit, hub.json, boşt… (vymb19)
+- Dalga: 1 (P0) · süre tahmini ~1.6 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
 - [ ] Hub paketten başlıyor
 - [ ] Rust faustian-mcp akış testlerini geçiyor
-- [ ] Node boyutu ölçüldü
+- [ ] Paketli Node + hub boyutu MB olarak raporda ve B18 ile karşılaştırıldı
 - [ ] T-0.4: v2 hub testleri Node SEA hub'a karşı yeşil
 - [ ] HUB-01: A script runs `initialize` on all seven tools and records `mcpCapabilities` and versions in a table in the plan folder
 - [ ] HUB-02: `link-hub` and `mcp-agents` flows pass over all three transports with one `serve` process; RSS of `serve` with 20 chats and of one relay recorded

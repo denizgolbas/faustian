@@ -9,9 +9,16 @@ blockedBy: [yz9pm4, 3d71k6]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 Crate düzeni ve erişilebilir adı ve `test_id`'si olmayan bileşeni reddeden lint; `tokens.json` → Rust ve CSS, karşıtlık denetimi; açık/koyu/yüksek karşıtlık tema geçişi (adalara da); Rust'ta TR/EN metin tabloları ve sözde dil. Onaylanan tasarıma göre (Kapı D-G).
 
@@ -25,15 +32,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay Gmail hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — kısayol zinciri: **bu iş** → Eylem kaydı, VS Code tabanlı k → Komut paleti ve bildirim/onay/
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — kısayol zinciri
 - Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6)
-- Bunu bekleyenler: Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Pencere, üst çubuk, komut çubuğu, ayarlar, tuş… (pwfs1v); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 8 (P1)
+- Bunu bekleyenler: Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Kapı G1: iç kullanım tamam (w8cq5q); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7)
+- Dalga: 13 (P1) · süre tahmini ~2.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

@@ -5,13 +5,20 @@ order: hk
 title: "Deneme S3: bugünkü kabuk ve altı sohbet, bölme başına ayrı web görünümünde"
 status: todo
 flags: [p0, ui, opus]
-blockedBy: [63sd4d]
+blockedBy: [wqeph2]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-retrocket
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
 size: L
+tool: claude
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Bugünkü media/shell sayfaları ve altı sohbet açılır. Tur 2 kararı (plan/12 §4): görünen her sohbet bölmesi kendi web görünümünde (en çok 6 canlı, iç içe çerçeve yok); tasarımın ızgarası bunu gerektiriyor ve kopyala/yapıştır sorununu çözüyor. Ölçülen: altıncı sohbet ayrı görünümde ~28 MB, ortak görünümde iframe olarak ~15 MB. Bellek (B14), ilk çizim ve donuktan canlıya geçiş v2 ile karşılaştırılır; gerçek sohbet adası R-mac'te 35 MB'ı aşarsa yedek: yerel sohbet günlüğü.
 
@@ -29,15 +36,16 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Deneme S1: GPUI penceresinde web görünümü adası (63sd4d)
+- Önce bitmesi gerekenler: Köprü v0: zarf, hello/init/ready/ping, CSP, ge… (wqeph2)
 - Bunu bekleyenler: Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6); Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 2 (P0)
+- Dalga: 4 (P0) · süre tahmini ~4.7 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

@@ -5,13 +5,20 @@ order: ds
 title: LSP istemcisi ve dil sunucusu kaydı
 status: todo
 flags: [p3, editor, opus]
-blockedBy: [3j7e6v]
+blockedBy: [e1yyhy]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-ravenbord
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: sonnet
 size: L
+tool: claude
 ---
 Tanılar, üzerine gelme, tanıma git, başvurular, tamamlama, imza yardımı, yeniden adlandırma, biçimlendirme, kod eylemleri, semboller, satır içi ipuçları, anlamsal belirteçler; dil başına sunucu tablosu.
 
@@ -27,15 +34,16 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay EA Claude hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — LSP zinciri: **bu iş** → LSP özellikleri I → LSP özellikleri II
-- Önce bitmesi gerekenler: Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v)
-- Bunu bekleyenler: LSP özellikleri II: yeniden adlandırma, ipuçla… (8h49b6); Kapı G3: açık beta tamam, geçişe hazır (k6wbhb); LSP özellikleri I: tanılar, hover, tanıma git,… (k848at)
-- Dalga: 24 (P3)
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: kod_text Buffer API'sini sabitle: Patch, Subsc… (e1yyhy)
+- Bunu bekleyenler: Kapı G3: açık beta tamam, geçişe hazır (k6wbhb); Yeniden adlandırma, biçimlendirme, kod eylemle… (ba5d0x); Inlay ipuçları ve semantik token katmanı (me8rks); 5 gerçek sunucuyla ve sahte sunucuyla LSP test… (xzqsk9) ve 3 madde daha
+- Dalga: 33 (P3) · süre tahmini ~3.2 kişi-hafta · **kritik yolda**
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

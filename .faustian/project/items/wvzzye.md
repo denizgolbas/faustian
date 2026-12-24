@@ -9,9 +9,16 @@ blockedBy: [tcyt4n, kzc5wk, rvha2w, c3q7ew, pv5wsn]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 5
+updated: 2026-12-24T10:00:56Z
+rev: 6
+account: claude-altay-ea-claude
+effort: high
+mode: plan
+model: fable
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: S
+tool: claude
 ---
 Sahibin imzaladığı karar noktası.
 
@@ -19,16 +26,17 @@ Kaynak: plan/00-master-plan.md §5 P4, Gate G4 (Türkçesi: plan/00-ana-plan-tr.
 
 ## Atama
 
-- Model: Fable 5.2 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: fable` (Fable 5.2) · `effort: high` · `mode: plan`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: plan: yalnız okur ve rapor yazar, dosya değiştirmez.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: v2 kimliklerini devral (tcyt4n); Kademeli dağıtım ve acil durdurma (kzc5wk); v2'ye geri dönüş yolu (rvha2w); Test T-4.1: her v2 özelliği hâlâ çalışıyor — s… (c3q7ew); Test T-4.2: kimlik devralma testleri (pv5wsn)
 - Bunu bekleyenler: P5 · 3.0 sonrası (srypwa)
-- Dalga: 30 (P4)
+- Dalga: 39 (P4) · süre tahmini ~0.2 kişi-hafta · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

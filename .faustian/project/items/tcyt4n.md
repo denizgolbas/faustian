@@ -9,9 +9,16 @@ blockedBy: [bykmte]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:58:44Z
-rev: 5
+updated: 2026-12-24T10:00:56Z
+rev: 6
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: fable
 size: M
+tool: claude
 ---
 Paket kimliği, Store ürünü, snap "faustian", ~/.faustian (önce yedek, sonra schema.json ve owner.json), hub anahtarı (telefonlar yeniden eşleşmez), iş alarmı, MCP başlatıcısı, CLI, URL şeması.
 
@@ -24,19 +31,20 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/11-cli-deep.md.
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Bağlantı · QR'da EndpointId, anahtar döndürme,… (bykmte)
 - Bunu bekleyenler: Kademeli dağıtım ve acil durdurma (kzc5wk); v2'ye geri dönüş yolu (rvha2w); Kapı G4: 3.0 herkese (wvzzye)
-- Dalga: 28 (P4)
+- Dalga: 37 (P4) · süre tahmini ~0.8 kişi-hafta · **kritik yolda**
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Tam yedek alındı
+- [ ] Devralmadan önce ~/.faustian'ın tam yedeği alınıyor; geri yükleme testi geçiyor
 - [ ] Telefonlar ve bağlı bilgisayarlar yeniden eşleşmeden çalışıyor
-- [ ] İşler bir kez çalışıyor
+- [ ] Geçiş sırasında zamanlanmış her iş tam bir kez çalışıyor (iki uygulamalı CI testi)
 - [ ] CLI-4.1: After a v2 → v3 update on 3 OSes, `faustian` is v3. The v2 compat corpus passes on the release candidate. `~/.faustian/bin/faustian-mcp` and the jobs alarm point at v3, and a job runs once.

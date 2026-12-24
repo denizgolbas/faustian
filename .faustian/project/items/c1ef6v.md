@@ -8,9 +8,16 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-altay-ea-claude
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: S
+tool: claude
 ---
 Çok sayıda küçük crate; sabitlenmiş Rust ve GPUI sürümü; cargo-deny lisans izin listesi; ilk commit'ten itibaren ajan talimatlarında "GPL/AGPL koddan kopya yok" kuralı. Performans CI: T1 (her PR'da komut sayısıyla mikro ölçüm, +%5'te düşer; kaba süre denetimi +%50'de düşer) ve T2 (her gece referans makinelerde, bütçe aşımında ya da +%10'da düşer). Kural: arayüz iş parçacığı diski, anahtar zincirini, ağı ya da alt süreci asla beklemez; debug derlemede 50 ms bekçisi.
 
@@ -18,14 +25,15 @@ Kaynak: plan/00-master-plan.md §4, §5 P1 madde 1 ve 10 (Türkçesi: plan/00-an
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 6 (P1)
+- Bunu bekleyenler: Test · Uygulama ve simülatör testleri pencere … (orm6oj); Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 11 (P1) · süre tahmini ~0.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

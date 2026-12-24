@@ -5,13 +5,20 @@ order: zy
 title: "Dosya izleyici ve DiskSync: diskten yeniden yükleme, çakışma"
 status: todo
 flags: [p2, editor, sonnet]
-blockedBy: [bs7gmf, 3j7e6v]
+blockedBy: [bq3236, egez71]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenbord
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 notify ile izleyici (debounce, yeniden adlandırma, atomik kayıt, taşma); diskteki değişiklik kirli tampona `apply_at` ile birleşir, çakışma sessizce çözülmez.
 
@@ -23,15 +30,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — tampon zinciri: Editör çekirdeği M1 → Tampon dayanıklılığı → **bu iş**
-- Önce bitmesi gerekenler: Tampon dayanıklılığı: geçmiş sıkıştırma, kodla… (bs7gmf); Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v)
-- Bunu bekleyenler: Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); Kapı G2: kapalı beta tamam (dfcm3g); Yan yana diff, ajan işaretleri ve satır içi ça… (p7tnh0)
-- Dalga: 19 (P2)
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Yükle/kaydet: arka planda yükleme, atomik kayd… (bq3236); Seçmeli geri alma: undo_transaction, undo_ops,… (egez71)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Yan yana diff, ajan işaretleri ve satır içi ça… (p7tnh0); Uygulamada izleyici atfı: hub araç çağrısı ola… (a8g8xb)
+- Dalga: 27 (P2) · süre tahmini ~1.6 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

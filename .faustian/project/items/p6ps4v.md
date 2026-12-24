@@ -9,9 +9,16 @@ blockedBy: [00fyzh]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 Uygulama hub'a `ui` istemcisi olarak katılır ve güvenli bir `ui.*` işlem kümesi sunar: durum, anlamsal ağaç, açma, odak, düzen, eylem çalıştırma, ekran görüntüsü, olay bekleme. `faustian ui …` ve `faustian open` bunları kullanır; uygulama yoksa çıkış 9 (11 §4.4). Ajanlara ve diğer bilgisayarlara ekran görüntüsü ve ağaç içeriği varsayılan olarak kapalı.
 
@@ -23,15 +30,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh)
 - Bunu bekleyenler: Test T-1.4: E2E Harness, sahneler ve ilk işlev… (amv2br); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 10 (P1)
+- Dalga: 15 (P1) · süre tahmini ~1.6 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

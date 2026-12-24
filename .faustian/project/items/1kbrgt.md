@@ -5,13 +5,20 @@ order: zzzzzzzy
 title: "Bağlantı · faustian-net üretim: uç nokta, yerel keşif, röle seçimi, hub soketi"
 status: todo
 flags: [p1, baglanti, hub, opus]
-blockedBy: [q2xhk8, b353bx]
+blockedBy: [q2xhk8, srgfc4, m9wvsn, 63d8g9]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: fable
 size: L
+tool: claude
 ---
 iroh 1.0 tabanlı `faustian-net`. Hub hiç dinlemez, dışarı bağlanır; UDP soketi yalnız eşli anahtarlardan gelen doğrulanmış QUIC'i kabul eder (13 §5'e not).
 
@@ -22,15 +29,16 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — faustian-net zinciri: Bağlantı · Deneme S17 → **bu iş** → Bağlantı · Bilgisayarlar arası
-- Önce bitmesi gerekenler: Bağlantı · Deneme S17: iroh ile faustian-net v… (q2xhk8); faustiand: oturumlar hub'a taşınır, UI protoko… (b353bx)
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — faustian-net zinciri
+- Önce bitmesi gerekenler: Bağlantı · Deneme S17: iroh ile faustian-net v… (q2xhk8); Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); ui rolü; pencere protokolünün kaldırılması (m9wvsn); v2 ile birlikte yaşama: Preview soket adları, … (63d8g9)
 - Bunu bekleyenler: Bağlantı · Bilgisayarlar arası (peers) iroh (53q4cd); Bağlantı · Ücretsiz röle düzeni ve sınır davra… (b0ct5z); Bağlantı · Telefonda iroh yolu, WSS röle yedek… (g95szh); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 9 (P1)
+- Dalga: 16 (P1) · süre tahmini ~1.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

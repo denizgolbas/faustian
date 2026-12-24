@@ -8,9 +8,16 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 PR hızlı (≤ 8 dk), PR tam (≤ 25 dk), gece (≤ 3 sa) şeritleri. İlk ürün commit'inden: ajan test kuralları, sabit bekleme (sleep) yasağı lint'i, "testsiz birleştirme yok" denetimi, karantina dosyası ve kararsız test raporu.
 
@@ -18,14 +25,15 @@ Kaynak: plan/00-master-plan.md §5 P1 madde 11 ve §8 (Türkçesi: plan/00-ana-p
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 6 (P1)
+- Dalga: 11 (P1) · süre tahmini ~1.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

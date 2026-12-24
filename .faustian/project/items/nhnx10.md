@@ -8,9 +8,16 @@ flags: [opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: fable
 size: L
+tool: claude
 ---
 Wasmtime + WIT, kullanıcının verdiği yetenekler, Git tabanlı kayıt ve CI ile derleme; sonra kum havuzlu HTML panelleri.
 
@@ -18,13 +25,14 @@ Kaynak: plan/00-master-plan.md §5 P5 (Türkçesi: plan/00-ana-plan-tr.md); ayr�
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
-- Dalga: 31 (P5)
+- Dalga: 40 (P5) · süre tahmini ~2.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

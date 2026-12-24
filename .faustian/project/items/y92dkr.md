@@ -8,9 +8,16 @@ flags: [p0, release, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-retrocket
+reviewModel: fable
 size: M
+tool: claude
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). CI altı hedef için imzalı (macOS noter onaylı) bir merhaba-dünya üretir; MSIX WACK testinden geçer; classic snap yalnız CI'da derlenip kurulur (P4'e kadar yayımlanmaz, plan/12 §5); Ed25519 imzalı güncelleyici takası.
 
@@ -25,14 +32,15 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-retrocket` (retrocket); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımsız
 - Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 1 (P0)
+- Dalga: 1 (P0) · süre tahmini ~2.3 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

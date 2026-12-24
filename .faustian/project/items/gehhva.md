@@ -9,9 +9,16 @@ blockedBy: [580fxe, y92dkr]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-retrocket
+reviewModel: fable
 size: L
+tool: claude
 ---
 Her platform güncelleme akışına kendi başına çıkar (Mac kuyruğu Linux ve Windows'u bekletmez); macOS üç havuzda (barındırılan arm64, barındırılan Intel, kendi Mac'imiz) aynı anda derlenir, ilk biten yükler; Mac yoksa imzalama ve noter Linux'ta rcodesign ile.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-retrocket` (retrocket); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); Deneme S8: imzalı yayın hattı (y92dkr)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); Çökme raporlama (onaylı, temizlenmiş) ve sembo… (xq2je7); Preview paketleri ve sürüm duman testleri: Lin… (z3gr7n)
-- Dalga: 6 (P1)
+- Dalga: 11 (P1) · süre tahmini ~2.7 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

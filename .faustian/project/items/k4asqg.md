@@ -8,9 +8,16 @@ flags: [opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
 size: L
+tool: claude
 ---
 Bir tasarım ajanı, bugünkü ekranlara bağlı kalmadan v3 editörünü baştan tasarlar: ilk açılış ve içe aktarma, Pano, Ajanlar (yan yana sohbetler, odak), yeni ajan, Kod (canlı ajan değişiklikleri, inceleme, fark), bekleyen izinler, Projeler, İşler, hesaplar, önizleme (tarayıcı, telefon), terminal, komut paleti, eşleştirme, ayarlar. Her ekranın boş, yükleniyor, hata ve çok veri durumları. Açık ve koyu; klavye öncelikli (her eylemin kısayolu, odak sırası); Türkçe ve İngilizce (uzun Türkçe metinler sığıyor); erişilebilirlik (kontrast, odak halkası, ekran okuyucu adları, büyük yazı).
 
@@ -18,14 +25,15 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımsız
 - Bunu bekleyenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4)
-- Dalga: 6 (D)
+- Dalga: 11 (D) · süre tahmini ~2.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

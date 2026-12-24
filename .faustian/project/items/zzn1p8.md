@@ -5,13 +5,20 @@ order: "y"
 title: "CLI v2 eşliği II: izin kartları, işler ve bilgisayarlar (-m, ssh://)"
 status: todo
 flags: [p1, cli, sonnet]
-blockedBy: [b5s5ej, egt6g1, vbcdsh, pekyk9]
+blockedBy: [erfmnc, egt6g1, vmsjzd, pekyk9]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:58:44Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-ravenboard
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 İzin kartları (perm allow/reject/decide/wait/watch; ilk yanıt kazanır, çift yanıtta çıkış 11), işler ve çalıştırmalar (v2 `jobs/cli.js` uyumlu), bilgisayarlar ve uzak kullanım: eşli bilgisayarlar için `-m`, doğrudan uzak kullanım için yalnız SSH (`-H ssh://`).
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — CLI çekirdek zinciri: CLI çekirdeği → CLI v2 eşliği I → **bu iş** → CLI yönetim komutları
-- Önce bitmesi gerekenler: CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); Kapı G0: yapıma geç / geçme (pekyk9)
-- Bunu bekleyenler: CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); Ses · İzin sorusu ve sesli cevap; tekrar, anla… (gg70kv); CLI yönetim komutları: hesaplar ve kullanım, a… (gw19d6); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 10 (CLI)
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — CLI çekirdek zinciri
+- Önce bitmesi gerekenler: Yönlendirme: chat send/start/stop/wait, --wait… (erfmnc); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); faustian-proto ve faustian-link crate'leri (un… (vmsjzd); Kapı G0: yapıma geç / geçme (pekyk9)
+- Bunu bekleyenler: CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); Ses · İzin sorusu ve sesli cevap; tekrar, anla… (gg70kv); Kapı G1: iç kullanım tamam (w8cq5q); İç gözlem: whoami, doctor, events, call, schem… (ktn3hv)
+- Dalga: 16 (CLI) · süre tahmini ~2.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

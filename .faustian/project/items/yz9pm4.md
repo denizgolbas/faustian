@@ -9,9 +9,14 @@ blockedBy: [k4asqg, 0mf43w]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: plan
+model: opus
 size: S
+tool: claude
 ---
 Arayüz yapımı başlamadan önce sahibin imzası. "Hayır" ise tasarım ajanı sahibin notlarıyla yeni bir tur yapar. Onaydan sonra tasarım değişikliği yine sahibin onayıyla olur.
 
@@ -19,19 +24,20 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: medium` · `mode: plan`
+- Hesap: `claude-retrocket` (retrocket)
 - Gözden geçiren: sahip (karar maddesi; ajan yalnız karar özetini hazırlar).
+- Kip notu: plan: yalnız okur ve rapor yazar, dosya değiştirmez.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Tasarım: bütün ana ekran ve durumlar, sıfırdan (k4asqg); Tasarım sistemi: belirteçler (tokens) ve bileş… (0mf43w)
-- Bunu bekleyenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Kapalı beta için prototip ekran görüntüleri (cbs19b); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Pencere, üst çubuk, komut çubuğu, ayarlar, tuş… (pwfs1v); Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn); Bugünkü kabuk ve sohbetler web adasında (wzrxzy)
-- Dalga: 7 (D)
+- Bunu bekleyenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Kapalı beta için prototip ekran görüntüleri (cbs19b); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7); Kabuk adası: sayfaların taşınması ve yeni tasa… (6ywhky)
+- Dalga: 12 (D) · süre tahmini ~0.2 kişi-hafta
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
 - [ ] Sahip bütün ekranları ve tasarım sistemini gözden geçirdi
-- [ ] Sahibin notları kapandı
+- [ ] Sahibin inceleme notlarının hepsi kapalı (design/notes.md'de açık madde 0)
 - [ ] Sahibin yazılı onayı var

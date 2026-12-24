@@ -5,13 +5,20 @@ order: xc
 title: "Kapı G2: kapalı beta tamam"
 status: todo
 flags: [fable]
-blockedBy: [3j7e6v, kf6mbg, npw0wm, n7aczp, d3yj51, c61vse, 9x20pc, jgysjx, nn5gz0, tk0f9a, 8zr5f3, 83p8kk, tjxfh0, e5c8ag, hsshy9, rc0bns, t76b31, 5xfp0y, bs7gmf, 43wc51, xk8jwj, dcsbn3, 3j3yhc, kyppq9, wvqdbr, z8sqwq, avj5r5, p7tnh0, epykpd, p82967, 392tnq, b0ct5z, g95szh]
+blockedBy: [cbw89k, e1yyhy, 5pe3xf, egez71, mdzfkp, 9782w1, 0393tx, a58qk6, npw0wm, n7aczp, d3yj51, c61vse, 9x20pc, jgysjx, nn5gz0, tk0f9a, 8zr5f3, 83p8kk, tjxfh0, 8wdysy, kjexwx, 8q00hq, 6s5pts, hsshy9, rc0bns, t76b31, 5xfp0y, gvqa6a, 0vte5j, bq3236, km0sqf, 7m0d9r, 43wc51, xk8jwj, dcsbn3, 3j3yhc, kyppq9, wvqdbr, z8sqwq, a8g8xb, xk18c4, mx7ft0, 30t1z4, p7tnh0, xn4zeb, rkqchg, sfr5ta, p82967, 392tnq, b0ct5z, g95szh]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:58:44Z
-rev: 8
+updated: 2026-12-24T10:00:56Z
+rev: 9
+account: claude-altay-ea-claude
+effort: high
+mode: plan
+model: fable
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: S
+tool: claude
 ---
 Sahibin imzaladığı karar noktası.
 
@@ -19,24 +26,25 @@ Kaynak: plan/00-master-plan.md §5 P2, Gate G2 (Türkçesi: plan/00-ana-plan-tr.
 
 ## Atama
 
-- Model: Fable 5.2 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: fable` (Fable 5.2) · `effort: high` · `mode: plan`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: plan: yalnız okur ve rapor yazar, dosya değiştirmez.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v); Ajan incelemesi: parça parça kabul · ret · sor (kf6mbg); Dosya ağacı, dosya bulucu ve proje araması (npw0wm); Ajan tarayıcısı tamam (8 araç) (n7aczp) ve 29 madde daha
+- Önce bitmesi gerekenler: kod_rope'u üretime hazırla: belgeler, sınır du… (cbw89k); kod_text Buffer API'sini sabitle: Patch, Subsc… (e1yyhy); Kullanıcı geri al/yinele: 300 ms gruplama, yaz… (5pe3xf); Seçmeli geri alma: undo_transaction, undo_ops,… (egez71) ve 47 madde daha
 - Bunu bekleyenler: CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); P3 · Açık beta (~3,5 ay) (bgrx3g)
-- Dalga: 23 (P2)
+- Dalga: 32 (P2) · süre tahmini ~0.2 kişi-hafta · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] 01 §6 ilk gün listesi tamam
+- [ ] 01 §6 ilk gün listesinin her satırı v2-parity.yaml'da auto-green
 - [ ] 2 hafta boyunca çökmesiz oturum ≥ %99,5
 - [ ] §4'teki her kapı değeri (B1–B18) R-mac, R-win ve R-linux üzerinde art arda 7 gece tutuyor
 - [ ] T3 tuştan ekrana gecikme raporu yazıldı
-- [ ] Açık veri kaybı bildirimi yok
+- [ ] Hata takipçisinde 'veri kaybı' etiketli açık kayıt 0
 - [ ] Linux web adaları seçilen kurulumlarda çalışıyor
 - [ ] T-2.9: çökmesiz oran yalnız en az örnekle sayıldı (işletim sistemi başına ≥ 1.000 oturum, ≥ 30 kurulum); canlı testler (simülatör, Docker) her gece
 - [ ] T-2.1: "her v2 özelliği hâlâ çalışıyor" listesinin P2 satırları yeşil

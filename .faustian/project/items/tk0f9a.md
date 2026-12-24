@@ -5,13 +5,20 @@ order: wn
 title: "Test T-2.3: tampon için özellik testleri ve fuzzing"
 status: todo
 flags: [p2, editor, test, sonnet]
-blockedBy: [avj5r5, wvqdbr, bs7gmf, kzejng]
+blockedBy: [mx7ft0, wvqdbr, 0vte5j, kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T07:54:00Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-ravenbord
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 Seçmeli geri alma ve parça kabul/ret için proptest; fuzz hedefleri her gece; kodlama ve satır sonu gidiş-dönüş örnekleri; 50 MB ve 1 GB dosyalar.
 
@@ -25,15 +32,16 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Tampon dayanıklılığı: geçmiş sıkıştırma, kodla… (bs7gmf); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
+- Önce bitmesi gerekenler: ReviewStore: durumlar, kararlar, çakışmalar, ü… (mx7ft0); kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Kodlama ve satır sonu: algılama, BOM, CRLF/kar… (0vte5j); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 21 (P2)
+- Dalga: 28 (P2) · süre tahmini ~1.2 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

@@ -5,13 +5,20 @@ order: zy
 title: "Hesap devri, çökme kurtarma ve yerinde güncelleme"
 status: todo
 flags: [p1, hub, opus]
-blockedBy: [srhsf7, vbcdsh, b02v7z]
+blockedBy: [drtzqw, vymb19, fpbz85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:58:44Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: sonnet
 size: M
+tool: claude
 ---
 `chat.handover` (özet ya da transkriptle başka hesaba geçiş); hub çökünce sohbetler "uyuyor" olarak transkriptiyle geri gelir, üst üste çökmede güvenli kip; yerinde güncelleme: boşalt → uyut → günlüğe yaz → devret, terminaller faustian-term sayesinde yaşar.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Transkript deposu ve sayfalama: chat.subscribe… (srhsf7); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); faustian-term: terminaller hub'da, giriş kartı… (b02v7z)
-- Bunu bekleyenler: Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); Ses · Kalabalık ve steril kip; isteğe bağlı LL… (4a7j7c); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 12 (P1)
+- Önce bitmesi gerekenler: Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw); faustiand yaşam döngüsü: kilit, hub.json, boşt… (vymb19); faustian-term üretim: term.* işlemleri, ikili … (fpbz85)
+- Bunu bekleyenler: Sohbet · Gerçek durumlar: alt işler, yarım kal… (forgt9); Sohbet · Sol listede yalnız sahibin sohbetleri… (kji5r2); Kapı G1: iç kullanım tamam (w8cq5q); LLM niyet katmanı ve ayrı özetleyici (istem en… (7mjda6); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5)
+- Dalga: 15 (P1) · süre tahmini ~2.4 kişi-hafta · **kritik yolda**
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

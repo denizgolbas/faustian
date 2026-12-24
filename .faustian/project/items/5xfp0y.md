@@ -9,9 +9,16 @@ blockedBy: [w8cq5q, 6z0rqg, 460n92, nbhdjh, y92dkr]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: fable
 size: M
+tool: claude
 ---
 Pencere olmadan çalışan paket: `faustian` + `faustiand` + sabit Node. P1'de altı hedef için derlenir ve imzalanır, `install.sh` / `install.ps1` imzayı denetler (iç kullanım); P2'de konteyner imajı ve kapalı betaya açılır (plan/12 §5 ve sahip sorusu).
 
@@ -23,15 +30,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Kapı G1: iç kullanım tamam (w8cq5q); Güncelleyici: imzalı akış, kanallar, sürdürüle… (6z0rqg); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Deneme S5: uygulama paketinde Node hub ve Rust… (nbhdjh); Deneme S8: imzalı yayın hattı (y92dkr)
 - Bunu bekleyenler: deb deposu, Store başvurusu ve v2 yuvaları lis… (4htd99); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 17 (CLI)
+- Dalga: 23 (CLI) · süre tahmini ~1.6 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

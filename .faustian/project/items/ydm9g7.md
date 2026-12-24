@@ -1,0 +1,45 @@
+---
+id: ydm9g7
+parent: pwfs1v
+order: "n"
+title: "Uygulama, pencere, Workspace varlıkları; state.json ve geri yükleme"
+status: todo
+flags: [p1, ui, opus]
+blockedBy: [v57vpn, yz9pm4]
+createdBy: agent Planlayıcı
+draft: true
+created: 2026-12-24T10:00:56Z
+updated: 2026-12-24T10:00:56Z
+rev: 1
+account: claude-retrocket
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
+size: L
+tool: claude
+---
+Pencere, üst çubuk, komut çubuğu, ayarlar, tuşlar maddesinin alt işi.
+
+Alt işler:
+- **UI-1.4** Uygulama, pencere, Workspace varlıkları; state.json ve geri yükleme — L, P1; bağlı: UI-1.1, D-G
+
+Kaynak: üst madde (pwfs1v); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — Pencere, üst çubuk, komut çubuğu, ayarla alt işleri
+- Önce bitmesi gerekenler: Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn); Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4)
+- Bunu bekleyenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q); İşletim sistemine göre pencere çerçevesi (traf… (hmas36); Üst çubuk: proje seçici, palet alanı, telefon/… (shb3jd); Çoklu pencere, proje seçici, faustian-preview:… (qcvmj2)
+- Dalga: 14 (P1) · süre tahmini ~1.5 kişi-hafta
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
+
+## Acceptance
+
+- [ ] UI-1.4: yeniden başlatınca düzen geri geliyor; bozuk dosyada .bak'a dönülüyor

@@ -8,9 +8,16 @@ flags: [p0, release, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-retrocket
+reviewModel: fable
 size: M
+tool: claude
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). 8 MB'lık Range parçalarıyla kaldığı yerden süren indirme, her 250 ms'de ilerleme, 30 sn takılma zaman aşımı, Ed25519 imza; dosya başına ikili delta (Zed sürümlerinde tam indirmenin %12–40'ı); süreç dışı minidump ile çökme yakalama.
 
@@ -23,14 +30,15 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-retrocket` (retrocket); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımsız
-- Bunu bekleyenler: Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); Güncelleyici: imzalı akış, kanallar, sürdürüle… (6z0rqg); Kapı G0: yapıma geç / geçme (pekyk9); Çökme raporlama (onaylı, temizlenmiş) ve sembo… (xq2je7)
-- Dalga: 1 (P0)
+- Bunu bekleyenler: Güncelleyici: imzalı akış, kanallar, sürdürüle… (6z0rqg); Kapı G0: yapıma geç / geçme (pekyk9); Çökme raporlama (onaylı, temizlenmiş) ve sembo… (xq2je7); Delta üretimi CI'da ve istemcide uygulama (eeysgx)
+- Dalga: 1 (P0) · süre tahmini ~2.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

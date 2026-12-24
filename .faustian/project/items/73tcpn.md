@@ -8,9 +8,16 @@ flags: [haiku]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: auto
+model: haiku
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
 size: S
+tool: claude
 ---
 acceptance/v2-parity.yaml için: v2 testlerinin bütün PASS adlarını listeleyen betik; docs/features.md ve 01 §6'dan ilk satırlar.
 
@@ -18,16 +25,17 @@ Kaynak: plan/00-master-plan.md §5 P0 ve §8 (Türkçesi: plan/00-ana-plan-tr.md
 
 ## Atama
 
-- Model: Haiku 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: haiku` (Haiku 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
 - Bunu bekleyenler: Test T-2.1: "her v2 özelliği hâlâ çalışıyor" k… (jgysjx); Kapı G0: yapıma geç / geçme (pekyk9); v2 koruma sürümü V2G (ilk açık v3 derlemesinde… (xbk5ff)
-- Dalga: 1 (P0)
+- Dalga: 1 (P0) · süre tahmini ~0.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
 - [ ] Betik v2 PASS adlarını listeliyor
-- [ ] İlk taslak satırlar yazıldı
+- [ ] acceptance/v2-parity.yaml, 01 envanterindeki her özellik başlığı için en az bir satır içeriyor; şema denetimi yeşil

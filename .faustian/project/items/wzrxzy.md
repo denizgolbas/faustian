@@ -4,14 +4,18 @@ parent: sks0er
 order: hb
 title: Bugünkü kabuk ve sohbetler web adasında
 status: todo
-flags: [p1, ui, sonnet]
-blockedBy: [yz9pm4, 3d71k6, 9k7wqw]
+flags: [p1, ui]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:01:40Z
+rev: 6
+account: claude-retrocket
+effort: medium
+mode: plan
+model: opus
 size: L
+tool: claude
 ---
 media/shell ve chat.js web görünümlerinde açılır (her görünen sohbet bölmesi kendi görünümünde, plan/12 §4): postMessage köprüsü, özel varlık şeması, yeni CSP, tema sınıfları.
 
@@ -26,23 +30,15 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 3,2 kişi-hafta; kabul ölç
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 
+Tur 3'te bölündü: alt işlerin her biri ayrı bir alt madde oldu (3 madde), böylece kritik yolda paralel yürüyebilirler.
+
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay Gmail hesabında; yazandan farklı model ve hesap.
-- İş türü: bağımlı
-- Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6); Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw)
-- Bunu bekleyenler: Bekleyenler (⌘I), kullanıcı önizleme bölmesi v… (n0da5z); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 11 (P1)
+- Kapsayıcı: kendi işi yok, 3 alt madde ayrı ayrı atandı.
+- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-retrocket` (retrocket). Yalnız alt madde eklemek için.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Pano, Ajanlar, Projeler, İşler çalışıyor
-- [ ] Sohbetler kum havuzlu çerçevelerde akıyor
-- [ ] WKWebView, WebView2 ve WebKitGTK üzerinde denendi
-- [ ] UI-1.17: 10'daki F-CHAT senaryoları geçiyor
-- [ ] UI-1.18: her sayfa kendi sahnesiyle açılıyor
-- [ ] UI-1.19: P1 için IME/pano matrisi satırları üç işletim sisteminde geçiyor
+- [ ] Bütün alt maddeler kabul edildi; üst maddenin kendi işi yok

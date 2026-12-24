@@ -9,9 +9,16 @@ blockedBy: [yz9pm4]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: auto
+model: haiku
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
 size: S
+tool: claude
 ---
 Onaylanan tasarımdan kapalı beta davetleri, Store "Faustian Preview" listesi ve tanıtım için ekran görüntüleri (açık/koyu, TR/EN, üç işletim sistemi pencere çerçevesiyle). P2'de gerçek uygulamadan alınan görüntülerle değiştirilir.
 
@@ -19,17 +26,18 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 
 ## Atama
 
-- Model: Haiku 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: haiku` (Haiku 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4)
 - Bunu bekleyenler: Kapalı beta dağıtımı (9x20pc)
-- Dalga: 8 (D)
+- Dalga: 13 (D) · süre tahmini ~0.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
 - [ ] Görüntü seti açık/koyu ve TR/EN
-- [ ] Kapalı beta dağıtımında kullanılmaya hazır
+- [ ] Görüntüler design/screenshots/ altında, her biri ≥ 2560 px genişlikte, adları ekran listesiyle eşleşiyor

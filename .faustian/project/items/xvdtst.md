@@ -9,9 +9,16 @@ blockedBy: [7sveb0, 2f13h8, knsxff]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 B30–B36 her gece ölçülür. Ses kapısı (G1'e ek): sahip sesli modu 2 hafta kullandı; B30, B31 ve B34 tutuyor; gece testi yeşil.
 
@@ -22,15 +29,16 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve… (7sveb0); Ses · Deneme S16: yerel ses yığını (sahibin se… (2f13h8); Ses · Durum makinesi, barge-in, yankı giderme … (knsxff)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 14 (P1)
+- Dalga: 20 (P1) · süre tahmini ~0.8 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

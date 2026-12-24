@@ -9,9 +9,16 @@ blockedBy: [wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: fable
 size: M
+tool: claude
 ---
 Ed25519 imzalı akış (iki düzey anahtar: çevrimdışı kök + yıllık sürüm anahtarı), ana sürüm sınırını geçmeme kuralı, kanallar, kademeli dağıtım kovası, acil durdurma; kaldığı yerden süren parçalı indirme ve uygulamada, CLI'de (`faustian update apply --json`) ilerleme. Çökme raporları ayrı maddede (tur 2).
 
@@ -26,20 +33,21 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — güncelleyici zinciri: **bu iş** → Hazırla-değiştir kurulumu ve d → Preview paketleri ve sürüm dum
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
+- İş türü: sıralı — güncelleyici zinciri
 - Önce bitmesi gerekenler: Deneme: sürdürülebilir güncelleyici, dosya baş… (wbs1te)
-- Bunu bekleyenler: Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); faustian-server paketi, imzalı kurulum betikle… (5xfp0y); CLI yönetim komutları: hesaplar ve kullanım, a… (gw19d6); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 6 (P1)
+- Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Kapı G1: iç kullanım tamam (w8cq5q); Güncelleme: update status/check/apply/channel (xgnyww); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5)
+- Dalga: 11 (P1) · süre tahmini ~2.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Üç ardışık sürümde güncelleme çalıştı
-- [ ] Bir çökme raporu uçtan uca ulaştı
+- [ ] Üç ardışık Preview sürümünde güncelleme macOS, Windows ve Linux'ta kendiliğinden kuruldu (sürüm duman testi)
+- [ ] Bilerek çökertilen test derlemesinin raporu, sahip onayından sonra sembollerle çözülmüş olarak ulaştı
 - [ ] T-1.5: güncelleyici testleri (iyi güncelleme, kötü imza, yarım indirme, geri dönüş, ana sürüm atlamama)
 - [ ] T-1.6: panik, hub öldürme ve takılma için çökme raporu testi üç işletim sisteminde
 - [ ] REL-1.4: `schema/update-feed.v1.json` exists. `xtask feed add|pull|rollout` edits and re-signs. Clients verify the `keys.json` chain; expired and revoked keys are refused (tests). The key ceremony is written down and done once.

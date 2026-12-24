@@ -9,9 +9,16 @@ blockedBy: [1kbrgt]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: L
+tool: claude
 ---
 Expo modülü `modules/faustian-net` (iroh-ffi). G3'te B39.
 
@@ -22,15 +29,16 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt)
 - Bunu bekleyenler: Bağlantı · Ses modu taşıması: QUIC datagram, O… (btq66z); Bağlantı · QR'da EndpointId, anahtar döndürme,… (bykmte); Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 17 (P2)
+- Dalga: 23 (P2) · süre tahmini ~1.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

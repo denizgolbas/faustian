@@ -5,13 +5,20 @@ order: fo
 title: "Deneme S2: GPUI ile ekran okuyucu"
 status: todo
 flags: [p0, ui, opus]
-blockedBy: [63sd4d, p62aa8]
+blockedBy: [gnqk3g, h5mf9j]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 4
+updated: 2026-12-24T10:00:56Z
+rev: 5
+account: claude-retrocket
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
 size: L
+tool: claude
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Liste, düğme ve metin alanı olan bir pencere; VoiceOver, Narrator/NVDA ve Orca ile denenir.
 
@@ -29,20 +36,21 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Deneme S1: GPUI penceresinde web görünümü adası (63sd4d); Deneme S1-b: odak devri, IME ve pano matrisi, … (p62aa8)
+- Önce bitmesi gerekenler: GPUI sürümünü sabitle; 6 hedefte merhaba pence… (gnqk3g); Odak devri: focus.enter/leave, ayrılmış kısayo… (h5mf9j)
 - Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); Erişilebilirlik iskeleti: AccessKit ağacı ve c… (vzc23z)
-- Dalga: 4 (P0)
+- Dalga: 5 (P0) · süre tahmini ~4.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
 - [ ] Üç işletim sisteminde sonuç yazıldı
-- [ ] Sahibe "yeterli mi" sorusu için net bir özet var
+- [ ] Sahip için bir sayfalık özet: üç sistemde okunan ve okunmayan öğe sayısı ve öneri
 - [ ] T-0.8: işletim sistemi erişilebilirlik ağacı betikle okundu; B test paketinin olup olmayacağına karar verildi
 - [ ] UI-S2.1: VoiceOver liste, düğme ve metin alanını rol ve adıyla okuyor
 - [ ] UI-S2.2: aynı denetimler Narrator ve NVDA'da geçiyor

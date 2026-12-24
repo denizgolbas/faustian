@@ -9,9 +9,16 @@ blockedBy: [73tcpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: sonnet
+reviewAccount: claude-retrocket
+reviewModel: opus
 size: L
+tool: claude
 ---
 Küçük bir 2.x sürümü (v2 işi; G0'ı beklemez, P0 sırasında yapılabilir): güncelleyici ana sürüm atlamaz, owner.json'a uyar, dışa aktarma kancası, iş sahipliği, v2 güncelleyicisinde ilerleme ve kaldığı yerden sürme (sahibin 11 sessiz dakikası). Bu olmadan ilk v3 ön sürümü bütün v2 beta kullanıcılarına gider. G1'den önce yayında olmalı.
 
@@ -29,19 +36,20 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-retrocket` (retrocket); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Test T-0.9: "her v2 özelliği hâlâ çalışıyor" l… (73tcpn)
 - Bunu bekleyenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby); Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 2 (P0)
+- Dalga: 2 (P0) · süre tahmini ~3.2 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Yayında ve etkin v2 kurulumlarının çoğu almış
+- [ ] V2G yayında ve 14 gün içinde etkin v2 kurulumlarının ≥ %80'i almış (güncelleme sayacı)
 - [ ] v2 hub'ı bir v3 hub'ını durdurmuyor (test)
 - [ ] V2G-1: The command writes `~/.faustian/export/<ts>/` with every Faustian-owned file after flushing `open-chats.json`. The tunnel token is written only after consent. v2 tests are green.
 - [ ] V2G-2: With `owner.json` (`app: faustian3`) and the lock held, a v2 window never sends `quit`/`off` and shows the "managed by Faustian 3" notice with "Roll back". Tested with a fake protocol-4 hub.

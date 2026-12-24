@@ -9,9 +9,16 @@ blockedBy: [73tcpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 v2 dondurulur ve o etiketteki PASS listesi acceptance/v2-parity.yaml'a alınır. Her satırın v3 kanıtı (test kimliği ya da elle betik) vardır; durumu CI hesaplar; silinen ya da karantinadaki test satırı kırmızıya çevirir. Satırı yalnız sahip "dropped" yapabilir. G2'yi bu paket kapılar.
 
@@ -19,15 +26,16 @@ Kaynak: plan/00-master-plan.md §5 P2 madde 8 ve §8 (Türkçesi: plan/00-ana-pl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Test T-0.9: "her v2 özelliği hâlâ çalışıyor" l… (73tcpn)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Test T-3.1: "her v2 özelliği hâlâ çalışıyor" k… (qzcep4)
-- Dalga: 17 (P2)
+- Dalga: 23 (P2) · süre tahmini ~1.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

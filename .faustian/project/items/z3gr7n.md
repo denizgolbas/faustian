@@ -5,13 +5,20 @@ order: zzzzw
 title: "Preview paketleri ve sürüm duman testleri: Linux tar, MSIX, altı hedef"
 status: todo
 flags: [p1, release, sonnet]
-blockedBy: [gehhva, 3r3s9w, 2n1p85]
+blockedBy: [gehhva, k3mpm5, 2n1p85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-retrocket
+reviewModel: opus
 size: M
+tool: claude
 ---
 Linux tar.gz ve `install.sh` (sürüm klasörleri, `current` bağlantısı, `.desktop`, URL şeması; Preview'da snap yok, plan/12 §5); S9 sonucuna göre MSIX Preview paketi, takma ad doğrudan Rust CLI'ye; her hedefte kur → başlat → CLI → önceki sürümden güncelle → kaldır duman testi.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — güncelleyici zinciri: Güncelleyici → Hazırla-değiştir kurulumu ve d → **bu iş**
-- Önce bitmesi gerekenler: Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); Deneme S9: MSIX breakaway (2n1p85)
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-retrocket` (retrocket); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — güncelleyici zinciri
+- Önce bitmesi gerekenler: Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5); Deneme S9: MSIX breakaway (2n1p85)
 - Bunu bekleyenler: Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 14 (P1)
+- Dalga: 17 (P1) · süre tahmini ~2.0 kişi-hafta · **kritik yolda**
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

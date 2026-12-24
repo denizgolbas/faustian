@@ -4,14 +4,18 @@ parent: sks0er
 order: "y"
 title: "Protokol crate'leri ve faustiand yaşam döngüsü: faustian-proto, faustian-link, tek kopya"
 status: todo
-flags: [p1, hub, cli, fable]
-blockedBy: [vs799w, nbhdjh, nf7db4]
+flags: [p1, hub, cli]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:58:44Z
-rev: 3
+updated: 2026-12-24T10:01:40Z
+rev: 5
+account: claude-altay-ea-claude
+effort: medium
+mode: plan
+model: opus
 size: L
+tool: claude
 ---
 Zarf, hata kodları, NDJSON ve çerçeveli codec (`faustian-proto`); uygulama, CLI, MCP ve röle için ortak istemci (`faustian-link`; 05'te `faustian-hub-client` adıyla geçiyor): bağlan, gerekirse hub'ı başlat, çağır, abone ol, kopunca kaldığı yerden sürdür. Unix soketi, Windows borusu ve `ssh … dial-stdio` üzerinden. faustiand yaşam döngüsü de burada (tek kopya kilidi, `hub.json`, boşta kapanma, log döndürme), çünkü istemcinin "gerekirse başlat" kuralı ona dayanır.
 
@@ -23,21 +27,15 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-agents-terminal-hub-deep.md, plan/11-cli-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
 
+Tur 3'te bölündü: alt işlerin her biri ayrı bir alt madde oldu (4 madde), böylece kritik yolda paralel yürüyebilirler.
+
 ## Atama
 
-- Model: Fable 5.2 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — hub çekirdek zinciri: **bu iş** → faustiand tel katmanı ve gözle → faustiand → Transkript deposu ve sayfalama → Oturum durum makinesi, izin ka
-- Önce bitmesi gerekenler: Deneme: sohbet sayfalama prototipi ve tek prot… (vs799w); Deneme S5: uygulama paketinde Node hub ve Rust… (nbhdjh); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4)
-- Bunu bekleyenler: CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1) ve 5 madde daha
-- Dalga: 6 (P1)
+- Kapsayıcı: kendi işi yok, 4 alt madde ayrı ayrı atandı.
+- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-altay-ea-claude` (Altay EA Claude). Yalnız alt madde eklemek için.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] HUB-10: Round-trip tests for every message; fuzz targets for both codecs run 60 s in CI with no crash; NDJSON v2 Link hello is accepted
-- [ ] HUB-11: Integration test against a real faustiand: start on demand, call, subscribe, drop the socket, resume with no lost delta
-- [ ] HUB-12: Idle policy table tested with fake clock; log rotates at 10 MB × 3; `faustian hub status --json` shows state
-- [ ] CLI-1.1: `Link::connect/call/subscribe/follow` work over the Unix socket, named pipe and `ssh … dial-stdio`. Reconnect with seq resume. Unit and integration tests pass against the Node hub on 3 OSes.
+- [ ] Bütün alt maddeler kabul edildi; üst maddenin kendi işi yok

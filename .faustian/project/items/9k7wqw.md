@@ -5,13 +5,20 @@ order: zzt
 title: "Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölme kuralı"
 status: todo
 flags: [p1, ui, sonnet]
-blockedBy: [yz9pm4, pwfs1v]
+blockedBy: [yz9pm4, ydm9g7]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 Canlı ajan satırları olan ray (⌘1…9, dar pencerede daralma) ve en çok 6 bölmeli tuval (sohbet, editör, fark, inceleme, önizleme, terminal); Izgara, Yığın ve Odak düzenleri. Onaylanan tasarıma göre (Kapı D-G).
 
@@ -23,15 +30,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Pencere, üst çubuk, komut çubuğu, ayarlar, tuş… (pwfs1v)
-- Bunu bekleyenler: faustian-term: terminaller hub'da, giriş kartı… (b02v7z); Bekleyenler (⌘I), kullanıcı önizleme bölmesi v… (n0da5z); Erişilebilirlik iskeleti: AccessKit ağacı ve c… (vzc23z); Kapı G1: iç kullanım tamam (w8cq5q); Bugünkü kabuk ve sohbetler web adasında (wzrxzy)
-- Dalga: 10 (P1)
+- Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7)
+- Bunu bekleyenler: Bekleyenler (⌘I), kullanıcı önizleme bölmesi v… (n0da5z); Erişilebilirlik iskeleti: AccessKit ağacı ve c… (vzc23z); Kapı G1: iç kullanım tamam (w8cq5q); Terminal çekmecesi kabı (içerik 05'ten) (xssa3k); Sohbet bölmesi: yerel başlık + sohbet adası, c… (g3y7t7)
+- Dalga: 15 (P1) · süre tahmini ~2.3 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

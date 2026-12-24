@@ -5,13 +5,20 @@ order: zzzt
 title: "Bekleyenler (⌘I), kullanıcı önizleme bölmesi ve FrameSurface"
 status: todo
 flags: [p1, ui, sonnet]
-blockedBy: [9k7wqw, wzrxzy, 3d71k6]
+blockedBy: [9k7wqw, g3y7t7, 3d71k6]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 Bekleyen izinler paneli (Y/A/N/J/K/S), sohbetteki kartla eşli (biri karar verince öbürü kapanır); kullanıcının önizleme bölmesi (sistem web görünümü, ayrı çerez deposu, köprüsüz); simülatör ve ajan tarayıcısı kareleri için `FrameSurface`.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Bugünkü kabuk ve sohbetler web adasında (wzrxzy); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6)
+- Önce bitmesi gerekenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Sohbet bölmesi: yerel başlık + sohbet adası, c… (g3y7t7); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 12 (P1)
+- Dalga: 17 (P1) · süre tahmini ~2.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

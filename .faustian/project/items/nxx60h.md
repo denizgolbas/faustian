@@ -5,13 +5,20 @@ order: zzzzy
 title: "Taşıma: VS Code durumu ve ayarları, Store ayarları, gizli değerler"
 status: todo
 flags: [p1, release, opus]
-blockedBy: [057pss, pwfs1v, z3gr7n, xbk5ff]
+blockedBy: [057pss, ydm9g7, hmas36, shb3jd, qcvmj2, z3gr7n, xbk5ff]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-retrocket
+reviewModel: fable
 size: M
+tool: claude
 ---
 v2 çalışırken `state.vscdb` kopyası okunur, her anahtar eşlenir ya da "atıldı" diye raporlanır; Windows'ta Store v2'nin sanallaştırılmış AppData'sından ayarlar; dışa aktarılan tünel jetonu anahtarlığa taşınır.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-retrocket` (retrocket); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Pencere, üst çubuk, komut çubuğu, ayarlar, tuş… (pwfs1v); Preview paketleri ve sürüm duman testleri: Lin… (z3gr7n); v2 koruma sürümü V2G (ilk açık v3 derlemesinde… (xbk5ff)
+- Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7); İşletim sistemine göre pencere çerçevesi (traf… (hmas36); Üst çubuk: proje seçici, palet alanı, telefon/… (shb3jd) ve 3 madde daha
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 15 (P1)
+- Dalga: 18 (P1) · süre tahmini ~1.6 kişi-hafta · **kritik yolda**
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

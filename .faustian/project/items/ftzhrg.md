@@ -5,13 +5,20 @@ order: zzzzzzw
 title: "Ses · Hub: dikkat durumu, bildirim yönlendirici, teslim kaydı ve CLI komutları"
 status: todo
 flags: [p1, ses, hub, cli, sonnet]
-blockedBy: [b353bx, ptvskp, et1qss, egt6g1]
+blockedBy: [srgfc4, ptvskp, et1qss, egt6g1]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: M
+tool: claude
 ---
 Bir öğe tek kanaldan gider: sesle duyulan öğe için telefon bildirimi gitmez. Her yeni işlemin bir CLI komutu var.
 
@@ -23,15 +30,16 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: faustiand: oturumlar hub'a taşınır, UI protoko… (b353bx); Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp); Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
+- Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp); Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 13 (P1)
+- Dalga: 19 (P1) · süre tahmini ~1.2 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

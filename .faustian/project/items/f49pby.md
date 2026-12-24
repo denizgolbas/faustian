@@ -5,13 +5,20 @@ order: zzzzz
 title: "Taşıma güvencesi: iş taşıma, ek-yalnız kural denetimi, migrate komutları, devir provası iskeleti"
 status: todo
 flags: [p1, release, cli, sonnet]
-blockedBy: [057pss, egt6g1, 3r3s9w, xbk5ff]
+blockedBy: [057pss, egt6g1, k3mpm5, xbk5ff]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: L
+tool: claude
 ---
 İşler iki zamanlayıcı arasında kilitle taşınır ve her biri tam bir kez çalışır; v3'ün yazdığı dosyalar v2'nin kendi okuyucularıyla denetlenir (ek-yalnız kural); `faustian migrate plan|import|status|adopt|rollback` ve `job move`; sahte v2 kurulumuyla devir ve geri dönüş iskeleti.
 
@@ -25,15 +32,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); v2 koruma sürümü V2G (ilk açık v3 derlemesinde… (xbk5ff)
+- Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5); v2 koruma sürümü V2G (ilk açık v3 derlemesinde… (xbk5ff)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 14 (P1)
+- Dalga: 17 (P1) · süre tahmini ~2.8 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

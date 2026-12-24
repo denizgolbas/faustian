@@ -5,13 +5,20 @@ order: zzw
 title: "Yan yana diff, ajan işaretleri ve satır içi çakışma bloğu"
 status: todo
 flags: [p2, editor, sonnet]
-blockedBy: [wvqdbr, epykpd, avj5r5, kf6mbg, kyppq9]
+blockedBy: [wvqdbr, sfr5ta, mx7ft0, 0393tx, kyppq9]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenbord
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-altay-ea-claude
+reviewModel: opus
 size: M
+tool: claude
 ---
 Her taban için yan yana diff görünümü; kaydırma çubuğunda ajan renginde işaretler ve dosya ağacında rozetler; kaydedilmemiş kullanıcı metniyle ajan yazısı çakışınca satır içi üç yollu blok.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — inceleme zinciri: Yeniden oynatma, ReviewStore,  → Ajan incelemesi → **bu iş**
-- Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Görüntü haritası ve editör görünümü (GPUI) (epykpd); Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); Ajan incelemesi: parça parça kabul · ret · sor (kf6mbg); Dosya izleyici ve DiskSync: diskten yeniden yü… (kyppq9)
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenbord` (ravenbord)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Editör görünümü (GPUI): imleçler, seçimler, ka… (sfr5ta); ReviewStore: durumlar, kararlar, çakışmalar, ü… (mx7ft0); Satır içi inceleme arayüzü: ajan rengi, Kabul … (0393tx); Dosya izleyici ve DiskSync: diskten yeniden yü… (kyppq9)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 22 (P2)
+- Dalga: 29 (P2) · süre tahmini ~2.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

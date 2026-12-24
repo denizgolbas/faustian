@@ -9,9 +9,16 @@ blockedBy: [vax89e, et1qss]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: L
+tool: claude
 ---
 Telefon önce metin taşır (K4). iOS: AVAudioSession + Live Activity düğmeleri; Android: FGS microphone. Mikrofonu aynı anda yalnız bir uç tutar. Takvim sıkışırsa 3.0 sonrasına kayar (14 §8 S7). G3'te B37.
 
@@ -22,15 +29,16 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Sayfalama istemcilerde: telefon, sohbet adası,… (vax89e); Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss)
 - Bunu bekleyenler: Bağlantı · Ses modu taşıması: QUIC datagram, O… (btq66z); Kapı G3: açık beta tamam, geçişe hazır (k6wbhb)
-- Dalga: 24 (P3)
+- Dalga: 33 (P3) · süre tahmini ~1.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

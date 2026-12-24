@@ -8,9 +8,16 @@ flags: [p0, baglanti, opus]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T07:58:44Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenbord
+reviewModel: sonnet
 size: L
+tool: claude
 ---
 20 gerçek ağ çiftinde iroh denemesi. Sonuç G0'a ek: iroh için geç / geçme yanıtı. Girdi: v2'deki `feature/never-drop` (BAG-01…13) ölçümleri.
 
@@ -21,14 +28,15 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), retrocket hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — faustian-net zinciri: **bu iş** → Bağlantı · faustian-net üretim → Bağlantı · Bilgisayarlar arası
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — faustian-net zinciri
 - Bunu bekleyenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 1 (P0)
+- Dalga: 1 (P0) · süre tahmini ~1.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

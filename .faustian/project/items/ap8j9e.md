@@ -5,13 +5,20 @@ order: zw
 title: "CLI güvencesi: v2 sözleşme takımı, başsız işlevsel hat, yerel soket sertleştirme"
 status: todo
 flags: [p1, cli, test, opus]
-blockedBy: [b5s5ej, zzn1p8, 460n92, pekyk9, nf7db4]
+blockedBy: [erfmnc, zzn1p8, 460n92, pekyk9, nf7db4, kvwprf]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: high
+mode: acceptEdits
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: fable
 size: M
+tool: claude
 ---
 v2'nin CLI testleri Rust ikiliye karşı üç işletim sisteminde koşar; CLI, piksel gerektirmeyen her şeyin işlevsel test sürücüsüdür (sahte ajanla ≥ 12 başsız senaryo, her PR'da); yerel soket ve Windows borusu çerez, DACL ve sahip denetimiyle korunur.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `fable` (Fable 5.2) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); CLI v2 eşliği II: izin kartları, işler ve bilg… (zzn1p8); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Kapı G0: yapıma geç / geçme (pekyk9); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4)
+- Önce bitmesi gerekenler: Yönlendirme: chat send/start/stop/wait, --wait… (erfmnc); CLI v2 eşliği II: izin kartları, işler ve bilg… (zzn1p8); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Kapı G0: yapıma geç / geçme (pekyk9); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4); Test T-0.5: sahte ajanın senaryo dili (kvwprf)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 13 (CLI)
+- Dalga: 17 (CLI) · süre tahmini ~2.4 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

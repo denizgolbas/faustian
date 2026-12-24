@@ -5,12 +5,20 @@ order: ri
 title: İzin kartları işletim sistemi bildirimi olarak
 status: todo
 flags: [sonnet]
+blockedBy: [forgt9]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-altay-ea-claude
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: S
+tool: claude
 ---
 Hub tek bir "ask" olayı yayar; uygulama kartı hem sohbette hem İzin ver / Reddet düğmeli bildirimde gösterir; ilk yanıt kazanır.
 
@@ -18,15 +26,17 @@ Kaynak: plan/00-master-plan.md §5 P2 madde 6 (Türkçesi: plan/00-ana-plan-tr.m
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
-- İş türü: bağımsız
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Sohbet · Gerçek durumlar: alt işler, yarım kal… (forgt9)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 17 (P2)
+- Dalga: 23 (P2) · süre tahmini ~0.5 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
-- [ ] Bildirimden verilen yanıt telefonda da görünüyor
+- [ ] Masaüstü bildiriminden verilen izin yanıtından sonra telefondaki kart 2 sn içinde kapanıyor (E2E)

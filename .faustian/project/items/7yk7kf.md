@@ -1,0 +1,53 @@
+---
+id: 7yk7kf
+parent: 37fmyg
+order: zzy
+title: "Proje koşucusu: maddedeki model/efor/kip alanlarıyla ajan başlatma"
+status: todo
+flags: [p0, hub, cli, sonnet]
+createdBy: agent Planlayıcı
+draft: true
+created: 2026-12-24T10:00:56Z
+updated: 2026-12-24T10:00:56Z
+rev: 1
+account: claude-altay-ea-claude
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenbord
+reviewModel: opus
+size: M
+tool: claude
+---
+Faustian projesindeki bir maddenin ajanı başlatılırken araç, model, efor, kip ve hesap maddenin kendi alanlarından gelsin. Böylece plan 15'teki atamalar elle kopyalanmadan kullanılır. Önce v2'de (Faustian deposu, `extension/workitems/service.js` iş başlatma yolu ve `start_agent`), sonra aynı sözleşmeyle v3 hub'ında (`item.start`).
+
+Alanlar (madde ön bilgisi): `tool` (claude | deepseek), `model` (Claude: fable | opus | sonnet | haiku ya da tam kimlik; DeepSeek: opencode/deepseek-v4.1-flash-free), `effort` (Claude: low | medium | high | xhigh | max; DeepSeek: low | high | max | default), `mode` (Claude: default | acceptEdits | plan | auto | bypassPermissions; DeepSeek: build | plan), `account` (Faustian hesap kimliği), `reviewModel`, `reviewAccount`. Bugün uygulama bunları `extra` içinde saklıyor ama kullanmıyor.
+
+Alt işler:
+- **RUN-1** İş başlatma maddedeki tool/model/effort/mode/account alanlarını `start_agent` seçeneklerine geçirir; alan yoksa proje varsayılanı — S, P0
+- **RUN-2** İnceleme başlatma reviewModel/reviewAccount alanlarını kullanır — S, P0; bağlı: RUN-1
+- **RUN-3** Denetim: araca uymayan model/efor/kip ya da projenin grubunda olmayan hesap açık bir iletiyle reddedilir; `bypassPermissions` maddeden asla alınmaz — S, P0; bağlı: RUN-1
+- **RUN-4** Aynı sözleşme v3 hub'ında (`item.start`) ve `faustian item start` komutunda; şema altın testi — S, P0; bağlı: RUN-1
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3); plan/16-sahip-istekleri-beta22-tr.md (start_agent model/efor/kip). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: bağımsız
+- Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); Ajan · Başlatırken model, efor, kip; hesap baş… (tyoqxi)
+- Dalga: 1 (P0) · süre tahmini ~1.6 kişi-hafta
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
+
+## Acceptance
+
+- [ ] RUN-1: model: opus, effort: high, mode: auto, account: claude-ravenbord olan bir test maddesi başlatılınca start_agent çağrısı tam bu dört değeri alır (birim testi, sahte araç)
+- [ ] RUN-1: alanları olmayan madde proje varsayılanıyla (tool: claude, mode: default) başlar (birim testi)
+- [ ] RUN-2: inceleme başlatma reviewModel ve reviewAccount değerlerini kullanır (birim testi)
+- [ ] RUN-3: tool: deepseek + model: opus, effort: xhigh olan DeepSeek maddesi ve Orbitmice grubundaki bir hesap reddedilir; ileti alan adını ve geçerli değerleri söyler (birim testi)
+- [ ] RUN-3: mode: bypassPermissions yazan madde default kipte başlar ve log'a uyarı düşer (birim testi)
+- [ ] RUN-4: v3 hub'ında item.start aynı test maddeleriyle aynı sonuçları verir; şema altın dosyası güncel

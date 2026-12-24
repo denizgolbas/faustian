@@ -5,13 +5,20 @@ order: yb
 title: "Kapı G0: yapıma geç / geçme"
 status: todo
 flags: [fable]
-blockedBy: [580fxe, 63sd4d, zna5th, psd1cs, nyy0ch, nbhdjh, cdm56e, sf8c2j, y92dkr, 2n1p85, tfpc7q, n1h102, 7sveb0, yf99c9, 615h7m, kvwprf, 73tcpn, nf7db4, vs799w, mnn733, 8s4v35, p62aa8, wbs1te, 2f13h8, q2xhk8]
+blockedBy: [580fxe, gnqk3g, esk68f, 4q2zwf, a155pd, wqeph2, zna5th, psd1cs, gqmexy, 6gk242, zw4cd2, vpqs1k, c82jnn, nbhdjh, cdm56e, sf8c2j, y92dkr, 2n1p85, tfpc7q, n1h102, 7sveb0, yf99c9, 615h7m, kvwprf, 73tcpn, nf7db4, vs799w, mnn733, a2nmkz, 1p6q73, jb9f44, j42x8a, z68jk3, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax, wbs1te, 2f13h8, q2xhk8, 7yk7kf]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:58:44Z
-rev: 7
+updated: 2026-12-24T10:00:56Z
+rev: 8
+account: claude-altay-ea-claude
+effort: high
+mode: plan
+model: fable
+reviewAccount: claude-ravenbord
+reviewModel: opus
 size: S
+tool: claude
 ---
 Sahibin imzaladığı karar noktası. "Hayır" ise: GPUI S1/S2'de kötü kalırsa Tauri v2'ye geçilir ve Kod web editörü olarak yeniden planlanır; sahip GPL isterse Zed çatallama seçeneği yeniden açılır.
 
@@ -19,16 +26,17 @@ Kaynak: plan/00-master-plan.md §5 P0, Gate G0 (Türkçesi: plan/00-ana-plan-tr.
 
 ## Atama
 
-- Model: Fable 5.2 (Claude Code) · efor: high
-- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: fable` (Fable 5.2) · `effort: high` · `mode: plan`
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
+- Kip notu: plan: yalnız okur ve rapor yazar, dosya değiştirmez.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); Deneme S1: GPUI penceresinde web görünümü adası (63sd4d); Deneme S2: GPUI ile ekran okuyucu (zna5th); Deneme S3: bugünkü kabuk ve altı sohbet, bölme… (psd1cs) ve 21 madde daha
-- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI daemon ve hub komutları: başsız kip, servi… (460n92); CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej) ve 5 madde daha
-- Dalga: 5 (P0)
+- Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); GPUI sürümünü sabitle; 6 hedefte merhaba pence… (gnqk3g); macOS ada barındırıcısı (WKWebView, özel şema,… (esk68f); Windows ada barındırıcısı (WebView2) (4q2zwf) ve 38 madde daha
+- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI daemon ve hub komutları: başsız kip, servi… (460n92); CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1) ve 12 madde daha
+- Dalga: 10 (P0) · süre tahmini ~0.2 kişi-hafta · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

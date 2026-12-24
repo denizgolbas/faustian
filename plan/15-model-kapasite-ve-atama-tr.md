@@ -1,5 +1,7 @@
 # 15 · Model kapasitesi ve iş ataması
 
+> **Güncel sayılar §10'da (Tur 3).** §1–§9 Tur 1–2'nin kaydıdır. Tur 3'te maddeler bölündü, süreler yeni yöntemle hesaplandı; eski dalga ve kritik yol sayıları artık geçerli değil.
+
 *24 Aralık 2026. Yalnız plan: hiçbir iş başlamadı, hiçbir madde kabul edilmedi, taslaklar taslak kaldı. Kota sayıları Faustian'ın hesap listesinden (24 Aralık sabahı). "Tahmin" yazan yerler ölçüm değil, yargıdır.*
 
 ## Beş satırda
@@ -18,13 +20,13 @@
 | Altay EA Claude (Claude Ultra) | Retrocket WORK | %12,4 | %5,9 | Sal 29 Ara 23:00 |
 | ravenbord (Claude Ultra) | Retrocket WORK | %8,5 (5 saatlik: %0) | %2,6 | Pzt 28 Ara 22:00 |
 | retrocket (Claude Ultra) | Retrocket WORK | **%100**, dolu | %0 | Cum 25 Ara 07:00 |
-| DeepSeek (OpenCode hesabı "Retrocket") | Retrocket WORK | ücretsiz model, bakiye gerekmez | — | — |
+| DeepSeek retrocket (`deepseek-retrocket`, DeepSeek aracı) | Retrocket WORK | ücretsiz model, bakiye 0 $ yeterli | — | — |
 | ~~Codex (ChatGPT Plus)~~ | Orbitmice | kullanılmıyor (başka grup) | — | — |
 | ~~Antigravity~~ | Orbitmice | kullanılmıyor (başka grup) | — | — |
 
 - Kotanın mutlak büyüklüğü (bir hesap haftada kaç token) **bilinmiyor**. Faustian yalnız yüzde gösteriyor.
 - retrocket'in Fable kotası %0 ama genel haftalık kota dolu. Bu durumda Fable'ın çalışıp çalışmadığı **bilinmiyor**. Cuma sabahı sıfırlanınca sorun kalmıyor.
-- DeepSeek, Faustian'da "Retrocket" adlı OpenCode hesabıyla, Retrocket WORK grubunda eklendi (24 Aralık 2026). Model sorun çıkarırsa yedek **Haiku 5.5**.
+- DeepSeek işleri Faustian'daki **DeepSeek aracı hesabı `deepseek-retrocket`** ile çalışır (Retrocket WORK grubu, 24 Aralık 2026). Bu hesap eski OpenCode notunun yerini alır. Model `opencode/deepseek-v4.1-flash-free`. Model sorun çıkarırsa yedek **Haiku 5.5**. Orbitmice grubundaki eski DeepSeek hesabı kullanılmaz.
 - `faustian` CLI bu makinede kurulu değil. Sayılar Faustian'ın MCP hesap listesinden alındı.
 
 ## 2. Modeller
@@ -37,7 +39,7 @@ Göreli maliyet için API fiyatlarını vekil olarak kullandık: Fable $8/$40, O
 | **Opus 5.5** | Rust/GPUI, hub mimarisi, güvenlik (imzalama, güncelleyici, soket), ilk tasarım, zor UI denemeleri. Güvenilir varsayılan. | Sonnet'ten pahalı. Mekanik işte gereksiz. | orta | 1× (birim) | 50 iş (12'si ses ve bağlantı). Ayrıca 88 gözden geçirme (Sonnet ve Fable işlerinin çoğu). |
 | **Sonnet 5.5** | Gündelik kod: CLI komutları, hub/TS, ekranlar, testler, paketleme, Expo. Hızlı ve iyi. | Yeni mimaride ve ince güvenlik kararlarında Opus'un gerisinde (tahmin). | hızlı | ½ Opus | 76 iş (10'u ses ve bağlantı). Ayrıca Opus işlerinin bir kısmı ve bütün Haiku/DeepSeek işleri için gözden geçirme (32). |
 | **Haiku 5.5** | Çok ucuz. İskelet listeler, ekran görüntüleri, gramer ve lisans listeleri, çeviri, duman testleri. DeepSeek'in yedeği. | Zayıf akıl yürütme. Mimari, güvenlik ve çekirdek işe verilmez. | çok hızlı | ~1/20 Sonnet | 7 iş |
-| **DeepSeek V4.1 Flash Free** (OpenCode, `opencode/deepseek-v4.1-flash-free`) | Ücretsiz, küçük işte neredeyse sınırsız. Dal ve çalışma ağacı temizliği, rebase/merge düzeni, CHANGELOG, sürüm notları, sürüm numarası, fmt/lint, basit belge. | Akıl yürütmesi en zayıf model. **Mimari, güvenlik ve editör çekirdeğinde asla kullanılmaz.** Çıktısını her zaman bir Claude modeli okur. | hızlı | 0 $ | 5 bakım işi (her aşamaya bir tane) |
+| **DeepSeek V4.1 Flash Free** (DeepSeek aracı, `opencode/deepseek-v4.1-flash-free`) | Ücretsiz, küçük işte neredeyse sınırsız. Dal ve çalışma ağacı temizliği, rebase/merge düzeni, CHANGELOG, sürüm notları, sürüm numarası, fmt/lint, basit belge. | Akıl yürütmesi en zayıf model. **Mimari, güvenlik ve editör çekirdeğinde asla kullanılmaz.** Çıktısını her zaman bir Claude modeli okur. | hızlı | 0 $ | 5 bakım işi (her aşamaya bir tane) |
 
 Alanlara göre (✓ = ilk seçim, ○ = olur, — = verilmez):
 
@@ -88,7 +90,7 @@ Bütün planın ajan emeği (L karşılığı, tahmin): Opus ~41 L, Sonnet ~48 L
 | Hub ve CLI | Altay EA Claude | ravenbord |
 | Arayüz ve tasarım | retrocket | Altay Gmail |
 | Yayın, test, diğer | Altay Gmail | retrocket |
-| Bakım | DeepSeek (OpenCode "Retrocket", WORK) → yedek Haiku @ Altay Gmail | Sonnet @ retrocket |
+| Bakım | `deepseek-retrocket` (WORK) → yedek Haiku @ Altay Gmail | Sonnet @ retrocket |
 
 Hesap, maddeye yazılan bir öneridir. Faustian hesabı iş başlatılırken seçer. Başlatan kişi o anki kotaya bakar.
 
@@ -180,3 +182,104 @@ S1 → T-0.1 → S1-b → S2 → **G0** → Protokol crate'leri → faustiand te
 - Planda madde karşılığı olmayan bazı "bağlı:" girdileri bağa çevrilmedi: "Q1", "08 deb", "T-1.x stub agent", "hub `phone.*` ops", "P5 hub port" gibi. Bunlar kapılarla ya da üst maddeyle zaten karşılanıyor.
 - Kota mutlak değerleri ve DeepSeek ücretsiz modelinin hız sınırı **bilinmiyor**. Kapasite tablosu ilk dalgadan sonra yeniden yazılır.
 - Bütün atamalar taslaktır. Sahip G0'da "başla" demeden hiçbir iş başlatılmaz.
+
+## 10. Tur 3 (24 Aralık 2026, öğleden sonra)
+
+### Ne değişti
+
+1. **Her maddede makine okunur atama alanları var.** Faustian v2 beta.22'de `start_agent` model, efor ve kip alıyor. Alanlar madde ön bilgisinde duruyor. Uygulama bilmediği alanları `extra` içinde saklıyor; 249 maddenin hepsi uygulamanın `readItem` ayrıştırıcısıyla hatasız okundu.
+
+| Alan | Claude Code | DeepSeek |
+|---|---|---|
+| `tool` | `claude` | `deepseek` |
+| `model` | `fable` · `opus` · `sonnet` · `haiku` | `opencode/deepseek-v4.1-flash-free` |
+| `effort` | `low` · `medium` · `high` (`xhigh`/`max` kullanılmadı) | `low` |
+| `mode` | `plan` · `auto` · `acceptEdits` (`bypassPermissions` asla) | `build` |
+| `account` | `claude-ravenbord` · `claude-altay-ea-claude` · `claude-ravenboard` (Altay Gmail) · `claude-retrocket` | `deepseek-retrocket` |
+| `reviewModel` / `reviewAccount` | gözden geçirenin modeli ve hesabı; yazandan farklı | `sonnet` / `claude-retrocket` |
+
+   `## Atama` bölümü bu alanların okunur kopyası. İkisi aynı betikle yazıldı.
+
+2. **Kip kuralı.**
+
+| Kip | Hangi maddeler | Sayı |
+|---|---|---|
+| `plan` | Kapılar, sahibin kararları, D-G. Kapsayıcılarda da yalnız planlayıcı için. | 7 (+ 31 kapsayıcı) |
+| `auto` | Kod, test, belge işleri: Claude Code'un otomatik onayıyla komut da çalıştırır, hassas dosyalar yine bekler. | 181 |
+| `acceptEdits` | Güvenlik, imza, anahtar, güncelleyici, kurulum, taşıma, PATH/kabuk dosyası işleri ve ilk tasarım: düzenleme serbest, komut sahibin onayıyla. | 25 |
+| `build` | DeepSeek bakım işleri | 5 |
+
+3. **Yeni P0 maddesi: "Proje koşucusu: maddedeki model/efor/kip alanlarıyla ajan başlatma"** (`7yk7kf`). Sonnet high, `auto`, `claude-altay-ea-claude`. Önce v2'de, sonra v3 hub'ında aynı sözleşme. `bypassPermissions` maddeden asla alınmaz. G0 bu maddeyi bekler; v3'teki "Ajan · Başlatırken model, efor, kip" maddesi de.
+
+4. **22 L madde bölündü, 85 alt madde oldu.** Bölünen madde kapsayıcı oldu; her alt iş kendi maddesinde, kendi kabul ölçütü ve atamasıyla. Bağlar alt iş düzeyinde kuruldu ("bağlı:" satırları), bu yüzden bir iş artık bütün bir L maddeyi değil, yalnız gerçekten beklediği alt işi bekliyor. Hangi maddelerin bölüneceği kritik yolu en çok kısaltana göre seçildi; ≤ 0,5 hafta kazandıranlar bölünmedi.
+   - Bölünenler: S1, S1-b, S4, S4-c, protokol crate'leri, faustiand, transkript deposu, faustian-term, CLI eşliği I, CLI yönetim, kabuk ve sohbetler, pencere/üst çubuk, hazırla-değiştir, tampon M1, tampon dayanıklılığı, yeniden oynatma, ajan incelemesi, görüntü haritası, faustian changes, LSP I, LSP II, ses kalabalık kip/LLM.
+   - Fable'ın L alt işi Fable'da kaldı, M ve S alt işleri Opus'a geçti. Opus'un S alt işleri (güvenlik dışı) Sonnet'e geçti.
+
+5. **Eşlenmeyen "bağlı:" girdileri çözüldü.**
+
+| Girdi | Karşılığı |
+|---|---|
+| Q1 (CLI-2.1: inceleme hub'da mı) | Hub tarafı inceleme maddesi (`z8sqwq`); 04/05-deep'te hub'da kalması kararlaştırıldı |
+| Q1 (REL-1.2: sürüm Mac'i) | Sahibin kararları (`580fxe`); karar 37: önce geçici bulut Mac |
+| 08 deb (CLI-3.3) | Aynı madde: deb deposu (`4htd99`) |
+| T-1.x stub agent (CLI-1.21) | Sahte ajanın senaryo dili (`kvwprf`); bağ eklendi |
+| hub `phone.*` ops (CLI-2.6) | faustiand / UI protokolü v4 (`b353bx`, HUB-15 pencere protokolünü kaldırır); bağ eklendi |
+| P1-2, P1-4, P1-8, P2-4, P3-3, G0, D-G, T-0.1, T-0.9, 09 harness | Pencere/ayarlar, faustiand, güncelleyici, ajan tarayıcısı, içe aktarma, G0, D-G, sürücü, eşdeğerlik listesi, ölçüm düzeneği maddeleri |
+| SES-V0, BAG-04 | v2 işleri; v3 maddesi değil, P0 denemelerine girdi |
+
+6. **Plan 16'nın 4 maddesi bağlandı.** Sol liste → faustiand, hesap devri, kabuk. Gerçek durumlar → oturum durum makinesi, hesap devri; "bitti" cümlesi ve OS bildirimleri onu bekler (aynı dil). Başlatırken model/efor/kip → faustiand, CLI eşliği I, hesap komutları, proje koşucusu. Pencere açmadan testler → T-0.2, sürücü, Rust çalışma alanı; E2E düzeneği ve görünüm anlık görüntüleri onu bekler. Dördü de G1'e bağlandı.
+
+7. **Kabul ölçütleri sınanabilir yapıldı.** Belirsiz 53 ölçüt sayı, komut ya da testle yeniden yazıldı. Örnekler: "Kısayol ve pano testleri headless" → "Cmd/Ctrl+Shift+P ve kopyala/kes/yapıştır/tümünü seç testleri gerçek klavye ve fare olmadan koşuyor ve geçiyor"; "Acil durdurma gerçekten denendi" → "akış geri çekildikten sonra 1 saat içinde yeni kurulum 0". Kod önekli ölçütler (ör. `ED-M1-02: …`) araştırma tablolarından geldiği için zaten ölçülebilirdi.
+
+### Sayılar
+
+**Süre yöntemi değişti.** Tur 2'de her madde S=1, M=2, L=3 hafta sayılıyordu. Tur 3'te bir maddenin süresi alt işlerinin toplamı: S 0,4, M 0,8, L 1,5 kişi-hafta (araştırma tablolarındaki "S ≤ 2 gün, M 3–5 gün, L 1–2 hafta"). Alt işi olmayan madde S 0,5, M 1, L 2; kapı 0,2. Tur 2'nin yapısı bu yöntemle **67,0 kişi-hafta** tutuyor; karşılaştırma bu sayıyla.
+
+| | Tur 2 yapısı | Tur 3 |
+|---|---|---|
+| Madde (kök dahil) | 163 | **249** (85 alt madde, 1 koşucu) |
+| Kritik yol, G4'e kadar | 67,0 kişi-hafta | **40,0 kişi-hafta** (33 madde) |
+| G1'e kadar | — | 20,7 |
+| Dalga | 32 | **40** (alt işler zincir olunca dalga sayısı artar, süre kısalır) |
+
+Model ve hesap dağılımı (31 kapsayıcı hariç, 218 iş maddesi):
+
+| Model | Madde | | Hesap | Madde | Toplam süre (kişi-hafta) |
+|---|---|---|---|---|---|
+| Sonnet 5.5 | 104 | | `claude-altay-ea-claude` (hub, diğer) | 72 | 77,9 |
+| Opus 5.5 | 89 | | `claude-ravenbord` (editör) | 56 | 70,8 |
+| Fable 5.2 | 13 | | `claude-retrocket` (arayüz, tasarım, test) | 49 | 60,2 |
+| Haiku 5.5 | 7 | | `claude-ravenboard` / Altay Gmail (CLI, yayın) | 36 | 57,1 |
+| DeepSeek free | 5 | | `deepseek-retrocket` (bakım) | 5 | 2,5 |
+
+İş türü: sıralı 82, bağımlı 98, bağımsız 38. Altay Gmail'in kotası en dolu hesap olduğu için (%41,9) en az yük ona verildi. CLI ve yayın ona geçti; hub ve "diğer" en boş hesaba (Altay EA, %14,8) kaldı.
+
+**Paralellik.** Bugün 6 yazan ajan var (3 hesap × 2). Cuma 07:00'de retrocket açılınca 8 olur. DeepSeek bakım işleri bu sayıya girmez. En geniş dalga 18 iş (dalga 1). 40 dalganın 12'si 6'dan, 9'u 8'den geniş. Kritik yola öncelik veren sıralama ile süre:
+
+| Yazan ajan | G0 | G1 | G2 | G4 |
+|---|---|---|---|---|
+| 6 | 8,3 | 28,7 | 41,2 | **48,4** hafta |
+| 8 | 8,0 | 23,1 | 35,2 | **42,4** hafta |
+| sınırsız (= kritik yol) | 7,3 | 20,7 | 32,8 | **40,0** hafta |
+
+Sayılar takvim değil, iş hattı süresi: insan gözden geçirmesi, sahibin kapı kararı ve kota molası dahil değil. 6'dan 8'e çıkmak G4'ü ~6 hafta öne çekiyor. 8'in üstü yalnız ~2,4 hafta kazandırıyor.
+
+**Kritik yol (G4'e kadar, 33 madde).**
+- **P0:** S4 alt işleri. kod_* çalışma alanı → kod_rope → kod_text → S4-b → ölçüm takımı → S4 raporu → **G0**. S1 artık kritik yolda değil.
+- **P1:** faustian-proto → tel katmanı → oturumları hub'a taşı → transkript deposu → hesap devri → hazırla-değiştir (macOS/Windows/Linux) → Preview paketleri → taşıma (VS Code durumu) → **G1**.
+- **P2:** kod_rope üretim → Buffer API → seçmeli geri alma → yeniden oynatma → ReviewStore → red bildirimi → MultiBuffer → MultiBuffer düzenleme → dosya ağacı → **G2**.
+- **P3–P4:** LSP istemcisi → tamamlama → gerçek sunucu testleri → **G3** → v2 kimliklerini devral → kademeli dağıtım → **G4**.
+
+### Sahibe açık soru: ses LLM katmanı P2'ye kaysın mı?
+
+Ses LLM niyet katmanı (SES-11) ayrı bir alt madde oldu (`7mjda6`). İki değişken hesaplandı:
+
+| | A: P1'de, G1'i bekletir (bugünkü) | B: P2'ye kayar, G2'yi bekletir |
+|---|---|---|
+| Kritik yol, G4'e kadar | 40,0 | 40,0 (kazanç **0**) |
+| G1'e kadar | 20,7 | 20,7 |
+| 6 yazanla G1 / G4 | 28,7 / 48,4 | 28,6 / 48,3 |
+| 8 yazanla G1 / G4 | 23,1 / 42,4 | 23,0 / 42,3 |
+| P1 emeği | — | ~0,8 kişi-hafta azalır |
+
+Katman G1'den 2,3 hafta önce bitiyor; bu kadar boşluğu var. Bu yüzden Tur 3 yapısında kaydırmanın kritik yola etkisi yok. Tur 2 yapısında da yoktu: o yapıda ses zincirinin kritik yoldaki parçası güvenlik katlarıydı, LLM katmanı değil. "~4 kişi-hafta" kazanç ancak katman kritik yoldaki bir zincire bağlıysa oluşur. Plan 14 §8 S7'deki "~2,5 ka" ise toplam emek kazancı, kritik yol değil. **Karar sahibin.** Madde şimdilik P1'de ve G1'e bağlı.

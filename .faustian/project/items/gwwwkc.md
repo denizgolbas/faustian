@@ -8,9 +8,14 @@ flags: [cli]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-ravenboard
+effort: medium
+mode: plan
+model: opus
 size: L
+tool: claude
 ---
 Sahibin isteği: "cliye çok önem ver". `faustian` komutu uygulama ve telefonla eşit bir istemcidir: her özellik CLI'den JSON çıktısıyla, sabit çıkış kodlarıyla ve pencere olmadan kullanılabilir; ajanlar, CI, sunucular ve diğer bilgisayarlar da kullanır. Kurallar: ops şemasındaki her işlemin bir CLI biçimi ya da yazılı gerekçesi var (CI denetler); CLI hub'ın işini yapmaz (adlar, yetkiler, onay kuralı hub'da); yeni bir işlem tek PR'da şema satırı + hub kodu + CLI komutu + altın test ile gelir; çıkış kodu tablosunun tek sahibi plan/11-cli-deep.md §4.4.
 
@@ -20,10 +25,10 @@ Kaynak: plan/12-round2-decisions.md §7; plan/11-cli-deep.md §1, §3–4. Tasla
 
 ## Atama
 
-- Kapsayıcı: kendi işi yok, alt maddeler ayrı ayrı atandı. Alt iş eklemek gerekirse planlayıcı Opus 5.5 (efor: medium).
-- İş türü: bağımsız
+- Kapsayıcı: kendi işi yok, 14 alt madde ayrı ayrı atandı.
+- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-ravenboard` (Altay Gmail). Yalnız alt madde eklemek için.
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

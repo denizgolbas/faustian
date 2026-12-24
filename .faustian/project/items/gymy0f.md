@@ -9,9 +9,16 @@ blockedBy: [yz9pm4, 00fyzh, 3n1by1, v57vpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T10:00:56Z
+rev: 3
+account: claude-retrocket
+effort: medium
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 ⌘K paleti (sağlayıcılar, önekler, "Ajana iş ver", sıklık; açılış ≤ 16 ms) ve bildirim, onay, seçim, istem, ilerleme bileşenleri ile işletim sistemi dosya pencereleri. Onaylanan tasarıma göre (Kapı D-G).
 
@@ -23,15 +30,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: medium
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay Gmail hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — kısayol zinciri: Belirteç hattı, zorunlu a11y/t → Eylem kaydı, VS Code tabanlı k → **bu iş**
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — kısayol zinciri
 - Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh); Ada çökme kurtarma ve dondurma hizmeti (3n1by1); Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 10 (P1)
+- Dalga: 15 (P1) · süre tahmini ~2.3 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

@@ -1,0 +1,45 @@
+---
+id: y78ybh
+parent: p62aa8
+order: w
+title: IME ve pano matrisi (iç içe çerçeveye karşı derinlik 0)
+status: todo
+flags: [p0, ui, opus]
+blockedBy: [h5mf9j]
+createdBy: agent Planlayıcı
+draft: true
+created: 2026-12-24T10:00:56Z
+updated: 2026-12-24T10:00:56Z
+rev: 1
+account: claude-retrocket
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-ravenboard
+reviewModel: sonnet
+size: M
+tool: claude
+---
+Deneme S1-b: odak devri, IME ve pano matrisi, dondurma, Wayland için WPE ve S1 raporu maddesinin alt işi.
+
+Alt işler:
+- **UI-S1.8** IME ve pano matrisi (iç içe çerçeveye karşı derinlik 0) — M, P0; bağlı: UI-S1.7
+
+Kaynak: üst madde (p62aa8); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — Deneme S1-b alt işleri
+- Önce bitmesi gerekenler: Odak devri: focus.enter/leave, ayrılmış kısayo… (h5mf9j)
+- Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); S1 raporu ve işletim sistemi başına karar (d264ax); tree-sitter: anlık görüntü üzerinde arka pland… (a2nmkz); Büyük dosya görüntüleyici prototipi: pread blo… (1p6q73) ve 3 madde daha
+- Dalga: 5 (P0) · süre tahmini ~0.8 kişi-hafta
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
+
+## Acceptance
+
+- [ ] UI-S1.8: derinlik 0'da TR/JA/ZH/KO ve kopyala/yapıştır hücrelerinin hepsi geçiyor; sonuç tablosu yazıldı

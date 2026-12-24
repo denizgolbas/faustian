@@ -5,13 +5,20 @@ order: t
 title: "CLI çekirdeği: komut ağacı, çıktı katmanı, çıkış kodları ve altın test düzeneği"
 status: todo
 flags: [p1, cli, opus]
-blockedBy: [vbcdsh, pekyk9]
+blockedBy: [vmsjzd, pekyk9]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:58:44Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-ravenboard
+effort: high
+mode: auto
+model: opus
+reviewAccount: claude-altay-ea-claude
+reviewModel: sonnet
 size: M
+tool: claude
 ---
 clap ile isim–fiil komut ağacı (v2 fiilleri kalıcı takma ad), genel bayraklar, `--json` zarfı (`v`, `type`, `ok`), JSONL akışlar, renk ve EPIPE kuralı; 11 §4.4 çıkış kodu tablosu tek bir `exit.rs` tablosunda. Sahte hub ile altın testler (trycmd + insta), her JSON çıktısı şemaya karşı doğrulanır.
 
@@ -24,15 +31,16 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 
 ## Atama
 
-- Model: Opus 5.5 (Claude Code) · efor: high
-- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Sonnet 5.5 (efor: medium), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: sıralı — CLI çekirdek zinciri: **bu iş** → CLI v2 eşliği I → CLI v2 eşliği II → CLI yönetim komutları
-- Önce bitmesi gerekenler: Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); Kapı G0: yapıma geç / geçme (pekyk9)
-- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby) ve 6 madde daha
-- Dalga: 7 (CLI)
+- Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-ravenboard` (Altay Gmail)
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
+- İş türü: sıralı — CLI çekirdek zinciri
+- Önce bitmesi gerekenler: faustian-proto ve faustian-link crate'leri (un… (vmsjzd); Kapı G0: yapıma geç / geçme (pekyk9)
+- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby); Ses · Hub: dikkat durumu, bildirim yönlendiric… (ftzhrg) ve 6 madde daha
+- Dalga: 12 (CLI) · süre tahmini ~2.0 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 

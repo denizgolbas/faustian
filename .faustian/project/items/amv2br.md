@@ -5,13 +5,20 @@ order: wt
 title: "Test T-1.4: E2E Harness, sahneler ve ilk işlevsel senaryolar"
 status: todo
 flags: [p1, test, ui, sonnet]
-blockedBy: [yf99c9, p6ps4v, 3d71k6]
+blockedBy: [yf99c9, p6ps4v, 3d71k6, orm6oj]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T07:54:00Z
-rev: 3
+updated: 2026-12-24T10:00:56Z
+rev: 4
+account: claude-retrocket
+effort: high
+mode: auto
+model: sonnet
+reviewAccount: claude-ravenboard
+reviewModel: opus
 size: M
+tool: claude
 ---
 Rust Harness: geçici ev klasörü, gerçek faustiand ve uygulama, v2 sahneleri (pano, kod, işler) ve sahte ajan senaryoları. İlk senaryolar: F-CHAT-1..6, F-PERM-1..3, F-ACC-1, F-LIFE-1..4.
 
@@ -25,15 +32,16 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 
 ## Atama
 
-- Model: Sonnet 5.5 (Claude Code) · efor: high
-- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
-- Gözden geçiren: Opus 5.5 (efor: high), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
+- Hesap: `claude-retrocket` (retrocket)
+- Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Test T-0.1: sürücü (driver) denemesi (yf99c9); UiControl, hub'da ui.* işlemleri ve faustian u… (p6ps4v); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6)
+- Önce bitmesi gerekenler: Test T-0.1: sürücü (driver) denemesi (yf99c9); UiControl, hub'da ui.* işlemleri ve faustian u… (p6ps4v); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6); Test · Uygulama ve simülatör testleri pencere … (orm6oj)
 - Bunu bekleyenler: Test T-2.2: işlevsel senaryolar (inceleme, pro… (nn5gz0); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 11 (P1)
+- Dalga: 16 (P1) · süre tahmini ~2.3 kişi-hafta
 
-Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
