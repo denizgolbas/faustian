@@ -39,6 +39,10 @@ function grammarRules() {
   check('a word that is near no answer is unclear', said('bir dahaki sefere') === 'unclear' && said('pizza') === 'unclear');
   check('a low confidence yes is unclear', said('evet', 0.3) === 'unclear' && grammar.match('evet').intent === 'unclear');
   check('a low confidence repeat still repeats (it does nothing)', said('tekrar', 0.4) === 'repeat');
+  for (const t of ['evet değil', 'evet şimdi değil', 'evet ama', 'evet bekle', 'evet belki', 'hayır sonra', 'evet dur', 'evet pizza']) {
+    check(`an answer taken back or with more in it is unclear: ${t}`, said(t) === 'unclear', grammar.match(t, 0.9));
+  }
+  check('an answer with fillers or the same words still counts', said('tamam evet') === 'yes' && said('evet evet') === 'yes' && said('izin verme') === 'no');
   check('silence is silence', said('') === 'silence' && said('  ') === 'silence');
   check('the hints given to the recognizer are the phrases', grammar.hints().includes('evet') && grammar.hints().includes('şimdi müsaitim'));
 }
@@ -79,6 +83,24 @@ function phraseRules() {
     const p = phrases.permission({ nickname: 'Cemal', title: cmd, detail: cmd, toolKind: 'execute' });
     check(`never approved by voice: ${cmd}`, p.tier >= 2 && /dokun/.test(p.text) && !/Onaylayayım/.test(p.text), p);
   }
+  for (const cmd of ['rm -R build', 'rm --recursive --force build', 'rm notes.txt', 'git checkout -- .', 'git stash drop', 'find . -delete', 'curl -X DELETE https://api.example.com/x', 'npm install && rm -rf x', 'npm test; rm a', 'node scripts/migrate.js', 'python3 run.py', 'make', 'npm install left-pad --save > out.txt', 'cd app && npm test']) {
+    const p = phrases.permission({ nickname: 'Cemal', title: cmd, detail: cmd, toolKind: 'execute' });
+    check(`not on the allowlist, never approved by voice: ${cmd}`, p.tier >= 2 && !/Onaylayayım/.test(p.text), p);
+  }
+  for (const cmd of ['npm install', 'npm test', 'pnpm run lint', 'yarn run build', 'git status', 'git diff --stat', 'git log --oneline', 'npx tsc --noEmit']) {
+    check(`a safe command may be approved by voice: ${cmd}`, phrases.permission({ nickname: 'C', title: cmd, detail: cmd, toolKind: 'execute' }).tier === 1);
+  }
+  check('a tool of another kind (MCP, other, fetch) needs a tap', ['other', '', 'fetch', 'mcp__faustian__send_message'].every((k) => phrases.permission({ nickname: 'C', title: 'x', detail: 'x', toolKind: k }).tier >= 2));
+  check('reading and searching may be approved', phrases.permission({ nickname: 'C', title: 'Read', detail: '/w/app/a.ts', toolKind: 'read' }).tier === 1);
+  check('an edit inside the folder may be approved', phrases.permission({ nickname: 'C', title: 'Edit', detail: '/w/app/src/a.ts', toolKind: 'edit', cwd: '/w/app' }).tier === 1);
+  check('an edit outside the folder needs a tap', phrases.permission({ nickname: 'C', title: 'Edit', detail: '/w/other/a.ts', toolKind: 'edit', cwd: '/w/app' }).tier >= 2 && phrases.permission({ nickname: 'C', title: 'Edit', detail: '../x.ts', toolKind: 'edit', cwd: '/w/app' }).tier >= 2);
+  check('an edit of a secret file needs a tap', ['/w/app/.env', '/w/app/.env.local', '/w/app/.git/config', '/w/app/certs/server.key', '/w/app/.npmrc'].every((f) => phrases.permission({ nickname: 'C', title: 'Edit', detail: f, toolKind: 'edit', cwd: '/w/app' }).tier >= 2));
+  check('an edit with no folder known needs a tap', phrases.permission({ nickname: 'C', title: 'Edit', detail: 'a.ts', toolKind: 'edit' }).tier >= 2);
+  for (const q of ['Eski dosyaları silip yeniden yazayım mı?', 'Bu klasör silinecek, tamam mı?', 'Paketi kaldırayım mı?', 'Son değişikliği geri alayım mı?', 'Önbelleği temizleyeyim mi?', 'Shall I delete the old build?', 'Should I remove these files?', 'Can I drop the table?', 'Should I reset the branch?', 'Want me to push it?', 'Shall I publish?', 'Should I merge this?']) {
+    check(`a risky question is not approvable by voice: ${q}`, phrases.questionTier(q) >= 2);
+  }
+  check('a question with a command in it is not approvable', phrases.questionTier('`npm run migrate` çalıştırayım mı?') >= 2 && phrases.questionTier('/etc/hosts dosyasına ekleyeyim mi?') >= 2);
+  check('a plain question is approvable', phrases.questionTier('Tablo adı users olsun mu?') === 1);
   check('deleting a file needs a tap', phrases.permission({ nickname: 'C', title: 'Delete', detail: '', toolKind: 'delete' }).tier === 3);
   const cat = phrases.permission({ nickname: 'Cemal', title: 'cat', detail: 'cat ~/.aws/credentials', toolKind: 'execute' });
   check('a card is said without its path', !/aws|credentials|~/.test(cat.text), cat);
@@ -226,6 +248,14 @@ async function deskRules() {
     await s.desk.hear({ text: 'sus', confidence: 0.9 });
     await settle();
     check('"sus" keeps everything quiet until asked', s.desk.waiting().every((e) => e.deferred) && s.decided.length === 0);
+    const n = s.said.length;
+    s.ask(card('c', 'Deniz'));
+    s.desk.tell({ text: 'Hasan bitirdi.' });
+    await settle();
+    check('after "sus" a new card or a finished line is not said', s.said.length === n && s.desk.waiting().length === 2);
+    await s.desk.hear({ text: 'şimdi müsaitim', confidence: 0.9 });
+    await settle();
+    check('"şimdi müsaitim" ends the quiet and asks what waits', /Cemal izin istiyor/.test(s.last()) && !s.desk.quiet);
   }
   {
     // No microphone: the question is said, then left to the screen; the next is not blocked.
@@ -240,8 +270,8 @@ async function deskRules() {
 
 // ---- index: the glue, with a stand-in voice and microphone
 function fakeSession(nickname, perm) {
-  const s = { id: `s-${nickname}`, nickname, state: perm ? 'permission' : 'idle', items: [{ kind: 'user', text: 'giriş sayfasını yap' }] };
-  if (perm) { s.items.push({ id: 'p1', kind: 'permission', title: perm, detail: perm, toolKind: 'execute', options: [{ id: 'o1', kind: 'allow_once' }, { id: 'o2', kind: 'allow_always' }, { id: 'o3', kind: 'reject_once' }], decision: null }); }
+  const s = { id: `s-${nickname}`, nickname, cwd: '/w/app', state: perm ? 'permission' : 'idle', waiters: new Map(), items: [{ kind: 'user', text: 'giriş sayfasını yap' }] };
+  if (perm) { s.waiters.set('p1', () => {}); s.items.push({ id: 'p1', kind: 'permission', title: perm, detail: perm, toolKind: 'execute', options: [{ id: 'o1', kind: 'allow_once' }, { id: 'o2', kind: 'allow_always' }, { id: 'o3', kind: 'reject_once' }], decision: null }); }
   return s;
 }
 async function glueRules() {
@@ -258,7 +288,7 @@ async function glueRules() {
     listen: async () => answers.shift() || { text: '', confidence: 0 },
   };
   // The same as the chat screen's 'decide': session.decide marks the card.
-  const decide = (session, itemId, optionId) => { clicks.push([itemId, optionId]); const it = session.items.find((i) => i.id === itemId); it.chosenId = optionId; it.decision = optionId; };
+  const decide = (session, itemId, optionId) => { clicks.push([itemId, optionId]); const it = session.items.find((i) => i.id === itemId); it.chosenId = optionId; it.decision = optionId; session.waiters.delete(itemId); };
   const v = new VoiceMode({ speaker, listener, decide, send: (session, text) => { sent.push(text); return true; }, notify: (why) => notes.push(why), platform: 'darwin', sweepMs: 20 });
   check('off by default: nothing is said', (v.permission(fakeSession('Cemal', 'npm install'), fakeSession('Cemal', 'npm install').items[1]), said.length === 0));
   v.setEnabled(true);
@@ -294,6 +324,33 @@ async function glueRules() {
   ali.items[1].decision = 'Allow once';
   await new Promise((r) => setTimeout(r, 60));
   check('a card answered elsewhere leaves the queue', v.desk.waiting().every((e) => e.session !== ali));
+
+  // A turn cancelled while its card waited: the card is undecided but nobody waits on it.
+  const omer = fakeSession('Ömer', 'npm test');
+  const realListen = listener.listen;
+  let answer;
+  listener.listen = () => new Promise((r) => { answer = r; });
+  v.permission(omer, omer.items[1]);
+  await settle();
+  check('a waiting card is open', v.isOpen(v.desk.current) && v.desk.current.session === omer);
+  omer.waiters.clear();
+  omer.state = 'idle';
+  check('a card of a cancelled turn is not open', !v.isOpen({ kind: 'perm', session: omer, item: omer.items[1] }));
+  answer({ text: 'evet', confidence: 0.95 });
+  await settle();
+  check('a card of a cancelled turn is never approved by a late evet', clicks.length === 1 && !said.slice(-2).includes(SAY.allowed) && !v.desk.waiting().some((e) => e.session === omer), { clicks, said: said.slice(-2) });
+  listener.listen = realListen;
+
+  // The microphone held by another listen: the question goes to the screen, the queue goes on.
+  const busyBefore = listener.listening;
+  listener.listening = () => true;
+  const b1 = fakeSession('Bora', 'npm test');
+  const b2 = fakeSession('Bulut', 'npm install');
+  v.permission(b1, b1.items[1]);
+  v.permission(b2, b2.items[1]);
+  await settle();
+  check('a busy microphone does not freeze the queue', said.some((t) => /Bulut izin istiyor/.test(t)) && v.desk.current === null, said.slice(-3));
+  listener.listening = busyBefore;
 
   // The microphone denied: told once, questions stay on the screen, never listened to again.
   listener.listen = async () => ({ error: 'microphone not allowed', code: 'denied' });

@@ -33,6 +33,12 @@ jobs:
           file "$RUNNER_TEMP/arm64/faustian-listen" | grep -q arm64
           file "$RUNNER_TEMP/x64/faustian-listen" | grep -q x86_64
           codesign -dv "$RUNNER_TEMP/x64/faustian-listen" 2>&1 | grep -q 'Identifier=dev.faustian.listen'
+      - name: The identifier survives signing with the app
+        run: |
+          # build/macos/sign.sh signs loose executables under the hardened runtime without -i; macOS
+          # keeps the helper's permissions by its identifier, so it must still be dev.faustian.listen.
+          codesign --force --sign - --options runtime --entitlements build/macos/entitlements.plist "$RUNNER_TEMP/arm64/faustian-listen"
+          codesign -dv "$RUNNER_TEMP/arm64/faustian-listen" 2>&1 | grep -q 'Identifier=dev.faustian.listen'
       - name: Voice mode tests
         working-directory: extension
         run: node test/run.js test/voice.test.js
