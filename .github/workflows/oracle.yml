@@ -13,9 +13,12 @@ on:
   pull_request:
     paths: ["testing/oracle/**", "crates/**", "Cargo.lock", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
 
-# A newer push or PR update replaces the run that is still going for the same ref.
+# Pull requests: a newer push to the PR replaces the run that is still going for it.
+# Pushes to v3 and manual runs are never cancelled: each such run is alone in its group, so two
+# merges close together both get their full run (and the macOS legs of a push are not thrown
+# away by the next push).
 concurrency:
-  group: oracle-${{ github.ref }}
+  group: oracle-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -183,8 +186,11 @@ jobs:
           # The node jobs upload two paths (the result file and the logs), so the artifact keeps
           # the result file below their common ancestor and it is not at the top of results/.
           # A top-level glob found nothing and the report said "node: no result".
+          # Only run results are taken: on a re-run of this job the download also brings back
+          # the oracle-report.json of the earlier attempt, which is not a run result.
           files=()
-          while IFS= read -r file; do files+=("$file"); done < <(find results -name 'oracle-*.json' | sort)
+          while IFS= read -r file; do files+=("$file"); done \
+            < <(find results \( -name 'oracle-node-*.json' -o -name 'oracle-rust-*.json' \) | sort)
           skipped=()
           [ -z "${{ needs.rust-hub.outputs.crate }}" ] && [ "${{ needs.rust-hub.result }}" = success ] && skipped=(--rust-skipped)
           target/debug/oracle report "${skipped[@]}" "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

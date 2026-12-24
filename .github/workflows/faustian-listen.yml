@@ -15,11 +15,6 @@ on:
       - 'helpers/faustian-listen/**'
       - '.github/workflows/faustian-listen.yml'
 
-# A newer push or PR update replaces the run that is still going for the same ref.
-concurrency:
-  group: faustian-listen-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
