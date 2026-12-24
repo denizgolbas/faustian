@@ -27,6 +27,7 @@ pub fn policy_value(name: &str) -> Option<Option<u32>> {
         "enable" => Some(Some(0x01)),   // BREAKAWAY_ENABLE_PROCESS_TREE
         "disable" => Some(Some(0x02)),  // BREAKAWAY_DISABLE_PROCESS_TREE
         "override" => Some(Some(0x04)), // BREAKAWAY_OVERRIDE
+        "inside" => Some(Some(0x06)), // OVERRIDE | DISABLE_PROCESS_TREE: itself inside, and its children too
         _ => None,
     }
 }
@@ -47,6 +48,7 @@ mod tests {
         assert_eq!(policy_value("enable"), Some(Some(1)));
         assert_eq!(policy_value("disable"), Some(Some(2)));
         assert_eq!(policy_value("override"), Some(Some(4)));
+        assert_eq!(policy_value("inside"), Some(Some(6)));
         assert_eq!(policy_value("x"), None);
     }
 }

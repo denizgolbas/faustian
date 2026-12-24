@@ -74,6 +74,18 @@ jobs:
           Copy-Item spikes/2n1p85/msix/AppxManifest.xml out/AppxManifest.template.xml
           Copy-Item dist/stage-0.0.1.0/AppxManifest.xml out/AppxManifest.xml
 
+      # The hosted arm64 image has no App Certification Kit: try to add that one SDK feature.
+      - name: Add the App Certification Kit (arm64)
+        if: matrix.arch == 'arm64'
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (Test-Path $appcert) { Write-Host 'already there'; exit 0 }
+          winget install --id Microsoft.WindowsSDK.10.0.26100 --exact --silent --accept-source-agreements --accept-package-agreements `
+            --override '/features OptionId.WindowsSoftwareLogoToolkit /quiet /norestart' | Out-Host
+          Write-Host "winget exit $LASTEXITCODE; appcert.exe there: $(Test-Path $appcert)"
+
       - name: Windows App Certification Kit (check 8)
         continue-on-error: true
         timeout-minutes: 30
@@ -115,7 +127,8 @@ jobs:
         run: |
           $name = if ($env:MSIX_PREVIEW_IDENTITY_NAME) { $env:MSIX_PREVIEW_IDENTITY_NAME } else { 'Faustian.Preview.Local' }
           & spikes/2n1p85/scripts/checks.ps1 -Out out/checks -UpdateMsix (Get-ChildItem dist -Filter '*-0.0.2.0-*.msix').FullName `
-            -WackReport out/wack-report.xml -PackageName $name -Arch ${{ matrix.arch }}
+            -WackReport out/wack-report.xml -PackageName $name -Arch ${{ matrix.arch }} `
+            -OutsideExe "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe"
 
       - name: Remove the package
         if: always()

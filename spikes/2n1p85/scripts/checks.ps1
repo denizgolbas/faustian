@@ -6,8 +6,14 @@
 # where the writes landed: the real %APPDATA% and HKCU, or the package's private copy (LocalCache).
 #
 #   policy     enable = PROCESS_CREATION_DESKTOP_APP_BREAKAWAY_ENABLE_PROCESS_TREE on the hub
-#              none   = no attribute (the control)        override, disable = the other two flags
+#              none   = no attribute                       override, disable = the other two flags
 #   transport  direct = hub -> cmd.exe                    conpty = hub -> "s9 term" -> ConPTY -> cmd.exe
+#              attr-inside = hub -> cmd.exe created with OVERRIDE|DISABLE_PROCESS_TREE: the control that
+#              keeps the command inside the package (attr-disable, attr-override: one flag each)
+#
+# Every run also starts probes: the package's own exe ("pkg"), a copy of it outside the package
+# ("out", and "cmdout" through cmd.exe), and that copy created with each policy ("out-<policy>").
+# A probe says whether it has package identity and writes a file under %APPDATA% and a value under HKCU.
 #
 # It judges nothing by exit code: it writes results.json and summary.md, and fails only if the
 # harness itself breaks. Windows PowerShell 5.1.
@@ -15,6 +21,7 @@ param(
   [Parameter(Mandatory)] [string] $Out,
   [string] $UpdateMsix,
   [string] $WackReport,
+  [Parameter(Mandatory)] [string] $OutsideExe,
   [string] $PackageName = 'Faustian.Preview.Local',
   [string] $Arch = $env:PROCESSOR_ARCHITECTURE
 )
@@ -30,6 +37,31 @@ if (-not (Test-Path $alias)) { throw "checks: the alias is not there: $alias" }
 $privateRoaming = Join-Path $env:LOCALAPPDATA "Packages\$pfn\LocalCache\Roaming"
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
+Copy-Item $OutsideExe (Join-Path $Out 's9-outside.exe') -Force
+$probes = @('launch', 'hub')
+foreach ($p in 'pkg', 'out', 'cmdout', 'out-enable', 'out-disable', 'out-override', 'out-inside') { $probes += $p; $probes += "grand-$p" }
+
+# What one probe did: identity, and where its file and registry writes landed.
+function Get-Probe([string] $dir, [string] $tag, [string] $w) {
+  $id = Read-Json (Join-Path $dir "id-$w.json")
+  $file = Where-Landed "S9Probe\$tag-$w.txt"
+  [ordered]@{
+    ran         = [bool]$id
+    package     = if ($id) { $id.package } else { $null }
+    exe         = if ($id) { $id.exe } else { $null }
+    fileReal    = $file.real
+    filePrivate = $file.private
+    regReal     = Test-RegValue 'HKCU:\Software\S9Probe' "$tag-$w"
+  }
+}
+# "P" has package identity, "-" has none; file and registry: "R" real profile, "V" virtualized (not in the real one).
+function Format-Probe($p) {
+  if (-not $p.ran) { return 'did not run' }
+  $i = if ($p.package) { 'P' } else { '-' }
+  $f = if ($p.fileReal) { 'R' } elseif ($p.filePrivate) { 'V' } else { '?' }
+  $r = if ($p.regReal) { 'R' } else { 'V' }
+  "$i $f $r"
+}
 
 function Remove-Quiet([string] $path) {
   if (Test-Path $path) { Remove-Item -Recurse -Force $path -ErrorAction SilentlyContinue }
@@ -87,18 +119,7 @@ function Invoke-Run([string] $policy, [string] $transport) {
   if ($hub) { foreach ($c in $hub.checks) { $exits[$c.name] = $c.exit } }
 
   $who = [ordered]@{}
-  foreach ($w in 'launch', 'hub', 'child', 'grandchild') {
-    $id = Read-Json (Join-Path $dir "id-$w.json")
-    $file = Where-Landed "S9Probe\$tag-$w.txt"
-    $who[$w] = [ordered]@{
-      ran            = [bool]$id
-      package        = if ($id) { $id.package } else { $null }
-      exeInWindowsApps = [bool]($id -and $id.exe -like '*\WindowsApps\*')
-      fileReal       = $file.real
-      filePrivate    = $file.private
-      regReal        = Test-RegValue 'HKCU:\Software\S9Probe' "$tag-$w"
-    }
-  }
+  foreach ($w in $probes) { $who[$w] = Get-Probe $dir $tag $w }
 
   $pipReal = [bool](Get-ChildItem (Join-Path $env:APPDATA 'Python') -Recurse -Directory -Filter 'cowsay' -ErrorAction SilentlyContinue)
   $pipPrivate = [bool](Get-ChildItem (Join-Path $privateRoaming 'Python') -Recurse -Directory -Filter 'cowsay' -ErrorAction SilentlyContinue)
@@ -128,10 +149,29 @@ function Invoke-Run([string] $policy, [string] $transport) {
 }
 
 $runs = @()
-foreach ($r in @(@('enable', 'direct'), @('enable', 'conpty'), @('none', 'direct'), @('none', 'conpty'), @('override', 'conpty'), @('disable', 'conpty'))) {
+$matrix = @(@('enable', 'direct'), @('enable', 'conpty'), @('none', 'direct'), @('none', 'conpty'), @('disable', 'direct'), @('disable', 'conpty'),
+  @('override', 'conpty'), @('none', 'attr-inside'), @('none', 'attr-disable'), @('none', 'attr-override'), @('enable', 'attr-inside'))
+foreach ($r in $matrix) {
   $runs += , (Invoke-Run $r[0] $r[1])
 }
 function Get-Run([string] $policy, [string] $transport) { $runs | Where-Object { $_.policy -eq $policy -and $_.transport -eq $transport } }
+
+# A reference from Windows itself: Invoke-CommandInDesktopPackage starts a command "in the package".
+# With -PreventBreakaway the command should stay inside; without it, an exe outside the package may leave.
+$icdp = [ordered]@{}
+$icdpDir = Join-Path $Out 'icdp'
+New-Item -ItemType Directory -Force -Path $icdpDir | Out-Null
+Reset-State
+foreach ($mode in 'icdp', 'icdp-prevent') {
+  try {
+    $a = @{ PackageFamilyName = $pfn; AppId = 'Faustian'; Command = (Join-Path $Out 's9-outside.exe'); Args = "probe $mode icdp `"$icdpDir`"" }
+    if ($mode -eq 'icdp-prevent') { Invoke-CommandInDesktopPackage @a -PreventBreakaway } else { Invoke-CommandInDesktopPackage @a }
+    foreach ($i in 1..30) { if (Test-Path (Join-Path $icdpDir "id-grand-$mode.json")) { break }; Start-Sleep -Seconds 1 }
+    $icdp[$mode] = Format-Probe (Get-Probe $icdpDir 'icdp' $mode)
+    $icdp["grand-$mode"] = Format-Probe (Get-Probe $icdpDir 'icdp' "grand-$mode")
+  } catch { $icdp[$mode] = "failed: $(($_.Exception.Message -split "`n")[0])" }
+}
+Write-Host ($icdp | ConvertTo-Json)
 
 # Check 7: after an update of the package, do the hub's running children keep working?
 $update = [ordered]@{ ran = $false }
@@ -140,10 +180,10 @@ if ($UpdateMsix) {
   Reset-State
   $dir = Join-Path $Out 'update'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $beats = 'launch', 'hub', 'pkgimage', 'cmd'
+  $beats = 'launch', 'hub', 'pkgimage', 'outimage', 'cmd', 'ptycmd', 'outptycmd'
   function Get-Beats { $c = [ordered]@{}; foreach ($b in $beats) { $f = Join-Path $dir "beat-$b.txt"; $c[$b] = if (Test-Path $f) { @(Get-Content $f).Count } else { 0 } }; $c }
   Start-Process -FilePath $alias -ArgumentList @('launch', 'enable', 'direct', 'update', "`"$dir`"", 'hold') -WindowStyle Hidden
-  foreach ($i in 1..40) { $c = Get-Beats; if ($c.cmd -gt 1 -and $c.pkgimage -gt 1 -and $c.hub -gt 1) { break }; Start-Sleep -Seconds 1 }
+  foreach ($i in 1..40) { $c = Get-Beats; if ($c.cmd -gt 1 -and $c.pkgimage -gt 1 -and $c.hub -gt 1 -and $c.ptycmd -gt 1 -and $c.outptycmd -gt 1 -and $c.outimage -gt 1) { break }; Start-Sleep -Seconds 1 }
   $before = Get-Beats
   $versionBefore = [string](Get-AppxPackage -Name $PackageName).Version
   $plain = try { Add-AppxPackage -Path $UpdateMsix -ErrorAction Stop; 'ok' } catch { ($_.Exception.Message -split "`n")[0] }
@@ -168,11 +208,12 @@ if ($UpdateMsix) {
     versionAfter        = [string]$pkgNow.Version
     aliveAfterUpdate    = $alive
     lastPkgimageBeat    = [string](Get-Content (Join-Path $dir 'beat-pkgimage.txt') -Tail 1 -ErrorAction SilentlyContinue)
+    lastOutimageBeat    = [string](Get-Content (Join-Path $dir 'beat-outimage.txt') -Tail 1 -ErrorAction SilentlyContinue)
     oldInstallDirExists = [bool](Test-Path $installDir)
     aliasAfterUpdate    = [string]$aliasAfter
   }
   Write-Host ($update | ConvertTo-Json -Depth 5)
-  Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 's9.exe' -or ($_.CommandLine -and $_.CommandLine -match 'beat-cmd\.txt') } |
+  Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 's9.exe' -or $_.Name -eq 's9-outside.exe' -or ($_.CommandLine -and $_.CommandLine -match 'beat-\w+\.txt') } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
   Write-Host '::endgroup::'
 }
@@ -180,12 +221,15 @@ if ($UpdateMsix) {
 $wack = 'not run'
 if ($WackReport -and (Test-Path $WackReport)) { [xml]$w = Get-Content $WackReport; $wack = [string]$w.REPORT.OVERALL_RESULT }
 
-# The eight checks. "pass" needs the write in the real profile with ENABLE, and NOT there in the control:
-# a control that also lands in the real profile would mean the check proves nothing.
+# The eight checks. "pass" needs the write in the real profile with ENABLE on the hub, and NOT there in
+# the control (none/attr-inside: the same command kept inside the package). A control that also lands
+# in the real profile would mean the check proves nothing. "defaultReal": the hub with no flag at all.
+$control = Get-Run 'none' 'attr-inside'
 function Judge([string] $transport, [scriptblock] $real) {
   $e = & $real (Get-Run 'enable' $transport)
-  $n = & $real (Get-Run 'none' $transport)
-  [ordered]@{ enableReal = [bool]$e; controlReal = [bool]$n; pass = [bool]($e -and -not $n) }
+  $d = & $real (Get-Run 'none' $transport)
+  $n = & $real $control
+  [ordered]@{ enableReal = [bool]$e; defaultReal = [bool]$d; controlReal = [bool]$n; pass = [bool]($e -and -not $n) }
 }
 $checks = [ordered]@{}
 foreach ($t in 'direct', 'conpty') {
@@ -197,9 +241,9 @@ foreach ($t in 'direct', 'conpty') {
     '4a gh auth status reads the real sign-in'      = [ordered]@{ enableReal = $e.ghRead.sawRealSignIn; pass = $e.ghRead.sawRealSignIn }
     '4b gh config set -> real %APPDATA%\GitHub CLI' = Judge $t { param($r) $r.ghWrite.real }
     '5 the shell runs and answers'                  = [ordered]@{ pass = [bool]($e.echo.sawMarker -and $e.exits['echo'] -eq 0) }
-    '6 hub starts an exe of the install folder by path' = [ordered]@{ pass = [bool]($e.who.child.ran -and $e.who.child.exeInWindowsApps -and $e.who.grandchild.ran) }
-    'probe: own file write -> real %APPDATA%'       = Judge $t { param($r) $r.who.child.fileReal }
-    'probe: own HKCU write -> real HKCU'            = Judge $t { param($r) $r.who.child.regReal }
+    '6 hub starts an exe of the install folder by path' = [ordered]@{ pass = [bool]($e.who.pkg.ran -and $e.who.pkg.exe -like '*\WindowsApps\*' -and $e.who.'grand-pkg'.ran) }
+    'probe: an exe outside the package writes the real %APPDATA%' = Judge $t { param($r) $r.who.out.fileReal }
+    'probe: an exe outside the package writes the real HKCU'      = Judge $t { param($r) $r.who.out.regReal }
   }
 }
 $allPass = $true
@@ -212,6 +256,7 @@ $result = [ordered]@{
   packageFamily = $pfn
   packageFull   = $pkg.PackageFullName
   checks        = $checks
+  icdp          = $icdp
   update        = $update
   check7pass    = $updatePass
   wack          = $wack
@@ -221,15 +266,26 @@ $result = [ordered]@{
 [System.IO.File]::WriteAllText((Join-Path $Out 'results.json'), ($result | ConvertTo-Json -Depth 8))
 
 $md = @("## S9 breakaway checks: $Arch", '', "- OS: $($result.os)", "- Package: ``$($pkg.PackageFullName)``", "- WACK: $wack", '')
-$md += '| transport | check | ENABLE: real profile | control (no flag): real profile | pass |'
-$md += '|---|---|---|---|---|'
-foreach ($t in $checks.Keys) { foreach ($c in $checks[$t].Keys) { $v = $checks[$t][$c]; $md += "| $t | $c | $($v.enableReal) | $($v.controlReal) | $($v.pass) |" } }
+$md += '| transport | check | ENABLE on the hub: real | no flag: real | control (kept inside): real | pass |'
+$md += '|---|---|---|---|---|---|'
+foreach ($t in $checks.Keys) { foreach ($c in $checks[$t].Keys) { $v = $checks[$t][$c]; $md += "| $t | $c | $($v.enableReal) | $($v.defaultReal) | $($v.controlReal) | $($v.pass) |" } }
 $md += ''
-$md += '| run | hub has identity | child has identity | grandchild has identity | child file real/private | npm real/private | pip real/private | setx real | gh write real/private |'
-$md += '|---|---|---|---|---|---|---|---|---|'
+$md += 'Tool writes per run (real/private):'
+$md += ''
+$md += '| run (hub policy/transport) | npm | pip | setx real | gh write | exits |'
+$md += '|---|---|---|---|---|---|'
 foreach ($r in $runs) {
-  $md += "| $($r.policy)/$($r.transport) | $([bool]$r.who.hub.package) | $([bool]$r.who.child.package) | $([bool]$r.who.grandchild.package) | $($r.who.child.fileReal)/$($r.who.child.filePrivate) | $($r.npm.real)/$($r.npm.private) | $($r.pip.real)/$($r.pip.private) | $($r.setx.real) | $($r.ghWrite.real)/$($r.ghWrite.private) |"
+  $ex = ($r.exits.Keys | ForEach-Object { "$_=$($r.exits[$_])" }) -join ' '
+  $md += "| $($r.policy)/$($r.transport) | $($r.npm.real)/$($r.npm.private) | $($r.pip.real)/$($r.pip.private) | $($r.setx.real) | $($r.ghWrite.real)/$($r.ghWrite.private) | $ex |"
 }
+$md += ''
+$md += 'Probes: `P` has package identity, `-` none; then the file write and the HKCU write: `R` real profile, `V` virtualized.'
+$md += ''
+$md += '| probe | ' + (($runs | ForEach-Object { "$($_.policy)/$($_.transport)" }) -join ' | ') + ' |'
+$md += '|---|' + ('---|' * $runs.Count)
+foreach ($w in $probes) { $md += "| $w | " + (($runs | ForEach-Object { Format-Probe $_.who[$w] }) -join ' | ') + ' |' }
+$md += ''
+$md += 'Invoke-CommandInDesktopPackage with the exe outside the package: ' + (($icdp.Keys | ForEach-Object { "$_ = ``$($icdp[$_])``" }) -join ', ')
 $md += ''
 $md += "Check 7 (update while children run): pass=$updatePass"
 $md += ''

@@ -6,6 +6,7 @@
 //! s9 launch <policy> <transport> <tag> <out> [hold]   "Faustian.exe": started through the package's alias,
 //!                                                      starts the hub with the desktop-app policy
 //! s9 hub <transport> <tag> <out> [hold]               "faustiand": runs the check commands as children
+//!        transport: direct | conpty | attr-<policy>     (attr-…: each command is created with that policy)
 //! s9 term <log>                                       "faustian-term": runs %S9_TERM_CMD% under ConPTY
 //! s9 probe <who> <tag> <out>                          says who it is, writes a file and a registry value
 //! s9 beat <file>                                      a long-running child for the update check
@@ -414,10 +415,36 @@ fn launch(args: &[String]) -> i32 {
     }
 }
 
-/// Runs one check command and returns its exit code. `direct`: a plain child with its output in a
-/// file. `conpty`: through `s9 term`, started by its path in the package's install folder.
+/// Runs one check command and returns its exit code.
+/// - `direct`: a plain child with its output in a file.
+/// - `conpty`: through `term_exe term` (the package's exe by its path in the install folder).
+/// - `attr-<policy>`: `cmd.exe` created with that desktop-app policy, running the command.
 fn run_check(transport: &str, name: &str, command_line: &str, out: &Path) -> (i64, String) {
     let log = out.join(format!("{name}.log"));
+    std::env::set_var("NPM_CONFIG_PREFIX", npm_prefix());
+    std::env::set_var("NPM_CONFIG_UPDATE_NOTIFIER", "false");
+    std::env::set_var("PIP_DISABLE_PIP_VERSION_CHECK", "1");
+    std::env::set_var("GH_NO_UPDATE_NOTIFIER", "1");
+    std::env::remove_var("GH_TOKEN");
+    std::env::remove_var("GITHUB_TOKEN");
+    if let Some(policy) = transport.strip_prefix("attr-") {
+        let Some(Some(value)) = policy_value(policy) else {
+            return (-1, format!("unknown policy {policy}"));
+        };
+        let line = format!(
+            "cmd.exe /d /s /c \"{command_line} > \"{}\" 2>&1\"",
+            log.display()
+        );
+        let attribute = Attribute {
+            id: PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY,
+            value: (&value as *const u32).cast(),
+            size: std::mem::size_of::<u32>(),
+        };
+        return match create_process(&line, Some(attribute), 0) {
+            Ok((process, _)) => (i64::from(wait(process) as i32), String::new()),
+            Err(e) => (-1, e),
+        };
+    }
     let mut cmd;
     if transport == "conpty" {
         cmd = Command::new(self_exe());
@@ -438,13 +465,7 @@ fn run_check(transport: &str, name: &str, command_line: &str, out: &Path) -> (i6
         cmd.raw_arg(rest);
         cmd.stdin(Stdio::null()).stdout(file).stderr(file2);
     }
-    cmd.env("NPM_CONFIG_PREFIX", npm_prefix())
-        .env("NPM_CONFIG_UPDATE_NOTIFIER", "false")
-        .env("PIP_DISABLE_PIP_VERSION_CHECK", "1")
-        .env("GH_NO_UPDATE_NOTIFIER", "1")
-        .env_remove("GH_TOKEN")
-        .env_remove("GITHUB_TOKEN")
-        .creation_flags(CREATE_NO_WINDOW);
+    cmd.creation_flags(CREATE_NO_WINDOW);
     match cmd.status() {
         Ok(s) => (i64::from(s.code().unwrap_or(-1)), String::new()),
         Err(e) => (-1, e.to_string()),
@@ -474,32 +495,69 @@ fn hub(args: &[String]) -> i32 {
     let me = self_exe();
     let o = out.display().to_string();
 
+    // A copy of this exe that the script put outside the package (next to the run folders).
+    let outside = out
+        .parent()
+        .map(|p| p.join("s9-outside.exe").display().to_string())
+        .unwrap_or_default();
+
     if hold {
         // Check 7: children that should outlive an update of the package.
-        let _ = Command::new(&me)
-            .arg("beat")
-            .arg(out.join("beat-pkgimage.txt"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-        let _ = Command::new("cmd.exe")
-            .raw_arg(format!(
-                "/d /c for /L %i in (1,1,100000) do @(echo %i>>\"{o}\\beat-cmd.txt\" & ping -n 2 127.0.0.1 >nul)"
-            ))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
+        let quiet = |c: &mut Command| {
+            let _ = c
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+        };
+        let cmd_loop = |file: &str| {
+            format!(
+                "cmd.exe /d /c for /L %i in (1,1,100000) do @(echo %i>>\"{o}\\{file}\" & ping -n 2 127.0.0.1 >nul)"
+            )
+        };
+        // An exe of the package, an exe outside it, and a plain cmd.exe.
+        quiet(
+            Command::new(&me)
+                .arg("beat")
+                .arg(out.join("beat-pkgimage.txt")),
+        );
+        quiet(
+            Command::new(&outside)
+                .arg("beat")
+                .arg(out.join("beat-outimage.txt")),
+        );
+        let line = cmd_loop("beat-cmd.txt");
+        let (exe, rest) = split_exe(&line);
+        quiet(Command::new(exe).raw_arg(rest));
+        // A shell under ConPTY, hosted by the package's exe and by the copy outside it.
+        quiet(
+            Command::new(&me)
+                .arg("term")
+                .arg(out.join("term-pkg.log"))
+                .env("S9_TERM_CMD", cmd_loop("beat-ptycmd.txt")),
+        );
+        quiet(
+            Command::new(&outside)
+                .arg("term")
+                .arg(out.join("term-out.log"))
+                .env("S9_TERM_CMD", cmd_loop("beat-outptycmd.txt")),
+        );
         beat_forever(&out.join("beat-hub.txt"), false);
     }
 
     let upper = tag.to_uppercase();
     let checks: Vec<(&str, String)> = vec![
         ("echo", format!("cmd.exe /d /c echo S9-ECHO-{tag}")),
-        ("probe", format!("\"{me}\" probe child {tag} \"{o}\"")),
+        ("probe-pkg", format!("\"{me}\" probe pkg {tag} \"{o}\"")),
+        (
+            "probe-out",
+            format!("\"{outside}\" probe out {tag} \"{o}\""),
+        ),
+        (
+            "probe-cmdout",
+            format!("cmd.exe /d /s /c \"\"{outside}\" probe cmdout {tag} \"{o}\"\""),
+        ),
         (
             "npm",
             "cmd.exe /d /c npm install -g cowsay@1.6.0 --no-fund --no-audit".to_string(),
@@ -517,6 +575,26 @@ fn hub(args: &[String]) -> i32 {
         ),
     ];
     let mut rows = Vec::new();
+    // The same outside exe, created by the hub with each policy on the child itself.
+    for policy in ["enable", "disable", "override", "inside"] {
+        let line = format!("\"{outside}\" probe out-{policy} {tag} \"{o}\"");
+        let value = policy_value(policy).flatten().unwrap_or(0);
+        let attribute = Attribute {
+            id: PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY,
+            value: (&value as *const u32).cast(),
+            size: std::mem::size_of::<u32>(),
+        };
+        let result = match create_process(&line, Some(attribute), 0) {
+            Ok((process, _)) => format!("exit {}", wait(process)),
+            Err(e) => e,
+        };
+        rows.push(format!(
+            "{{\"name\":{},\"command\":{},\"exit\":0,\"error\":{},\"ms\":0}}",
+            json_str(&format!("probe-out-{policy}")),
+            json_str(&line),
+            json_str(&result)
+        ));
+    }
     for (name, line) in &checks {
         let started = std::time::Instant::now();
         let (code, error) = run_check(transport, name, line, &out);
@@ -543,10 +621,10 @@ fn probe(args: &[String]) -> i32 {
     let (who, tag, out) = (&args[0], &args[1], PathBuf::from(&args[2]));
     report_identity(who, tag, &out);
     println!("S9-PROBE-{who}-{tag}");
-    if who == "child" {
+    if !who.starts_with("grand-") {
         // One level further down: is the policy inherited?
         let _ = Command::new(self_exe())
-            .args(["probe", "grandchild", tag])
+            .args(["probe", &format!("grand-{who}"), tag])
             .arg(&out)
             .stdin(Stdio::null())
             .status();
