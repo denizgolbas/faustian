@@ -184,7 +184,7 @@ async function main() {
     check('⌘K again closes it', shell.layer === null);
   }
 
-  // ---- ⌘⇧P and F1: outside Kod's editor and terminal the bar opens on its commands; in Kod the editor's palette stays
+  // ---- ⌘⇧P and F1: outside Kod the bar opens on its commands; anywhere in Kod VS Code's palette stays
   {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
     const binds = pkg.contributes.keybindings;
@@ -197,8 +197,9 @@ async function main() {
     const when = (b, ctx) => !!b && new Function(...Object.keys(ctx).map((x) => x.replace(/\./g, '_')), `return ${b.when.replace(/faustian\.(\w+)/g, 'faustian_$1')};`)(...Object.values(ctx));
     const ctx = (area, editor, term) => ({ 'faustian.shellOn': true, 'faustian.area': area, editorTextFocus: editor, terminalFocus: term });
     for (const b of [p, f1]) {
-      check(`${b && b.key}: on outside Kod, as ⌘K`, b && b.when === k.when && when(b, ctx('pano', false, false)) && when(b, ctx('ajanlar', false, false)));
-      check(`${b && b.key}: Kod's editor and terminal keep the editor's palette`, !when(b, ctx('kod', true, false)) && !when(b, ctx('kod', false, true)) && when(b, ctx('kod', false, false)));
+      check(`${b && b.key}: on outside Kod`, b && when(b, ctx('pano', false, false)) && when(b, ctx('ajanlar', false, false)));
+      // Anywhere in Kod (its editor, terminal, Explorer, SCM, Search, Settings, a webview) VS Code's own palette stays.
+      check(`${b && b.key}: in Kod it falls through to VS Code's palette, whatever has focus`, !when(b, ctx('kod', true, false)) && !when(b, ctx('kod', false, true)) && !when(b, ctx('kod', false, false)));
       check(`${b && b.key}: off with the shell off`, !when(b, { ...ctx('pano', false, false), 'faustian.shellOn': false }));
     }
     const { shell } = await started();

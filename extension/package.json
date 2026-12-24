@@ -770,13 +770,13 @@
         "args": "commands",
         "key": "ctrl+shift+p",
         "mac": "cmd+shift+p",
-        "when": "faustian.shellOn && (faustian.area != 'kod' || !(editorTextFocus || terminalFocus))"
+        "when": "faustian.shellOn && faustian.area != 'kod'"
       },
       {
         "command": "faustian.shell.commandBar",
         "args": "commands",
         "key": "f1",
-        "when": "faustian.shellOn && (faustian.area != 'kod' || !(editorTextFocus || terminalFocus))"
+        "when": "faustian.shellOn && faustian.area != 'kod'"
       },
       {
         "command": "faustian.newChat",
