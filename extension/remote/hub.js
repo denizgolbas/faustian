@@ -1139,8 +1139,10 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
     }
     case 'chats.list': {
+      let list = mcpHub.decorate(caller, allChats().map(chatSummary));
       // The owner's marks (chatflags.js) beside what chatSummary gives.
-      let list = mcpHub.decorate(caller, allChats().map((x) => ({ ...chatSummary(x), starred: !!x.starred, important: !!x.important })));
+      const marked = new Map(allChats().map((x) => [x.key, x]));
+      list = list.map((x) => ({ ...x, starred: !!(marked.get(x.key) || {}).starred, important: !!(marked.get(x.key) || {}).important }));
       if (args.window) { list = list.filter((x) => x.window === args.window); }
       if (args.state) { list = list.filter((x) => x.state === args.state); }
       return { ok: true, data: list };
