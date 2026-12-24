@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppState, View } from 'react-native';
-import { OutboxSender } from '../chat/outbox';
+import { OutboxSender, setOutboxStore } from '../chat/outbox';
+import { outboxFile } from '../chat/outboxfile';
 import { LinkProvider } from '../state';
 import { sheetOptions, usePalette } from '../b';
 import { Locked } from '../b/Locked';
@@ -23,6 +24,9 @@ export default function Layout() {
   const lockedRef = useRef(false);
   const lock = (on: boolean) => { lockedRef.current = on; setLocked(on); };
   const unlock = async () => { if (await confirmOwner(B.settings.unlock)) { lock(false); } };
+
+  // Messages written before the app was closed, still waiting to go (chat/outbox.ts).
+  useEffect(() => { setOutboxStore(outboxFile()); }, []);
 
   useEffect(() => {
     if (prefsLoaded()) { return; }

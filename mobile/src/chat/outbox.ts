@@ -1,23 +1,64 @@
 // Messages written while the computer could not be reached: they wait here, show in their chat as
-// "waiting" with Undo, and go out in order once the connection is back (10-telefon, 10g). Kept
-// only while the app runs; nothing is written to the phone.
+// "waiting" with Undo, and go out in order once the connection is back (10-telefon, 10g). They are
+// kept on the phone too (setOutboxStore: a file of the app's own, chat/outboxfile.ts), so a message
+// written before the app was closed still goes. Each has an id of its own, sent with it (`cid`):
+// the computer takes a message once however often it comes (a reply lost with its connection).
 import { useEffect, useSyncExternalStore } from 'react';
-import type { ChatSummary } from '../link/connection';
+import { newCid, type ChatSummary } from '../link/connection';
 import { useLink } from '../state';
 
-/** A message waiting; `session` is the agent's session id, to find its chat again under a new key. */
+/** A message waiting; `session` is the agent's session id, to find its chat again under a new key. `id` goes as its `cid`. */
 export interface Waiting { id: string; fp: string; chat: string; text: string; at: number; session?: string }
+
+/** Where the waiting messages are kept between runs of the app. */
+export interface OutboxStore { read(): Promise<string | null>; write(text: string): Promise<void> }
+
+/** Messages kept longer than this are not sent any more: what was meant then may be wrong now. */
+export const KEEP_FOR = 7 * 24 * 3600 * 1000;
 
 let list: Waiting[] = [];
 const listeners = new Set<() => void>();
-const changed = () => { for (const fn of listeners) { fn(); } };
-let next = 1;
+let store: OutboxStore | null = null;
+let writing: Promise<void> = Promise.resolve();
+const changed = () => {
+  for (const fn of listeners) { fn(); }
+  const s = store;
+  // Written in turn, each time the whole list as it is then.
+  if (s) { const text = JSON.stringify(list); writing = writing.then(() => s.write(text)).catch(() => {}); }
+};
+
+/** What a store gave back, as waiting messages (anything damaged or too old left out). */
+function parse(text: string | null): Waiting[] {
+  try {
+    const data = JSON.parse(text || '[]');
+    const old = Date.now() - KEEP_FOR;
+    return (Array.isArray(data) ? data : []).filter((w) => w && typeof w.id === 'string' && typeof w.fp === 'string' && typeof w.chat === 'string' && typeof w.text === 'string' && Number(w.at) > old)
+      .map((w) => ({ id: w.id, fp: w.fp, chat: w.chat, text: w.text, at: Number(w.at), ...(typeof w.session === 'string' && w.session ? { session: w.session } : {}) }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Keeps the waiting messages in `s` from now on, and takes back the ones it has (from the app's
+ * last run) before those written since. Resolves once they are read.
+ */
+export async function setOutboxStore(s: OutboxStore | null): Promise<void> {
+  store = s;
+  if (!s) { return; }
+  let kept: Waiting[] = [];
+  try { kept = parse(await s.read()); } catch { /* nothing kept */ }
+  const ids = new Set(list.map((w) => w.id));
+  list = [...kept.filter((w) => !ids.has(w.id)), ...list];
+  changed();
+}
 
 export const outbox = {
   all: () => list,
-  add(fp: string, chat: string, text: string, session = ''): Waiting {
-    const w: Waiting = { id: `w${next++}`, fp, chat, text, at: Date.now(), ...(session ? { session } : {}) };
-    list = [...list, w];
+  /** `id`: the message's own id, when it was already sent with one (it went out, its answer did not come). */
+  add(fp: string, chat: string, text: string, session = '', id = newCid()): Waiting {
+    const w: Waiting = { id, fp, chat, text, at: Date.now(), ...(session ? { session } : {}) };
+    list = [...list.filter((x) => x.id !== id), w];
     changed();
     return w;
   },
@@ -27,6 +68,8 @@ export const outbox = {
     if (list.length !== before) { changed(); }
   },
   subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; },
+  /** Resolves once what was changed so far is in the store. */
+  saved: () => writing,
   /** Only for the tests. */
   clear() { list = []; changed(); },
 };
@@ -73,7 +116,7 @@ export async function flush(conn: Poster, fp: string, chats: Listed[] = []): Pro
     for (const w of list.filter((x) => x.fp === fp)) {
       if (held.has(w.chat) || !list.includes(w)) { continue; }
       const to = chatNow(w, chats);
-      const r = to ? await conn.request({ t: 'post', chat: to, msg: { type: 'send', text: w.text } }, 15000) : { ok: false };
+      const r = to ? await conn.request({ t: 'post', cid: w.id, chat: to, msg: { type: 'send', text: w.text } }, 15000) : { ok: false };
       if (!r.ok) { held.add(w.chat); continue; }
       outbox.remove(w.id);
     }
