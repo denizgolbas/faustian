@@ -31,8 +31,15 @@ Satırı olmayan v2 test dosyaları kırmızı değil, uyarıdır. Onları satı
 ## PASS adlarını yeniden üretmek
 
 ```sh
+node acceptance/tools/v2-pass-names.mjs --v2 ~/Projects/faustian --dry-run   # lists what would run; runs nothing
 node acceptance/tools/v2-pass-names.mjs --v2 ~/Projects/faustian [--ref v2.0.0-beta.22]
 cargo run -p faustian-parity -- expand --write
 ```
+
+Betik üç v2 testini (`cli.test.js`, `device-shims.test.js`, `mac-update.test.js`) koşmaz: uygulamayı ya da pencereyi açabilirler. Liste `EXCLUDED` içinde, her biri gerekçesiyle. Liste boşsa, bir gerekçe eksikse ya da hariç tutulan bir dosya koşulacaksa betik çalışmayı reddeder. Koşuda `FAUSTIAN_LAUNCH` boş bırakılır ve `FAUSTIAN_LAUNCH_COMMAND` silinir.
+
+PASS adları ölçüm değeri taşıyabilir (`(1930 ms, …)`, `{"device": …}`). `stableName` bunları keser, böylece her koşu aynı adları verir. Sabit eşikler (`within 300 ms`) olduğu gibi kalır.
+
+Varsayılan `--ref HEAD`dir. Bir sürümü yeniden üretirken etiketi açıkça verin.
 
 Betik v2'yi `git archive` ile geçici bir klasöre çıkarır; v2 kopyasına yazmaz. `node test/run.js`'i orada, HOME'u geçici bir klasöre çevirerek koşar. Kaydedilmiş bir koşu çıktısı için `--log <dosya>` kullanılır. v2 P2'de dondurulunca (00 R9) dondurulan etiketle yeniden koşulur.
