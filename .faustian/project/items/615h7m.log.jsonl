@@ -5,3 +5,4 @@
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
 {"at": "2026-12-24T15:23:55Z", "by": "agent 615h7m", "kind": "edit", "fields": ["status", "owner"], "note": "ba\u015flad\u0131"}
+{"at": "2026-12-24T16:04:24Z", "by": "agent 615h7m", "kind": "edit", "fields": ["status", "pr"], "note": "PR #15; macOS \u00f6l\u00e7\u00fcld\u00fc, Linux/Windows CI \u00f6l\u00e7\u00fcm\u00fc Actions faturas\u0131 y\u00fcz\u00fcnden bekliyor"}
