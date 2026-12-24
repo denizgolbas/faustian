@@ -9,8 +9,8 @@ blockedBy: [hnka7x, s8svxg, erfmnc, 79sv81, forgt9, kji5r2]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:52:21Z
-updated: 2026-12-24T10:52:21Z
-rev: 1
+updated: 2026-12-24T11:51:23Z
+rev: 2
 account: claude-ravenboard
 effort: medium
 mode: auto
@@ -45,3 +45,4 @@ Kaynak: plan/13 'Faustian editörsüz, yalnız CLI ile tam çalışır' ve 'Sunu
 - [ ] Onay kartı TUI'de çıkıyor; izin ver / reddet tek tuşla; başka yüzeyden cevaplanınca 1 sn içinde kapanıyor (test)
 - [ ] Model, efor, kip ve hesap seçicileri TUI'de var, kullanılan değer başlıkta (0tp3s2 selectors.yaml'da 'tui' yüzeyi)
 - [ ] Tamamen klavyeyle; `?` tuş listesini gösteriyor; `--plain` ekran okuyucu için düz metin, `--no-color` renksiz (test)
+- [ ] TUI'de yıldız ve Önemli: 'Takipte' grubu üstte, Önemli önce; tek tuşla yıldızla / bayrakla (altın ekran testi)

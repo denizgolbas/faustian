@@ -9,8 +9,8 @@ blockedBy: [hnka7x, erfmnc, zrwa3g, 7mbds8, j7br22, 9m2nc5]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:52:21Z
-updated: 2026-12-24T10:52:21Z
-rev: 1
+updated: 2026-12-24T11:51:23Z
+rev: 2
 account: claude-ravenboard
 effort: medium
 mode: auto
@@ -44,3 +44,4 @@ Kaynak: plan/13 'Faustian editörsüz, yalnız CLI ile tam çalışır' ve 'Sunu
 - [ ] `faustian chat handover <sohbet> --account <hesap> --from summary|transcript` eski sohbeti kapatıyor (test)
 - [ ] `faustian send --file <yol>` (HEIC → JPEG dahil), `send --now` (çalışan tura katılma), `faustian chat mcp-refresh`, `faustian chat wake` çalışıyor (sahte ajan)
 - [ ] `faustian account default-model`, `account group`, `account refresh`, `faustian names style/custom`, `faustian board` (Pano) çalışıyor; hepsi `--json` şemasında (altın test)
+- [ ] `faustian chat star|unstar|flag|unflag <sohbet>` ve `faustian chats --starred` çalışıyor; Link işlemi `chat.setFlag` ile telefon ve pencereyle aynı değer (CLI altın testi)

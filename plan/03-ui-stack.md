@@ -207,3 +207,15 @@ Keep spike code in `/tmp/v3-bench/03-ui-stack/` and add the numbers to this file
 16. Compose Multiplatform desktop accessibility: https://kotlinlang.org/docs/multiplatform/compose-desktop-accessibility.html
 
 Licenses given without a source number (Iced, egui, Xilem, Tauri, Electron) are from the projects' repositories as generally known and were not re-read for this document; check each `LICENSE` file before a final decision.
+
+## Owner decision: flexible UI (24 Dec 2026)
+
+The owner finds the plan too rigid: the "at most 6 panes" cap, Grid/Stack/Focus only, and fixed sizes all go. This section overrides the earlier limits in this file (plan/13 "Karar: esnek arayüz").
+
+- **Free docking.** Any panel (chat, editor, terminal, preview, Docker, Git, jobs, Pano, Computers…) can be dragged anywhere, with horizontal and vertical splits and tab groups. A panel can be torn off into a new window or onto a second monitor. The rail can sit left or right, or be hidden. The bottom drawer is movable. Grid/Stack/Focus remain as ready-made presets of this layout.
+- **No fixed 6-pane cap.** The pane count is a user-settable limit in the limit registry (`ui.maxPanes`, plan/18). Live islands (`ui.liveIslands`) stay a separate limit. Hidden chats sleep, so memory stays bounded: extra islands go warm or frozen.
+- **Saved layouts.** Named layouts, a per-project default layout, and one-key switching.
+- **Scriptable layouts.** `faustian ui layout save/load/list/apply` and MCP tools (`list_layouts`, `apply_layout`, `save_layout`). An agent can rearrange the UI; deleting the owner's layout needs a card.
+- **Customisation.** Every keybinding can be remapped. Density is compact or comfortable, font size is adjustable, and user themes load from a single tokens file.
+- **Swappable surfaces.** Layouts store a stable panel id and kind (`chat`, `editor`, `docker`…), never the drawing path (web island or GPUI). A surface can later move from island to GPUI, or back, without breaking saved layouts.
+

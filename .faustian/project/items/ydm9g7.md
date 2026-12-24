@@ -9,8 +9,8 @@ blockedBy: [v57vpn, yz9pm4]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 4
+updated: 2026-12-24T11:51:23Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -35,7 +35,7 @@ Kaynak: üst madde (pwfs1v); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — Pencere, üst çubuk, komut çubuğu, ayarla alt işleri
 - Önce bitmesi gerekenler: Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn); Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4)
-- Bunu bekleyenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q); İşletim sistemine göre pencere çerçevesi (traf… (hmas36); Üst çubuk: proje seçici, palet alanı, telefon/… (shb3jd); Çoklu pencere, proje seçici, faustian-preview:… (qcvmj2)
+- Bunu bekleyenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); İşletim sistemine göre pencere çerçevesi (traf… (hmas36); Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Çoklu pencere, proje seçici, faustian-preview:… (qcvmj2) ve 3 madde daha
 - Dalga: 14 (P1) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

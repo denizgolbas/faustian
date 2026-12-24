@@ -69,6 +69,9 @@ Bu kural plan/13'teki "ajan kendine fazlasını veremez" kuralıyla aynıdır. H
 | `chats.transcriptRetentionDays` | 30 | 1–3650 | gün | transkript deposu | K | plan/05 · drtzqw |
 | `ui.liveIslands` | 6 | 1–16 | ada | sohbet adaları | N | plan/03 §4.8 · 3d71k6 |
 | `ui.islandMemoryBudget` | plan/03 bütçesi | 128–4096 | MB | ada yöneticisi | N | plan/03 · 3d71k6 |
+| `ui.maxPanes` (sabit 6 sınırı kalktı) | 6 | 1–64 | bölme | pencere başına tuval | N | plan/13 esnek arayüz · 9k7wqw, ccnvz3 |
+| `ui.windows` | 8 | 1–32 | pencere | koparılan paneller dahil | N | plan/13 esnek arayüz |
+| `ui.fontSize` | 13 | 9–32 | pt | arayüz | N | plan/13 |
 | `ui.popupCards` | 24 | 4–100 | kart | açılır kartlar | N | plan/03 · 8vqsp0 |
 | `chat.dropMax` | 50 | 1–500 | MB | dosya bırakma | N | v2 MAX_DROP · 9m2nc5 |
 | `chat.draftMax` | 100.000 | 10.000–1.000.000 | karakter | taslak | N | v2 · 9m2nc5 |

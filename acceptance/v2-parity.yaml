@@ -1978,3 +1978,47 @@ satirlar:
     cli_durum: "yeni-madde c2yqgm"
     durum: kirmizi
 
+  - id: SOH-23
+    alan: "Sohbet"
+    ozellik: "Sohbeti takibe al (yıldız): takip edilenler sol listenin en üstünde 'Takipte' grubunda"
+    kaynak: "v2 beta.22"
+    maddeler: [kji5r2, j2czny]
+    faz: P1
+    denetim: "v2-test: chat-tree (beta.22) + madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian chat star|unstar <sohbet>; faustian chats --starred"
+    cli_durum: "yeni-madde r88avc"
+    durum: kirmizi
+  - id: SOH-24
+    alan: "Sohbet"
+    ozellik: "Önemli bayrağı: önemli sohbetler listede önce sıralanır"
+    kaynak: "v2 beta.22"
+    maddeler: [kji5r2, j2czny]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian chat flag|unflag <sohbet> (Önemli); faustian chats sıralaması"
+    cli_durum: "yeni-madde r88avc"
+    durum: kirmizi
+  - id: SOH-25
+    alan: "Sohbet"
+    ozellik: "Yıldız ve Önemli telefonla eşitlenir"
+    kaynak: "v2 beta.22"
+    maddeler: [8638q4, c436nc]
+    faz: P3
+    denetim: "telefon testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian chats --json starred, important (telefonla aynı değer)"
+    cli_durum: "yeni-madde r88avc"
+    durum: kirmizi
+  - id: SOH-26
+    alan: "Sohbet"
+    ozellik: "Link işlemleri, list_chats alanları (starred, important) ve MCP set_chat_flag"
+    kaynak: "v2 beta.22"
+    maddeler: [g19yb1, r88avc]
+    faz: P1
+    denetim: "v2-test: link-hub, mcp-server (beta.22)"
+    tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian chat star/flag; faustian call chat.setFlag"
+    cli_durum: "yeni-madde r88avc"
+    durum: kirmizi

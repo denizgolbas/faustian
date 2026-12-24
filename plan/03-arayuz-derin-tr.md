@@ -6,7 +6,7 @@
 
 ## Kısaca
 
-1. **Uygulama:** tek Rust süreci, GPUI ile. Her pencerede bir `Workspace` var: üst çubuk, ray (Filo), tuval, alt çekmece, üstte açılanlar. Tuvalde en çok 6 bölme olur (sohbet, editör, fark, inceleme, önizleme, terminal). Düzen: Grid, Stack, Focus. Asıl veri hub'da (`faustiand`); uygulama yalnız kopyasını tutar.
+1. **Uygulama:** tek Rust süreci, GPUI ile. Her pencerede bir `Workspace` var: üst çubuk, ray (Filo), tuval, alt çekmece, üstte açılanlar. Tuvaldeki bölme sayısı kullanıcının ayarladığı bir limittir (`ui.maxPanes`); paneller serbestçe yerleştirilir (aşağıdaki sahip kararı). Düzen: Grid, Stack, Focus. Asıl veri hub'da (`faustiand`); uygulama yalnız kopyasını tutar.
 2. **Eylemler:** tek eylem kaydı. Kısayollar, komut paleti (⌘K), adalar ve CLI hep bunu kullanır. Kısayol tabanı VS Code'dan (MIT) gelir, üstüne tasarımın tuşları, en üste kullanıcının `keymap.json` dosyası. Zed'in kısayol dosyaları alınmaz (GPL).
 3. **Tema:** tek kaynak `design/tokens/tokens.json`. Bundan `tokens.rs`, `tokens.css`, `hljs-theme.css` üretilir.
 4. **Adalar:** her ada kendi web görünümünde, **en üst belge olarak** açılır. İç içe çerçeve yok. v2'deki bozuk kopyala/yapıştırı bu düzeltir. Tek, sürümlü bir köprü var (`schema/island-bridge.json`). Ağ yok, dışarı gezinme yok, sıkı CSP.
@@ -122,7 +122,7 @@ Boy: S = 1–2 gün, M = 3–4 gün, L = 5 gün. P1 işleri D-G kapısından son
 | UI-1.5 | İşletim sistemine göre pencere çerçevesi | M | P1 |
 | UI-1.6 | Üst çubuk ve rozetler | M | P1 |
 | UI-1.7 | Ray (Filo): canlı ajan satırları, ⌘1…9 | M | P1 |
-| UI-1.8 | Tuval: Grid/Stack/Focus, 6 bölme kuralı | L | P1 |
+| UI-1.8 | Tuval: Grid/Stack/Focus şablonları ve bölme işlemleri (sabit 6 sınırı kalktı; serbest yerleştirme ayrı maddede) | L | P1 |
 | UI-1.9 | Eylem kaydı ve `ui actions` dökümü | M | P1 |
 | UI-1.10 | Kısayol motoru (VS Code tabanı, akorlar) | L | P1 |
 | UI-1.11 | Kullanıcı `keymap.json`, çakışma denetimi, ipucu kipi | M | P1 |
@@ -158,3 +158,15 @@ Boy: S = 1–2 gün, M = 3–4 gün, L = 5 gün. P1 işleri D-G kapısından son
 6. Başka bilgisayarlar için `ui` izinleri varsayılan kapalı mı? → **Evet.**
 7. v3.0'da yerel yazma kutusu? → **Hayır**, S1.8 ya da S3 testi başarısız olmazsa.
 8. MPL-2.0 crate'leri (ör. `nucleo-matcher`) izin listesine girsin mi? → **Evet**, `cargo-deny`'de listelenerek.
+
+## Sahip kararı: esnek arayüz (24 Aralık 2026)
+
+Sahip: arayüz bugünkü planda fazla katı; "en çok 6 bölme", yalnız Izgara/Yığın/Odak ve sabit boyutlar kalkar. Bu bölüm önceki bölüm sınırlarını geçersiz kılar (plan/13 "Karar: esnek arayüz").
+
+- **Serbest yerleştirme.** Her panel (sohbet, editör, terminal, önizleme, Docker, Git, işler, Pano, Bilgisayarlar…) sürüklenip her yere bırakılır. Yatay ve dikey bölme ile sekme grupları vardır. Panel yeni pencereye ya da ikinci monitöre koparılabilir. Ray solda, sağda ya da gizli olabilir. Alt çekmece taşınabilir. Izgara/Yığın/Odak bu düzenin hazır şablonları olarak kalır.
+- **Sabit 6 bölme sınırı yok.** Bölme sayısı limit kaydında kullanıcının ayarladığı bir limittir (`ui.maxPanes`, plan/18). Canlı ada sayısı (`ui.liveIslands`) ayrı kalır. Görünmeyen sohbetler uyur, yani bellek yine sınırlıdır: fazladaki adalar ılık ya da donuk duruma geçer.
+- **Kayıtlı düzenler.** Adlı düzenler, proje başına varsayılan düzen ve tek tuşla geçiş vardır.
+- **Düzen betiklenebilir.** `faustian ui layout save/load/list/apply` ve MCP araçları (`list_layouts`, `apply_layout`, `save_layout`) vardır. Ajan arayüzü yeniden düzenleyebilir; sahibin düzenini silmek kart ister.
+- **Özelleştirme.** Her kısayol yeniden eşlenir. Yoğunluk sıkı ya da rahat olabilir. Yazı boyutu ayarlanır. Kullanıcı temaları tek bir token dosyasından yüklenir.
+- **Yüzey seçimi değiştirilebilir.** Düzen panelleri kararlı kimlik ve türle kaydeder (`chat`, `editor`, `docker`…), çizim yolunu (web adası ya da GPUI) kaydetmez. Bir yüzey ileride web adasından GPUI'ye (ya da tersine) geçse de kayıtlı düzenler bozulmaz.
+

@@ -124,6 +124,10 @@ Kapsanan seçiciler:
 | Ajan tarayıcısı ya da önizleme | — | n7aczp |
 | Güncelleme kanalı | — | 6z0rqg, xgnyww |
 | Bildirim kanalları | — | ftzhrg, c61vse |
+| Düzen: adlı düzen / proje varsayılanı / hazır şablon (Izgara, Yığın, Odak) | Pencere ve proje başına; tek tuş, `faustian ui layout`, MCP | ccnvz3, dg59ey |
+| Ray konumu: sol / sağ / gizli; alt çekmecenin yeri | Pencere başına; Ayarlar, `faustian ui`, MCP | ccnvz3 |
+| Yoğunluk (sıkı / rahat), yazı boyutu, tema (tek token dosyası) | Kullanıcı başına; Ayarlar, CLI, MCP | m2d5mg |
+| Yüzey türü: web adası / GPUI | Panel türü başına; geliştirici seçeneği, düzenleri bozmaz | ccnvz3 |
 | Ajanın çalıştığı yer: Bu bilgisayarda / Konteynerde (yalıtılmış) | Sohbet başına; yeni ajan penceresi, `faustian start --in`, start_agent, telefon | 6mzdqh |
 | Docker motoru: Docker Desktop, OrbStack, Colima, Podman, uzak (Bilgisayarlar altındaki sunucu) | Bilgisayar başına; Ayarlar, `faustian docker engine`, MCP, telefon | e6tthf |
 | Worktree başlangıçta: Otomatik (varsayılan; gerekirse kendisi açar) / Aynı klasör / Yeni worktree (yeni dal) / Var olan worktree | Sohbet başına; yeni ajan penceresi, `faustian start --worktree`, start_agent, telefon | tn8v3t |
@@ -242,4 +246,44 @@ Sahip, hakem kararını (`plan/tartisma/hub-hakem-karari.md`) onayladı: **"tama
   - gölge çalışma: `hx3jx4`;
   - hub geçiş kapısı: `prjv9c` (Kapı H);
   - geçişin yayını ve Node hub'ın kaldırılması: `638v8a` (eski 'modül modül' maddesi yeniden tanımlandı).
+
+## Karar: esnek arayüz (24 Aralık 2026)
+
+Sahip, arayüzü bugünkü planda fazla katı buldu: "en çok 6 bölme", yalnız Izgara/Yığın/Odak ve sabit boyutlar kalkıyor. Bu kararın teknik ayrıntısı plan/03'ün Türkçe ve İngilizce derin dosyalarında, "Sahip kararı: esnek arayüz" bölümünde.
+
+- **Serbest yerleştirme.**
+  - Her panel sürüklenip her yere bırakılır: sohbet, editör, terminal, önizleme, Docker, Git ve diğerleri.
+  - Yatay ve dikey bölme ile sekme grupları vardır.
+  - Panel yeni pencereye ya da ikinci monitöre koparılır.
+  - Ray solda, sağda ya da gizli olabilir. Alt çekmece taşınabilir.
+  - Izgara, Yığın ve Odak hazır şablon olarak kalır.
+  - Madde: `ccnvz3`.
+- **Sabit 6 bölme sınırı yok.**
+  - Bölme sayısı kullanıcının ayarladığı bir limittir: `ui.maxPanes` (plan/18).
+  - Görünmeyen sohbetler uyur, bu yüzden bellek yine sınırlıdır. Canlı ada sayısı `ui.liveIslands` ile ayrıca sınırlıdır.
+- **Kayıtlı düzenler.** Adlı düzenler, proje başına varsayılan düzen ve tek tuşla geçiş. Madde: `dg59ey`.
+- **Düzen betiklenebilir.**
+  - CLI: `faustian ui layout save/load/list/apply`.
+  - MCP araçları: `list_layouts`, `apply_layout`, `save_layout`. Ajan arayüzü yeniden düzenleyebilir.
+  - Sahibin düzenini silmek ya da üstüne yazmak kart ister.
+- **Özelleştirme.**
+  - Her kısayol yeniden eşlenir.
+  - Yoğunluk sıkı ya da rahat olabilir; yazı boyutu ayarlanır.
+  - Kullanıcı temaları tek token dosyasından yüklenir.
+  - Madde: `m2d5mg`.
+- **Yüzey seçimi değiştirilebilir.**
+  - Düzen, panelin kimliğini ve türünü saklar; çizim yolunu saklamaz.
+  - Bir yüzey ileride web adasından GPUI'ye (ya da tersine) geçse de kayıtlı düzenler bozulmaz.
+- **Seçiciler.** Yukarıdaki seçici tablosuna ve `0tp3s2`'ye eklendi.
+
+**Takip (yıldız) ve Önemli bayrağı.** v2 beta.22 bunları ekliyor:
+- takip edilen sohbetler sol listenin en üstünde "Takipte" grubunda durur;
+- Önemli bayrağı taşıyan sohbetler önce sıralanır;
+- yıldız ve bayrak telefonla eşitlenir;
+- Link işlemleri, `list_chats` alanları ve MCP `set_chat_flag` gelir;
+- CLI: `faustian chat star|unstar|flag|unflag`.
+
+v3'te karşılıkları:
+- eşitlik satırları SOH-23…26;
+- ölçütler: `kji5r2` (sol liste), `j2czny` (TUI), `8638q4` (telefon), `g19yb1` (MCP), `r88avc` (CLI).
 

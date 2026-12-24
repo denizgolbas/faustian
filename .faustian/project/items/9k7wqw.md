@@ -9,8 +9,8 @@ blockedBy: [yz9pm4, ydm9g7]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:59:21Z
-rev: 6
+updated: 2026-12-24T11:51:23Z
+rev: 7
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7)
-- Bunu bekleyenler: Bekleyenler (⌘I), kullanıcı önizleme bölmesi v… (n0da5z); Erişilebilirlik iskeleti: AccessKit ağacı ve c… (vzc23z); Kapı G1: iç kullanım tamam (w8cq5q); Terminal çekmecesi kabı (içerik 05'ten) (xssa3k); Sohbet bölmesi: yerel başlık + sohbet adası, c… (g3y7t7)
+- Bunu bekleyenler: Sohbet bölmesi: yerel başlık + sohbet adası, c… (g3y7t7); Bekleyenler (⌘I), kullanıcı önizleme bölmesi v… (n0da5z); Erişilebilirlik iskeleti: AccessKit ağacı ve c… (vzc23z); Kapı G1: iç kullanım tamam (w8cq5q); Terminal çekmecesi kabı (içerik 05'ten) (xssa3k); Esnek arayüz · Serbest yerleştirme: her panel … (ccnvz3)
 - Dalga: 15 (P1) · süre: ~2,3 kişi-hafta (insan ölçeği) · **ajan ~66 saat** (aralık 22–167 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
@@ -45,3 +45,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [ ] UI-1.7: 50 ajan akıcı kayıyor; durum olaydan ≤ 1 kare sonra değişiyor
 - [ ] UI-1.8: bütün bölme işlemleri çalışıyor; 7. bölmede Yığın'a geçiyor
+- [ ] Bölme sınırı sabit 6 değil, `ui.maxPanes` limit kaydından; Izgara / Yığın / Odak serbest yerleştirmenin hazır şablonları (test)

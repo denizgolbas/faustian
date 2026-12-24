@@ -377,3 +377,12 @@ Yeni akış kapsayıcısı **vrgd9z** (kökün altında). v2 taraması: `extensi
 | DGW-10 | Kod 'Bu dalda': ana dala göre ajan başına değişen dosyalar | m9v7bv, tna78z | var | faustian git diff --base main --by-agent → c2yqgm |
 | DGW-11 | Dosya geçmişi ve git farkını açma (viewHistory, viewDiff) | m9v7bv, tna78z | var | faustian git log --follow <dosya>; faustian diff → c2yqgm |
 | DGW-12 | Hoş geldin sayfasında klasörün git durumu | q80vmy, c2yqgm | kısmi → ölçüt eklendi | faustian git status → c2yqgm |
+
+## 11. Tur 4h: takip (yıldız) ve Önemli bayrağı (v2 beta.22)
+
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| SOH-23 | Sohbeti takibe al; "Takipte" grubu listenin en üstünde | kji5r2, j2czny | kısmi → ölçüt eklendi | faustian chat star\|unstar → r88avc |
+| SOH-24 | Önemli bayrağı; önemli sohbetler önce sıralanır | kji5r2, j2czny | kısmi → ölçüt eklendi | faustian chat flag\|unflag → r88avc |
+| SOH-25 | Yıldız ve Önemli telefonla eşitlenir | 8638q4, c436nc | kısmi → ölçüt eklendi | faustian chats --json → r88avc |
+| SOH-26 | Link işlemleri, `list_chats` alanları, MCP `set_chat_flag` | g19yb1, r88avc | kısmi → ölçüt eklendi | faustian call chat.setFlag → r88avc |

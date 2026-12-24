@@ -18,7 +18,7 @@
 
 | Topic | Round 1 / master plan | Round 2 | Why |
 |---|---|---|---|
-| Chat hosting | One shared web view for all chats, as iframes (00 §4, 09 R2) | **One web view per visible chat pane**, top-level documents, at most 6 live, with warm and frozen states and a budget (§4.8) | The design (`design/README.md` §2) puts up to 6 chat panes in a grid between native panes. One web view is one rectangle and cannot span them. Nested frames are also what broke copy/paste in v2 (§4.6). Measured cost: +13 MB per chat on macOS (§4.8). |
+| Chat hosting | One shared web view for all chats, as iframes (00 §4, 09 R2) | **One web view per visible chat pane**, top-level documents, live islands capped by the user-settable `ui.liveIslands` (default 6), with warm and frozen states and a budget (§4.8) | The design (`design/README.md` §2) puts up to 6 chat panes in a grid between native panes. One web view is one rectangle and cannot span them. Nested frames are also what broke copy/paste in v2 (§4.6). Measured cost: +13 MB per chat on macOS (§4.8). |
 | Composer | Part of the chat island | **Stays in the island for v3.0** (reuses `media/chat.js`). A native composer is an option if S1/S3's IME and clipboard matrix fails | Reuse. Without nested frames, the engine handles IME and paste correctly. |
 | Native popups over islands | "Hide the web view" | **Freeze:** show a cached snapshot as a GPUI image, hide the web view, draw the popup, then restore (§4.7). OS menus are separate windows and need no freeze | This is the design's rule (`design/README.md` §2, "Web adaları kuralı"). |
 | Linux | WebKitGTK child view, "not confirmed" | **X11 child (wry `build_as_child`), and XWayland when islands are open on Wayland, for v3.0.** S1 also probes WPE WebKit rendering into a texture (dmabuf) as the Wayland-native path | wry's child web views are X11-only; Wayland needs a GTK container, which GPUI does not have [W1]. |
@@ -867,7 +867,7 @@ sequenceDiagram
 
 | Case | Behavior |
 |---|---|
-| 7th pane requested in Grid | switch to Stack; notice "Izgara en çok 6 bölme". CLI gets `{layout:"stack"}` in the reply |
+| More panes than `ui.maxPanes` requested | the pane opens as a tab in the focused group; notice names the limit and its setting. CLI gets `{limit:"ui.maxPanes"}` in the reply |
 | Window narrower than 6 × 360 px | Grid goes 3×2 → 2×2 → Stack automatically; below 960 px the rail collapses |
 | Same chat opened twice | focus the existing pane |
 | Chat ended or deleted by the phone | pane shows "Bitti" with Archive and Restart actions; never silently removed |
@@ -1028,7 +1028,7 @@ Sizes: **S** = 1–2 days, **M** = 3–4 days, **L** = 5 days. Each task names i
 | UI-1.5 | Native window chrome per OS (traffic lights, caption buttons, snap layouts, Linux CSD) | native look and behavior on 3 OSes | manual checklist + screenshots |
 | UI-1.6 | Top bar (project picker, palette field, phone, bell, settings badges) | badges follow hub replicas | view tests |
 | UI-1.7 | Rail (Filo): agent rows live from hub, ⌘1…9, collapse at 960 px | 50 agents scroll smoothly; state changes ≤ 1 frame after event | view test + bench |
-| UI-1.8 | Canvas: Grid/Stack/Focus, open/close/focus/move/split, 6-pane rule | all pane ops; 7th pane → Stack | view tests |
+| UI-1.8 | Canvas: Grid/Stack/Focus presets, open/close/focus/move/split (no fixed 6-pane cap; free docking is a separate task) | all pane ops; `ui.maxPanes` from the limit registry | view tests |
 | UI-1.9† | Action registry + metadata + `ui actions` dump | every action has title (TR/EN), surfaces, schema | unit + golden dump |
 | UI-1.10 | Keymap engine: VS Code base generation + map table, `when` → GPUI contexts, chords | all `cmd+k *` chords fire; coverage report produced | unit over generated maps |
 | UI-1.11 | User `keymap.json` (VS Code syntax), removal `-cmd`, conflict check, hint mode, F6 regions | imported VS Code file works; `keymap check` JSON | unit + driver |
@@ -1123,7 +1123,7 @@ Not verified here and marked as spike items: WebView2 and WebKitGTK island memor
 | UI-1.5 | İşletim sistemine göre pencere çerçevesi (trafik ışıkları, başlık düğmeleri, snap, CSD) | M | P1 | UI-1.4 | üç işletim sisteminde doğal görünüm ve davranış listesi geçiyor |
 | UI-1.6 | Üst çubuk: proje seçici, palet alanı, telefon/zil/ayar rozetleri | M | P1 | UI-1.4 | rozetler hub kopyalarını izliyor |
 | UI-1.7 | Ray (Filo): canlı ajan satırları, ⌘1…9, 960 px'te daralma | M | P1 | UI-1.4 | 50 ajan akıcı kayıyor; durum olaydan ≤ 1 kare sonra değişiyor |
-| UI-1.8 | Tuval: Izgara/Yığın/Odak, bölme işlemleri, 6 bölme kuralı | L | P1 | UI-1.4 | bütün bölme işlemleri çalışıyor; 7. bölmede Yığın'a geçiyor |
+| UI-1.8 | Tuval: Izgara/Yığın/Odak şablonları, bölme işlemleri | L | P1 | UI-1.4 | bütün bölme işlemleri çalışıyor; bölme sınırı `ui.maxPanes` limit kaydından |
 | UI-1.9 | Eylem kaydı, üst veri ve `ui actions` dökümü | M | P1 | UI-1.1 | her eylemin TR/EN başlığı, yüzeyleri ve şeması var; altın döküm testi |
 | UI-1.10 | Kısayol motoru: VS Code tabanı, when → GPUI bağlamı, akorlar | L | P1 | UI-1.9 | bütün `cmd+k *` akorları çalışıyor; kapsam raporu üretiliyor |
 | UI-1.11 | Kullanıcı keymap.json, çakışma denetimi, ipucu kipi, F6 bölgeleri | M | P1 | UI-1.10 | içe aktarılan VS Code dosyası çalışıyor; `keymap check` JSON veriyor |
@@ -1148,3 +1148,15 @@ Not verified here and marked as spike items: WebView2 and WebKitGTK island memor
 | UI-1.30 | Çoklu pencere, proje seçici, faustian-preview:// açma, tek örnek | M | P1 | UI-1.4 | ikinci açılış var olan uygulamayı öne getirip hedefi açıyor |
 | UI-1.31 | Ada çağrılarını da kapsayan arayüz iş parçacığı bekçisi | S | P1 | UI-1.14 | `chats-5`'te ada işinden 16 ms'yi aşan kare yok |
 | UI-1.32 | Terminal çekmecesi kabı (içerik 05'ten) | S | P1 | UI-1.8 | ⌃` açıp kapatıyor; odak sırası doğru |
+
+## Owner decision: flexible UI (24 Dec 2026)
+
+The owner finds the plan too rigid: the "at most 6 panes" cap, Grid/Stack/Focus only, and fixed sizes all go. This section overrides the earlier limits in this file (plan/13 "Karar: esnek arayüz").
+
+- **Free docking.** Any panel (chat, editor, terminal, preview, Docker, Git, jobs, Pano, Computers…) can be dragged anywhere, with horizontal and vertical splits and tab groups. A panel can be torn off into a new window or onto a second monitor. The rail can sit left or right, or be hidden. The bottom drawer is movable. Grid/Stack/Focus remain as ready-made presets of this layout.
+- **No fixed 6-pane cap.** The pane count is a user-settable limit in the limit registry (`ui.maxPanes`, plan/18). Live islands (`ui.liveIslands`) stay a separate limit. Hidden chats sleep, so memory stays bounded: extra islands go warm or frozen.
+- **Saved layouts.** Named layouts, a per-project default layout, and one-key switching.
+- **Scriptable layouts.** `faustian ui layout save/load/list/apply` and MCP tools (`list_layouts`, `apply_layout`, `save_layout`). An agent can rearrange the UI; deleting the owner's layout needs a card.
+- **Customisation.** Every keybinding can be remapped. Density is compact or comfortable, font size is adjustable, and user themes load from a single tokens file.
+- **Swappable surfaces.** Layouts store a stable panel id and kind (`chat`, `editor`, `docker`…), never the drawing path (web island or GPUI). A surface can later move from island to GPUI, or back, without breaking saved layouts.
+

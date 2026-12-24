@@ -9,8 +9,8 @@ blockedBy: [yz9pm4, 3d71k6]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:59:21Z
-rev: 6
+updated: 2026-12-24T11:51:23Z
+rev: 7
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — kısayol zinciri
 - Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6)
-- Bunu bekleyenler: Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Kapı G1: iç kullanım tamam (w8cq5q); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7)
+- Bunu bekleyenler: Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Kapı G1: iç kullanım tamam (w8cq5q); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7); Esnek arayüz · Özelleştirme: her kısayolu yeni… (m2d5mg)
 - Dalga: 13 (P1) · süre: ~2,4 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 18–123 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
