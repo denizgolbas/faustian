@@ -42,6 +42,8 @@ put('hidden.json', '["codex"]');
 put('defaults.json', '{}');
 put('projects.json', '[{"path":"/x","lastUsed":1}]');
 put('mcp.json', '{"servers":{"a":{"command":"x","env":{"KEY":"secret-value"}}}}', 0o600);
+put('chatflags.json', '{"chats":{"s1":{"starred":true,"at":1}}}', 0o600);
+put('mcp-always.json', '{"folders":["/x"]}', 0o600);
 put('open-chats.json', '[{"stale":"before the flush"}]');
 put('logos/claude.svg', '<svg/>');
 put('usage/2026-12.jsonl', '{"at":1,"chat":"c","account":"a"}\n{"at":2,"chat":"c","account":"a"}\n');
@@ -59,7 +61,7 @@ put('bin/faustian-mcp', '#!/bin/sh'); put('adapters/node_modules/x/index.js', 'x
 if (!win32) { fs.symlinkSync(path.join(DATA, 'accounts'), path.join(DATA, 'logos', 'to-accounts')); fs.symlinkSync(path.join(DATA, 'accounts.json'), path.join(DATA, 'usage', 'link.jsonl')); }
 const before = treeHash(DATA);
 
-const MUST = ['accounts.json', 'hidden.json', 'defaults.json', 'projects.json', 'open-chats.json', 'logos/claude.svg', 'usage/2026-12.jsonl', 'usage/chats.jsonl', 'jobs/morning.json', 'jobs/state.json', 'jobs/settings.json', 'jobs/runs.jsonl', 'projects/p1/project.json', 'projects/p1/items/a1.md', 'projects/p1/runtime.json', 'docker/state.json', 'devices/state.json'];
+const MUST = ['accounts.json', 'hidden.json', 'defaults.json', 'projects.json', 'chatflags.json', 'mcp-always.json', 'open-chats.json', 'logos/claude.svg', 'usage/2026-12.jsonl', 'usage/chats.jsonl', 'jobs/morning.json', 'jobs/state.json', 'jobs/settings.json', 'jobs/runs.jsonl', 'projects/p1/project.json', 'projects/p1/items/a1.md', 'projects/p1/runtime.json', 'docker/state.json', 'devices/state.json'];
 const NEVER = ['accounts/claude-work/.credentials.json', 'remote/key.json', 'remote/devices.json', 'remote/clients.json', 'remote/machines.json', 'remote/hub.log', 'mcp.json', 'usage/usage.db', 'usage/usage.db-wal', 'usage/usage.db-shm', 'usage-cache.json', 'chats.json', 'jobs/quota.json', 'jobs/tick.log', 'jobs/alarm-task.xml', 'jobs/runs/morning/20261201-090000-ab12cd.json', 'jobs/runs/morning/transcript-x.jsonl', 'jobs/owners.json', 'jobs/morning.json.1.2.tmp', 'devices/shims/adb', 'devices/derived/x/y', 'bin/faustian-mcp', 'adapters/node_modules/x/index.js', 'browser/c/Default/Cookies', 'backups/old.zip', 'faustian.log', 'worktrees/w/file'];
 const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8);
 
@@ -85,7 +87,8 @@ const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8);
   const named = (p) => manifest.leftOut.find((l) => l.path === p);
   check('...the hub key, remote/*, accounts/, the caches and the jobs\' runs/ are named', ['remote/key.json', 'remote/devices.json', 'remote/machines.json', 'remote/clients.json', 'accounts/', 'usage/usage.db', 'usage-cache.json', 'chats.json', 'jobs/runs/'].every((p) => named(p)));
   check('...and what this home has is said to be present, and not copied', named('remote/key.json').present && named('accounts/').present && named('jobs/runs/').present && NEVER.every((f) => !manifest.files.some((e) => e.path === f)));
-  check('...the files Faustian 3\'s inventory does not list yet (chat marks, MCP always-allowed folders) and the logs are named too, not silently absent', ['chatflags.json', 'mcp-always.json', 'faustian.log', 'update.log'].every((p) => named(p) && named(p).why.length > 15));
+  check('chatflags.json and mcp-always.json (carried rows of the v3 inventory) are copied byte for byte, with size and hash, and are not named as left out', ['chatflags.json', 'mcp-always.json'].every((f) => { const e = manifest.files.find((x) => x.path === f); return e && e.sha256 === sha(path.join(DATA, f)) && e.bytes === fs.statSync(path.join(DATA, f)).size && sha(path.join(r.dir, f)) === sha(path.join(DATA, f)) && !named(f); }));
+  check('...the two logs are still named as left out, with why, so nothing is silently absent', ['faustian.log', 'update.log'].every((p) => named(p) && named(p).why.length > 10));
   check('nothing in the files list is also left out', manifest.files.every((e) => !manifest.leftOut.some((l) => e.path === l.path || (l.path.endsWith('/') && e.path.startsWith(l.path)))), manifest.files.filter((e) => manifest.leftOut.some((l) => e.path === l.path || (l.path.endsWith('/') && e.path.startsWith(l.path)))));
   check('export.json says the secrets were not included (mcp.json is there, and nobody was asked)', manifest.secrets === 'declined' && r.secrets === 'declined');
   check('links were not followed, and are listed as skipped', win32 || (manifest.skipped.some((s) => s.path === 'logos/to-accounts') && manifest.skipped.some((s) => s.path === 'usage/link.jsonl') && !fs.existsSync(path.join(r.dir, 'logos', 'to-accounts')) && !fs.existsSync(path.join(r.dir, 'usage', 'link.jsonl'))), manifest.skipped);

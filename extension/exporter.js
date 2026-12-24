@@ -28,6 +28,9 @@ const INCLUDE = [
   { file: 'defaults.json' },
   { file: 'open-chats.json' },
   { file: 'projects.json' },
+  // Not in the plan's §2.3 tables but carried over to v3 (rows chat-flags and mcp-always of its file inventory).
+  { file: 'chatflags.json' },
+  { file: 'mcp-always.json' },
   { tree: 'logos' },
   { tree: 'usage', skip: /^usage\.db(-wal|-shm|-journal)?$/ },
   // The job files and their state, settings and history; the runs' folders and the alarm's files stay.
@@ -50,8 +53,6 @@ const LEFT_OUT = [
   { path: 'remote/hub.log', why: 'a log of this computer\'s hub, not data' },
   { path: 'usage/usage.db', why: 'derived from the usage JSON lines; rebuilt, and unsafe to copy while in use' },
   { path: 'usage-cache.json', why: 'cache: limit readings go stale in minutes' },
-  { path: 'chatflags.json', why: 'the stars and importance marks of chats: Faustian 3\'s file inventory does not list this file yet, so it is not carried over by this export' },
-  { path: 'mcp-always.json', why: 'folders always allowed for MCP: Faustian 3\'s file inventory does not list this file yet, so it is not carried over by this export' },
   { path: 'faustian.log', why: 'Faustian 2\'s own log (and faustian.log.old), not data' },
   { path: 'update.log', why: 'the updater\'s log, not data' },
   { path: 'chats.json', why: 'cache of the agents\' session lists; history comes from the agents' },
