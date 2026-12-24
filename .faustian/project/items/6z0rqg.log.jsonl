@@ -6,3 +6,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:36:52Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
+{"at": "2026-12-24T23:03:18Z", "by": "agent Opus (6z0rqg)", "kind": "status", "from": "todo", "to": "running", "note": "Koordinatör (Düdüklü Vahit) başlattı. Atamadaki claude-ravenboard hesabı sınırda olduğu için iş claude-altay-ea-claude hesabında Opus 5.5 ile yürüyor.", "fields": ["draft", "status", "owner"]}

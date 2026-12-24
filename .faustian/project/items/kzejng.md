@@ -3,14 +3,14 @@ id: kzejng
 parent: sks0er
 order: zz
 title: İnceleme defteri v1 (hub yazar) ve changes.* işlemleri şemada
-status: todo
+status: running
 flags: [p1, editor, hub, cli, fable]
 blockedBy: [mnn733]
 createdBy: agent
-draft: true
+owner: agent kzejng yazarı (Fable 5.2)
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T23:03:37Z
+rev: 5
 account: claude-ravenbord
 effort: high
 mode: auto

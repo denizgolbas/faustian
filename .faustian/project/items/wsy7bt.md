@@ -3,13 +3,14 @@ id: wsy7bt
 parent: p62aa8
 order: "n"
 title: WPE WebKit dmabuf → GPUI dokusu denemesi (Wayland)
-status: todo
+status: running
 flags: [p0, ui, opus]
 blockedBy: [a155pd]
 createdBy: agent Planlayıcı
+owner: agent Tavşan Mehmet
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:58:16Z
-rev: 4
+updated: 2026-12-24T22:59:57Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto

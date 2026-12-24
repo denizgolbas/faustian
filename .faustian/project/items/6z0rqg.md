@@ -3,14 +3,14 @@ id: 6z0rqg
 parent: sks0er
 order: su
 title: "Güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme ve ilerleme"
-status: todo
+status: running
+owner: agent Opus (6z0rqg)
 flags: [p1, release, cli, opus]
 blockedBy: [wbs1te]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:39:44Z
-rev: 8
+updated: 2026-12-24T23:03:18Z
+rev: 9
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

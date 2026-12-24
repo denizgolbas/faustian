@@ -357,3 +357,13 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - `target-lexicon` paketinin lisansı `Apache-2.0 WITH LLVM-exception`. LLVM istisnası Apache-2.0'a yalnız izin ekler, yükümlülük eklemez; copyleft değildir.
 - Paket yalnız derleme betiklerinde kullanılıyor (gtk-rs `-sys` → system-deps → cfg-expr → target-lexicon), hiçbir ikiliye bağlanmıyor. Bu tanım bağımsız incelemede doğrulanacak; doğru çıkmazsa karar yeniden ele alınır.
 - İzin `deny.toml`'da yalnız bu paket için istisna olarak durur; genel izin listesine girmez.
+
+## Karar: ajan sayısı sınırı kalktı; dört bağımsız P1 işi daha başladı (25 Aralık 2026)
+
+Sahibin talimatı (koordinatör sohbeti, 25 Aralık): "Sınırsızsın." Koordinatör (Düdüklü Vahit) bunu "aynı anda çalışan ajan sayısında sınır yok" diye uyguluyor; önceki üç koşul (engeller bitmiş, verilmemiş deneme kararına dayanmıyor, hesapta yer var) aynen geçerli.
+
+- **kzejng** (inceleme defteri v1 ve `changes.*` işlemleri; engeli mnn733 birleşti).
+- **c1ef6v** (Rust çalışma alanı, lisans kuralları, performans CI). T2 yalnız GitHub'ın koşucularında çalışır; referans makine yok ve alınmayacak.
+- **rmt1nm** (Test T-1.1 + T-1.2: CI şeritleri ve test kuralları).
+- **6z0rqg** (güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme). Yalnız test anahtarlarıyla; gerçek kök/sürüm anahtarı üretilmez, anahtar töreni sahibindir, sürüm ya da etiket çıkarılmaz. Maddedeki hesap (Altay Gmail) sınırda olduğu için Altay EA Claude'da çalışıyor.
+- Başlatılmayanlar: sonraki aşamaların engelsiz görünen maddeleri (ör. qkzqje, nhnx10, e0dch9, T-2.x testleri); bunların gerçek ön koşulları henüz ortada yok.
