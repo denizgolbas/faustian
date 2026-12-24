@@ -134,6 +134,20 @@ const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8);
   const same1 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T19:00:00Z') });
   const same2 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T19:00:00Z') });
   check('two exports in the same second get two folders', same1.dir !== same2.dir && fs.existsSync(path.join(same1.dir, 'export.json')) && fs.existsSync(path.join(same2.dir, 'export.json')));
+  // Started in the same second, at the same moment (the command and the Link operation): each gets a folder of its own,
+  // both are whole, and neither deletes the other's partial copy.
+  const sameNow = new Date('2026-12-24T19:30:00Z');
+  const three = await Promise.all([1, 2, 3].map(() => exporter.make({ dataDir: DATA, now: sameNow })));
+  const dirs = three.map((e) => e.dir);
+  check('three exports started at once get three different folders', new Set(dirs).size === 3, dirs);
+  check('...each is whole: every file there, with its hash, and an export.json', three.every((e) => { const m = JSON.parse(fs.readFileSync(path.join(e.dir, 'export.json'), 'utf8')); return m.files.length === e.files && e.files > 0 && m.files.every((f) => sha(path.join(e.dir, f.path)) === f.sha256); }));
+  check('...none is left half made', fs.readdirSync(path.join(DATA, 'export')).every((n) => !n.endsWith('.part')));
+  // A partial copy left by a crash (its name is taken) is stepped over, never reused: the old code died on COPYFILE_EXCL there.
+  fs.mkdirSync(path.join(DATA, 'export', '2026-12-24T19-31-00Z.part'), { recursive: true });
+  fs.writeFileSync(path.join(DATA, 'export', '2026-12-24T19-31-00Z.part', 'accounts.json'), 'stale');
+  const stepped = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T19:31:00Z') });
+  check('a leftover .part of the same second is stepped over (its name is not reused or touched)', stepped.dir.endsWith('2026-12-24T19-31-00Z-2') && fs.readFileSync(path.join(DATA, 'export', '2026-12-24T19-31-00Z.part', 'accounts.json'), 'utf8') === 'stale' && fs.existsSync(path.join(stepped.dir, 'export.json')), stepped.dir);
+  fs.rmSync(path.join(DATA, 'export', '2026-12-24T19-31-00Z.part'), { recursive: true, force: true });
   const names = fs.readdirSync(path.join(DATA, 'export'));
   let failedWith = '';
   try { await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T20:00:00Z'), token: () => { throw new Error('the keychain is locked'); } }); } catch (e) { failedWith = e.message; }

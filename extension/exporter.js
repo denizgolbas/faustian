@@ -143,13 +143,23 @@ async function make({ dataDir, version = '', now = new Date(), flush, token, con
   if (flush) { await flush(); }
   const root = path.join(dataDir, 'export');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-  // Never into a folder that is there: two exports in one second get -2, -3…
-  let name = stamp(now);
-  let dir = path.join(root, name);
-  for (let n = 2; fs.existsSync(dir); n++) { dir = path.join(root, `${name}-${n}`); }
-  // Made under another name and renamed when whole: the importer never sees half an export.
-  const work = `${dir}.part`;
-  fs.mkdirSync(work, { recursive: true, mode: 0o700 });
+  // Never into a folder that is there, and never into one another export is making: the name is
+  // claimed by creating `<name>.part` (it fails when it is there), so two exports in one second,
+  // from the command and from the Link operation, get -2, -3… and do not share a folder.
+  const name = stamp(now);
+  const folderOf = (n) => path.join(root, n === 1 ? name : `${name}-${n}`);
+  let n = 1;
+  let dir = '';
+  let work = '';
+  for (; ; n++) {
+    dir = folderOf(n);
+    if (fs.existsSync(dir)) { continue; }
+    work = `${dir}.part`;
+    try { fs.mkdirSync(work, { mode: 0o700 }); } catch (error) { if (error && error.code === 'EEXIST') { continue; } throw error; }
+    // A finished export may have taken the name between the look and the claim.
+    if (!fs.existsSync(dir)) { break; }
+    fs.rmSync(work, { recursive: true, force: true });
+  }
   try {
     const { files, skipped } = plan(dataDir);
     const entries = [];
@@ -188,7 +198,13 @@ async function make({ dataDir, version = '', now = new Date(), flush, token, con
     }
     const manifest = { v: 1, app: 'faustian2', version, createdAt: now.toISOString(), files: entries, skipped, leftOut, secrets, secretsIn: inSecrets };
     fs.writeFileSync(path.join(work, MANIFEST), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
-    fs.renameSync(work, dir);
+    // Moved into place whole; if another export took the name in the meantime, the next name is used.
+    for (;;) {
+      try { fs.renameSync(work, dir); break; } catch (error) {
+        if (!fs.existsSync(dir) || !['ENOTEMPTY', 'EEXIST', 'EPERM', 'EISDIR'].includes(error && error.code)) { throw error; }
+        do { n++; dir = folderOf(n); } while (fs.existsSync(dir));
+      }
+    }
     return { dir, files: entries.length, bytes, secrets, skipped };
   } catch (error) {
     fs.rmSync(work, { recursive: true, force: true });
