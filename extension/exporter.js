@@ -36,6 +36,36 @@ const INCLUDE = [
   { file: 'devices/state.json' },
 ];
 
+/**
+ * What is left out on purpose, named in export.json so that nothing is missing silently. `path` is
+ * relative to the data folder; `present` says whether this home has it.
+ */
+const LEFT_OUT = [
+  { path: 'accounts/', why: 'the agents\' own folders: sign-ins and chat transcripts stay where they are and are referenced, never copied' },
+  { path: 'remote/key.json', why: 'the hub\'s private key; Faustian 3 Preview makes its own' },
+  { path: 'remote/devices.json', why: 'paired phones (tied to the hub key)' },
+  { path: 'remote/machines.json', why: 'linked computers (tied to the hub key)' },
+  { path: 'remote/clients.json', why: 'outside MCP clients (their tokens are hashed and cannot be reused)' },
+  { path: 'remote/hub.log', why: 'a log of this computer\'s hub, not data' },
+  { path: 'usage/usage.db', why: 'derived from the usage JSON lines; rebuilt, and unsafe to copy while in use' },
+  { path: 'usage-cache.json', why: 'cache: limit readings go stale in minutes' },
+  { path: 'chats.json', why: 'cache of the agents\' session lists; history comes from the agents' },
+  { path: 'jobs/runs/', why: 'the jobs\' run records and transcripts; copied when a job is moved' },
+  { path: 'jobs/quota.json', why: 'cache: usage readings' },
+  { path: 'bin/', why: 'launchers and downloaded programs of this computer; made again' },
+  { path: 'adapters/', why: 'installed agent adapters; installed again on demand' },
+  { path: 'browser/', why: 'sign-in browser profiles: a profile can be open in one browser only' },
+  { path: 'devices/shims/', why: 'PATH shims for this computer; made again' },
+  { path: 'devices/runs/', why: 'simulator run logs: caches' },
+  { path: 'devices/derived/', why: 'simulator build caches' },
+  { path: 'devices/expo-go/', why: 'downloaded Expo Go builds: caches' },
+  { path: 'devices/screenshots/', why: 'screenshots stay where they are' },
+  { path: 'devices/recordings/', why: 'recordings stay where they are' },
+  { path: 'worktrees/', why: 'git owns them; referenced in place' },
+  { path: 'backups/', why: 'older backups and exports are not copied again' },
+  { path: 'export/', why: 'earlier exports' },
+];
+
 /** The time in a folder name: 2026-12-24T17-36-25Z (sorts by time, safe on every file system). */
 const stamp = (date) => date.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-');
 
@@ -132,7 +162,8 @@ async function make({ dataDir, version = '', now = new Date(), flush, token, con
         secrets = 'included';
       } else { secrets = 'declined'; }
     }
-    const manifest = { v: 1, app: 'faustian2', version, createdAt: now.toISOString(), files: entries, skipped, secrets };
+    const leftOut = LEFT_OUT.map((l) => ({ ...l, present: fs.existsSync(path.join(dataDir, l.path)) }));
+    const manifest = { v: 1, app: 'faustian2', version, createdAt: now.toISOString(), files: entries, skipped, leftOut, secrets };
     fs.writeFileSync(path.join(work, MANIFEST), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
     fs.renameSync(work, dir);
     return { dir, files: entries.length, bytes, secrets, skipped };
@@ -142,4 +173,4 @@ async function make({ dataDir, version = '', now = new Date(), flush, token, con
   }
 }
 
-module.exports = { make, plan, INCLUDE, MANIFEST, SECRETS, stamp };
+module.exports = { make, plan, INCLUDE, LEFT_OUT, MANIFEST, SECRETS, stamp };
