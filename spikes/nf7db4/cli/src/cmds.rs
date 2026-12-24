@@ -70,8 +70,13 @@ fn tilde(p: &str, home: &Path) -> String {
     let h = home.to_string_lossy();
     if p == h {
         "~".into()
-    } else if let Some(rest) = p.strip_prefix(&format!("{h}/")) {
-        format!("~/{rest}")
+    } else if let Some(rest) = p.strip_prefix(h.as_ref()) {
+        // either separator: a Windows path says "\work", v2's tildePath keeps it as written
+        if rest.starts_with('/') || rest.starts_with('\\') {
+            format!("~{rest}")
+        } else {
+            p.into()
+        }
     } else {
         p.into()
     }
@@ -167,4 +172,28 @@ pub fn chats(link: &mut Link, home: &Path, json_out: bool) -> Result<i32, LinkEr
     }
     print!("{}", table(&rows));
     Ok(EXIT_OK)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tilde_keeps_the_separator_as_written() {
+        let home = Path::new("/h/me");
+        assert_eq!(tilde("/h/me", home), "~");
+        assert_eq!(tilde("/h/me/work", home), "~/work");
+        assert_eq!(tilde("/h/meal", home), "/h/meal");
+        let win = Path::new(r"C:\nf7h\a");
+        assert_eq!(tilde(r"C:\nf7h\a\work", win), r"~\work");
+    }
+
+    #[test]
+    fn table_pads_like_v2() {
+        let rows = vec![
+            vec!["A".to_string(), "B".to_string(), "C".to_string()],
+            vec!["Şaşkın".to_string(), "x".to_string(), "y".to_string()],
+        ];
+        assert_eq!(table(&rows), "A       B  C\nŞaşkın  x  y\n");
+    }
 }

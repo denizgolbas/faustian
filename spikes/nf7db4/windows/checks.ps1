@@ -78,7 +78,7 @@ function Pty([string] $name, [string] $cmdline, [int] $ctrlcAfter = 0) {
   $plain = [regex]::Replace($text, '\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\a]*\a|\x1b[=>]', '')
   [pscustomobject]@{ line = "$line"; text = $plain; code = $(if ("$line" -match 'exit=(\d+)') { [int]$Matches[1] } else { -1 }) }
 }
-$tr = "$([char]0x00C7)ali$([char]0x015F)$([char]0x0131)yor: $([char]0x015F)$([char]0x011F)$([char]0x00FC)$([char]0x00F6)$([char]0x0131)$([char]0x0130) $([char]0x2014) T$([char]0x00FC)rk$([char]0x00E7)e sohbet, $([char]0x00F6)$([char]0x011F)leden sonra"
+$tr = "$([char]0x00C7)al$([char]0x0131)$([char]0x015F)$([char]0x0131)yor: $([char]0x015F)$([char]0x011F)$([char]0x00FC)$([char]0x00F6)$([char]0x0131)$([char]0x0130) $([char]0x2014) T$([char]0x00FC)rk$([char]0x00E7)e sohbet, $([char]0x00F6)$([char]0x011F)leden sonra"
 
 # Ctrl+C: the byte 0x03 typed into the console after the program is waiting
 $mark = Join-Path $Out 'exitfile-direct.txt'; Remove-Item $mark -ErrorAction SilentlyContinue; $env:FAUSTIAN_TEST_EXITFILE = $mark

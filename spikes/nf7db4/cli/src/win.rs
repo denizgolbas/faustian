@@ -411,6 +411,11 @@ pub fn conpty(args: &[String]) -> i32 {
         eprintln!("CreatePseudoConsole {hr:#x}");
         return 1;
     }
+    // SAFETY: the pseudo console holds its own copies of these two ends.
+    unsafe {
+        CloseHandle(in_read);
+        CloseHandle(out_write);
+    }
     let mut size = 0usize;
     // SAFETY: size query, then the list is built in a buffer of that size.
     unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size) };
@@ -432,6 +437,9 @@ pub fn conpty(args: &[String]) -> i32 {
     // SAFETY: all-zero is valid for these structs.
     let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    // Without this flag (and no handles) the child would inherit OUR redirected standard handles and
+    // print to them instead of to the pseudo console.
+    si.StartupInfo.dwFlags = 0x0000_0100; // STARTF_USESTDHANDLES
     si.lpAttributeList = list;
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let mut cmd: Vec<u16> = cmdline.encode_utf16().chain(std::iter::once(0)).collect();
@@ -494,11 +502,6 @@ pub fn conpty(args: &[String]) -> i32 {
         // SAFETY: closing the pseudo console once.
         unsafe { ClosePseudoConsole(hpc) };
     });
-    // SAFETY: the pipe ends we still hold.
-    unsafe {
-        CloseHandle(out_write);
-        CloseHandle(in_read);
-    }
     let bytes = reader.join().unwrap_or_default();
     let _ = closer.join();
     // SAFETY: freeing what was allocated above.
