@@ -589,7 +589,7 @@ test('MCP servers', async () => {
 
   const log2 = tmp('mcp-off.log');
   const mark = tmp('mark-off');
-  const off = await open({ STUB_AGENT_LOG: log2 }, { mcpServers: [server(mark)], systemPrompt: { content: [{ type: 'text', text: 'You are in Faustian.' }, { type: 'text', text: 'Second part.' }] } });
+  const off = await open({ STUB_AGENT_LOG: log2, FAUSTIAN_CHAT: 'chat-9' }, { mcpServers: [server(mark)], systemPrompt: { content: [{ type: 'text', text: 'You are in Faustian.' }, { type: 'text', text: 'Second part.' }] } });
   await off.a.prompt(off.sid, 'REPLY: x').answer;
   await off.a.call('session/set_config_option', { sessionId: off.sid, configId: 'mode', value: 'bypassPermissions' });
   await off.a.end();
@@ -597,6 +597,8 @@ test('MCP servers', async () => {
   check('M-2', 'without it no server is started', !events2.some((e) => e.event === 'mcp started') && !fs.existsSync(mark), events2);
   check('L-1', 'the log is JSON lines of { pid, event, … }; without STUB_AGENT_LOG there is none',
     events2.length >= 4 && events2.every((e) => e.pid === off.a.child.pid && typeof e.event === 'string') && same(events2.map((e) => e.event), ['started', 'session', 'prompt', 'option']), events2);
+  // Also checked in the SHELL group, which does not run on Windows.
+  check('L-2', 'log: started, with the working directory and FAUSTIAN_CHAT', typeof events2[0].cwd === 'string' && events2[0].cwd.length > 0 && same(events2[0].env, { FAUSTIAN_CHAT: 'chat-9' }), events2[0]);
   check('L-2', 'log: session with the system note and cwd, the prompt, the option',
     events2[1].note === 'You are in Faustian.\nSecond part.' && events2[1].cwd === os.tmpdir() && same(events2[1].mcp, ['faustian']) && events2[2].text === 'REPLY: x' && events2[3].id === 'mode' && events2[3].value === 'bypassPermissions', events2);
 });
