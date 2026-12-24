@@ -6,10 +6,9 @@ title: "Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve referans makinel
 status: todo
 flags: [sonnet]
 createdBy: agent
-draft: true
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-24T10:07:40Z
-rev: 6
+updated: 2026-12-24T13:07:30Z
+rev: 7
 account: claude-altay-ea-claude
 effort: high
 mode: auto

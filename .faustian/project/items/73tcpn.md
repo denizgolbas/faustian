@@ -6,10 +6,9 @@ title: "Test T-0.9: \"her v2 özelliği hâlâ çalışıyor\" listesinin iskele
 status: todo
 flags: [haiku]
 createdBy: agent
-draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:59:21Z
-rev: 6
+updated: 2026-12-24T13:07:30Z
+rev: 7
 account: claude-ravenbord
 effort: medium
 mode: auto

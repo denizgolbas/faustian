@@ -6,10 +6,9 @@ title: "Deneme: sürdürülebilir güncelleyici, dosya başına delta ve çökme
 status: todo
 flags: [p0, release, opus]
 createdBy: agent
-draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T13:07:30Z
+rev: 5
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

@@ -6,10 +6,9 @@ title: "Proje koşucusu: maddedeki model/efor/kip alanlarıyla ajan başlatma"
 status: todo
 flags: [p0, hub, cli, sonnet]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:36:52Z
-rev: 3
+updated: 2026-12-24T13:07:30Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto

@@ -6,10 +6,9 @@ title: "Bağlantı · Deneme S17: iroh ile faustian-net ve Expo modülü"
 status: todo
 flags: [p0, baglanti, opus]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T13:07:30Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto

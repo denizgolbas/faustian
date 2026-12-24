@@ -6,10 +6,9 @@ title: "Deneme S5: uygulama paketinde Node hub ve Rust faustian-mcp"
 status: todo
 flags: [p0, hub, opus]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T11:49:04Z
-rev: 7
+updated: 2026-12-24T13:07:30Z
+rev: 8
 account: claude-altay-ea-claude
 effort: high
 mode: auto

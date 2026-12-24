@@ -6,10 +6,9 @@ title: GPUI sürümünü sabitle; 6 hedefte merhaba penceresi
 status: todo
 flags: [p0, ui, sonnet]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 3
+updated: 2026-12-24T13:07:30Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto

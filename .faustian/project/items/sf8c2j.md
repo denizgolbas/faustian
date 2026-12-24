@@ -6,10 +6,9 @@ title: "Deneme S7: CDP ile ajan tarayıcısı"
 status: todo
 flags: [sonnet]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T13:07:30Z
+rev: 5
 account: claude-altay-ea-claude
 effort: medium
 mode: auto

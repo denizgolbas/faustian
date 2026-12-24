@@ -6,10 +6,9 @@ title: "P0 · Karar ve denemeler (3–3,5 ay)"
 status: todo
 flags: []
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-24T13:07:30Z
+rev: 6
 account: claude-altay-ea-claude
 effort: medium
 mode: plan

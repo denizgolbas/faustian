@@ -6,10 +6,9 @@ title: "Test T-0.5: sahte ajanın senaryo dili"
 status: todo
 flags: [sonnet]
 createdBy: agent
-draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:59:21Z
-rev: 5
+updated: 2026-12-24T13:07:30Z
+rev: 6
 account: claude-ravenboard
 effort: medium
 mode: auto
