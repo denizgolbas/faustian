@@ -225,6 +225,32 @@ const PREVIEW = 'faustian-preview';
   fs.rmSync(OWNERS, { force: true });
   svc.stop();
 
+  // ---- an owners.json that cannot be read: v2 runs nothing (above), and says so, once
+  const sent = [];
+  const windows = new Map([['w1', { id: 'w1' }], ['r1', { id: 'r1', runner: true }]]);
+  const said = [];
+  const hub2 = { log: (what, data) => said.push([what, data]), windows: () => windows, toWindow: (w, m) => sent.push([w.id, m]), toWindows() {}, ask: async () => ({}) };
+  const svc2 = service.create(hub2);
+  const notices = () => sent.filter(([, m]) => m.t === 'jobsNotice');
+  svc2.evaluate();
+  check('a readable (missing) owners.json: no notice', notices().length === 0);
+  fs.writeFileSync(OWNERS, '{ broken');
+  svc2.evaluate();
+  check('unreadable owners.json: the editor window is told, with the reason', notices().length === 1 && notices()[0][0] === 'w1' && notices()[0][1].what === 'ownersUnreadable' && notices()[0][1].why.length > 0, notices());
+  check('...a job runner window is not', notices().every(([id]) => id !== 'r1'));
+  check('...and it is logged', said.some(([w]) => /owners\.json is not understood/.test(w)));
+  svc2.evaluate(); svc2.evaluate();
+  check('...once, not at every minute', notices().length === 1, notices().length);
+  await svc2.fromWindow({ id: 'w2' }, { t: 'jobsConfig', settings: {} });
+  check('a window that joins while it is unreadable is told too', notices().length === 2 && notices()[1][0] === 'w2', notices().map(([id]) => id));
+  await svc2.fromWindow({ id: 'r2', runner: true }, { t: 'jobsConfig', settings: {} });
+  check('...but not a runner window', notices().length === 2);
+  fs.writeFileSync(OWNERS, JSON.stringify({ v: 1, jobs: {} }));
+  svc2.evaluate();
+  check('readable again: the window is told, with nothing (the notice is cleared)', notices().length === 3 && notices()[2][1].why === '', notices().map(([, m]) => m.why));
+  fs.rmSync(OWNERS, { force: true });
+  svc2.stop();
+
   console.log(failed ? `${failed} failed` : 'all passed');
   fs.rmSync(HOME, { recursive: true, force: true });
   process.exit(failed ? 1 : 0);

@@ -72,7 +72,8 @@ const shims = require('../devices/shims');
 const { UsageDb } = require('../usagedb');
 // mcp-server/clients.js needs the editor's module at load; writeCommand uses none of it.
 const VSCODE = path.join(__dirname, '__vscode__.js');
-require.cache[VSCODE] = { id: VSCODE, filename: VSCODE, loaded: true, exports: {} };
+const warned = [];
+require.cache[VSCODE] = { id: VSCODE, filename: VSCODE, loaded: true, exports: { window: { showWarningMessage: (text) => { warned.push(text); return Promise.resolve(undefined); } } } };
 const clients = require('../mcp-server/clients');
 const chatflags = require('../chatflags');
 const tokenlog = require('../tokenlog');
@@ -166,6 +167,22 @@ if (process.platform !== 'win32') {
   // Other modules whose function cannot be run here.
   check('usage.js: the usage cache asks the guard (quiet)', /allow\('usageCache', \{ quiet: true \}\)/.test(src('usage.js')));
   check('jobs/runner.js: a run result is not written under Faustian 3 (and said)', /allow\('jobRun'\)/.test(src('jobs/runner.js')) && /keep\) \{ store\.writeRecord/.test(src('jobs/runner.js')));
+})();
+
+// ---------------------------------------------------------------- the jobs notice (owners.json unreadable)
+(function jobsNotice() {
+  const i18n = require('../i18n'); i18n.setLanguage('en');
+  const jobsWindow = require('../jobs/window');
+  const hear = (m) => jobsWindow.message({ t: 'jobsNotice', what: 'ownersUnreadable', ...m });
+  warned.length = 0;
+  hear({ why: 'Unexpected token' });
+  check('jobs: the window shows a visible notice that no scheduled job runs, with the reason', warned.length === 1 && /No scheduled job runs/.test(warned[0]) && /Unexpected token/.test(warned[0]), warned);
+  hear({ why: 'Unexpected token' });
+  check('jobs: ...once for the same reason', warned.length === 1);
+  hear({ why: '' }); hear({ why: 'EISDIR' });
+  check('jobs: ...and again when it was fixed and broke another way', warned.length === 2 && /EISDIR/.test(warned[1]), warned);
+  hear({ what: 'somethingElse', why: 'x' });
+  check('jobs: an unknown notice is ignored', warned.length === 2);
 })();
 
 // ---------------------------------------------------------------- words

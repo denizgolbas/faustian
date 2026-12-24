@@ -254,7 +254,7 @@ async function onHub(m) {
     }
     case 'mcpClientsReply': { const done = waiting.get(m.id); if (done) { waiting.delete(m.id); done(m); } break; }
     // Jobs (jobs/window.js): replies, changes, notices and the runs a viewer tab follows.
-    case 'jobsReply': case 'jobsChanged': case 'jobEvent': case 'watched': case 'watchGone': case 'runPostReply': if (jobsUi) { jobsUi.message(m); } break;
+    case 'jobsReply': case 'jobsChanged': case 'jobsNotice': case 'jobEvent': case 'watched': case 'watchGone': case 'runPostReply': if (jobsUi) { jobsUi.message(m); } break;
     // Other computers (remote/machines-window.js).
     default: if (host.machines) { host.machines.onHub(m); }
   }

@@ -63,10 +63,17 @@ function create(hub) {
    * whose owner cannot be told, are not run here; `valid` stays every valid job, for the lists.
    */
   let ownersSaid = '';
+  const sayOwners = (w) => hub.toWindow(w, { t: 'jobsNotice', what: 'ownersUnreadable', why: ownersSaid });
   const ownership = () => {
     const found = owners.read(store.dir());
     const said = found.state === 'unreadable' ? found.why : '';
-    if (said !== ownersSaid) { ownersSaid = said; if (said) { log('owners.json is not understood: no job runs here until it is', { why: said }); } }
+    if (said !== ownersSaid) {
+      ownersSaid = said;
+      if (said) { log('owners.json is not understood: no job runs here until it is', { why: said }); }
+      // Never silent: the windows are told once (and again, with nothing, when it is readable). A window
+      // that joins later is told when it says hello (jobsConfig).
+      for (const w of realWindows()) { sayOwners(w); }
+    }
     return found;
   };
   const validOwned = (found = ownership()) => valid().filter((v) => owners.mine(found, v.id));
@@ -635,6 +642,8 @@ function create(hub) {
   async function fromWindow(win, m) {
     switch (m.t) {
       case 'jobsConfig': {
+        ownership();
+        if (ownersSaid && !win.runner) { sayOwners(win); }
         const next = { ...store.DEFAULT_SETTINGS, ...(m.settings || {}), ...(m.lang ? { lang: m.lang } : {}) };
         if (JSON.stringify(next) !== JSON.stringify(store.readSettings())) { store.writeSettings(next); settings = next; syncAlarm(); awakeSync(); }
         return null;

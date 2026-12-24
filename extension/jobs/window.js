@@ -7,7 +7,7 @@ const { ChatMirror, cleanView } = require('../chatview');
 const { runHtml, skipReason, reasonWords } = require('./runview');
 
 let deps = null;
-let t = (k) => k;
+let t = require('../i18n').t;
 const replies = new Map();
 let nextId = 1;
 
@@ -142,10 +142,22 @@ function message(m) {
   switch (m.t) {
     case 'jobsReply': { const done = replies.get(m.id); if (done) { replies.delete(m.id); done(m); } break; }
     case 'jobsChanged': refreshSoon(); break;
+    case 'jobsNotice': ownersNotice(m); break;
     case 'jobEvent': notice(m); break;
     case 'watched': case 'watchGone': case 'runPostReply': viewerMessage(m); break;
     default:
   }
+}
+
+/** What the last notice about an unreadable jobs/owners.json said, so that it is shown once. */
+let ownersSaid = '';
+/** jobs/owners.json cannot be read: the hub runs no job until it can, and says so (once; again if the reason changes). */
+function ownersNotice(m) {
+  if (m.what !== 'ownersUnreadable') { return; }
+  const why = String(m.why || '');
+  if (why === ownersSaid) { return; }
+  ownersSaid = why;
+  if (why) { vscode.window.showWarningMessage(t('jobsOwnersUnreadable', why.slice(0, 120))); }
 }
 
 /** A run needs the user, failed, ended or was skipped: said in this window, never with the prompt or the reply. */
