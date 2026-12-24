@@ -101,6 +101,8 @@ function serve({ port, handle, upgrade, update, log, overlay = false }) {
     },
     /** The port served now (tests). */
     port: () => current,
+    /** Checks the addresses now (the network changed, the computer woke): serves on new ones, says so. */
+    sync() { if (!stopped) { sync(); } },
   };
 }
 

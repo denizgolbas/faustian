@@ -52,7 +52,8 @@ export interface Reply { ok: boolean; data?: any; error?: string }
 
 export interface Handlers {
   status?(status: Status, via?: 'wifi' | 'tunnel'): void;
-  ready?(info: { computer: string; api: number; features: string[] }): void;
+  /** `resumed`: the computer carried on the session it had for this phone, and sent what it missed. */
+  ready?(info: { computer: string; api: number; features: string[]; resumed: boolean }): void;
   chats?(list: ChatSummary[]): void;
   update?(chat: string, msg: any): void;
   /** The computer's record changed (a name, new addresses): the app saves it. */
@@ -61,6 +62,49 @@ export interface Handlers {
 
 const OPEN_TIMEOUT = 5000;
 const HELLO_TIMEOUT = 8000;
+/** Tries again after a failure: first soon, then less and less often, up to RETRY_MOST. */
+const RETRY_FIRST = 1000;
+const RETRY_MOST = 30000;
+/** A connection that closed after working is made again at once (a moment, not a backoff)... */
+const RETRY_DROPPED = 300;
+/** ...when it worked at least this long; one that closes sooner counts as a failure. */
+const STAYED_UP = 10000;
+/** With sessions (`resume`): how often a quiet connection is checked, and how long its answer may take. */
+const PING_EVERY = 20000;
+const PONG_WITHIN = 6000;
+/** How soon after a numbered message the computer is told it came (`ack`), so it keeps no more than it must. */
+const ACK_AFTER = 2000;
+/** How long a request that changes something (requestOnce) is tried again, over new connections. */
+const ONCE_FOR = 45000;
+
+/** A new id for a request that must be done once however often it is sent (hub.js `cid`). */
+export function newCid(): string { return b64(randomBytes(12)); }
+
+/** The wait before try number `n` (from 0) after failures: doubled each time, with some jitter. */
+export function retryDelay(n: number): number {
+  const base = Math.min(RETRY_MOST, RETRY_FIRST * 2 ** Math.min(n, 10));
+  return Math.round(base * (0.8 + Math.random() * 0.4));
+}
+
+/**
+ * Opens a socket to every address at once and gives the first that opens, with its address; the
+ * others are closed. Null when none opens in time. On a new network the computer's Wi-Fi address
+ * may hang while its tunnel answers: neither waits for the other.
+ */
+export function firstOpen(urls: string[], timeout = OPEN_TIMEOUT): Promise<{ s: WebSocket; url: string } | null> {
+  return new Promise((resolve) => {
+    let left = urls.length;
+    let won = false;
+    if (!left) { resolve(null); return; }
+    for (const url of urls) {
+      openSocket(url, timeout).then((s) => {
+        left--;
+        if (s && !won) { won = true; resolve({ s, url }); } else if (s) { try { s.close(); } catch { /* closed */ } }
+        if (!left && !won) { resolve(null); }
+      });
+    }
+  });
+}
 
 /** A WebSocket that opened, or null after the time limit. */
 function openSocket(url: string, timeout = OPEN_TIMEOUT): Promise<WebSocket | null> {
@@ -159,47 +203,84 @@ export class Connection {
   packed = 0;
   /** Who hears messages of a kind the connection itself does not handle (`projectChanged`…): kind -> listeners. */
   private hearers = new Map<string, Set<(m: any) => void>>();
+  /** Failures in a row, for the wait before the next try (retryDelay). */
+  private failures = 0;
+  /**
+   * The session the computer keeps for this phone (hub.js `resume`), and the number of the last
+   * message of it that came: a new connection asks for what came after it.
+   */
+  sid = '';
+  last = 0;
+  /** Whether the last `ready` carried the session on (what was missed came) or started anew. */
+  resumed = false;
+  /** How long the computer remembers a request's id (`cidFor` in `ready`); 0 when it does not say. */
+  cidFor = 0;
+  /** When the last `ready` came. */
+  private upAt = 0;
+  private ackTimer: ReturnType<typeof setTimeout> | null = null;
+  private acked = 0;
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongDue = 0;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  private onlineWaiters = new Set<() => void>();
+  /** Between `ready` and the connection's end: requests can go. */
+  private up = false;
 
   constructor(public computer: Computer, private client: ClientInfo, public handlers: Handlers) {}
 
   private setStatus(status: Status) {
     this.status = status;
     this.handlers.status?.(status, this.via);
+    if (status === 'online') { for (const fn of [...this.onlineWaiters]) { fn(); } }
   }
 
-  /** Connects over the first address that answers; on failure tries again later by itself. */
-  async connect(): Promise<void> {
+  /**
+   * Connects over the first address that answers (all are tried at once); on failure tries again
+   * later by itself. `keep`: the connection there is now stays in use until the new one is up
+   * (the network changed: the old one may still work, and the computer hands the session over).
+   */
+  async connect(keep = false): Promise<void> {
     if (this.closed) { return; }
     const turn = ++this.attempt;
     this.trying = Date.now();
     this.clearRetry();
-    this.drop();
-    this.setStatus('connecting');
-    let got: { s: WebSocket; url: string } | null = null;
-    for (const url of this.computer.addresses) {
-      const s = await openSocket(url);
-      if (turn !== this.attempt) { s?.close(); return; }
-      if (s) { got = { s, url }; break; }
-    }
-    if (!got) { this.failed(); return; }
+    const keeping = keep && !!this.sock;
+    if (!keeping) { this.drop(); this.setStatus('connecting'); }
+    const got = await firstOpen(this.computer.addresses);
+    if (turn !== this.attempt) { got?.s.close(); return; }
+    if (!got) { this.failed(keeping); return; }
     const n = randomBytes(16);
     got.s.send(JSON.stringify({ t: 'hello', v: 1, device: this.computer.device, n: b64(n), client: this.client }));
     const hello = await nextFrame(got.s, HELLO_TIMEOUT);
     if (turn !== this.attempt) { got.s.close(); return; }
     if (!hello || hello.t !== 'hello') {
       try { got.s.close(); } catch { /* closed */ }
-      if (hello && hello.e === 'unknown-device') { this.trying = 0; this.setStatus('forgotten'); return; }
-      this.failed();
+      if (hello && hello.e === 'unknown-device') { this.drop(); this.trying = 0; this.setStatus('forgotten'); return; }
+      this.failed(keeping);
       return;
     }
     const shared = sharedSecret(unb64(this.computer.priv), unb64(this.computer.hubPub));
+    // The old connection, kept until now, is let go: the computer moves the session to the new one.
+    if (keeping) { this.drop(); }
     this.adopt(got.s, got.url, sessionKeys(shared, n, unb64(String(hello.n || ''))));
+  }
+
+  /**
+   * The phone's network changed (Wi-Fi to mobile data, a new Wi-Fi), or came back: a connection
+   * is made at once over whichever address answers now, with no wait from earlier failures. One
+   * that is up stays in use until the new one is (connect `keep`).
+   */
+  netChanged(connected = true) {
+    if (this.closed || this.status === 'forgotten' || !connected) { return; }
+    this.failures = 0;
+    this.connect(true);
   }
 
   /** From the handshake on, every frame is encrypted; the first one proves this phone's key. */
   adopt(s: WebSocket, url: string, keys: ReturnType<typeof sessionKeys>) {
     this.clearRetry();
     this.trying = 0;
+    this.upAt = 0;
     this.sock = s;
     this.chan = channel(keys);
     this.via = isTunnel(url) ? 'tunnel' : 'wifi';
@@ -216,18 +297,26 @@ export class Connection {
     s.onclose = () => {
       if (this.sock !== s) { return; }
       this.drop();
-      if (!this.closed) { this.setStatus('offline'); this.again(3000); }
+      // A connection that worked a while and closed is made again at once. One that closed soon
+      // after it was up (the computer let it go at once) is a failure: the waits grow.
+      if (this.closed) { return; }
+      this.setStatus('offline');
+      if (this.upAt && Date.now() - this.upAt >= STAYED_UP) { this.failures = 0; this.again(RETRY_DROPPED); } else { this.again(retryDelay(this.failures++)); }
     };
     // `z`: long messages may come compressed. `page`: a long chat comes as its end only, and its
     // earlier items in pages as the chat is scrolled up to them (`earlier`, model.ts). `tail`: for a
-    // computer from before pages, a long chat's end comes first and the rest after it.
-    this.send({ t: 'auth', z: true, tail: true, page: true });
+    // computer from before pages, a long chat's end comes first and the rest after it. `resume`:
+    // the computer keeps a session for this phone; with the one it had and the last message of it
+    // that came, what was sent meanwhile comes now (hub.js authPhone).
+    this.send({ t: 'auth', z: true, tail: true, page: true, resume: true, ...(this.sid ? { sid: this.sid, last: this.last } : {}) });
   }
 
-  private failed() {
+  /** No connection was made. `keeping`: the one there is still works, as far as is known. */
+  private failed(keeping = false) {
     this.trying = 0;
+    if (keeping && this.sock) { return; }
     this.setStatus('offline');
-    this.again(5000);
+    this.again(retryDelay(this.failures++));
   }
 
   private again(ms: number) {
@@ -242,6 +331,8 @@ export class Connection {
     const s = this.sock;
     this.sock = null;
     this.chan = null;
+    this.up = false;
+    this.stopTimers();
     if (s) { s.onclose = null; s.onmessage = null; try { s.close(); } catch { /* closed */ } }
     const asked = [...this.waiting.values()];
     this.waiting.clear();
@@ -255,7 +346,8 @@ export class Connection {
    */
   wake() {
     if (this.closed || this.status === 'forgotten') { return; }
-    if (!this.sock) { if (!this.trying || Date.now() - this.trying > 6000) { this.connect(); } return; }
+    if (!this.sock) { if (!this.trying || Date.now() - this.trying > 6000) { this.failures = 0; this.connect(); } return; }
+    if (this.features.includes('resume')) { this.ping(4000); return; }
     const s = this.sock;
     this.request({ t: 'list' }, 4000).then((r) => { if (!r.ok && this.sock === s) { this.connect(); } });
   }
@@ -266,6 +358,56 @@ export class Connection {
     this.clearRetry();
     this.drop();
     this.setStatus('offline');
+    for (const fn of [...this.onlineWaiters]) { fn(); }
+  }
+
+  /**
+   * Asks the computer whether the connection still works (and says what came, as `ack` does); one
+   * that does not answer within `within` is given up and made again. Only with sessions.
+   */
+  private ping(within = PONG_WITHIN) {
+    const s = this.sock;
+    if (!s || this.pongDue) { return; }
+    this.pongDue = Date.now() + within;
+    this.send({ t: 'ping', id: 0, s: this.last });
+    this.acked = this.last;
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = null;
+      if (this.sock === s && this.pongDue && Date.now() >= this.pongDue) { this.pongDue = 0; this.connect(); }
+    }, within);
+  }
+
+  private stopTimers() {
+    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+    if (this.ackTimer) { clearTimeout(this.ackTimer); this.ackTimer = null; }
+    if (this.pongTimer) { clearTimeout(this.pongTimer); this.pongTimer = null; }
+    this.pongDue = 0;
+  }
+
+  /** Waits until the connection is online (true), or `ms` passes or it is closed (false). */
+  untilOnline(ms: number): Promise<boolean> {
+    if (this.up) { return Promise.resolve(true); }
+    return new Promise((resolve) => {
+      const done = () => { clearTimeout(timer); this.onlineWaiters.delete(done); resolve(this.up); };
+      const timer = setTimeout(done, Math.max(0, ms));
+      this.onlineWaiters.add(done);
+    });
+  }
+
+  /**
+   * A request that changes something (a message, an answer to a permission), done once however
+   * often it is sent: it carries an id of its own (`cid`, hub.js ONCE), and is sent again over the
+   * next connection when the one it went on was lost before the answer came.
+   */
+  async requestOnce(m: { t: string; [k: string]: unknown }, timeout = 25000, cid = newCid()): Promise<Reply> {
+    const end = Date.now() + ONCE_FOR;
+    // A computer from before ids (no `resume`) could do it twice: asked once only.
+    if (!this.features.includes('resume')) { return this.request(m, timeout); }
+    for (;;) {
+      const r = await this.request({ ...m, cid }, timeout);
+      if (r.ok || r.error !== 'offline' || this.closed || Date.now() >= end) { return r; }
+      if (!(await this.untilOnline(end - Date.now()))) { return r; }
+    }
   }
 
   send(m: object) { if (this.sock && this.chan) { this.sock.send(JSON.stringify(this.chan.wrap(m))); } }
@@ -290,15 +432,30 @@ export class Connection {
   }
 
   private onMessage(m: any) {
+    // A numbered message of the session (hub.js sendPhone): one that came before (sent again
+    // after a change of connection) is not taken twice.
+    if (typeof m.s === 'number' && m.t !== 'pong') {
+      if (this.sid && m.s <= this.last) { return; }
+      this.last = m.s;
+      if (!this.ackTimer) { this.ackTimer = setTimeout(() => { this.ackTimer = null; if (this.last > this.acked) { this.acked = this.last; this.send({ t: 'ack', s: this.last }); } }, ACK_AFTER); }
+    }
     for (const fn of this.hearers.get(String(m.t)) || []) { try { fn(m); } catch { /* a screen's fault is its own */ } }
     switch (m.t) {
       case 'ready': {
         this.api = Number(m.api) || 1;
         this.features = Array.isArray(m.features) ? m.features.map(String) : [];
+        // A session carried on keeps its numbers; a new one (or none: an older computer) starts them again.
+        this.resumed = m.resumed === true && typeof m.sid === 'string' && m.sid === this.sid;
+        if (!this.resumed) { this.last = 0; this.acked = 0; }
+        this.sid = typeof m.sid === 'string' ? m.sid : '';
+        this.cidFor = Number(m.cidFor) > 0 ? Number(m.cidFor) : 0;
+        this.upAt = Date.now();
+        this.up = true;
+        if (this.sid && !this.pingTimer) { this.pingTimer = setInterval(() => this.ping(), PING_EVERY); }
         this.computer = { ...this.computer, name: String(m.computer || this.computer.name || ''), addresses: mergeAddresses(m.addresses, this.computer.addresses) };
         this.handlers.changed?.(this.computer);
         this.setStatus('online');
-        this.handlers.ready?.({ computer: this.computer.name, api: this.api, features: this.features });
+        this.handlers.ready?.({ computer: this.computer.name, api: this.api, features: this.features, resumed: this.resumed });
         break;
       }
       case 'addresses':
@@ -310,6 +467,7 @@ export class Connection {
         this.handlers.chats?.(this.chats);
         break;
       case 'update': this.handlers.update?.(String(m.chat), m.msg); break;
+      case 'pong': this.pongDue = 0; if (this.pongTimer) { clearTimeout(this.pongTimer); this.pongTimer = null; } break;
       case 'chunk': {
         if (!this.waiting.has(m.id)) { break; }
         const list = this.chunks.get(m.id) || [];

@@ -407,6 +407,17 @@ function create(hub) {
       scheduleDial(l, reset ? 0 : undefined);
     }
   }
+  /**
+   * The hub saw the network change or the computer wake (remote/netwatch.js): computers not
+   * connected are dialled now, and this one is announced again on the local network, since the
+   * announcement made on the network before may not have reached the one it is on now.
+   */
+  function netChanged() {
+    dialAll(true);
+    if (advertised) { advertised.stop(); advertised = null; }
+    if (browser) { browser.stop(); browser = null; }
+    syncDiscovery();
+  }
   // A new network, or a system that slept (the timer comes late), means trying at once.
   let lastNet = JSON.stringify(Object.keys(os.networkInterfaces()).sort());
   let lastTick = now();
@@ -1666,7 +1677,7 @@ function create(hub) {
   setTimeout(() => dialAll(true), 300).unref();
 
   return {
-    incoming, listening, onlineCount, onUpdate, chatsChanged, route, handles, run, onWindowMessage, clientGone, windowGone, close,
+    incoming, listening, onlineCount, onUpdate, chatsChanged, route, handles, run, onWindowMessage, clientGone, windowGone, close, netChanged,
     privateNetworks: () => !!settings.privateNetworks,
     // For tests and the CLI's pairing over SSH.
     _links: () => links, parseLink, deniedHere: (f) => deniedHere(f), chainFor,
