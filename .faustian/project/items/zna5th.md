@@ -3,13 +3,14 @@ id: zna5th
 parent: 37fmyg
 order: fo
 title: "Deneme S2: GPUI ile ekran okuyucu"
-status: todo
+status: running
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T22:32:19Z
-rev: 8
+updated: 2026-12-24T22:33:19Z
+rev: 9
+owner: agent Maraba Faik
 account: claude-altay-ea-claude
 effort: high
 mode: auto

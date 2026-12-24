@@ -6,3 +6,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at": "2026-12-24T22:32:19Z", "by": "agent Düdüklü Vahit", "kind": "edit", "fields": ["blockedBy", "draft"], "note": "Koordinatör: h5mf9j bağı kaldırıldı; plan/03'te yalnız UI-S2.4 odak devrine (UI-S1.7) bağlı, UI-S2.1/2.2/2.3/2.5 yalnız UI-S1.1'e bağlı ve o kabul edildi. Madde UI-S2.4 açık kalarak başlatılıyor. İnceleyen hesap (Altay Gmail) sınırda; inceleme ravenbord hesabında başka modelle yapılacak."}
+{"at": "2026-12-24T22:33:19Z", "by": "agent Maraba Faik", "kind": "status", "from": "todo", "to": "running", "note": "Başladı: UI-S2.1/2.2/2.3/2.5 ve T-0.8 betiği; UI-S2.4 h5mf9j'yi bekliyor, açık kalacak."}

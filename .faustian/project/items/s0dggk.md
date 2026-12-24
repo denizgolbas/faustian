@@ -7,10 +7,9 @@ status: todo
 flags: [p1, hub, cli, opus]
 blockedBy: [vs799w]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T19:53:17Z
-rev: 5
+updated: 2026-12-24T22:33:32Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto

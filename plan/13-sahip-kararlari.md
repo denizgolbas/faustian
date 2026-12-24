@@ -340,3 +340,11 @@ Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit)
 - **jb9f44 (ED-S4-11, ölçüm takımı):** planda yalnız ED-S4-06 ve ED-S4-08'e bağlı; ikisi de `v3`'te. S1 (web adası) maddelerine bağı kaldırıldı.
 - **zna5th (S2, ekran okuyucu):** yalnız UI-S2.4 odak devrine (UI-S1.7) bağlı; öteki alt işler yalnız UI-S1.1'e bağlı. UI-S2.4 açık kalacak şekilde başlatıldı.
 - **Gerçek bağımlılıklar değişmedi:** wqeph2 (köprü, üç barındırıcıya bağlı), ondan sonra h5mf9j, 8vqsp0, psd1cs, yf99c9, y78ybh; j42x8a (ED-S4-13, S1'e bağlı) ve z68jk3 (ED-S4-01…13'e bağlı).
+
+## Karar: denemelere bağlı olmayan işler G0'ı beklemeden başlar (25 Aralık 2026)
+
+Sahibin talimatı (koordinatör sohbeti, 25 Aralık): "diğer kısımlarda da bağımsız şeyler var mı bak, boş kaldıkça bas." Uygulama kuralı (koordinatör: Düdüklü Vahit):
+
+- Bir P1 maddesi G0 kapısından önce ancak şu üç koşulla başlar: (1) `blockedBy` listesindeki her madde bitmiş, (2) arayüz yığını (S1–S3) ve editör çekirdeği (S4) denemelerinin henüz verilmemiş kararına dayanmıyor, (3) hesaplarda boş kapasite var. P0 işleri her zaman önce gelir.
+- İlk başlatılan: **s0dggk** (`faustian-proto` crate'i; hub/CLI tarafı, engeli vs799w kabul edildi).
+- Sıradaki adaylar (aynı ölçüte uyan hub/CLI işleri): vymb19, vmsjzd, kzejng. GPUI penceresi, web adası ve editör görünümü isteyen P1/P2 işleri G0'ı bekler.
