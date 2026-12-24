@@ -3,14 +3,14 @@ id: 7yk7kf
 parent: 37fmyg
 order: zzy
 title: "Proje koşucusu: maddedeki model/efor/kip alanlarıyla ajan başlatma"
-status: running
+status: toReview
 flags: [p0, hub, cli, sonnet]
 owner: agent Tulumcu Hıdır
 pr: https://github.com/denizgolbas/faustian-v3/pull/1
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:35:25Z
-rev: 8
+updated: 2026-12-24T13:53:44Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -46,10 +46,10 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [x] RUN-1: model: opus, effort: high, mode: auto, account: claude-ravenbord olan bir test maddesi başlatılınca start_agent çağrısı tam bu dört değeri alır (birim testi, sahte araç) (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
+- [x] RUN-1: model: opus, effort: high, mode: auto, account: claude-ravenbord olan bir test maddesi başlatılınca ajan tam bu dört değerle çalışır (birim testi, sahte araç): start() yalnız tool/account/cwd alır, model/effort/mode ilk turdan önce setOption ile kurulur, istem go() ile sonra gider (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
 - [x] RUN-1: alanları olmayan madde proje varsayılanıyla (tool: claude, mode: default) başlar (birim testi) (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
 - [x] RUN-2: inceleme başlatma reviewModel ve reviewAccount değerlerini kullanır (birim testi) (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
 - [x] RUN-3: tool: deepseek + model: opus, effort: xhigh olan DeepSeek maddesi ve Orbitmice grubundaki bir hesap reddedilir; ileti alan adını ve geçerli değerleri söyler (birim testi) (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
 - [x] RUN-3: mode: bypassPermissions yazan madde default kipte başlar ve log'a uyarı düşer (birim testi) (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
-- [ ] RUN-4: v3 hub'ında item.start aynı test maddeleriyle aynı sonuçları verir; şema altın dosyası güncel — kısmi: JS ve Rust aynı altın dosyayı (schema/hub/item-run.cases.json, 24 vaka) birebir üretiyor; v3 hub ve faustian CLI henüz yok, bağlanmadı
+- [ ] RUN-4: v3 hub'ında item.start aynı test maddeleriyle aynı sonuçları verir; şema altın dosyası güncel — kısmi: JS ve Rust aynı altın dosyayı (schema/hub/item-run.cases.json, 71 vaka) birebir üretiyor, 60.000 rastgele girdide 0 fark; v3 hub ve faustian CLI henüz yok, bağlanmadı
 - [x] Maddedeki tool/account/model/effort/mode alanlarıyla başlatılan ajan tam bu değerlerle çalışıyor; hesap limiti doluysa başka hesaba sessizce geçmiyor, söylüyor (sahte araç testi) (hub/item-run ve crates/faustian-item-run, PR #1; v2 deposuna bağlanmadı)
