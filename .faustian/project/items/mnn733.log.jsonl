@@ -5,3 +5,4 @@
 {"at": "2026-12-24T19:53:17Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["description"], "note": "PR #138 incelemesinin küçük bulguları bu maddeye taşındı (devir listesi 1)."}
 {"at": "2026-12-24T19:57:26Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["draft"], "note": "Taslak işareti kaldırıldı: engeli vpqs1k birleşti (PR #138), madde ajana veriliyor."}
 {"at": "2026-12-24T19:58:08Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["status", "owner"], "status": "running"}
+{"at": "2026-12-24T21:02:22Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "PR 1/2 açıldı: https://github.com/denizgolbas/faustian/pull/146"}
