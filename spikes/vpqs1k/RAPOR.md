@@ -8,7 +8,7 @@ Tasarım: plan/04-editor-core-deep.md §2.2. Kod: `spikes/s4/crates/kod_text` (`
 | Ölçüt | Sonuç |
 |---|---|
 | proptest: 1.000 rastgele düzenlemeden sonra her çapa aynı karakterin yanında (model izler) | **Yeşil.** CI'da Ubuntu ve Windows'ta, sürüm (release) derlemesinde 960 geçmiş × en az 1.000 işlem; ayrıca 30.000 kısa geçmiş, her işlemden sonra denetim. Aynı sayılarla yerelde macOS arm64'te de yeşil. macOS CI işi kuyrukta kaldı (§4) |
-| 10.000 çapayı çözmek R-mac'te ≤ 2 ms | **R-mac'te ölçülmedi** (o makine yok; M1 sınıfı `macos-15` koşucusu da kuyruktan çıkmadı). Ubuntu ve Windows koşucularında: çapalar belge sırasındayken her senaryoda bütçede (en kötü ortanca 1,74 ms, 102.000 işlemlik geçmiş); karışık sırada 12.000 işleme kadar bütçede (en kötü 1,62 ms), 102.000 işlemde sınırda ya da üstünde (1,96–6,04 ms) (§4) |
+| 10.000 çapayı çözmek R-mac'te ≤ 2 ms | **R-mac'te ölçülmedi** (o makine yok; M1 sınıfı `macos-15` koşucusu da kuyruktan çıkmadı). Ubuntu ve Windows koşucularında (aynı kod, iki koşu, dört işlemci): çapalar belge sırasındayken her senaryoda bütçede (iki koşuda en kötü ortanca 0,89–1,74 ms, 102.000 işlemlik geçmiş); karışık sırada 12.000 işleme kadar bütçede (en kötü 1,62 ms), 102.000 işlemde sınırda ya da üstünde (1,17–6,04 ms) (§4) |
 
 Kutu bu yüzden işaretlenmedi: ilk yarı karşılandı; ikinci yarı için sayı var ama ölçütün adını koyduğu makinede
 değil, ve bir köşede bütçenin üstünde.
@@ -218,37 +218,41 @@ Esas koşu: [51650845811](https://github.com/denizgolbas/faustian/actions/runs/5
 | 102000 | 102176 (12586) | 30.7 / 37.4 | geçmiş boyunca | 85% | 1.33 / 1.57 / 1.99 | 1.82 / 1.96 / 2.28 | 2.27 / 2.36 / 2.48 |
 | | | | yalnız düzenlenen metin | 0% | 1.41 / 1.69 / 2.15 | 4.54 / 5.33 / 6.12 | 5.15 / 6.16 / 7.01 |
 
-**macOS 15, arm64 (M1 sınıfı koşucu): sonuç yok.** Bu rapor yazılırken `macos-15` işleri kuyruktaydı (depoda 113 koşu
-bekliyordu; iki ayrı koşuda hiç başlamadılar). Bitince sayılar aynı koşunun iş özetinde ve `kod-text-macos-15` ekinde
-olur.
+**macOS 15, arm64 (M1 sınıfı koşucu): sonuç yok.** `macos-15` işleri hiçbir koşuda başlamadı (depoda 113 koşu
+kuyruktaydı). Koşu 1'in macOS işi, rapor commit'i yeni bir koşu başlatınca iş akışının eş zamanlılık kuralıyla iptal
+oldu (yol filtresi pull request'in bütün farkına bakıyor, yalnız son commit'e değil; bunu yanlış varsaymıştım).
+Koşu 2'nin macOS işi bu satır yazılırken kuyruktaydı; biterse sayılar o koşunun iş özetinde ve `kod-text-macos-15`
+ekinde olur. Bu raporu düzelten commit `[skip ci]` ile atıldı ki kuyruktaki iş yeniden iptal olmasın.
 
 ### Okuma
 
-Bütçe 2 ms. Ortancalarla:
+Aynı kod iki kez ölçüldü: koşu 1 = [51650845811](https://github.com/denizgolbas/faustian/actions/runs/51650845811)
+(commit `ab02435`, yukarıdaki tablolar), koşu 2 = [51653552437](https://github.com/denizgolbas/faustian/actions/runs/51653552437)
+(commit `a742134`: yalnız rapor eklendi, kod aynı; `logs/ci-51653552437-a742134/`). Dört koşucu, dört ayrı işlemci:
 
-| Durum | Ubuntu | Windows | Bütçe |
-|---|---:|---:|---|
-| Belge sırası, 12.000 işleme kadar (iki çapa kümesi) | ≤ 0,19 ms | ≤ 0,23 ms | içinde, 8 kattan fazla pay |
-| Belge sırası, 102.000 işlem | 1,74 ms | 1,69 ms | içinde, pay dar |
-| Karışık sıra, geçmiş boyunca atılan çapalar, 12.000 işleme kadar | ≤ 0,49 ms | ≤ 0,61 ms | içinde |
-| Karışık sıra, geçmiş boyunca, 102.000 işlem | 2,16 ms | 1,96 ms | sınırda (Ubuntu'da üstünde) |
-| Karışık sıra, yalnız düzenlenen metin, 12.000 işleme kadar | ≤ 1,62 ms | ≤ 1,32 ms | içinde, pay dar |
-| Karışık sıra, yalnız düzenlenen metin, 102.000 işlem | 6,04 ms | 5,33 ms | **üstünde (2,7–3 kat)** |
+| Durum (ortanca, ms) | Ubuntu, EPYC 9V74 (koşu 1) | Windows, EPYC 7763 (koşu 1) | Ubuntu, Xeon 6975P-C (koşu 2) | Windows, EPYC 9V45 (koşu 2) | Bütçe (2 ms) |
+|---|---:|---:|---:|---:|---|
+| Belge sırası, 12.000 işleme kadar (iki çapa kümesi) | ≤ 0,19 | ≤ 0,23 | ≤ 0,19 | ≤ 0,11 | içinde, 8 kattan fazla pay |
+| Belge sırası, 102.000 işlem | 1,74 | 1,69 | 1,27 | 0,89 | içinde |
+| Karışık sıra, geçmiş boyunca atılan çapalar, 12.000 işleme kadar | ≤ 0,49 | ≤ 0,61 | ≤ 0,40 | ≤ 0,29 | içinde |
+| Karışık sıra, geçmiş boyunca, 102.000 işlem | 2,16 | 1,96 | 1,87 | 1,17 | sınırda (bir koşucuda üstünde) |
+| Karışık sıra, yalnız düzenlenen metin, 12.000 işleme kadar | ≤ 1,62 | ≤ 1,32 | ≤ 1,26 | ≤ 0,85 | içinde |
+| Karışık sıra, yalnız düzenlenen metin, 102.000 işlem | 6,04 | 5,33 | 4,16 | 3,56 | **üstünde (1,8–3 kat)** |
 
 - **Belge sırasındaki çapalar her senaryoda bütçenin içinde.** Planın kendi tarifi de bu ("anchors resolved in one
-  sorted pass", §5.1). 12.000 işleme kadar maliyet neredeyse yok (≤ 0,23 ms); 102.000 işlemde
+  sorted pass", §5.1). 12.000 işleme kadar maliyet neredeyse yok (≤ 0,23 ms); 102.000 işlemde (0,9–1,7 ms)
   süreyi fragment sayısı belirliyor (102.176 fragmentin hepsi bir kez geziliyor).
 - **Karışık sırada bütçe yalnız en uzun geçmişte aşılıyor.** En kötü köşe (her çapa sonradan yazılmış metinde, 102.000
-  işlem) 5–6 ms. Orada her çapa iki ağaç araması yapıyor; yürüyüş yolları sıralama maliyeti yüzünden kazandırmıyor.
+  işlem) 3,6–6,0 ms. Orada her çapa iki ağaç araması yapıyor; yürüyüş yolları sıralama maliyeti yüzünden kazandırmıyor.
 - **Tek tek `resolve`** (son sütun, Ubuntu): çoğu taban metne bağlı kümede çapa başına ~25–250 ns, hepsi sonradan
   yazılmış metne bağlı kümede ~200–660 ns (fragment sayısıyla artıyor).
-- **Tuş başına düzenleme** (tek karakter ekleme; iki rope, fragment ağacı, dizin ve günlük birlikte): ortanca 19–31 µs,
-  p95 24–39 µs. §5.1 bu aşamaya ("Buffer edit + selection refresh") 100 µs ayırıyor.
-- **Koşucular arası oynama büyük.** Bir önceki commit'in koşusunda
+- **Tuş başına düzenleme** (tek karakter ekleme; iki rope, fragment ağacı, dizin ve günlük birlikte): ortanca 13–31 µs,
+  p95 16–39 µs (iki koşu). §5.1 bu aşamaya ("Buffer edit + selection refresh") 100 µs ayırıyor.
+- **Koşucular arası oynama büyük; sayılar ±%30 okunmalı.** Aynı kod, iki koşu: belge sırası 102.000 işlemde
+  0,89–1,74 ms; tuş ortancası 13–31 µs. Aynı işlemci modelinde bile oynuyor: bir önceki commit'in koşusunda
   ([51646551039](https://github.com/denizgolbas/faustian/actions/runs/51646551039), `logs/ci-51646551039-20f8539/`)
-  Ubuntu koşucusu aynı işlemci modeliydi (EPYC 9V74), ama değişmeyen kod yollarında sayılar %25–30 daha düşüktü:
-  belge sırası 102.000 işlemde 1,19 ms (şimdi 1,74), tek tek `resolve` 1,89 ms (şimdi 2,49). Windows koşucusu bu
-  kez daha eski bir işlemciydi (EPYC 7763; öncekinde 9V74). Yani tablodaki sayılar ±%30 okunmalı.
+  Ubuntu koşucusu yine EPYC 9V74 idi, ama değişmeyen kod yollarında sayılar %25–30 daha düşüktü (belge sırası
+  102.000 işlemde 1,19 ms; koşu 1'de 1,74).
 - **Karışık sıra için yürüyüş yolunun kazancı küçük.** Önceki koşuda o yol yoktu: "yalnız düzenlenen metin" 2.000 /
   3.000 / 12.000 işlemde 1,44 / 1,62 / 2,10 ms idi, şimdi 0,86 / 1,39 / 1,62 ms (Ubuntu). Ham oran 1,2–1,7 kat;
   koşucu bu kez ~1,3 kat yavaş olduğundan gerçek kazanç biraz daha fazla. 102.000 işlemde eşik gereği kullanılmıyor.
@@ -266,7 +270,7 @@ belge sırası 0,02–0,09 ms (12.000 işleme kadar) ve ~1,1 ms (102.000 işlem)
 
 - **R-mac ölçümü yok, macOS CI sonucu da yok.** `macos-15` koşucusu M1 sınıfıdır ama sanal ve paylaşımlıdır;
   sonuç verseydi de R-mac'in (MacBook Air M1, 8 GB) yerine geçmezdi. Ölçüt R-mac gelince aynı komutla ölçülmeli.
-  Son commit'te `macos-15` derleme ve test işleri de kuyrukta: macOS'ta derlenip testlerin geçtiği yalnız yerelde görüldü.
+  `macos-15` derleme ve test işleri de kuyrukta kaldı: macOS'ta derlenip testlerin geçtiği yalnız yerelde görüldü.
 - **Fragment sayısı işlem sayısıyla büyür** (tuş başına bir fragment; mezar taşları hiç atılmaz). Maliyeti belirleyen
   budur. `compact` (ED-M1) mezar taşlarını atar ama ayrı tuşlardan gelen görünür fragmentleri birleştirmez. Uzun
   oturumlarda karışık sıralı çözme bütçeyi aşar; çare çapaları sıralı tutmak (`cmp_anchors` bunun için var) ya da
