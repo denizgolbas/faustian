@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Linux: read the probe window's tree through AT-SPI (the API Orca uses), act on it the way a
+screen reader does, and read the result back. Real key presses go through xdotool into the
+Xvfb display (CI only; never on a desk machine).
+
+usage: probe-linux.py <pid> <out-dir>   (run inside the session bus the app uses)
+Writes <out-dir>/probe.jsonl; exit code 1 if any check fails.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi  # noqa: E402
+
+pid = int(sys.argv[1])
+out = sys.argv[2]
+os.makedirs(out, exist_ok=True)
+log = open(os.path.join(out, "probe.jsonl"), "w", encoding="utf-8")
+failed = 0
+
+
+def emit(**kw):
+    log.write(json.dumps(kw, ensure_ascii=False) + "\n")
+    log.flush()
+
+
+def check(name, ok, detail):
+    global failed
+    if not ok:
+        failed += 1
+    emit(event="check", os="linux", name=name, ok=bool(ok), detail=str(detail))
+    print(f"{name:<28} {'ok' if ok else 'FAIL'}  {detail}", flush=True)
+
+
+def find_app():
+    desktop = Atspi.get_desktop(0)
+    for i in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(i)
+        if app is not None and app.get_process_id() == pid:
+            return app
+    return None
+
+
+def walk(node, depth=0, out=None):
+    out = [] if out is None else out
+    for i in range(node.get_child_count()):
+        c = node.get_child_at_index(i)
+        if c is None:
+            continue
+        out.append((depth, c))
+        if depth < 12:
+            walk(c, depth + 1, out)
+    return out
+
+
+def acc_id(n):
+    try:
+        return n.get_accessible_id() or ""
+    except Exception:  # older libatspi
+        return ""
+
+
+def by_id(app, ident):
+    for _, n in walk(app):
+        if acc_id(n) == ident:
+            return n
+    return None
+
+
+def text_of(n):
+    t = n.get_text_iface()
+    return t.get_text(0, t.get_character_count()) if t else None
+
+
+def caret_line(n):
+    t = n.get_text_iface()
+    off = t.get_caret_offset()
+    r = t.get_string_at_offset(off, Atspi.TextGranularity.LINE)
+    return off, r.content
+
+
+def xdo(*args):
+    return subprocess.run(["xdotool", *args], capture_output=True, text=True)
+
+
+def main():
+    global failed
+    t0 = time.time()
+    app = None
+    while time.time() - t0 < 20 and app is None:
+        app = find_app()
+        if app is None:
+            time.sleep(0.2)
+    if app is None:
+        check("app_on_bus", False, f"pid {pid} not on the AT-SPI bus")
+        return
+    emit(event="app", name=app.get_name(), toolkit=app.get_toolkit_name(), ms=int((time.time() - t0) * 1000))
+
+    # The tree arrives on GPUI's next frame after the adapter activates.
+    lst = None
+    while time.time() - t0 < 25 and lst is None:
+        lst = by_id(app, "agent-list")
+        if lst is None:
+            time.sleep(0.2)
+    for depth, n in walk(app):
+        t = None
+        try:
+            t = text_of(n)
+        except Exception:
+            pass
+        emit(event="atspi_node", depth=depth, role=n.get_role_name(), name=n.get_name(),
+             id=acc_id(n), text=t)
+
+    for ident, want in [("agent-list", "list"), ("send", "button"), ("message", "entry"),
+                        ("editor", "entry")]:
+        n = by_id(app, ident)
+        got = (n.get_role_name(), n.get_name()) if n else None
+        # AccessKit maps a multi-line text input to "entry" with the multi-line state.
+        ok = got is not None and got[1] and got[0] in (want, "text", "password text")
+        check(f"role_and_name:{ident}", ok, got)
+    items = [by_id(app, f"agent-{i}") for i in range(3)]
+    items = [n for n in items if n is not None and n.get_role_name() == "list item"]
+    check("list_items", len(items) == 3, [n.get_name() for n in items])
+    ed = by_id(app, "editor")
+    if ed is not None:
+        states = ed.get_state_set()
+        check("editor_multiline_state", states.contains(Atspi.StateType.MULTI_LINE),
+              "multi-line" if states.contains(Atspi.StateType.MULTI_LINE) else "single-line")
+
+    # Text field: AT-SPI has no SetValue for text, and AccessKit exposes no EditableText, so a
+    # reader types with real keys. Focus it through AT-SPI, then type with xdotool.
+    field = by_id(app, "message")
+    focused = field.get_component_iface().grab_focus() if field else False
+    time.sleep(0.4)
+    wins = xdo("search", "--pid", str(pid)).stdout.split()
+    if wins:
+        xdo("windowfocus", "--sync", wins[-1])
+    xdo("type", "--delay", "40", "merhaba")
+    time.sleep(0.6)
+    v = text_of(by_id(app, "message"))
+    check("field_echo", v == "merhaba", f"grab_focus={focused} text={v!r}")
+
+    # Button: AT-SPI Action interface (Orca's "activate").
+    send = by_id(app, "send")
+    acts = send.get_action_iface() if send else None
+    names = [acts.get_action_name(i) for i in range(acts.get_n_actions())] if acts else []
+    done = acts.do_action(0) if acts else False
+    time.sleep(0.6)
+    status = by_id(app, "status").get_name()
+    check("button_press", status == "Gönderildi: merhaba", f"actions={names} done={done} status={status!r}")
+
+    # Editor: caret line through the Text interface, after real arrow keys and after a
+    # set_caret_offset (what Orca does when it moves the caret itself).
+    ed = by_id(app, "editor")
+    ed.get_component_iface().grab_focus()
+    time.sleep(0.4)
+    off, line = caret_line(ed)
+    emit(event="caret_line_before", offset=off, line=line)
+    xdo("key", "--delay", "60", "Down", "Down", "Right", "Right", "Right", "Right")
+    time.sleep(0.6)
+    ed = by_id(app, "editor")
+    off, line = caret_line(ed)
+    caret = by_id(app, "caret").get_name()
+    check("editor_line_keys", "println!" in line and caret.startswith("Satır 3, sütun 5"),
+          f"offset={off} line={line!r} caret_label={caret!r}")
+    ed.get_text_iface().set_caret_offset(14)  # line 2, column 3
+    time.sleep(0.6)
+    ed = by_id(app, "editor")
+    off, line = caret_line(ed)
+    caret = by_id(app, "caret").get_name()
+    check("editor_line_set_caret", "let ad" in line and caret.startswith("Satır 2, sütun 3"),
+          f"offset={off} line={line!r} caret_label={caret!r}")
+
+
+try:
+    main()
+except Exception as e:  # report, don't hide
+    failed += 1
+    emit(event="error", msg=repr(e))
+    print("error:", repr(e), flush=True)
+print("failed checks:", failed, flush=True)
+sys.exit(1 if failed else 0)

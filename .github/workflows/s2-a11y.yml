@@ -1,0 +1,86 @@
+name: s2-a11y
+
+# zna5th / T-0.8: the probe window's accessibility tree, read by script through the OS API a
+# screen reader uses: UI Automation on Windows, AT-SPI on Linux (Xvfb). macOS is checked by the
+# in-process NSAccessibility self-probe on a local machine (no macOS runner for this project).
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s2-a11y/**", ".github/workflows/s2-a11y.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  probe:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 mesa-vulkan-drivers \
+            xvfb x11-utils xdotool fonts-dejavu-core \
+            dbus dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0 libglib2.0-bin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: s2-a11y
+
+      - name: clippy
+        run: cargo clippy --locked -p s2-a11y --all-targets -- -D warnings
+
+      - name: test (headless tree, accesskit_consumer)
+        run: cargo test --locked -p s2-a11y
+
+      - name: build
+        run: cargo build --locked -p s2-a11y
+
+      - name: UIA probe (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File crates/s2-a11y/ci/probe-windows.ps1 target/debug/faustian-a11y-probe.exe out
+
+      - name: AT-SPI probe (Linux, Xvfb)
+        if: runner.os == 'Linux'
+        run: crates/s2-a11y/ci/probe-linux.sh target/debug/faustian-a11y-probe out
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.os }}"
+            echo '```'
+            grep '"event":"check"' out/probe.jsonl 2>/dev/null || echo "no probe log"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s2-a11y-${{ matrix.os }}
+          path: out/
+          if-no-files-found: warn
