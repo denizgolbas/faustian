@@ -31,6 +31,7 @@ const files = require('./files');
 const jobsService = require('../jobs/service');
 const peersModule = require('./peers');
 const phoneHistory = require('./phonehistory');
+const netwatch = require('./netwatch');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
@@ -72,7 +73,30 @@ const PHONE_API = 2;
 const PHONE_UI = 1;
 // `earlier`: a phone that says `page` in `auth` gets a chat's end only, and asks for earlier items
 // in pages (`{ t: 'earlier', chat, before, n }`) as it scrolls up to them.
-const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history', 'earlier'];
+// `resume`: a phone that says `resume` in `auth` gets a session (`sid` in `ready`) that outlives its
+// connection. What the hub sends it unasked is numbered (`s`) and kept for a while (RING_BYTES,
+// RING_FOR); connecting again with `sid` and the last number it got (`last`) sends what it missed,
+// or, when that is gone, a fresh start (`resumed: false`). Requests that change something carry an
+// id of their own (`cid`): one that comes twice is done once and answered twice. `ping` is answered
+// with `pong`, and `ack` says what came, so the hub keeps no more than it must.
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history', 'earlier', 'resume'];
+/** What a phone's session keeps of what it was sent, at most: bytes, and time since it was sent. */
+const RING_BYTES = Number(process.env.FAUSTIAN_RING_BYTES) || 4 * 1024 * 1024;
+const RING_FOR = Number(process.env.FAUSTIAN_RING_MS) || 10 * 60 * 1000;
+/** What is not numbered: answers to requests (asked again instead), screens of devices, and the session's own words. */
+const UNNUMBERED = new Set(['reply', 'chunk', 'devFrame', 'sims', 'pong', 'ready']);
+/** The requests done once for one `cid`; how many ids and for how long each phone's are kept. */
+const ONCE = new Set(['post', 'upload', 'start', 'askAnswer', 'op', 'job']);
+const CIDS_KEPT = 512;
+const CIDS_FOR = 30 * 60 * 1000;
+/** How long a request sent again waits for the first one's answer before it says it does not know yet. */
+const CID_WAIT = 60 * 1000;
+/**
+ * The answers that say a request was not done at all (refused before anything happened): its id is
+ * forgotten, so the same request may go again. Any other failure (the window did not answer in
+ * time…) may have been done: the id is kept, and the same id again gets the same answer.
+ */
+const REFUSED = new Set(['no such chat', 'not allowed from a phone', 'too many requests', 'gone', 'denied', 'no Faustian window is open', 'no window is open', 'unknown request']);
 /**
  * The job operations a phone may ask for (`job`), as docs/plans/jobs.md's "Who may do what" table
  * has it: list, read, history, run now, cancel, pause and resume; never create, change or delete.
@@ -120,6 +144,10 @@ const windows = new Map();
 const clients = new Set();
 /** @type {Set<{conn: any, device: object|null, channel: any, follows: Set<string>, authed: boolean, posts: number[]}>} */
 const phones = new Set();
+/** A phone connected now: a session kept for a phone that is away (`resume`) has no channel. */
+const live = (p) => p.authed && !!p.channel;
+/** Requests done once (ONCE) for each paired phone: device id -> cid -> { at, done: Promise<reply> }. */
+const cidsByDevice = new Map();
 /** Phone access is off until a window turns it on (`phone: true` with `expiresAt`). */
 let config = { phone: false, methods: ['auto'], lanPort: 47321, expiresAt: 0, pageUrl: '', keepAwake: true, namedHostname: '', namedToken: '' };
 // Tests of computers (FAUSTIAN_MACHINES_LOOPBACK) reach each other on 127.0.0.1 only: no LAN, no tunnel, even with no window to say so.
@@ -238,7 +266,7 @@ function onWindowMessage(win, m) {
     }
     case 'approveAnswer': { const a = approvals.get(m.id); if (a) { approvals.delete(m.id); a.resolve(!!m.ok); } break; }
     // `id` is echoed so the window matches the answer to the question it asked (remote/client.js devices).
-    case 'devices': toWindow(win, { t: 'devices', id: typeof m.id === 'string' ? m.id.slice(0, 40) : undefined, list: devices.map(({ id, name, created, lastSeen, client }) => ({ id, name, created, lastSeen, client: client || null, online: [...phones].some((p) => p.authed && p.device && p.device.id === id) })) }); break;
+    case 'devices': toWindow(win, { t: 'devices', id: typeof m.id === 'string' ? m.id.slice(0, 40) : undefined, list: devices.map(({ id, name, created, lastSeen, client }) => ({ id, name, created, lastSeen, client: client || null, online: [...phones].some((p) => live(p) && p.device && p.device.id === id) })) }); break;
     case 'revoke': revoke(m.device); break;
     case 'off': phoneOff('turned off'); break;
     case 'status': sendStatus(win); break;
@@ -258,7 +286,7 @@ function sendStatus(win) {
     t: 'status',
     on: config.phone,
     methods: [...methods.entries()].map(([name, x]) => ({ name, state: x.state, urls: x.urls || [], error: x.error || '' })),
-    phones: [...phones].filter((p) => p.authed).length,
+    phones: [...phones].filter(live).length,
     computers: peers.onlineCount(),
     machines: peers.listening(),
     expiresAt: config.expiresAt,
@@ -402,19 +430,34 @@ const TAIL_FIRST = 60;
  * compressed, those after it wait behind it. Gives a promise of the bytes sent.
  */
 function sendPhone(phone, msg) {
-  if (!phone.channel) { return Promise.resolve(0); }
   if (msg.t === 'update' && msg.msg && typeof msg.msg === 'object') { msg = { ...msg, msg: { ...msg.msg, ui: PHONE_UI } }; }
-  const text = phone.packs ? JSON.stringify(msg) : '';
+  // A phone with a session: numbered and kept, even while it is away, so it can be sent again.
+  if (phone.sid && !UNNUMBERED.has(msg.t)) {
+    msg = { ...msg, s: ++phone.seq };
+    const text = JSON.stringify(msg);
+    keep(phone, msg, text.length);
+    return transmit(phone, msg, text);
+  }
+  return transmit(phone, msg);
+}
+
+/** Sends a message as it is, compressed when long (see sendPhone); `known`: its JSON, when already made. */
+function transmit(phone, msg, known) {
+  if (!phone.channel) { return Promise.resolve(0); }
+  const text = phone.packs ? (known || JSON.stringify(msg)) : '';
   const big = text.length > PACK_FROM;
   // Nothing to compress and nothing waiting ahead of it: sent now.
   if (!big && !phone.sending) { return Promise.resolve(putPhone(phone, msg)); }
+  // A message still being compressed when its connection is replaced is not sent on the new one:
+  // what the session kept is sent there, in order (see resume).
+  const gen = phone.gen || 0;
   phone.sending = (phone.sending || 0) + 1;
   // Started at once, so several long messages are compressed side by side; sent in turn.
   const packed = big ? deflate(Buffer.from(text, 'utf8')) : null;
   const done = (phone.queue || Promise.resolve()).then(async () => {
     let out = msg;
     if (packed) { try { out = { t: 'z', d: (await packed).toString('base64') }; } catch { out = msg; } }
-    return putPhone(phone, out);
+    return putPhone(phone, out, gen);
   }).finally(() => { phone.sending--; });
   phone.queue = done.catch(() => 0);
   return done;
@@ -422,18 +465,21 @@ function sendPhone(phone, msg) {
 const deflate = require('util').promisify(zlib.deflate);
 
 /** Encrypts a message and sends it; the bytes sent (none to a phone that has gone). */
-function putPhone(phone, out) {
-  if (!phone.channel || phone.conn.closed) { return 0; }
+function putPhone(phone, out, gen = phone.gen || 0) {
+  if (!phone.channel || !phone.conn || phone.conn.closed || (phone.gen || 0) !== gen) { return 0; }
   const frame = JSON.stringify(phone.channel.wrap(out));
   phone.conn.send(frame);
   return frame.length;
 }
 
 function onPhone(conn) {
-  const phone = { conn, device: null, channel: null, follows: new Set(), authed: false, posts: [], phoneNonce: null, viewer: `phone:${crypto.randomBytes(6).toString('hex')}`, watching: null };
+  // Becomes the phone's kept session when the phone resumes one (see authPhone).
+  let phone = { conn, device: null, channel: null, follows: new Set(), authed: false, posts: [], phoneNonce: null, viewer: `phone:${crypto.randomBytes(6).toString('hex')}`, watching: null };
   phones.add(phone);
   let first = true;
   conn.on('message', async (text) => {
+    // A connection another one of the same phone took over says nothing more.
+    if (phone.conn !== conn) { return; }
     let frame;
     try { frame = JSON.parse(text); } catch { conn.close(1003); return; }
     if (first) { first = false; await handshake(phone, frame); return; }
@@ -441,33 +487,177 @@ function onPhone(conn) {
     if (!m) { log('phone message refused', { device: phone.device && phone.device.id }); conn.close(1008); return; }
     if (!phone.authed) {
       if (m.t !== 'auth') { conn.close(1008); return; }
-      phone.authed = true;
-      // A page that unpacks compressed messages says so (see sendPhone).
-      phone.packs = m.z === true;
-      // ...and one whose chat screen takes a chat's end first and the rest after it.
-      phone.tails = m.tail === true;
-      // ...and one that takes only a chat's end, and asks for the items before it page by page.
-      phone.pages = m.page === true;
-      phone.device.lastSeen = Date.now();
-      if (phone.client) { phone.device.client = phone.client; }
-      saveDevices();
-      log('phone connected', { device: phone.device.id });
-      keepAwake();
-      sendPhone(phone, { t: 'ready', device: phone.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: stringsFor(m.lang), api: PHONE_API, features: PHONE_FEATURES });
-      // Questions already open (asked while the phone was away) are shown at once.
-      for (const a of openAsks()) { sendPhone(phone, a); }
-      sendPhone(phone, { t: 'chats', list: allChats() });
-      sendStatus();
+      phone = authPhone(phone, m);
       return;
     }
-    onPhoneMessage(phone, m).catch((err) => sendPhone(phone, { t: 'reply', id: m.id, ok: false, error: err.message }));
+    phoneRequest(phone, m);
   });
-  conn.on('close', () => {
-    phones.delete(phone);
-    for (const chatKey of phone.follows) { unfollow(chatKey); }
-    deviceSvc.gone(phone.viewer);
-    if (phone.authed) { log('phone disconnected', { device: phone.device.id }); sendStatus(); }
-  });
+  conn.on('close', () => phoneGone(phone, conn));
+}
+
+/**
+ * The phone's first encrypted message. A phone that says `resume` and gives the session it had
+ * (`sid`, `last`) gets that session back: the phone object kept for it, with this connection in it,
+ * and what it missed. Otherwise it starts anew, as every phone did before sessions.
+ */
+function authPhone(phone, m) {
+  phone.authed = true;
+  // A page that unpacks compressed messages says so (see sendPhone).
+  phone.packs = m.z === true;
+  // ...and one whose chat screen takes a chat's end first and the rest after it.
+  phone.tails = m.tail === true;
+  // ...and one that takes only a chat's end, and asks for the items before it page by page.
+  phone.pages = m.page === true;
+  phone.device.lastSeen = Date.now();
+  if (phone.client) { phone.device.client = phone.client; }
+  saveDevices();
+  keepAwake();
+  let target = phone;
+  let resumed = false;
+  if (m.resume === true) {
+    const old = [...phones].find((p) => p !== phone && p.sid && p.device && p.device.id === phone.device.id);
+    if (old && typeof m.sid === 'string' && m.sid === old.sid && canReplay(old, m.last)) {
+      // The kept session takes this connection; a connection it still had (the phone made the new
+      // one before giving up the old, or the old one died without a word) is closed.
+      const before = old.conn;
+      phones.delete(phone);
+      clearTimeout(old.ghost);
+      old.ghost = null;
+      old.gen = (old.gen || 0) + 1;
+      old.conn = phone.conn;
+      old.channel = phone.channel;
+      old.client = phone.client;
+      old.packs = phone.packs; old.tails = phone.tails; old.pages = phone.pages;
+      if (before && before !== old.conn) { deviceSvc.gone(old.viewer); old.watching = null; try { before.close(1000); } catch { /* gone */ } }
+      target = old;
+      resumed = true;
+    } else {
+      // A session that cannot be carried on is ended: its chats are no longer followed for it.
+      if (old) { endPhone(old, 1000); }
+      phone.sid = crypto.randomBytes(9).toString('base64url');
+      phone.seq = 0;
+      phone.gen = 0;
+      phone.ring = [];
+      phone.ringBytes = 0;
+    }
+  }
+  const missed = resumed ? target.ring.filter((x) => x.s > m.last) : [];
+  log('phone connected', { device: target.device.id, ...(target.sid ? { resumed, missed: missed.length } : {}) });
+  transmit(target, { t: 'ready', device: target.device.id, computer: os.hostname().replace(/\.local$/, ''), addresses: addresses(), strings: stringsFor(m.lang), api: PHONE_API, features: PHONE_FEATURES, cidFor: CIDS_FOR, ...(target.sid ? { sid: target.sid, resumed } : {}) });
+  if (resumed) {
+    // What it missed, in order, as it was sent: nothing else, since it has everything before.
+    for (const x of missed) { transmit(target, x.msg); }
+  } else {
+    // Questions already open (asked while the phone was away) are shown at once.
+    for (const a of openAsks()) { sendPhone(target, a); }
+    sendPhone(target, { t: 'chats', list: allChats() });
+  }
+  sendStatus();
+  return target;
+}
+
+/** Keeps what was sent to a phone with a session, within RING_BYTES and RING_FOR. */
+function keep(phone, msg, size) {
+  phone.ring.push({ s: msg.s, msg, size, at: Date.now() });
+  phone.ringBytes += size;
+  trimRing(phone);
+}
+function trimRing(phone) {
+  const old = Date.now() - RING_FOR;
+  while (phone.ring.length && (phone.ringBytes > RING_BYTES || phone.ring[0].at < old)) { phone.ringBytes -= phone.ring.shift().size; }
+}
+/** The phone has everything up to `s`: that is not kept any more. */
+function acked(phone, s) {
+  const upTo = Number(s);
+  if (!phone.ring || !Number.isFinite(upTo)) { return; }
+  while (phone.ring.length && phone.ring[0].s <= upTo) { phone.ringBytes -= phone.ring.shift().size; }
+}
+/** Whether a phone that got everything up to `last` can be sent the rest from what is kept. */
+function canReplay(phone, last) {
+  trimRing(phone);
+  if (!Number.isInteger(last) || last < 0 || last > phone.seq) { return false; }
+  return last === phone.seq || (phone.ring.length > 0 && phone.ring[0].s <= last + 1);
+}
+
+/**
+ * A phone's connection closed. A phone with a session is kept, without a connection, for
+ * RING_FOR: its chats stay followed and what it is sent is kept for when it comes back.
+ */
+function phoneGone(phone, conn) {
+  if (phone.conn !== conn || phone.ended) { return; }
+  deviceSvc.gone(phone.viewer);
+  phone.watching = null;
+  if (phone.sid && phone.authed) {
+    phone.conn = null;
+    phone.channel = null;
+    phone.gen = (phone.gen || 0) + 1;
+    clearTimeout(phone.ghost);
+    phone.ghost = setTimeout(() => endPhone(phone), RING_FOR);
+    log('phone disconnected', { device: phone.device.id, kept: true });
+    sendStatus();
+    return;
+  }
+  endPhone(phone);
+}
+
+/** Ends a phone for good: forgotten, its chats unfollowed, its connection (if any) closed with `code`. */
+function endPhone(phone, code) {
+  if (phone.ended) { return; }
+  phone.ended = true;
+  phones.delete(phone);
+  clearTimeout(phone.ghost);
+  for (const chatKey of phone.follows) { unfollow(chatKey); }
+  phone.follows.clear();
+  deviceSvc.gone(phone.viewer);
+  if (phone.conn && code) { try { phone.conn.close(code); } catch { /* gone */ } }
+  if (phone.authed) { log('phone disconnected', { device: phone.device.id }); sendStatus(); }
+}
+
+/**
+ * A request of a phone, and its answer. One that changes something and carries a `cid` (ONCE) is
+ * done once: the same `cid` again (the phone did not hear the answer, the connection changed) gets
+ * the first one's answer, waiting for it when it is not there yet.
+ */
+async function phoneRequest(phone, m) {
+  if (m.t === 'ping' || m.t === 'ack') {
+    if (phone.sid) { acked(phone, m.s); }
+    if (m.t === 'ping') { transmit(phone, { t: 'pong', id: m.id, s: phone.seq || 0 }); }
+    return;
+  }
+  const send = (data) => sendPhone(phone, { ...data, t: 'reply', id: m.id });
+  const cid = typeof m.cid === 'string' && ONCE.has(m.t) ? m.cid.slice(0, 64) : '';
+  let cids = null;
+  if (cid) {
+    cids = cidsByDevice.get(phone.device.id);
+    if (!cids) { cids = new Map(); cidsByDevice.set(phone.device.id, cids); }
+    // Ids older than CIDS_FOR are forgotten (the oldest are first in the map).
+    const old = Date.now() - CIDS_FOR;
+    for (const [id, x] of cids) { if (x.at >= old) { break; } cids.delete(id); }
+    const seen = cids.get(cid);
+    if (seen) {
+      log('phone request again', { device: phone.device.id, kind: m.t });
+      let timer;
+      const answer = await Promise.race([seen.done, new Promise((r) => { timer = setTimeout(() => r({ ok: false, error: 'still being done' }), CID_WAIT); })]);
+      clearTimeout(timer);
+      if (answer && m.id !== undefined) { send(answer); }
+      return;
+    }
+  }
+  let finish = () => {};
+  let entry = null;
+  if (cids) {
+    const done = new Promise((resolve) => { finish = resolve; });
+    entry = { at: Date.now(), done };
+    cids.set(cid, entry);
+    while (cids.size > CIDS_KEPT) { cids.delete(cids.keys().next().value); }
+  }
+  let answered = null;
+  const reply = (data) => { answered = data; return send(data); };
+  try { await onPhoneMessage(phone, m, reply); } catch (err) { reply({ ok: false, error: err.message }); }
+  // What did not get done may be asked again (the chat is back under a new key): only what was
+  // done is remembered as done.
+  if (entry && answered && answered.ok === false && REFUSED.has(answered.error) && cids.get(cid) === entry) { cids.delete(cid); }
+  finish(answered || { ok: true });
 }
 
 async function handshake(phone, f) {
@@ -624,9 +814,8 @@ async function chatEarlier(w, before, n) {
   return page ? { ok: true, data: page } : { ok: false, error: 'gone' };
 }
 
-async function onPhoneMessage(phone, m) {
-  // A window's answer carries its own request id; the phone's id goes last so it is the one kept.
-  const reply = (data) => sendPhone(phone, { ...data, t: 'reply', id: m.id });
+/** `reply`: answers this request (a window's answer carries its own request id; the phone's is the one kept). */
+async function onPhoneMessage(phone, m, reply) {
   phone.device.lastSeen = Date.now();
   // At most 30 actions in 10 seconds from one phone.
   const now = Date.now();
@@ -642,11 +831,15 @@ async function onPhoneMessage(phone, m) {
     case 'list': reply({ ok: true, data: allChats() }); return;
     // The phone's tries that did not reach this computer, told once it is connected again: kept in
     // the log, where the reason a phone "could not reach the computer" can be read afterwards.
+    // `ask` is the question's id. The page sends its answer as it is; the app (and a page with a
+    // session) as a request with its own `id`, answered so its outbox knows it got there.
     case 'askAnswer': {
-      const a = asks.get(short(m.id, 40));
-      if (!a || !windows.has(a.win.id)) { return; }
+      const id = short(m.ask !== undefined ? m.ask : m.id, 40);
+      const a = asks.get(id);
+      if (!a || !windows.has(a.win.id)) { if (m.ask !== undefined) { reply({ ok: false, error: 'gone' }); } return; }
       log('phone answered a question', { device: phone.device.id, allowed: m.allow === true });
-      toWindow(a.win, { t: 'askAnswer', id: short(m.id, 40), allow: m.allow === true });
+      toWindow(a.win, { t: 'askAnswer', id, allow: m.allow === true });
+      if (m.ask !== undefined) { reply({ ok: true }); }
       return;
     }
     case 'trouble': {
@@ -805,7 +998,7 @@ async function phonePreview(phone, m, reply) {
     data.chunks = Math.ceil(all.length / CHUNK);
     delete data.data;
     for (let i = 0; i < data.chunks; i++) {
-      if (!phones.has(phone)) { return; }
+      if (!phones.has(phone) || !phone.channel) { return; }
       sendPhone(phone, { t: 'chunk', id: m.id, n: i, data: all.slice(i * CHUNK, (i + 1) * CHUNK) });
       // Encrypting a large file takes a while: other phones and windows get their turn between chunks.
       await new Promise((r) => setImmediate(r));
@@ -856,7 +1049,8 @@ async function phoneScreen(phone, m, reply) {
 function revoke(id) {
   devices = devices.filter((d) => d.id !== id);
   saveDevices();
-  for (const phone of phones) { if (phone.device && phone.device.id === id) { phone.conn.close(1008); } }
+  for (const phone of [...phones]) { if (phone.device && phone.device.id === id) { if (phone.authed) { endPhone(phone, 1008); } else if (phone.conn) { phone.conn.close(1008); } } }
+  cidsByDevice.delete(id);
   log('phone revoked', { device: id });
   sendStatus();
 }
@@ -951,7 +1145,7 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     }
     case 'hub.status': return {
       ok: true,
-      data: { protocol: PROTOCOL, phone: !!config.phone, phones: [...phones].filter((p) => p.authed).length, windows: [...windows.values()].filter((w) => !w.runner).map((w) => ({ id: w.id, label: w.label, chats: w.chats.length })), jobs: jobs.status() },
+      data: { protocol: PROTOCOL, phone: !!config.phone, phones: [...phones].filter(live).length, windows: [...windows.values()].filter((w) => !w.runner).map((w) => ({ id: w.id, label: w.label, chats: w.chats.length })), jobs: jobs.status() },
     };
     case 'chat.follow': {
       const found = findChat(args.chat);
@@ -1076,7 +1270,8 @@ function phoneOff(why) {
   pairing = null;
   // The methods stay up while other computers are accepted (peers.js).
   if (peers.listening()) { syncMethods(false); } else { for (const entry of methods.values()) { entry.handle.stop(); } methods.clear(); }
-  for (const phone of phones) { phone.conn.close(1001); }
+  // Kept sessions end too: phone access is off.
+  for (const phone of [...phones]) { if (phone.authed) { endPhone(phone, 1001); } else if (phone.conn) { phone.conn.close(1001); } }
   if (awake) { awake.kill(); awake = null; }
   clearTimeout(awakeTimer);
   if (wasOn) { log('phone access off', { why }); }
@@ -1180,5 +1375,15 @@ setInterval(() => { if (config.phone && Date.now() > config.expiresAt) { timeOve
 process.on('SIGTERM', () => stop('stopped'));
 
 workitems.init({ windows: () => windows, toWindow, toWindows, toPhones, ask, allChats, log });
+// The network changed or the computer woke: served on the new addresses at once (the phones are
+// told them by setMethod), and announced again to the computers nearby.
+netwatch.watch({
+  onChange: ({ woke, changed }) => {
+    log('network changed', { woke, changed });
+    const lanMethod = methods.get('lan');
+    if (lanMethod && lanMethod.handle.sync) { lanMethod.handle.sync(); }
+    peers.netChanged();
+  },
+});
 startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
 
