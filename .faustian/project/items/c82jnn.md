@@ -3,15 +3,15 @@ id: c82jnn
 parent: nyy0ch
 order: z
 title: "Çoklu imleç: 10 ve 100 imleçte tek işlemle yazma, ölçüm"
-status: toReview
+status: done
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k]
 owner: agent Uykucu Bekir
 pr: https://github.com/denizgolbas/faustian/pull/145
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T21:24:05Z
-rev: 8
+updated: 2026-12-24T21:53:58Z
+rev: 9
 account: claude-ravenbord
 effort: high
 mode: auto
