@@ -25,19 +25,19 @@
 
 **Küçük bir karışık dil testi.** Yelda sesiyle 8 komut ürettik (16 kHz WAV). Sonra bunları `DictationTranscriber` ile cihaz üstünde yazıya çevirdik. **Uyarı:** ses yapay ve temiz. Yelda İngilizce terimleri de yanlış okuyor olabilir. Bu sonuç gerçek sesin yerine geçmez; yalnız yönü gösterir.
 
-| Söylenen | Apple dikte (yerel) | faster-whisper large-v3-turbo (yerel, int8, CPU) |
-|---|---|---|
-| PR'ı merge et | ❌ "Peri meret" | WHISPER_S1 |
-| test fail oldu, logları göster | ❌ "Ses fail oldu logları göster" | WHISPER_S2 |
-| evet onayla | ✅ | WHISPER_S3 |
-| hayır, sonra | ✅ | WHISPER_S4 |
-| tekrar sor, anlamadım | ❌ "Tekrar **zor** anlamadım" | WHISPER_S5 |
-| ikinci ajana build'i yeniden çalıştırmasını söyle | ❌ "...ajan **bildi**..." | WHISPER_S6 |
-| izin kartını reddet | ✅ | WHISPER_S7 |
-| commit mesajını oku | ❌ "**John it** mesajını oku" | WHISPER_S8 |
+| Söylenen | Apple dikte (yerel) |
+|---|---|
+| PR'ı merge et | ❌ "Peri meret" |
+| test fail oldu, logları göster | ❌ "Ses fail oldu logları göster" |
+| evet onayla | ✅ |
+| hayır, sonra | ✅ |
+| tekrar sor, anlamadım | ❌ "Tekrar **zor** anlamadım" |
+| ikinci ajana build'i yeniden çalıştırmasını söyle | ❌ "...ajan **bildi**..." |
+| izin kartını reddet | ✅ |
+| commit mesajını oku | ❌ "**John it** mesajını oku" |
 
 - **Apple işlem süresi:** 1–3 sn'lik ses için 0,08–0,28 sn. İlk çağrı ısınmayla 0,72 sn.
-- **Whisper işlem süresi:** WHISPER_TIME
+- **Whisper'ı ölçemedik.** Aynı testi faster-whisper large-v3-turbo ile denedik. Model indirmesi ~0,5 MB/sn'de kaldığı için yarıda bıraktık. Bu ölçüm açık soru 1'e eklendi.
 - **Sonuç:** saf Türkçe kısa cevaplar kolay. İngilizce kod terimleri ve tek harf farkları ("sor" / "zor") zor. Bu durum terim listesini ve kapalı kümeyi zorunlu kılıyor.
 
 ## 2. STT (konuşmadan yazıya)

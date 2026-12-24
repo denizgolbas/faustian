@@ -429,6 +429,23 @@ The ★ ones:
 - **Gates:** G0 S13; G1 v2 CLI suites + headless lane + `ops_coverage`; G2 every P2 feature headless + B19; G3 package-manager installs + schema-compat; G4 name takeover tested.
 - **Owner and effort:** one named engineer (the recommended 4th, Q69), who also owns `faustian-link` and `faustian-mcp`; ~6.5 PM across P0–P4. In the project, the stream is the item "CLI · `faustian` komutu…", with 14 epics under it. CLI work inside other streams carries the `cli` flag.
 
+## 12. Voice and connection (two new streams, 24 Dec 2026)
+
+*Details in Turkish: [14-sesli-mod-ve-baglanti-tr.md](14-sesli-mod-ve-baglanti-tr.md). Owner's rule: free methods only (plan/13, "Ek karar: yalnız ücretsiz yöntemler"). This section only adds; the text above is unchanged.*
+
+- **"Ses" stream (voice-first mode):** the owner wears a headset and speaks Turkish. Three priorities: (1) say what agents finished and what they need; (2) approve or reject permission cards by voice; (3) "tekrar sor" / "anlamadım" work in noise, unclear answers never act, and questions are never lost.
+  - **Shape:** one brain on the PC, `faustian-voice`, a hub client with the `voice` role. The PC headset and the phone are audio endpoints. All audio is processed on the device: Apple dictation or whisper.cpp, Vosk for the fixed answer set, and system voices. No cloud speech service.
+  - **Safety:** tiers T0–T3. T2 needs a read-back and a separate "evet". Voice cannot do T3 work or touch sensitive files; that work goes to the screen or the phone. No new owner questions.
+  - **Phases:** P0 voice spike S16, using what the v2 `feature/voice-prototype` branch learns. P1 brings the three priorities and safety on the PC. P2 adds speaking code, diffs and errors. P3 adds the phone endpoint.
+  - **Budgets:** B30–B37. B34 (zero wrong T2–T3 actions, lost questions and double notifications) is a G2 gate.
+  - **Effort:** ~5 PM.
+- **"Bağlantı" stream (a connection that never drops):** v2 betas get the encrypted WSS relay and session resume (`feature/never-drop`). v3 gets the iroh-based `faustian-net`: LAN, hole punching and n0's free relays, with the free Cloudflare Worker relay as a fallback.
+  - **Phases:** P0 iroh spike S17. P1 ports the v2 connection pack to the v3 hub, adds `resume` in protocol 4 and ships `faustian-net`. P2 brings iroh to the phone and sets up the free relay. P3 moves peers and voice transport to iroh and adds `EndpointId` to the QR code. P4 makes iroh the default.
+  - **Budgets:** B38–B40. B38 (zero lost events across a disconnect) is a G2 gate.
+  - **Effort:** ~3 PM.
+- **Total:** ~8 PM, so the plan grows from ~65 to ~73 PM, and the calendar grows ~1.5–2 months with 4 engineers. Cuts are listed in plan/14 §8 Q7 (~2.5 PM).
+- **In the project:** the stream items "Ses · …" (13 epics) and "Bağlantı · …" (9 epics). All are drafts, and none has started.
+
 ## Sources
 
 This document cites only the topic files; each of them lists its own primary sources (URLs) and the v2 files it read:

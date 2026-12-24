@@ -430,3 +430,20 @@ Kaynaklar: `plan/01` … `plan/10` ve 2. tur dosyaları `plan/11-cli-deep.md`, `
 > - Yayın için önce geçici bulut Mac; Mac mini yalnız P0 ölçümü kötüyse (§7 soru 68, R19).
 > - Çökme raporları Preview ve nightly dahil varsayılan kapalı, ilk çökmede bir kez sorulur (§7 soru 30).
 > - `faustian changes record` P3'te. Hub ajanı süreç ağacıyla tanır (P1, varsayılan açık). Preview yalnız sahibin imzalı etiketiyle, Preview ve Stable anahtarları ayrı.
+
+## 12. Ses ve Bağlantı (iki yeni akış, 24 Aralık 2026)
+
+*Ayrıntı: [14-sesli-mod-ve-baglanti-tr.md](14-sesli-mod-ve-baglanti-tr.md). Sahibin kuralı: yalnız ücretsiz yöntemler (13, "Ek karar"). Bu bölüm yalnız ekler; yukarıdaki metin değişmedi.*
+
+- **Ses akışı ("önce ses" kipi):** Sahip kulaklıkla Türkçe konuşur. Üç öncelik var: (1) ajan ne bitirdi, ne istiyor; (2) izin kartını sesle onayla ya da reddet; (3) "tekrar sor" ve "anlamadım" gürültüde de çalışır, belirsiz cevapla işlem yapılmaz, soru kaybolmaz.
+  - **Biçim:** PC'de tek beyin olan `faustian-voice` (hub'ın `voice` rollü istemcisi). Ses uçları PC kulaklığı ve telefondur. Ses cihazda işlenir: Apple dikte ya da whisper.cpp, sabit cevaplar için Vosk, sistem sesleri. Bulut ses servisi kullanılmaz.
+  - **Güvenlik:** T0–T3 katları. T2'de geri okuma ve ayrı bir "evet" gerekir. T3'ü ve hassas dosyaları ses yapamaz, iş ekrana ya da telefona bırakılır. Sahibe yeni soru yok.
+  - **Aşamalar:** P0'da S16 ses denemesi (v2'deki `feature/voice-prototype` dersleriyle). P1'de PC'de üç öncelik ve güvenlik. P2'de kodu ve farkı sesle anlatma. P3'te telefon ses ucu.
+  - **Bütçeler:** B30–B37. B34 (T2–T3'te yanlış işlem, kaybolan soru ve çift bildirim = 0) G2'de kesin kapı.
+  - **Emek:** ~5 ka.
+- **Bağlantı akışı (kopmayan bağlantı):** v2 betalarında şifreli WSS röle ve oturum sürdürme var (`feature/never-drop`). v3'te iroh tabanlı `faustian-net` gelir: LAN, delik açma, n0'ın ücretsiz röleleri. Cloudflare'in ücretsiz Worker rölesi yedekte kalır.
+  - **Aşamalar:** P0'da S17 iroh denemesi. P1'de v2 bağlantı paketi v3 hub'a taşınır, protokol 4'te `resume` gelir, `faustian-net` üretime çıkar. P2'de telefonda iroh ve ücretsiz röle düzeni. P3'te bilgisayarlar arası iroh, ses taşıması ve `EndpointId`. P4'te iroh varsayılan olur.
+  - **Bütçeler:** B38–B40. B38 (kopuşta kayıp olay 0) G2'de kesin kapı.
+  - **Emek:** ~3 ka.
+- **Toplam:** ~8 ka; plan ~65'ten ~73 ka'ya çıkar, 4 mühendisle takvim ~1,5–2 ay uzar. Kesilebilecekler 14 §8 S7'de (~2,5 ka).
+- **Projede:** "Ses · …" (13 madde) ve "Bağlantı · …" (9 madde) akış maddeleri. Hepsi taslak, hiçbiri başlamadı.

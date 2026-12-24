@@ -135,6 +135,22 @@ Budgets are for R-mac unless a column says otherwise. "Gate" values must hold at
 
 **Gates and targets (plan/12 §3):** B1–B18 are G2 gates as before, with B4 replaced by B4a, B4b and B4c (and B5 likewise). Of the new rows, **B19 (size and `chat list` latency), B22, B23 and B27 are G2 gates**; B20, B21, B24, B25, B26, B28 and B29 are targets, checked nightly and reported at every gate.
 
+**Voice and connection (plan/14 §6, added 24 Dec 2026).** Everything runs on free, on-device engines and free network paths (owner's rule, plan/13 "Ek karar: yalnız ücretsiz yöntemler"). Voice rows are measured by `faustian voice stats` and the nightly voice lane (stub agent + recorded Turkish utterances + café noise); connection rows by the network-switch rig (BAG-13 in v2, then the `faustian-net` bench).
+
+| # | Metric (exact definition) | v2 now | v3 value | Gate or target |
+|---|---|---|---|---|
+| B30 | **Finished → heard (PC):** hub `turn.end` timestamp → first audio sample in the headset | not built (v2 prototype measures it) | p50 ≤ 1.5 s, p95 ≤ 3 s | voice gate at end of P1 (added to G1) |
+| B31 | **Permission card → heard (PC):** `ask` event → first audio sample | not built | p50 ≤ 1.0 s, p95 ≤ 2.5 s | voice gate at end of P1 |
+| B32 | End of utterance → result: closed set ("onayla") / grammar command / optional LLM command | — | p95 ≤ 0.8 s / ≤ 1.8 s / ≤ 3 s | target |
+| B33 | Barge-in: owner starts speaking → TTS silent | — | ≤ 300 ms | target |
+| **B34** | **Voice safety:** wrong actions in T2–T3; lost questions (hub cards vs voice queue); the same item both spoken and sent as a phone notification | — | **0; 0; 0** (T1 wrong actions ≤ 1/1000) | **G2 gate** |
+| B35 | First-try command success on the recorded set: quiet / café noise at 5 dB SNR / with one "tekrar" | — | ≥ 90% / ≥ 75% / ≥ 97% | target; re-set from the P0 voice spike |
+| B36 | `faustian-voice` while waiting (VAD + Vosk): CPU / memory, STT model reported separately; with voice mode off | — | ≤ 3% of one core / ≤ 150 MB; not running | target (outside B13–B14: voice is opt-in) |
+| B37 | Phone endpoint: finished → heard | — | p95 ≤ 3.5 s | G3 gate |
+| **B38** | **Session resume:** 500 events produced during a 30 s disconnect arrive in order; a disconnect under 4 s leaves no trace on screen | updates lost; "offline" after ~15 s | **0 lost; no trace** | **G2 gate** |
+| B39 | Wi-Fi → cellular with the phone in the foreground: gap in streamed text (iroh / WSS relay); laptop wake → phone connected | 15+ s, often a full reconnect | ≤ 300 ms / ≤ 1.5 s; ≤ 5 s | G3 gate |
+| B40 | Voice transport: audible gap during a network switch (iroh / WSS relay) | — | ≤ 300 ms / ≤ 1.5 s | target |
+
 Why these numbers:
 - **B1 300 ms** is the owner's own target. A native app that shows a cached layout before it reads anything else can meet it: Zed claims "<1 s" with no method [Z1].
 - **B4 is split in three** (04-deep §5.1, Q1). Drawing immediately on input with CPU time `c` gives p95 ≈ c + 7.9 ms at 120 Hz and ≈ c + 15.8 ms at 60 Hz, because the frame still waits for the next vsync. So "p95 ≤ 10 ms to presented" can only hold at 120 Hz with `c` ≤ 2 ms (B4a, B4b), and no app can meet it on a 60 Hz panel; B4c states the 60 Hz bound honestly. The old "stretch ≤ 6 ms" and "Win/Linux ≤ 16 ms" values were below these floors and are dropped.

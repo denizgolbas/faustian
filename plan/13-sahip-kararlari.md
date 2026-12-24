@@ -86,3 +86,13 @@ Sahip, konum değişse de bağlantının kopmamasını istedi. Bu yüzden 23 (05
 - Önce altyapı gerektirmeyen "kopma görünmesin" paketi (ağ değişimini dinleme, adres yarışı, oturum sürdürme `seq/ack`, diskte giden kutusu) v2'ye gelir.
 - Röle için Cloudflare hesabı/dağıtımı sahibin hesabıyla yapılacağından, kurulum adımı sahibe bir kez sorulur.
 - v3 hedefi: iroh tabanlı `faustian-net` (ayrıntı: `arastirma-baglanti/01-kopmayan-baglanti.md`).
+
+## Ek karar: yalnız ücretsiz yöntemler (24 Aralık 2026)
+
+Sahip, sesli mod ve bağlantı için yalnız tamamen ücretsiz yöntemler istedi. Ücretli servis ya da ücretli plan gerektiren hiçbir şey seçilmez. Ayrıntı: `14-sesli-mod-ve-baglanti-tr.md`.
+- **Ses (STT):** yalnız cihazda. Apple dikte (`DictationTranscriber` / `SFSpeechRecognizer` tr-TR), ücretsiz modellerle whisper.cpp / faster-whisper, sabit cevap kümesi için Vosk.
+- **Ses (TTS):** yalnız sistem sesleri: macOS'ta Yelda, Windows ve Android'in yerleşik Türkçe sesleri. Piper tr_TR ve XTTS dağıtılmaz, çünkü lisansları ticari kullanıma kapalı.
+- **Kullanılmayanlar:** Soniox, Deepgram, Azure, ElevenLabs, OpenAI ve Gemini gerçek zamanlı API'leri. Bunlar belgelerde yalnız "kullanılmıyor" diye geçer.
+- **Bağlantı:** LAN, n0'ın ücretsiz açık iroh röleleri, Cloudflare ücretsiz katmanı (Workers Free, `workers.dev`). Ücretli iroh planı ya da ücretli VPS rölesi yok. Ücretsiz kota dolunca röle o gün durur, LAN ve iroh ile devam edilir (14 §5).
+- Araştırmadaki "ayda 5–19 $" ve "üretim röleleri" önerileri bu kararla düştü.
+- Bu karar ses ve bağlantı içindir. Yukarıdaki para kararları (37 bulut Mac, 44 4. mühendis) olduğu gibi durur; sahip aksini söylerse yeniden bakılır.
