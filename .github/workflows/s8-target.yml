@@ -24,8 +24,6 @@ on:
       tag: { type: string, required: true }
       release_id: { type: string, required: true }
       t0: { type: string, required: true }            # epoch seconds of the tag's run
-    secrets:
-      S8_TEST_FEED_KEY: { required: false }
 
 permissions:
   contents: read
@@ -246,6 +244,8 @@ jobs:
     needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The feed key is an environment secret of `release` (required reviewers).
+    environment: release
     permissions:
       contents: write
     steps:

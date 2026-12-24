@@ -7,8 +7,10 @@ name: s8-mac
 # rcodesign on ubuntu-latest and checked back on a Mac.
 #
 # Token scope: read-only by default; only each pool's `claim` job may write (s8-mac-pool.yml).
-# Secrets are passed by name, never inherited. All are optional; without the Apple ones the
-# run uses ad hoc / self-signed material and says so:
+# Secrets are NOT passed in from here and are not repository secrets: they are environment
+# secrets of the GitHub environment `release`, read only by the jobs that declare
+# `environment: release` (the pool's `sign` and `claim`, and `rcodesign` below). All are
+# optional; without the Apple ones the run uses ad hoc / self-signed material and says so:
 #   S8_TEST_FEED_KEY                               throwaway test feed key
 #   MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD         Developer ID Application certificate
 #   APPLE_API_KEY_P8_BASE64, APPLE_API_KEY_ID, APPLE_API_ISSUER   App Store Connect API key
@@ -42,13 +44,6 @@ jobs:
       pool: arm64
       runner: '"macos-15"'
       tag: ${{ inputs.tag || github.ref_name }}
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
-      MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
-      MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
   intel:
     permissions:
@@ -58,13 +53,6 @@ jobs:
       pool: intel
       runner: '"macos-15-intel"'
       tag: ${{ inputs.tag || github.ref_name }}
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
-      MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
-      MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
   self:
     if: vars.S8_SELF_POOL == '1'
@@ -75,13 +63,6 @@ jobs:
       pool: self
       runner: '["self-hosted", "macOS", "ARM64", "release"]'
       tag: ${{ inputs.tag || github.ref_name }}
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
-      MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
-      MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
-      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
   # REL-0.2: sign (and notarize, when the key is there) on Linux with rcodesign.
   rcodesign:
@@ -90,6 +71,12 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Signing material lives only in the `release` environment (required reviewers, tag rule).
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      can_notarize: ${{ steps.keys.outputs.can_notarize }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -107,6 +94,7 @@ jobs:
           tar -xzf "$f" --strip-components 1 -C "$RUNNER_TEMP" "apple-codesign-$v-x86_64-unknown-linux-musl/rcodesign"
           "$RUNNER_TEMP/rcodesign" --version
       - name: Sign, notarize and staple on Linux
+        id: keys
         env:
           MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -131,7 +119,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 20
     env:
-      S8_EXPECT_GATEKEEPER: ${{ (secrets.MAC_CERT_P12_BASE64 != '' && secrets.APPLE_API_KEY_P8_BASE64 != '') && '1' || '0' }}
+      S8_EXPECT_GATEKEEPER: ${{ needs.rcodesign.outputs.can_notarize }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

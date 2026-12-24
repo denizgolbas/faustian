@@ -35,6 +35,8 @@ Koşular (hepsi eski özel depoda, `denizgolbas/faustian-v3`): `s8-v0.0.1` (5161
 
 ### 3.1 Altı yapıt: kurulum ve açılış (koşu `s8-v0.0.1`)
 
+> **Kanıt durumu (inceleme düzeltmesi):** bu bölümdeki PASS sonuçları yazarın eski özel depodaki CI koşularından aktarılmıştır. O koşuların günlükleri, duman çıktıları ve WACK özeti **bu depoya ya da bu dala konmadı**; elimizde yalnız koşu numaraları var ve onlar eski depoda, bu inceleme ortamından açılamıyor. Dalda bu sonuçları destekleyen hiçbir dosya yok. Bu yüzden kabul kutusu **işaretsiz** bırakıldı (§7). Kutu, bir `s8-v*` koşusunun duman çıktıları ve WACK özeti `spikes/y92dkr/kanit/` altına (yollar kısaltılmış) konunca işaretlenebilir.
+
 | Hedef | Derleme koşucusu | Paketler | Duman testi (taze makine) | Sonuç |
 |---|---|---|---|---|
 | linux-x64 | ubuntu-22.04 (glibc 2.35) | tar.gz 13,0 MB, deb 9,4 MB | tar: ubuntu-24.04 koşucusu; deb: `ubuntu:22.04`, `ubuntu:24.04`, `debian:12` temiz kapsayıcıları | hepsi PASS |
@@ -183,9 +185,24 @@ Depo özel olduğu için barındırılan koşucular dakikayla ücretlenir (macOS
 | Gerçek kök anahtar (çevrimdışı üretilir, CI'a hiç girmez) ve sürüm anahtarı | sürüm anahtarı `feed` ortamına | Akış imzası |
 | Partner Center kimliği | `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` | Store paketi (REL-0.8, madde 2n1p85) |
 
-Üretimde bu sırlar depo sırrı olarak değil, `mac-signing` ve `feed` **ortamlarında** durmalı (08-deep §3.3). Deneme, sırlar yokken ad hoc / kendinden imzalı malzemeye düşer ve bunu günlükte söyler.
+Bu sırlar depo sırrı değil, **`release` adlı GitHub ortamının** (environment) sırları olmalı; iş akışları onları yalnız `environment: release` bildiren işlerde okur (aşağıya bakın). Deneme, sırlar yokken ad hoc / kendinden imzalı malzemeye düşer ve bunu günlükte söyler.
 
-**REL-0.2'den önce şart:** gerçek imza malzemesi, **zorunlu gözden geçireni olan bir ortama** (environment, "required reviewers") konmalı ve imza işi o ortamı istemeli. Depo herkese açık; depo düzeyindeki bir sır, o depoda etiket itebilen her iş akışına açıktır. Deneme bu ortamı kurmadı ve gerçek malzemeyle hiçbir şey koşturmadı.
+**Sırlar `release` ortamında (inceleme düzeltmesi).** Depo herkese açık; depo düzeyindeki bir sır, o depoda `s8-v*` etiketi itebilen herkesin (düzenlenmiş betiklerle) okuyabileceği bir sırdır. Bu yüzden imza ve noter sırlarının hepsi (`MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) ve akış imza anahtarı (`S8_TEST_FEED_KEY`) artık yalnız **`environment: release`** bildiren işlerde okunur:
+
+| İş | Dosya | Okuduğu sır |
+|---|---|---|
+| `sign` (Mac, havuz başına) | `s8-mac-pool.yml` | p12 + parola, API anahtarı (adım düzeyinde) |
+| `claim` (Linux, havuz başına) | `s8-mac-pool.yml` | `S8_TEST_FEED_KEY` |
+| `rcodesign` (Linux) | `s8-mac.yml` | p12 + parola, API anahtarı. Çıktısı yalnız "noter için anahtar var mı: 1/0"; `rcodesign-verify` bunu `needs` ile alır, sır görmez ve imzalı uygulamayı çalıştırırken sırra ulaşamaz. |
+| `publish` (Linux, hedef başına) | `s8-target.yml` | `S8_TEST_FEED_KEY` |
+
+Çağıran iş akışlarındaki (`s8-release.yml`, `s8-mac.yml`) `secrets:` aktarımları ve çağrılan iş akışlarındaki `secrets:` bildirimleri kaldırıldı; sırlar artık çağıranın depo sırrı bağlamından geçmiyor. İşlerin `permissions` değerleri değişmedi. Değişiklik **CI'da sınanmadı** (hiçbir iş akışı tetiklenmedi); YAML ayrıştırması geçti. Çağrılan iş akışındaki bir işin `environment` bildirip ortam sırlarını doğrudan okuması GitHub'ın belgelenmiş davranışıdır, ama ilk gerçek koşuda doğrulanmalı.
+
+**Gerçek anahtar eklenmeden ÖNCE depo ayarlarında açılması gereken iki ayar** (Settings → Environments → `release` ve Settings → Rules/Tags):
+1. **`release` ortamında "Required reviewers"** (en az bir kişi; mümkünse "Prevent self-review"). Sırlar bu ortama eklenir; onaysız hiçbir iş onları görmez. Not: ortamı bildiren her iş onay bekler (bir etiket koşusunda 2 `sign` + 2 `claim` + 1 `rcodesign` + 4 `publish` = 9 onay; GitHub bunları tek tıkla toplu onaylatır).
+2. **`s8-v*` için etiket koruması** (tag protection / tag ruleset): yalnız yetkili hesaplar bu kalıpta etiket oluşturabilsin. Aksi hâlde yazma izni olan biri etiketi kendi dalındaki düzenlenmiş betiklerle itebilir. Ek olarak ortamın "Deployment branches and tags" ayarı `s8-v*` etiketleriyle sınırlanmalıdır (üçüncü, isteğe bağlı kilit; `workflow_dispatch` için de geçerli).
+
+Bu iki ayar yapılmadan gerçek p12/p8 eklenmemeli. Deneme bu ayarları kurmadı, ortamı oluşturmadı ve gerçek malzemeyle hiçbir şey koşturmadı.
 
 Herkese açık depoda bugün gerçek imza sırları var (`MACOS_CERT_*`, `APPLE_NOTARY_*`; v2'nin yayın hattı için). Deneme iş akışları **bilerek başka adlar** okur (`MAC_CERT_*`, `APPLE_API_KEY_*`), `secrets: inherit` kullanmaz ve sırları adıyla geçirir; yani gerçek sırlar denemenin hiçbir işine ulaşmaz. REL-0.2 için gerçek sırları bu adlara bağlamak sahibin kararıdır ve ancak yukarıdaki ortam kurulduktan sonra yapılmalı.
 
@@ -204,8 +221,8 @@ Test anahtarları iki kez üretildi (özel depo için, sonra herkese açık depo
 
 | Ölçüt | Durum |
 |---|---|
-| Altı yapıt temiz makinelerde kuruluyor ve açılıyor | **Evet** (§3.1). macOS yapıtları ad hoc imzalıydı. |
-| MSIX WACK testini geçti | **Evet**, x64'te. arm64 koşucusunda WACK yok. |
+| Altı yapıt temiz makinelerde kuruluyor ve açılıyor | **İşaretsiz.** §3.1'deki sonuçlar eski özel depodaki koşu numaralarına dayanıyor; günlük/özet dosyası depoda yok (kanıt eklenince işaretlenir). macOS yapıtları ad hoc imzalıydı. |
+| MSIX WACK testini geçti | **Evet**, x64'te (eski özel depodaki koşu; kanıt dosyası bu dalda yok). arm64 koşucusunda WACK yok. |
 | Sürüm derleme süresi ölçüldü | **Evet**, altı hedef için soğuk (§3.6). |
 | T-0.7: paket başına duman betiği ve WACK çalıştırması | **Evet.** Snap betiği var ama snap'in kendisi henüz geçmedi. |
 | REL-0.1 | **Kısmen.** Eksikler: web görünümü yok; Linux/Windows akış yayını CI'da değil bu Mac'ten doğrulandı; 3 değil 2 Mac havuzu koştu (kendi Mac'imiz yok); 10 turluk yarış Linux işleriyle yapıldı; `finalize` v3 varsayılan dal olmadıkça hiç tetiklenmez (bulgu 6); yarışı her seferinde aynı havuz kazandı. |
@@ -246,7 +263,7 @@ Taşınmadan önce s8 iş akışları her adıma `contents: write` jetonu veriyo
 | Üçüncü taraf kodu çalıştıran işler yetkisiz | `build`, `smoke`, `snap`, `lint`, `tool`, Mac `build` ve `sign`, `rcodesign`: salt-okunur jeton, akış anahtarı yok, `persist-credentials: false`. |
 | Yazabilen işler yalnız kendi betiklerimizi çalıştırır | `plan` (taslağı açar), hedef başına `publish`, havuz başına `claim` (Linux). Derleme çıktısı hiçbir şeyi **çalıştırmazlar**: yapıtlar yalnız özetlenir ve yüklenir. |
 | Akış imzası derlenmiş araca muhtaç değil | `ci/feed-publish.sh` yalnız koşucunun python3 ve openssl'ini kullanır. `s8-rel verify` ayrı, salt-okunur `report` işinde koşar; böylece iki bağımsız uygulama aynı biçimde anlaşmış olur. |
-| Sırlar adıyla | `secrets: inherit` yok. Mac imza sırları yalnız `sign` işinin imza adımlarına girer; anahtarlık, derlenen uygulama çalıştırılmadan önce silinir. |
+| Sırlar adıyla | `secrets: inherit` yok. İmza ve akış sırları yalnız `environment: release` bildiren işlerde (§6) ve onların ilgili adımlarında okunur; anahtarlık, derlenen uygulama çalıştırılmadan önce silinir. |
 | Girdiler kabuğa ifade olarak girmez | `run:` içinde hiç `${{ }}` yok; girdiler `env:` ile geçer. Etiket/sürüm sonu sabitlenmiş düzenli ifadeyle denetlenir. |
 | Eylemler sabit | Bütün `uses:` satırları (resmî `actions/*` dahil) commit SHA'sına bağlı. |
 | Jeton diske yazılmaz | Akış dalına push `http.extraheader` ile yapılır, yalnız `refs/heads/s8-feed`'e. |
@@ -280,3 +297,11 @@ Herkese açık depodaki tek koşu (`s8-v0.0.3-cold`, 51622143425 ve 51622142691)
 3. **`notAfter` dizgi olarak karşılaştırılıyor** (`lib.rs`, `verify_chain`). `YYYY-MM-DD` biçimi bozuksa (ör. `2028-6-30` ya da boş) sonuç sessizce yanlış olur. Üretimde tarih ayrıştırılmalı, ayrışmayan anahtar reddedilmeli.
 4. **`entry.file` temizlenmiyor** (`main.rs`, `apply`). İmzalı akıştan gelen ad doğrudan `--dir` ile birleştiriliyor; `../` içeren bir ad dizinin dışını gösterebilir. İmza bunu sınırlıyor ama savunma tek katman kalmamalı: yalnız yalın dosya adı kabul edilmeli.
 5. İstemci saatine güveniliyor (`today()`); saat geri alınırsa süresi dolmuş anahtar geçerli görünür. Üretimde son görülen akış zamanı da saklanmalı.
+
+## 12. Lisans taraması (inceleme düzeltmesi)
+
+`spikes/y92dkr/deny.toml` eklendi: `spikes/s4/deny.toml` ile aynı izin listesi (MIT, Apache-2.0, BSD-2/3, ISC, Unicode-3.0, Unicode-DFS-2016, Zlib, CC0-1.0, Unlicense, MPL-2.0); listede olmayan her şey, GPL/AGPL/LGPL/SSPL ve lisanssız sandıklar dahil, reddedilir. CI: `s8-release.yml` içindeki `licences` işi `cargo deny --locked check licenses bans sources` koşar (etiket tetiklidir; bu iş akışı itmede ateşlenmez).
+
+**Yerel sonuç** (cargo-deny 0.22.3, bu Mac, `spikes/y92dkr/Cargo.lock`, GPUI 0.3.0 ağacı dahil, tüm özellikler): `licenses ok, bans ok, sources ok`. Envanter: MIT, Apache-2.0 (± LLVM istisnası), BSD-1/2/3, BSL-1.0, CC0-1.0, ISC, MIT-0, MPL-2.0, Unicode-3.0, Unlicense, Zlib, 0BSD. Listede GPL-2.0-only (`self_cell`) ve LGPL-2.1-or-later (`r-efi`) da görünür, ama ikisi de **VEYA** ifadesinin bir kolu (`Apache-2.0 OR GPL-2.0-only`; `MIT OR Apache-2.0 OR LGPL-2.1-or-later`); izinli kol seçildiği için kabul edildi, yani bu sandıklar GPL/LGPL altında kullanılmıyor. Yalnız-GPL/AGPL bağımlılık yok.
+
+**Güvenlik uyarıları (`advisories`) ayrı ve geçmedi:** `RUSTSEC-2026-0620`, `curve25519-dalek 4.1.3` (`ed25519-dalek 2.2.0` üzerinden `s8-rel`'e gelir); yalnız AVX-512 arka ucunu etkiler. Bu arka uç nightly/özel `--cfg` ya da `target-cpu=native` ister; hat kararlı sürümle ve bu bayraklar olmadan derliyor. `ed25519-dalek 2.2.0` `curve25519-dalek ^4` istediği için bu kilit dosyasında yükseltme yok. Bu yüzden CI kapısı yalnız lisans/yasak/kaynak denetimidir; uyarı ürün kilit dosyası yeniden kullanılmadan önce ele alınmalı (düzeltilmiş bir sürüme geçiş).

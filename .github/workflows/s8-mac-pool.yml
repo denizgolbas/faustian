@@ -17,13 +17,6 @@ on:
       pool: { type: string, required: true }     # arm64 | intel | self
       runner: { type: string, required: true }   # JSON: "macos-15" or ["self-hosted", …]
       tag: { type: string, required: true }
-    secrets:
-      S8_TEST_FEED_KEY: { required: false }
-      MAC_CERT_P12_BASE64: { required: false }
-      MAC_CERT_PASSWORD: { required: false }
-      APPLE_API_KEY_P8_BASE64: { required: false }
-      APPLE_API_KEY_ID: { required: false }
-      APPLE_API_ISSUER: { required: false }
 
 permissions:
   contents: read
@@ -151,6 +144,8 @@ jobs:
     if: needs.build.outputs.superseded != '1'
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: 120
+    # The Apple secrets are environment secrets of `release` (required reviewers).
+    environment: release
     permissions:
       contents: read
     env:
@@ -223,6 +218,8 @@ jobs:
     needs: sign
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The feed key is an environment secret of `release` (required reviewers).
+    environment: release
     permissions:
       contents: write
     steps:

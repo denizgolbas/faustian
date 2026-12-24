@@ -68,6 +68,23 @@ jobs:
           name: s8-rel-tool
           path: spikes/y92dkr/target/release/s8-rel
 
+  # Licence scan of the whole lockfile (GPUI 0.3.0 tree included): allow-list in deny.toml,
+  # so GPL/AGPL/LGPL-only crates fail. Read-only token, no secret. Advisories are not gated
+  # here (see RAPOR.md §licence): RUSTSEC-2026-0620 hits curve25519-dalek's AVX-512 backend,
+  # which this stable build does not enable.
+  licences:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (licences, bans, sources)
+        run: cargo deny --locked check licenses bans sources
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -88,8 +105,6 @@ jobs:
     permissions:
       contents: write   # the ceiling for the lane; only its `publish` job takes it
     uses: ./.github/workflows/s8-target.yml
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
     with:
       target: linux-x64
       triple: x86_64-unknown-linux-gnu
@@ -107,8 +122,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/s8-target.yml
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
     with:
       target: linux-arm64
       triple: aarch64-unknown-linux-gnu
@@ -126,8 +139,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/s8-target.yml
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
     with:
       target: win32-x64
       triple: x86_64-pc-windows-msvc
@@ -145,8 +156,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/s8-target.yml
-    secrets:
-      S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
     with:
       target: win32-arm64
       triple: aarch64-pc-windows-msvc
@@ -162,7 +171,7 @@ jobs:
   # Read-only wrap-up: check the published feed with the Rust verifier, print the job times.
   report:
     if: always()
-    needs: [tool, linux-x64, linux-arm64, win32-x64, win32-arm64, lint]
+    needs: [tool, linux-x64, linux-arm64, win32-x64, win32-arm64, lint, licences]
     runs-on: ubuntu-latest
     permissions:
       contents: read
