@@ -24,6 +24,9 @@ const devicesui = require('./devicesui');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
+const chattree = require('./chattree');
+const handover = require('./handover');
+const chatoutcome = require('./chatoutcome');
 const { HistoryPanel } = require('./history');
 const report = require('./report');
 const backup = require('./backup');
@@ -1295,6 +1298,87 @@ async function refreshChats(force = false) {
   }
 }
 
+/** Who started an open chat (chattree.js): an agent, and its open chat here if it is one. */
+const starterOf = (s) => chattree.starterOf(s, [...open.values()].map((o) => o.session), chats.parentOf);
+
+/** How many sub-tasks of a chat still run: the chats started under it at work, and its own background work. */
+const kidsRunning = (s) => chatoutcome.childrenRunning(s, [...open.values()].map((o) => o.session), (x) => starterOf(x).parent);
+
+/** The open chats that started a chat, its starter first and up the chain (never round in a loop). */
+function startersAbove(s) {
+  const out = [];
+  const seen = new Set([s.id]);
+  for (let up = starterOf(s).parent; up && !seen.has(up) && open.has(up); up = starterOf(open.get(up).session).parent) {
+    seen.add(up);
+    out.push(open.get(up).session);
+  }
+  return out;
+}
+
+/** Draws again the chats above a chat (their sub-task counts changed). */
+function redrawStarters(s) {
+  for (const up of startersAbove(s)) { up.onChange(); }
+}
+
+/** When an account's full usage limit opens again (ms), or null. */
+function resetsOf(accountId) {
+  const wins = (statuses.get(accountId) || {}).windows || [];
+  const full = wins.filter((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt).map((w) => Number(new Date(w.resetsAt)) || Number(w.resetsAt) || 0).filter(Boolean);
+  return full.length ? Math.max(...full) : null;
+}
+
+/** Where a chat's work stands (chatoutcome.js): "Bitti" only for work that finished. */
+const outcomeHere = (s) => chatoutcome.outcomeOf(s, { children: kidsRunning(s), resetsAt: resetsOf(s.account && s.account.id) });
+
+/**
+ * The finished signal (voice mode's "bitirdi"): held while the chat's sub-tasks run, given once
+ * when they are over (chatoutcome.js createSignals).
+ */
+const finishSignals = chatoutcome.createSignals({
+  children: kidsRunning,
+  isOpen: (s) => open.has(s.id),
+  fire: (s, reply, stop) => { if (voice) { voice.turnEnded(s, reply, stop, outcomeHere(s)); } },
+});
+
+/**
+ * "Devam et" on a chat that stopped half way: a message to go on, after reopening it from its id
+ * when its agent died.
+ */
+async function continueChat(context, session) {
+  const text = t('continueMsg');
+  if (session.state === 'failed' && session.sessionId) {
+    const { account, sessionId, cwd } = session;
+    const entry = open.get(session.id);
+    if (entry) { entry.panel.dispose(); }
+    const next = await resumeChat(context, account.id, sessionId, cwd);
+    if (next) { next.send(text); }
+    return;
+  }
+  if (session.state === 'idle') { session.send(text); }
+}
+
+/** True when the user wants every chat as a row of its own, agents' chats too (faustian.chats.flatList). */
+const flatChats = () => vscode.workspace.getConfiguration('faustian.chats').get('flatList', false) === true;
+
+/**
+ * Keeps who started a chat once both ids are known (chats.js noteParent), so the lists nest it
+ * after a restart too: called when a chat gets its id, for it and for the chats it started.
+ */
+function noteStarts(session) {
+  const sid = (x) => x.sessionId || x.reopening || '';
+  const by = session.startedBy;
+  if (by && sid(session)) {
+    const up = by.chat ? (open.get(by.chat) || {}).session : null;
+    if (up && sid(up)) { chats.noteParent(sid(session), sid(up), up.nickname); }
+    else if (!by.chat) { chats.noteParent(sid(session), '', by.name); }
+  }
+  if (!sid(session)) { return; }
+  for (const o of open.values()) {
+    const kid = o.session;
+    if (kid !== session && kid.startedBy && kid.startedBy.chat === session.id && sid(kid)) { chats.noteParent(sid(kid), sid(session), session.nickname); }
+  }
+}
+
 /** The open chat tab showing the given chat, if any. */
 const openChat = (sessionId) => [...open.values()].find((o) => o.session.sessionId === sessionId) || null;
 
@@ -1308,9 +1392,12 @@ function chatsState() {
     loading: listingChats,
     machines: machinesui.forChats(),
     accounts: accounts.map((a) => ({ id: a.id, who: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
+    // `parent`: the chat whose agent started it (chats.js parents), to fold it under that one; none when flat.
+    flat: flatChats(),
     chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
       const mine = used.get(c.sessionId) || null;
-      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), sleeping: sleepingIds.has(c.sessionId), mine };
+      const kept = chats.parentOf(c.sessionId);
+      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), sleeping: sleepingIds.has(c.sessionId), mine, ...(kept ? { parent: kept.parent, starter: kept.name } : {}) };
     }),
   };
 }
@@ -1950,6 +2037,28 @@ function transcriptOf(session) {
 }
 
 /**
+ * Chats handed over (handover.js): the old one closes once the new one has started and nothing of
+ * the old one waits for the user (faustian.chats.closeHandedOver, on by default).
+ */
+const handovers = handover.create({
+  isOpen: (s) => open.has(s.id),
+  close: (s) => { const entry = open.get(s.id); if (entry) { entry.panel.dispose(); } },
+  // What still keeps it: sub-tasks running under it, and a message typed in its box but not sent.
+  children: (s) => kidsRunning(s),
+  draft: (s) => { const entry = open.get(s.id); return !!(entry && entry.view && String(entry.view.draft || '').trim()); },
+  failed: (old, next) => { if (open.has(old.id)) { old.append({ kind: 'notice', text: t('handoverKept', next.nickname) }); } },
+  log,
+  enabled: () => vscode.workspace.getConfiguration('faustian.chats').get('closeHandedOver', true) !== false,
+});
+
+/** A handover's new chat opened: it links to the old one at its top, and the old one is to close. */
+function handedOver(old, next) {
+  handovers.handedOver(old, next);
+  const from = next.handedFrom;
+  next.append({ kind: 'notice', text: t('handedFrom', from.name, from.title || '—'), handedFrom: { name: from.name, title: from.title } });
+}
+
+/**
  * Hands a chat over to another account: a new chat opens in the same folder with that account and
  * starts from a handover. The handover is either written by the current agent (a summary, which
  * uses its account) or put together from the transcript (works even when that account is at its limit).
@@ -1968,7 +2077,7 @@ async function handOver(context, session, accountId) {
   if (!how) { return; }
   const begin = (handover) => {
     const next = startChat(context, account, session.cwd, t('handoverPrompt', TOOLS[session.account.tool].name, handover));
-    if (next) { session.append({ kind: 'notice', text: t('handoverDone', target, next.nickname) }); }
+    if (next) { session.append({ kind: 'notice', text: t('handoverDone', target, next.nickname) }); handedOver(session, next); }
   };
   if (!how.summary) { begin(transcriptOf(session)); return; }
   session.append({ kind: 'notice', text: t('handoverWriting', target) });
@@ -2011,7 +2120,7 @@ function handOverTranscript(context, session, accountId) {
   const account = loadAccounts().find((a) => a.id === accountId);
   if (!account) { return false; }
   const next = startChat(context, account, session.cwd, t('handoverPrompt', TOOLS[session.account.tool].name, transcriptOf(session)));
-  if (next) { session.append({ kind: 'notice', text: t('handoverDone', `${TOOLS[account.tool].name} · ${account.label}`, next.nickname) }); }
+  if (next) { session.append({ kind: 'notice', text: t('handoverDone', `${TOOLS[account.tool].name} · ${account.label}`, next.nickname) }); handedOver(session, next); }
   return !!next;
 }
 
@@ -2127,6 +2236,8 @@ function saveOpenChats() {
       queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
       links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
       autoApprove: !!x.autoApprove,
+      // Its turn was open: brought back after a quit or a crash, it says the work stopped half way.
+      ...(['running', 'permission'].includes(x.state) || (x.state === 'starting' && x.turnWasOpen) ? { turnOpen: true } : {}),
       ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
     }));
     try {
@@ -2173,6 +2284,17 @@ function closeGhostTabs(haveList) {
 }
 
 /**
+ * A chat brought back whose turn was open when Faustian quit or crashed: its last turn never ended,
+ * so it shows "Yarım kaldı" (chatoutcome.js), not done, until a new turn begins.
+ */
+function markInterrupted(session, e) {
+  if (!e || !e.turnOpen) { return; }
+  session.turnWasOpen = true;
+  session.lastStop = { reason: 'quit', at: Date.now() };
+  log('chat brought back half way', { nickname: session.nickname });
+}
+
+/**
  * Opens again the chats that were open when Faustian was closed, with their queues and the agents
  * they talked with. Chats the editor brought back itself are left as they are.
  */
@@ -2186,7 +2308,7 @@ function restoreOpenChats(context) {
     const there = e && e.sessionId && (openChat(e.sessionId) || [...open.values()].find((o) => o.session.reopening === e.sessionId));
     // Brought back by the editor already: its draft still comes from here (the editor's own copy
     // may be older, or missing).
-    if (there) { if (typeof e.draft === 'string') { giveDraft(there, e.draft); } back.push([e, there.session]); continue; }
+    if (there) { if (typeof e.draft === 'string') { giveDraft(there, e.draft); } markInterrupted(there.session, e); back.push([e, there.session]); continue; }
     const account = e && loadAccounts().find((a) => a.id === e.accountId);
     if (!account || !e.sessionId) { continue; }
     let command;
@@ -2200,6 +2322,7 @@ function restoreOpenChats(context) {
     if (typeof e.draft === 'string' && e.draft) { open.get(session.id).view = cleanView({ draft: e.draft, atBottom: true }); }
     log('chat brought back', { account: account.id, nickname: session.nickname, queued: session.queued.length });
     session.start(undefined, e.sessionId);
+    markInterrupted(session, e);
     back.push([e, session]);
   }
   for (const [e, session] of back) {
@@ -2291,7 +2414,13 @@ function attachPanel(context, session, panel) {
     previewMentionedFiles(reply, open.get(session.id));
     autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message }));
     workitems.turnEnded(session, reply);
-    if (voice) { voice.turnEnded(session, reply, stop); }
+    // A usage limit the agent told as an ordinary answer (Claude): the turn stopped on the limit.
+    if (stop === 'end_turn' && chatoutcome.limitAtEnd(reply, resetsOf(session.account && session.account.id) !== null)) {
+      session.lastStop = { reason: 'limit', at: Date.now(), why: String(reply || '').slice(0, 300) };
+      stop = 'limit';
+    }
+    // "Bitti" waits for the sub-tasks still running under it.
+    finishSignals.turnEnded(session, reply, stop);
   };
   // A card waiting for the owner is said and asked by voice when voice mode is on.
   session.onPermission = (item) => { if (voice) { voice.permission(session, item); } };
@@ -2299,6 +2428,8 @@ function attachPanel(context, session, panel) {
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
+    noteStarts(session);
+    handovers.changed(session);
     refreshChatViews();
     // A reopened chat finds its browser cards by its session (previewbrowser.js).
     if (preview && preview.browsers && frontChat() === open.get(session.id)) { syncPreview(); }
@@ -2349,11 +2480,22 @@ function attachPanel(context, session, panel) {
 
   let timer = null;
   let lastState = session.state;
+  let lastOwn = 0;
   const flush = (full) => {
     timer = null;
+    // An old chat of a handover waits for its own turn to end and for the new one to start.
+    handovers.changed(session);
+    // The chats that started this one, all the way up, count its work as their sub-tasks: they are
+    // drawn again when it starts or stops (its state, or its own background work), and a held "bitti" may go.
+    const own = chatoutcome.ownBackground(session);
+    if (session.state !== lastState || own !== lastOwn) { redrawStarters(session); }
+    lastOwn = own;
+    finishSignals.changed();
     // One round of changes goes to the tab and to every phone following this chat.
     const update = session.snapshot(full);
     update.meta.machine = machinesui.chipHere();
+    // Where its work stands once its turn is over (chatoutcome.js): sub-tasks, half way, the limit.
+    { const o = outcomeHere(session); update.meta.outcome = { key: o.key, children: o.children, resetsAt: o.resetsAt, text: chatoutcome.words(o, i18n.language()) }; }
     session.dirty.clear();
     if (ready) {
       // A new page (first shown, or shown again) gets the view it had: scroll, draft, open boxes.
@@ -2388,16 +2530,21 @@ function attachPanel(context, session, panel) {
 
   panel.webview.onDidReceiveMessage(async (m) => {
     if (m.type === 'ready') { ready = true; flush(true); return; }
-    if (m.type === 'view') { const entry = open.get(session.id); if (entry) { const had = entry.view && entry.view.draft; entry.view = cleanView(m); if ((had || '') !== entry.view.draft) { saveOpenChats(); } } return; }
+    if (m.type === 'view') { const entry = open.get(session.id); if (entry) { const had = entry.view && entry.view.draft; entry.view = cleanView(m); if ((had || '') !== entry.view.draft) { saveOpenChats(); handovers.changed(session); } } return; }
     if (m.type === 'rendered') { log('chat drawn', { chat: session.nickname, items: Number(m.items) || 0, drawn: Number(m.drawn) || 0, ms: Number(m.ms) || 0 }); return; }
     await chatAction(context, session, m, (text) => panel.webview.postMessage({ type: 'insert', text }));
   });
   panel.onDidDispose(() => {
+    // The chats above it count it no more: found before it leaves the open chats.
+    const above = startersAbove(session);
     session.close();
     agentLink.detach(session);
     open.delete(session.id);
     // The preview showed this chat: it lets go of its files (the chat in front, if any, shows its own).
     if (preview) { preview.forgetChat(session.id); syncPreview(); }
+    for (const up of above) { if (open.has(up.id)) { up.onChange(); } }
+    finishSignals.changed();
+    handovers.changed(session);
     remote.chatsChanged();
     saveOpenChats();
     syncTabColor();
@@ -2440,7 +2587,12 @@ async function chatAction(context, session, m, insert) {
     case 'unqueue': if (Number.isInteger(m.index) && m.index >= 0) { session.queued.splice(m.index, 1); session.onChange(); } break;
     case 'steerQueued': session.steerQueued(m.index); break;
     case 'link': toggleLink(session.id, m.peer); break;
-    case 'handover': handOver(context, session, m.account); break;
+    // From a turn stopped on the limit: from the transcript at once (the summary would need the full account).
+    case 'handover': if (m.transcript === true) { handOverTranscript(context, session, m.account); } else { handOver(context, session, m.account); } break;
+    // The chat this one took the work over from: opened again (or brought forward while it is open).
+    // "Devam et" on a turn cut off half way (chatoutcome.js).
+    case 'continueTurn': continueChat(context, session); break;
+    case 'openHandedFrom': { const f = session.handedFrom; if (f && f.sessionId) { resumeChat(context, f.accountId, f.sessionId, f.cwd); } break; }
     case 'openFile': openFile(session, m.path, m.line); break;
     case 'openDiff': openDiff(session, m.item, m.index); break;
     case 'showSubagent': showSubagent(session, m.item); break;
@@ -2566,6 +2718,10 @@ function shellSummary() {
       trail: tools.slice(-14).map(kindOf),
       subagents: ss.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
       ask: ask ? { item: ask.id, title: String(ask.title || '').slice(0, 120), detail: String(ask.detail || '').slice(0, 200) } : null,
+      // Where its work stands (chatoutcome.js): never "Bitti" while sub-tasks run, after a cut-off turn, or on the limit.
+      ...(() => { const o = outcomeHere(ss); return { outcome: o.key, childrenRunning: o.children, resetsAt: o.resetsAt, outcomeText: chatoutcome.words(o, 'tr') }; })(),
+      // Who started it (chattree.js): placed under its starter's row below.
+      ...(() => { const by = starterOf(ss); return { parent: by.parent, agent: by.agent, starter: by.name.slice(0, 40) }; })(),
     };
   });
   // Questions agents asked on work items (ITEM: ask, item.ask): Pano's SORU cards. Each names the
@@ -2586,6 +2742,10 @@ function shellSummary() {
     }
   }
   questions.sort((x, y) => (y.at || 0) - (x.at || 0));
+  // The owner's chats are the list; an agent's chats fold under the chat that started them, or go
+  // with the agents' chats whose starter is gone (chattree.js). The old flat list on request.
+  const placed = chattree.place(chatsNow, { flat: flatChats() });
+  chatsNow.forEach((c, i) => { const p = placed[i]; c.under = p.under; c.orphan = p.orphan; c.kids = p.kids || 0; c.kidsWaiting = p.kidsWaiting || 0; c.kidsRunning = p.kidsRunning || 0; c.starter = p.starter || c.starter; delete c.parent; });
   for (const c of chatsNow) { delete c.sessionId; }
   const accounts = loadAccounts().map((a) => {
     const status = statuses.get(a.id) || {};
@@ -2780,6 +2940,7 @@ function shellAjanlarDeps(context) {
     openPanel: (session) => openPanel(context, session),
     machines: () => machinesui.forChats(), startThere: (id) => machinesui.startThere(id),
     workitems: () => workitems.projects, itemAct: (name, node) => workitems.act(name, node),
+    continueChat: (session) => continueChat(context, session),
     pickHandOver: async (session) => {
       const pick = await vscode.window.showQuickPick(loadAccounts().filter((a) => a.id !== session.account.id).map((a) => ({ label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, id: a.id })), { placeHolder: t('chMoveAsk') });
       if (pick) { handOver(context, session, pick.id); }
@@ -2951,7 +3112,8 @@ function activate(context) {
   require('./shell/panels').register(shell, {
     context, log, t, home: HOME,
     accounts: () => accountsState().accounts, loadAccounts, toolName: (tool) => (TOOLS[tool] || {}).name || tool, toolColor: (tool) => TOOL_COLORS[tool] || '',
-    sessions: () => [...open.values()].map((o) => o.session), titleOf, nextName: nextNickname, summary: () => shellSummary(),
+    sessions: () => [...open.values()].map((o) => o.session), titleOf, nextName: nextNickname, summary: () => shellSummary(), starterOf, outcomeOf: outcomeHere, continueChat: (session) => continueChat(context, session),
+    pickHandOver: (session) => shellAjanlarDeps(context).pickHandOver(session),
     earlierChats: () => chats.all(loadAccounts().map((a) => a.id)), folders: () => projects.list(), workProjects: () => [...workitems.projects.values()],
     frontFolder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
     jobs: async () => { const r = await jobsWindow.request('jobs.list', {}, 5000); return r && r.ok && Array.isArray(r.data) ? r.data : []; },
@@ -3116,6 +3278,10 @@ function activate(context) {
     browse: (session, op, args) => agentPages.run({ id: session.id, sessionId: session.sessionId || '' }, op, args),
     // faustian reveal and faustian close: as the user brings the tab forward, or closes it.
     revealChat: (session) => shellOpenChat(session.id),
+    starterOf,
+    noteStarts,
+    flatChats,
+    outcomeOf: outcomeHere,
     closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
   });
   mcpClients.activate(context, { t, log, remote });
@@ -3198,6 +3364,7 @@ function activate(context) {
   voice.setEnabled(voiceSetting(), { quiet: true });
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.voice.enabled')) { voice.setEnabled(voiceSetting()); } }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.chats.flatList')) { refreshChatViews(); if (shell) { shell.refresh(); } if (remote && remote.chatsChanged) { remote.chatsChanged(); } } }),
     vscode.commands.registerCommand('faustian.voice.talk', () => {
       const r = voice.talk();
       if (r === 'off') { vscode.window.showInformationMessage(t(voice.supported() ? 'voiceOff' : 'voiceNotHere')); }

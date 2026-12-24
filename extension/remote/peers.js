@@ -1033,7 +1033,7 @@ function create(hub) {
     const mid = args.prompt ? newId() : null;
     if (mid) { s.theirMsgs.set(mid, { aid: String(args.aid || ''), targetKey: '', chain: null }); }
     const opts = Object.fromEntries(['model', 'effort', 'mode'].filter((k) => typeof args[k] === 'string' && args[k]).map((k) => [k, String(args[k]).slice(0, 200)]));
-    const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, ...opts, from: { kind: 'client', name: who.label, label: who.label }, ...(who.via === 'chat' ? { fromGroup: String(from.group || '') } : {}) }, Object.keys(opts).length ? 120000 : 30000);
+    const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, ...opts, from: { kind: 'client', name: who.label, label: who.label, ...(who.via === 'chat' || who.via === 'client' ? {} : { person: true }) }, ...(who.via === 'chat' ? { fromGroup: String(from.group || '') } : {}) }, Object.keys(opts).length ? 120000 : 30000);
     if (!answer.ok) { if (mid) { s.theirMsgs.delete(mid); } return answer; }
     const key = `${win.id}:${answer.data.chat}`;
     // A quick first reply may have gone back already.

@@ -115,7 +115,7 @@ function register(shell, deps) {
     return { chosen: chosen ? chosen.id : null, remembered: !!(chosen && chosen.id === pick) };
   }
 
-  function data() {
+  function data(arg) {
     const rows = c.accountRows(deps);
     const accounts = rows.map((a) => ({ id: a.id, tool: a.tool, toolName: a.toolName, label: a.label, name: a.name, color: a.color, used: a.used, read: a.windows.length > 0, full: a.full, signedIn: a.signedIn, plan: a.plan }));
     const folder = frontFolder();
@@ -126,6 +126,8 @@ function register(shell, deps) {
       here: c.str(os.hostname().replace(/\.local$/, ''), 40),
       nextName: c.str(deps.nextName ? deps.nextName() : '', 40),
       mac: process.platform === 'darwin',
+      // Opened with ⌘⇧P or F1: on its commands ('>'), as the editor's palette.
+      mode: arg === 'commands' ? 'commands' : '',
     };
   }
 

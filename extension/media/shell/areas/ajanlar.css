@@ -46,6 +46,20 @@
 .ajanlar.ajan .it:hover .x { display: grid; }
 .ajanlar.ajan .it .x:hover { color: var(--tx); }
 .ajanlar.ajan .inbox .empty { margin: 6px 12px; }
+/* An owner's chat's agents' chats (chattree.js): a folded row under it, and the chats indented when unfolded. */
+.ajanlar.ajan .fold { margin: 0 8px 2px 44px; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--tx3); font: inherit; font-size: 11.5px; display: flex; align-items: center; gap: 6px; width: calc(100% - 52px); text-align: left; cursor: pointer; }
+.ajanlar.ajan .fold:hover { background: var(--bg2); color: var(--tx2); }
+.ajanlar.ajan .fold.own { margin-left: 8px; width: calc(100% - 16px); padding: 7px 10px; font-size: 12.5px; color: var(--tx2); }
+.ajanlar.ajan .fold .chev { width: 10px; flex: none; }
+.ajanlar.ajan .fold .fl { min-width: 0; }
+.ajanlar.ajan .fold .cnt { color: var(--tx3); font-size: 11px; }
+.ajanlar.ajan .fold .fb { flex: none; font-size: 10.5px; padding: 1px 6px; border-radius: 9px; background: var(--bg3); }
+.ajanlar.ajan .fold .fb.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) 14%, transparent); }
+.ajanlar.ajan .fold .fb.run { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.ajanlar.ajan .it.kid { margin-left: 30px; padding-top: 6px; padding-bottom: 6px; }
+.ajanlar.ajan .it .l3 .onward { margin-left: auto; flex: none; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); border-radius: 6px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
+.ajanlar.ajan .it .l3 .onward:hover { background: var(--bg4); }
+.ajanlar.ajan .it .l4 { font-size: 11px; color: var(--tx3); margin-top: 2px; }
 .ajanlar.ajan .inbox .foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); flex: none; }
 .ajanlar.ajan .inbox .foot .btn { width: 100%; justify-content: center; height: 34px; }
 

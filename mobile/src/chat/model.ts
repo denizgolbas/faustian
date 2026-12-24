@@ -28,6 +28,8 @@ export interface Meta {
   sleeping?: boolean;
   waking?: boolean;
   restartable?: boolean;
+  /** Where its work stands once its turn is over (the computer's chatoutcome.js), with its words. */
+  outcome?: { key: string; children?: number; resetsAt?: number | null; text?: string } | null;
 }
 
 export interface Tool {

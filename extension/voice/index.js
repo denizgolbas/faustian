@@ -81,11 +81,11 @@ class VoiceMode {
   }
 
   /** A chat's turn ended (session.onTurnEnd): said once, or asked when it ends with a question. */
-  turnEnded(session, reply, stop) {
+  turnEnded(session, reply, stop, outcome) {
     if (!this.enabled) { return; }
     const users = session.items.filter((i) => i.kind === 'user');
     const last = users[users.length - 1];
-    const d = phrases.done({ nickname: session.nickname, message: last ? last.text : '', reply, stop, state: session.state });
+    const d = phrases.done({ nickname: session.nickname, message: last ? last.text : '', reply, stop, state: session.state, outcome });
     if (!d) { return; }
     if (d.kind !== 'question') { this.desk.tell({ text: d.text, core: d.core }); return; }
     this.desk.ask({ id: `${session.id}:turn:${users.length}`, kind: 'question', name: phrases.nameOf(session.nickname), text: d.text, core: d.core, tier: d.tier, session, users: users.length });

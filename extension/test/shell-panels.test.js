@@ -184,6 +184,39 @@ async function main() {
     check('⌘K again closes it', shell.layer === null);
   }
 
+  // ---- ⌘⇧P and F1: outside Kod the bar opens on its commands; anywhere in Kod VS Code's palette stays
+  {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const binds = pkg.contributes.keybindings;
+    const k = binds.find((b) => b.command === 'faustian.shell.commandBar' && b.key === 'ctrl+k');
+    const p = binds.find((b) => b.command === 'faustian.shell.commandBar' && b.key === 'ctrl+shift+p' && b.mac === 'cmd+shift+p');
+    const f1 = binds.find((b) => b.command === 'faustian.shell.commandBar' && b.key === 'f1');
+    check('⌘⇧P (Ctrl+Shift+P) opens the bar on its commands', !!p && p.args === 'commands', p);
+    check('F1 does the same', !!f1 && f1.args === 'commands' && !f1.mac, f1);
+    // The when clause as the editor reads it, for the cases that matter.
+    const when = (b, ctx) => !!b && new Function(...Object.keys(ctx).map((x) => x.replace(/\./g, '_')), `return ${b.when.replace(/faustian\.(\w+)/g, 'faustian_$1')};`)(...Object.values(ctx));
+    const ctx = (area, editor, term) => ({ 'faustian.shellOn': true, 'faustian.area': area, editorTextFocus: editor, terminalFocus: term });
+    for (const b of [p, f1]) {
+      check(`${b && b.key}: on outside Kod`, b && when(b, ctx('pano', false, false)) && when(b, ctx('ajanlar', false, false)));
+      // Anywhere in Kod (its editor, terminal, Explorer, SCM, Search, Settings, a webview) VS Code's own palette stays.
+      check(`${b && b.key}: in Kod it falls through to VS Code's palette, whatever has focus`, !when(b, ctx('kod', true, false)) && !when(b, ctx('kod', false, true)) && !when(b, ctx('kod', false, false)));
+      check(`${b && b.key}: off with the shell off`, !when(b, { ...ctx('pano', false, false), 'faustian.shellOn': false }));
+    }
+    const { shell } = await started();
+    const r = recorder();
+    shell.registerPanel('command', r.provider);
+    await shell.commandBar('commands');
+    check('the bar opens with the commands mode', shell.layer === 'command' && shell.layerArg === 'commands' && r.opened[0] === 'commands', r.opened);
+    await shell.commandBar('commands');
+    shell.onMessage({ type: 'commandBar', mode: 'commands' });
+    await sleep(20);
+    check('the page asks for it too (keys pressed in a chat\'s frame)', shell.layer === 'command' && shell.layerArg === 'commands');
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    check('a chat\'s frame passes ⌘⇧P and F1 on as the palette key', /k === 'f1'/.test(page) && /e\.shiftKey && !e\.altKey && k === 'p'/.test(page) && /key === 'palette'\) \{ FS\.commandBar\('commands'\)/.test(page));
+    const bar = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'command.js'), 'utf8');
+    check('the bar starts with > in the commands mode', /d\.mode === 'commands'\) \{ ui\.input\.value = '>'/.test(bar));
+  }
+
   // ---- the command bar's search
   {
     check('a Turkish word is folded', command.fold('İŞLER Çalıştır') === 'isler calistir');
@@ -261,6 +294,46 @@ async function main() {
     const r = d.items.find((x) => x.kind === 'review');
     check('a work item’s question waits in the bell', q && q.group === 'wait' && q.what === 'Hangi tabloyu kullanayım?' && q.title === 'Eşle işleri', q);
     check('ISO times become numbers', q && r && typeof r.time === 'number' && Math.abs(r.time - Date.parse(at)) < 5 && q.time === r.time, [q && q.time, r && r.time]);
+  }
+
+  // ---- the bell: a chat an agent started (folded in Ajanlar) still asks there, saying who started it
+  {
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: () => {} };
+    const ask = { kind: 'permission', id: 'p1', title: 'npm test çalıştırmak istiyor', time: Date.now(), options: [{ kind: 'allow_once' }] };
+    const kid = { id: 'k1', nickname: 'Deli Dursun', cwd: '/tmp/x', state: 'permission', items: [ask], account: DEMO[0], startedBy: { chat: 's0', name: 'Ada' } };
+    const failedKid = { id: 'k2', nickname: 'Uzun Temel', cwd: '/tmp/x', state: 'failed', items: [], account: DEMO[0], startedBy: { chat: 's0', name: 'Ada' } };
+    const starterOf = (s) => (s.startedBy ? { agent: true, parent: 's0', name: s.startedBy.name } : { agent: false, parent: '', name: '' });
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], starterOf, sessions: () => [{ id: 's0', nickname: 'Ada', cwd: '/tmp/x', state: 'idle', items: [], account: DEMO[0] }, kid, failedKid] }));
+    const d = provider.data();
+    const perm = d.items.find((x) => x.kind === 'perm');
+    const err = d.items.find((x) => x.kind === 'error');
+    check('a permission of an agent\'s chat is in the bell, with who started it', perm && perm.title === 'Deli Dursun' && /^↳ Ada başlattı · /.test(perm.meta), perm && perm.meta);
+    check('an agent\'s chat that failed is in the bell too', err && err.title === 'Uzun Temel' && /↳ Ada başlattı/.test(err.meta), err);
+  }
+
+  // ---- the bell: work that did not finish is said as such, never as done (chatoutcome.js)
+  {
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: () => {} };
+    const at = new Date(); at.setHours(at.getHours() + 2, 0, 0, 0);
+    const hm = `${String(at.getHours()).padStart(2, '0')}:00`;
+    const cut = { id: 'c1', nickname: 'Ada', cwd: '/tmp/x', state: 'idle', items: [{ kind: 'user', text: 'x', time: Date.now() }], account: DEMO[0] };
+    const lim = { id: 'c2', nickname: 'Hasan', cwd: '/tmp/x', state: 'idle', items: [{ kind: 'user', text: 'x', time: Date.now() }], account: DEMO[0] };
+    const outcomes = { c1: { key: 'interrupted' }, c2: { key: 'limit', resetsAt: at.getTime() } };
+    let continued = null;
+    const today = new Date().toISOString();
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], sessions: () => [cut, lim], outcomeOf: (s) => outcomes[s.id], continueChat: (s) => { continued = s.id; }, pickHandOver: () => {},
+      tokens: () => [{ at: today, chat: 'done-1', nickname: 'Bitiren', stop: 'end_turn' }, { at: today, chat: 'cut-1', nickname: 'Kesilen', stop: 'cancelled' }] }));
+    const d = provider.data();
+    const a = d.items.find((x) => x.id.startsWith('cut:'));
+    const b = d.items.find((x) => x.id.startsWith('lim-chat:'));
+    check('a chat cut off half way: "X yarım kaldı", with Devam et', a && a.what === 'Ada yarım kaldı' && a.tag === 'YARIM KALDI' && a.acts[0].label === 'Devam et', a);
+    check('a chat on the limit: "X\'in limiti doldu, HH:00\'de açılır", with another account', b && b.what === `Hasan'ın limiti doldu, ${hm}'de açılır` && b.acts[0].label === 'Başka hesapla devam et', b && b.what);
+    check('today\'s finished turns leave out the cancelled one', d.items.some((x) => x.kind === 'done' && x.title === 'Bitiren') && !d.items.some((x) => x.kind === 'done' && x.title === 'Kesilen'));
+    provider.onMessage({ op: 'act', ref: a.acts[0].ref });
+    await sleep(10);
+    check('Devam et goes on in the chat', continued === 'c1');
   }
 
   // ---- the bell: actions by one-shot refs, read and mute

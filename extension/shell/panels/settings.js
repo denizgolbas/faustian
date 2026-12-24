@@ -22,6 +22,7 @@ const CONTROLS = {
   preview: { key: 'faustian.autoPreview', kind: 'seg', options: [['off', 'Hiç'], ['media', 'Resim ve Markdown'], ['all', 'Her dosya']] },
   reach: { key: 'faustian.mcp.agents', kind: 'toggle' },
   mayStart: { key: 'faustian.mcp.agentsMayStart', kind: 'toggle' },
+  flatChats: { key: 'faustian.chats.flatList', kind: 'toggle' },
   updates: { key: 'faustian.checkForUpdates', kind: 'toggle' },
   quiet: { key: 'faustian.jobs.quietHours', kind: 'seg', options: [['', 'Kapalı'], ['22:00-07:00', '22:00–07:00'], ['23:00-08:00', '23:00–08:00']] },
   jobsAwake: { key: 'faustian.jobs.keepAwake', kind: 'toggle' },

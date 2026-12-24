@@ -65,6 +65,11 @@ body { display: flex; flex-direction: column; font-family: var(--vscode-font-fam
 
 /* Working row: the agent's mark turns, its words shimmer */
 .working { display: flex; gap: 9px; align-items: center; color: var(--muted); padding: 10px 0 4px; font-size: 12.5px; }
+/* A turn over with the work not (chatoutcome.js): half way, or on the limit, with the way on. */
+.tail.outcome { display: flex; gap: 9px; align-items: center; color: var(--muted); padding: 10px 0 4px; font-size: 12.5px; }
+.tail.outcome .btn { margin-left: 4px; }
+.tail.outcome.limit i { color: var(--vscode-errorForeground, #f48771); font-style: normal; }
+.tail.outcome.interrupted i { color: var(--vscode-editorWarning-foreground, #cca700); font-style: normal; }
 .working i { color: var(--accent); font-style: normal; font-weight: 700; animation: spin 2.4s linear infinite; display: inline-block; }
 .working span { background: linear-gradient(90deg, var(--faint) 0%, var(--faint) 40%, var(--fg) 50%, var(--faint) 60%, var(--faint) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 2.6s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

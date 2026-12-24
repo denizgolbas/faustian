@@ -26,7 +26,30 @@ const until = async (fn, ms = 5000) => { const end = Date.now() + ms; while (Dat
   const sub = s.items.find((i) => i.kind === 'subagent');
   check('a subagent that ran when the process died is not left running', sub && sub.state === 'failed', sub);
   check('the raw English error of the dead connection is not shown as well', !s.items.some((i) => i.kind === 'notice' && /The agent process exited$/.test(i.text)), s.items.filter((i) => i.kind === 'notice').map((i) => i.text));
+  // How the turn ended, for chatoutcome.js: the agent died mid-turn, never "Bitti".
+  const outcome = require('../chatoutcome');
+  check('the turn\'s end is kept: the agent exited', s.lastStop && s.lastStop.reason === 'exited', s.lastStop);
+  check('...which is "Yarım kaldı"', outcome.outcomeOf(s).key === 'interrupted', outcome.outcomeOf(s));
   try { s.connection.stop && s.connection.stop(); } catch { /* gone already */ }
+
+  // A turn that ends normally, one the agent ends with an error, and one in a limit's words.
+  const t = new AgentSession({ account: { id: 'demo', tool: 'claude', label: 'Demo' }, nickname: 'Cemal', cwd: __dirname, command: { executable: process.execPath, args: [stub], env: { ELECTRON_RUN_AS_NODE: '1' } } });
+  await t.start();
+  check('no turn yet: ready', outcome.outcomeOf(t).key === 'ready');
+  t.send('REPLY: Tamam');
+  await until(() => t.state === 'idle' && t.lastStop);
+  check('a turn that ended normally: done', t.lastStop.reason === 'end_turn' && outcome.outcomeOf(t).key === 'done', t.lastStop);
+  t.send('ERROR: socket hang up');
+  await until(() => t.state === 'idle' && t.lastStop);
+  check('an error ends it half way', t.lastStop.reason === 'error' && outcome.outcomeOf(t).key === 'interrupted', t.lastStop);
+  t.send('ERROR: Claude AI usage limit reached');
+  await until(() => t.state === 'idle' && t.lastStop);
+  check('the account\'s limit: limit, with when it opens', outcome.outcomeOf(t, { resetsAt: 123 }).key === 'limit' && outcome.outcomeOf(t, { resetsAt: 123 }).resetsAt === 123, t.lastStop);
+  t.send('REPLY: yine');
+  check('a new turn clears it while it runs', t.lastStop === null || t.state !== 'running');
+  await until(() => t.state === 'idle' && t.lastStop);
+  check('...and it ends done again', outcome.outcomeOf(t).key === 'done');
+  try { t.connection.stop && t.connection.stop(); } catch { /* gone already */ }
   console.log(`session exit: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((err) => { console.error(err); process.exit(1); });
