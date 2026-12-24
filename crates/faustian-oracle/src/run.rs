@@ -137,6 +137,9 @@ pub struct Evidence {
     pub noanswer: u32,
     /// Hub starts that were not redirected, by how they were made.
     pub unredirected: Vec<String>,
+    /// What a test asked of its hub that this hub cannot do (a `--require` for a non-Node hub).
+    #[serde(default)]
+    pub not_equivalent: Vec<String>,
 }
 
 impl Evidence {
@@ -157,6 +160,12 @@ impl Evidence {
             return Some(format!(
                 "hub started without the oracle: {}",
                 self.unredirected.join(", ")
+            ));
+        }
+        if !self.not_equivalent.is_empty() {
+            return Some(format!(
+                "not equivalent: the test asked its hub for {} (a non-Node hub cannot honour it)",
+                self.not_equivalent.join(", ")
             ));
         }
         if self.programs.is_empty() {
@@ -223,6 +232,10 @@ pub fn evidence(log: &str) -> Evidence {
                     .push(format!("{} {}", a.unwrap_or("-"), b.unwrap_or("(none)")))
             }
             Some("noanswer") => e.noanswer += 1,
+            Some("notequivalent") => {
+                e.not_equivalent
+                    .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
+            }
             Some("unredirected") => {
                 e.unredirected
                     .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
@@ -275,7 +288,8 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
     sandbox.apply(&mut cmd);
     match (&o.hub_bin, o.hub) {
         (Some(bin), Hub::Node | Hub::Rust) => {
-            cmd.env("FAUSTIAN_ORACLE_HUB", bin);
+            cmd.env("FAUSTIAN_ORACLE_HUB", bin)
+                .env("FAUSTIAN_ORACLE_HUB_KIND", o.hub.name());
         }
         _ => {
             cmd.env_remove("FAUSTIAN_ORACLE_HUB");
@@ -426,6 +440,14 @@ mod tests {
             "hub a.test.js 10 /bin/faustiand\nanswered a.test.js 10 node-sea\nunredirected a.test.js exec\n",
         );
         assert!(e.verdict("node-sea").unwrap().contains("exec"));
+    }
+
+    #[test]
+    fn a_hub_option_this_hub_cannot_honour_is_not_green() {
+        let e = evidence(
+            "hub a.test.js 10 /bin/r\nanswered a.test.js 10 rust\nnotequivalent a.test.js NODE_OPTIONS=--require \"/x/clock-behind.js\"\n",
+        );
+        assert!(e.verdict("rust").unwrap().starts_with("not equivalent"));
     }
 
     #[test]

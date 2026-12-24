@@ -15,6 +15,8 @@
 //   noanswer <test> <pid>                no ready hub.json within 30 s of that start
 //   (a start with neither line by the end of the run is "unaccounted": red as well)
 //   unredirected <test> <how>            a hub start the oracle could not redirect; the file is red
+//   notequivalent <test> <what>          the test asked the hub for something this hub cannot do
+//                                        (a --require for a non-Node hub); the file is not green
 //
 // Covered: spawn, execFile, fork, exec, spawnSync, execFileSync, execSync (any call whose command
 // or arguments name remote/hub.js). exec/execSync and shell:true take a command line, which is
@@ -31,7 +33,13 @@ if (!process.env.FAUSTIAN_ORACLE_TEST && process.argv[1] && /\.test\.js$/.test(p
 }
 const HUB = process.env.FAUSTIAN_ORACLE_HUB;
 const LOG = process.env.FAUSTIAN_ORACLE_LOG;
-const SELF = __filename;
+// Forward slashes: NODE_OPTIONS reads a backslash inside quotes as an escape (Windows).
+const SELF = __filename.split('\\').join('/');
+const KIND = process.env.FAUSTIAN_ORACLE_HUB_KIND || 'node';
+/** NODE_OPTIONS without the oracle's own --require (whatever the slashes or quotes). */
+function stripOurs(opts) {
+  return String(opts || '').replace(/--require[= ]\s*("[^"]*"|'[^']*'|\S+)/g, (m, p) => (norm(p.replace(/^["']|["']$/g, '')) === SELF ? '' : m)).replace(/\s+/g, ' ').trim();
+}
 const norm = (a) => String(a).split('\\').join('/');
 const isHubScript = (a) => typeof a === 'string' && norm(a).endsWith('remote/hub.js');
 const namesHub = (s) => typeof s === 'string' && /remote[\\/]+hub\.js/.test(s);
@@ -52,8 +60,7 @@ function withOracle(env) {
   for (const k of ['FAUSTIAN_ORACLE_HUB', 'FAUSTIAN_ORACLE_LOG', 'FAUSTIAN_ORACLE_TEST']) {
     if (out[k] === undefined && process.env[k] !== undefined) { out[k] = process.env[k]; }
   }
-  const opts = out.NODE_OPTIONS || '';
-  if (!opts.includes(SELF)) { out.NODE_OPTIONS = `${opts} --require "${SELF}"`.trim(); }
+  out.NODE_OPTIONS = `${stripOurs(out.NODE_OPTIONS)} --require "${SELF}"`.trim();
   return out;
 }
 
@@ -71,6 +78,21 @@ const t = setInterval(() => {
   if (line) { clearInterval(t); try { fs.appendFileSync(logFile, line + '\\n'); } catch {} }
 }, 50);
 `;
+
+/**
+ * The env a redirected hub gets: the test's own, without the oracle's preload. What else the test
+ * put in NODE_OPTIONS (mcp-agents: --require fixtures/clock-behind.js) is kept for a Node hub; a
+ * non-Node hub cannot honour it, so the start is logged `notequivalent` and the file is not green.
+ */
+function hubEnv(test, given) {
+  const env = { ...(given || process.env) };
+  const rest = stripOurs(env.NODE_OPTIONS);
+  if (!rest) { delete env.NODE_OPTIONS; return env; }
+  if (KIND === 'node') { env.NODE_OPTIONS = rest; return env; }
+  delete env.NODE_OPTIONS;
+  log(`notequivalent ${test} NODE_OPTIONS=${rest}`);
+  return env;
+}
 
 /** Watches the HOME a redirected hub was given for hub.json state ready, and logs who it names. */
 function watchAnswer(test, pid, env) {
@@ -129,9 +151,8 @@ for (const name of ['spawn', 'execFile', 'spawnSync', 'execFileSync']) {
     }
     if (!HUB) { log(`hub ${test} - ${command}`); return passThrough(orig, this, rebuild(command, args, opts, more, childEnv)); }
     if (opts && opts.shell) { log(`unredirected ${test} ${name}-shell`); return passThrough(orig, this, rebuild(command, args, opts, more, childEnv)); }
-    // The hub binary is not this Node: keep the preload out of its environment (a SEA would load it).
-    const env = { ...((opts && opts.env) || process.env) };
-    delete env.NODE_OPTIONS;
+    // Keep the preload out of the hub (a SEA would load it); keep what the test asked for.
+    const env = hubEnv(test, opts && opts.env);
     const child = passThrough(orig, this, [HUB, list.slice(1), { ...(opts || {}), env }, ...more]);
     const pid = child && child.pid;
     log(`hub ${test} ${pid || '-'} ${HUB}`);
@@ -151,8 +172,7 @@ cp.fork = function oracleFork(modulePath, args, options) {
     const o = { ...(opts || {}), env: withOracle(opts && opts.env) };
     return passThrough(origFork, this, Array.isArray(args) ? [modulePath, args, o] : [modulePath, o]);
   }
-  const env = { ...((opts && opts.env) || process.env) };
-  delete env.NODE_OPTIONS;
+  const env = hubEnv(test, opts && opts.env);
   const stdio = opts && opts.silent ? 'pipe' : Array.isArray(opts && opts.stdio) ? opts.stdio.filter((x) => x !== 'ipc') : (opts && opts.stdio) || 'inherit';
   const child = passThrough(ORIG.spawn, this, [HUB, list, { cwd: opts && opts.cwd, detached: opts && opts.detached, env, stdio }]);
   log(`hub ${test} ${child.pid || '-'} ${HUB}`);

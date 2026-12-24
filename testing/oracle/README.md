@@ -88,6 +88,8 @@ Bir dosyanın node ya da rust için yeşil sayılması için testlerinin geçmes
    v2'nin hub'ı `hub.json` yazmaz, yani onun cevabı hiçbir zaman kanıt sayılmaz.
 3. **Her başlatmanın bir cevap satırı olmalı.** 30 sn içinde cevap gelmeyen ya da koşu sonunda hiç satırı olmayan başlatma da kırmızıdır. Başlatan süreç erken çıkabilir; örneğin `jobs/tick.js` hub'ı ayrık başlatıp hemen çıkar. Bu durumda bekleme işini preload'suz, ayrık küçük bir izleyici devralır.
 
+4. **Testin hub'dan istediği hub'a ulaşmalı.** Preload yalnız kendi `--require`'ını çıkarır; testin `NODE_OPTIONS`'ındaki gerisi Node hub'ına geçer. Örnek: `mcp-agents.test.js` hub'ı `--require fixtures/clock-behind.js` ile başlatır, yani hub'ın saati 50 ms geri kalır. SEA bunu yükler, bu ölçüldü. Node olmayan bir hub (Rust) `--require` yerine getiremez. O zaman başlatma `notequivalent` diye yazılır, dosya yeşil sayılmaz ve rust'ta notuyla iletim tablosuna girer. `tests/hub_options.rs` her iki durumu da sınar.
+
 Kanıt, `oracle report --json` çıktısının `proof` alanında dosya başına yazılır: başlatma sayısı, ikili, `pid build` çiftleri, cevapsız başlatmalar ve yönlendirilmeyen başlatmalar. Sarılamayan yollar `unwrapped_paths` alanında adlarıyla listelenir.
 
 Bu kuralların düşebildiğini `tests/cannot_be_fooled.rs` gösterir. Sahte bir v2 ağacına ve sahte bir hub'a karşı gerçek `oracle run` koşulur:

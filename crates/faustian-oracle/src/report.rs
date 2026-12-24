@@ -60,6 +60,7 @@ pub struct ProofLine {
     pub answered: Vec<String>,
     pub noanswer: u32,
     pub unredirected: Vec<String>,
+    pub not_equivalent: Vec<String>,
 }
 
 /// Ways a hub could start that the preload does not rewrite. Each one, when it happens, is logged
@@ -128,6 +129,7 @@ pub fn build(
                     answered: f.evidence.answered.clone(),
                     noanswer: f.evidence.noanswer,
                     unredirected: f.evidence.unredirected.clone(),
+                    not_equivalent: f.evidence.not_equivalent.clone(),
                 });
             }
         }
