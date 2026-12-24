@@ -136,7 +136,7 @@ v3'te hub'ın işi (isteği almaktan cevabı şifreleyip yollamaya): ortanca 3,0
 - `welcome.schema` = `ops.json`'ın sha256'sı (üretiliyor, `faustian_proto::SCHEMA_HASH`); hub tarafında henüz kullanılmıyor.
 - Rust hub'ında `Transcript`'in gerçek hâli (bu JS prototip), `chat.delta` olayının telefonda uygulanması.
 - Gerçek telefonla HUB-04'ün üçüncü parçası (§3).
-- CI: `schema.yml` yalnız Linux. `crates/**` değiştiği için mevcut `crates.yml` de üç işletim sisteminde koşuyor; `faustian-proto` platformdan bağımsız.
+- CI: `schema.yml` yalnız Linux. `crates/**` değiştiği için mevcut `crates.yml` de üç işletim sisteminde koşuyor; `faustian-proto` platformdan bağımsız. PR #140'ta `clippy + test windows-2025` bu PR'dan olmayan bir hatayla düşüyor: `crates/faustian-v2home/tests/inventory.rs:435`'te yalnız Unix'te kullanılan `dir` değişkeni (#136 ile geldi). O dosya başka bir maddenin, dokunmadım.
 
 ## Yeniden üretmek
 
