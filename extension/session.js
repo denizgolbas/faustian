@@ -238,9 +238,14 @@ class AgentSession {
     const set = (id, value) => this.setOption(id, value);
     const options = () => this.options;
     if (asked) {
-      // An explicit model wins over the default; the default model still goes with an asked effort only.
-      const wanted = { ...(asked.model ? {} : { model: own.model }), ...asked };
-      const result = await modes.applyChoices(wanted, { options, set, automatic: !!asked.automatic });
+      // The account's defaults for what was not asked go first, as best they can: one the tool no
+      // longer offers is said in the chat and never fails what was asked for.
+      const rest = { model: asked.model ? undefined : own.model, effort: asked.effort ? undefined : own.effort };
+      if (rest.model || rest.effort) {
+        const own2 = await modes.applyChoices(rest, { options, set, automatic: false });
+        if (!own2.ok) { this.append({ kind: 'notice', text: t('defaultModelMissing', own2.error) }); }
+      }
+      const result = await modes.applyChoices(asked, { options, set, automatic: !!asked.automatic });
       if (result.ok && Object.keys(result.applied).length) { AgentSession.log('start options set', { chat: this.nickname, ...result.applied }); }
       this.startOptionsDone(result);
       return;

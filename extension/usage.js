@@ -387,7 +387,7 @@ async function grok(account, s, opts) {
 /**
  * OpenCode keeps one sign-in per model provider in `auth.json` in its data folder (for a separate
  * account: the `opencode` folder inside the account directory, which is its XDG_DATA_HOME). It runs
- * without any sign-in too, on its free models; with no key the card is not signed in, but usable. A key saved for
+ * without any sign-in too, on its free models, so with no key it counts as ready. A key saved for
  * OpenCode Zen (the `opencode` provider) is used for every Zen model, the free ones too: a key Zen
  * refuses makes every turn fail with "Invalid credential", so such a card is not signed in.
  * @param {{force?: boolean, fetch?: typeof fetch}} [opts] `fetch`: tests only.
@@ -396,9 +396,9 @@ async function opencode(account, s, opts = {}) {
   const dir = account.isDefault ? account.directory : path.join(account.directory, 'opencode');
   const auth = readJSON(path.join(dir, 'auth.json')) || {};
   const providers = Object.keys(auth);
-  // No provider signed in (a card whose sign-in never finished, or every key logged out): not signed
-  // in, though the free models still run; the note says so.
-  s.auth = providers.length ? 'ok' : 'missing';
+  // No provider signed in (a card whose sign-in never finished, or every key logged out): still usable
+  // on the free models, so ready; the note says free models only. Only a key Zen refuses (below) is not.
+  s.auth = 'ok';
   s.empty = providers.length === 0;
   s.plan = providers.length > 3 ? `${providers.slice(0, 3).join(', ')} +${providers.length - 3}` : providers.join(', ') || null;
   // Each provider bills on its own; OpenCode has no overall limit to show.

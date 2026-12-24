@@ -67,6 +67,16 @@ async function sessions() {
   ({ s } = fake({ id: 'd', tool: 'deepseek', defaultModel: 'opencode/big-pickle' }, OPENCODE));
   await s.applyStartOptions(false);
   check('...not for a chat continued (it keeps its own)', s.options[0].current === 'deepseek/deepseek-flash');
+  // A stale default never fails what was asked for: it is said in the chat and left.
+  const stale = fake({ id: 'd', tool: 'deepseek', defaultModel: 'opencode/gone-model' }, OPENCODE);
+  const onlyMode = stale.s.startWith({ mode: 'plan' });
+  await stale.s.applyStartOptions(true);
+  const r2 = await onlyMode;
+  check('a start asking only for a mode, with a stale default model: the mode is set, the start not refused', r2.ok && stale.s.options[1].current === 'plan' && stale.notices.length === 1 && /gone-model/.test(stale.notices[0]), [r2, stale.notices]);
+  const both = fake({ id: 'd', tool: 'deepseek', defaultModel: 'opencode/big-pickle' }, OPENCODE);
+  const modeToo = both.s.startWith({ mode: 'plan' });
+  await both.s.applyStartOptions(true);
+  check('...a default model still offered goes with an asked mode', (await modeToo).ok && both.s.options[0].current === 'opencode/big-pickle' && both.s.options[1].current === 'plan' && both.notices.length === 0, both.notices);
   const gone = fake({ id: 'd', tool: 'deepseek', defaultModel: 'opencode/gone-model' }, OPENCODE);
   await gone.s.applyStartOptions(true);
   check('a default the tool no longer offers: said in the chat, the chat still opens', gone.notices.length === 1 && /gone-model/.test(gone.notices[0]) && gone.s.options[0].current === 'deepseek/deepseek-flash', gone.notices);

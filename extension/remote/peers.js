@@ -1389,7 +1389,9 @@ function create(hub) {
     if (!a.ok) { if (msg) { hub.mcpHub.messages.delete(msg.id); s.sent.delete(msg.id); } return a; }
     const key = `${l.id}:${a.data.chat}`;
     if (msg && !s.sent.has(msg.id) && !msg.done) { s.sent.set(msg.id, msg); }
-    const result = { chat: key, key, nickname: a.data.nickname, account: a.data.account, folder: a.data.folder, ...(a.data.options ? { options: a.data.options } : {}), machine: { id: l.id, name: l.name } };
+    // An older Faustian there takes no model, effort or mode and says nothing of them: the caller is told.
+    const unapplied = Object.keys(opts).length && !a.data.options ? { warning: `${l.name} runs an older Faustian that did not apply ${Object.keys(opts).join(', ')}; the agent started on its account's own settings` } : {};
+    const result = { chat: key, key, nickname: a.data.nickname, account: a.data.account, folder: a.data.folder, ...(a.data.options ? { options: a.data.options } : {}), ...unapplied, machine: { id: l.id, name: l.name } };
     if (caller.kind === 'chat') { s.crossLinks.add(`${a.data.chat}>${caller.key}`); }
     if (!msg) { return { ok: true, data: result }; }
     msg.to = key;
