@@ -2,7 +2,7 @@
 // v2.export Link operation that reaches it through the hub and a window). Tried in a scratch home
 // shaped like Faustian 2's: the files that go into ~/.faustian/export/<time>/ and the ones that do
 // not (agent sign-ins, hub keys, caches), byte-identical copies with hashes in export.json, the
-// open chats written first, the tunnel token only after consent (asked only when there is a token),
+// open chats written first, the tunnel token and mcp.json (it can carry keys) only after consent (asked only when there is one), mcp.json named in leftOut when not,
 // owner-only modes, a folder that is whole or not there, links not followed, nothing of Faustian 2's
 // own changed, and the operation through a real hub, a window and the user's terminal.
 // Run: node test/export-v3.test.js
@@ -59,8 +59,8 @@ put('bin/faustian-mcp', '#!/bin/sh'); put('adapters/node_modules/x/index.js', 'x
 if (!win32) { fs.symlinkSync(path.join(DATA, 'accounts'), path.join(DATA, 'logos', 'to-accounts')); fs.symlinkSync(path.join(DATA, 'accounts.json'), path.join(DATA, 'usage', 'link.jsonl')); }
 const before = treeHash(DATA);
 
-const MUST = ['accounts.json', 'hidden.json', 'defaults.json', 'projects.json', 'mcp.json', 'open-chats.json', 'logos/claude.svg', 'usage/2026-12.jsonl', 'usage/chats.jsonl', 'jobs/morning.json', 'jobs/state.json', 'jobs/settings.json', 'jobs/runs.jsonl', 'projects/p1/project.json', 'projects/p1/items/a1.md', 'projects/p1/runtime.json', 'docker/state.json', 'devices/state.json'];
-const NEVER = ['accounts/claude-work/.credentials.json', 'remote/key.json', 'remote/devices.json', 'remote/clients.json', 'remote/machines.json', 'remote/hub.log', 'usage/usage.db', 'usage/usage.db-wal', 'usage/usage.db-shm', 'usage-cache.json', 'chats.json', 'jobs/quota.json', 'jobs/tick.log', 'jobs/alarm-task.xml', 'jobs/runs/morning/20261201-090000-ab12cd.json', 'jobs/runs/morning/transcript-x.jsonl', 'jobs/owners.json', 'jobs/morning.json.1.2.tmp', 'devices/shims/adb', 'devices/derived/x/y', 'bin/faustian-mcp', 'adapters/node_modules/x/index.js', 'browser/c/Default/Cookies', 'backups/old.zip', 'faustian.log', 'worktrees/w/file'];
+const MUST = ['accounts.json', 'hidden.json', 'defaults.json', 'projects.json', 'open-chats.json', 'logos/claude.svg', 'usage/2026-12.jsonl', 'usage/chats.jsonl', 'jobs/morning.json', 'jobs/state.json', 'jobs/settings.json', 'jobs/runs.jsonl', 'projects/p1/project.json', 'projects/p1/items/a1.md', 'projects/p1/runtime.json', 'docker/state.json', 'devices/state.json'];
+const NEVER = ['accounts/claude-work/.credentials.json', 'remote/key.json', 'remote/devices.json', 'remote/clients.json', 'remote/machines.json', 'remote/hub.log', 'mcp.json', 'usage/usage.db', 'usage/usage.db-wal', 'usage/usage.db-shm', 'usage-cache.json', 'chats.json', 'jobs/quota.json', 'jobs/tick.log', 'jobs/alarm-task.xml', 'jobs/runs/morning/20261201-090000-ab12cd.json', 'jobs/runs/morning/transcript-x.jsonl', 'jobs/owners.json', 'jobs/morning.json.1.2.tmp', 'devices/shims/adb', 'devices/derived/x/y', 'bin/faustian-mcp', 'adapters/node_modules/x/index.js', 'browser/c/Default/Cookies', 'backups/old.zip', 'faustian.log', 'worktrees/w/file'];
 const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8);
 
 (async () => {
@@ -81,33 +81,54 @@ const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8);
   const manifest = JSON.parse(fs.readFileSync(path.join(r.dir, 'export.json'), 'utf8'));
   check('export.json: version, time, every file with its size and hash', manifest.v === 1 && manifest.app === 'faustian2' && manifest.version === '2.0.0-beta.21' && manifest.createdAt === now.toISOString() && manifest.files.length === r.files && manifest.files.every((e) => sha(path.join(r.dir, e.path)) === e.sha256 && fs.statSync(path.join(r.dir, e.path)).size === e.bytes), manifest.files.length);
   // What was left out is named, so that nothing is missing silently; every name is a real thing in this home.
-  check('export.json names what was left out, each with why', Array.isArray(manifest.leftOut) && manifest.leftOut.length === exporter.LEFT_OUT.length && manifest.leftOut.every((l) => l.path && l.why.length > 10 && typeof l.present === 'boolean'), manifest.leftOut);
+  check('export.json names what was left out, each with why', Array.isArray(manifest.leftOut) && manifest.leftOut.length === exporter.LEFT_OUT.length + 1 && manifest.leftOut.every((l) => l.path && l.why.length > 10 && typeof l.present === 'boolean'), manifest.leftOut);
   const named = (p) => manifest.leftOut.find((l) => l.path === p);
   check('...the hub key, remote/*, accounts/, the caches and the jobs\' runs/ are named', ['remote/key.json', 'remote/devices.json', 'remote/machines.json', 'remote/clients.json', 'accounts/', 'usage/usage.db', 'usage-cache.json', 'chats.json', 'jobs/runs/'].every((p) => named(p)));
   check('...and what this home has is said to be present, and not copied', named('remote/key.json').present && named('accounts/').present && named('jobs/runs/').present && NEVER.every((f) => !manifest.files.some((e) => e.path === f)));
   check('nothing in the files list is also left out', manifest.files.every((e) => !manifest.leftOut.some((l) => e.path === l.path || (l.path.endsWith('/') && e.path.startsWith(l.path)))), manifest.files.filter((e) => manifest.leftOut.some((l) => e.path === l.path || (l.path.endsWith('/') && e.path.startsWith(l.path)))));
-  check('export.json says no token was asked about, since there was none', manifest.secrets === 'none' && r.secrets === 'none');
+  check('export.json says the secrets were not included (mcp.json is there, and nobody was asked)', manifest.secrets === 'declined' && r.secrets === 'declined');
   check('links were not followed, and are listed as skipped', win32 || (manifest.skipped.some((s) => s.path === 'logos/to-accounts') && manifest.skipped.some((s) => s.path === 'usage/link.jsonl') && !fs.existsSync(path.join(r.dir, 'logos', 'to-accounts')) && !fs.existsSync(path.join(r.dir, 'usage', 'link.jsonl'))), manifest.skipped);
-  check('the files are owner-only', win32 || (modeOf(r.dir) === '700' && modeOf(path.join(r.dir, 'mcp.json')) === '600' && modeOf(path.join(r.dir, 'usage', '2026-12.jsonl')) === '600' && modeOf(path.join(r.dir, 'export.json')) === '600'));
+  check('the files are owner-only', win32 || (modeOf(r.dir) === '700' && modeOf(path.join(r.dir, 'accounts.json')) === '600' && modeOf(path.join(r.dir, 'usage', '2026-12.jsonl')) === '600' && modeOf(path.join(r.dir, 'export.json')) === '600'));
   const after = treeHash(DATA);
   const changed = Object.keys({ ...before, ...after }).filter((f) => before[f] !== after[f]);
   check('nothing of Faustian 2\'s own changed, except the open chats the flush wrote', JSON.stringify(changed) === '["open-chats.json"]', changed);
   check('no half-made folder is left', fs.readdirSync(path.join(DATA, 'export')).every((n) => !n.endsWith('.part')));
 
-  // ---- the token: asked only when there is one, written only after yes
-  let asked = 0;
+  // ---- the secrets (the tunnel token, mcp.json): asked only when there is one, written only after yes
+  const MCP_SECRET = 'secret-value';
+  const leftNamed = (m, p) => m.leftOut.find((l) => l.path === p);
+  const manifestOf = (e) => JSON.parse(fs.readFileSync(path.join(e.dir, 'export.json'), 'utf8'));
+  check('mcp.json is not a copied file: it is a secret (its servers\' env can carry keys)', !manifest.files.some((e) => e.path === 'mcp.json') && !fs.existsSync(path.join(r.dir, 'mcp.json')) && !fs.readFileSync(path.join(r.dir, 'export.json'), 'utf8').includes(MCP_SECRET));
+  check('...and export.json names it among what was left out, with why and that this home has it', leftNamed(manifest, 'mcp.json') && leftNamed(manifest, 'mcp.json').present === true && /keys/.test(leftNamed(manifest, 'mcp.json').why) && Array.isArray(manifest.secretsIn) && manifest.secretsIn.length === 0);
+  let asked = 0; let askedAbout = null;
+  const keep = fs.readFileSync(path.join(DATA, 'mcp.json'));
+  fs.rmSync(path.join(DATA, 'mcp.json'));
   const e1 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:00:00Z'), token: () => '', consent: () => { asked++; return true; } });
-  check('no token: the user is not asked, nothing is written', asked === 0 && e1.secrets === 'none' && !fs.existsSync(path.join(e1.dir, 'secrets.json')));
-  const e2 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:01:00Z'), token: () => 'eyJ-tunnel-token', consent: () => { asked++; return false; } });
-  check('a token and the answer no: asked once, nothing written, said so', asked === 1 && e2.secrets === 'declined' && !fs.existsSync(path.join(e2.dir, 'secrets.json')) && !fs.readFileSync(path.join(e2.dir, 'export.json'), 'utf8').includes('eyJ-tunnel-token'));
+  check('no token and no mcp.json: the user is not asked, nothing is written', asked === 0 && e1.secrets === 'none' && !fs.existsSync(path.join(e1.dir, 'secrets.json')));
+  check('...mcp.json is then named as left out, not present', leftNamed(manifestOf(e1), 'mcp.json') && leftNamed(manifestOf(e1), 'mcp.json').present === false);
+  fs.writeFileSync(path.join(DATA, 'mcp.json'), keep, { mode: 0o600 });
+  const eM = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:00:30Z'), token: () => '', consent: (what) => { asked++; askedAbout = what; return false; } });
+  check('mcp.json alone is asked about too (no token needed), and the question says what is asked', asked === 1 && askedAbout.mcp === true && askedAbout.token === false, askedAbout);
+  check('...the answer no: no secrets.json, declined, and mcp.json is named as left out', eM.secrets === 'declined' && !fs.existsSync(path.join(eM.dir, 'secrets.json')) && !fs.existsSync(path.join(eM.dir, 'mcp.json')) && leftNamed(manifestOf(eM), 'mcp.json') && !fs.readFileSync(path.join(eM.dir, 'export.json'), 'utf8').includes(MCP_SECRET));
+  asked = 0;
+  const e2 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:01:00Z'), token: () => 'eyJ-tunnel-token', consent: (what) => { asked++; askedAbout = what; return false; } });
+  check('a token, mcp.json and the answer no: asked once about both, nothing written, said so', asked === 1 && askedAbout.token && askedAbout.mcp && e2.secrets === 'declined' && !fs.existsSync(path.join(e2.dir, 'secrets.json')) && !fs.readFileSync(path.join(e2.dir, 'export.json'), 'utf8').includes('eyJ-tunnel-token') && !fs.readFileSync(path.join(e2.dir, 'export.json'), 'utf8').includes(MCP_SECRET));
   const e3 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:02:00Z'), token: () => 'eyJ-tunnel-token', consent: () => undefined });
-  check('an answer that is not a clear yes is no', e3.secrets === 'declined' && !fs.existsSync(path.join(e3.dir, 'secrets.json')));
+  check('an answer that is not a clear yes is no', e3.secrets === 'declined' && !fs.existsSync(path.join(e3.dir, 'secrets.json')) && leftNamed(manifestOf(e3), 'mcp.json'));
   const e4 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:03:00Z'), token: () => 'eyJ-tunnel-token' });
-  check('a token and nobody to ask: not written', e4.secrets === 'declined' && !fs.existsSync(path.join(e4.dir, 'secrets.json')));
+  check('a token and nobody to ask: not written (nor mcp.json)', e4.secrets === 'declined' && !fs.existsSync(path.join(e4.dir, 'secrets.json')) && !fs.existsSync(path.join(e4.dir, 'mcp.json')));
   const e5 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:04:00Z'), token: async () => 'eyJ-tunnel-token', consent: async () => true });
   const secrets = JSON.parse(fs.readFileSync(path.join(e5.dir, 'secrets.json'), 'utf8'));
-  check('yes: the token is in secrets.json, owner-only, and only there', e5.secrets === 'included' && secrets['remote.namedTunnelToken'] === 'eyJ-tunnel-token' && (win32 || modeOf(path.join(e5.dir, 'secrets.json')) === '600') && !fs.readFileSync(path.join(e5.dir, 'export.json'), 'utf8').includes('eyJ-tunnel-token'));
-  check('...and export.json says it was included', JSON.parse(fs.readFileSync(path.join(e5.dir, 'export.json'), 'utf8')).secrets === 'included');
+  const m5 = manifestOf(e5);
+  check('yes: the token and mcp.json are in secrets.json, owner-only, and only there', e5.secrets === 'included' && secrets['remote.namedTunnelToken'] === 'eyJ-tunnel-token' && secrets['mcp.json'] && secrets['mcp.json'].servers.a.env.KEY === MCP_SECRET && (win32 || modeOf(path.join(e5.dir, 'secrets.json')) === '600') && !fs.readFileSync(path.join(e5.dir, 'export.json'), 'utf8').includes('eyJ-tunnel-token') && !fs.readFileSync(path.join(e5.dir, 'export.json'), 'utf8').includes(MCP_SECRET) && !fs.existsSync(path.join(e5.dir, 'mcp.json')));
+  check('...and export.json says it was included, names which (not their values), and does not list mcp.json as left out', m5.secrets === 'included' && JSON.stringify(m5.secretsIn) === JSON.stringify(['remote.namedTunnelToken', 'mcp.json']) && !leftNamed(m5, 'mcp.json'));
+  const e6 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:05:00Z'), token: () => '', consent: () => true });
+  check('yes with no token: mcp.json alone is in secrets.json', e6.secrets === 'included' && JSON.stringify(manifestOf(e6).secretsIn) === JSON.stringify(['mcp.json']) && !('remote.namedTunnelToken' in JSON.parse(fs.readFileSync(path.join(e6.dir, 'secrets.json'), 'utf8'))));
+  fs.writeFileSync(path.join(DATA, 'mcp.json'), '{ not json', { mode: 0o600 });
+  asked = 0;
+  const e7 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:06:00Z'), token: () => '', consent: () => { asked++; return true; } });
+  check('an mcp.json that is not JSON is not exported and not asked about; it is named with the reason', asked === 0 && e7.secrets === 'none' && /JSON/.test(leftNamed(manifestOf(e7), 'mcp.json').why) && !fs.existsSync(path.join(e7.dir, 'secrets.json')));
+  fs.writeFileSync(path.join(DATA, 'mcp.json'), keep, { mode: 0o600 });
 
   // ---- folders: two in one second, and a failure leaves nothing
   const same1 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T19:00:00Z') });

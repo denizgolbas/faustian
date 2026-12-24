@@ -1501,8 +1501,8 @@ const today = () => report.dayKey(new Date());
 
 /**
  * "Try Faustian 3": writes a snapshot of Faustian's own files into ~/.faustian/export/<time>/ for
- * the importer of Faustian 3 (exporter.js). The open chats are written first. The tunnel token is
- * included only when the user says yes here, in a window of this editor, whoever asked.
+ * the importer of Faustian 3 (exporter.js). The open chats are written first. The tunnel token and mcp.json (which can
+ * carry keys) are included only when the user says yes here, in a window of this editor, whoever asked.
  * @returns {Promise<{dir: string, files: number, bytes: number, secrets: string}>}
  */
 async function exportForV3(context) {
@@ -1511,9 +1511,10 @@ async function exportForV3(context) {
     version: context.extension.packageJSON.version,
     flush: () => { clearTimeout(openSaveTimer); openSaveTimer = null; if (chatsBack) { writeOpenChats(); } },
     token: () => remote.namedToken(),
-    consent: async () => {
-      const yes = t('exportTokenYes');
-      return (await vscode.window.showWarningMessage(t('exportTokenAsk'), { modal: true, detail: t('exportTokenDetail') }, yes)) === yes;
+    consent: async (what) => {
+      const yes = t('exportSecretsYes');
+      const named = [what.token ? t('exportSecretsToken') : '', what.mcp ? t('exportSecretsMcp') : ''].filter(Boolean).join(' · ');
+      return (await vscode.window.showWarningMessage(t('exportSecretsAsk', named), { modal: true, detail: t('exportSecretsDetail') }, yes)) === yes;
     },
   });
   log('export for Faustian 3', { dir: done.dir, files: done.files, bytes: done.bytes, secrets: done.secrets });

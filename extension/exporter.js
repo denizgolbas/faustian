@@ -7,7 +7,9 @@
 // phones (remote/), caches the importer rebuilds, the jobs' run folders (copied when a job is
 // moved), everything that belongs to the machine (bin/, adapters/, browser/, devices/ but its state
 // file), and older exports and backups. The tunnel token is not a file here: it is written, to
-// `secrets.json`, only when the user agreed to it in the window.
+// `secrets.json`, only when the user agreed to it in the window. So is `mcp.json`: its servers' `env`
+// and `headers` can carry keys, so it is a secret like the token and is copied only into that file;
+// without the user's yes it is named in `leftOut` instead.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -26,7 +28,6 @@ const INCLUDE = [
   { file: 'defaults.json' },
   { file: 'open-chats.json' },
   { file: 'projects.json' },
-  { file: 'mcp.json' },
   { tree: 'logos' },
   { tree: 'usage', skip: /^usage\.db(-wal|-shm|-journal)?$/ },
   // The job files and their state, settings and history; the runs' folders and the alarm's files stay.
@@ -65,6 +66,16 @@ const LEFT_OUT = [
   { path: 'backups/', why: 'older backups and exports are not copied again' },
   { path: 'export/', why: 'earlier exports' },
 ];
+
+const TOKEN_KEY = 'remote.namedTunnelToken';
+const MCP_KEY = 'mcp.json';
+
+/** mcp.json as the export holds it: the text, and what it parses to ('' and no value when there is none or it cannot be read). */
+function readMcp(dataDir) {
+  let text = '';
+  try { text = fs.readFileSync(path.join(dataDir, 'mcp.json'), 'utf8'); } catch { return { text: '', value: null, error: '' }; }
+  try { return { text, value: JSON.parse(text), error: '' }; } catch (error) { return { text: '', value: null, error: String(error.message || error).slice(0, 80) }; }
+}
 
 /** The time in a folder name: 2026-12-24T17-36-25Z (sorts by time, safe on every file system). */
 const stamp = (date) => date.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-');
@@ -123,9 +134,9 @@ function plan(dataDir) {
  * @param {{
  *   dataDir: string, version?: string, now?: Date,
  *   flush?: () => (void|Promise<void>),
- *   token?: () => (string|Promise<string>), consent?: () => (boolean|Promise<boolean>),
+ *   token?: () => (string|Promise<string>), consent?: (what: {token: boolean, mcp: boolean}) => (boolean|Promise<boolean>),
  * }} options `flush` writes `open-chats.json` now (it runs first). `token` gives the tunnel token
- *   ('' when none); `consent` asks the user, and is called only when there is a token.
+ *   ('' when none); `consent` asks the user, once, about the secrets there are (the token, mcp.json); it is not called when there are none.
  * @returns {Promise<{dir: string, files: number, bytes: number, secrets: 'included'|'declined'|'none', skipped: object[]}>}
  */
 async function make({ dataDir, version = '', now = new Date(), flush, token, consent }) {
@@ -153,17 +164,29 @@ async function make({ dataDir, version = '', now = new Date(), flush, token, con
       bytes += size;
       entries.push({ path: rel, bytes: size, sha256: await hashFile(to) });
     }
+    // The secrets: the tunnel token and mcp.json. The user is asked once, about what there is.
     let secrets = 'none';
+    const inSecrets = [];
     const value = token ? String((await token()) || '') : '';
-    if (value) {
-      if (consent && (await consent()) === true) {
-        fs.writeFileSync(path.join(work, SECRETS), JSON.stringify({ v: 1, 'remote.namedTunnelToken': value }, null, 2) + '\n', { mode: 0o600 });
+    const mcp = readMcp(dataDir);
+    if (value || mcp.text) {
+      if (consent && (await consent({ token: !!value, mcp: !!mcp.text })) === true) {
+        const out = { v: 1 };
+        if (value) { out[TOKEN_KEY] = value; inSecrets.push(TOKEN_KEY); }
+        if (mcp.text) { out[MCP_KEY] = mcp.value; inSecrets.push(MCP_KEY); }
+        fs.writeFileSync(path.join(work, SECRETS), JSON.stringify(out, null, 2) + '\n', { mode: 0o600 });
         fs.chmodSync(path.join(work, SECRETS), 0o600);
         secrets = 'included';
       } else { secrets = 'declined'; }
     }
     const leftOut = LEFT_OUT.map((l) => ({ ...l, present: fs.existsSync(path.join(dataDir, l.path)) }));
-    const manifest = { v: 1, app: 'faustian2', version, createdAt: now.toISOString(), files: entries, skipped, leftOut, secrets };
+    // mcp.json is left out unless it went into secrets.json: said so, with the reason that applies.
+    if (!inSecrets.includes(MCP_KEY)) {
+      const why = mcp.error ? `could not be read as JSON (${mcp.error}); not exported`
+        : 'its servers\' env and headers can carry keys: exported only into secrets.json after you say yes in the window, which was not given';
+      leftOut.push({ path: 'mcp.json', why, present: fs.existsSync(path.join(dataDir, 'mcp.json')) });
+    }
+    const manifest = { v: 1, app: 'faustian2', version, createdAt: now.toISOString(), files: entries, skipped, leftOut, secrets, secretsIn: inSecrets };
     fs.writeFileSync(path.join(work, MANIFEST), JSON.stringify(manifest, null, 2) + '\n', { mode: 0o600 });
     fs.renameSync(work, dir);
     return { dir, files: entries.length, bytes, secrets, skipped };
@@ -173,4 +196,4 @@ async function make({ dataDir, version = '', now = new Date(), flush, token, con
   }
 }
 
-module.exports = { make, plan, INCLUDE, LEFT_OUT, MANIFEST, SECRETS, stamp };
+module.exports = { make, plan, INCLUDE, LEFT_OUT, MANIFEST, SECRETS, TOKEN_KEY, MCP_KEY, stamp };
