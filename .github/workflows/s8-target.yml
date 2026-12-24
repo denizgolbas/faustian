@@ -60,8 +60,9 @@ jobs:
           if [ "${{ steps.sccache.outcome }}" = success ] && sccache --version; then
             echo "RUSTC_WRAPPER=sccache" >>"$GITHUB_ENV"
             echo "SCCACHE_GHA_ENABLED=true" >>"$GITHUB_ENV"
-            # sccache's GitHub cache is shared by every workflow of the repository, so a first
-            # run is not cold. A tag ending in -cold gets a cache namespace of its own.
+            # sccache's GitHub cache outlives the run (and is not tied to one workflow), so only
+            # the very first build is cold. A tag ending in -cold gets a cache namespace of its
+            # own, which makes a cold build measurable at any time.
             case "${{ inputs.tag }}" in *-cold) echo "SCCACHE_GHA_VERSION=cold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_ENV" ;; esac
           else
             echo "::warning::no sccache on ${{ inputs.build_runner }}: every build of this target is cold"

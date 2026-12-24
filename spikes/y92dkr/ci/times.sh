@@ -20,6 +20,8 @@ for line in sys.stdin:
     queue = int((s - c).total_seconds()) if c and s else ""
     took = int((e - s).total_seconds()) if s and e else ""
     if result == "skipped": queue = took = ""
+    if result == "queued":  # no runner yet: started_at is a placeholder
+        queue = f">{int((datetime.datetime.utcnow() - c).total_seconds())}"; took = ""
     print(f"| {run} | {name} | {labels} | {queue} | {took} | {result} |")
 ' "$run"
 done
