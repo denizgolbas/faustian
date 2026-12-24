@@ -10,7 +10,7 @@ Tüm sayılar `logs/` altındaki günlüklere dayanır (macOS yerel, Linux ve Wi
 |---|---|
 | CLI-0.1 bağlantı: macOS, Linux, Windows (x64 + arm64) | Geçti. Rust istemci v2 hub'ına bağlanır; `status` ve `chats` çıktısı v2 CLI'siyle bayt bayt aynı (42 denetim, her platformda). |
 | CLI-0.1 `--version` ≤ 5 ms, `chats --json` ≤ 30 ms (bu Mac) | Geçti. Sakin makinede ortanca 1,55 ms ve 2,13 ms (aşağıda). |
-| CLI-0.3 altın derleme | Geçti. 377 vaka, 191 JSON belgesi şemaya uyuyor; v2 ile yeniden oynatma 377/377 ve belirleyici. Şema JSON Schema 2020-12'ye çevrildi. |
+| CLI-0.3 altın derleme | Kayıt ve şema dönüşümü tamam. 377 vaka v2 CLI'sinden, **bizim yazdığımız sahte hub'a** karşı kaydedildi (gerçek bir v2 penceresine karşı değil). "377/377" **v2'nin kendi kaydını yeniden oynatmasıdır**: kaydın belirleyici olduğunu ve şemayla uyuştuğunu gösterir, Rust'ı değil. **Rust istemci yalnızca 16 vakalık alt kümeyi koşar** (`status`, `chats`, `chats-empty`, `version`). 191 JSON belgesi şemaya uyuyor; şema JSON Schema 2020-12'ye çevrildi. |
 | CLI-0.4 MSIX takma adı, boru sahibi denetimi, Ctrl+C, Türkçe | Geçti (x64 ve arm64 gerçek Windows'ta). Hub'ın takma addan başlatılması: kopuk (aşağıda). |
 | CLI-0.5 çerez, nonce, HMAC, boru kapma | Geçti (Node örnek hub'ı; gerçek v2 hub'ına yama yapılmadı). |
 
@@ -37,13 +37,14 @@ Karşılaştırma için hosted koşucular (bilgi amaçlı): Linux ortanca 1,04 /
 
 ## CLI-0.3: v2 altın derlemi
 
-`corpus/`: v2 CLI'si sahte bir hub'a karşı her komut × metin/JSON × her hata için koşturuldu; stdout, stderr ve çıkış kodu `cases/*.case.json` olarak depoda.
+`corpus/`: v2 CLI'si bizim yazdığımız sahte bir hub'a karşı, aşağıdaki dışlananlar hariç her komut × metin/JSON × her hata için koşturuldu; stdout, stderr ve çıkış kodu `cases/*.case.json` olarak depoda.
 
 - `fake-hub.js` deterministik sahte Link hub'ı: `fail{ops,error,code}`, `silent`, `emptyChats`, `states`, `followScript`, `down` senaryoları. Sohbet okuma sayfaları için v2'nin `link/transcript.js`'ini kullanır.
 - 96 temel komut tanımından 377 vaka çıkar (usage, çalışmıyor, sohbet yok, belirsiz, izin yok, başarısız, çevrimdışı, zaman aşımı, izin ve diğerleri).
 - Ortam sabit: `TZ=UTC`, `LANG=en_US.UTF-8`, `NO_COLOR=1`, `FAUSTIAN_*` silinmiş. `$TMP` ve `$HOME` yolları ve zamana bağlı `resetsAt` normalleştirilir.
-- `verify.js` v2'yi yeniden oynatır: 377/377, iki kez koşuldu, aynı sonuç. JSON belgeleri `cli-output.v1.schema.json` (JSON Schema 2020-12, 39 `$defs`, `convert-schema.js` ile v2 `cli/schema.json`'dan üretildi) ile ajv 2020'de doğrulanır: 191 belge geçerli; 21 çıktı şemada karşılığı olmayan olay satırı ya da adsız belge.
-- Rust'ın desteklediği alt küme (`status`, `chats`, boş liste, `--version`): 16/16, Windows'ta da (x64 ve arm64).
+- `verify.js` v2'yi yeniden oynatır: 377/377, iki kez koşuldu, aynı sonuç. **Bu, v2'nin kendi kaydını yeniden oynatmasıdır**; Rust'ın 377 vakayla sınandığı anlamına gelmez. JSON belgeleri `cli-output.v1.schema.json` (JSON Schema 2020-12, 39 `$defs`, `convert-schema.js` ile v2 `cli/schema.json`'dan üretildi) ile ajv 2020'de doğrulanır: 191 belge geçerli; 21 çıktı şemada karşılığı olmayan olay satırı ya da adsız belge.
+- Rust'ın desteklediği alt küme (`status`, `chats`, boş liste, `--version`): **16/377 vaka**, 16/16 geçti; Windows'ta da (x64 ve arm64). Kalan 361 vaka Rust istemciye karşı koşulmadı (istemcide o komutlar yok).
+- Derlem, bizim sahte hub'ımızın cevaplarına karşı v2 CLI'sinin çıktısını sabitler; gerçek hub'ın cevaplarını sabitlemez. Gerçek hub'a karşı karşılaştırma `harness/parity.js` ile yalnızca `status`, `chats`, `--version` ve bilinmeyen komut için yapıldı (42 denetim).
 
 **Bilerek dışarıda bırakılanlar:**
 - `open` ve `--launch`: uygulamayı başlatırdı (kural gereği koşulmaz).
