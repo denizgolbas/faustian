@@ -288,3 +288,47 @@ fn complete_prefix(buf: &[u8]) -> usize {
     }
     len
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two blocks with a UTF-8 error each, finishing in either order: the error reported is the
+    /// earlier one. A task that skips validation once `failed` is set would report the later
+    /// block's error when that block finishes first (review of PR #134: the proptest only reached
+    /// this order by timing).
+    #[test]
+    fn lowest_bad_offset_wins_in_any_finish_order() {
+        let early = b"ab\xFFcd"; // block 0 at byte 0, bad byte at 2
+        let late = b"xyz\xFE"; // block 1 at byte 5, bad byte at 8
+        for early_first in [false, true] {
+            let shared = Shared::default();
+            let cancel = CancelFlag::default();
+            let mut order = [(early.as_slice(), 0, 0), (late.as_slice(), 5, 1)];
+            if !early_first {
+                order.reverse();
+            }
+            for (buf, start, index) in order {
+                build_block(buf, start, index, &cancel, &shared);
+            }
+            assert!(shared.failed.load(Ordering::Relaxed));
+            assert_eq!(
+                *lock(&shared.bad_utf8),
+                Some(2),
+                "early_first: {early_first}"
+            );
+            assert!(lock(&shared.trees).is_empty());
+        }
+    }
+
+    /// A valid block that finishes after another block failed is still checked but not built.
+    #[test]
+    fn no_tree_is_built_after_a_failure() {
+        let shared = Shared::default();
+        let cancel = CancelFlag::default();
+        build_block(b"x\xFF", 10, 1, &cancel, &shared);
+        build_block(b"valid", 0, 0, &cancel, &shared);
+        assert_eq!(*lock(&shared.bad_utf8), Some(11));
+        assert!(lock(&shared.trees).is_empty());
+    }
+}
