@@ -78,3 +78,11 @@ Aşağıda yazmayan her soruda **önerilen yanıt kabul edildi.**
 - 44: P1'den itibaren 4. mühendis (CLI + hub istemcisi).
 
 Bu ikisi plana yazıldı; kiralama ve işe alma v3 başlatılınca yapılır, şimdi bir şey harcanmaz.
+
+## Ek karar: kopmayan bağlantı (24 Aralık 2026)
+
+Sahip, konum değişse de bağlantının kopmamasını istedi. Bu yüzden 23 (05-S3) değişti:
+- **Şifreli röle v2 betalarına alınır** (3.0'ı beklemez). Röle yalnız şifreli çerçeve görür, hub dışarı bağlanır, yeni açık kapı yok.
+- Önce altyapı gerektirmeyen "kopma görünmesin" paketi (ağ değişimini dinleme, adres yarışı, oturum sürdürme `seq/ack`, diskte giden kutusu) v2'ye gelir.
+- Röle için Cloudflare hesabı/dağıtımı sahibin hesabıyla yapılacağından, kurulum adımı sahibe bir kez sorulur.
+- v3 hedefi: iroh tabanlı `faustian-net` (ayrıntı: `arastirma-baglanti/01-kopmayan-baglanti.md`).
