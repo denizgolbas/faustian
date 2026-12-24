@@ -352,12 +352,16 @@ function finish(outcome, reason) {
     sessionId: session ? session.sessionId : '', nickname: job.name, attended, decisions,
     reply: lastReply.slice(-20000),
   };
-  try { store.writeRecord(ended); } catch (err) { log('record not written', { run: record.run, error: err.message }); }
+  // Faustian 3 owns the jobs' records now: a run that was still going is not written down here, and the user is told.
+  const keep = require('../ownerguard').allow('jobRun');
+  if (!keep) { log('run result not written: the data folder is managed by Faustian 3', { run: record.run, job: job.id }); }
+  try { if (keep) { store.writeRecord(ended); } } catch (err) { log('record not written', { run: record.run, error: err.message }); }
   try {
+    if (!keep) { throw new Error('not kept'); }
     const lines = session ? session.items.map((i, n) => JSON.stringify(compact(i, n, 4000))).join('\n') + '\n' : '';
     fs.writeFileSync(store.transcriptFile(job.id, record.run), lines, { mode: 0o600 });
   } catch { /* the record is what counts */ }
-  try { store.appendRun(store.lineOf(ended)); } catch { /* the record is still there */ }
+  try { if (keep) { store.appendRun(store.lineOf(ended)); } } catch { /* the record is still there */ }
   log('run ended', { run: record.run, job: job.id, outcome, reason: String(reason || '').slice(0, 120), turns, tokens });
   sendChats(true);
   send({ t: 'runEnd', run: record.run, job: job.id, line: store.lineOf(ended) });

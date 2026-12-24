@@ -143,6 +143,8 @@ function scripts(o, platform = process.platform) {
 function install(o) {
   if (process.platform === 'win32') { return ''; }
   const dir = o.dir || DIR();
+  // Faustian 3 regenerates these: this window leaves what is there as it is.
+  if (!o.dir && !require('../ownerguard').allow('shims', { quiet: true })) { return o.on && fs.existsSync(dir) ? dir : ''; }
   fs.mkdirSync(dir, { recursive: true });
   const want = scripts({ ...o, dir });
   for (const [name, text] of Object.entries(want)) {

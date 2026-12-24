@@ -41,6 +41,7 @@ const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
 const accountRoots = require('./accountroots');
+const ownerGuard = require('./ownerguard');
 const exporter = require('./exporter');
 const workitems = require('./workitems/window');
 const balance = require('./balance');
@@ -91,6 +92,7 @@ function hiddenDefaults() {
 }
 
 function setHidden(tool, hidden) {
+  if (!ownerGuard.allow('accounts')) { return; }
   const list = hiddenDefaults().filter((x) => x !== tool);
   if (hidden) { list.push(tool); }
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -158,7 +160,7 @@ function loadAccounts() {
   try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { /* no accounts file yet */ }
   let added = false;
   for (const account of accounts) {
-    if (moveToOwnFolder(account)) { movedCards.push(account); added = true; }
+    if (!ownerGuard.blocked()) { if (moveToOwnFolder(account)) { movedCards.push(account); added = true; } }
   }
   const hidden = hiddenDefaults();
   for (const [id, tool] of Object.entries(TOOLS)) {
@@ -175,11 +177,12 @@ function loadAccounts() {
     account.color = !taken.has(TOOL_COLORS[account.tool]) ? TOOL_COLORS[account.tool] : ACCOUNT_COLORS.find((c) => !taken.has(c)) || TOOL_COLORS[account.tool];
     added = true;
   }
-  if (added) { saveAccounts(accounts); }
+  if (added) { saveAccounts(accounts, { quiet: true }); }
   return accounts;
 }
 
-function saveAccounts(accounts) {
+function saveAccounts(accounts, how) {
+  if (!ownerGuard.allow('accounts', how)) { return; }
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2), { mode: 0o600 });
 }
@@ -195,6 +198,7 @@ function slug(text) {
  * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
  */
 async function addAccount(preset) {
+  if (!ownerGuard.allow('accounts', { always: true })) { return; }
   // The shell's Accounts page names the tool (its "Hesap ekle" tiles); the list asks otherwise.
   const tool = typeof preset === 'string' && TOOLS[preset] ? { label: TOOLS[preset].name, id: preset } : await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id, ...(def.via ? { description: t('viaTool', TOOLS[def.via].name) } : {}) })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
@@ -1541,6 +1545,7 @@ async function backupData(context) {
  * data is backed up first, into ~/.faustian/backups.
  */
 async function restoreData(context) {
+  if (!ownerGuard.allow('restore', { always: true })) { return; }
   const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('bkFilter')]: ['zip'] }, openLabel: t('bkRestoreDo') });
   if (!picked || !picked[0]) { return; }
   let bytes, preview;
@@ -1703,6 +1708,7 @@ async function setAccountGroup(account) {
  * when it lives inside Faustian's data directory) is moved to the trash, so it can be restored.
  */
 async function removeAccount(account) {
+  if (!ownerGuard.allow('accounts', { always: true })) { return; }
   if ([...open.values()].some((o) => o.session.account.id === account.id)) {
     vscode.window.showWarningMessage(t('removeBusy'));
     return;
@@ -1727,6 +1733,7 @@ async function removeAccount(account) {
  * signed in would otherwise approve with whatever account it has open.
  */
 async function signIn(account) {
+  if (!ownerGuard.allow('signIn', { always: true })) { return; }
   // The sign-in page opens in the account's own browser profile (see browser.js), never in the
   // everyday browser, which would approve with whatever account is open there.
   const BROWSER = browser.opener(account.id);
@@ -1875,6 +1882,7 @@ async function guardDefault(account, status) {
   try { seen = JSON.parse(fs.readFileSync(DEFAULTS_FILE, 'utf8')); } catch { /* nothing remembered yet */ }
   const before = seen[account.tool];
   const remember = () => {
+    if (!ownerGuard.allow('defaults', { quiet: true })) { return; }
     seen[account.tool] = { identity: status.identity, email: status.email };
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
     fs.writeFileSync(DEFAULTS_FILE, JSON.stringify(seen, null, 2), { mode: 0o600 });
@@ -2257,6 +2265,8 @@ function saveOpenChats() {
 /** Writes the open chats into OPEN_FILE now (saveOpenChats does it a moment after a change; the export does not wait). */
 function writeOpenChats() {
   if (shuttingDown) { return; }
+  // Faustian 3 converts this file: drafts typed here are not kept, and the user is told.
+  if (!ownerGuard.allow('openChats')) { return; }
   // A chat still connecting has no id yet; the one it is reopening counts.
   const list = [...open.values()].map((o) => o.session).filter((x) => x.sessionId || x.reopening).map((x) => ({
     accountId: x.account.id, sessionId: x.sessionId || x.reopening, cwd: x.cwd, nickname: x.nickname,
@@ -2281,6 +2291,7 @@ function writeOpenChats() {
  */
 function flushDrafts() {
   if (!chatsBack || shuttingDown) { return; }
+  if (!ownerGuard.allow('openChats')) { return; }
   try {
     const list = mergeDrafts(JSON.parse(fs.readFileSync(OPEN_FILE, 'utf8')), (id) => {
       const o = [...open.values()].find((x) => (x.session.sessionId || x.session.reopening) === id);
@@ -3428,6 +3439,15 @@ function activate(context) {
     }),
     { dispose: () => voice.dispose() },
   );
+  // Faustian 3 owns the data folder: what this window would have written is refused (ownerguard.js), and said.
+  context.subscriptions.push({
+    dispose: ownerGuard.onRefuse(({ kind, state }) => {
+      const key = `managedK_${kind}`;
+      const what = t(key) === key ? t('managedK_other') : t(key);
+      log('write refused: the data folder is managed by Faustian 3', { kind, owner: state });
+      vscode.window.showWarningMessage(t('managedRefused', what));
+    }),
+  });
   // Projects: work items kept by the hub, started and continued in chats here.
   workitems.init({
     context,

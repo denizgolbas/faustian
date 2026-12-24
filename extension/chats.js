@@ -22,6 +22,7 @@ function load() {
 }
 
 function save() {
+  if (!require('./ownerguard').allow('chatsCache', { quiet: true })) { return; }
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true, mode: 0o700 });
     fs.writeFileSync(FILE, JSON.stringify(store), { mode: 0o600 });

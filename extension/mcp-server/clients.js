@@ -58,6 +58,8 @@ function writeCommand(store = msstore.inStore()) {
     `ELECTRON_RUN_AS_NODE=1 exec ${quote(snap.lasting(process.execPath))} ${quote(snap.lasting(SERVER))} "$@"`,
     '',
   ].join('\n');
+  // Faustian 3 writes this launcher itself: this window leaves it as it is.
+  if (!require('../ownerguard').allow('launcher', { quiet: true })) { return; }
   try {
     fs.mkdirSync(path.dirname(BIN), { recursive: true, mode: 0o700 });
     let old = '';

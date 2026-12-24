@@ -35,6 +35,8 @@ class UsageDb {
 
   /** Opens the database, creating it when needed. False when SQLite is not available here. */
   open() {
+    // usage.db is rebuilt by Faustian 3: this window leaves it alone, open or not.
+    if (!require('./ownerguard').allow('usageDb', { quiet: true })) { return false; }
     if (this.db) { return true; }
     try {
       const { DatabaseSync } = require('node:sqlite');
