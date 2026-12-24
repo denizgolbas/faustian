@@ -4,3 +4,4 @@
 {"at": "2026-12-24T16:00:59Z", "by": "agent Kırk Yalan Kemal", "kind": "status", "from": "todo", "to": "running"}
 {"at": "2026-12-24T16:48:07Z", "by": "agent Kırk Yalan Kemal", "kind": "status", "from": "running", "to": "toReview", "note": "PR #124 taslak; ölçüt işaretlenmedi; tek CI koşusu, v3 duraklatıldı; açık noktalar madde gövdesinde"}
 {"at": "2026-12-24T17:08:46Z", "by": "agent Kırk Yalan Kemal", "kind": "status", "from": "toReview", "to": "running", "note": "v3 yeniden başladı; açık noktalar kapatılıyor"}
+{"at": "2026-12-24T22:17:45Z", "by": "agent Yalancı Cevat", "kind": "edit", "fields": ["owner"], "note": "Kırk Yalan Kemal hesabı haftalık sınırda; madde Yalancı Cevat'a devredildi, durum running"}
