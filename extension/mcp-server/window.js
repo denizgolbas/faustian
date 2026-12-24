@@ -83,8 +83,11 @@ const automatic = (s) => !!s.autoApprove || (s.options || []).some((o) => o.cate
 
 /** What the hub needs to know of a chat beyond the phone's list: whom it is linked to. */
 function chatInfo(s) {
-  // `startedBy`: the chat that started it, so the hub sees chains of starts (same work).
-  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent ? { startedByAgent: true, ...(typeof s.startedByAgent === 'string' ? { startedBy: s.startedByAgent } : {}) } : {}) };
+  // `startedBy`: the chat that started it, so the hub sees chains of starts (same work) and the
+  // lists nest it (chattree.js); also after a restart, from the kept starts. `startedByName`: who.
+  const by = host.starterOf ? host.starterOf(s) : { agent: !!s.startedByAgent, parent: typeof s.startedByAgent === 'string' ? s.startedByAgent : '', name: '' };
+  const parent = typeof s.startedByAgent === 'string' ? s.startedByAgent : by.parent;
+  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent || by.agent ? { startedByAgent: true, ...(parent ? { startedBy: parent } : {}), ...(by.name ? { startedByName: String(by.name).slice(0, 60) } : {}) } : {}) };
 }
 
 /**
@@ -575,6 +578,12 @@ async function startAgent(m) {
   const by = byAgent ? caller.nickname : terminal ? 'terminal' : fromLabel(m.from);
   session.append({ kind: 'notice', text: terminal ? t('mcpStartedFromTerminal', accountName) : t('mcpStartedBy', by, accountName) });
   log('mcp agent started', { by, account: account.id, folder, prompt: !!m.prompt });
+  // Who started it, for the lists (chattree.js): an agent of this window nests the chat under its
+  // own; an outside agent's (an MCP client, another computer's agent) goes with the agents' chats.
+  // A person (the terminal, the owner on another computer) starts an owner's chat.
+  if (byAgent) { session.startedBy = { chat: caller.id, name: caller.nickname }; }
+  else if (m.from.kind === 'client' && !m.from.person) { session.startedBy = { chat: '', name: by }; }
+  if (session.startedBy && host.noteStarts) { host.noteStarts(session); }
   if (byAgent) {
     // A start on its own work does not count towards the question after STARTS.
     if (!sameStart) { caller.mcpStarted = (caller.mcpStarted || 0) + 1; }

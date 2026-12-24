@@ -65,7 +65,7 @@
     const shim = `window.STR = ${JSON.stringify(d.strings || {}).replace(/</g, '\\u003c')};
 window.AGENT = ${JSON.stringify(d.agent || {}).replace(/</g, '\\u003c')};
 window.acquireVsCodeApi = () => ({ postMessage: (msg) => window.parent.postMessage({ faustianChat: true, msg }, '*'), getState: () => null, setState: () => {} });
-window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowerCase(); const mod = /Mac/.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey; if (!mod || e.shiftKey || (k !== 'j' && k !== 'k') || (k === 'k' && e.altKey)) { return; } e.preventDefault(); e.stopPropagation(); window.parent.postMessage({ faustianChat: true, key: (e.altKey ? 'alt+' : '') + k }, '*'); }, true);`;
+window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowerCase(); const mod = /Mac/.test(navigator.platform) ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey; const palette = (k === 'f1' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) || (mod && e.shiftKey && !e.altKey && k === 'p'); if (palette) { e.preventDefault(); e.stopPropagation(); window.parent.postMessage({ faustianChat: true, key: 'palette' }, '*'); return; } if (!mod || e.shiftKey || (k !== 'j' && k !== 'k') || (k === 'k' && e.altKey)) { return; } e.preventDefault(); e.stopPropagation(); window.parent.postMessage({ faustianChat: true, key: (e.altKey ? 'alt+' : '') + k }, '*'); }, true);`;
     // The editor's theme variables (--vscode-*, the tokens' colours), as this page has them.
     const vars = (document.documentElement.getAttribute('style') || '').replace(/[<>"&]/g, '');
     const doc = `<!DOCTYPE html><html lang="tr" style="${vars}"><head><meta charset="utf-8"><style>${d.css.map(String).join('\n').replace(STYLE_END, '<\\/style')}</style></head><body>
@@ -115,6 +115,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
   function shortcut(key) {
     if (key === 'j') { post({ op: 'newAgent' }); return; }
     if (key === 'k') { FS.commandBar(); return; }
+    // ⌘⇧P or F1: the bar on its commands, as the editor's palette.
+    if (key === 'palette') { FS.commandBar('commands'); return; }
     if (key === 'alt+j') { const input = document.querySelector('#root .ajan .search input'); if (input) { input.focus(); } }
   }
 
@@ -259,8 +261,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (got) { post({ op: 'close', chat: c.id, stop: true }); }
   }
 
-  function inboxItem(c, on) {
-    const it = el('div', `it${on ? ' on' : ''}`);
+  /** A chat that waits for the owner (chattree.js needsOwner): a permission or a question, or it failed. */
+  const needsOwner = (c) => !!(c.ask || c.asking || c.state === 'permission' || c.state === 'failed');
+  /** The owner's chats whose agents' chats are unfolded, and whether the agents' own group is ('*'). */
+  const unfolded = new Set();
+
+  function inboxItem(c, on, kid) {
+    const it = el('div', `it${on ? ' on' : ''}${kid ? ' kid' : ''}`);
     const g = el('div', 'grow');
     const l1 = el('div', 'l1');
     l1.append(el('span', 'nm ell', c.name), el('span', 'tm', ago(c.last || c.since)));
@@ -272,6 +279,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     else if (c.state === 'sleeping') { l3.append(el('span', 'dot idle'), document.createTextNode('Uyuyor')); }
     else { l3.textContent = c.title ? '✓ Bitti' : 'Mesajını bekliyor'; if (on && c.title) { l3.classList.add('ok'); } }
     g.append(l1, el('div', `l2 ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), l3);
+    // An agent's chat shown in the list itself (it waits for the owner): who started it.
+    if (!kid && (c.under || c.orphan) && c.starter) { g.append(el('div', 'l4 ell', `↳ ${c.starter} başlattı`)); }
     const close = el('button', 'x');
     close.type = 'button';
     close.title = 'Sohbeti kapat';
@@ -280,6 +289,29 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     it.append(avatar(c.name, c.color, c.tool), g, close);
     it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
     return it;
+  }
+
+  /**
+   * The folded row of the agents' chats under an owner's chat (or the agents' own group, `id` '*'):
+   * "2 alt ajan", how many wait for the owner and how many work; a click unfolds them.
+   */
+  function foldRow(id, label, n, waiting, running, own) {
+    const open = unfolded.has(id);
+    const r = el('button', `fold${own ? ' own' : ''}${open ? ' open' : ''}`);
+    r.type = 'button';
+    r.setAttribute('aria-expanded', open ? 'true' : 'false');
+    r.append(el('span', 'chev', open ? '▾' : '▸'), el('span', 'fl ell', label));
+    if (n !== '') { r.append(el('span', 'cnt', String(n))); }
+    if (waiting) { r.append(el('span', 'fb wait', `${waiting} seni bekliyor`)); }
+    if (running) { r.append(el('span', 'fb run', `${running} çalışıyor`)); }
+    r.addEventListener('click', () => { if (open) { unfolded.delete(id); } else { unfolded.add(id); } redraw(); });
+    return r;
+  }
+
+  /** Under an owner's chat: its agents' chats, folded; those waiting for the owner stand in the list already. */
+  function kidsOf(list, c, rest) {
+    list.append(foldRow(c.id, `${c.kids} alt ajan`, '', c.kidsWaiting, c.kidsRunning));
+    if (unfolded.has(c.id)) { for (const k of rest) { list.append(inboxItem(k, k.id === data.chat, true)); } }
   }
 
   function inbox(s) {
@@ -299,8 +331,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     top.append(search, hist);
     const list = el('div', 'list');
     const q = inboxQuery.trim().toLocaleLowerCase('tr');
-    const chats = (s.chats || []).filter((c) => !q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q))
-      .sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
+    const all = (s.chats || []).slice().sort((x, y) => (y.last || y.since || 0) - (x.last || x.since || 0));
+    // The owner's chats are the list. An agent's chat folds under the chat that started it, or into
+    // the agents' own group when its starter is gone; it stands in the list while it waits for the
+    // owner, and when it is the one shown. A search finds every chat.
+    const placed = (c) => !!(c.under || c.orphan);
+    const shownHere = (c) => !placed(c) || needsOwner(c) || c.id === data.chat || !!q;
+    const chats = all.filter((c) => shownHere(c) && (!q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q)));
     const busy = (c) => c.state === 'running' || c.state === 'starting';
     const dayStart = new Date().setHours(0, 0, 0, 0);
     const today = (c) => !(c.last || c.since) || (c.last || c.since) >= dayStart;
@@ -316,9 +353,22 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       const g = el('div', 'grp');
       g.append(el('span', `h-label${tone ? ` ${tone}` : ''}`, tone || title === 'Çalışıyor' ? `${title} · ${items.length}` : title));
       list.append(g);
-      for (const c of items) { list.append(inboxItem(c, c.id === data.chat)); }
+      for (const c of items) {
+        list.append(inboxItem(c, c.id === data.chat));
+        if (!q && !placed(c) && c.kids) { kidsOf(list, c, all.filter((k) => k.under === c.id && !(needsOwner(k) || k.id === data.chat))); }
+      }
     }
-    if (!chats.length) { list.append(el('div', 'empty', q ? 'Aramaya uyan sohbet yok.' : 'Açık sohbet yok.')); }
+    // The agents' chats whose starter is closed: one folded row.
+    const orphans = q ? [] : all.filter((c) => c.orphan);
+    if (orphans.length) {
+      const g = el('div', 'grp');
+      g.append(el('span', 'h-label', 'Diğer'));
+      list.append(g);
+      const waiting = orphans.filter(needsOwner).length;
+      list.append(foldRow('*', 'Ajanların açtığı sohbetler', orphans.length, waiting, orphans.filter((c) => c.state === 'running' || c.state === 'starting').length, true));
+      if (unfolded.has('*')) { for (const c of orphans.filter((k) => !needsOwner(k) && k.id !== data.chat)) { list.append(inboxItem(c, c.id === data.chat, true)); } }
+    }
+    if (!chats.length && !orphans.length) { list.append(el('div', 'empty', q ? 'Aramaya uyan sohbet yok.' : 'Açık sohbet yok.')); }
     const foot = el('div', 'foot');
     const add = btn('', 'primary', () => post({ op: 'newAgent' }));
     add.append(document.createTextNode('+ Yeni ajan '), el('span', 'k', MAC ? '⌘J' : 'Ctrl+J'));
@@ -521,7 +571,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
     const keys = [
-      JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since)]), data.chat, inboxQuery, s.logoBase]),
+      JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter]), data.chat, inboxQuery, s.logoBase, [...unfolded]]),
       JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];

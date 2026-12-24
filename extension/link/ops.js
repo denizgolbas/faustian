@@ -34,7 +34,7 @@ const OPS = [
     name: 'chats.list',
     tool: 'list_chats',
     grant: 'read',
-    description: 'The chats open in every Faustian window, with their state.',
+    description: 'The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat\'s key (while it is open) and nickname.',
     args: {
       window: { type: 'string', description: 'Only the chats of this window.' },
       state: { type: 'string', description: 'Only chats in this state: starting, idle, running, permission, failed or ended.' },

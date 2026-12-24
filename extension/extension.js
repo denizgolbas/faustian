@@ -24,6 +24,7 @@ const devicesui = require('./devicesui');
 const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
+const chattree = require('./chattree');
 const { HistoryPanel } = require('./history');
 const report = require('./report');
 const backup = require('./backup');
@@ -1295,6 +1296,31 @@ async function refreshChats(force = false) {
   }
 }
 
+/** Who started an open chat (chattree.js): an agent, and its open chat here if it is one. */
+const starterOf = (s) => chattree.starterOf(s, [...open.values()].map((o) => o.session), chats.parentOf);
+
+/** True when the user wants every chat as a row of its own, agents' chats too (faustian.chats.flatList). */
+const flatChats = () => vscode.workspace.getConfiguration('faustian.chats').get('flatList', false) === true;
+
+/**
+ * Keeps who started a chat once both ids are known (chats.js noteParent), so the lists nest it
+ * after a restart too: called when a chat gets its id, for it and for the chats it started.
+ */
+function noteStarts(session) {
+  const sid = (x) => x.sessionId || x.reopening || '';
+  const by = session.startedBy;
+  if (by && sid(session)) {
+    const up = by.chat ? (open.get(by.chat) || {}).session : null;
+    if (up && sid(up)) { chats.noteParent(sid(session), sid(up), up.nickname); }
+    else if (!by.chat) { chats.noteParent(sid(session), '', by.name); }
+  }
+  if (!sid(session)) { return; }
+  for (const o of open.values()) {
+    const kid = o.session;
+    if (kid !== session && kid.startedBy && kid.startedBy.chat === session.id && sid(kid)) { chats.noteParent(sid(kid), sid(session), session.nickname); }
+  }
+}
+
 /** The open chat tab showing the given chat, if any. */
 const openChat = (sessionId) => [...open.values()].find((o) => o.session.sessionId === sessionId) || null;
 
@@ -2260,6 +2286,7 @@ function attachPanel(context, session, panel) {
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
+    noteStarts(session);
     refreshChatViews();
     // A reopened chat finds its browser cards by its session (previewbrowser.js).
     if (preview && preview.browsers && frontChat() === open.get(session.id)) { syncPreview(); }
@@ -2527,6 +2554,8 @@ function shellSummary() {
       trail: tools.slice(-14).map(kindOf),
       subagents: ss.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
       ask: ask ? { item: ask.id, title: String(ask.title || '').slice(0, 120), detail: String(ask.detail || '').slice(0, 200) } : null,
+      // Who started it (chattree.js): placed under its starter's row below.
+      ...(() => { const by = starterOf(ss); return { parent: by.parent, agent: by.agent, starter: by.name.slice(0, 40) }; })(),
     };
   });
   // Questions agents asked on work items (ITEM: ask, item.ask): Pano's SORU cards. Each names the
@@ -2547,6 +2576,10 @@ function shellSummary() {
     }
   }
   questions.sort((x, y) => (y.at || 0) - (x.at || 0));
+  // The owner's chats are the list; an agent's chats fold under the chat that started them, or go
+  // with the agents' chats whose starter is gone (chattree.js). The old flat list on request.
+  const placed = chattree.place(chatsNow, { flat: flatChats() });
+  chatsNow.forEach((c, i) => { const p = placed[i]; c.under = p.under; c.orphan = p.orphan; c.kids = p.kids || 0; c.kidsWaiting = p.kidsWaiting || 0; c.kidsRunning = p.kidsRunning || 0; c.starter = p.starter || c.starter; delete c.parent; });
   for (const c of chatsNow) { delete c.sessionId; }
   const accounts = loadAccounts().map((a) => {
     const status = statuses.get(a.id) || {};
@@ -3070,6 +3103,8 @@ function activate(context) {
     browse: (session, op, args) => agentPages.run({ id: session.id, sessionId: session.sessionId || '' }, op, args),
     // faustian reveal and faustian close: as the user brings the tab forward, or closes it.
     revealChat: (session) => shellOpenChat(session.id),
+    starterOf,
+    noteStarts,
     closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
   });
   mcpClients.activate(context, { t, log, remote });
@@ -3152,6 +3187,7 @@ function activate(context) {
   voice.setEnabled(voiceSetting(), { quiet: true });
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.voice.enabled')) { voice.setEnabled(voiceSetting()); } }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.chats.flatList')) { refreshChatViews(); if (shell) { shell.refresh(); } } }),
     vscode.commands.registerCommand('faustian.voice.talk', () => {
       const r = voice.talk();
       if (r === 'off') { vscode.window.showInformationMessage(t(voice.supported() ? 'voiceOff' : 'voiceNotHere')); }
