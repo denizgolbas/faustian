@@ -18,10 +18,11 @@ Atılacak deneme kodu. Sonuçlar ve ölçümler: [`RAPOR.md`](RAPOR.md). Plan: `
 
 ```sh
 source ~/.cargo/env
-(cd spikes/nf7db4/cli && cargo build --release)
+(cd spikes/nf7db4/cli && cargo build --release --features test-hooks && cp target/release/faustian /tmp/faustian-hooks && cargo build --release)
+# test-hooks: a build with the FAUSTIAN_TEST_* variables (cookie test); the plain release build has no code for them
 V2=<v2 deposunun extension klasörü>          # v2: bu deponun main dalı, 824d0c7
 (cd spikes/nbhdjh/sea && V2=$V2 ./build.sh /tmp/sea)   # Node SEA hub (isteğe bağlı)
-spikes/nf7db4/unix-checks.sh $PWD/spikes/nf7db4/cli/target/release/faustian $V2 /tmp/sea /tmp/out
+spikes/nf7db4/unix-checks.sh $PWD/spikes/nf7db4/cli/target/release/faustian $V2 /tmp/sea /tmp/out /tmp/faustian-hooks
 ```
 
 Hiçbir koşu gerçek Faustian'ı, `~/.faustian`'ı ya da bir pencereyi açmaz: her şey `/tmp` altında kapalı bir HOME'da,
