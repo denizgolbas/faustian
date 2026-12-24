@@ -170,7 +170,7 @@
       "by": "w0mzyq",
       "rust": "crates/faustian-oracle/tests/remote_vectors.rs",
       "golden": "testing/oracle/golden/remote-vectors.json",
-      "note": "the vector half (x25519, HKDF, AEAD, session keys, pairing box, hub frames, compare code, fingerprint); the handshake half waits for a Rust handshake module"
+      "note": "the vector half (x25519, HKDF, AEAD, session keys, pairing box, hub frames, compare code, fingerprint), against RustCrypto primitives with the parameters in the test file, not hub code (there is no Rust hub crypto module yet); when 2mwct1 adds one, the test must call it. The handshake half waits for a Rust handshake module"
     },
     {
       "file": "test/remote-lines.test.js",

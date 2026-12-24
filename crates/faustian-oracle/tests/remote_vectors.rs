@@ -1,7 +1,15 @@
 //! The phone link's crypto, Rust side, against v2's golden file `test/remote-vectors.json`
-//! (copied to testing/oracle/golden/; the manifest pins v2's hash of it, checked below). The Node
-//! side is v2's own `remote-crypto.test.js`, which checks `remote/crypto.js` against the same
-//! file; both passing means a Rust hub and the Node hub make the same bytes.
+//! (copied to testing/oracle/golden/; the manifest pins v2's hash of it, checked below).
+//!
+//! What this proves, exactly: the RustCrypto primitives (x25519-dalek, hkdf + sha2,
+//! chacha20poly1305), used with the parameters written in this file (empty salt = 32 zero bytes,
+//! the nonce layout, the info strings, the frame and pairing-box rules), reproduce every byte v2's
+//! hub makes. It tests NO hub code: the Rust hub has no crypto module yet (2mwct1). When it does,
+//! these tests must call that module instead of the helpers below; until then they are the
+//! specification that module must meet.
+//!
+//! The Node side is v2's own `remote-crypto.test.js`, which checks the hub's real code
+//! (`remote/crypto.js`) against the same file (run in the oracle workflow).
 
 use base64::Engine;
 use chacha20poly1305::aead::{Aead, KeyInit};

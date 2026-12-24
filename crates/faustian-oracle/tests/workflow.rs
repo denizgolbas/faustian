@@ -39,3 +39,15 @@ fn the_rust_lane_runs_on_v3_and_is_skipped_without_a_hub() {
     assert!(!rust.contains("github.event_name == 'schedule'"), "{rust}");
     assert!(w.contains("no Rust hub binary yet: skipped"));
 }
+
+#[test]
+fn every_action_is_pinned_to_a_commit() {
+    for line in workflow().lines().filter(|l| l.contains("uses: ")) {
+        let r = line.split("uses: ").nth(1).unwrap().trim();
+        let at = r.split('@').nth(1).unwrap_or("");
+        assert!(
+            at.len() >= 40 && at[..40].chars().all(|c| c.is_ascii_hexdigit()),
+            "not pinned to a SHA: {line}"
+        );
+    }
+}

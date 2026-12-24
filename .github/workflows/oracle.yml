@@ -43,7 +43,7 @@ jobs:
           ref: ${{ steps.pin.outputs.commit }}
           path: v2
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - name: Rust toolchain (from rust-toolchain.toml)
@@ -69,6 +69,9 @@ jobs:
           bin="$(tail -1 "$RUNNER_TEMP/sea.out")"
           test -f "$bin" || { echo "::error::no SEA binary: $bin"; exit 1; }
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
+      # The lock handoff a pre-fix SEA fails: a starter in the gap while the old hub stops.
+      - name: SEA lock handoff
+        run: node testing/oracle/sea-handoff-test.js "${{ steps.sea.outputs.bin }}" v2/extension
       - name: oracle run --hub=node
         run: |
           target/debug/oracle run --hub=node --hub-bin="${{ steps.sea.outputs.bin }}" --v2=v2 \
@@ -152,7 +155,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: oracle-*
           merge-multiple: true
