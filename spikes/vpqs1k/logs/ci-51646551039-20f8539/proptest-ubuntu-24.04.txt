@@ -1,0 +1,121 @@
+warning: resolver for the non root package will be ignored, specify resolver at the workspace root:
+package:   /home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree/vendor/gpui_sum_tree/Cargo.toml
+workspace: /home/runner/work/faustian/faustian/spikes/s4/Cargo.toml
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded cfg-if v1.0.5
+  Downloaded core_detect v1.0.0
+  Downloaded chacha20 v0.10.2
+  Downloaded byteorder v1.5.1
+  Downloaded autocfg v1.5.2
+  Downloaded bitflags v2.13.2
+  Downloaded rand_xorshift v0.5.0
+  Downloaded hash32 v0.3.1
+  Downloaded unarray v0.1.4
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded crossbeam-deque v0.8.8
+  Downloaded either v1.19.0
+  Downloaded rand_core v0.10.1
+  Downloaded cpufeatures v0.3.2
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded crossbeam-epoch v0.9.21
+  Downloaded getrandom v0.4.4
+  Downloaded num-traits v0.2.19
+  Downloaded rayon-core v1.13.0
+  Downloaded rand v0.10.5
+  Downloaded heapless v0.9.4
+  Downloaded rayon v1.12.0
+  Downloaded proptest v1.12.0
+  Downloaded regex-syntax v0.8.12
+  Downloaded libc v0.2.192
+   Compiling crossbeam-utils v0.8.23
+   Compiling crossbeam-epoch v0.9.21
+   Compiling crossbeam-deque v0.8.8
+   Compiling rayon-core v1.13.0
+   Compiling heapless v0.9.4
+   Compiling byteorder v1.5.1
+   Compiling stable_deref_trait v1.2.1
+   Compiling rand_core v0.10.1
+   Compiling hash32 v0.3.1
+   Compiling either v1.19.0
+   Compiling libc v0.2.192
+   Compiling autocfg v1.5.2
+   Compiling cpufeatures v0.3.2
+   Compiling getrandom v0.4.4
+   Compiling cfg-if v1.0.5
+   Compiling num-traits v0.2.19
+   Compiling chacha20 v0.10.2
+   Compiling rand_xorshift v0.5.0
+   Compiling core_detect v1.0.0
+   Compiling rayon v1.12.0
+   Compiling regex-syntax v0.8.12
+   Compiling rand v0.10.5
+   Compiling bitflags v2.13.2
+   Compiling unarray v0.1.4
+   Compiling proptest v1.12.0
+   Compiling gpui_sum_tree v0.3.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree/vendor/gpui_sum_tree)
+   Compiling kod_sum_tree v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree)
+   Compiling kod_rope v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_rope)
+   Compiling kod_text v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_text)
+    Finished `release` profile [optimized] target(s) in 11.63s
+     Running unittests src/lib.rs (target/release/build/kod_text/1b566bb9545d18d0/out/kod_text-1b566bb9545d18d0)
+
+running 32 tests
+test clock::tests::ids_order_by_lamport_then_replica ... ok
+test author::tests::interning_is_stable_and_in_order_of_first_use ... ok
+test clock::tests::observe_pushes_the_next_tick_past_what_was_seen ... ok
+test clock::tests::tick_is_strictly_increasing_and_tagged ... ok
+test fragment::tests::deletions_grow_from_none_to_many ... ok
+test order_key::tests::between_handles_the_edge_shapes ... ok
+test order_key::tests::heap_and_inline_keys_compare_by_digits ... ok
+test order_key::tests::spaced_keys_increase_and_leave_room ... ok
+
+thread 'tests::a_range_inside_a_char_panics' (2902) panicked at crates/kod_text/src/buffer.rs:198:13:
+edit range 1..2 is not on char boundaries
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test tests::a_range_inside_a_char_panics - should panic ... ok
+test tests::a_replacement_sits_right_after_what_it_replaced ... ok
+test order_key::tests::typing_forwards_stays_at_one_digit ... ok
+test tests::a_snapshot_does_not_see_later_edits ... ok
+test tests::an_anchor_on_deleted_text_stays_where_the_text_was ... ok
+test tests::an_edit_that_changes_nothing_is_not_an_operation ... ok
+test order_key::tests::typing_backwards_stays_at_two_digits ... ok
+test tests::anchors_at_the_very_ends_of_an_insertion_resolve_to_its_edges ... ok
+test tests::anchors_keep_their_order_even_inside_deleted_text ... ok
+test tests::bias_decides_which_side_of_typed_text_an_anchor_ends_on ... ok
+test tests::apply_refuses_what_is_not_the_next_operation ... ok
+test tests::every_byte_knows_its_author ... ok
+test tests::large_deletions_keep_the_deleted_text_in_order ... ok
+test tests::many_ranges_are_one_operation_with_one_id ... ok
+test tests::min_and_max_are_the_ends_of_the_text_whatever_happens ... ok
+test tests::one_walk_tolerates_neighbours_listed_the_wrong_way_round ... ok
+
+thread 'tests::overlapping_ranges_panic' (2918) panicked at crates/kod_text/src/buffer.rs:194:13:
+edit ranges must be sorted and must not overlap (3..5 starts before 4)
+test tests::overlapping_ranges_panic - should panic ... ok
+test tests::positions_can_be_points_and_anchors_and_mid_char_offsets_are_clipped ... ok
+
+thread 'tests::resolving_a_foreign_anchor_panics' (2920) panicked at crates/kod_text/src/buffer.rs:379:32:
+Anchor { insertion: OpId { lamport: 2, replica: ReplicaId(0) }, offset: 1, bias: Left } does not belong to buffer BufferId(1)
+test tests::resolving_a_foreign_anchor_panics - should panic ... ok
+test order_key::tests::between_is_strictly_between ... ok
+test tests::sizes_are_what_the_report_says ... ok
+typing at the end: 5001 fragments, longest key 1 digits, mean 1.00, renumbered 0 times
+typing at the start: 5001 fragments, longest key 2 digits, mean 1.99, renumbered 0 times
+typing after the first byte: 5002 fragments, longest key 2 digits, mean 1.99, renumbered 0 times
+typing in the middle of the base: 5002 fragments, longest key 1 digits, mean 1.00, renumbered 0 times
+between the two newest chars: 5002 fragments, longest key 8 digits, mean 1.11, renumbered 24 times
+test tests::order_keys_stay_short ... ok
+test tests::anchors_follow_their_character_through_1000_edits has been running for over 60 seconds
+test tests::short_histories_are_checked_after_every_edit has been running for over 60 seconds
+test tests::short_histories_are_checked_after_every_edit ... ok
+test tests::anchors_follow_their_character_through_1000_edits ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 162.63s
+
+   Doc-tests kod_text
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
