@@ -11,11 +11,7 @@ on:
 # No third-party code runs in this workflow: only this repository's scripts and the GitHub API.
 # The jobs need a write token because the claim is an upload to a (draft) release.
 permissions:
-  contents: write
-
-env:
-  GH_TOKEN: ${{ github.token }}
-  GH_REPO: ${{ github.repository }}
+  contents: read
 
 defaults:
   run:
@@ -25,6 +21,8 @@ defaults:
 jobs:
   setup:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the claim is an upload to a draft release
     outputs:
       ids: ${{ steps.s.outputs.ids }}
       go: ${{ steps.s.outputs.go }}
@@ -33,6 +31,9 @@ jobs:
         with:
           persist-credentials: false
       - id: s
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           ids=""
           for i in $(seq 1 10); do ids="$ids $(ci/release.sh ensure "s8-claimtest-$GITHUB_RUN_ID-$i")"; done
@@ -45,6 +46,8 @@ jobs:
     needs: setup
     runs-on: ubuntu-latest
     strategy:
+    permissions:
+      contents: write   # the claim is an upload to a draft release
       fail-fast: false
       matrix:
         pool: [arm64, intel, self]
@@ -57,6 +60,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Ten simultaneous claims
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           i=0
           for id in $IDS; do
@@ -76,6 +82,8 @@ jobs:
     needs: [setup, race]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the claim is an upload to a draft release
     env:
       IDS: ${{ needs.setup.outputs.ids }}
     steps:
@@ -88,6 +96,9 @@ jobs:
           merge-multiple: true
           path: spikes/y92dkr/race
       - name: Exactly one winner per round
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           cat race/*.txt | sort -n >all.txt
           fail=0
@@ -113,6 +124,9 @@ jobs:
           echo "PASS: exactly one winner in each of the 10 rounds"
 
       - name: A stale claim is recovered
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -- $IDS; id="$1"
           step() { echo "$1 -> $2 (want $3)"; echo "- $1: \`$2\`" >>"$GITHUB_STEP_SUMMARY"; [ "$2" = "$3" ] || exit 1; }
@@ -129,5 +143,8 @@ jobs:
 
       - name: Delete the test drafts
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           for id in $IDS; do gh api --method DELETE "repos/$GH_REPO/releases/$id" || true; done

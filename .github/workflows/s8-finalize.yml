@@ -20,17 +20,16 @@ on:
       stale_seconds: { description: "claim age limit", default: "2700" }
 
 permissions:
-  contents: write
-  actions: write
-
-env:
-  GH_TOKEN: ${{ github.token }}
-  GH_REPO: ${{ github.repository }}
+  contents: read
 
 jobs:
   finalize:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # No third-party code runs here: this repository's scripts and the GitHub API only.
+    permissions:
+      contents: write   # delete a stale claim asset of a draft release
+      actions: write    # start s8-mac.yml again
     defaults:
       run:
         working-directory: spikes/y92dkr
@@ -39,6 +38,8 @@ jobs:
         with:
           persist-credentials: false
       - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           STALE: ${{ inputs.stale_seconds || '2700' }}
         run: |
           [[ "$STALE" =~ ^[0-9]+$ ]] || { echo "stale_seconds must be a number"; exit 1; }

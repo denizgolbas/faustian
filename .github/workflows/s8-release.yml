@@ -167,9 +167,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -178,7 +175,10 @@ jobs:
         with:
           name: s8-rel-tool
           path: spikes/y92dkr/tool
-      - run: |
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
           chmod +x tool/s8-rel
           { echo "### Queue and run time per job"; ci/times.sh "$GITHUB_RUN_ID"; } >>"$GITHUB_STEP_SUMMARY"
           ci/feed-check.sh "$PWD/tool/s8-rel" "$GITHUB_REF_NAME" | tee feed.txt

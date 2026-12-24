@@ -225,9 +225,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -239,6 +236,8 @@ jobs:
           path: spikes/y92dkr/out/pkg
       - name: Claim, and upload if this pool won
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
         run: |
           [[ "$TAG" =~ ^s8-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || { echo "bad tag"; exit 1; }

@@ -242,7 +242,7 @@ Taşınmadan önce s8 iş akışları her adıma `contents: write` jetonu veriyo
 
 | Kural | Nasıl |
 |---|---|
-| Varsayılan salt-okunur | Her s8 iş akışında `permissions: contents: read`. |
+| Varsayılan salt-okunur | Yedi s8 iş akışının hepsinde iş akışı düzeyinde `permissions: contents: read`; yazma izni yalnız iş düzeyinde verilir. `GH_TOKEN` hiçbir yerde iş akışı ya da iş düzeyinde değil, yalnız onu kullanan adımda tanımlıdır. |
 | Üçüncü taraf kodu çalıştıran işler yetkisiz | `build`, `smoke`, `snap`, `lint`, `tool`, Mac `build` ve `sign`, `rcodesign`: salt-okunur jeton, akış anahtarı yok, `persist-credentials: false`. |
 | Yazabilen işler yalnız kendi betiklerimizi çalıştırır | `plan` (taslağı açar), hedef başına `publish`, havuz başına `claim` (Linux). Derleme çıktısı hiçbir şeyi **çalıştırmazlar**: yapıtlar yalnız özetlenir ve yüklenir. |
 | Akış imzası derlenmiş araca muhtaç değil | `ci/feed-publish.sh` yalnız koşucunun python3 ve openssl'ini kullanır. `s8-rel verify` ayrı, salt-okunur `report` işinde koşar; böylece iki bağımsız uygulama aynı biçimde anlaşmış olur. |
