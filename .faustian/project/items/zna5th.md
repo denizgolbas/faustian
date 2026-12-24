@@ -5,12 +5,11 @@ order: fo
 title: "Deneme S2: GPUI ile ekran okuyucu"
 status: todo
 flags: [p0, ui, opus]
-blockedBy: [gnqk3g, h5mf9j]
+blockedBy: [gnqk3g]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:59:21Z
-rev: 7
+updated: 2026-12-24T22:32:19Z
+rev: 8
 account: claude-altay-ea-claude
 effort: high
 mode: auto

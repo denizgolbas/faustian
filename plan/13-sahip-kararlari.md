@@ -331,3 +331,12 @@ Koordinatör kararı, sahibin devrettiği yetkiyle (koordinatör: Çakır Sefer)
    - `Refuse` (varsayılan) kipinde etkisi yalnız fazladan bir sorudur.
    - `Cascade` kipinde etkisi: A reddedilince, yalnız kullanıcının metninin içine yazmış olan C ajanının düzenlemesi de geri alınabilir. Bu yüzden `Cascade` hiçbir yerde varsayılan olmaz ve geri alınanlar her zaman `UndoReport::cascaded` ile kullanıcıya bildirilir.
 3. **Modellenmeyen:** plandaki "başka bir ajan ya da hâlâ Bekleyen başka bir değişiklik kümesi" ayrımı `kod_text`'te yok; kullanıcı olmayan her yazar engeller. Hunk durumuna göre süzmek inceleme katmanının (`mx7ft0`) işidir.
+
+## Karar: sıra bağları gerçek bağımlılık değil; jb9f44 ve zna5th hemen başlar (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Sahibin sorusu üzerine madde dosyalarındaki `blockedBy` alanları plan tablolarındaki "bağlı" sütunuyla karşılaştırıldı.
+
+- Bölme sırasında (plan/15 Tur 3) "sıralı" işlere, sırada önce gelen kabın bütün alt işleri engel olarak yazılmış. Bunların bir kısmı gerçek bağımlılık değil.
+- **jb9f44 (ED-S4-11, ölçüm takımı):** planda yalnız ED-S4-06 ve ED-S4-08'e bağlı; ikisi de `v3`'te. S1 (web adası) maddelerine bağı kaldırıldı.
+- **zna5th (S2, ekran okuyucu):** yalnız UI-S2.4 odak devrine (UI-S1.7) bağlı; öteki alt işler yalnız UI-S1.1'e bağlı. UI-S2.4 açık kalacak şekilde başlatıldı.
+- **Gerçek bağımlılıklar değişmedi:** wqeph2 (köprü, üç barındırıcıya bağlı), ondan sonra h5mf9j, 8vqsp0, psd1cs, yf99c9, y78ybh; j42x8a (ED-S4-13, S1'e bağlı) ve z68jk3 (ED-S4-01…13'e bağlı).
