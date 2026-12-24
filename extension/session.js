@@ -78,7 +78,10 @@ class AgentSession {
     this.onFileTouched = () => {};
     /** Called with an image or document the agent looked at or opened with `open`. @type {(file: string) => void} */
     this.onFileShown = () => {};
-    /** Called with the agent's text reply whenever a turn ends. @type {(reply: string) => void} */
+    /**
+     * Called with the agent's text reply whenever a turn ends, and how it ended ('end_turn',
+     * 'cancelled', 'error', …). @type {(reply: string, stop: string) => void}
+     */
     this.onTurnEnd = () => {};
     /**
      * Called when a turn ends with what it used: the token counts the agent reported (null when it
@@ -354,10 +357,10 @@ class AgentSession {
       const quota = result && result._meta && result._meta.quota || null;
       try { this.onTurnUsage({ usage: result && result.usage || null, quota, cost, stop, ms: Date.now() - started }); } catch { /* never breaks the chat */ }
     };
-    const finish = () => {
+    const finish = (stop) => {
       const reply = this.items.slice(start).filter((i) => i.kind === 'agent').map((i) => i.text).join('\n\n').trim();
       if (opts.onDone) { opts.onDone(reply); }
-      this.onTurnEnd(reply);
+      this.onTurnEnd(reply, stop);
     };
     // The preface reaches the agent but is not shown as part of the user's message.
     const prompt = this.preface ? `${this.preface}\n\n${text}` : text;
@@ -369,14 +372,14 @@ class AgentSession {
         if (turn !== this.turn) { return; }
         if (reason !== 'end_turn') { this.append({ kind: 'notice', text: STOP_TEXTS[reason] ? t(STOP_TEXTS[reason]) : t('stopOther', reason) }); }
         if (this.state !== 'ended') { this.setState('idle'); }
-        finish();
+        finish(reason);
         this.sendNextQueued();
       },
       (err) => {
         if (this.state === 'ended' || turn !== this.turn) { return; }
         // The agent died under the turn: the chat already says so and is `failed` (exited), which
         // must stay, so "Start again" shows and nothing goes to the dead connection.
-        if (this.state === 'failed') { used(null, 'error'); finish(); return; }
+        if (this.state === 'failed') { used(null, 'error'); finish('error'); return; }
         // The process's end is told by exited(), in the user's language; its raw error is not shown too.
         // Out of balance or credit: a card with the way on instead of the provider's raw words.
         if (!err || err.code !== 'AGENT_EXITED') {
@@ -386,7 +389,7 @@ class AgentSession {
         used(null, 'error');
         // A turn cut short because the agent's process exited stays failed (exited() set it).
         this.setState(this.state === 'failed' ? 'failed' : 'idle');
-        finish();
+        finish('error');
       },
     );
     return true;
