@@ -3,12 +3,12 @@ id: gqmexy
 parent: nyy0ch
 order: "n"
 title: "Deneme deposunda kod_* çalışma alanını kur, gpui_sum_tree'yi içe al, cargo-deny lisans denetimini ekle"
-status: running
+status: toReview
 flags: [p0, editor, opus]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:29:05Z
-rev: 5
+updated: 2026-12-24T13:37:18Z
+rev: 6
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -18,6 +18,7 @@ reviewModel: fable
 size: S
 tool: claude
 owner: agent Lahanacı Kazım
+pr: https://github.com/denizgolbas/faustian-v3/pull/2
 ---
 Deneme S4: editör çekirdeği (rope, çapalar, çoklu imleç) maddesinin alt işi.
 
@@ -40,4 +41,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] ED-S4-01: `cargo build` passes on macOS, Windows and Linux. `cargo deny check licenses` is green with the §1 allow-list. A NOTICE file exists for the vendored crate. `cargo tree -i gpui` is empty for every core crate
+- [x] ED-S4-01: `cargo build` passes on macOS, Windows and Linux. `cargo deny check licenses` is green with the §1 allow-list. A NOTICE file exists for the vendored crate. `cargo tree -i gpui` is empty for every core crate

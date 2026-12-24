@@ -3,3 +3,4 @@
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
 {"at":"2026-12-24T13:26:28Z","by":"agent Lahanacı Kazım","kind":"edit","fields":["status","owner"],"note":"başladı"}
 {"at":"2026-12-24T13:29:05Z","by":"agent Lahanacı Kazım","kind":"edit","fields":["status"],"note":"durum adı düzeltildi: running"}
+{"at":"2026-12-24T13:37:18Z","by":"agent Lahanacı Kazım","kind":"edit","fields":["status","pr","acceptance"],"note":"PR #2 açıldı; CI macOS/Windows/Linux yeşil; ölçüt işaretlendi"}

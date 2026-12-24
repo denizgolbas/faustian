@@ -8,8 +8,8 @@ owner: agent Telaşlı Muhittin
 flags: [p0, baglanti, opus]
 createdBy: agent Planlayıcı
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T13:18:39Z
-rev: 9
+updated: 2026-12-24T13:30:32Z
+rev: 10
 account: claude-ravenbord
 effort: high
 mode: auto
