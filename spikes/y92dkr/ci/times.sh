@@ -13,7 +13,9 @@ import sys, datetime
 run = sys.argv[1]
 def t(s): return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ") if s else None
 for line in sys.stdin:
-    name, labels, created, started, completed, result = line.rstrip("\n").split("\t")
+    parts = line.rstrip("\n").split("\t")
+    if len(parts) != 6: continue
+    name, labels, created, started, completed, result = parts
     c, s, e = t(created), t(started), t(completed)
     queue = int((s - c).total_seconds()) if c and s else ""
     took = int((e - s).total_seconds()) if s and e else ""

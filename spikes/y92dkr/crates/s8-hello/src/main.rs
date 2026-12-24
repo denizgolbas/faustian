@@ -62,7 +62,9 @@ fn main() {
             "--smoke" => smoke = true,
             "--hidden" => hidden = true,
             other => {
-                eprintln!("s8-hello: unknown argument {other}\nusage: s8-hello [--version] [--smoke] [--hidden]");
+                eprintln!(
+                    "s8-hello: unknown argument {other}\nusage: s8-hello [--version] [--smoke] [--hidden]"
+                );
                 std::process::exit(2);
             }
         }
