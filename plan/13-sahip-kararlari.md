@@ -301,3 +301,11 @@ Sahip, v3 kararlarını koordinatöre bıraktı ("her şeye iznin var, benden ne
 - `webpki-roots` ve `webpki-root-certs` paketlerinin lisansı CDLA-Permissive-2.0'dır (Mozilla kök sertifika verisi; serbest veri lisansı, copyleft değil). Bu lisansa **yalnız bu iki paket için** izin verilir.
 - Genel lisans kuralı değişmez: GPL/AGPL yok; başka her yeni lisans ayrıca karara bağlanır.
 - Kaynak: q2xhk8 incelemesi (PR #130). Üretim `faustian-net` (BAG-22) aynı istisnayı taşır.
+
+## Karar: v2 koruma sürümü (xbk5ff) için üç nokta (24 Aralık 2026)
+
+Koordinatör kararı, sahibin devrettiği yetkiyle. Bağımsız inceleme (PR #135, #136) sürüyor; inceleme aksini gösterirse bu kararlar yeniden açılır.
+
+1. **`owner.json` tek başına yeter.** v2, `owner.json` `faustian3` diyorsa `faustiand.lock` tutulu olsun olmasın çekilir; okunamayan `owner.json` da çekilme sayılır. Plandaki "kilit tutuluyorsa" koşulu kalkar. Gerekçe: şüphede v2 hiçbir şey yapmaz. Şart: kullanıcı v2'ye geri dönebilmelidir; geri dönüş yolu incelemede ayrıca doğrulanır.
+2. **Dışa aktarma bir listedir.** Hub anahtarı, eşleşmiş telefonlar (`remote/*`), ajan oturumları (`accounts/`), önbellekler ve işlerin `runs/` klasörleri dışarıda kalır. Şart: `export.json` dışarıda bırakılanları adıyla sayar; sessiz eksik olmaz.
+3. **Plan tablosunda olmayan üç v2 ayarı** (`faustian.voice.enabled`, `chats.closeHandedOver`, `chats.flatList`) v3'e aynı anlamla taşınır. Dayanak: "her v2 özelliği hâlâ çalışıyor" ilkesi.

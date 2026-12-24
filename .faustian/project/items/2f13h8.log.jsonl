@@ -12,3 +12,4 @@
 {"at": "2026-12-24T17:14:58Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "doğruluk + gecikme raporlandı (Yelda yapay sesi, kafe 15/10/5 dB, RNNoise açık/kapalı); yığın seçildi, B35 plan/09 ve plan/14'te yeniden yazıldı. Sahibin kendi 200 cümlesi ve HFP ölçümü sahip adımı olarak kaldı (RAPOR §6)"}
 {"at": "2026-12-24T17:14:58Z", "by": "agent Dalgacı Cemal", "kind": "status", "to": "review", "note": "PR https://github.com/denizgolbas/faustian/pull/123"}
 {"at": "2026-12-24T17:27:38Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "inceleme düzeltmeleri gönderildi (3518658); 4. kutu, açık depodaki CI koşusu 51634329832 sonuçlanana kadar kaldırıldı"}
+{"at": "2026-12-24T17:56:54Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "CI 51634329832 koşucu bulamadan iptal (macOS arm64 kapasite); 4. kutu açık kaldı, koşu yeniden denendi"}
