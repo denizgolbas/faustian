@@ -421,3 +421,5 @@ Aralığın çoğu editörün kapsamından (R1) ve web adalarının belleğinden
   - Diğer akışlardaki CLI işlerinde `cli` bayrağı var.
 
 Kaynaklar: `plan/01` … `plan/10` ve 2. tur dosyaları `plan/11-cli-deep.md`, `plan/04-editor-core-deep.md`, `plan/05-agents-terminal-hub-deep.md`, `plan/03-ui-stack-deep.md`, `plan/08-platforms-release-deep.md`, `plan/12-round2-decisions.md` (her dosya kendi kaynaklarını ve okuduğu v2 dosyalarını listeler); kabuk varsayılanı için v2 PR #79 (koordinatörün bildirdiği).
+
+> Sahibin kararları: `plan/13-sahip-kararlari.md` (45 soru karara bağlandı).

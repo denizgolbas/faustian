@@ -435,3 +435,5 @@ This document cites only the topic files; each of them lists its own primary sou
 - `plan/01-inventory.md` · `plan/02-language.md` · `plan/03-ui-stack.md` · `plan/04-editor-core.md` · `plan/05-agents-terminal-hub.md` · `plan/06-extensions-plugins.md` · `plan/07-prior-art.md` · `plan/08-platforms-release.md` · `plan/09-performance-budgets.md` · `plan/10-testing.md`
 - Round 2: `plan/11-cli-deep.md` · `plan/04-editor-core-deep.md` · `plan/05-agents-terminal-hub-deep.md` · `plan/03-ui-stack-deep.md` · `plan/08-platforms-release-deep.md` · `plan/12-round2-decisions.md`
 - The shell default: v2 PR #79 (`faustian.shell.enabled` default `true`, v2.0.0-beta.20), as reported by the coordinator.
+
+> Owner decisions: `plan/13-sahip-kararlari.md` (all 45 questions decided; 41 and 22 differ from the recommendation).
