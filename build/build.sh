@@ -64,6 +64,8 @@ case "$TARGET" in
     mv "$WORK/VSCodium.app" "$WORK/Faustian.app"
     APP="$WORK/Faustian.app"
     bundle_extension "$APP/Contents/Resources/app"
+    # Voice mode's speech helper, built for this target's architecture (build/macos/voice-helper.sh).
+    "$ROOT/build/macos/voice-helper.sh" "${TARGET#darwin-}" "$APP/Contents/Resources/app/extensions/faustian/voice/bin/faustian-listen"
     PLIST="$APP/Contents/Info.plist"
     ICON="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$PLIST")"
     cp "$ROOT/assets/icon.icns" "$APP/Contents/Resources/$ICON"

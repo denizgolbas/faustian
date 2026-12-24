@@ -1,0 +1,38 @@
+name: macOS voice helper
+
+# Voice mode's speech helper (extension/voice/listen.swift) built the way the release builds it
+# (build/macos/voice-helper.sh, called by build/build.sh) for both Mac targets, on the same runner
+# as the release, and voice mode's unit tests on macOS. Runs by hand and on pull requests that touch
+# voice mode or the macOS build.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'extension/voice/**'
+      - 'extension/test/voice.test.js'
+      - 'build/build.sh'
+      - 'build/macos/**'
+      - '.github/workflows/macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  voice-helper:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build the helper for both targets
+        run: |
+          build/macos/voice-helper.sh arm64 "$RUNNER_TEMP/arm64/faustian-listen"
+          build/macos/voice-helper.sh x64 "$RUNNER_TEMP/x64/faustian-listen"
+          file "$RUNNER_TEMP/arm64/faustian-listen" | grep -q arm64
+          file "$RUNNER_TEMP/x64/faustian-listen" | grep -q x86_64
+          codesign -dv "$RUNNER_TEMP/x64/faustian-listen" 2>&1 | grep -q 'Identifier=dev.faustian.listen'
+      - name: Voice mode tests
+        working-directory: extension
+        run: node test/run.js test/voice.test.js
