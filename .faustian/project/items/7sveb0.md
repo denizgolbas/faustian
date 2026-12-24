@@ -3,12 +3,12 @@ id: 7sveb0
 parent: 37fmyg
 order: x
 title: "Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve referans makineler"
-status: running
+status: toReview
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-24T13:27:56Z
-rev: 9
+updated: 2026-12-24T15:55:31Z
+rev: 10
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -18,6 +18,7 @@ reviewModel: opus
 size: M
 tool: claude
 owner: agent Ölçümcü
+pr: https://github.com/denizgolbas/faustian-v3/pull/13
 ---
 Ürün kodundan önce: uygulamaya gömülü `faustian --bench <senaryo>` (sahte ajanlar, işletim sistemi zaman damgaları, dışarıdan bellek ölçümü), aynı senaryoların v2'ye karşı CDP betiği, R-mac / R-win / R-linux referans makinelerinin ayrılmış CI makinesi olarak kurulması.
 
@@ -37,7 +38,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] start-cold, type-200, scroll-100k, open-1gb, chats-5, idle-cpu senaryoları çalışıyor
+- [x] start-cold, type-200, scroll-100k, open-1gb, chats-5, idle-cpu senaryoları çalışıyor
 - [ ] v2 temel sayıları referans makinelerde aynı senaryolarla ölçüldü
 - [ ] Üç referans makine yalnız main ve etiketler için CI makinesi olarak bağlı
 - [ ] T-0.6: dört ölçülmemiş bütçe (B6, B8, B10, B16) dahil bütün B bütçelerinin v2 temel ölçümü alındı
