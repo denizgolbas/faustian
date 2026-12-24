@@ -3,13 +3,13 @@ id: q2xhk8
 parent: 37fmyg
 order: zzw
 title: "Bağlantı · Deneme S17: iroh ile faustian-net ve Expo modülü"
-status: toReview
+status: accepted
 owner: agent Telaşlı Muhittin
 flags: [p0, baglanti, opus]
 createdBy: agent Planlayıcı
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T16:51:53Z
-rev: 15
+updated: 2026-12-24T18:24:38Z
+rev: 16
 account: claude-ravenbord
 effort: high
 mode: auto
