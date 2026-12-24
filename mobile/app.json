@@ -113,7 +113,45 @@
           "faceIDPermission": "Faustian uses Face ID to open the app and to confirm permissions, when you turn that on in its settings."
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-widgets",
+        {
+          "widgets": [
+            {
+              "name": "FaustianWaiting",
+              "displayName": "Waiting for you",
+              "description": "Permissions, questions and reviews your agents wait for.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "accessoryCircular",
+                  "accessoryRectangular",
+                  "accessoryInline"
+                ],
+                "initialLayout": "./src/live/WaitingWidget.tsx"
+              },
+              "android": null
+            },
+            {
+              "name": "FaustianAccounts",
+              "displayName": "Accounts",
+              "description": "How full your accounts are.",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "accessoryCircular",
+                  "accessoryRectangular"
+                ],
+                "initialLayout": "./src/live/AccountsWidget.tsx"
+              },
+              "android": null
+            }
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

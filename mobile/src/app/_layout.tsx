@@ -7,6 +7,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppState, View } from 'react-native';
 import { OutboxSender } from '../chat/outbox';
+import { LiveSync } from '../live/sync';
 import { LinkProvider } from '../state';
 import { sheetOptions, usePalette } from '../b';
 import { Locked } from '../b/Locked';
@@ -48,6 +49,7 @@ export default function Layout() {
     <LinkProvider>
       <StatusBar style={p.dark ? 'light' : 'dark'} />
       <OutboxSender />
+      <LiveSync />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: p.bg }, headerBackButtonDisplayMode: 'minimal' }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
