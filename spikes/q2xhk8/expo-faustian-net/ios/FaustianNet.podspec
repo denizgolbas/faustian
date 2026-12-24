@@ -12,5 +12,6 @@ Pod::Spec.new do |s|
   s.source_files = '*.swift'
   # Built by ../build-native.sh ios
   s.vendored_frameworks = 'FaustianNetFFI.xcframework'
-  s.frameworks = 'SystemConfiguration', 'Security'
+  s.frameworks = 'SystemConfiguration', 'Security', 'Network', 'CoreFoundation'
+  s.libraries = 'resolv'
 end

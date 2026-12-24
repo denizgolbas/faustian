@@ -15,18 +15,21 @@ on:
 concurrency: s17-iroh-probe
 
 env:
-  NODES: "u1 u2 u3 arm w1 w2 mac dock"
-  # Campaign 2: 1.5 s per-path idle timeout on every node (iroh default 15 s).
+  # Run 1 (4d1f0e8e): all eight nodes, iroh defaults.
+  # Run 2 (3eee088e): all eight nodes, TUNE below; local nodes missed it.
+  # Run 3: three runners + the two local nodes (started first), TUNE below.
+  NODES: "u1 u3 w1 mac dock"
+  # 1.5 s per-path idle timeout on every node (iroh default 15 s).
   TUNE: "--path-idle-ms 1500"
-  START_DELAY: "150"
-  HANDOVER_AFTER: "420"
-  LISTEN_SECS: "780"
+  START_DELAY: "60"
+  HANDOVER_AFTER: "240"
+  LISTEN_SECS: "600"
 
 jobs:
   build:
     strategy:
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04-arm, windows-2025]
+        os: [ubuntu-22.04, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     defaults:
@@ -61,12 +64,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { node: u1, os: ubuntu-24.04, bin: ubuntu-22.04, handover: mac, netns: u2, relay: u2 }
-          - { node: u2, os: ubuntu-24.04, bin: ubuntu-22.04, handover: arm, netns: mac, relay: "" }
-          - { node: u3, os: ubuntu-22.04, bin: ubuntu-22.04, handover: w1, netns: arm, relay: "" }
-          - { node: arm, os: ubuntu-24.04-arm, bin: ubuntu-24.04-arm, handover: u3, netns: w2, relay: "" }
+          - { node: u1, os: ubuntu-24.04, bin: ubuntu-22.04, handover: mac, netns: "", relay: mac }
+          - { node: u3, os: ubuntu-22.04, bin: ubuntu-22.04, handover: mac, netns: "", relay: "" }
           - { node: w1, os: windows-2025, bin: windows-2025, handover: "", netns: "", relay: "" }
-          - { node: w2, os: windows-2022, bin: windows-2025, handover: "", netns: "", relay: "" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 22
     defaults:

@@ -12,7 +12,7 @@ mkdir -p "$OUT"
 xcrun -sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator -O \
   -I "$CRATE/include" \
   "$HERE/../expo-faustian-net/ios/FaustianNetCore.swift" "$HERE/main.swift" \
-  "$LIB" -framework SystemConfiguration -framework Security \
+  "$LIB" -framework SystemConfiguration -framework Security -framework Network -framework CoreFoundation -lresolv \
   -o "$OUT/harness"
 codesign -f -s - "$OUT/harness" 2>/dev/null
 UDID=$(xcrun simctl create s17-net-harness com.apple.CoreSimulator.SimDeviceType.iPhone-17e)

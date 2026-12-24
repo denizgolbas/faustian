@@ -74,7 +74,14 @@ def main():
         relay = (n.get("preferred_relay") or "–").replace("https://", "").rstrip("./")
         p(f"| {node} | {n.get('udp_v4')} | {n.get('udp_v6')} | {nat_label(n)} | {relay} |")
 
-    mesh = [d for d in dials if d.get("kind") == "mesh"]
+    all_mesh = [d for d in dials if d.get("kind") == "mesh"]
+    # A dial whose peer never published an address means the peer process was
+    # not running yet (harness timing), not that iroh failed. Count apart.
+    absent = [
+        d for d in all_mesh
+        if "No addressing information" in ((d.get("report") or {}).get("error") or "")
+    ]
+    mesh = [d for d in all_mesh if d not in absent]
     p("\n### Örgü aramaları (her yön ayrı)\n")
     p("| Kimden → kime | Bağlanma ms | İlk yol | Doğrudana geçiş ms | Doğrudan payı | En uzun boşluk ms | RTT p50 doğrudan / röle ms | Hata |")
     p("|---|---|---|---|---|---|---|---|")
@@ -139,6 +146,7 @@ def main():
     p(f"- Çift: {n_pairs}; bağlanan çift: {n_conn}; doğrudan yol bulunan çift: {n_direct} "
       f"(**%{100 * n_direct / max(n_pairs, 1):.0f}**)")
     p(f"- Yönlü arama: {n_dials}; doğrudana geçen: {n_dials_direct} (%{100 * n_dials_direct / max(n_dials, 1):.0f})")
+    p(f"- Eş henüz çalışmadığı için sayılmayan arama: {len(absent)}")
     p(f"- Bağlanma süresi p50 / p95: {f(pct(connect_all, .5))} / {f(pct(connect_all, .95))} ms")
     p(f"- Doğrudana geçiş p50 / p95: {f(pct(ttd_all, .5))} / {f(pct(ttd_all, .95))} ms")
 
@@ -168,6 +176,7 @@ def main():
         "pairs_direct": n_direct,
         "dials": n_dials,
         "dials_direct": n_dials_direct,
+        "dials_peer_absent": len(absent),
         "connect_ms_p50": pct(connect_all, 0.5),
         "connect_ms_p95": pct(connect_all, 0.95),
         "time_to_direct_ms_p50": pct(ttd_all, 0.5),
