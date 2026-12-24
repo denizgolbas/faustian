@@ -126,7 +126,9 @@
   }
   document.addEventListener('pointerdown', () => { pointed = Date.now(); }, true);
   window.addEventListener('focus', (e) => {
-    if (e.target !== window || !boxHad || !input) { return; }
+    if (e.target !== window) { return; }
+    toPage({ op: 'focus' });
+    if (!boxHad || !input) { return; }
     setTimeout(() => {
       const a = document.activeElement;
       if ((!a || a === document.body) && Date.now() - pointed > 500) { input.focus({ preventScroll: true }); }

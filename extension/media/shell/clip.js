@@ -47,12 +47,17 @@
     // (which puts it back in its message box), unless a click put it somewhere else.
     let left = null;
     let pointed = 0;
-    window.addEventListener('blur', (e) => { if (e.target === window) { left = focused(); } });
+    // The frame the focus went into: it keeps it while the window is away, however often it comes back.
+    window.addEventListener('blur', (e) => { if (e.target === window) { left = focused() || left; } });
+    // Something of this page itself took the focus: no frame is to get it back.
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (t && t.tagName === 'IFRAME' && served().includes(t)) { left = t; } else if (t && t !== document.body && t !== document.documentElement) { left = null; }
+    });
     document.addEventListener('pointerdown', () => { pointed = Date.now(); }, true);
     window.addEventListener('focus', (e) => {
       if (e.target !== window) { return; }
       const frame = left;
-      left = null;
       if (!frame) { return; }
       setTimeout(() => {
         const a = document.activeElement;
@@ -66,6 +71,8 @@
       if (!c || typeof c !== 'object') { return; }
       const frame = served().find((f) => f.contentWindow === e.source);
       if (!frame) { return; }
+      // A frame took the focus (a click in it): it is the one to get it back.
+      if (c.op === 'focus') { left = frame; return; }
       if (c.op === 'copied') { if (copied && typeof c.text === 'string' && c.text) { copied(c.text); } return; }
       // ⌘V (Ctrl+V) pressed in a frame, which may not read the clipboard: pasted here, in this page,
       // whose paste (above) hands the clipboard's text and files to the frame with the focus.
