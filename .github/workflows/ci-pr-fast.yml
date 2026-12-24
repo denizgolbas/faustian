@@ -1,0 +1,114 @@
+name: ci-pr-fast
+
+# Lane "PR fast" (plan/10 §6; budget 8 min): fmt, clippy, sleep lint, "no test, no merge",
+# quarantine check, unit tests on Linux, Node tests of the hub folders the PR touches.
+# Pull requests only, Linux only; cargo-deny and the perf lanes belong to other items.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "xtask/**"
+      - "hub/**"
+      - "ci/**"
+      - "quarantine.toml"
+      - ".config/nextest.toml"
+      - ".github/actions/rust-setup/**"
+      - ".github/workflows/ci-pr-fast.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rules:
+    name: test rules (sleep lint, no test no merge, quarantine)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Self-tests of the CI tools
+        run: python3 -m unittest discover -s ci
+      - name: Sleep lint
+        run: python3 ci/sleep_lint.py ${{ github.event_name == 'pull_request' && format('--base origin/{0}', github.base_ref) || '' }}
+      - name: Quarantine file
+        run: python3 ci/quarantine.py check
+      - name: No test, no merge
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          flag=""
+          if echo "$LABELS" | grep -q '"no-test-needed"'; then
+            who=$(gh api "repos/$REPO/issues/$PR/events" --paginate \
+              --jq '[.[] | select(.event=="labeled" and .label.name=="no-test-needed")] | last | .actor.type')
+            echo "label no-test-needed set by actor type: $who"
+            [ "$who" = "User" ] && flag="--label-by-human"
+          fi
+          python3 ci/no_test_check.py --base "origin/${{ github.base_ref }}" --head HEAD $flag
+      - name: Hub Node tests (folders this PR touches)
+        if: github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled'
+        run: |
+          for d in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- hub | cut -d/ -f1-2 | sort -u); do
+            if [ -d "$d" ] && ls "$d"/*.test.* >/dev/null 2>&1; then
+              echo "== node --test $d"
+              (cd "$d" && node --test)
+            fi
+          done
+
+  rust:
+    name: fmt + clippy + unit tests (linux)
+    if: github.event.action != 'labeled' && github.event.action != 'unlabeled' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ci-fast
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: unit tests (nextest, quarantined tests left out)
+        run: |
+          cargo nextest run --locked --workspace --all-features --lib --bins --profile ci \
+            --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
+      - name: Flaky-test report
+        if: always()
+        env:
+          FLAKE_LABEL: pr-fast
+        run: python3 ci/flake_report.py flake-report target/nextest/ci/junit.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pr-fast-junit
+          path: |
+            target/nextest/ci/junit.xml
+            flake-report/
+          if-no-files-found: ignore

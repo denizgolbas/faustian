@@ -1,0 +1,123 @@
+name: ci-pr-full
+
+# Lane "PR full" (plan/10 §6; budget 25 min): every test target (unit, integration, view tests) on
+# Linux and Windows with two retries, flaky-test report, and the 30x stress run of the crates the PR
+# changes. Runs on ready pull requests (not drafts) and on every push to v3. No macOS job on pull
+# requests; macOS runs in the nightly lane. Stand-alone crates (faustian-item-run, faustian-net,
+# outside the root workspace) stay in crates.yml.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "xtask/**"
+      - "ci/**"
+      - "quarantine.toml"
+      - ".config/nextest.toml"
+      - ".github/actions/rust-setup/**"
+      - ".github/workflows/ci-pr-full.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "crates/**"
+      - "xtask/**"
+      - "ci/**"
+      - "quarantine.toml"
+      - ".config/nextest.toml"
+      - ".github/actions/rust-setup/**"
+      - ".github/workflows/ci-pr-full.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: tests ${{ matrix.os }}
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ci-full
+      - name: tests (nextest, 2 retries, quarantined tests left out)
+        run: |
+          cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
+            --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
+      - name: doc tests
+        run: cargo test --locked --workspace --all-features --doc
+      - name: Flaky-test report
+        if: always()
+        env:
+          FLAKE_LABEL: pr-full ${{ matrix.os }}
+        run: python3 ci/flake_report.py flake-report target/nextest/ci/junit.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pr-full-junit-${{ matrix.os }}
+          path: |
+            target/nextest/ci/junit.xml
+            flake-report/
+          if-no-files-found: ignore
+
+  stress:
+    name: stress (changed crates x30, half under CPU load)
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Changed crates
+        id: crates
+        run: |
+          pkgs=""
+          for d in $(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- crates | cut -d/ -f2 | sort -u); do
+            m="crates/$d/Cargo.toml"
+            [ -f "$m" ] || continue
+            grep -q '^\[workspace\]' "$m" && continue
+            pkgs="$pkgs -p $(sed -n 's/^name *= *"\(.*\)"/\1/p' "$m" | head -1)"
+          done
+          echo "pkgs=$pkgs" >> "$GITHUB_OUTPUT"
+          echo "changed crates:${pkgs:- none}"
+      - uses: ./.github/actions/rust-setup
+        if: steps.crates.outputs.pkgs != ''
+        with:
+          cache-key: ci-full
+      - name: stress, 15 plain runs then 15 with every core busy
+        if: steps.crates.outputs.pkgs != ''
+        run: |
+          filter="$(python3 ci/quarantine.py skip)"
+          run_stress() {
+            cargo nextest run ${{ steps.crates.outputs.pkgs }} --locked --all-features --all-targets \
+              --no-tests=pass --profile ci --retries 0 -E "$filter" --stress-count 15
+          }
+          run_stress
+          for i in $(seq "$(nproc)"); do (while :; do :; done) & done
+          trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
+          run_stress

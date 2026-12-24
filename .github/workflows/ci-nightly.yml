@@ -1,0 +1,110 @@
+name: ci-nightly
+
+# Lane "nightly" (plan/10 §6; budget 3 h): the whole workspace on Linux, Windows and macOS,
+# a stress run of everything, the quarantined tests (they run here and do not block), the
+# quarantine expiry check and the flaky-test issue. Pixel goldens, T2 perf, soak, fuzz and live
+# tests are added by the items that own them.
+# Note: GitHub starts scheduled workflows only from the default branch (now `main`), so the cron
+# below begins to fire when v3 becomes the default branch; until then start it with workflow_dispatch.
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: nightly ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: ci-nightly
+      - name: quarantine file (fails on entries older than 7 days)
+        run: python3 ci/quarantine.py check --expire
+      - name: tests (nextest, 2 retries)
+        run: |
+          cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
+            --no-tests=pass -E "$(python3 ci/quarantine.py skip)"
+          cp target/nextest/ci/junit.xml junit-main.xml
+      - name: stress, whole workspace x10
+        run: |
+          cargo nextest run --locked --workspace --all-features --all-targets --profile ci --retries 0 \
+            --no-tests=pass -E "$(python3 ci/quarantine.py skip)" --stress-count 10
+      - name: quarantined tests (run, never block)
+        run: |
+          cargo nextest run --locked --workspace --all-features --all-targets --profile ci \
+            --no-tests=pass -E "$(python3 ci/quarantine.py only)" || echo "::warning::quarantined tests failed (not blocking)"
+          cp target/nextest/ci/junit.xml junit-quarantine.xml || true
+      - name: Flaky-test report
+        if: always()
+        env:
+          FLAKE_LABEL: nightly ${{ matrix.os }}
+        run: python3 ci/flake_report.py flake-report junit-main.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: nightly-flaky-${{ matrix.os }}
+          path: |
+            junit-main.xml
+            junit-quarantine.xml
+            flake-report/
+          if-no-files-found: ignore
+
+  flake-issue:
+    name: open flaky-test issue
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: nightly-flaky-*
+          path: flaky
+      - name: One issue per night with the flaky tests found
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY' > issue.md
+          import glob, json
+          rows = []
+          for f in sorted(glob.glob("flaky/*/flake-report/flaky.json")):
+              os_name = f.split("/")[1].removeprefix("nightly-flaky-")
+              for t in json.load(open(f)):
+                  rows.append(f"| {os_name} | `{t['test']}` | {t['failed_attempts']} | {t['message'].replace('|', '/')} |")
+          if rows:
+              print("Tests that passed only on a retry in the nightly run.\n\n| os | test | failed attempts | first failure |\n|---|---|---|---|")
+              print("\n".join(rows))
+              print("\nFix each one or add it to `quarantine.toml` with an owner (limit 10, 7 days each).")
+          PY
+          if [ -s issue.md ]; then
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> issue.md
+            gh issue create -R "$GITHUB_REPOSITORY" --title "Flaky tests: nightly $(date -u +%F)" --body-file issue.md
+          else
+            echo "no flaky tests tonight"
+          fi
