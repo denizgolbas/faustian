@@ -3,15 +3,15 @@ id: nf7db4
 parent: gwwwkc
 order: "n"
 title: "CLI denemeleri: Rust istemci, v2 altın derlemi, Windows borusu ve yerel kimlik çerezi"
-status: todo
+status: running
 flags: [p0, cli, sonnet]
 blockedBy: [nbhdjh, 2n1p85]
 createdBy: agent
-draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
-account: claude-ravenboard
+updated: 2026-12-24T17:32:53Z
+owner: agent Telsiz Rıfkı
+rev: 5
+account: claude-altay-ea-claude
 effort: high
 mode: auto
 model: sonnet

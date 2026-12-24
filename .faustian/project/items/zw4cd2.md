@@ -3,13 +3,14 @@ id: zw4cd2
 parent: nyy0ch
 order: w
 title: "Rope'u dosyadan paralel kur; 1 MB / 100 MB açılış ve bellek ölçümü, parça boyu ayarı"
-status: todo
+status: running
 flags: [p0, editor, opus]
 blockedBy: [6gk242]
+owner: agent Turşucu Rahmi
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T17:10:07Z
-rev: 3
+updated: 2026-12-24T17:33:11Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto

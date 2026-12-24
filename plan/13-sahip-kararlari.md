@@ -293,3 +293,11 @@ v3'te karşılıkları:
 - Ölçümler sahibin bu Mac'inde, makine sakinken elle koşulur. Windows ve Linux için yalnız ücretsiz CI kullanılır, o da varsa.
 - "Üç referans makinede 7 gece üst üste" koşulu G2 kapısından kalkar. Bütçeler hedef olarak kalır; kapı, sahibin makinesindeki tek koşudur.
 - Hiçbir ajan sahibe donanım ya da ücretli hizmet alımı önermez.
+
+## Karar: CDLA-Permissive-2.0, yalnız kök sertifika paketleri için (24 Aralık 2026)
+
+Sahip, v3 kararlarını koordinatöre bıraktı ("her şeye iznin var, benden neden izin bekliyorsun"). Bu yetkiyle koordinatör kararı:
+
+- `webpki-roots` ve `webpki-root-certs` paketlerinin lisansı CDLA-Permissive-2.0'dır (Mozilla kök sertifika verisi; serbest veri lisansı, copyleft değil). Bu lisansa **yalnız bu iki paket için** izin verilir.
+- Genel lisans kuralı değişmez: GPL/AGPL yok; başka her yeni lisans ayrıca karara bağlanır.
+- Kaynak: q2xhk8 incelemesi (PR #130). Üretim `faustian-net` (BAG-22) aynı istisnayı taşır.
