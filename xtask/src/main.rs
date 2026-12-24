@@ -1,0 +1,121 @@
+//! `cargo xtask schema [--check]`: generates the protocol code from `schema/` (plan/12 §6).
+//!
+//! Writes:
+//! - `schema/ops.json`: every op of every area in one table; `welcome.schema` is its sha256.
+//! - `crates/faustian-proto/src/generated/*.rs`: Rust types, the op table, the exit table and the
+//!   validator tables (the checks themselves are `faustian-proto/src/validate.rs`).
+//! - `schema/gen/proto.js`: the hub's JavaScript validators and a v2-shaped op table.
+//! - `schema/gen/protocol.ts`: the phone's TypeScript types and the same validators.
+//! - `schema/gen/protocol.md`: the tables for people and agents.
+//!
+//! With `--check` nothing is written: it fails, naming the files, when any differs from what the
+//! schema makes now (the CI drift check).
+
+mod gen_docs;
+mod gen_rust;
+mod gen_ts;
+mod ir;
+mod vir;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["schema"] => run(false),
+        ["schema", "--check"] => run(true),
+        _ => {
+            eprintln!("usage: cargo xtask schema [--check]");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask sits in the repository")
+        .to_path_buf()
+}
+
+fn run(check: bool) -> ExitCode {
+    let root = repo();
+    let outputs = match generate(&root) {
+        Ok(o) => o,
+        Err(e) => {
+            eprintln!("schema: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let mut stale = Vec::new();
+    for (rel, text) in &outputs {
+        let path = root.join(rel);
+        let now = std::fs::read_to_string(&path).ok();
+        if now.as_deref() == Some(text.as_str()) {
+            continue;
+        }
+        stale.push(rel.clone());
+        if !check {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).expect("create output folder");
+            }
+            std::fs::write(&path, text).expect("write output");
+        }
+    }
+    // A generated file nobody makes any more is drift too.
+    for dir in ["crates/faustian-proto/src/generated", "schema/gen"] {
+        if let Ok(list) = std::fs::read_dir(root.join(dir)) {
+            for e in list.flatten() {
+                let rel = format!("{dir}/{}", e.file_name().to_string_lossy());
+                if !outputs.iter().any(|(r, _)| *r == rel) {
+                    stale.push(format!("{rel} (no longer generated)"));
+                    if !check {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+            }
+        }
+    }
+    if check {
+        if stale.is_empty() {
+            println!("schema: {} generated files match schema/", outputs.len());
+            ExitCode::SUCCESS
+        } else {
+            eprintln!("schema: generated files differ from schema/ (run `cargo xtask schema`):");
+            for s in &stale {
+                eprintln!("  {s}");
+            }
+            ExitCode::from(1)
+        }
+    } else {
+        println!("schema: {} files, {} changed", outputs.len(), stale.len());
+        ExitCode::SUCCESS
+    }
+}
+
+/// Every generated file, as (path from the repository root, contents).
+fn generate(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut s = ir::load(&root.join("schema"))?;
+    ir::link_unions(&mut s)?;
+    let ops_json = gen_docs::ops_json(&s);
+    let hash = gen_docs::sha256_hex(ops_json.as_bytes());
+    let tables = vir::tables(&s);
+    let mut out = vec![("schema/ops.json".to_string(), ops_json)];
+    out.extend(gen_rust::files(&s, &hash, &tables)?);
+    out.push(("schema/gen/proto.js".into(), gen_ts::js(&s, &hash, &tables)));
+    out.push((
+        "schema/gen/protocol.ts".into(),
+        gen_ts::ts(&s, &hash, &tables)?,
+    ));
+    out.push((
+        "schema/gen/protocol.md".into(),
+        gen_docs::markdown(&s, &hash),
+    ));
+    Ok(out)
+}

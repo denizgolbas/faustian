@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hub/envelope.json",
+  "title": "Hub protocol envelope, protocol 4 (plan/05-deep §3.2, plan/12 §6)",
+  "description": "Every message is a JSON object with t. The names are v2's Link names, so link/client.js and v2 CLIs work unchanged. Unknown fields are ignored; an unknown t is dropped.",
+  "x-protocol": 4,
+  "x-minProtocol": 3,
+  "$defs": {
+    "Msg": {
+      "type": "object",
+      "x-tag": "t",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hello"
+        },
+        {
+          "$ref": "#/$defs/Welcome"
+        },
+        {
+          "$ref": "#/$defs/Call"
+        },
+        {
+          "$ref": "#/$defs/CallResult"
+        },
+        {
+          "$ref": "#/$defs/Event"
+        },
+        {
+          "$ref": "#/$defs/Cancel"
+        },
+        {
+          "$ref": "#/$defs/Ack"
+        },
+        {
+          "$ref": "#/$defs/Bye"
+        },
+        {
+          "$ref": "#/$defs/Chunk"
+        }
+      ]
+    },
+    "Hello": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "hello"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Absent = 3 (a v2 Link client)."
+        },
+        "client": {
+          "$ref": "#/$defs/ClientInfo"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64
+        },
+        "token": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "A chat token or an outside client's token, as today."
+        },
+        "chat": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "FAUSTIAN_CHAT, as today."
+        },
+        "resume": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "The token of an earlier welcome (§3.7.4)."
+        }
+      },
+      "required": [
+        "t",
+        "role"
+      ]
+    },
+    "Role": {
+      "type": "string",
+      "enum": [
+        "ui",
+        "client",
+        "cli",
+        "runner",
+        "mcp",
+        "window"
+      ]
+    },
+    "ClientInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "Welcome": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "welcome"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "client": {
+          "type": "string",
+          "description": "The connection's id, as today."
+        },
+        "window": {
+          "type": "string",
+          "description": "v2 only."
+        },
+        "built": {
+          "type": "number",
+          "description": "Build time (ms), as today."
+        },
+        "hub": {
+          "$ref": "#/$defs/HubInfo"
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "schema": {
+          "type": "string",
+          "description": "sha256 of the generated op table (schema/ops.json)."
+        },
+        "resume": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "protocol",
+        "features",
+        "client"
+      ]
+    },
+    "HubInfo": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "build": {
+          "type": "string"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "started": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "safeMode": {
+          "type": "boolean"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ]
+    },
+    "Limits": {
+      "type": "object",
+      "properties": {
+        "maxFrame": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxInflight": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "defaultWindow": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxSubs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "Call": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "call"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "op": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "args": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "op"
+      ]
+    },
+    "CallResult": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "result"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "data": {},
+        "error": {
+          "type": "string",
+          "description": "Human text (v2 field, kept)."
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "retryAfterMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detail": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "ok"
+      ]
+    },
+    "Event": {
+      "description": "An event; its own fields sit beside event, sub and seq (see hub/events.json).",
+      "type": "object",
+      "x-extra": "data",
+      "properties": {
+        "t": {
+          "const": "event"
+        },
+        "event": {
+          "type": "string"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "t",
+        "event"
+      ]
+    },
+    "Cancel": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "cancel"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "t",
+        "id"
+      ]
+    },
+    "Ack": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "ack"
+        },
+        "sub": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "window": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "t",
+        "sub",
+        "seq"
+      ]
+    },
+    "Bye": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "bye"
+        },
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "code"
+      ]
+    },
+    "Chunk": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "const": "chunk"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "of": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "data": {
+          "type": "string",
+          "description": "base64 in JSON; raw in binary frames."
+        }
+      },
+      "required": [
+        "t",
+        "id",
+        "n",
+        "of",
+        "data"
+      ]
+    },
+    "ErrorCode": {
+      "description": "Machine word of an error (SCREAMING_SNAKE on the wire). x-codes gives each code's CLI word and exit, the one table of plan/11 §4.4 (plan/12 §1); the CLI's exit table is generated from it. A NOT_FOUND word is no-<what> with detail.what (no-chat, no-account, ...).",
+      "type": "string",
+      "enum": [
+        "BAD_ARGS",
+        "UNKNOWN_OP",
+        "NOT_FOUND",
+        "AMBIGUOUS",
+        "REFUSED",
+        "NOT_CONNECTED",
+        "NEEDS_CONFIRM",
+        "MANAGED",
+        "PERMISSION_WAITING",
+        "SKIPPED",
+        "OFFLINE",
+        "NO_WINDOW",
+        "PROTOCOL",
+        "CONFLICT",
+        "LIMIT",
+        "AUTH",
+        "TIMEOUT",
+        "RATE_LIMITED",
+        "DRAINING",
+        "TOO_LARGE",
+        "INTERNAL",
+        "FAILED"
+      ],
+      "x-codes": {
+        "BAD_ARGS": {
+          "word": "usage",
+          "exit": 2,
+          "meaning": "arguments fail the op's schema"
+        },
+        "UNKNOWN_OP": {
+          "word": "unknown-op",
+          "exit": 1,
+          "meaning": "no such op (v2's text \"unknown operation: x\" is kept in error)"
+        },
+        "NOT_FOUND": {
+          "word": "no-{what}",
+          "exit": 4,
+          "meaning": "chat, account, job, terminal or computer missing"
+        },
+        "AMBIGUOUS": {
+          "word": "ambiguous",
+          "exit": 4,
+          "meaning": "a name matches several"
+        },
+        "REFUSED": {
+          "word": "refused",
+          "exit": 5,
+          "meaning": "no grant"
+        },
+        "NOT_CONNECTED": {
+          "word": "unauthenticated",
+          "exit": 5,
+          "meaning": "token not known"
+        },
+        "NEEDS_CONFIRM": {
+          "word": "needs-confirmation",
+          "exit": 5,
+          "meaning": "a dangerous act needs confirm: true (CLI --yes)"
+        },
+        "MANAGED": {
+          "word": "managed",
+          "exit": 5,
+          "meaning": "a package manager owns updates"
+        },
+        "PERMISSION_WAITING": {
+          "word": "permission",
+          "exit": 6,
+          "meaning": "--on-permission fail hit a card"
+        },
+        "SKIPPED": {
+          "word": "skipped",
+          "exit": 7,
+          "meaning": "nothing to do (job skipped)"
+        },
+        "OFFLINE": {
+          "word": "offline",
+          "exit": 8,
+          "meaning": "another computer is offline"
+        },
+        "NO_WINDOW": {
+          "word": "no-window",
+          "exit": 9,
+          "meaning": "needs the app; no app attached"
+        },
+        "PROTOCOL": {
+          "word": "protocol",
+          "exit": 10,
+          "meaning": "client and hub versions cannot talk"
+        },
+        "CONFLICT": {
+          "word": "conflict",
+          "exit": 11,
+          "meaning": "someone acted first"
+        },
+        "LIMIT": {
+          "word": "limit",
+          "exit": 12,
+          "meaning": "the account's usage limit or balance (detail: LimitInfo)"
+        },
+        "AUTH": {
+          "word": "auth",
+          "exit": 13,
+          "meaning": "the account must sign in again"
+        },
+        "TIMEOUT": {
+          "word": "timeout",
+          "exit": 124,
+          "meaning": "waited too long"
+        },
+        "RATE_LIMITED": {
+          "word": "rate-limited",
+          "exit": 1,
+          "meaning": "too many calls (retryAfterMs)"
+        },
+        "DRAINING": {
+          "word": "draining",
+          "exit": 3,
+          "meaning": "hub upgrading (retryAfterMs)"
+        },
+        "TOO_LARGE": {
+          "word": "too-large",
+          "exit": 1,
+          "meaning": "frame or body over the limit"
+        },
+        "INTERNAL": {
+          "word": "internal",
+          "exit": 1,
+          "meaning": "a bug: logged with an id"
+        },
+        "FAILED": {
+          "word": "failed",
+          "exit": 1,
+          "meaning": "the hub, a window or an agent reported an error"
+        }
+      }
+    }
+  }
+}

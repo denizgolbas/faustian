@@ -1,3 +1,4 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T17:36:18Z", "by": "agent Keşkekçi Ahmet", "kind": "status", "from": "todo", "to": "running", "fields": ["status", "owner", "draft"]}
+{"at": "2026-12-24T18:34:04Z", "by": "agent Keşkekçi Ahmet", "kind": "edit", "fields": ["pr"], "note": "PR #138 açıldı (v3); kod ve testler yerelde yeşil, CI kuyrukta. Rapor ve ölçüm günlükleri CI bitince eklenecek."}

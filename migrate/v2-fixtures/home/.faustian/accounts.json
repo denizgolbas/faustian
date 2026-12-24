@@ -1,0 +1,17 @@
+[
+  {
+    "id": "claude-work",
+    "tool": "claude",
+    "label": "Work",
+    "directory": "~/.faustian/accounts/claude-work",
+    "isDefault": false,
+    "color": "#c96442"
+  },
+  {
+    "id": "codex-default",
+    "tool": "codex",
+    "label": "Codex",
+    "directory": "~/.codex",
+    "isDefault": true
+  }
+]

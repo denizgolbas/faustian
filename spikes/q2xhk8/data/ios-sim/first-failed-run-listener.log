@@ -1,0 +1,14 @@
+net: {"udp_v4":true,"udp_v6":false,"mapping_varies_v4":false,"mapping_varies_v6":null,"preferred_relay":"https://use1-1.relay.n0.iroh.link./","captive_portal":null,"direct_addrs":2}
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed

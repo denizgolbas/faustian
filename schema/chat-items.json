@@ -1,0 +1,891 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "chat-items.json",
+  "title": "Chat items, items-ui 2 (plan/05-deep §3.6)",
+  "description": "items-ui 1 is what v2's session.js makes and phones draw today. Version 2 adds n, rev, the light-form fields and the limit kind; it drops nothing. Unknown fields and kinds are ignored by readers. Forms: full = today's item; light = all fields except a tool's diffs and output (replaced by outputHead, outputBytes and diffStat), and user, agent and thought text longer than 16 KB cut to its last 16 KB with textBytes set (chat.body gives the rest); a subagent keeps only its last 3 tool calls, light, with toolsTotal set (chat.body part \"tools\" gives all of them).",
+  "x-itemsUi": 2,
+  "x-light": {
+    "textMax": 16384,
+    "outputHeadBytes": 2048,
+    "outputHeadLines": 8
+  },
+  "$defs": {
+    "Item": {
+      "description": "One transcript item. id, n, rev and time are on every kind.",
+      "type": "object",
+      "x-tag": "kind",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID, as today (phones key by it)."
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Position in the chat, 0-based, never reused within an epoch."
+        },
+        "rev": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bumped on every change of this item."
+        },
+        "time": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "When it was added (ms since 1970)."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/UserItem"
+        },
+        {
+          "$ref": "#/$defs/AgentItem"
+        },
+        {
+          "$ref": "#/$defs/ThoughtItem"
+        },
+        {
+          "$ref": "#/$defs/ToolItem"
+        },
+        {
+          "$ref": "#/$defs/PermissionItem"
+        },
+        {
+          "$ref": "#/$defs/PlanItem"
+        },
+        {
+          "$ref": "#/$defs/SubagentItem"
+        },
+        {
+          "$ref": "#/$defs/NoticeItem"
+        },
+        {
+          "$ref": "#/$defs/CompactionItem"
+        },
+        {
+          "$ref": "#/$defs/McpItem"
+        },
+        {
+          "$ref": "#/$defs/SigninItem"
+        },
+        {
+          "$ref": "#/$defs/BalanceItem"
+        },
+        {
+          "$ref": "#/$defs/LimitItem"
+        }
+      ]
+    },
+    "UserItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "user"
+        },
+        "text": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "Who sent it when not the user (an agent, a job, a phone)."
+        },
+        "textBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Light form: the whole text's length when it was cut."
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    },
+    "AgentItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "agent"
+        },
+        "text": {
+          "type": "string"
+        },
+        "textBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    },
+    "ThoughtItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "thought"
+        },
+        "text": {
+          "type": "string"
+        },
+        "textBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    },
+    "ToolItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "tool"
+        },
+        "toolId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string",
+          "description": "ACP tool kind: read, edit, execute, search, fetch, think, move, delete, other."
+        },
+        "status": {
+          "type": "string",
+          "description": "pending, in_progress, completed or failed."
+        },
+        "name": {
+          "type": "string",
+          "description": "The agent's own tool name, where it says it."
+        },
+        "input": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Location"
+          }
+        },
+        "diffs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diff"
+          },
+          "description": "Full form only."
+        },
+        "output": {
+          "type": "string",
+          "description": "Full form only."
+        },
+        "outputHead": {
+          "type": "string",
+          "description": "Light form: the output's first 2 KB or 8 lines."
+        },
+        "outputBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Light form: the whole output's length."
+        },
+        "diffStat": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffStat"
+          },
+          "description": "Light form: lines added and removed per file."
+        },
+        "inputBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Light form: the whole input's length when it was cut to its first 2 KB."
+        }
+      },
+      "required": [
+        "kind",
+        "toolId"
+      ]
+    },
+    "NestedTool": {
+      "description": "A subagent's tool call: a ToolItem with its own id and time.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "time": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string",
+          "description": "tool, as for a ToolItem."
+        },
+        "toolId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "locations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Location"
+          }
+        },
+        "diffs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diff"
+          }
+        },
+        "output": {
+          "type": "string"
+        },
+        "outputHead": {
+          "type": "string"
+        },
+        "outputBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "diffStat": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiffStat"
+          }
+        },
+        "inputBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Light form: the whole input's length when it was cut to its first 2 KB."
+        }
+      },
+      "required": [
+        "toolId"
+      ]
+    },
+    "Location": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "Diff": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "oldText": {
+          "type": "string"
+        },
+        "newText": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "DiffStat": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "oldText + newText length: what chat.body diff:<i> will send."
+        }
+      },
+      "required": [
+        "path",
+        "added",
+        "removed"
+      ]
+    },
+    "PermissionItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "permission"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermOption"
+          }
+        },
+        "decision": {
+          "type": "string"
+        },
+        "decisionKey": {
+          "type": "string"
+        },
+        "chosenId": {
+          "type": "string"
+        },
+        "decidedBy": {
+          "type": "string",
+          "description": "items-ui 2: you, phone <name>, terminal, job rules, auto."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "decided",
+            "cancelled",
+            "expired"
+          ],
+          "description": "items-ui 2."
+        }
+      },
+      "required": [
+        "kind",
+        "options"
+      ]
+    },
+    "PermOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "allow_once, allow_always, reject_once, reject_always."
+        },
+        "label": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        }
+      }
+    },
+    "PlanItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "plan"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanEntry"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "entries"
+      ]
+    },
+    "PlanEntry": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "SubagentItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "subagent"
+        },
+        "subId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "agentType": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "stopReason": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "report": {
+          "type": "string"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NestedTool"
+          }
+        },
+        "toolsTotal": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Light form: how many tool calls the subagent made when tools holds only its last 3 (chat.body part \"tools\" gives them all)."
+        },
+        "promptBytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reportBytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "subId",
+        "tools"
+      ]
+    },
+    "NoticeItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "notice"
+        },
+        "text": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    },
+    "CompactionItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "compaction"
+        },
+        "compactionId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "McpItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "mcp"
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpFail"
+          }
+        },
+        "auth": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpFail"
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "McpFail": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "SigninItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "signin"
+        },
+        "server": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "elicitationId": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "server"
+      ]
+    },
+    "BalanceItem": {
+      "description": "v2: a paid model ran out of balance; the card offers a free one.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "balance"
+        },
+        "state": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "retry": {
+          "type": "string"
+        },
+        "free": {}
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "LimitItem": {
+      "description": "items-ui 2 (new). Sent to items-ui 1 readers as a notice with its message.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "limit"
+        },
+        "account": {
+          "type": "string"
+        },
+        "limitKind": {
+          "type": "string",
+          "enum": [
+            "window5h",
+            "weekly",
+            "balance",
+            "rate",
+            "auth"
+          ]
+        },
+        "resetsAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "wait",
+              "handover",
+              "topUp",
+              "signIn"
+            ]
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "account",
+        "limitKind",
+        "message"
+      ]
+    },
+    "ChatMeta": {
+      "description": "The chat's header: v2's session.snapshot().meta (session.js). Its fields are kept as they are; readers ignore what they do not know.",
+      "type": "object",
+      "properties": {
+        "nickname": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "account": {},
+        "options": {},
+        "queued": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "autoApprove": {
+          "type": "boolean"
+        },
+        "sleeping": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ChatPage": {
+      "description": "A part of a chat (chat.subscribe, chat.page). items are oldest first.",
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string"
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Items in the chat."
+        },
+        "first": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "n of items[0] (total when items is empty)."
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Item"
+          }
+        },
+        "nextBefore": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Ask chat.page {before: nextBefore} for the items above; absent at the chat's start."
+        },
+        "meta": {
+          "$ref": "#/$defs/ChatMeta"
+        },
+        "openCards": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "n of permission items still open, even outside the page."
+        },
+        "form": {
+          "type": "string",
+          "enum": [
+            "light",
+            "full"
+          ]
+        },
+        "sub": {
+          "type": "string",
+          "description": "chat.subscribe only: the subscription its chat.delta events carry."
+        },
+        "reset": {
+          "type": "boolean",
+          "description": "chat.subscribe with since only: the deltas were gone, so this is a fresh tail; drop what was kept."
+        }
+      },
+      "required": [
+        "chat",
+        "epoch",
+        "seq",
+        "total",
+        "first",
+        "items"
+      ]
+    },
+    "DeltaOp": {
+      "type": "object",
+      "x-tag": "op",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/DeltaUpsert"
+        },
+        {
+          "$ref": "#/$defs/DeltaText"
+        },
+        {
+          "$ref": "#/$defs/DeltaNested"
+        },
+        {
+          "$ref": "#/$defs/DeltaReset"
+        }
+      ]
+    },
+    "DeltaUpsert": {
+      "description": "A new item, or one replaced (rev above the one the reader has).",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "upsert"
+        },
+        "item": {
+          "$ref": "#/$defs/Item"
+        }
+      },
+      "required": [
+        "op",
+        "item"
+      ]
+    },
+    "DeltaText": {
+      "description": "Text appended to an item's field (text, or a tool's output) at offset at (UTF-16 units). A reader whose length differs asks chat.page {around: n}.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "text"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "field": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "add": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "n",
+        "field",
+        "at",
+        "add"
+      ]
+    },
+    "DeltaNested": {
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "nested"
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tool": {
+          "$ref": "#/$defs/NestedTool"
+        }
+      },
+      "required": [
+        "op",
+        "n",
+        "tool"
+      ]
+    },
+    "DeltaReset": {
+      "description": "The epoch changed: drop everything and call chat.subscribe again.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "const": "reset"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op"
+      ]
+    }
+  }
+}

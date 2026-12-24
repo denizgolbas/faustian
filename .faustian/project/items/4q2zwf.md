@@ -3,7 +3,7 @@ id: 4q2zwf
 parent: 63sd4d
 order: w
 title: Windows ada barındırıcısı (WebView2)
-status: running
+status: toReview
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
@@ -11,8 +11,8 @@ owner: agent 4q2zwf-windows
 pr: https://github.com/denizgolbas/faustian/pull/127
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T17:08:26Z
-rev: 6
+updated: 2026-12-24T18:10:58Z
+rev: 7
 account: claude-ravenboard
 effort: high
 mode: auto

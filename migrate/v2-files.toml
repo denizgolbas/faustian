@@ -1,0 +1,1364 @@
+# migrate/v2-files.toml: the machine-readable form of plan/08-platforms-release-deep.md §2.3-2.5
+# (MIG-0.1, xbk5ff). One [[file]] row per table row of the plan, in the plan's order, so that the
+# importer (MIG-1.1), the "v2-shaped home" generator (crates/faustian-v2home) and the checks that
+# read it agree on what a v2 home holds. The plan is the source: a test reads the plan's tables and
+# fails when a row is missing here, or here and not in the plan.
+#
+# Paths are patterns with a base prefix:
+#   data:   ~/.faustian                         home:   the user's home
+#   repo:   the root of a git repository        vscode: the editor's user-data folder "Faustian"
+#                                                (Library/Application Support/Faustian, .config/Faustian, AppData/Roaming/Faustian)
+# Pattern syntax: `*` and `?` stay inside one path segment, `**` crosses segments (and matches nothing
+# or more), everything else is literal.
+#
+# Fields
+#   id        short unique name              section / plan_line / plan_cell   where the plan has the row (the cell is verbatim)
+#   paths     patterns, may be empty         format    json, json-array, jsonl, jsonc, md-frontmatter, xml, plist, ini, text, binary,
+#                                                      sqlite, sqlite-key, zip, dir, symlink, socket, marker, setting, ... (see the test)
+#   strict    v2 rejects unknown fields: v3 must use the `sidecar` file instead of adding fields
+#   writers   W window, H hub, R job runner, T alarm tick, S update script, user, agent (the agent CLIs), git, os, v3, ...
+#   preview   what Preview (P1-P3) does with it: copy merge convert rebuild reference new generate move read read-once skip drop none
+#   p4        what v3 stable does at cutover: adopt convert rebuild reference rewrite rotate take-over keychain create new read skip drop none
+#   keys      for format = "setting": the keys the row covers (the fixture's settings.json must hold them)
+#   no_fixture  why the generated v2-shaped home holds nothing for this row (a row with paths and no reason must have a file)
+
+[[file]]
+id = "root-marker"
+section = "2.3"
+plan_line = 134
+plan_cell = "`/` root, `.owner-only` (Windows ACL marker) (`platform.js:77-88`, W/H)"
+paths = ["data:.owner-only"]
+format = "marker"
+strict = false
+writers = ["W", "H"]
+preview = "new"
+p4 = "adopt"
+
+[[file]]
+id = "accounts"
+section = "2.3"
+plan_line = 135
+plan_cell = "`accounts.json` (`extension.js:172`, W): array of `{id, tool, label, directory (absolute), isDefault, color, group?, sharedFrom?}`"
+paths = ["data:accounts.json"]
+format = "json-array"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+
+[[file]]
+id = "hidden"
+section = "2.3"
+plan_line = 136
+plan_cell = "`hidden.json` (W): hidden default tools"
+paths = ["data:hidden.json"]
+format = "json-array"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Import again merges (union)."
+
+[[file]]
+id = "defaults"
+section = "2.3"
+plan_line = 137
+plan_cell = "`defaults.json` (W): `{tool: {identity, email}}`"
+paths = ["data:defaults.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "The merge keeps v2 values for unknown tools."
+
+[[file]]
+id = "account-folders"
+section = "2.3"
+plan_line = 138
+plan_cell = "`accounts/<id>/` (W + the agent CLIs)"
+paths = ["data:accounts/*/**"]
+format = "dir"
+strict = false
+writers = ["W", "agent"]
+preview = "reference"
+p4 = "reference"
+note = "Agent sign-ins and transcripts. Referenced in place, never copied (R3)."
+
+[[file]]
+id = "usage-months"
+section = "2.3"
+plan_line = 139
+plan_cell = "`usage/YYYY-MM.jsonl` (`tokenlog.js:74-83`, W and R): append-only, never pruned"
+paths = ["data:usage/????-??.jsonl"]
+format = "jsonl"
+strict = false
+writers = ["W", "R"]
+preview = "copy"
+p4 = "adopt"
+note = "Copy by stream; later imports append only lines not already there."
+
+[[file]]
+id = "usage-chats"
+section = "2.3"
+plan_line = 140
+plan_cell = "`usage/chats.jsonl` (W)"
+paths = ["data:usage/chats.jsonl"]
+format = "jsonl"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Deduplicated on (chat, at)."
+
+[[file]]
+id = "usage-db"
+section = "2.3"
+plan_line = 141
+plan_cell = "`usage/usage.db` (+ `-wal`, `-shm`) (`usagedb.js:37-50`, W and R)"
+paths = ["data:usage/usage.db", "data:usage/usage.db-wal", "data:usage/usage.db-shm"]
+format = "sqlite"
+strict = false
+writers = ["W", "R"]
+preview = "rebuild"
+p4 = "rebuild"
+note = "Derived from the JSONL; never copied (a live WAL database is unsafe to copy)."
+
+[[file]]
+id = "usage-cache"
+section = "2.3"
+plan_line = 142
+plan_cell = "`usage-cache.json` (`usage.js:44`, W)"
+paths = ["data:usage-cache.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "rebuild"
+p4 = "rebuild"
+
+[[file]]
+id = "chats-cache"
+section = "2.3"
+plan_line = 143
+plan_cell = "`chats.json` (`chats.js:24`, W): cache of the agents' `session/list`"
+paths = ["data:chats.json"]
+format = "json-array"
+strict = false
+writers = ["W"]
+preview = "rebuild"
+p4 = "rebuild"
+note = "A cache of the agents' session/list."
+
+[[file]]
+id = "open-chats"
+section = "2.3"
+plan_line = 144
+plan_cell = "`open-chats.json` (`extension.js:2042`, W, tmp+rename): `{accountId, sessionId, cwd, nickname, queued, links, autoApprove, draft?}`"
+paths = ["data:open-chats.json"]
+format = "json-array"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+note = "Becomes sessions/index.json (each entry a sleeping session); left untouched at P4 for rollback."
+
+[[file]]
+id = "projects-recent"
+section = "2.3"
+plan_line = 145
+plan_cell = "`projects.json` (`projects.js:15`, W): recent folders `{path, lastUsed}`"
+paths = ["data:projects.json"]
+format = "json-array"
+strict = false
+writers = ["W"]
+preview = "merge"
+p4 = "adopt"
+note = "Merge by path, keeping the larger lastUsed."
+
+[[file]]
+id = "mcp-config"
+section = "2.3"
+plan_line = 146
+plan_cell = "`mcp.json` (`mcp.js:45`, W, tmp+rename, 0600, may hold keys)"
+paths = ["data:mcp.json"]
+format = "json"
+strict = true
+sidecar = "mcp.v3.json"
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Mode 0600; may hold keys."
+
+[[file]]
+id = "logos"
+section = "2.3"
+plan_line = 147
+plan_cell = "`logos/<tool>.*` (user)"
+paths = ["data:logos/*"]
+format = "binary"
+strict = false
+writers = ["user"]
+preview = "copy"
+p4 = "adopt"
+
+[[file]]
+id = "hub-socket"
+section = "2.3"
+plan_line = 153
+plan_cell = "`remote/hub.sock` / pipe `faustian-hub-<user>-<hash8>` (`platform.js:23-28`, H)"
+paths = ["data:remote/hub.sock"]
+format = "socket"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+no_fixture = "A socket exists only while a hub runs (a named pipe on Windows)."
+
+[[file]]
+id = "hub-key"
+section = "2.3"
+plan_line = 154
+plan_cell = "`remote/key.json` (`hub.js:105`, H, 0600): x25519 `{priv, pub}`"
+paths = ["data:remote/key.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+note = "Mode 0600. Preview makes its own key; v3 at P4 adopts this one so phones keep their pairing."
+
+[[file]]
+id = "hub-devices"
+section = "2.3"
+plan_line = 155
+plan_cell = "`remote/devices.json` (H): paired phones `{id, name, pub, created, lastSeen, client?}`"
+paths = ["data:remote/devices.json"]
+format = "json-array"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+note = "Paired phones."
+
+[[file]]
+id = "hub-machines"
+section = "2.3"
+plan_line = 156
+plan_cell = "`remote/machines.json` (`peers.js:71`, H): linked computers"
+paths = ["data:remote/machines.json"]
+format = "json-array"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+note = "Linked computers."
+
+[[file]]
+id = "hub-clients"
+section = "2.3"
+plan_line = 157
+plan_cell = "`remote/clients.json` (`remote/agents.js:52`, H): outside MCP clients `{id, name, hash, grants, …}`"
+paths = ["data:remote/clients.json"]
+format = "json-array"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+note = "Outside MCP clients; tokens are hashed so Preview cannot reuse them."
+
+[[file]]
+id = "hub-log"
+section = "2.3"
+plan_line = 158
+plan_cell = "`remote/hub.log` (H, R; never rotated)"
+paths = ["data:remote/hub.log"]
+format = "text"
+strict = false
+writers = ["H", "R"]
+preview = "skip"
+p4 = "rotate"
+
+[[file]]
+id = "cloudflared"
+section = "2.3"
+plan_line = 159
+plan_cell = "`bin/cloudflared[.exe]` (`cloudflare.js:59-100`, H; sha and signature checked)"
+paths = ["data:bin/cloudflared", "data:bin/cloudflared.exe"]
+format = "binary"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+note = "Re-downloaded with the same checks."
+
+[[file]]
+id = "mcp-launcher"
+section = "2.3"
+plan_line = 160
+plan_cell = "`bin/faustian-mcp[.cmd]` (`mcp-server/clients.js:42-67`, W; rewritten at every activation; outside clients use the **absolute** path)"
+paths = ["data:bin/faustian-mcp", "data:bin/faustian-mcp.cmd"]
+format = "text"
+strict = false
+writers = ["W"]
+preview = "generate"
+p4 = "rewrite"
+note = "Outside clients use the absolute path; v3 rewrites the script at the same path."
+
+[[file]]
+id = "jobs-files"
+section = "2.3"
+plan_line = 166
+plan_cell = "`jobs/<id>.json` (`jobs/store.js:73`, H, tmp+rename; **strict**)"
+paths = ["data:jobs/*.json"]
+format = "json"
+strict = true
+except = ["data:jobs/state.json", "data:jobs/settings.json", "data:jobs/quota.json", "data:jobs/alarm.json", "data:jobs/owners.json", "data:jobs/*.v3.json"]
+sidecar = "<id>.v3.json"
+writers = ["H"]
+preview = "move"
+p4 = "adopt"
+note = "A job file is jobs/<id>.json. Not state, settings, quota, owners (reserved names) nor *.v3.json."
+
+[[file]]
+id = "jobs-state"
+section = "2.3"
+plan_line = 167
+plan_cell = "`jobs/state.json` (H): `{jobs:{id:{paused,lastOccurrence}}, confirmed, pausedAll}`"
+paths = ["data:jobs/state.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "move"
+p4 = "adopt"
+note = "lastOccurrence must travel with a moved job."
+
+[[file]]
+id = "jobs-settings"
+section = "2.3"
+plan_line = 168
+plan_cell = "`jobs/settings.json` (H): copy of the `faustian.jobs.*` settings"
+paths = ["data:jobs/settings.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "generate"
+p4 = "adopt"
+note = "v3 keeps writing it for v2's sake until P5."
+
+[[file]]
+id = "jobs-quota"
+section = "2.3"
+plan_line = 169
+plan_cell = "`jobs/quota.json` (H)"
+paths = ["data:jobs/quota.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "rebuild"
+p4 = "rebuild"
+
+[[file]]
+id = "jobs-history"
+section = "2.3"
+plan_line = 170
+plan_cell = "`jobs/runs.jsonl` (H, R; append-only)"
+paths = ["data:jobs/runs.jsonl"]
+format = "jsonl"
+strict = false
+writers = ["H", "R"]
+preview = "move"
+p4 = "adopt"
+
+[[file]]
+id = "jobs-run-records"
+section = "2.3"
+plan_line = 171
+plan_cell = "`jobs/runs/<job>/<ts>.json` (`v: 1`), `transcript-<run>.jsonl` (H, R)"
+paths = ["data:jobs/runs/*/*.json", "data:jobs/runs/*/transcript-*.jsonl"]
+format = "json"
+strict = false
+writers = ["H", "R"]
+preview = "move"
+p4 = "adopt"
+note = "Records are JSON with v: 1; transcripts are JSON lines."
+
+[[file]]
+id = "jobs-alarm-xml"
+section = "2.3"
+plan_line = 172
+plan_cell = "`jobs/alarm-task.xml` (Windows, H)"
+paths = ["data:jobs/alarm-task.xml"]
+format = "xml"
+strict = false
+writers = ["H"]
+preview = "generate"
+p4 = "rewrite"
+note = "Windows."
+
+[[file]]
+id = "jobs-tick-log"
+section = "2.3"
+plan_line = 173
+plan_cell = "`jobs/tick.log` (T)"
+paths = ["data:jobs/tick.log"]
+format = "text"
+strict = false
+writers = ["T"]
+preview = "skip"
+p4 = "adopt"
+
+[[file]]
+id = "jobs-launcher"
+section = "2.3"
+plan_line = 174
+plan_cell = "`bin/faustian-jobs[.cmd/.vbs]` (`jobs/alarm.js:100-160`, H)"
+paths = ["data:bin/faustian-jobs", "data:bin/faustian-jobs.cmd", "data:bin/faustian-jobs.vbs"]
+format = "text"
+strict = false
+writers = ["H"]
+preview = "generate"
+p4 = "rewrite"
+
+[[file]]
+id = "project-files"
+section = "2.3"
+plan_line = 180
+plan_cell = "`projects/<id>/project.json` (`v: 1`), `items/<id>.md` (front matter; **strict statuses**), `items/<id>.log.jsonl`, `.gitattributes` (personal projects, H)"
+paths = ["data:projects/*/project.json", "data:projects/*/items/*.md", "data:projects/*/items/*.log.jsonl", "data:projects/*/.gitattributes"]
+format = "md-frontmatter"
+strict = true
+sidecar = "items/<id>.v3.json"
+writers = ["H"]
+preview = "copy"
+p4 = "adopt"
+note = "Items are Markdown with front matter (strict statuses); project.json is JSON with v: 1; logs are JSON lines."
+
+[[file]]
+id = "project-runtime"
+section = "2.3"
+plan_line = 181
+plan_cell = "`projects/<id>/runtime.json` (H): `{folder (absolute), items:{id:{account, chat, worktree, question}}}`"
+paths = ["data:projects/*/runtime.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "convert"
+p4 = "adopt"
+note = "chat references are mapped to the new chatIds."
+
+[[file]]
+id = "project-plans"
+section = "2.3"
+plan_line = 182
+plan_cell = "`projects/<id>/plans/<itemId>.json` (H): ≤ 30 drafts"
+paths = ["data:projects/*/plans/*.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "copy"
+p4 = "adopt"
+
+[[file]]
+id = "worktrees"
+section = "2.3"
+plan_line = 183
+plan_cell = "`worktrees/` (git) and `<repo>/.faustian/worktrees/<id>` (`workitems/git.js:39-71`)"
+paths = ["data:worktrees/**", "repo:.faustian/worktrees/*/**"]
+format = "dir"
+strict = false
+writers = ["git"]
+preview = "reference"
+p4 = "reference"
+note = "git owns them; never copied."
+
+[[file]]
+id = "repo-project"
+section = "2.3"
+plan_line = 184
+plan_cell = "`<repo>/.faustian/project/…` (in the repo, shared with teammates)"
+paths = ["repo:.faustian/project/**"]
+format = "md-frontmatter"
+strict = true
+writers = ["W", "H"]
+preview = "none"
+p4 = "none"
+note = "In the repo, shared with teammates on v2: format frozen at v: 1 until P5."
+
+[[file]]
+id = "docker-state"
+section = "2.3"
+plan_line = 190
+plan_cell = "`docker/state.json` (W): `{global, folders}` engine choice"
+paths = ["data:docker/state.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+
+[[file]]
+id = "devices-state"
+section = "2.3"
+plan_line = 191
+plan_cell = "`devices/state.json` (H): `{booted, made, lastUsed, lastDevice}`"
+paths = ["data:devices/state.json"]
+format = "json"
+strict = false
+writers = ["H"]
+preview = "convert"
+p4 = "adopt"
+note = "Only made and lastDevice are taken; booted belongs to v2's live hub."
+
+[[file]]
+id = "device-shims"
+section = "2.3"
+plan_line = 192
+plan_cell = "`devices/shims/*`, `.off` (W): PATH shims for agents and terminals"
+paths = ["data:devices/shims/**"]
+format = "text"
+strict = false
+writers = ["W"]
+preview = "generate"
+p4 = "rewrite"
+note = "Includes the .off marker."
+
+[[file]]
+id = "device-caches"
+section = "2.3"
+plan_line = 193
+plan_cell = "`devices/runs/<hex>.log`, `devices/derived/…`, `devices/expo-go/<ver>/` (H; caches)"
+paths = ["data:devices/runs/*.log", "data:devices/derived/**", "data:devices/expo-go/**"]
+format = "binary"
+strict = false
+writers = ["H"]
+preview = "skip"
+p4 = "adopt"
+note = "Caches."
+
+[[file]]
+id = "device-media"
+section = "2.3"
+plan_line = 194
+plan_cell = "`devices/screenshots/*.jpg`, `recordings/*.mp4` (H)"
+paths = ["data:devices/screenshots/*.jpg", "data:devices/recordings/*.mp4"]
+format = "binary"
+strict = false
+writers = ["H"]
+preview = "skip"
+p4 = "adopt"
+
+[[file]]
+id = "repo-runs"
+section = "2.3"
+plan_line = 195
+plan_cell = "`<repo>/.faustian/runs.json` (`v: 1`, `devices/projects.js:129`)"
+paths = ["repo:.faustian/runs.json"]
+format = "json"
+strict = true
+writers = ["H"]
+preview = "none"
+p4 = "none"
+note = "v: 1, frozen until P5."
+
+[[file]]
+id = "browser-profiles"
+section = "2.3"
+plan_line = 196
+plan_cell = "`browser/<id>/` sign-in browser profiles for the user's Chrome/Edge (`browser.js:29-62`)"
+paths = ["data:browser/*/**"]
+format = "dir"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "adopt"
+note = "A Chromium profile can be open in one browser only; Preview makes its own."
+
+[[file]]
+id = "browser-openers"
+section = "2.3"
+plan_line = 197
+plan_cell = "`browser/open-<id>.sh/.cmd`, `<id>.opened` (W; absolute paths)"
+paths = ["data:browser/open-*.sh", "data:browser/open-*.cmd", "data:browser/*.opened"]
+format = "text"
+strict = false
+writers = ["W"]
+preview = "generate"
+p4 = "rewrite"
+
+[[file]]
+id = "adapters"
+section = "2.3"
+plan_line = 198
+plan_cell = "`adapters/` (npm `--prefix`, run on the user's `node`)"
+paths = ["data:adapters/**"]
+format = "dir"
+strict = false
+writers = ["W"]
+preview = "skip"
+p4 = "new"
+note = "Preview and v3 install their own, on the bundled Node."
+
+[[file]]
+id = "app-log"
+section = "2.3"
+plan_line = 204
+plan_cell = "`faustian.log`, `.old` (W)"
+paths = ["data:faustian.log", "data:faustian.log.old"]
+format = "text"
+strict = false
+writers = ["W"]
+preview = "skip"
+p4 = "new"
+
+[[file]]
+id = "selftest"
+section = "2.3"
+plan_line = 205
+plan_cell = "`selftest`, `selftest-files/*` (W)"
+paths = ["data:selftest", "data:selftest-files/**"]
+format = "text"
+strict = false
+writers = ["W"]
+preview = "drop"
+p4 = "drop"
+note = "A v2 developer aid."
+
+[[file]]
+id = "restore-backups"
+section = "2.3"
+plan_line = 206
+plan_cell = "`backups/before-restore-*.zip` (`format: 1`)"
+paths = ["data:backups/before-restore-*.zip"]
+format = "zip"
+strict = false
+writers = ["W"]
+preview = "read"
+p4 = "read"
+note = "format: 1; v3 restore reads and merges it."
+
+[[file]]
+id = "update-log"
+section = "2.3"
+plan_line = 207
+plan_cell = "`update.log` (S, macOS)"
+paths = ["data:update.log"]
+format = "text"
+strict = false
+writers = ["S"]
+preview = "skip"
+p4 = "new"
+note = "macOS update script."
+
+[[file]]
+id = "pre-v3-backup"
+section = "2.3"
+plan_line = 208
+plan_cell = "*(new)* `R/backups/pre-v3-<ts>/`"
+paths = ["data:backups/pre-v3-*/**"]
+format = "dir"
+strict = false
+writers = ["v3"]
+preview = "none"
+p4 = "create"
+no_fixture = "Written by v3 at the cutover (P4), never by v2."
+
+[[file]]
+id = "slot-launchd"
+section = "2.4"
+plan_line = 216
+plan_cell = "launchd `~/Library/LaunchAgents/dev.faustian.jobs.plist` (`jobs/alarm.js:209-237`)"
+paths = ["home:Library/LaunchAgents/dev.faustian.jobs.plist"]
+format = "plist"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "rewrite"
+
+[[file]]
+id = "slot-systemd"
+section = "2.4"
+plan_line = 217
+plan_cell = "systemd `~/.config/systemd/user/faustian-jobs.{service,timer}` (`jobs/alarm.js:259-287`)"
+paths = ["home:.config/systemd/user/faustian-jobs.service", "home:.config/systemd/user/faustian-jobs.timer"]
+format = "ini"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "rewrite"
+
+[[file]]
+id = "slot-task-scheduler"
+section = "2.4"
+plan_line = 218
+plan_cell = "Task Scheduler \"Faustian Jobs\" (`jobs/alarm.js:327-345`)"
+paths = []
+format = "registry"
+strict = false
+writers = ["H"]
+preview = "new"
+p4 = "rewrite"
+no_fixture = "A Windows Task Scheduler entry; its XML is the jobs/alarm-task.xml row."
+
+[[file]]
+id = "slot-cli-link"
+section = "2.4"
+plan_line = 219
+plan_cell = "`~/.local/bin/faustian` link (`cli/install.js:17, 59-84`); Linux `install.sh` (`~/.local/share/faustian`, `.desktop`, icon)"
+paths = ["home:.local/bin/faustian", "home:.local/share/faustian/**", "home:.local/share/applications/faustian.desktop", "home:.local/share/icons/hicolor/*/apps/faustian.png"]
+format = "symlink"
+strict = false
+writers = ["W"]
+preview = "new"
+p4 = "rewrite"
+note = "The faustian link and the Linux install.sh files."
+
+[[file]]
+id = "slot-windows-path"
+section = "2.4"
+plan_line = 220
+plan_cell = "Windows user PATH `HKCU\\Environment\\Path` + Inno `[Registry]` (`cli/install.js:44-49`, `faustian.iss:77-78`)"
+paths = []
+format = "registry"
+strict = false
+writers = ["W"]
+preview = "new"
+p4 = "rewrite"
+no_fixture = "HKCU\\Environment\\Path and the Inno [Registry] entry (Windows only)."
+
+[[file]]
+id = "slot-store-alias"
+section = "2.4"
+plan_line = 221
+plan_cell = "Store alias `faustian.exe` (`AppxManifest.xml`)"
+paths = []
+format = "os"
+strict = false
+writers = ["os"]
+preview = "new"
+p4 = "none"
+no_fixture = "The Store package's app execution alias."
+
+[[file]]
+id = "slot-url-scheme"
+section = "2.4"
+plan_line = 222
+plan_cell = "URL scheme `faustian://` (`patch-product.js:14`)"
+paths = []
+format = "os"
+strict = false
+writers = ["os"]
+preview = "new"
+p4 = "rewrite"
+no_fixture = "The faustian:// handler registered with the OS."
+
+[[file]]
+id = "slot-bundle-ids"
+section = "2.4"
+plan_line = 223
+plan_cell = "macOS bundle id `dev.faustian.editor`, Windows AppUserModelId, Inno AppIds (`patch-product.js:13-25`)"
+paths = []
+format = "os"
+strict = false
+writers = ["os"]
+preview = "new"
+p4 = "take-over"
+no_fixture = "Bundle id, AppUserModelId and Inno AppIds are build identities, not files."
+
+[[file]]
+id = "slot-claude-keychain"
+section = "2.4"
+plan_line = 224
+plan_cell = "**Claude macOS keychain item** `Claude Code-credentials-<sha256(NFC(dir))[:8]>` (`usage.js:86-142`)"
+paths = []
+format = "keychain"
+strict = false
+writers = ["agent"]
+preview = "reference"
+p4 = "reference"
+no_fixture = "A macOS keychain item named by the account folder; shared as R3 requires."
+
+[[file]]
+id = "slot-vscode-secret-key"
+section = "2.4"
+plan_line = 225
+plan_cell = "VS Code's secret storage item (Electron safeStorage key in the keychain)"
+paths = []
+format = "keychain"
+strict = false
+writers = ["os"]
+preview = "read-once"
+p4 = "none"
+no_fixture = "Electron safeStorage key in the OS keychain."
+
+[[file]]
+id = "slot-outside-mcp-configs"
+section = "2.4"
+plan_line = 226
+plan_cell = "Outside clients' MCP configs (pasted by the user; v2 never writes them) pointing at `~/.faustian/bin/faustian-mcp`"
+paths = []
+format = "json"
+strict = false
+writers = ["ext"]
+preview = "none"
+p4 = "none"
+no_fixture = "Pasted by the user into other tools; v2 never writes them."
+
+[[file]]
+id = "repo-attachments"
+section = "2.4"
+plan_line = 227
+plan_cell = "`<repo>/.faustian/attachments/` (`extension.js:862-893`)"
+paths = ["repo:.faustian/attachments/**"]
+format = "binary"
+strict = false
+writers = ["W"]
+preview = "none"
+p4 = "none"
+
+[[file]]
+id = "repo-agents-link"
+section = "2.4"
+plan_line = 228
+plan_cell = "`<repo>/CLAUDE.md` → `AGENTS.md` symlink (`notes.js:179-181`)"
+paths = ["repo:CLAUDE.md", "repo:AGENTS.md"]
+format = "symlink"
+strict = false
+writers = ["W"]
+preview = "none"
+p4 = "none"
+note = "CLAUDE.md is a symlink to AGENTS.md."
+
+[[file]]
+id = "save-defaults"
+section = "2.4"
+plan_line = 229
+plan_cell = "`~/Desktop` screenshots, `~/Downloads` save defaults"
+paths = []
+format = "os"
+strict = false
+writers = ["user"]
+preview = "none"
+p4 = "none"
+no_fixture = "~/Desktop and ~/Downloads are where the user saves; nothing of Faustian's lives there."
+
+[[file]]
+id = "temp-files"
+section = "2.4"
+plan_line = 230
+plan_cell = "Temp: `faustian-update-*`, `faustian-report-*`, `faustian-pdf-*`, `faustian-devices/`; macOS `.Faustian.app.update-*` / `.old-*` beside the app"
+paths = []
+format = "temp"
+strict = false
+writers = ["W", "S"]
+preview = "none"
+p4 = "none"
+no_fixture = "Temporary files in the OS temp folder, removed by their owners."
+
+[[file]]
+id = "state-update-offered"
+section = "2.5"
+plan_line = 238
+plan_cell = "`globalState faustian.updateOffered` (`updates.js:19`)"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "drop"
+p4 = "drop"
+no_fixture = "globalState faustian.updateOffered; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-preview-browsers"
+section = "2.5"
+plan_line = 239
+plan_cell = "`globalState faustian.previewBrowsers` (`previewbrowser.js:12`): `{sessionId: [{id,url,title}]}`"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+no_fixture = "globalState faustian.previewBrowsers; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-bell"
+section = "2.5"
+plan_line = 240
+plan_cell = "`globalState faustian.shell.bellSeen`, `bellMuted`, `bellQuiet` (`shell/panels/bell.js:14-39`)"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+no_fixture = "globalState faustian.shell.bellSeen, bellMuted, bellQuiet; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-give-account"
+section = "2.5"
+plan_line = 241
+plan_cell = "`globalState faustian.shell.giveAccount` (`shell/panels/command.js:16`): `{folder: accountId}`"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+no_fixture = "globalState faustian.shell.giveAccount; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-groups-rules"
+section = "2.5"
+plan_line = 242
+plan_cell = "`globalState faustian.groups.rules` (`shell/groups.js:9`)"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+no_fixture = "globalState faustian.groups.rules; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-welcomed"
+section = "2.5"
+plan_line = 243
+plan_cell = "`globalState faustian.shell.welcomed`, `vscodeImported` (`shell/welcome.js:18-19`)"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "drop"
+p4 = "drop"
+no_fixture = "globalState faustian.shell.welcomed, vscodeImported; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-notify-types"
+section = "2.5"
+plan_line = 244
+plan_cell = "`globalState faustian.shell.notifyTypes` (`shell/panels/notifytypes.js:4`)"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+no_fixture = "globalState faustian.shell.notifyTypes; a key inside User/globalStorage/state.vscdb (SQLite), read from a copy by the importer."
+
+[[file]]
+id = "state-kod-filter"
+section = "2.5"
+plan_line = 245
+plan_cell = "`workspaceState faustian.kod.filter` (`shell/kod.js:180`; per workspace)"
+paths = ["vscode:User/workspaceStorage/*/state.vscdb"]
+format = "sqlite-key"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+no_fixture = "workspaceState faustian.kod.filter; a key inside each workspace's state.vscdb, matched to a folder through workspace.json."
+note = "Best effort."
+
+[[file]]
+id = "secret-tunnel-token"
+section = "2.5"
+plan_line = 246
+plan_cell = "**`secrets faustian.remote.namedTunnelToken`** (`remote/client.js:22, 161`; encrypted with Electron safeStorage)"
+paths = ["vscode:User/globalStorage/state.vscdb"]
+format = "secret"
+strict = false
+writers = ["W"]
+preview = "read-once"
+p4 = "keychain"
+no_fixture = "An Electron safeStorage secret v3 cannot read; the export hook (V2G-1) writes it, with consent, to export/<ts>/secrets.json."
+
+[[file]]
+id = "icon-caches"
+section = "2.5"
+plan_line = 247
+plan_cell = "`globalStorageUri/faustian.faustian/{tab-icons,kod-avatars,project-icons}/` (generated SVG caches)"
+paths = ["vscode:User/globalStorage/faustian.faustian/**"]
+format = "dir"
+strict = false
+writers = ["W"]
+preview = "rebuild"
+p4 = "rebuild"
+note = "Generated SVG caches: tab-icons, kod-avatars, project-icons."
+
+[[file]]
+id = "vscode-user-files"
+section = "2.5"
+plan_line = 248
+plan_cell = "VS Code user `settings.json` and `keybindings.json`, which v2 also writes (`shell/vscode-import.js:98-104`, backups as `*.yedek`)"
+paths = ["vscode:User/settings.json", "vscode:User/keybindings.json", "vscode:User/*.yedek"]
+format = "jsonc"
+strict = false
+writers = ["W", "user"]
+preview = "convert"
+p4 = "convert"
+note = "v2 also writes these (shell/vscode-import.js); backups are kept beside as .yedek."
+
+[[file]]
+id = "env-var-collection"
+section = "2.5"
+plan_line = 249
+plan_cell = "`environmentVariableCollection`: PATH += `~/.faustian/devices/shims`, `FAUSTIAN_TERMINAL=1` (`devicesui.js:77-83`)"
+paths = []
+format = "vscode-runtime"
+strict = false
+writers = ["W"]
+preview = "drop"
+p4 = "drop"
+no_fixture = "Persisted by VS Code in v2's terminals only; harmless."
+
+[[file]]
+id = "webview-states"
+section = "2.5"
+plan_line = 250
+plan_cell = "Webview states: chat `{accountId, sessionId, cwd, nickname, draft}` (`media/chat.js:283`), shell `{archived}`, history view `{view, rp}`"
+paths = []
+format = "vscode-runtime"
+strict = false
+writers = ["W"]
+preview = "drop"
+p4 = "drop"
+no_fixture = "Webview state lives in the webview, not in a file Faustian owns; it duplicates open-chats.json."
+
+[[file]]
+id = "phone-local-storage"
+section = "2.5"
+plan_line = 251
+plan_cell = "Phone page `localStorage` (`media/remote/app.js`), on the phone"
+paths = []
+format = "phone"
+strict = false
+writers = ["phone"]
+preview = "none"
+p4 = "none"
+no_fixture = "On the phone, not on the computer."
+
+[[file]]
+id = "editor-data-folder"
+section = "2.5"
+plan_line = 252
+plan_cell = "`product.json` paths (`dataFolderName .faustian-editor`, user-data folder \"Faustian\")"
+paths = ["home:.faustian-editor/**"]
+format = "dir"
+strict = false
+writers = ["W"]
+preview = "read-once"
+p4 = "none"
+note = "Read once (extension list for the report); never written."
+
+[[file]]
+id = "configuration-defaults"
+section = "2.5"
+plan_line = 253
+plan_cell = "`configurationDefaults` (theme \"Faustian Dark\", editor fonts and so on; `package.json`)"
+paths = []
+format = "vscode-runtime"
+strict = false
+writers = ["build"]
+preview = "drop"
+p4 = "drop"
+no_fixture = "Defaults baked into the build (package.json); only user-changed values are imported."
+
+[[file]]
+id = "cfg-update"
+section = "2.5"
+plan_line = 262
+plan_cell = "`checkForUpdates`, `updateChannel` (`build`/`stable`/`beta`)"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "convert"
+p4 = "convert"
+keys = ["faustian.checkForUpdates", "faustian.updateChannel"]
+note = "build->auto, beta->preview"
+
+[[file]]
+id = "cfg-shell-enabled"
+section = "2.5"
+plan_line = 263
+plan_cell = "`shell.enabled`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "drop"
+p4 = "drop"
+keys = ["faustian.shell.enabled"]
+note = "v3 is the shell"
+
+[[file]]
+id = "cfg-misc"
+section = "2.5"
+plan_line = 264
+plan_cell = "`autoPreview`, `agentNames`, `agentNamesCustom`, `chats.sleepAfterMinutes`, `browser.agents`, `cli.unattendedAutoApprove`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "copy"
+p4 = "adopt"
+keys = ["faustian.autoPreview", "faustian.agentNames", "faustian.agentNamesCustom", "faustian.chats.sleepAfterMinutes", "faustian.browser.agents", "faustian.cli.unattendedAutoApprove"]
+note = "browser.agents and cli.unattendedAutoApprove weaken safety: imported but listed on the report page"
+
+[[file]]
+id = "cfg-devices"
+section = "2.5"
+plan_line = 265
+plan_cell = "`devices.*` (7 keys)"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "copy"
+p4 = "adopt"
+keys = ["faustian.devices.memoryBudgetGB", "faustian.devices.maxBooted", "faustian.devices.idleMinutes", "faustian.devices.keepOnExit", "faustian.devices.fps", "faustian.devices.androidSdk", "faustian.devices.inPreview"]
+note = "androidSdk is checked to exist"
+
+[[file]]
+id = "cfg-remote"
+section = "2.5"
+plan_line = 266
+plan_cell = "`remote.methods`, `lanPort`, `expiryHours`, `whenExpired`, `keepAwake`, `namedTunnelHostname`, `pageUrl`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "convert"
+p4 = "convert"
+keys = ["faustian.remote.methods", "faustian.remote.lanPort", "faustian.remote.expiryHours", "faustian.remote.whenExpired", "faustian.remote.keepAwake", "faustian.remote.namedTunnelHostname", "faustian.remote.pageUrl"]
+note = "Preview forces phone.lanPort = 47322 when the v2 value is 47321"
+
+[[file]]
+id = "cfg-mcp"
+section = "2.5"
+plan_line = 267
+plan_cell = "`mcp.agents`, `agentReach`, `agentsMayStart`, `sameWorkFree`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "copy"
+p4 = "adopt"
+keys = ["faustian.mcp.agents", "faustian.mcp.agentReach", "faustian.mcp.agentsMayStart", "faustian.mcp.sameWorkFree"]
+
+[[file]]
+id = "cfg-machines"
+section = "2.5"
+plan_line = 268
+plan_cell = "`machines.*` (7 keys)"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "convert"
+p4 = "convert"
+keys = ["faustian.machines.name", "faustian.machines.expiryHours", "faustian.machines.agentReach", "faustian.machines.outboxHours", "faustian.machines.privateNetworks", "faustian.machines.discovery", "faustian.machines.denyFiles"]
+note = "name gets a (Preview) suffix in Preview"
+
+[[file]]
+id = "cfg-projects"
+section = "2.5"
+plan_line = 269
+plan_cell = "`projects.agentsMayClaim`, `agentsMayCreate`, `contextChars`, `closeFinishedChats`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "copy"
+p4 = "adopt"
+keys = ["faustian.projects.agentsMayClaim", "faustian.projects.agentsMayCreate", "faustian.projects.contextChars", "faustian.projects.closeFinishedChats"]
+
+[[file]]
+id = "cfg-docker"
+section = "2.5"
+plan_line = 270
+plan_cell = "`docker.enabled`, `engine`, `terminalLocation`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "convert"
+p4 = "convert"
+keys = ["faustian.docker.enabled", "faustian.docker.engine", "faustian.docker.terminalLocation"]
+note = "terminalLocation editor/panel -> tab/panel"
+
+[[file]]
+id = "cfg-resources"
+section = "2.5"
+plan_line = 271
+plan_cell = "`resources.gauge`"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "copy"
+p4 = "adopt"
+keys = ["faustian.resources.gauge"]
+
+[[file]]
+id = "cfg-jobs"
+section = "2.5"
+plan_line = 272
+plan_cell = "`jobs.*` (12 keys)"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "convert"
+p4 = "convert"
+keys = ["faustian.jobs.enabled", "faustian.jobs.runWhenClosed", "faustian.jobs.maxConcurrent", "faustian.jobs.perAccount", "faustian.jobs.maxTimeoutMinutes", "faustian.jobs.dailyTokens", "faustian.jobs.dailyCost", "faustian.jobs.minQuotaLeft", "faustian.jobs.agentsMayRun", "faustian.jobs.keepAwake", "faustian.jobs.quietHours", "faustian.jobs.keepTranscriptsDays"]
+note = "Mirrored into jobs/settings.json for v2"
+
+[[file]]
+id = "cfg-theme"
+section = "2.5"
+plan_line = 273
+plan_cell = "`window.zoomLevel`, `workbench.colorTheme`, `preferredDark/LightColorTheme`, `window.autoDetectColorScheme` (written by v2's settings page)"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W"]
+preview = "convert"
+p4 = "convert"
+keys = ["window.zoomLevel", "workbench.colorTheme", "workbench.preferredDarkColorTheme", "workbench.preferredLightColorTheme", "window.autoDetectColorScheme"]
+note = "Theme names are mapped by 06's theme importer."
+
+[[file]]
+id = "cfg-tab-colors"
+section = "2.5"
+plan_line = 274
+plan_cell = "`workbench.colorCustomizations` `tab.activeForeground`/`tab.activeBorderTop` (**v2 rewrites these on every tab focus**, `extension.js:1969-1986`)"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W"]
+preview = "drop"
+p4 = "drop"
+keys = ["workbench.colorCustomizations"]
+note = "v2 rewrites tab.activeForeground / tab.activeBorderTop on every tab focus: runtime artefacts, dropped. Other keys in the object go through 06's table."
+
+[[file]]
+id = "owners-json"
+section = "2.6"
+paths = ["data:jobs/owners.json"]
+format = "json"
+strict = false
+writers = ["preview"]
+preview = "none"
+p4 = "adopt"
+no_fixture = "Written by the Preview when a job is moved (read by the V2G-4 guard release); a v2 home has none."
+note = "Who runs a moved job. jobs/owners.lock beside it is a lock, not data."
+
+[[file]]
+id = "owners-lock"
+section = "2.6"
+paths = ["data:jobs/owners.lock"]
+format = "marker"
+strict = false
+writers = ["preview", "H"]
+preview = "none"
+p4 = "none"
+no_fixture = "A lock that exists only for the moment of a decision."
+note = "O_EXCL, stale after 30 s."
+
+[[file]]
+id = "jobs-sidecars"
+section = "2.6"
+paths = ["data:jobs/*.v3.json"]
+format = "json"
+strict = false
+writers = ["v3"]
+preview = "none"
+p4 = "adopt"
+no_fixture = "Written by v3 for fields v2 would reject."
+note = "Never read as a job by v2 (V2G-4)."
+
+[[file]]
+id = "export-snapshot"
+section = "2.9"
+paths = ["data:export/**"]
+format = "dir"
+strict = false
+writers = ["W"]
+preview = "read"
+p4 = "none"
+no_fixture = "Written by the V2G-1 export hook (faustian.exportForV3), not by an ordinary v2 run."
+note = "export/<time>/ with export.json and, with consent, secrets.json (0600)."
+
+[[file]]
+id = "owner-file"
+section = "2.2"
+paths = ["data:owner.json"]
+format = "json"
+strict = false
+writers = ["v3"]
+preview = "none"
+p4 = "create"
+no_fixture = "Written by v3 at the cutover."
+note = "Read by the guard release (V2G-2)."
+
+[[file]]
+id = "schema-file"
+section = "2.2"
+paths = ["data:schema.json"]
+format = "json"
+strict = false
+writers = ["v3"]
+preview = "none"
+p4 = "create"
+no_fixture = "Written by v3 at the cutover."
+note = "Version of the data root layout."
+
+[[file]]
+id = "faustiand-lock"
+section = "2.2"
+paths = ["data:run/faustiand.lock"]
+format = "marker"
+strict = false
+writers = ["v3"]
+preview = "none"
+p4 = "create"
+no_fixture = "Held by v3's hub while it runs."
+note = "v2 notes its presence (V2G-2)."
+
+# Written by v2 but absent from the plan's tables (found when the v2 window's writes were audited, V2G review);
+# the owner decided they are carried over to v3 with the same meaning. Section "2.3+" marks them as additions.
+[[file]]
+id = "chat-flags"
+section = "2.3+"
+paths = ["data:chatflags.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Not in the plan's table. `{chats: {<agent session id>: {starred?, important?, at}}}`, 0600, written through a tmp file and renamed (chatflags.js). The chat stars and importance marks: carried over with the same meaning (owner decision)."
+
+[[file]]
+id = "mcp-always"
+section = "2.3+"
+paths = ["data:mcp-always.json"]
+format = "json"
+strict = false
+writers = ["W"]
+preview = "copy"
+p4 = "adopt"
+note = "Not in the plan's table. `{folders: [absolute path]}`, 0600 (mcp-server/window.js): the folders where the user said Always allow for agents starting agents. Carried over with the same meaning (owner decision)."
+
+[[file]]
+id = "cfg-carried-over"
+section = "2.5+"
+paths = ["vscode:User/settings.json"]
+format = "setting"
+strict = false
+writers = ["W", "user"]
+preview = "copy"
+p4 = "adopt"
+keys = ["faustian.voice.enabled", "faustian.chats.closeHandedOver", "faustian.chats.flatList"]
+no_fixture = "The plan's settings table does not list these keys, but v2's package.json contributes them."
+note = "Carried over to v3 with the same meaning (owner decision)."

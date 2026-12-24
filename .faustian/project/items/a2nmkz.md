@@ -3,14 +3,15 @@ id: a2nmkz
 parent: 8s4v35
 order: "n"
 title: "tree-sitter: anlık görüntü üzerinde arka planda artımlı ayrıştırma, iptal, pencereli ayrıştırma"
-status: todo
+status: toReview
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
+owner: agent Kara Lastik Şükrü
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T18:50:12Z
+rev: 4
+pr: https://github.com/denizgolbas/faustian/pull/139
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -27,6 +28,8 @@ Alt işler:
 
 Kaynak: üst madde (8s4v35); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
 
+Sonuç (PR #139, spikes/a2nmkz/RAPOR.md): 1 karakterlik düzenlemeden sonra yeniden ayrıştırma, gerçek 50 kLoC TS'de medyan 0,9–1,2 ms, en kötü ~3 ms; iptal 0,03–0,10 ms; ağaç gerçek TS'de 16,5×, yoğun TS'de 41× kaynak (8 MB → 345 MB, 50 MB → 2,14 GB) → öneri `full_parse_max_bytes` = 4 MB; 50 MB'ın ilk ekranı pencereli 0,14–0,25 ms. Kapsam dışı (koordinatör kararı): kod_text'e bağlı kısım, vpqs1k bekleniyor.
+
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
@@ -42,4 +45,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] ED-S4-08: Report: reparse time after a 1-char edit in a 50 kLoC TS file; cancellation takes effect in ≤ 5 ms; tree memory per MB for 8 MB and 50 MB files, which sets `full_parse_max_bytes`. A windowed parse of the first screen of a 50 MB file finishes in ≤ 100 ms
+- [x] ED-S4-08: Report: reparse time after a 1-char edit in a 50 kLoC TS file; cancellation takes effect in ≤ 5 ms; tree memory per MB for 8 MB and 50 MB files, which sets `full_parse_max_bytes`. A windowed parse of the first screen of a 50 MB file finishes in ≤ 100 ms
