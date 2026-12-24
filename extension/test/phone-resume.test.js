@@ -45,7 +45,7 @@ function fakeWindow() {
         if (m.t === 'pairing') { w.link = m.link; }
         if (m.t === 'approve') { w.send({ t: 'approveAnswer', id: m.id, ok: true }); }
         if (m.t === 'askAnswer') { w.answers.push(m); }
-        if (m.t === 'request' && m.kind === 'tail') { w.send({ t: 'reply', id: m.id, ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'running' }, order: ['i0'], items: [{ id: 'i0', kind: 'user', text: 'start' }], before: 0 } }); }
+        if (m.t === 'request' && (m.kind === 'tail' || m.kind === 'full')) { w.send({ t: 'reply', id: m.id, ok: true, data: { type: 'update', full: true, meta: { nickname: 'Deli Recep', state: 'running' }, order: ['i0'], items: [{ id: 'i0', kind: 'user', text: 'start' }], before: 0 } }); }
         if (m.t === 'request' && m.kind === 'post') { w.posts.push(m); setTimeout(() => w.send({ t: 'reply', id: m.id, ok: true, data: { n: w.posts.length } }), w.postDelay); }
       }
     });
@@ -117,10 +117,11 @@ async function connect(phone, auth = {}) {
       if (m) { ws.all.push(m); }
     }
   })();
-  ws.take = async (kinds, timeout = 3000) => {
+  // `id`: only a reply to that request (the answer to a request sent before a drop may come too).
+  ws.take = async (kinds, timeout = 3000, id) => {
     const end = Date.now() + timeout;
     for (;;) {
-      const at = ws.all.findIndex((m, i) => i >= seen && kinds.includes(m.t));
+      const at = ws.all.findIndex((m, i) => i >= seen && kinds.includes(m.t) && (id === undefined || m.id === id));
       if (at >= 0) { seen = at + 1; return ws.all[at]; }
       if (Date.now() > end) { return null; }
       await sleep(10);
@@ -160,10 +161,10 @@ async function main() {
 
   // ---- a drop in the middle of a stream
   let n = 0;
-  for (; n < 10; n++) { w.send({ t: 'update', chat: key, msg: change(n + 1) }); }
+  for (; n < 10; n++) { w.send({ t: 'update', chat: 'c1', msg: change(n + 1) }); }
   await until(() => updatesOf(a.ws, key).length >= 10);
   // The window goes on while the phone loses its connection, and asks a question meanwhile.
-  const streaming = (async () => { for (let i = 0; i < 40; i++) { w.send({ t: 'update', chat: key, msg: change(++n) }); if (i === 20) { w.send({ t: 'ask', id: 'q1', text: 'Let it start more agents?', allow: 'Allow', deny: 'Deny' }); } await sleep(5); } })();
+  const streaming = (async () => { for (let i = 0; i < 40; i++) { w.send({ t: 'update', chat: 'c1', msg: change(++n) }); if (i === 20) { w.send({ t: 'ask', id: 'q1', text: 'Let it start more agents?', allow: 'Allow', deny: 'Deny' }); } await sleep(5); } })();
   await sleep(60);
   const had = last(a.ws);
   const hadUpdates = updatesOf(a.ws, key).map(numOf);
@@ -185,7 +186,7 @@ async function main() {
   check('the question asked while it was away is there', !!card && card.id === 'q1');
   check('...once', a.ws.all.filter((m) => m.t === 'ask').length === 1);
   check('a resumed phone is not sent the chat list again', !a.ws.all.some((m) => m.t === 'chats'));
-  w.send({ t: 'update', chat: key, msg: change(++n) });
+  w.send({ t: 'update', chat: 'c1', msg: change(++n) });
   await until(() => updatesOf(a.ws, key).some((m) => numOf(m) === n));
   check('the chat is still followed, without asking again', updatesOf(a.ws, key).some((m) => numOf(m) === n));
 
@@ -194,7 +195,7 @@ async function main() {
   await sleep(100);
   a = await connect(phone, { resume: true, sid, last: last(a.ws), z: true });
   const zFrom = n;
-  const zStream = (async () => { for (let i = 0; i < 12; i++) { w.send({ t: 'update', chat: key, msg: change(++n, true) }); await sleep(3); } })();
+  const zStream = (async () => { for (let i = 0; i < 12; i++) { w.send({ t: 'update', chat: 'c1', msg: change(++n, true) }); await sleep(3); } })();
   await sleep(15);
   const zHad = last(a.ws);
   const zUpdates = updatesOf(a.ws, key).map(numOf).filter((x) => x > zFrom);
@@ -219,22 +220,22 @@ async function main() {
   a.ws.close();
   a = await connect(phone, { resume: true, sid, last: last(a.ws) });
   a.ws.say({ t: 'post', id: 7, cid: 'phone-msg-1', chat: key, msg: { type: 'send', text: 'hello' } });
-  const answer = await a.ws.take(['reply']);
+  const answer = await a.ws.take(['reply'], 3000, 7);
   check('a message sent again after a drop reaches the chat once', w.posts.length === before + 1, `${w.posts.length - before} posts`);
   check('...and the phone gets its answer on the new connection', !!answer && answer.id === 7 && answer.ok === true, JSON.stringify(answer));
   a.ws.say({ t: 'post', id: 8, cid: 'phone-msg-1', chat: key, msg: { type: 'send', text: 'hello' } });
-  const again = await a.ws.take(['reply']);
+  const again = await a.ws.take(['reply'], 3000, 8);
   check('...and once more, later: the first answer again', !!again && again.id === 8 && again.ok === true && w.posts.length === before + 1);
   w.postDelay = 0;
   a.ws.say({ t: 'post', id: 9, cid: 'phone-msg-2', chat: key, msg: { type: 'send', text: 'second' } });
-  await a.ws.take(['reply']);
+  await a.ws.take(['reply'], 3000, 9);
   check('another id is another message', w.posts.length === before + 2);
 
   // A permission answer with its own id: answered, and done once.
   a.ws.say({ t: 'askAnswer', id: 10, cid: 'ans-1', ask: 'q1', allow: true });
-  const r1 = await a.ws.take(['reply']);
+  const r1 = await a.ws.take(['reply'], 3000, 10);
   a.ws.say({ t: 'askAnswer', id: 11, cid: 'ans-1', ask: 'q1', allow: true });
-  const r2 = await a.ws.take(['reply']);
+  const r2 = await a.ws.take(['reply'], 3000, 11);
   await sleep(100);
   check('a permission answer sent twice reaches the window once', w.answers.length === 1 && w.answers[0].id === 'q1' && w.answers[0].allow === true, JSON.stringify(w.answers));
   check('...and both get an answer', !!r1 && r1.ok === true && !!r2 && r2.id === 11 && r2.ok === true);
@@ -249,7 +250,7 @@ async function main() {
   await a.ws.take(['ask']);
   const gapFrom = last(a.ws);
   a.ws.close();
-  for (let i = 0; i < 60; i++) { w.send({ t: 'update', chat: key, msg: change(++n, true) }); }
+  for (let i = 0; i < 60; i++) { w.send({ t: 'update', chat: 'c1', msg: change(++n, true) }); }
   await sleep(200);
   a = await connect(phone, { resume: true, sid, last: gapFrom });
   check('more missed than the hub keeps: a new session', a.ready.resumed === false && a.ready.sid !== sid, JSON.stringify(a.ready));
@@ -257,7 +258,7 @@ async function main() {
   check('...with the open questions again', asks.every(Boolean) && asks.map((x) => x.id).sort().join() === 'q1,q2', JSON.stringify(asks));
   check('...and the chat list', !!(await a.ws.take(['chats'])));
   check('...and its numbers start again', a.ws.all.filter((m) => typeof m.s === 'number')[0].s === 1);
-  w.send({ t: 'update', chat: key, msg: change(++n) });
+  w.send({ t: 'update', chat: 'c1', msg: change(++n) });
   await sleep(200);
   check('...and the chats it followed are not followed for it any more (it asks again)', !updatesOf(a.ws, key).length);
 
@@ -265,7 +266,7 @@ async function main() {
   const sid2 = a.ready.sid;
   a.ws.say({ t: 'follow', chat: key, id: 20 });
   await a.ws.take(['reply']);
-  for (let i = 0; i < 3; i++) { w.send({ t: 'update', chat: key, msg: change(++n) }); }
+  for (let i = 0; i < 3; i++) { w.send({ t: 'update', chat: 'c1', msg: change(++n) }); }
   await until(() => updatesOf(a.ws, key).length >= 3);
   const acked = last(a.ws);
   a.ws.say({ t: 'ack', s: acked });
@@ -283,7 +284,7 @@ async function main() {
   check('...and its messages carry no numbers', !!oldChats && oldChats.s === undefined);
   old.ws.say({ t: 'follow', chat: key, id: 1 });
   await old.ws.take(['reply']);
-  w.send({ t: 'update', chat: key, msg: change(++n) });
+  w.send({ t: 'update', chat: 'c1', msg: change(++n) });
   const plain = await old.ws.take(['update']);
   check('...its updates come as before', !!plain && plain.s === undefined && numOf(plain) === n);
   old.ws.say({ t: 'askAnswer', id: 'q2', allow: false });
