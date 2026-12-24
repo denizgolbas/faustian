@@ -1,0 +1,11 @@
+panic (scrub run): exit code 101
+  PASS scrub  {"backtrace_lines":46,"kind":"panic","minidump_scrubbed":0,"report_bytes":4142}
+  PASS symbols: panic_site is in the backtrace
+segv (scrub run): exit code 139
+  PASS scrub  {"backtrace_lines":0,"kind":"native","minidump":{"cpu":"amd64","dump_bytes":39962,"marker_thread_frames":24,"marker_thread_symbols":[],"modules":5,"os":"linux","reason":"SIGSEGV / SEGV_MAPERR","threads":1},"minidump_scrubbed":14,"report_bytes":259}
+  PASS symbols {"backtrace_lines":0,"kind":"native","minidump":{"cpu":"amd64","dump_bytes":35900,"marker_thread_frames":9,"marker_thread_symbols":["crashy::crash_site","crashy::main","std::sys::backtrace::__rust_begin_short_backtrace::<fn() -> core::result::Result<(), anyhow::Error>, core::result::Result<(), anyhow::Error>>","std::rt::lang_start::<core::result::Result<(), anyhow::Error>>::{closure#0}","std::rt::lang_start_internal","main"],"modules":5,"os":"linux","reason":"SIGSEGV / SEGV_MAPERR","threads":1},"minidump_scrubbed":4,"report_bytes":258}
+hang (scrub run): exit code 3
+  PASS scrub  {"backtrace_lines":0,"kind":"hang","minidump":{"cpu":"amd64","dump_bytes":45792,"marker_thread_frames":24,"marker_thread_symbols":[],"modules":5,"os":"linux","reason":"SIGALRM","threads":2},"minidump_scrubbed":14,"report_bytes":257}
+  PASS symbols {"backtrace_lines":0,"kind":"hang","minidump":{"cpu":"amd64","dump_bytes":49922,"marker_thread_frames":9,"marker_thread_symbols":["crashy::hang_site","crashy::main","std::sys::backtrace::__rust_begin_short_backtrace::<fn() -> core::result::Result<(), anyhow::Error>, core::result::Result<(), anyhow::Error>>","std::rt::lang_start::<core::result::Result<(), anyhow::Error>>::{closure#0}","std::rt::lang_start_internal","main"],"modules":5,"os":"linux","reason":"SIGALRM","threads":2},"minidump_scrubbed":4,"report_bytes":256}
+ok run: exit code 0 (no report expected: 0 found)
+host: x86_64-unknown-linux-gnu

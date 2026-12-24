@@ -1,0 +1,69 @@
+name: wbs1te-delta-bench
+
+# Deneme wbs1te, REL-0.5: the per-file delta bench on real Zed Linux x64 releases (the pairs of
+# plan/08-platforms-release-deep.md §3.9). It needs ~4 GB of RAM per run, so it runs here on a
+# clean machine and only when the delta code or this file changes.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "spikes/wbs1te/crates/delta/**"
+      - "spikes/wbs1te/scripts/rel05-zed-bench.sh"
+      - ".github/workflows/wbs1te-delta-bench.yml"
+  pull_request:
+    paths:
+      - "spikes/wbs1te/crates/delta/**"
+      - "spikes/wbs1te/scripts/rel05-zed-bench.sh"
+      - ".github/workflows/wbs1te-delta-bench.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wbs1te-delta-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/wbs1te
+
+jobs:
+  bench:
+    name: zed pairs (${{ matrix.step }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [hotfix-bidiff, weekly-bidiff, hotfix-bidiff-par, weekly-bidiff-par, hotfix-qbsdiff, weekly-qbsdiff, full]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/wbs1te
+      - name: build
+        run: cargo build --locked --release -p wbs_delta
+      - name: machine
+        run: nproc; free -g | head -2
+      - name: fetch and unpack the Zed releases this step needs
+        run: |
+          case "${{ matrix.step }}" in
+            hotfix*) versions="1.29.2 1.29.3" ;;
+            weekly*) versions="1.32.0 1.33.0" ;;
+            full) versions="1.29.3 1.33.0" ;;
+          esac
+          for v in $versions; do
+            mkdir -p "$RUNNER_TEMP/zed/$v"
+            curl -sSfL "https://github.com/zed-industries/zed/releases/download/v$v/zed-linux-x86_64.tar.gz" -o "$RUNNER_TEMP/zed-$v.tar.gz"
+            ls -l "$RUNNER_TEMP/zed-$v.tar.gz"
+            tar -xzf "$RUNNER_TEMP/zed-$v.tar.gz" -C "$RUNNER_TEMP/zed/$v"
+          done
+      - name: bench
+        run: scripts/rel05-zed-bench.sh target/release/wbs-delta "$RUNNER_TEMP/zed" "$RUNNER_TEMP/out" "${{ matrix.step }}"
+      - name: sizes
+        if: always()
+        run: ls -l "$RUNNER_TEMP/out" || true
