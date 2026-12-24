@@ -1,0 +1,1 @@
+{"truncate":"ok","os":"macos","from_bytes":1073741824,"to_bytes":536870912,"truncate_call_ms":18.396,"index_state_after":"Ready { lines: 4394446 }","search_scanned_bytes":536870912,"search_saw_truncation":true,"tail_rows_read":60,"last_lines_after":60,"refresh":"Shrunk { from: 1073741824, to: 536870912 }","reindexed_bytes":536870912}
