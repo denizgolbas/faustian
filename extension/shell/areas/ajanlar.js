@@ -27,6 +27,7 @@ const CHAT_KINDS = {
   autoApprove: () => true,
   signin: (m) => str(m.item),
   balanceFree: (m) => str(m.item),
+  openHandedFrom: () => true,
   balanceOther: (m) => str(m.item) && str(m.account),
   link: (m) => str(m.peer),
   mcpRefresh: () => true,

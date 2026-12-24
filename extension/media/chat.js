@@ -170,6 +170,14 @@
       default:
         node.className = 'notice';
         node.textContent = item.text || '';
+        // The chat this one took the work over from (handover.js): it is closed, and opens again from here.
+        if (item.handedFrom) {
+          const open = document.createElement('button');
+          open.className = 'btn';
+          open.dataset.act = 'openHandedFrom';
+          open.textContent = T('handedFromOpen');
+          node.append(' ', open);
+        }
     }
   }
 
@@ -570,6 +578,7 @@
       case 'copyCode': { const code = t.parentElement.querySelector('code'); copyText(code ? code.textContent : t.parentElement.textContent.replace(t.textContent, '')); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'signin': vscode.postMessage({ type: 'signin', item: d.item, accept: d.accept === '1' }); break;
       case 'balanceFree': vscode.postMessage({ type: 'balanceFree', item: d.item }); break;
+      case 'openHandedFrom': vscode.postMessage({ type: 'openHandedFrom' }); break;
       case 'balanceOther':
         e.stopPropagation();
         // Accounts with credit first; one with a zero balance stays on the list, marked.

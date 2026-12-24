@@ -2053,6 +2053,11 @@
           "default": true,
           "description": "%cfg.resources.gauge%"
         },
+        "faustian.chats.closeHandedOver": {
+          "type": "boolean",
+          "default": true,
+          "description": "%cfg.chats.closeHandedOver%"
+        },
         "faustian.chats.flatList": {
           "type": "boolean",
           "default": false,

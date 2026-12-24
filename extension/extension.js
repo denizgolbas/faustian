@@ -25,6 +25,7 @@ const i18n = require('./i18n');
 const tokenlog = require('./tokenlog');
 const chats = require('./chats');
 const chattree = require('./chattree');
+const handover = require('./handover');
 const { HistoryPanel } = require('./history');
 const report = require('./report');
 const backup = require('./backup');
@@ -1940,6 +1941,24 @@ function transcriptOf(session) {
 }
 
 /**
+ * Chats handed over (handover.js): the old one closes once the new one has started and nothing of
+ * the old one waits for the user (faustian.chats.closeHandedOver, on by default).
+ */
+const handovers = handover.create({
+  isOpen: (s) => open.has(s.id),
+  close: (s) => { const entry = open.get(s.id); if (entry) { entry.panel.dispose(); } },
+  log,
+  enabled: () => vscode.workspace.getConfiguration('faustian.chats').get('closeHandedOver', true) !== false,
+});
+
+/** A handover's new chat opened: it links to the old one at its top, and the old one is to close. */
+function handedOver(old, next) {
+  handovers.handedOver(old, next);
+  const from = next.handedFrom;
+  next.append({ kind: 'notice', text: t('handedFrom', from.name, from.title || '—'), handedFrom: { name: from.name, title: from.title } });
+}
+
+/**
  * Hands a chat over to another account: a new chat opens in the same folder with that account and
  * starts from a handover. The handover is either written by the current agent (a summary, which
  * uses its account) or put together from the transcript (works even when that account is at its limit).
@@ -1958,7 +1977,7 @@ async function handOver(context, session, accountId) {
   if (!how) { return; }
   const begin = (handover) => {
     const next = startChat(context, account, session.cwd, t('handoverPrompt', TOOLS[session.account.tool].name, handover));
-    if (next) { session.append({ kind: 'notice', text: t('handoverDone', target, next.nickname) }); }
+    if (next) { session.append({ kind: 'notice', text: t('handoverDone', target, next.nickname) }); handedOver(session, next); }
   };
   if (!how.summary) { begin(transcriptOf(session)); return; }
   session.append({ kind: 'notice', text: t('handoverWriting', target) });
@@ -2001,7 +2020,7 @@ function handOverTranscript(context, session, accountId) {
   const account = loadAccounts().find((a) => a.id === accountId);
   if (!account) { return false; }
   const next = startChat(context, account, session.cwd, t('handoverPrompt', TOOLS[session.account.tool].name, transcriptOf(session)));
-  if (next) { session.append({ kind: 'notice', text: t('handoverDone', `${TOOLS[account.tool].name} · ${account.label}`, next.nickname) }); }
+  if (next) { session.append({ kind: 'notice', text: t('handoverDone', `${TOOLS[account.tool].name} · ${account.label}`, next.nickname) }); handedOver(session, next); }
   return !!next;
 }
 
@@ -2290,6 +2309,7 @@ function attachPanel(context, session, panel) {
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
     noteStarts(session);
+    handovers.changed(session);
     refreshChatViews();
     // A reopened chat finds its browser cards by its session (previewbrowser.js).
     if (preview && preview.browsers && frontChat() === open.get(session.id)) { syncPreview(); }
@@ -2342,6 +2362,8 @@ function attachPanel(context, session, panel) {
   let lastState = session.state;
   const flush = (full) => {
     timer = null;
+    // An old chat of a handover waits for its own turn to end and for the new one to start.
+    handovers.changed(session);
     // One round of changes goes to the tab and to every phone following this chat.
     const update = session.snapshot(full);
     update.meta.machine = machinesui.chipHere();
@@ -2432,6 +2454,8 @@ async function chatAction(context, session, m, insert) {
     case 'steerQueued': session.steerQueued(m.index); break;
     case 'link': toggleLink(session.id, m.peer); break;
     case 'handover': handOver(context, session, m.account); break;
+    // The chat this one took the work over from: opened again (or brought forward while it is open).
+    case 'openHandedFrom': { const f = session.handedFrom; if (f && f.sessionId) { resumeChat(context, f.accountId, f.sessionId, f.cwd); } break; }
     case 'openFile': openFile(session, m.path, m.line); break;
     case 'openDiff': openDiff(session, m.item, m.index); break;
     case 'showSubagent': showSubagent(session, m.item); break;

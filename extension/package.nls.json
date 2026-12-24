@@ -159,6 +159,7 @@
   "cfg.docker.term.editor": "Beside the chat, as an editor tab",
   "cfg.docker.term.panel": "In the terminal panel",
   "cfg.resources.gauge": "Show the memory gauge in the status bar, coloured by memory pressure.",
+  "cfg.chats.closeHandedOver": "Close a chat by itself once it has been handed over to another agent and the new chat has started: its tab closes when nothing of it waits for you (no turn running, no permission or question open). Its conversation is kept: the new chat links to it (Open Chat), and the Chats panel lists it. Not when the new chat failed to start, or when you wrote to the old one after the handover.",
   "cfg.chats.flatList": "Show every chat as a row of its own in the chat lists, the chats agents started too. Off: the lists show your own chats; a chat an agent started sits folded under the chat that started it (with a count, and a mark when it waits for you), and one whose starter is closed goes with the agents' chats.",
   "cfg.chats.sleepAfterMinutes": "After how many idle minutes a chat goes to sleep: its agent (the adapter, the agent program and its MCP servers) is stopped to free memory, and the chat stays as it is. Writing to it, or a message from another agent, wakes it with the agent's own resume. 0 turns it off. Only agents that can continue a chat reliably sleep (Claude Code for now), and never while anything of theirs still runs.",
   "cmd.machinesLetIn": "Let Another Computer In",
