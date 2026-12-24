@@ -18,6 +18,7 @@ const { shownStatus } = require('../usage');
 const balance = require('../balance');
 const phoneFiles = require('./phonefiles');
 const chatflags = require('../chatflags');
+const ownerFile = require('./owner');
 
 const HOME = os.homedir();
 /** An access time that does not end (expiryHours 0): the latest time a Date holds. */
@@ -85,7 +86,11 @@ function reconnectLater() {
 
 // ---------------------------------------------------------------- the hub
 
-function send(msg) { if (conn && !conn.destroyed) { conn.write(JSON.stringify(msg) + '\n'); } }
+function send(msg) {
+  // Faustian 3 owns the folder: whatever the hub on the socket is, it is never told to quit or turn off.
+  if (managed && (msg.t === 'quit' || msg.t === 'off')) { return; }
+  if (conn && !conn.destroyed) { conn.write(JSON.stringify(msg) + '\n'); }
+}
 
 function tryConnect() {
   return new Promise((resolve) => {
@@ -115,7 +120,27 @@ function connect(start) {
   return p;
 }
 
+/** Faustian 3 owns the data folder (remote/owner.js): this window neither starts, joins, replaces nor stops a hub. */
+let managed = false;
+/** Says once that the folder is managed by Faustian 3, and offers the way back. */
+function standDown(found) {
+  log('data folder managed by Faustian 3: no hub is started or replaced', { owner: found.state, lock: found.lock });
+  if (managed) { return; }
+  managed = true;
+  const rollBack = t('managedRollBack');
+  vscode.window.showWarningMessage(t('managedByV3'), rollBack).then((pick) => {
+    if (pick !== rollBack) { return; }
+    const dir = ownerFile.snapshotDir(path.join(HOME, '.faustian'), found);
+    // Nothing is changed from here: the backup Faustian 3 made is shown, and the steps said.
+    if (dir) { vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(dir)); }
+    vscode.window.showInformationMessage(t('managedRollBackSteps', dir || t('managedNoBackup')), { modal: true });
+  }, () => {});
+}
+
 async function join(start) {
+  const found = ownerFile.read(path.join(HOME, '.faustian'));
+  if (ownerFile.standsDown(found)) { standDown(found); return false; }
+  managed = false;
   let s = await tryConnect();
   if (!s && start) {
     const hub = path.join(__dirname, 'hub.js');
@@ -170,6 +195,12 @@ async function onHub(m) {
       // A hub from an older build (one that ran only for phone access, or one without a service
       // this window uses) is asked to end; the window then starts the current one.
       // So is a hub that an update of the app left running its old code.
+      // Not when Faustian 3 owns the folder (owner.json, written since this window joined): that hub is
+      // never sent quit or off, and this window leaves it.
+      {
+        const found = ownerFile.read(path.join(HOME, '.faustian'));
+        if (ownerFile.standsDown(found)) { standDown(found); if (conn) { conn.destroy(); } break; }
+      }
       if (!m.protocol || m.protocol < PROTOCOL || NEEDS.some((f) => !(m.features || []).includes(f)) || (BUILT && (m.built || 0) < BUILT)) {
         log('replacing an older hub', { protocol: m.protocol || 1, features: m.features || [], built: m.built || 0 });
         send({ t: m.protocol ? 'quit' : 'off' });

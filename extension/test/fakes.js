@@ -233,7 +233,7 @@ async function fakeWindow(label, settings = {}, opts = {}) {
   // `opts.machines`: with the window's part of Faustian across computers (remote/machines-window.js).
   const savedHome = [process.env.HOME, process.env.USERPROFILE];
   if (opts.home) { process.env.HOME = opts.home; process.env.USERPROFILE = opts.home; }
-  const win = { label, home: opts.home || null, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: () => undefined,
+  const win = { label, home: opts.home || null, settings: { 'faustian.mcp.agentReach': 'all', ...settings }, questions: [], warnings: [], errors: [], logs: [], open: new Map(), links: new Map(), answer: opts.answer || (() => undefined),
     // The screens (`opts.ui`): panels opened, commands, picks and inputs, files shown.
     panels: [], trees: new Map(), redrawn: new Map(), commands: new Map(), executed: [], picks: [], inputs: [], shown: [], providers: new Map(), pick: () => undefined, input: () => undefined, clipboard: '' };
   require.cache[VSCODE] = { id: VSCODE, filename: VSCODE, loaded: true, exports: vscodeFor(win) };
@@ -305,7 +305,7 @@ async function fakeWindow(label, settings = {}, opts = {}) {
   win.remote.init({
     machines: win.machines,
     agentLink: win.agentLink,
-    context: { subscriptions: [], secrets: { get: async () => '' } },
+    context: win.context = { subscriptions: [], secrets: { get: async () => '' } },
     t: i18n.t,
     log,
     strings: () => ({}),

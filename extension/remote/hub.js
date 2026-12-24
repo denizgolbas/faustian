@@ -32,6 +32,7 @@ const jobsService = require('../jobs/service');
 const peersModule = require('./peers');
 const phoneHistory = require('./phonehistory');
 const netwatch = require('./netwatch');
+const ownerFile = require('./owner');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
@@ -1399,5 +1400,12 @@ netwatch.watch({
     peers.netChanged();
   },
 });
-startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
+// Faustian 3 owns this folder (owner.json): its hub is the one to run, so this one never starts.
+const dataOwner = ownerFile.read(path.join(os.homedir(), '.faustian'));
+if (ownerFile.standsDown(dataOwner)) {
+  log('the data folder is managed by Faustian 3: this hub does not start', { owner: dataOwner.state });
+  process.exit(0);
+} else {
+  startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
+}
 
