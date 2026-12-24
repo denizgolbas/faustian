@@ -1,0 +1,14 @@
+{
+  "id": "stop.ok-json",
+  "group": "stop",
+  "args": [
+    "stop",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "stop",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"result\":{\"chat\":\"w:c1\",\"state\":\"idle\"}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,14 @@
+{
+  "id": "reject.ok-json",
+  "group": "reject",
+  "args": [
+    "reject",
+    "Can",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "answer",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"card\":\"p1\",\"option\":\"o-no\",\"result\":{\"decision\":\"Reject\"}}\n",
+  "stderr": ""
+}

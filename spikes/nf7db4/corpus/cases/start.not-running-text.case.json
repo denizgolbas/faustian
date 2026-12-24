@@ -1,0 +1,18 @@
+{
+  "id": "start.not-running-text",
+  "group": "start",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian start: Faustian is not running. Start it, or pass --launch.\n"
+}

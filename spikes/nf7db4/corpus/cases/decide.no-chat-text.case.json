@@ -1,0 +1,17 @@
+{
+  "id": "decide.no-chat-text",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Nobody",
+    "--card",
+    "p1",
+    "--option",
+    "o-once"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian decide: no chat named Nobody\n"
+}

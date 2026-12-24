@@ -1,0 +1,14 @@
+{
+  "id": "auto-approve-on.ok-text",
+  "group": "auto-approve-on",
+  "args": [
+    "auto-approve",
+    "Can",
+    "on"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian auto-approve: Bekleyen Can will run commands without asking. Pass --yes to confirm.\n"
+}

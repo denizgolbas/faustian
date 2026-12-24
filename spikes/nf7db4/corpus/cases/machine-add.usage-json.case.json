@@ -1,0 +1,14 @@
+{
+  "id": "machine-add.usage-json",
+  "group": "machine-add",
+  "args": [
+    "machine",
+    "add",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"machine add needs the pairing link the other computer shows\",\"exit\":2}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,15 @@
+{
+  "id": "machine-revoke.ok-json",
+  "group": "machine-revoke",
+  "args": [
+    "machine",
+    "revoke",
+    "Desktop",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"needs-confirmation\",\"message\":\"Unpairing Desktop needs --yes.\",\"exit\":5}}\n",
+  "stderr": ""
+}

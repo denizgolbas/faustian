@@ -1,0 +1,13 @@
+{
+  "id": "start.usage-no-account-json",
+  "group": "start",
+  "args": [
+    "start",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"start needs --account (see faustian accounts)\",\"exit\":2}}\n",
+  "stderr": ""
+}

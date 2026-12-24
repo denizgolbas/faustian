@@ -196,12 +196,42 @@ mod tests {
 
     #[test]
     fn round_trips_as_json() {
+        // Fixed, awkward values instead of the host's: 15.333549499511719 is the Linux runner's
+        // memory that the default serde_json parser read back one ulp off.
+        let awkward = [
+            15.333549499511719,
+            0.1 + 0.2,
+            1.0 / 3.0,
+            2.0f64.powi(-1074),
+            1e300,
+            123456.78901234568,
+        ];
         let mut r = BenchResult::new("open-1gb", "v3-headless");
+        r.machine = Machine {
+            os: "linux".into(),
+            arch: "x86_64".into(),
+            cpu: "test".into(),
+            mem_gb: 15.333549499511719,
+            reference: String::new(),
+        };
+        r.started = 1_798_000_000;
         r.metrics
             .push(Metric::one("mem_added_mb", "B11", "MB", 12.5));
+        for (i, v) in awkward.iter().enumerate() {
+            let mut m = Metric::one(&format!("v{i}"), "", "x", *v);
+            m.samples = vec![*v];
+            r.metrics.push(m);
+        }
         let s = serde_json::to_string(&r).unwrap();
         let back: BenchResult = serde_json::from_str(&s).unwrap();
         assert_eq!(back, r);
+        assert_eq!(
+            back.machine.mem_gb.to_bits(),
+            15.333549499511719f64.to_bits()
+        );
+        for (m, v) in back.metrics[1..].iter().zip(awkward) {
+            assert_eq!(m.p50.to_bits(), v.to_bits(), "{}", m.id);
+        }
         assert!(back.passed());
     }
 }

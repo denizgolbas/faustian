@@ -1,0 +1,14 @@
+{
+  "id": "accounts.not-running-text",
+  "group": "accounts",
+  "args": [
+    "accounts"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian accounts: Faustian is not running. Start it, or pass --launch.\n"
+}

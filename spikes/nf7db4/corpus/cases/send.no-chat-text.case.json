@@ -1,0 +1,15 @@
+{
+  "id": "send.no-chat-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Nobody",
+    "hello",
+    "there"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian send: no chat named Nobody\n"
+}

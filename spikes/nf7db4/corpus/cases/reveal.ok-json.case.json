@@ -1,0 +1,14 @@
+{
+  "id": "reveal.ok-json",
+  "group": "reveal",
+  "args": [
+    "reveal",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "reveal",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"nickname\":\"Deli Recep\",\"revealed\":true}\n",
+  "stderr": ""
+}

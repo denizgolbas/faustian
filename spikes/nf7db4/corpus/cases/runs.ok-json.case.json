@@ -1,0 +1,13 @@
+{
+  "id": "runs.ok-json",
+  "group": "runs",
+  "args": [
+    "runs",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "runs",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"runs\":[{\"run\":\"r1\",\"job\":\"j1\",\"name\":\"Nightly tests\",\"outcome\":\"done\",\"reason\":\"\",\"start\":1798106400000,\"end\":1798106500000,\"trigger\":\"schedule\",\"account\":\"claude-work\",\"turns\":3,\"tokens\":1200,\"decisions\":[],\"transcript\":{\"items\":[{\"at\":0,\"kind\":\"agent\",\"text\":\"All green.\"}]}}]}\n",
+  "stderr": ""
+}

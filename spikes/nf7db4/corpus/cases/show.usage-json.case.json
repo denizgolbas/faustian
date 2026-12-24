@@ -1,0 +1,13 @@
+{
+  "id": "show.usage-json",
+  "group": "show",
+  "args": [
+    "show",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"show needs an argument: faustian show <chat> [--last N]\",\"exit\":2}}\n",
+  "stderr": ""
+}

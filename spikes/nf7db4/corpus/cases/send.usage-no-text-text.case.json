@@ -1,0 +1,13 @@
+{
+  "id": "send.usage-no-text-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian send: what should be sent? Give the text, or - to read it from standard input\n"
+}

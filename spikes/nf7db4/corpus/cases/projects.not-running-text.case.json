@@ -1,0 +1,14 @@
+{
+  "id": "projects.not-running-text",
+  "group": "projects",
+  "args": [
+    "projects"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian projects: Faustian is not running. Start it, or pass --launch.\n"
+}

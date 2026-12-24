@@ -1,0 +1,15 @@
+{
+  "id": "allow.not-running-text",
+  "group": "allow",
+  "args": [
+    "allow",
+    "Can"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian allow: Faustian is not running. Start it, or pass --launch.\n"
+}

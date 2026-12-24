@@ -1,0 +1,12 @@
+{
+  "id": "unknown-command.ok-text",
+  "group": "unknown-command",
+  "args": [
+    "frobnicate"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian: unknown command frobnicate; see faustian --help\n"
+}

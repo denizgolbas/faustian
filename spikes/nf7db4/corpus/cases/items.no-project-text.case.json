@@ -1,0 +1,14 @@
+{
+  "id": "items.no-project-text",
+  "group": "items",
+  "args": [
+    "items",
+    "nowhere"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian items: no project named nowhere; see faustian project list\n"
+}

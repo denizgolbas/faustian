@@ -1,0 +1,14 @@
+{
+  "id": "auto-approve-off.usage-text",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "maybe"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian auto-approve: auto-approve takes on or off\n"
+}

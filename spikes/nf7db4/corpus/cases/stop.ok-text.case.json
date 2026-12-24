@@ -1,0 +1,13 @@
+{
+  "id": "stop.ok-text",
+  "group": "stop",
+  "args": [
+    "stop",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "stop",
+  "exit": 0,
+  "stdout": "Stopped Deli Recep.\n",
+  "stderr": ""
+}

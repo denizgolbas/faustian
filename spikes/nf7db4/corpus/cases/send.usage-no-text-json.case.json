@@ -1,0 +1,14 @@
+{
+  "id": "send.usage-no-text-json",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"what should be sent? Give the text, or - to read it from standard input\",\"exit\":2}}\n",
+  "stderr": ""
+}

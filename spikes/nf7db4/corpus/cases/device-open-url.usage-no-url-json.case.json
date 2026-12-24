@@ -1,0 +1,15 @@
+{
+  "id": "device-open-url.usage-no-url-json",
+  "group": "device-open-url",
+  "args": [
+    "device",
+    "open-url",
+    "iPhone 17",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"faustian device open-url <device> <url>\",\"exit\":2}}\n",
+  "stderr": ""
+}

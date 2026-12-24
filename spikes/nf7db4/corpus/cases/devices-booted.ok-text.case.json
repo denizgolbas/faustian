@@ -1,0 +1,15 @@
+{
+  "id": "devices-booted.ok-text",
+  "group": "devices-booted",
+  "args": [
+    "devices",
+    "--booted",
+    "--platform",
+    "ios"
+  ],
+  "scenario": {},
+  "schema": "devices",
+  "exit": 0,
+  "stdout": "DEVICE     PLATFORM  RUNTIME   STATE     ID\niPhone 17  ios       iOS 26.5  shutdown  UDID-1\n",
+  "stderr": ""
+}

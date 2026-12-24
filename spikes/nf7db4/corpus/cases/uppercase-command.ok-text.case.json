@@ -1,0 +1,12 @@
+{
+  "id": "uppercase-command.ok-text",
+  "group": "uppercase-command",
+  "args": [
+    "STATUS"
+  ],
+  "scenario": {},
+  "schema": "status.running",
+  "exit": 0,
+  "stdout": "Faustian is running: 1 window, 4 chats (0 working, 1 waiting for permission).\nPhone access is off.\n  One  4 chats\n",
+  "stderr": ""
+}

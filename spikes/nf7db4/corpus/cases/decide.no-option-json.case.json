@@ -1,0 +1,18 @@
+{
+  "id": "decide.no-option-json",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--card",
+    "p1",
+    "--option",
+    "nope",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-option\",\"message\":\"card p1 has no option nope\",\"exit\":4}}\n",
+  "stderr": ""
+}

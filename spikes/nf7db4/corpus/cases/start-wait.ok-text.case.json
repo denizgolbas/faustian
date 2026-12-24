@@ -1,0 +1,19 @@
+{
+  "id": "start-wait.ok-text",
+  "group": "start-wait",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--prompt",
+    "hi",
+    "--wait",
+    "--timeout",
+    "10"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Ready.\n",
+  "stderr": "Started Yeni Veli (w:new); waiting for the reply…\n"
+}

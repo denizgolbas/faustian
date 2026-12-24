@@ -1,0 +1,19 @@
+{
+  "id": "chats.failed-text",
+  "group": "chats",
+  "args": [
+    "chats"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "chats.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian chats: the thing broke in the hub\n"
+}

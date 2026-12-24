@@ -1,0 +1,15 @@
+{
+  "id": "device-apps.ok-json",
+  "group": "device-apps",
+  "args": [
+    "device",
+    "apps",
+    "iPhone 17",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"device\":\"iPhone 17\",\"apps\":[{\"name\":\"Maps\",\"bundle\":\"com.example.maps\"}]}\n",
+  "stderr": ""
+}

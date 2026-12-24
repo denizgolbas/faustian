@@ -1,0 +1,16 @@
+{
+  "id": "machine-rename.ok-json",
+  "group": "machine-rename",
+  "args": [
+    "machine",
+    "rename",
+    "Desktop",
+    "Pc",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"name\":\"Pc\"}\n",
+  "stderr": ""
+}

@@ -1,0 +1,14 @@
+{
+  "id": "chats-waiting.ok-json",
+  "group": "chats-waiting",
+  "args": [
+    "chats",
+    "--waiting",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chats\":[{\"key\":\"w:c3\",\"window\":\"w\",\"windowLabel\":\"One\",\"nickname\":\"Bekleyen Can\",\"tool\":\"claude\",\"toolName\":\"Claude Code\",\"account\":\"Work\",\"folder\":\"/p/proj\",\"project\":\"proj\",\"title\":\"\",\"state\":\"permission\",\"waitingPermission\":true,\"autoApprove\":false,\"options\":[{\"id\":\"mode\",\"category\":\"mode\",\"current\":\"default\",\"choices\":[{\"value\":\"default\",\"name\":\"Default\"},{\"value\":\"plan\",\"name\":\"Plan\"},{\"value\":\"bypassPermissions\",\"name\":\"Bypass Permissions\"}]},{\"id\":\"model\",\"category\":\"model\",\"current\":\"opus\",\"choices\":[{\"value\":\"opus\",\"name\":\"Opus\"},{\"value\":\"sonnet\",\"name\":\"Sonnet\"}]},{\"id\":\"effort\",\"category\":\"effort\",\"current\":\"high\",\"choices\":[{\"value\":\"low\",\"name\":\"Low\"},{\"value\":\"high\",\"name\":\"High\"}]}],\"lastActivity\":0}]}\n",
+  "stderr": ""
+}

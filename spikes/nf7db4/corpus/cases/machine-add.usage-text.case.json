@@ -1,0 +1,13 @@
+{
+  "id": "machine-add.usage-text",
+  "group": "machine-add",
+  "args": [
+    "machine",
+    "add"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian machine: machine add needs the pairing link the other computer shows\n"
+}

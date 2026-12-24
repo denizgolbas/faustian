@@ -1,0 +1,22 @@
+{
+  "id": "job-run.denied-json",
+  "group": "job-run",
+  "args": [
+    "job",
+    "run",
+    "j1",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "jobs.run"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-allowed\",\"message\":\"not allowed: this needs the control grant\",\"exit\":5}}\n",
+  "stderr": ""
+}

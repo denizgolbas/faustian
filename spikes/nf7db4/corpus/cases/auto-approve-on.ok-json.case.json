@@ -1,0 +1,15 @@
+{
+  "id": "auto-approve-on.ok-json",
+  "group": "auto-approve-on",
+  "args": [
+    "auto-approve",
+    "Can",
+    "on",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"needs-confirmation\",\"message\":\"Bekleyen Can will run commands without asking. Pass --yes to confirm.\",\"exit\":5}}\n",
+  "stderr": ""
+}

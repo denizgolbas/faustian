@@ -1,0 +1,21 @@
+{
+  "id": "auto-approve-off.denied-text",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "off"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.autoApprove"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian auto-approve: not allowed: this needs the control grant\n"
+}

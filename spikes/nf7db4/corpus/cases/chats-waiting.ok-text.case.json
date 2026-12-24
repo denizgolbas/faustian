@@ -1,0 +1,13 @@
+{
+  "id": "chats-waiting.ok-text",
+  "group": "chats-waiting",
+  "args": [
+    "chats",
+    "--waiting"
+  ],
+  "scenario": {},
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "CHAT          AGENT             STATE                   PROJECT  TITLE\nBekleyen Can  Claude Code/Work  waiting for permission  proj\n",
+  "stderr": ""
+}

@@ -1,0 +1,20 @@
+{
+  "id": "accounts.denied-json",
+  "group": "accounts",
+  "args": [
+    "accounts",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "accounts.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-allowed\",\"message\":\"not allowed: this needs the control grant\",\"exit\":5}}\n",
+  "stderr": ""
+}

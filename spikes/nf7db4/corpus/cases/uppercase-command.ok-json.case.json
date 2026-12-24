@@ -1,0 +1,13 @@
+{
+  "id": "uppercase-command.ok-json",
+  "group": "uppercase-command",
+  "args": [
+    "STATUS",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "status.running",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"running\":true,\"protocol\":3,\"phone\":false,\"windows\":[{\"id\":\"w\",\"label\":\"One\",\"chats\":4}],\"chats\":{\"total\":4,\"working\":0,\"waiting\":1,\"idle\":3}}\n",
+  "stderr": ""
+}

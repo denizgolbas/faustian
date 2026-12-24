@@ -1,0 +1,15 @@
+{
+  "id": "chats.not-running-json",
+  "group": "chats",
+  "args": [
+    "chats",
+    "--json"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-running\",\"message\":\"Faustian is not running. Start it, or pass --launch.\",\"exit\":3}}\n",
+  "stderr": ""
+}

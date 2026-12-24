@@ -1,0 +1,22 @@
+{
+  "id": "job-show.nojob-json",
+  "group": "job-show",
+  "args": [
+    "job",
+    "show",
+    "j1",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "no job named zz",
+      "ops": [
+        "jobs.get"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-job\",\"message\":\"no job named zz\",\"exit\":4}}\n",
+  "stderr": ""
+}

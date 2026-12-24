@@ -1,0 +1,14 @@
+{
+  "id": "chats-empty.ok-text",
+  "group": "chats-empty",
+  "args": [
+    "chats"
+  ],
+  "scenario": {
+    "emptyChats": true
+  },
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "No open chats.\n"
+}

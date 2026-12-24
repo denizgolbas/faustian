@@ -1,0 +1,17 @@
+{
+  "id": "decide.ok-text",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--card",
+    "p1",
+    "--option",
+    "o-once"
+  ],
+  "scenario": {},
+  "schema": "answer",
+  "exit": 0,
+  "stdout": "Bekleyen Can: Run npm test · Allow\n",
+  "stderr": ""
+}

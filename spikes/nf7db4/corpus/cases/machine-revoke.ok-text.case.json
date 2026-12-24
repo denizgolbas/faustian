@@ -1,0 +1,14 @@
+{
+  "id": "machine-revoke.ok-text",
+  "group": "machine-revoke",
+  "args": [
+    "machine",
+    "revoke",
+    "Desktop"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian machine: Unpairing Desktop needs --yes.\n"
+}

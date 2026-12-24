@@ -1,0 +1,20 @@
+{
+  "id": "follow-until-idle.usage-until-text",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "Recep",
+    "--until",
+    "never"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian follow: --until takes idle\n"
+}

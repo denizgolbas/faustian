@@ -1,0 +1,21 @@
+{
+  "id": "follow-until-idle.ok-json",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "Recep",
+    "--until",
+    "idle",
+    "--json"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":0,\"kind\":\"user\",\"text\":\"earlier question\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":1,\"kind\":\"agent\",\"text\":\"earlier answer\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":2,\"kind\":\"tool\",\"title\":\"Read a.js\",\"toolKind\":\"read\",\"status\":\"completed\",\"paths\":[\"/p/proj/a.js\"]}}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c1\",\"state\":\"running\"}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":3,\"kind\":\"agent\",\"text\":\"Working\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":3,\"kind\":\"agent\",\"text\":\"Working on it, done.\"}}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c1\",\"state\":\"idle\"}\n{\"v\":1,\"event\":\"end\",\"chat\":\"w:c1\",\"reason\":\"idle\"}\n",
+  "stderr": ""
+}

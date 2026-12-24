@@ -1,0 +1,13 @@
+{
+  "id": "allow.no-chat-text",
+  "group": "allow",
+  "args": [
+    "allow",
+    "Nobody"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian allow: no chat named Nobody\n"
+}

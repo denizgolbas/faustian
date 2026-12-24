@@ -1,0 +1,12 @@
+{
+  "id": "accounts.ok-text",
+  "group": "accounts",
+  "args": [
+    "accounts"
+  ],
+  "scenario": {},
+  "schema": "accounts",
+  "exit": 0,
+  "stdout": "ID           AGENT        LABEL  GROUP  SIGNED IN  PLAN  USAGE\nclaude-work  Claude Code  Work   work   yes        Max   5 hours 91%\ncodex-home   Codex        Home          no\n",
+  "stderr": ""
+}

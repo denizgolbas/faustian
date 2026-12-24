@@ -1,0 +1,13 @@
+{
+  "id": "items.which-project-text",
+  "group": "items",
+  "args": [
+    "items"
+  ],
+  "cwd": "$TMP/elsewhere",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian items: which project? The current folder has none; pass --project (one of: Shop, Site)\n"
+}

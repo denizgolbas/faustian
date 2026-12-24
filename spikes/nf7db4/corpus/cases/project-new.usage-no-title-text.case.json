@@ -1,0 +1,13 @@
+{
+  "id": "project-new.usage-no-title-text",
+  "group": "project-new",
+  "args": [
+    "project",
+    "new"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian project: project new needs --title T\n"
+}

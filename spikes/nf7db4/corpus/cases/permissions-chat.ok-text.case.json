@@ -1,0 +1,13 @@
+{
+  "id": "permissions-chat.ok-text",
+  "group": "permissions-chat",
+  "args": [
+    "permissions",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "permissions",
+  "exit": 0,
+  "stdout": "Bekleyen Can: ? Run npm test · waiting\n  npm test\n  [o-once] Allow (allow_once)\n  [o-always] Always (allow_always)\n  [o-no] Reject (reject_once)\n  card p1\n",
+  "stderr": ""
+}

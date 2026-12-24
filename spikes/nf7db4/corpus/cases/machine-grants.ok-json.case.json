@@ -1,0 +1,15 @@
+{
+  "id": "machine-grants.ok-json",
+  "group": "machine-grants",
+  "args": [
+    "machine",
+    "grants",
+    "Desktop",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"machine\":\"Desktop\",\"here\":{\"level\":\"see\",\"agents\":false},\"there\":{\"level\":\"steer\",\"agents\":true}}\n",
+  "stderr": ""
+}

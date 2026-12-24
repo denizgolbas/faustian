@@ -1,0 +1,20 @@
+{
+  "id": "close.denied-text",
+  "group": "close",
+  "args": [
+    "close",
+    "Recep"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.close"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian close: not allowed: this needs the control grant\n"
+}

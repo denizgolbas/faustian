@@ -1,0 +1,15 @@
+{
+  "id": "send.ambiguous-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Ayşe",
+    "hello",
+    "there"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian send: Ayşe names 2 chats: Şaşkın Ayşe (w:c2), Kaçak Ayşe (w:c4)\n"
+}
