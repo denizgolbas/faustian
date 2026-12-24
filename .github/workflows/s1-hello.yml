@@ -1,0 +1,121 @@
+name: s1-hello
+
+# UI-S1.1: the pinned GPUI hello window must build, open and give a screenshot on all six targets.
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  hello:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin,      runner: macos-15 }
+          - { target: x86_64-apple-darwin,       runner: macos-15-intel }
+          - { target: x86_64-pc-windows-msvc,    runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc,   runner: windows-11-arm }
+          - { target: x86_64-unknown-linux-gnu,  runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 mesa-vulkan-drivers \
+            xvfb x11-apps imagemagick fonts-dejavu-core
+
+      # The screenshot feature (gpui test-support) is opt-in; it is never in a release package.
+      - name: features
+        run: echo "FEATURES=screenshot" >>"$GITHUB_ENV"
+
+      - name: macOS Metal toolchain (precompiled shaders)
+        if: runner.os == 'macOS'
+        run: |
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          if xcrun metal --version >/dev/null 2>&1; then
+            echo "shaders: precompiled"
+          else
+            echo "FEATURES=screenshot,runtime-shaders" >>"$GITHUB_ENV"; echo "shaders: runtime (no Metal Toolchain)"
+          fi
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+
+      - name: clippy
+        run: cargo clippy --locked -p s1-hello --features "$FEATURES" --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --locked -p s1-hello --features "$FEATURES"
+
+      - name: build release
+        run: |
+          start=$(date +%s)
+          cargo build --locked --release -p s1-hello --features "$FEATURES"
+          echo "BUILD_S=$(( $(date +%s) - start ))" >>"$GITHUB_ENV"
+
+      - name: launch + screenshot
+        run: |
+          exe=target/release/faustian-hello
+          [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          echo "EXE=$exe" >>"$GITHUB_ENV"
+          file "$exe" || true
+          size=$(wc -c <"$exe"); echo "BIN_BYTES=$size" >>"$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Linux ]; then
+            export DISPLAY=:99
+            Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+            for _ in $(seq 1 50); do xdpyinfo -display :99 >/dev/null 2>&1 && break; sleep 0.1; done
+            unset WAYLAND_DISPLAY
+          fi
+          crates/s1-hello/ci/smoke.sh "$exe" out
+          cp "$exe" out/
+
+      # The mode local GUI checks use on the owner's Mac: never shown, never in the Dock.
+      - name: macOS hidden mode (screenshot, app type, default exit timer)
+        if: runner.os == 'macOS'
+        run: crates/s1-hello/ci/hidden-macos.sh "$EXE" out/hidden
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.target }} (${{ matrix.runner }})"
+            echo "- release build: ${BUILD_S:-?} s, binary: ${BIN_BYTES:-?} bytes, features: '${FEATURES:-}'"
+            echo '```'; cat out/run.jsonl out/hidden/*.jsonl 2>/dev/null || echo "no run log"; echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s1-hello-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn

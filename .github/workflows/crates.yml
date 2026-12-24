@@ -1,0 +1,82 @@
+name: crates
+
+# Every Rust crate under crates/ (the root workspace plus any stand-alone crate with its own
+# [workspace]) must pass fmt, clippy -D warnings and tests on macOS, Windows and Linux, and the
+# root workspace must pass cargo-deny's licence allow-list (no GPL; plan/00 §2).
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "crates/**", ".github/workflows/crates.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "crates/**", ".github/workflows/crates.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: clippy + test ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: crates
+      # runtime-shaders keeps macOS independent of the Metal Toolchain download here.
+      - name: clippy (root workspace, all features)
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: test (root workspace)
+        run: cargo test --locked --workspace --all-features
+      - name: stand-alone crates
+        run: |
+          for manifest in crates/*/Cargo.toml; do
+            grep -q '^\[workspace\]' "$manifest" || continue
+            echo "== $manifest"
+            cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
+            cargo test --locked --manifest-path "$manifest"
+          done
+
+  lint:
+    name: fmt + cargo-deny
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: fmt (root workspace and stand-alone crates)
+        run: |
+          cargo fmt --all --check
+          for manifest in crates/*/Cargo.toml; do
+            if grep -q '^\[workspace\]' "$manifest"; then
+              cargo fmt --manifest-path "$manifest" --check
+            fi
+          done
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (licences, bans, sources, advisories incl. yanked)
+        run: cargo deny --locked check licenses bans sources advisories

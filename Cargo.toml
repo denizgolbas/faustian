@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# Stand-alone on purpose: hub/item-run/differ.js runs its example from the crate's own target/.
+exclude = ["crates/faustian-item-run"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+
+# GPUI is pinned to an exact crates.io release (plan/00 §R2, soru 16).
+# Bumping it is a deliberate PR: change both lines together and rerun the S1 hello matrix.
+[workspace.dependencies]
+gpui = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
