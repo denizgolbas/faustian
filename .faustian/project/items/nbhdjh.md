@@ -8,8 +8,8 @@ owner: agent Uzun Hasan
 flags: [p0, hub, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:18:31Z
-rev: 11
+updated: 2026-12-24T15:08:37Z
+rev: 12
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -44,9 +44,9 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Hub paketten başlıyor
-- [ ] Rust faustian-mcp akış testlerini geçiyor
-- [ ] Paketli Node + hub boyutu MB olarak raporda ve B18 ile karşılaştırıldı
+- [x] Hub paketten başlıyor
+- [x] Rust faustian-mcp akış testlerini geçiyor
+- [x] Paketli Node + hub boyutu MB olarak raporda ve B18 ile karşılaştırıldı
 - [ ] T-0.4: v2 hub testleri Node SEA hub'a karşı yeşil
 - [ ] HUB-01: A script runs `initialize` on all seven tools and records `mcpCapabilities` and versions in a table in the plan folder
 - [ ] HUB-02: `link-hub` and `mcp-agents` flows pass over all three transports with one `serve` process; RSS of `serve` with 20 chats and of one relay recorded

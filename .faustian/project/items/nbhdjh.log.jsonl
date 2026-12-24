@@ -9,3 +9,4 @@
 {"at": "2026-12-24T13:11:52Z", "by": "agent Koordinatör", "kind": "status", "to": "doing", "note": "Deli Recep"}
 {"at": "2026-12-24T13:18:21Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devir: Deli Recep (hesap oturumu kapandı) → Uzun Hasan"}
 {"at": "2026-12-24T13:18:31Z", "by": "agent Uzun Hasan", "kind": "edit", "fields": ["owner"], "note": "devralındı"}
+{"at": "2026-12-24T15:08:37Z", "by": "agent Uzun Hasan", "kind": "edit", "fields": ["criteria"], "note": "SEA hub paketten başlıyor; Rust faustian-mcp v2 MCP akışlarını geçiyor; boyut ölçüldü"}
