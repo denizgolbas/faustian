@@ -166,3 +166,33 @@ Sahip: "cliye çok önem ver, faustian tek başına editörsüz cli üstünden d
   - **Bağlantı.** Bağlantı yolu seçicisi (iroh / Cloudflare / LAN) sunucuda da aynıdır, açık port gerekmez.
   - **Masaüstü.** Masaüstü editör ya da başka bir CLI, sunucuyu "Bilgisayarlar" altında bağlar ve oradaki sohbetleri yerel gibi kullanır.
   - **Test.** Kabul testi temiz bir Linux sunucusunda (Docker, ekransız) koşar: kurulum → servis → hesap → ajan sohbeti → telefon eşleme → masaüstünden bağlanma. Bu hat her PR'da çalışır.
+
+## Karar: Docker, Git ve worktree yönetimi birinci sınıf (24 Aralık 2026)
+
+Sahip: "v3'te docker yönetimine de önem ver", "ve git", "worktree ayrıca". Üçü de ayrı bir akış olarak, seçici ilkesi ve CLI kararıyla birlikte (editör, CLI, MCP, telefon; editörsüz sunucuda da) yapılır. v2'deki her şey (PRV-07, SEC-12, KOD-05 ve git/worktree satırları) korunur; aşağıdakiler onun üstüne gelir.
+
+**Docker**
+- Konteyner, imaj, volume, ağ: listele, başlat/durdur/yeniden başlat, sil (onaylı), incele, canlı log ve istatistik, olay akışı, temizlik.
+- Compose: proje ve servis başına up/down/restart/build/pull, servis sağlığı, portlar ve ortam değişkenleri (sırlar gizli).
+- Motor seçici: Docker Desktop, OrbStack, Colima, Podman, uzak Docker (Bilgisayarlar altındaki bir sunucu). Kullanılan motor görünür.
+- Konteyner içinde terminal ve dosya gezme; ajanın konteyner içinde çalışması bir seçici: "Bu bilgisayarda" / "Konteynerde (yalıtılmış)". Dev container (`devcontainer.json`) desteği.
+- Ajan araçları (MCP): okuma serbest; silme, durdurma, imaj itme gibi yıkıcı işler onay ister (onay kuralı hub'da).
+- CLI: `faustian docker …` her işlem için, JSON çıktılı.
+
+**Git**
+- Durum, fark, satır/hunk seçerek stage, commit, amend, branch, checkout, merge, rebase, cherry-pick, stash, tag, log ve grafik, blame, dosya geçmişi.
+- Çakışma çözme ekranı (üç yönlü) ve ajana "bu çakışmayı çöz" deme.
+- Sohbet başına değişiklik özeti: ajanın bu turda neyi değiştirdiği, dosya dosya kabul/geri al.
+- PR: aç, durumunu ve CI kontrollerini gör, yorumları oku, birleştir (`gh` üzerinden; GitHub dışı uzaklar için düz git).
+- Push, force push, branch silme ve geçmişi yeniden yazma her zaman onay ister; ajan bunları sorarak yapar.
+- Ajan commit'lerinde ortak yazar satırı ve hangi sohbetin yaptığı.
+- CLI ve MCP: `faustian git …` ve ajan araçları.
+
+**Worktree**
+- Ajan başlatırken seçici: "Aynı klasör" / "Yeni worktree (yeni branch)" / "Var olan worktree". `start_agent`, `faustian start --worktree`, telefon ve yeni ajan penceresi aynı seçeneği taşır.
+- Worktree listesi: hangi sohbet hangi worktree'de, branch, kirli mi, ana dalın kaç commit gerisinde/önünde.
+- Tek tuşla: ana dala birleştir, PR aç, sil. Silmeden önce kaydedilmemiş iş ve itilmemiş commit uyarısı.
+- Sohbet kapanınca ya da devredilince worktree ne olacak: Sor / Tut / Temizle (seçici, varsayılan Sor).
+- Worktree başına port ve önizleme ayrımı; aynı projede paralel ajanlar birbirinin sunucusunu ezmez.
+- Sol listede ve Pano'da sohbetin worktree/branch rozeti.
+- CLI ve MCP: `faustian worktree list/new/merge/pr/rm`.
