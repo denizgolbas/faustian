@@ -97,18 +97,18 @@ const by = (rows) => new Map(rows.map((r) => [r.id, r]));
 
 // ---- what the hub gives: the phone's list and list_chats
 {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'remote', 'hub.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'remote', 'hub.js'), 'utf8').replace(/\r\n/g, '\n');
   check('the phones\' list gets the starter\'s key', /parentKey: `\$\{win\.id\}:\$\{chat\.startedBy\}`/.test(src));
   check('list_chats gives startedBy (key and nickname), and leaves no chat out', /startedBy: \{ \.\.\.\(x\.parentKey \? \{ key: x\.parentKey \} : \{\}\), nickname:/.test(src) && /case 'chats\.list': \{\n\s+let list = mcpHub\.decorate\(caller, allChats\(\)\.map\(chatSummary\)\);/.test(src));
-  const win = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'window.js'), 'utf8');
+  const win = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'window.js'), 'utf8').replace(/\r\n/g, '\n');
   check('a start by an agent of this window, or an outside agent, is noted; a person\'s is not', /if \(byAgent\) \{ session\.startedBy = \{ chat: caller\.id, name: caller\.nickname \}; \}/.test(win) && /m\.from\.kind === 'client' && !m\.from\.person/.test(win));
-  const peers = fs.readFileSync(path.join(__dirname, '..', 'remote', 'peers.js'), 'utf8');
+  const peers = fs.readFileSync(path.join(__dirname, '..', 'remote', 'peers.js'), 'utf8').replace(/\r\n/g, '\n');
   check('the owner on another computer starts as a person', /who\.via === 'chat' \|\| who\.via === 'client' \? \{\} : \{ person: true \}/.test(peers));
 }
 
 // ---- the lists that draw it
 {
-  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
   const aj = read('media/shell/areas/ajanlar.js');
   check('Ajanlar: an agent\'s chat stands in the list only while it waits, is shown, or a search finds it', /const shownHere = \(c\) => !placed\(c\) \|\| needsOwner\(c\) \|\| c\.id === data\.chat \|\| !!q;/.test(aj));
   check('Ajanlar: the owner\'s chat gets the folded "N alt ajan" row, with how many wait and work', /foldRow\(c\.id, `\$\{c\.kids\} alt ajan`, '', c\.kidsWaiting, c\.kidsRunning\)/.test(aj) && /`\$\{waiting\} seni bekliyor`/.test(aj));

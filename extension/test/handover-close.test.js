@@ -155,15 +155,15 @@ function world(enabled = true) {
 
 // ---- the wiring in the window
 {
-  const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8').replace(/\r\n/g, '\n');
   check('both handovers (summary, transcript) mark the old chat to close', (ext.match(/handedOver\(session, next\)/g) || []).length === 2);
   check('the new chat links to the old one at its top', /kind: 'notice', text: t\('handedFrom', from\.name, from\.title \|\| '—'\), handedFrom:/.test(ext));
   check('Sohbeti aç reopens the old chat from its id', /case 'openHandedFrom': \{ const f = session\.handedFrom; if \(f && f\.sessionId\) \{ resumeChat\(context, f\.accountId, f\.sessionId, f\.cwd\); \}/.test(ext));
   check('every round of changes and a new id look again', /handovers\.changed\(session\);[\s\S]{0,40}\n/.test(ext) && (ext.match(/handovers\.changed\(session\)/g) || []).length === 2);
-  const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'chat.js'), 'utf8');
+  const page = fs.readFileSync(path.join(__dirname, '..', 'media', 'chat.js'), 'utf8').replace(/\r\n/g, '\n');
   check('the chat page draws the link with its button', /item\.handedFrom\) \{/.test(page) && /dataset\.act = 'openHandedFrom'/.test(page) && /case 'openHandedFrom': vscode\.postMessage\(\{ type: 'openHandedFrom' \}\)/.test(page));
-  const ok = /openHandedFrom: \(\) => true/.test(fs.readFileSync(path.join(__dirname, '..', 'shell', 'areas', 'ajanlar.js'), 'utf8'));
-  check('the shell passes it on from a chat\'s frame', ok && /'openHandedFrom'/.test(fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8')));
+  const ok = /openHandedFrom: \(\) => true/.test(fs.readFileSync(path.join(__dirname, '..', 'shell', 'areas', 'ajanlar.js'), 'utf8').replace(/\r\n/g, '\n'));
+  check('the shell passes it on from a chat\'s frame', ok && /'openHandedFrom'/.test(fs.readFileSync(path.join(__dirname, '..', 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8').replace(/\r\n/g, '\n')));
 }
 
 console.log(`\nhandover close: ${passed} passed, ${failed} failed`);

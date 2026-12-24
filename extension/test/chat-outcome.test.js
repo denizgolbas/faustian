@@ -43,10 +43,10 @@ const key = (s, ctx) => o.outcomeOf(s, ctx).key;
   check('brought back half way: interrupted, not done', key(back) === 'interrupted');
   back.lastStop = null; back.state = 'running';
   check('...until a new turn begins', key(back) === 'working');
-  const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+  const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8').replace(/\r\n/g, '\n');
   check('the open turn is kept with the open chats', /\['running', 'permission'\]\.includes\(x\.state\) \|\| \(x\.state === 'starting' && x\.turnWasOpen\) \? \{ turnOpen: true \}/.test(ext));
   check('both ways back mark it (Faustian\'s list and the editor\'s own tab)', /markInterrupted\(there\.session, e\); back\.push/.test(ext) && /session\.start\(undefined, e\.sessionId\);\n\s+markInterrupted\(session, e\);/.test(ext) && /session\.lastStop = \{ reason: 'quit', at: Date\.now\(\) \};/.test(ext));
-  const ses = fs.readFileSync(path.join(__dirname, '..', 'session.js'), 'utf8');
+  const ses = fs.readFileSync(path.join(__dirname, '..', 'session.js'), 'utf8').replace(/\r\n/g, '\n');
   check('a new turn clears the last end, an ended one keeps its reason', /this\.lastStop = null;\n\s+this\.turnWasOpen = false;/.test(ses) && /this\.lastStop = \{ reason, at: Date\.now\(\) \};/.test(ses) && /this\.lastStop = \{ reason: 'error', at: Date\.now\(\), why:/.test(ses));
   check('the agent dying mid-turn keeps its last words for the limit', /this\.lastStop = \{ reason: 'exited', at: Date\.now\(\), why: String\(stderr \|\| ''\)\.slice\(-300\) \};/.test(ses));
 }
@@ -124,7 +124,7 @@ const key = (s, ctx) => o.outcomeOf(s, ctx).key;
 
 // ---- where it shows
 {
-  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/\r\n/g, '\n');
   const ext = read('extension.js');
   check('the shell\'s rows and the chat tab\'s meta carry it', /outcome: o\.key, childrenRunning: o\.children, resetsAt: o\.resetsAt, outcomeText: chatoutcome\.words\(o, 'tr'\)/.test(ext) && /update\.meta\.outcome = \{ key: o\.key, children: o\.children, resetsAt: o\.resetsAt, text: chatoutcome\.words\(o, i18n\.language\(\)\) \}/.test(ext));
   check('voice hears the turn\'s end through the held signal', /finishSignals\.turnEnded\(session, reply, stop\);/.test(ext) && !/if \(voice\) \{ voice\.turnEnded\(session, reply, stop\); \}/.test(ext));
