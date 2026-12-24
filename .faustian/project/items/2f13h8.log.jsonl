@@ -8,3 +8,4 @@
 {"at": "2026-12-24T13:18:21Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devir: Çaycı Yakup (hesap oturumu kapandı) → Dalgacı Cemal"}
 {"at": "2026-12-24T13:18:29Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devralındı"}
 {"at": "2026-12-24T13:53:06Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "lisanslar doğrulandı: Apple yerleşik, whisper MIT, Vosk tr Apache-2.0, nnnoiseless BSD-3; bulut yok"}
+{"at": "2026-12-24T13:55:25Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "faustian-listen arm64+x86_64, kimlik korunuyor; CI yeşil (PR #4)"}
