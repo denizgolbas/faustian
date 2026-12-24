@@ -1,0 +1,545 @@
+{
+    "arch":  "x64",
+    "os":  "Microsoft Windows Server 2025 Datacenter 10.0.26100",
+    "packageFamily":  "Faustian.Preview.Local_v294ztbcsr9pr",
+    "packageFull":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+    "checks":  {
+                   "direct":  {
+                                  "1 npm i -g -\u003e real %APPDATA%\\npm":  {
+                                                                                 "enableReal":  true,
+                                                                                 "controlReal":  true,
+                                                                                 "pass":  false
+                                                                             },
+                                  "2 pip install --user -\u003e real %APPDATA%\\Python":  {
+                                                                                              "enableReal":  true,
+                                                                                              "controlReal":  true,
+                                                                                              "pass":  false
+                                                                                          },
+                                  "3 setx -\u003e real HKCU\\Environment":  {
+                                                                                "enableReal":  true,
+                                                                                "controlReal":  true,
+                                                                                "pass":  false
+                                                                            },
+                                  "4a gh auth status reads the real sign-in":  {
+                                                                                   "enableReal":  true,
+                                                                                   "pass":  true
+                                                                               },
+                                  "4b gh config set -\u003e real %APPDATA%\\GitHub CLI":  {
+                                                                                              "enableReal":  true,
+                                                                                              "controlReal":  true,
+                                                                                              "pass":  false
+                                                                                          },
+                                  "5 the shell runs and answers":  {
+                                                                       "pass":  true
+                                                                   },
+                                  "6 hub starts an exe of the install folder by path":  {
+                                                                                            "pass":  true
+                                                                                        },
+                                  "probe: own file write -\u003e real %APPDATA%":  {
+                                                                                       "enableReal":  false,
+                                                                                       "controlReal":  false,
+                                                                                       "pass":  false
+                                                                                   },
+                                  "probe: own HKCU write -\u003e real HKCU":  {
+                                                                                  "enableReal":  false,
+                                                                                  "controlReal":  false,
+                                                                                  "pass":  false
+                                                                              }
+                              },
+                   "conpty":  {
+                                  "1 npm i -g -\u003e real %APPDATA%\\npm":  {
+                                                                                 "enableReal":  true,
+                                                                                 "controlReal":  true,
+                                                                                 "pass":  false
+                                                                             },
+                                  "2 pip install --user -\u003e real %APPDATA%\\Python":  {
+                                                                                              "enableReal":  true,
+                                                                                              "controlReal":  true,
+                                                                                              "pass":  false
+                                                                                          },
+                                  "3 setx -\u003e real HKCU\\Environment":  {
+                                                                                "enableReal":  true,
+                                                                                "controlReal":  true,
+                                                                                "pass":  false
+                                                                            },
+                                  "4a gh auth status reads the real sign-in":  {
+                                                                                   "enableReal":  true,
+                                                                                   "pass":  true
+                                                                               },
+                                  "4b gh config set -\u003e real %APPDATA%\\GitHub CLI":  {
+                                                                                              "enableReal":  true,
+                                                                                              "controlReal":  true,
+                                                                                              "pass":  false
+                                                                                          },
+                                  "5 the shell runs and answers":  {
+                                                                       "pass":  true
+                                                                   },
+                                  "6 hub starts an exe of the install folder by path":  {
+                                                                                            "pass":  true
+                                                                                        },
+                                  "probe: own file write -\u003e real %APPDATA%":  {
+                                                                                       "enableReal":  false,
+                                                                                       "controlReal":  false,
+                                                                                       "pass":  false
+                                                                                   },
+                                  "probe: own HKCU write -\u003e real HKCU":  {
+                                                                                  "enableReal":  false,
+                                                                                  "controlReal":  false,
+                                                                                  "pass":  false
+                                                                              }
+                              }
+               },
+    "update":  {
+                   "ran":  true,
+                   "beatsBeforeUpdate":  {
+                                             "launch":  2,
+                                             "hub":  2,
+                                             "pkgimage":  2,
+                                             "cmd":  2
+                                         },
+                   "plainUpdate":  "Deployment failed with HRESULT: 0x80073D02, The package could not be installed because resources it modifies are currently in use.\r",
+                   "forcedUpdate":  "ok",
+                   "versionBefore":  "0.0.1.0",
+                   "versionAfter":  "0.0.2.0",
+                   "aliveAfterUpdate":  {
+                                            "launch":  false,
+                                            "hub":  false,
+                                            "pkgimage":  false,
+                                            "cmd":  true
+                                        },
+                   "lastPkgimageBeat":  "8 spawn=ok:0",
+                   "oldInstallDirExists":  false,
+                   "aliasAfterUpdate":  "s9 0.0.0 package=Faustian.Preview.Local_0.0.2.0_x64__v294ztbcsr9pr"
+               },
+    "check7pass":  true,
+    "wack":  "WARNING",
+    "checks1to6pass":  false,
+    "runs":  [
+                 {
+                     "policy":  "enable",
+                     "transport":  "direct",
+                     "tag":  "enabledirect",
+                     "launchExit":  0,
+                     "seconds":  13,
+                     "exits":  {
+                                   "echo":  0,
+                                   "probe":  0,
+                                   "npm":  0,
+                                   "pip":  0,
+                                   "setx":  0,
+                                   "gh-read":  1,
+                                   "gh-write":  0
+                               },
+                     "who":  {
+                                 "launch":  {
+                                                "ran":  true,
+                                                "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                "exeInWindowsApps":  true,
+                                                "fileReal":  false,
+                                                "filePrivate":  true,
+                                                "regReal":  false
+                                            },
+                                 "hub":  {
+                                             "ran":  true,
+                                             "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                             "exeInWindowsApps":  true,
+                                             "fileReal":  false,
+                                             "filePrivate":  true,
+                                             "regReal":  false
+                                         },
+                                 "child":  {
+                                               "ran":  true,
+                                               "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                               "exeInWindowsApps":  true,
+                                               "fileReal":  false,
+                                               "filePrivate":  true,
+                                               "regReal":  false
+                                           },
+                                 "grandchild":  {
+                                                    "ran":  true,
+                                                    "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                    "exeInWindowsApps":  true,
+                                                    "fileReal":  false,
+                                                    "filePrivate":  true,
+                                                    "regReal":  false
+                                                }
+                             },
+                     "npm":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "pip":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "setx":  {
+                                  "real":  true
+                              },
+                     "ghRead":  {
+                                    "sawRealSignIn":  true
+                                },
+                     "ghWrite":  {
+                                     "real":  true,
+                                     "private":  false
+                                 },
+                     "echo":  {
+                                  "sawMarker":  true
+                              }
+                 },
+                 {
+                     "policy":  "enable",
+                     "transport":  "conpty",
+                     "tag":  "enableconpty",
+                     "launchExit":  0,
+                     "seconds":  5,
+                     "exits":  {
+                                   "echo":  0,
+                                   "probe":  0,
+                                   "npm":  0,
+                                   "pip":  0,
+                                   "setx":  0,
+                                   "gh-read":  1,
+                                   "gh-write":  0
+                               },
+                     "who":  {
+                                 "launch":  {
+                                                "ran":  true,
+                                                "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                "exeInWindowsApps":  true,
+                                                "fileReal":  false,
+                                                "filePrivate":  true,
+                                                "regReal":  false
+                                            },
+                                 "hub":  {
+                                             "ran":  true,
+                                             "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                             "exeInWindowsApps":  true,
+                                             "fileReal":  false,
+                                             "filePrivate":  true,
+                                             "regReal":  false
+                                         },
+                                 "child":  {
+                                               "ran":  true,
+                                               "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                               "exeInWindowsApps":  true,
+                                               "fileReal":  false,
+                                               "filePrivate":  true,
+                                               "regReal":  false
+                                           },
+                                 "grandchild":  {
+                                                    "ran":  true,
+                                                    "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                    "exeInWindowsApps":  true,
+                                                    "fileReal":  false,
+                                                    "filePrivate":  true,
+                                                    "regReal":  false
+                                                }
+                             },
+                     "npm":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "pip":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "setx":  {
+                                  "real":  true
+                              },
+                     "ghRead":  {
+                                    "sawRealSignIn":  true
+                                },
+                     "ghWrite":  {
+                                     "real":  true,
+                                     "private":  false
+                                 },
+                     "echo":  {
+                                  "sawMarker":  true
+                              }
+                 },
+                 {
+                     "policy":  "none",
+                     "transport":  "direct",
+                     "tag":  "nonedirect",
+                     "launchExit":  0,
+                     "seconds":  5,
+                     "exits":  {
+                                   "echo":  0,
+                                   "probe":  0,
+                                   "npm":  0,
+                                   "pip":  0,
+                                   "setx":  0,
+                                   "gh-read":  1,
+                                   "gh-write":  0
+                               },
+                     "who":  {
+                                 "launch":  {
+                                                "ran":  true,
+                                                "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                "exeInWindowsApps":  true,
+                                                "fileReal":  false,
+                                                "filePrivate":  true,
+                                                "regReal":  false
+                                            },
+                                 "hub":  {
+                                             "ran":  true,
+                                             "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                             "exeInWindowsApps":  true,
+                                             "fileReal":  false,
+                                             "filePrivate":  true,
+                                             "regReal":  false
+                                         },
+                                 "child":  {
+                                               "ran":  true,
+                                               "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                               "exeInWindowsApps":  true,
+                                               "fileReal":  false,
+                                               "filePrivate":  true,
+                                               "regReal":  false
+                                           },
+                                 "grandchild":  {
+                                                    "ran":  true,
+                                                    "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                    "exeInWindowsApps":  true,
+                                                    "fileReal":  false,
+                                                    "filePrivate":  true,
+                                                    "regReal":  false
+                                                }
+                             },
+                     "npm":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "pip":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "setx":  {
+                                  "real":  true
+                              },
+                     "ghRead":  {
+                                    "sawRealSignIn":  true
+                                },
+                     "ghWrite":  {
+                                     "real":  true,
+                                     "private":  false
+                                 },
+                     "echo":  {
+                                  "sawMarker":  true
+                              }
+                 },
+                 {
+                     "policy":  "none",
+                     "transport":  "conpty",
+                     "tag":  "noneconpty",
+                     "launchExit":  0,
+                     "seconds":  5,
+                     "exits":  {
+                                   "echo":  0,
+                                   "probe":  0,
+                                   "npm":  0,
+                                   "pip":  0,
+                                   "setx":  0,
+                                   "gh-read":  1,
+                                   "gh-write":  0
+                               },
+                     "who":  {
+                                 "launch":  {
+                                                "ran":  true,
+                                                "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                "exeInWindowsApps":  true,
+                                                "fileReal":  false,
+                                                "filePrivate":  true,
+                                                "regReal":  false
+                                            },
+                                 "hub":  {
+                                             "ran":  true,
+                                             "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                             "exeInWindowsApps":  true,
+                                             "fileReal":  false,
+                                             "filePrivate":  true,
+                                             "regReal":  false
+                                         },
+                                 "child":  {
+                                               "ran":  true,
+                                               "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                               "exeInWindowsApps":  true,
+                                               "fileReal":  false,
+                                               "filePrivate":  true,
+                                               "regReal":  false
+                                           },
+                                 "grandchild":  {
+                                                    "ran":  true,
+                                                    "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                    "exeInWindowsApps":  true,
+                                                    "fileReal":  false,
+                                                    "filePrivate":  true,
+                                                    "regReal":  false
+                                                }
+                             },
+                     "npm":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "pip":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "setx":  {
+                                  "real":  true
+                              },
+                     "ghRead":  {
+                                    "sawRealSignIn":  true
+                                },
+                     "ghWrite":  {
+                                     "real":  true,
+                                     "private":  false
+                                 },
+                     "echo":  {
+                                  "sawMarker":  true
+                              }
+                 },
+                 {
+                     "policy":  "override",
+                     "transport":  "conpty",
+                     "tag":  "overrideconpty",
+                     "launchExit":  0,
+                     "seconds":  5,
+                     "exits":  {
+                                   "echo":  0,
+                                   "probe":  0,
+                                   "npm":  0,
+                                   "pip":  0,
+                                   "setx":  0,
+                                   "gh-read":  1,
+                                   "gh-write":  0
+                               },
+                     "who":  {
+                                 "launch":  {
+                                                "ran":  true,
+                                                "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                "exeInWindowsApps":  true,
+                                                "fileReal":  false,
+                                                "filePrivate":  true,
+                                                "regReal":  false
+                                            },
+                                 "hub":  {
+                                             "ran":  true,
+                                             "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                             "exeInWindowsApps":  true,
+                                             "fileReal":  false,
+                                             "filePrivate":  true,
+                                             "regReal":  false
+                                         },
+                                 "child":  {
+                                               "ran":  true,
+                                               "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                               "exeInWindowsApps":  true,
+                                               "fileReal":  false,
+                                               "filePrivate":  true,
+                                               "regReal":  false
+                                           },
+                                 "grandchild":  {
+                                                    "ran":  true,
+                                                    "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                    "exeInWindowsApps":  true,
+                                                    "fileReal":  false,
+                                                    "filePrivate":  true,
+                                                    "regReal":  false
+                                                }
+                             },
+                     "npm":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "pip":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "setx":  {
+                                  "real":  true
+                              },
+                     "ghRead":  {
+                                    "sawRealSignIn":  true
+                                },
+                     "ghWrite":  {
+                                     "real":  true,
+                                     "private":  false
+                                 },
+                     "echo":  {
+                                  "sawMarker":  true
+                              }
+                 },
+                 {
+                     "policy":  "disable",
+                     "transport":  "conpty",
+                     "tag":  "disableconpty",
+                     "launchExit":  0,
+                     "seconds":  5,
+                     "exits":  {
+                                   "echo":  0,
+                                   "probe":  0,
+                                   "npm":  0,
+                                   "pip":  0,
+                                   "setx":  0,
+                                   "gh-read":  1,
+                                   "gh-write":  0
+                               },
+                     "who":  {
+                                 "launch":  {
+                                                "ran":  true,
+                                                "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                "exeInWindowsApps":  true,
+                                                "fileReal":  false,
+                                                "filePrivate":  true,
+                                                "regReal":  false
+                                            },
+                                 "hub":  {
+                                             "ran":  true,
+                                             "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                             "exeInWindowsApps":  true,
+                                             "fileReal":  false,
+                                             "filePrivate":  true,
+                                             "regReal":  false
+                                         },
+                                 "child":  {
+                                               "ran":  true,
+                                               "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                               "exeInWindowsApps":  true,
+                                               "fileReal":  false,
+                                               "filePrivate":  true,
+                                               "regReal":  false
+                                           },
+                                 "grandchild":  {
+                                                    "ran":  true,
+                                                    "package":  "Faustian.Preview.Local_0.0.1.0_x64__v294ztbcsr9pr",
+                                                    "exeInWindowsApps":  true,
+                                                    "fileReal":  false,
+                                                    "filePrivate":  true,
+                                                    "regReal":  false
+                                                }
+                             },
+                     "npm":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "pip":  {
+                                 "real":  true,
+                                 "private":  false
+                             },
+                     "setx":  {
+                                  "real":  true
+                              },
+                     "ghRead":  {
+                                    "sawRealSignIn":  true
+                                },
+                     "ghWrite":  {
+                                     "real":  true,
+                                     "private":  false
+                                 },
+                     "echo":  {
+                                  "sawMarker":  true
+                              }
+                 }
+             ]
+}
