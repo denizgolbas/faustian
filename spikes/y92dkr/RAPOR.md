@@ -198,10 +198,23 @@ Test kök anahtarının özel yarısı `keys.json` imzalandıktan sonra silindi.
 | REL-0.2 | **Hayır.** İmza Linux'ta yapıldı ve Mac'te doğrulandı, ama kendinden imzalı sertifikayla; noter ve `spctl` geçişi sahibin anahtarlarını bekliyor. |
 | REL-0.7 | **Kısmen.** Soğuk süreler tamam; ılık süreler yalnız macOS; 3. havuz yok; 10 yerine 3 kuyruk örneği. |
 
-## 8. Kalanlar (kota açılınca, sırayla)
+## 8. Bekleyen ölçümler
 
-1. `git tag s8-v0.0.3 && git push origin s8-v0.0.3`: ılık süreler, Linux/Windows akış yayını ve snap düzeltmesi tek koşuda doğrulanır.
-2. `s8-q-2` … `s8-q-10` etiketleri: kuyruk örnekleri (iş başına birkaç saniye).
-3. Sahibin Apple sırları gelince aynı etiket koşusu REL-0.2'yi kapatır (`S8_EXPECT_GATEKEEPER=1` kendiliğinden devreye girer).
-4. Birleştirmeden sonra `s8-finalize.yml`'i elle başlatıp bayat claim'in yeniden başlatmayı tetiklediğini görmek.
-5. Havuzları ayrı koşulara bölmek (bulgu 5) ve merhaba-dünyaya web görünümü eklemek.
+Aşağıdakilerin hepsi için neden aynı: **özel depoda Actions engelli** (§4). Engel kalkınca her biri tek adımda yeniden koşar. Komutlar `item/y92dkr` dalının ucunda (ya da birleştirildiyse `main`'de) çalıştırılır; etiket iş akışlarını kendisi başlatır.
+
+| Bekleyen ölçüm | Komut | Nereye bakılır |
+|---|---|---|
+| Linux/Windows hedeflerinin akışa CI'dan yayını (dört `publish` işi) | `git tag s8-v0.0.3 && git push origin s8-v0.0.3` | `s8-release` koşusunun özeti: "live in the test feed … s" satırları |
+| Snap düzeltmesi (`stage-packages` + `enable-patchelf`): kur ve aç, x64 + arm64 | aynı etiket (`s8-v0.0.3`) | `snap linux-x64`, `snap linux-arm64` işleri |
+| Ilık derleme süreleri: linux-x64, linux-arm64, win32-x64, win32-arm64, darwin-arm64, darwin-x64 | aynı etiket (`s8-v0.0.3`; önbellek `s8-v0.0.1`'den dolu) | iş özetlerindeki "release build … s; sccache hits" satırı |
+| Intel havuzunda gerçek soğuk derleme (darwin-arm64, darwin-x64) | `git tag s8-v0.0.4-cold && git push origin s8-v0.0.4-cold` | `mac pool intel` özeti (isabet 0 olmalı) |
+| Kuyruk süreleri, 10 örnekten kalan 7'si | `for n in 2 3 4 5 6 7 8; do git tag s8-q-$n && git push origin s8-q-$n; sleep 1800; done` | `GH_REPO=denizgolbas/faustian-v3 spikes/y92dkr/ci/times.sh <koşu kimlikleri>` |
+| 10 etiket koşusundan kuyruk süreleri (REL-0.7'nin tam metni; 2 var) | `s8-v0.0.3` … `s8-v0.0.10` etiketleri, yukarıdaki gibi | her koşunun `times` işi |
+| `windows-11-arm`'da WACK | komut yok: imajda `appcert.exe` bulunmuyor; Actions açılsa da koşmaz | — |
+
+Actions engeline bağlı **olmayan** kalanlar:
+
+1. Noter onayı ve Gatekeeper geçişi (REL-0.2): sahibin Apple sırları §6'daki adlarla eklenince herhangi bir `s8-v*` etiketi yeter; `S8_EXPECT_GATEKEEPER=1` kendiliğinden devreye girer.
+2. Üçüncü Mac havuzu: koşucu kurulup `S8_SELF_POOL=1` değişkeni konunca aynı etiket koşusu.
+3. `s8-finalize.yml`: birleştirmeden sonra `gh workflow run s8-finalize.yml -f stale_seconds=10` ile bayat claim'in `s8-mac.yml`'i yeniden başlattığını görmek.
+4. Havuzları ayrı koşulara bölmek (bulgu 5) ve merhaba-dünyaya web görünümü eklemek.
