@@ -37,13 +37,12 @@ jobs:
   t2:
     name: nightly ${{ matrix.os }}
     # macOS only at night: no macOS job on pull requests.
-    if: github.event_name != 'pull_request' || matrix.os != 'macos-15'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04","windows-2025"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
