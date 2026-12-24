@@ -5,12 +5,12 @@ order: zz
 title: "Bağlantı · QR'da EndpointId, anahtar döndürme, eşleşmelerin v2→v3 korunması"
 status: todo
 flags: [p3, baglanti, opus]
-blockedBy: [g95szh]
+blockedBy: [g95szh, k1szsc]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:24:03Z
-rev: 5
+updated: 2026-12-24T10:36:52Z
+rev: 6
 account: claude-altay-ea-claude
 effort: medium
 mode: acceptEdits
@@ -34,7 +34,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 - Gözden geçiren: `fable` (Fable 5.2) · `claude-ravenbord` (ravenbord); yazandan farklı model ve hesap.
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
-- Önce bitmesi gerekenler: Bağlantı · Telefonda iroh yolu, WSS röle yedek… (g95szh)
+- Önce bitmesi gerekenler: Bağlantı · Telefonda iroh yolu, WSS röle yedek… (g95szh); Bağlantı · Yol seçimi: Otomatik / Wi-Fi / iroh… (k1szsc)
 - Bunu bekleyenler: Kapı G3: açık beta tamam, geçişe hazır (k6wbhb); v2 kimliklerini devral (tcyt4n)
 - Dalga: 34 (P3) · süre: ~0,4 kişi-hafta (insan ölçeği) · **ajan ~10 saat** (aralık 4–21 sa; plan/15 Tur 3b)
 

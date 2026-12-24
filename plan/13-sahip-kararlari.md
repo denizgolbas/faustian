@@ -100,3 +100,26 @@ Sahip, sesli mod ve bağlantı için yalnız tamamen ücretsiz yöntemler istedi
 ## Ek karar: Cloudflare tüneli yedek olarak kalır (24 Aralık 2026)
 
 Sahip, v2'deki Cloudflare tünelinin (hızlı tünel ve adlı tünel) v3'te de kalmasını onayladı. Telefon önce aynı Wi-Fi ve iroh ile bağlanır; ikisi de olmazsa Cloudflare tüneline düşer. Ücretsiz katman, yeni açık kapı yok. `acceptance/v2-parity.yaml` içindeki tünel satırları "korunur" olarak kalır.
+
+## İlke: her otomatik seçimin elle seçeneği var (24 Aralık 2026)
+
+Sahip: "bu seçme ve diğer tool işlerine önem ver." Bu bir ürün ilkesidir.
+
+- **Elle seçenek.** Faustian'ın kendiliğinden yaptığı her seçimin görünür bir elle seçeneği vardır.
+- **Kullanılan değer görünür.** Şu an kullanılan değer her zaman ekranda yazar.
+- **Sessiz düşüş yok.** Zorlanan bir seçim başarısız olursa Faustian sessizce başka bir şeye geçmez. Nedenini söyler ve "Otomatik'e dön" önerir.
+- **Birinci sınıf özellik.** Seçiciler sonradan eklenen ayrıntı değildir. Her birinin ölçütü ve testi vardır, ilgili her yüzeyde: UI, CLI, MCP ve telefon.
+
+Kapsanan seçiciler:
+
+| Seçici | Nerede | Madde |
+|---|---|---|
+| Bağlantı yolu: Otomatik (aynı Wi-Fi → iroh → Cloudflare), Yalnız aynı Wi-Fi, iroh, Cloudflare hızlı tünel, Cloudflare adlı tünel | Telefon ve bağlı bilgisayar başına. Masaüstü, telefon ayarları, `faustian phone route <id> <route>`. Rozet: "Wi-Fi", "iroh doğrudan", "iroh röle", "Cloudflare" | k1szsc, 53q4cd |
+| Araç, hesap, model, efor, kip | Sohbet ve iş maddesi başına; start_agent ve CLI dahil | 0tp3s2, 79sv81, tyoqxi, 7yk7kf, dvvkc0 |
+| Varsayılan model | Hesap başına | tyoqxi |
+| Ses: STT motoru (Apple / whisper.cpp / Vosk) ve TTS sesi | Masaüstü, CLI ve telefon | ftzhrg, mxwbn9 |
+| Ajan tarayıcısı ya da önizleme | — | n7aczp |
+| Güncelleme kanalı | — | 6z0rqg, xgnyww |
+| Bildirim kanalları | — | ftzhrg, c61vse |
+
+Cloudflare tüneli kalır (yukarıdaki ek karar). Bütün seçicilerin listesi ve yüzeyleri `selectors.yaml` tablo testiyle denetlenir (0tp3s2).

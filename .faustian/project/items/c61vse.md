@@ -9,8 +9,8 @@ blockedBy: [forgt9]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:36:52Z
+rev: 5
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -40,3 +40,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] Masaüstü bildiriminden verilen izin yanıtından sonra telefondaki kart 2 sn içinde kapanıyor (E2E)
+- [ ] İşletim sistemi bildirimi kanal olarak Ayarlar'dan açılıp kapanıyor; kapalıyken izin sorusu yalnız uygulamada ve telefonda (E2E)

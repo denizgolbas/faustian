@@ -21,6 +21,8 @@
 
 ## 1. Kararlar
 
+> **İlke (sahip, 24 Aralık 2026): her otomatik seçimin elle seçeneği var.** Bağlantı yolu, sohbet ve iş maddesi başına araç/hesap/model/efor/kip, hesap başına varsayılan model, ses motoru ve sesi, ajan tarayıcısı ya da önizleme, güncelleme kanalı ve bildirim kanalları elle seçilebilir. Kullanılan değer her zaman görünür, zorlanan seçim sessizce düşmez. Seçiciler UI, CLI, MCP ve telefonda ölçütlü ve testli birinci sınıf özelliklerdir (plan/13, maddeler 0tp3s2 ve k1szsc).
+
 | Soru | Karar | Yedek seçenek | Kaynak |
 |---|---|---|---|
 | Dil | **Rust**: uygulama, editör, terminal, güncelleyici ve her yeni yerel parça. TypeScript yalnız web adalarında, telefon uygulamasında ve v3.0 hub'ında kalır. | C# + Avalonia (GPUI denemeleri başarısız olursa) | 02 |

@@ -9,8 +9,8 @@ blockedBy: [yz9pm4, 00fyzh, 3n1by1, v57vpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:24:03Z
-rev: 5
+updated: 2026-12-24T10:36:52Z
+rev: 6
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — kısayol zinciri
 - Önce bitmesi gerekenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4); Eylem kaydı, VS Code tabanlı kısayol motoru ve… (00fyzh); Ada çökme kurtarma ve dondurma hizmeti (3n1by1); Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); Seçici sözleşmesi: her otomatik seçimin elle s… (0tp3s2)
 - Dalga: 15 (P1) · süre: ~2,3 kişi-hafta (insan ölçeği) · **ajan ~66 saat** (aralık 22–167 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

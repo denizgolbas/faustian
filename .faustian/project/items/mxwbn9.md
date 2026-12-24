@@ -9,8 +9,8 @@ blockedBy: [vax89e, et1qss]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:24:03Z
-rev: 5
+updated: 2026-12-24T10:36:52Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] SES-15: Telefona bağlı kulaklıkla S-1 p95 ≤ 3,5 sn; ham ses ağdan gitmez; yeni ağ kapısı yok.
+- [ ] Telefonda STT motoru ve TTS sesi seçiliyor; kullanılan motor telefonda ve masaüstünde görünüyor (cihaz testi)

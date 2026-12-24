@@ -287,3 +287,25 @@ Ayrıntı: plan/15 §12.
 | ERS-01 | Ekran okuyucu ağacı (v2'de VS Code'dan bedava geliyordu) | vzc23z, zna5th | var |
 | ERS-02 | Klavyeyle her yere ulaşma ve odak devri | h5mf9j | var |
 | ERS-03 | Yüksek karşıtlık teması ve yazı boyutu büyütme; telefonda VoiceOver etiketleri | tjxfh0 | kısmi → ölçüt eklendi |
+
+## 8. Tur 4b: seçiciler (sahip kararı, 24 Aralık 2026)
+
+Sahibin ilkesi: her otomatik seçimin görünür bir elle seçeneği var ve kullanılan değer her zaman gösterilir (plan/00 §1, plan/13). v2’de zaten var olan seçiciler eşitlik listesine eklendi. Yeni maddeler: **k1szsc** Bağlantı · Yol seçimi (P2) ve **0tp3s2** Seçici sözleşmesi (P1). 11 maddeye seçici ölçütü eklendi.
+
+| Satır | v2 seçicisi | v3 maddeleri | Denetim sonucu |
+|---|---|---|---|
+| SEC-01 | Eşleme yolu seçimi: Aynı Wi-Fi / hızlı tünel / adlı tünel / herhangi biri; kod yalnız seçilen yola | k1szsc, t76b31 | kısmi → ölçüt eklendi |
+| SEC-02 | Telefon erişim yöntemleri ayarı (remote.methods) ve süre seçimi | k1szsc, c436nc | kısmi → ölçüt eklendi |
+| SEC-03 | Sohbet başına araç ve hesap seçimi (yeni ajan seçicisi; hesap limitleri satırda) | 0tp3s2, btdpg3 | kısmi → ölçüt eklendi |
+| SEC-04 | Sohbet başına model, efor, kip, otomatik onay; değişince sonraki tur yeni değerle | 79sv81, 0tp3s2 | var |
+| SEC-05 | start_agent / Link / CLI ile model, efor, kip; set_chat_option | tyoqxi | var |
+| SEC-06 | Hesap başına varsayılan model | tyoqxi | var |
+| SEC-07 | Hesap grubu seçimi (Grup bağlantısı) | j7br22 | var |
+| SEC-08 | Güncelleme kanalı (updateChannel: kararlı / beta) ve denetimi kapatma | 6z0rqg, xgnyww | kısmi → ölçüt eklendi |
+| SEC-09 | Bağlantı nerede açılsın: tarayıcı / önizleme / pano | 9m2nc5 | var |
+| SEC-10 | Ajan tarayıcısı açık / kapalı (browser.agents); sayfa önizlemede mi tarayıcıda mı | n7aczp | kısmi → ölçüt eklendi |
+| SEC-11 | MCP giriş sayfası nerede açılsın: hesabın penceresi / olağan tarayıcı / hiçbiri | btdpg3 | var |
+| SEC-12 | Docker motoru seçimi | va2qqd | var |
+| SEC-13 | Ajan adı stili seçimi | q80vmy | var |
+| SEC-14 | Otomatik önizleme açık / kapalı (autoPreview) | n0da5z | kısmi → ölçüt eklendi |
+| SEC-15 | Ses modu: Türkçe ses ve cevap; izin listesi; ses aç / kapa | ftzhrg, 2f13h8 | kısmi → ölçüt eklendi |

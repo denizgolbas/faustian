@@ -402,3 +402,11 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md ve `acceptance/v2-parity.yaml`.
 - Kapı beklemesi bir sonraki fazla örtüşürse: G4 125 gün.
 - Fark Tur 3b'ye göre küçük (G4 +3 gün): yeni maddelerin çoğu paralel kollarda ve kritik yolun dışında.
 - Asıl yük toplam ajan-saatinde: +~300 saat, yani her hesabın haftalık kotasından pay.
+
+**Tur 4b (seçiciler, sahip ilkesi)**
+- 2 yeni taslak madde:
+  - `k1szsc` Bağlantı · Yol seçimi: P2, Opus, acceptEdits, ~45 ajan-saati. Bekledikleri: 1kbrgt, c436nc, g95szh, b0ct5z. Onu bekleyenler: bykmte, 53q4cd.
+  - `0tp3s2` Seçici sözleşmesi: P1, Sonnet, ~24 ajan-saati.
+- 11 maddeye seçici ölçütü eklendi.
+- Kritik yol değişmedi: 41,0 kişi-hafta, 41 dalga. Bu yüzden takvim yeniden yazılmadı.
+- Liste planlamasıyla kontrol (olası, 8 yazar): G1 58 gün, G4 154 gün. Toplam ~7.070 ajan-saati.

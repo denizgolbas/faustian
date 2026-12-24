@@ -1284,3 +1284,138 @@ satirlar:
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
     durum: kirmizi
+  - id: SEC-01
+    alan: "Seçiciler"
+    ozellik: "Eşleme yolu seçimi: Aynı Wi-Fi / hızlı tünel / adlı tünel / herhangi biri; kod yalnız seçilen yola"
+    kaynak: "2.0-b16, #82"
+    maddeler: [k1szsc, t76b31]
+    faz: P2
+    denetim: "v2-test: pair-method + madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SEC-02
+    alan: "Seçiciler"
+    ozellik: "Telefon erişim yöntemleri ayarı (remote.methods) ve süre seçimi"
+    kaynak: "ayarlar remote.*"
+    maddeler: [k1szsc, c436nc]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SEC-03
+    alan: "Seçiciler"
+    ozellik: "Sohbet başına araç ve hesap seçimi (yeni ajan seçicisi; hesap limitleri satırda)"
+    kaynak: "0.1, 2.0-b9"
+    maddeler: [0tp3s2, btdpg3]
+    faz: P1
+    denetim: "v2-test: shell-ajanlar + seçici tablo testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SEC-04
+    alan: "Seçiciler"
+    ozellik: "Sohbet başına model, efor, kip, otomatik onay; değişince sonraki tur yeni değerle"
+    kaynak: "0.1-b8"
+    maddeler: [79sv81, 0tp3s2]
+    faz: P1
+    denetim: "v2-test: cli + seçici tablo testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-05
+    alan: "Seçiciler"
+    ozellik: "start_agent / Link / CLI ile model, efor, kip; set_chat_option"
+    kaynak: "#109"
+    maddeler: [tyoqxi]
+    faz: P1
+    denetim: "start-options testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-06
+    alan: "Seçiciler"
+    ozellik: "Hesap başına varsayılan model"
+    kaynak: "#109"
+    maddeler: [tyoqxi]
+    faz: P1
+    denetim: "start-options testi"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-07
+    alan: "Seçiciler"
+    ozellik: "Hesap grubu seçimi (Grup bağlantısı)"
+    kaynak: "2.0-b14"
+    maddeler: [j7br22]
+    faz: P1
+    denetim: "v2-test: report-groups"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-08
+    alan: "Seçiciler"
+    ozellik: "Güncelleme kanalı (updateChannel: kararlı / beta) ve denetimi kapatma"
+    kaynak: "0.1-b21"
+    maddeler: [6z0rqg, xgnyww]
+    faz: P1
+    denetim: "v2-test: update-download + madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SEC-09
+    alan: "Seçiciler"
+    ozellik: "Bağlantı nerede açılsın: tarayıcı / önizleme / pano"
+    kaynak: "0.1-b11"
+    maddeler: [9m2nc5]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-10
+    alan: "Seçiciler"
+    ozellik: "Ajan tarayıcısı açık / kapalı (browser.agents); sayfa önizlemede mi tarayıcıda mı"
+    kaynak: "2.0-b19"
+    maddeler: [n7aczp]
+    faz: P2
+    denetim: "v2-test: agent-browser + madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SEC-11
+    alan: "Seçiciler"
+    ozellik: "MCP giriş sayfası nerede açılsın: hesabın penceresi / olağan tarayıcı / hiçbiri"
+    kaynak: "0.1-b10"
+    maddeler: [btdpg3]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-12
+    alan: "Seçiciler"
+    ozellik: "Docker motoru seçimi"
+    kaynak: "2.0-b1"
+    maddeler: [va2qqd]
+    faz: P2
+    denetim: "v2-test: docker"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-13
+    alan: "Seçiciler"
+    ozellik: "Ajan adı stili seçimi"
+    kaynak: "0.1-b22"
+    maddeler: [q80vmy]
+    faz: P2
+    denetim: "madde ölçütü"
+    tur4_bulgu: var
+    durum: kirmizi
+  - id: SEC-14
+    alan: "Seçiciler"
+    ozellik: "Otomatik önizleme açık / kapalı (autoPreview)"
+    kaynak: "0.1-b16"
+    maddeler: [n0da5z]
+    faz: P1
+    denetim: "v2-test: shell-preview"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: SEC-15
+    alan: "Seçiciler"
+    ozellik: "Ses modu: Türkçe ses ve cevap; izin listesi; ses aç / kapa"
+    kaynak: "#107"
+    maddeler: [ftzhrg, 2f13h8]
+    faz: P1
+    denetim: "v2-test: voice + madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi

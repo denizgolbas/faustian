@@ -9,8 +9,8 @@ blockedBy: [srgfc4, ptvskp, et1qss, egt6g1]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:36:52Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -45,3 +45,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [ ] SES-07: `attention.set` bütün istemcilerde görünür; sesle duyulan öğe için telefon bildirimi 0 (S-10); duyulmayan öğe 10 dk sonra telefona tek bildirim olarak gider.
 - [ ] SES-17: Her yeni ses işleminin CLI komutu ve altın testi var; `ops_coverage` yeşil.
+- [ ] Ses STT motoru (Apple / whisper.cpp / Vosk) ve TTS sesi Ayarlar'dan, `faustian voice engine` ile ve telefondan seçiliyor; kullanılan motor görünüyor; seçilen motor yoksa sessizce başkasına geçmiyor, söylüyor (test)
+- [ ] Bildirim kanalları (masaüstü, telefon, ses, CLI olayları) kanal ve olay türü başına açılıp kapanıyor; UI ve CLI aynı değeri gösteriyor (test)

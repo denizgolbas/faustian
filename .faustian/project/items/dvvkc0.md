@@ -9,8 +9,8 @@ blockedBy: [srgfc4, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:24:03Z
-rev: 1
+updated: 2026-12-24T10:36:52Z
+rev: 2
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/e
 - [ ] Madde başlat: kendi dalında ve worktree'sinde ajan açılıyor; Kabul / Yeniden aç ilerlemeyi (3/5) güncelliyor (E2E)
 - [ ] create_project klasör kuralları (ev klasörü yok, klasör başına bir proje) ve agentsMayCreate, agentsMayClaim, closeFinishedChats ayarları v2 ile aynı (test)
 - [ ] Bu planın .faustian/project dosyaları v3'te kayıpsız açılıyor; madde dosyası ve günlük biçimi aynı (altın test)
+- [ ] İş maddesi başına araç, hesap, model, efor, kip madde sayfasında, `faustian item set` ile ve MCP'den seçiliyor; seçilen değerler maddenin ön bilgisinde saklanıyor (E2E + CLI)

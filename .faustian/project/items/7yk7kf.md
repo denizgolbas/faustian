@@ -8,8 +8,8 @@ flags: [p0, hub, cli, sonnet]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:36:52Z
+rev: 3
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -51,3 +51,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] RUN-3: tool: deepseek + model: opus, effort: xhigh olan DeepSeek maddesi ve Orbitmice grubundaki bir hesap reddedilir; ileti alan adını ve geçerli değerleri söyler (birim testi)
 - [ ] RUN-3: mode: bypassPermissions yazan madde default kipte başlar ve log'a uyarı düşer (birim testi)
 - [ ] RUN-4: v3 hub'ında item.start aynı test maddeleriyle aynı sonuçları verir; şema altın dosyası güncel
+- [ ] Maddedeki tool/account/model/effort/mode alanlarıyla başlatılan ajan tam bu değerlerle çalışıyor; hesap limiti doluysa başka hesaba sessizce geçmiyor, söylüyor (sahte araç testi)

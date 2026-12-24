@@ -9,8 +9,8 @@ blockedBy: [1kbrgt, c436nc]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:36:52Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -36,7 +36,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); Bağlantı · v2 "kopma görünmesin" paketini v3 h… (c436nc)
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Bağlantı · Yol seçimi: Otomatik / Wi-Fi / iroh… (k1szsc)
 - Dalga: 23 (P2) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~36 saat** (aralık 13–91 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

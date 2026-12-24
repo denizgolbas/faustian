@@ -8,8 +8,8 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:24:03Z
-rev: 5
+updated: 2026-12-24T10:36:52Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -40,3 +40,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] Sekiz aracın hepsi üç sistemde çalışıyor
 - [ ] Chrome yoksa onayla Chrome for Testing indiriliyor
 - [ ] Tarayıcı kartları ve ajanın sohbet önizlemesinde sayfa açıp okuması v2 ile aynı (agent-browser, preview-browser testleri)
+- [ ] Ajan tarayıcısı ya da önizleme: sohbet başına seçilebiliyor (browser.agents), kullanılan görünüyor; CLI ve MCP'den de okunup değişiyor (test)

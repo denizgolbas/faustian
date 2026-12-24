@@ -9,8 +9,8 @@ blockedBy: [wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 6
+updated: 2026-12-24T10:36:52Z
+rev: 7
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -53,3 +53,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] REL-1.4: `schema/update-feed.v1.json` exists. `xtask feed add|pull|rollout` edits and re-signs. Clients verify the `keys.json` chain; expired and revoked keys are refused (tests). The key ceremony is written down and done once.
 - [ ] REL-1.5: Unit tests cover the channel moves, the rollout bucket (stable per install, 10% ± 1% over 100k ids), pulled versions, the major gate and the managed install kinds (each gives `managed`).
 - [ ] REL-1.6: Throttled to 1 Mbit/s, the app notice shows MB, rate and ETA within 1 s, and Pause/Cancel work. Quitting at 60% resumes at the next start. `faustian update apply --json` streams `update.progress`. Metered networks wait or ask.
+- [ ] Güncelleme kanalı (kararlı / beta) Ayarlar'dan ve `faustian update channel` ile seçiliyor; kullanılan kanal Hakkında'da ve `faustian update status`'ta görünüyor (test)
