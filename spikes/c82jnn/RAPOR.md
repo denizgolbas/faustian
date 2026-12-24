@@ -10,10 +10,10 @@ Tasarım: plan/04-editor-core-deep.md §2.3 ve §5.1. Kod: `spikes/s4/crates/kod
 |---|---|
 | 100 imleçli bir tuş tek işlem ve tek geri alma adımı | **Tek işlem: gösterildi.** 100 imleçli tuş günlüğe tam bir `Operation::Edit` ekliyor, 100 aralıkla (birim testler + model testi her komutta denetliyor). **Tek geri alma adımı: şimdilik "günlükte tek kayıt" olarak gösterildi.** Günlükten o tek kaydı çıkarıp yeniden oynatınca 100 imlecin hepsinin değişikliği birlikte gidiyor, başka hiçbir şey değişmiyor. Gerçek geri alma (`undo`) mnn733'ün işi; ilk PR'ı `v3`'e girince bir testle doğrulanacak (§5) |
 | Komut sayımı ölçümü kayıtlı | **Evet.** Linux CI'da valgrind (cachegrind) ile tuş başına komut sayısı: 100 imleçte 12,3–18,8 milyon, imleç başına 106–188 bin (§3.2). Betik: `spikes/s4/scripts/instr-multi-cursor.sh` |
-| Hedef: R-mac'te ≤ 3 ms | **R-mac'te ölçülmedi** (o makine yok, alınmayacak; plan/13). Ücretsiz CI'da iki koşu, 100 imleçte p95: Linux 1,02–2,22 ms ve 1,75–3,71 ms; Windows 1,30–3,31 ms ve 1,75–3,46 ms. Yazma her koşuda bütçede (≤ 2,99 ms). 4 MB dosyada geri silme, iki koşudan birinde ya da ikisinde bütçenin üstünde. 1.000 imleçte bütçe (11,99 ms) her yerde aşılıyor (§3) |
+| Hedef: R-mac'te ≤ 3 ms | **R-mac'te ölçülmedi** (o makine yok, alınmayacak; plan/13). **Ücretsiz CI koşucularında bütçe güvenilir biçimde tutmuyor.** Dört CI koşusunda 100 imleçte p95, koşucunun işlemcisine göre 1,02 ile 4,84 ms arasında. 64 ölçümün 10'u 2,99 ms'nin üstünde: yazmada 32'nin 1'i (en kötü 4,84 ms), geri silmede 32'nin 9'u (en kötü 4,52 ms), 4 MB dosyada geri silmede 16'nın 9'u. Komut sayıları dört koşuda aynı (±1). 1.000 imleçte bütçe (11,99 ms) 64 ölçümün hepsinde aşılıyor (§3) |
 
 İlk kutu bu yüzden **işaretlenmedi**: tek işlem ve komut sayımı var, ama "tek geri alma adımı" gerçek geri almayla
-henüz doğrulanmadı ve ≤ 3 ms hedefi adını koyduğu makinede ölçülemiyor.
+henüz doğrulanmadı, ≤ 3 ms hedefi adını koyduğu makinede ölçülemiyor ve ücretsiz CI'da da her koşuda tutmuyor.
 
 Üst maddeden (nyy0ch) gelen öteki kutular:
 - **Sayılar 09 bütçeleriyle karşılaştırıldı:** evet, §4.
@@ -44,30 +44,46 @@ henüz doğrulanmadı ve ≤ 3 ms hedefi adını koyduğu makinede ölçülemiyo
   (`kod_text` belgeleri). İmleç için bu şaşırtıcı; editör her gelen düzenleme grubundan sonra `refresh` çağırır.
   Test: `refresh_ties_cursors_to_visible_text_again`.
 
-Plandan sapmalar:
+Plandan (§2.3) sapmalar:
 - Komutlar `Author` değil `AuthorId` alıyor (her tuşta yazar tablosuna bakmamak için; `Buffer::edit` de öyle).
+- Komutlar `Patch` değil `Option<EditStep>` döndürüyor: `Patch` onun içinde; `None` hiçbir şey değişmediğinde
+  (örneğin yalnız metnin başında geri silme).
+- `delete_backward` bir `DeleteUnit` almıyor; yalnız karakter karakter siliyor (kelime ve satır birimi M1).
+- `SelectionGoal` §2.3'teki dört değerin yalnız ikisini taşıyor (`None`, `Column`); spike'ın komutları kullanmıyor.
 - "Bir karakter" bir Unicode skaler değeri, grafem kümesi değil (grafemler M1).
 - §2.3'teki öteki komutlar (yapıştırmayı dağıtma, yukarı/aşağı imleç, sütun seçimi…) ED-M1-11/12'nin işi; burada yok.
 
 ## 2. Testler
 
-`cargo test -p kod_select`: 12 birim test + 1 model testi.
+`cargo test -p kod_select`: 16 birim test + 1 model testi.
 
 - **Birim testler:** 100 imleçte tek işlem ve 100 aralık; 10 imleçte kelime yazmak (her tuş bir işlem);
   seçimin yerine yazmak; geri silmede buluşan imleçlerin birleşmesi; metnin başında geri silme işlem üretmez;
   é/€/😀 üzerinden silme; ajan düzenlemesiyle imleçlerin kayması; seçim kenarları; `refresh`; birleşmede en yeni kimlik.
   Ayrıca: günlüğün son kaydı olmadan yeniden oynatma 100 imleçli tuştan önceki metni veriyor.
+  İnceleme (PR #145) sonrası dört test daha: `EditStep::before` komuttan önceki kümenin aynısı (çapalar, kimlikler,
+  yön) ve eski ile yeni metinde doğru yere çözülüyor; kimlikler düzenlemeden sonra korunuyor, birleşmede yenisi
+  kalıyor; daralıp imlece dönen seçim artık ters (`reversed`) değil; boş listeyle `select` en yeni seçimi başındaki
+  (head) imlece indiriyor. İncelemenin hayatta kalan dört bozması (`before` düzenlemeden sonra alınır, imleç
+  `reversed` kalır, kimlik düzenlemede kaybolur, `select`'te baş yanlış seçilir) bu testlerle denendi; dördü de düşüyor.
 - **Model testi (proptest, plan/10 T-0.3):** `src/model.rs`. Model bir `String` ve `(başlangıç, son)` listesi; çapa,
   fragment, rope bilmiyor, kaymaları crate belgesindeki kurallarla kendisi hesaplıyor. Rastgele metin (é, €, 😀,
   satır sonları), 1–12 seçim, 40'a kadar eylem: yazma, geri silme, ileri silme, başka yazarın düzenlemesi, seçim ekleme.
   Her eylemden sonra metin, seçimler, işlem sayısı (+1 ya da 0), aralık sayısı ve yazar karşılaştırılıyor; sonunda
   günlük yeni bir tampona yeniden oynatılıyor ve `check_invariants` koşuyor.
-  - Yerelde (macOS arm64, release) 20.000 vaka yeşil. CI'da Linux ve Windows'ta release, 20× vaka (5.120) yeşil.
+  - Yerelde (macOS arm64, release) 20.000 vaka yeşil. CI'da Linux ve Windows'ta release, 20× vaka (5.120) yeşil
+    (dört koşuda da).
   - Testin işe yaradığını görmek için iki kasıtlı bozma denendi: imleç çapasını `Right` yapmak ve imleç–seçim
     birleştirme kuralını değiştirmek. İkisini de model testi ilk saniyede yakaladı.
-- **Fuzz hedefi:** `crates/kod_select/fuzz` (kendi çalışma alanı, nightly + cargo-fuzz). Baytları metin, seçim ve
-  eylem listesine çeviriyor, aynı modelle karşılaştırıyor. Yerelde 120 s: 228.580 koşu; CI'da (Linux) 60 s: 138.713 koşu;
-  bulgu yok. Küçültülmüş derlem 5,6 MB olduğu için depoya konmadı.
+- **Fuzz hedefi:** `crates/kod_select/fuzz` (kendi çalışma alanı; `rust-toolchain.toml` ile tarihli nightly
+  `nightly-2026-12-24`, cargo-fuzz 0.13.2). Baytları metin, seçim ve eylem listesine çeviriyor, aynı modelle
+  karşılaştırıyor. Yerelde 120 s: 228.580 koşu. CI'da (Linux) 60 s, dört koşuda 108.788–138.713 koşu. Bulgu yok.
+  Küçültülmüş derlem 5,6 MB olduğu için depoya konmadı.
+  - Lisans: `libfuzzer-sys` `(MIT OR Apache-2.0) AND NCSA`. plan/13'teki 24 Aralık kararıyla NCSA yalnız bu paket ve
+    yalnız fuzz çalışma alanında serbest; fuzz çalışma alanının kendi `deny.toml`'u var (S4 listesi + yalnız
+    `libfuzzer-sys` için istisna) ve CI orada da `cargo deny check` koşuyor (koşu 4'te yeşil).
+  - `fuzz/Cargo.lock` güncel; CI `cargo metadata --locked` ile denetliyor ve fuzz koşusundan sonra dosyanın
+    değişmediğine bakıyor (cargo-fuzz 0.13.2'de `--locked` yok).
 
 ## 3. Ölçüm
 
@@ -79,49 +95,55 @@ Dosyalar: `small` ~100 KB, `large` ~4 MB (~100 bin satır, kod benzeri, %5 çok 
 taşı). İmleçler satır sonlarına eşit aralıkla. 200 tuş yazma, sonra 200 geri silme; her tuş ayrı ölçüldü.
 Bütçe (plan/04 §5.1): ≤ 2 ms + imleç başına 10 µs (100 imleç: 2,99 ms; 1.000 imleç: 11,99 ms).
 
-p95, µs. İki CI koşusu, aynı kod (`kod_select` aynı; ikincisi zw4cd2'nin `kod_rope` değişikliğinden sonra `v3`'e
-yeniden tabanlandı). Release, tek iş parçacığı, 4 çekirdekli koşucular.
-- Koşu 1 (`27af1d7`, run 51659726018): Linux AMD EPYC 9V45, Windows AMD EPYC 9V74.
-- Koşu 2 (`3e233b5`, run 51661577304): Linux AMD EPYC 9V74, Windows AMD EPYC 7763.
+Dört CI koşusu; tabloların hepsi `spikes/c82jnn/logs/` altındaki dosyalardan. Release, tek iş parçacığı,
+4 çekirdekli koşucular. Commit sütunu PR dalındaki commit; CI'ın `GITHUB_SHA`'sı (makine dosyalarındaki `commit:`)
+GitHub'ın PR için kurduğu birleştirme (merge) commit'i, dalda yok.
 
-Koşu 1:
+| koşu | run | dal commit'i | birleştirme commit'i | Linux işlemcisi | Windows işlemcisi |
+|---|---|---|---|---|---|
+| 1 | 51659726018 | `fbef681` (sonra yeniden tabanlandı; `kod_select` ve betik `2c39efc` ile aynı) | `27af1d7` | AMD EPYC 9V45 | AMD EPYC 9V74 |
+| 2 | 51661577304 | `aa642da` | `3e233b5` | AMD EPYC 9V74 | AMD EPYC 7763 |
+| 3 | 51662349260 | `637c0d0` | `eba157a` | Intel Xeon Platinum 8573C | AMD EPYC 9V74 |
+| 4 | 51667128499 | `69860af` (inceleme düzeltmeleri: testler, fuzz çalışma alanı) | `6408dcf` | AMD EPYC 9V45 | AMD EPYC 7763 |
 
-| dosya | geçmiş | tuş | 10 imleç Linux | 10 imleç Windows | 100 imleç Linux | 100 imleç Windows | 1.000 imleç Linux | 1.000 imleç Windows |
-|---|---|---|---:|---:|---:|---:|---:|---:|
-| small | fresh | yazma | 100 | 130 | 1.024 | 1.298 | **16.325** | **20.241** |
-| small | fresh | geri silme | 101 | 140 | 1.338 | 1.900 | **22.197** | **25.750** |
-| small | edited | yazma | 128 | 181 | 1.032 | 1.380 | **16.588** | **20.703** |
-| small | edited | geri silme | 154 | 284 | 1.426 | 1.921 | **20.598** | **25.208** |
-| large | fresh | yazma | 124 | 166 | 2.222 | 1.760 | **18.474** | **25.221** |
-| large | fresh | geri silme | 137 | 182 | 1.609 | 2.224 | **25.025** | **30.519** |
-| large | edited | yazma | 166 | 232 | 1.458 | 2.543 | **22.107** | **26.506** |
-| large | edited | geri silme | 194 | 263 | 1.808 | **3.312** | **27.297** | **31.594** |
+Koşu başına p95 aralığı (µs) ve bütçeyi aşan ölçüm sayısı (her hücrede 8 senaryo):
 
-Koşu 2, 100 imleç (p95, µs; 10 imleçte en kötü 377 µs, 1.000 imleçte 21.105–39.513 µs, hepsi bütçenin üstünde):
+| koşu | 10 imleç Linux | 10 imleç Windows | 100 imleç Linux | 100 imleç Windows | 1.000 imleç Linux | 1.000 imleç Windows |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 100–194 | 130–284 | 1.024–2.222 | 1.298–**3.312** (1/8) | 16.325–27.297 (8/8) | 20.241–31.594 (8/8) |
+| 2 | 159–315 | 172–377 | 1.748–**3.706** (2/8) | 1.754–**3.459** (1/8) | 24.388–39.513 (8/8) | 21.105–37.916 (8/8) |
+| 3 | 136–320 | 165–532 | 1.701–**3.196** (1/8) | 1.712–**4.842** (3/8) | 18.678–33.874 (8/8) | 24.418–45.011 (8/8) |
+| 4 | 99–297 | 210–360 | 1.095–1.955 | 1.640–**3.494** (2/8) | 14.335–27.510 (8/8) | 20.376–58.723 (8/8) |
 
-| dosya | geçmiş | tuş | Linux | Windows |
-|---|---|---|---:|---:|
-| small | fresh | yazma | 1.760 | 1.754 |
-| small | fresh | geri silme | 2.258 | 2.355 |
-| small | edited | yazma | 1.748 | 1.768 |
-| small | edited | geri silme | 2.401 | 2.492 |
-| large | fresh | yazma | 2.434 | 2.139 |
-| large | fresh | geri silme | **3.130** | 2.804 |
-| large | edited | yazma | 2.523 | 2.476 |
-| large | edited | geri silme | **3.706** | **3.459** |
+100 imleç, senaryo başına p95 (µs; L = Linux, W = Windows; kalın: 2,99 ms bütçesinin üstünde):
 
-Kalın: bütçenin üstünde. 1 imleçte p95 her yerde 9–26 µs.
+| dosya | geçmiş | tuş | 1 L | 1 W | 2 L | 2 W | 3 L | 3 W | 4 L | 4 W |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| small | fresh | yazma | 1.024 | 1.298 | 1.760 | 1.754 | 1.701 | 1.712 | 1.098 | 1.640 |
+| small | fresh | geri silme | 1.338 | 1.900 | 2.258 | 2.355 | 2.140 | 2.279 | 1.399 | 2.979 |
+| small | edited | yazma | 1.032 | 1.380 | 1.748 | 1.768 | 1.725 | 1.953 | 1.095 | 1.772 |
+| small | edited | geri silme | 1.426 | 1.921 | 2.401 | 2.492 | 2.601 | 2.478 | 1.482 | 2.396 |
+| large | fresh | yazma | 2.222 | 1.760 | 2.434 | 2.139 | 2.201 | 2.349 | 1.400 | 2.140 |
+| large | fresh | geri silme | 1.609 | 2.224 | **3.130** | 2.804 | 2.757 | **3.201** | 1.955 | **3.051** |
+| large | edited | yazma | 1.458 | 2.543 | 2.522 | 2.476 | 2.588 | **4.842** | 1.538 | 2.602 |
+| large | edited | geri silme | 1.808 | **3.312** | **3.706** | **3.459** | **3.196** | **4.518** | 1.930 | **3.494** |
 
-**İki koşu arasındaki fark koşucu donanımı.** Komut sayıları iki koşuda bayt bayt aynı (§3.2); duvar saati ikinci
-koşuda ~1,5 kat yavaş, çünkü GitHub başka işlemcili makine verdi. 100 imleç bütçenin sınırında olduğu için, aynı kodla
-bir koşuda "bütçede", ötekinde "üstünde" çıkıyor. Bu yüzden karar komut sayısına ya da sahibin makinesindeki
-sakin bir koşuya dayanmalı, CI duvar saatine değil. Tam tablolar (p50, p95, en kötü) CI çıktısında ve
-`gh run download 51659726018 -R denizgolbas/faustian` ile alınan dosyalarda.
+1 imleçte p95 her yerde 9–26 µs. Tam tablolar (p50, p95, en kötü): `spikes/c82jnn/logs/run*/bench-*.md`.
+
+**Okuma.** 100 imleç bütçenin sınırında ve ücretsiz CI'da bütçe **güvenilir biçimde tutmuyor**: aynı kod, koşucunun
+işlemcisine göre 100 imleçte p95 1,02 ile 4,84 ms arasında. 64 ölçümün 10'u bütçenin üstünde; yazmada da (1/32),
+geri silmede daha sık (9/32), en çok 4 MB dosyada geri silmede (9/16). Komut sayıları dört koşuda aynı (±1, §3.2),
+yani koşular arasındaki fark kodda değil, koşucu donanımında. Aynı senaryoda en yavaş koşu en hızlısının Linux'ta
+1,69–2,05 katı, Windows'ta 1,30–1,96 katı (100 imleç). Bu yüzden karar komut sayısına ya da sahibin makinesindeki sakin bir
+koşuya dayanmalı, CI duvar saatine değil.
 
 Yerel (macOS arm64, Apple M serisi): makine yüklüydü (yük ortalaması 12–16, başka ajanlar çalışıyordu), sayılar
 gürültülü ve yalnız gösterge: 100 imleçte p95 1,5–6,9 ms, 1.000 imleçte 24–55 ms. Sakin makinede elle koşulmadı.
 
-### 3.2 Komut sayımı (Linux CI, valgrind 3.22 cachegrind, x86_64; iki koşuda aynı, ±1 komut)
+### 3.2 Komut sayımı (Linux CI, valgrind 3.22 cachegrind, x86_64)
+
+Dört koşuda aynı, bir satır dışında: `large edited 10 yazma` koşu 1'de 1.784.893, koşu 2–4'te 1.784.894 (bir komut fark).
+Çıktılar: `spikes/c82jnn/logs/run*/instructions.md`.
 
 Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve belirlenimci, fark / K = tuş başına komut.
 
@@ -131,17 +153,19 @@ Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve 
 | large | fresh | 10 | yazma | 1.263.595 | 126.359 |
 | large | fresh | 100 | yazma | 12.263.437 | 122.634 |
 | large | edited | 1 | yazma | 142.899 | 142.899 |
-| large | edited | 10 | yazma | 1.784.893 | 178.489 |
+| large | edited | 10 | yazma | 1.784.894 | 178.489 |
 | large | edited | 100 | yazma | 14.747.337 | 147.473 |
 | large | edited | 100 | geri silme | 18.818.397 | 188.183 |
 | large | edited | 1.000 | yazma (20 tuş) | 106.342.175 | 106.342 |
 
 İmleç başına maliyet imleç sayısıyla büyümüyor (106–188 bin): ölçekleme doğrusal. Sorun sabit çarpan: imleç başına
-~10–15 µs, bütçenin eğimi ise 10 µs.
+~10–48 µs (koşucuya göre), bütçenin eğimi ise 10 µs.
 
 ### 3.3 Süre nereye gidiyor (`examples/phases.rs`)
 
-~90 KB dosya, 100 tuş, tuş başına µs (Linux CI, koşu 1; koşu 2'de bütün sütunlar ~1,5 kat, oranlar aynı):
+~90 KB dosya, 100 tuş, tuş başına µs (Linux CI, koşu 1). Örnek `insert_at_selections`'ı çağırmıyor, onun adımlarını
+ayrı ayrı yeniden yapıp her birini ölçüyor; son sütun düz bir rope üzerinde ayrı bir döngü. Aşağıdaki yüzdeler bu
+yüzden tahmin; ama sekiz ölçümde (dört koşu × iki işletim sistemi) aynı çıkıyor.
 
 | imleç | seçimleri çöz | `Buffer::edit` | yeni imleçleri çapala | yalnız N × `Rope::replace` |
 |---:|---:|---:|---:|---:|
@@ -150,19 +174,25 @@ Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve 
 | 100 | 23,0 | 670,4 | 54,5 | 424,9 |
 | 1.000 | 277,6 | 8.031,1 | 713,1 | 4.191,7 |
 
-- `kod_select`'in kendi payı (çözme + çapalama) ~%10. Sürenin ~%90'ı `kod_text`'in `Buffer::edit`'inde.
-- Onun da yarısından fazlası `kod_rope`: `apply_edits` her aralık için ayrı bir `Rope::replace` çağırıyor ve her
-  çağrı ağacı önek dilimi + sonek olarak yeniden kuruyor (O(log n), ama ~4 µs sabit). Windows'ta oran aynı.
+- 100 imleçte `kod_select`'in kendi payı (çözme + çapalama) sekiz ölçümde %9–10. Sürenin %90–91'i `kod_text`'in
+  `Buffer::edit`'inde.
+- Aynı sayıda düz `Rope::replace`, `Buffer::edit`'in süresinin %61–69'u kadar tutuyor: `apply_edits` her aralık için
+  ayrı bir `Rope::replace` çağırıyor ve her çağrı ağacı önek dilimi + sonek olarak yeniden kuruyor (O(log n), ama
+  ~4 µs sabit).
 - Her tuşta her imleç yeni bir fragment açıyor (100 imleç × 100 tuş = 10.101 fragment); ardışık yazma aynı
   fragmenta eklenmiyor.
 
 ## 4. plan/09 bütçeleriyle karşılaştırma
 
+Dört CI koşusunun hepsi (§3.1):
+
 - **B4a (yazma, CPU, giriş → GPU'ya gönderim, p95 ≤ 2 ms, tek imleç):** çekirdeğin payı 1 imleçte p95 9–26 µs
-  (Linux/Windows CI), bütçenin %1'inden az. Kalan pay görüntü ve çizimin.
-- **04 §5.1 çoklu imleç bütçesi (≤ 2 ms + 10 µs/imleç):** 10 imleçte rahat (en kötü p95 0,38 ms / bütçe 2,09 ms).
-  100 imleçte sınırda: yazma her koşuda bütçede (en kötü 2,52 ms), 4 MB dosyada geri silme 8 ölçümün 4'ünde
-  üstünde (en kötü 3,71 ms / 2,99 ms). 1.000 imleçte her yerde 1,4–3,3 kat üstünde.
+  (Linux/Windows CI), bütçenin en çok %1,3'ü. Kalan pay görüntü ve çizimin.
+- **04 §5.1 çoklu imleç bütçesi (≤ 2 ms + 10 µs/imleç):**
+  - 10 imleç: her koşuda rahat (en kötü p95 0,53 ms / bütçe 2,09 ms).
+  - 100 imleç: **tutmuyor.** p95 1,02–4,84 ms; 64 ölçümün 10'u 2,99 ms'nin üstünde (yazma 1/32, en kötü 4,84 ms;
+    geri silme 9/32, en kötü 4,52 ms).
+  - 1.000 imleç: 64 ölçümün hepsinde üstünde, 1,2–4,9 kat (14,3–58,7 ms / 11,99 ms).
 - **Hedefte "≤ 3 ms on R-mac":** R-mac yok (plan/13, 24 Aralık sahip kararı). Bu CI koşucuları R-mac'in yerini
   tutmaz: x86 sunucu işlemcisi, paylaşımlı makine.
 - **B20 (100 bin satırlık dosyada 1.000 hunk ile tuş, ≤ 0,05 ms):** burada ölçülmedi (hunk defteri bu işte yok).
@@ -172,7 +202,7 @@ Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve 
 - **Gerçek geri alma:** mnn733'ün ilk PR'ında her `Buffer::edit` kendi tek işlemlik işlemi (transaction) olacak
   (koordinatörün notu). Yani 100 imleçli tuş zaten tek adım; bu PR o birleşmeden önce girerse, birleşince 100 imleçli
   tuşu tek `undo` ile geri alan bir test eklenmeli. O PR önce girerse bu PR yeniden tabanlanıp test eklenecek.
-- **1.000 imleç bütçesi ve Windows'taki 100 imleç köşesi için** (z68jk3 ve `kod_text`/`kod_rope` sahiplerine,
+- **1.000 imleç bütçesi ve 100 imleçteki aşımlar için** (z68jk3 ve `kod_text`/`kod_rope` sahiplerine,
   bu PR'da yapılmadı):
   1. `apply_edits`'te görünür ve silinmiş rope'ları N ayrı `replace` yerine tek geçişte kurmak (fragment geçişi zaten
      tek geçiş). Ölçülen sürenin yarısından fazlası burada.
@@ -191,10 +221,14 @@ KOD_TEXT_CASES_X=20 cargo test --release -p kod_select           # 5.120 model v
 cargo bench -p kod_select --bench multi_cursor                     # duvar saati, Markdown tablo
 cargo run --release -p kod_select --example phases                 # süre dağılımı
 scripts/instr-multi-cursor.sh                                      # komut sayımı (Linux, valgrind)
-cd crates/kod_select/fuzz && cargo +nightly fuzz run multi_cursor -- -max_total_time=60
+cd crates/kod_select/fuzz && cargo fuzz run multi_cursor -- -max_total_time=60   # tarihli nightly, kendi toolchain dosyası
+cd crates/kod_select/fuzz && cargo deny check                                      # fuzz çalışma alanının kendi deny.toml'u
 ```
 
-CI: `.github/workflows/s4-kod-select.yml` (Linux ve Windows; komut sayımı ve fuzz yalnız Linux).
+CI: `.github/workflows/s4-kod-select.yml` (Linux ve Windows; komut sayımı, fuzz ve fuzz çalışma alanının
+`cargo deny`'ı yalnız Linux). Koşu çıktıları: `spikes/c82jnn/logs/run<N>-<run id>/`; sayıları bu dosyalardan
+çıkarmak için bir betik kullanıldı, depoya konmadı.
 
 Lisans: yeni bağımlılık yalnız `proptest` (dev, MIT/Apache-2.0, `kod_text` ile aynı sürüm) ve fuzz çalışma alanında
-`libfuzzer-sys` (MIT/Apache-2.0/NCSA, S4 çalışma alanının dışında). GPL kod yok; `cargo deny check` yeşil.
+`libfuzzer-sys` (`(MIT OR Apache-2.0) AND NCSA`; plan/13 kararıyla yalnız fuzz çalışma alanında serbest). GPL kod yok;
+`cargo deny check` S4 çalışma alanında da fuzz çalışma alanında da yeşil.

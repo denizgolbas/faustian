@@ -1,0 +1,5 @@
+runner: windows-2025 (Windows X64)
+commit: eba157a08911d2ea1ffbae70c6bd443299d0570b
+rustc 1.100.1 (20ddd0171 2026-11-25)
+AMD EPYC 9V74 80-Core Processor                
+4
