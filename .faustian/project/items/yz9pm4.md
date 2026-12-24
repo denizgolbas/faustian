@@ -9,9 +9,9 @@ blockedBy: [k4asqg, 0mf43w]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
-account: claude-retrocket
+updated: 2026-12-24T10:59:21Z
+rev: 5
+account: claude-altay-ea-claude
 effort: medium
 mode: plan
 model: opus
@@ -25,7 +25,7 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: medium` · `mode: plan`
-- Hesap: `claude-retrocket` (retrocket)
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude). Tur 4f: retrocket haftalık sınırda, P0/D/P1 işleri ondan alındı.
 - Gözden geçiren: sahip (karar maddesi; ajan yalnız karar özetini hazırlar).
 - Kip notu: plan: yalnız okur ve rapor yazar, dosya değiştirmez.
 - İş türü: bağımlı

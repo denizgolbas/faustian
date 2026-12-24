@@ -9,9 +9,9 @@ blockedBy: [yf99c9, p6ps4v, 3d71k6, orm6oj]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:07:40Z
-rev: 5
-account: claude-retrocket
+updated: 2026-12-24T10:59:21Z
+rev: 6
+account: claude-altay-ea-claude
 effort: high
 mode: auto
 model: sonnet
@@ -33,7 +33,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: high` · `mode: auto`
-- Hesap: `claude-retrocket` (retrocket)
+- Hesap: `claude-altay-ea-claude` (Altay EA Claude). Tur 4f: retrocket haftalık sınırda, P0/D/P1 işleri ondan alındı.
 - Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı

@@ -9,13 +9,13 @@ blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
-account: claude-retrocket
+updated: 2026-12-24T10:59:21Z
+rev: 3
+account: claude-ravenboard
 effort: high
 mode: auto
 model: opus
-reviewAccount: claude-ravenboard
+reviewAccount: claude-altay-ea-claude
 reviewModel: sonnet
 size: M
 tool: claude
@@ -30,8 +30,8 @@ Kaynak: üst madde (63sd4d); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: auto`
-- Hesap: `claude-retrocket` (retrocket)
-- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
+- Hesap: `claude-ravenboard` (Altay Gmail). Tur 4f: retrocket haftalık sınırda, P0/D/P1 işleri ondan alındı.
+- Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-altay-ea-claude` (Altay EA Claude); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — Deneme S1 alt işleri
 - Önce bitmesi gerekenler: GPUI sürümünü sabitle; 6 hedefte merhaba pence… (gnqk3g)

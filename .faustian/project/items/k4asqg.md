@@ -8,9 +8,9 @@ flags: [opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
-account: claude-retrocket
+updated: 2026-12-24T10:59:21Z
+rev: 5
+account: claude-ravenbord
 effort: high
 mode: acceptEdits
 model: opus
@@ -26,7 +26,7 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: opus` (Opus 5.5) · `effort: high` · `mode: acceptEdits`
-- Hesap: `claude-retrocket` (retrocket)
+- Hesap: `claude-ravenbord` (ravenbord). Tur 4f: retrocket haftalık sınırda, P0/D/P1 işleri ondan alındı.
 - Gözden geçiren: `sonnet` (Sonnet 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımsız

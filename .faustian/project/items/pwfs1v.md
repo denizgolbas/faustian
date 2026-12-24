@@ -8,9 +8,9 @@ flags: [p1, ui]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:01:40Z
-rev: 6
-account: claude-retrocket
+updated: 2026-12-24T10:59:21Z
+rev: 7
+account: claude-ravenbord
 effort: medium
 mode: plan
 model: opus
@@ -36,7 +36,7 @@ Tur 3'te bölündü: alt işlerin her biri ayrı bir alt madde oldu (4 madde), b
 ## Atama
 
 - Kapsayıcı: kendi işi yok, 4 alt madde ayrı ayrı atandı.
-- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-retrocket` (retrocket). Yalnız alt madde eklemek için.
+- Planlayıcı alanları: `tool: claude`, `model: opus` (Opus 5.5), `effort: medium`, `mode: plan`, `account: claude-ravenbord` (ravenbord). Yalnız alt madde eklemek için.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

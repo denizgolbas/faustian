@@ -9,9 +9,9 @@ blockedBy: [srgfc4, m9wvsn, 63d8g9, nn6yff, g3y7t7, 6ywhky, d8514d]
 createdBy: agent Kayıkçı Nuri
 draft: true
 created: 2026-12-24T09:42:41Z
-updated: 2026-12-24T10:58:00Z
-rev: 6
-account: claude-retrocket
+updated: 2026-12-24T10:59:21Z
+rev: 7
+account: claude-ravenbord
 effort: medium
 mode: auto
 model: sonnet
@@ -27,7 +27,7 @@ Kaynak: plan/16-sahip-istekleri-beta22-tr.md (v2 beta.22'de yapılan sahip istek
 ## Atama
 
 - Araç ve model: `tool: claude` · `model: sonnet` (Sonnet 5.5) · `effort: medium` · `mode: auto`
-- Hesap: `claude-retrocket` (retrocket)
+- Hesap: `claude-ravenbord` (ravenbord). Tur 4f: retrocket haftalık sınırda, P0/D/P1 işleri ondan alındı.
 - Gözden geçiren: `opus` (Opus 5.5) · `claude-ravenboard` (Altay Gmail); yazandan farklı model ve hesap.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
