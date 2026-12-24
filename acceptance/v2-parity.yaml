@@ -6,6 +6,10 @@ surum: 1
 v2_kaynak: "v2.0.0-beta.21 + main (beta.22 adayı) + açık PR #103 #108 #109 #110 #111 + birleşmiş #77 #107"
 denetim_tarihi: "2026-12-24"
 # cli: editörsüz karşılığı (plan/13 editörsüz kararı); cli_durum: var | yeni-madde <id> | istisna (gerekçe cli alanında).
+# Şema ve denetim: crates/faustian-parity (CI: .github/workflows/v2-parity.yml). Ayrıntı: acceptance/README.md.
+#   faz: P0–P5 | CLI · tur4_bulgu: var | kismi-olcut-eklendi | eksik-yeni-madde | t09-eklendi · durum: kirmizi | yesil | birakildi
+#   cli zorunlu; cli_durum: istisna ise cli "İSTİSNA: <gerekçe>". maddeler boşsa sahip_karari_bekliyor zorunlu.
+#   durum: birakildi ise birakma: {sahip, tarih, gerekce}. plan/01 başlıkları → satırlar: acceptance/v2-parity-envanter.yaml.
 satirlar:
   - id: SOH-01
     alan: "Sohbet"
@@ -1195,6 +1199,41 @@ satirlar:
     cli: "faustian import vscode"
     cli_durum: "var"
     durum: kirmizi
+  - id: KOD-11
+    alan: "Kod/editör"
+    ozellik: "Kod alanında üçüncü taraf VS Code eklentileri (dil paketleri, temalar, linter'lar); v3.0'da eklenti sistemi yok, yerine yerleşik dil desteği ve ayar / tuş / tema içe aktarma"
+    kaynak: "01 §3.3; 06 özet 2–3; 00 §1 Eklentiler"
+    maddeler: [nxx60h, 11vxf7]
+    faz: P3
+    denetim: "madde ölçütü"
+    tur4_bulgu: t09-eklendi
+    cli: "İSTİSNA: eklenti yok; içe aktarma `faustian import vscode` (KOD-10)"
+    cli_durum: "istisna"
+    durum: kirmizi
+  - id: KOD-12
+    alan: "Kod/editör"
+    ozellik: "Not defterleri (.ipynb): v2'de Kod alanında VS Code'dan bedava açılıyordu"
+    kaynak: "01 §3.13"
+    maddeler: []
+    faz: P3
+    denetim: "sahip kararı"
+    tur4_bulgu: t09-eklendi
+    cli: "İSTİSNA: görsel editör özelliği; CLI karşılığı yok"
+    cli_durum: "istisna"
+    sahip_karari_bekliyor: "01 §3.13 bırakmayı öneriyor (Faustian'ın kendi kodu kullanmıyor); salt okunur .ipynb görüntüleyici PDF/tablo görüntüleyicilerinin yanına sonra eklenebilir. Bağlı madde yok."
+    durum: kirmizi
+  - id: KOD-13
+    alan: "Kod/editör"
+    ozellik: "Hata ayıklayıcı (debug): v2'de Kod alanında VS Code'dan bedava geliyordu"
+    kaynak: "01 §3.14; 06 özet 2"
+    maddeler: []
+    faz: P3
+    denetim: "sahip kararı"
+    tur4_bulgu: t09-eklendi
+    cli: "İSTİSNA: görsel editör özelliği; CLI karşılığı yok"
+    cli_durum: "istisna"
+    sahip_karari_bekliyor: "Plan çelişkili: 01 §3.14 bırakmayı öneriyor, 06 özet 2 ise yerleşik DAP istemcisi diyor. DAP için madde yok."
+    durum: kirmizi
   - id: GNC-01
     alan: "Güncelleme/yayın"
     ozellik: "Yeni sürüm bildirimi; kanal (beta / kararlı); 6 saatte bir denetim; elle denetim"
@@ -1536,6 +1575,17 @@ satirlar:
     cli: "faustian settings get crash.send"
     cli_durum: "var"
     durum: kirmizi
+  - id: AYR-09
+    alan: "Ayarlar/i18n"
+    ozellik: "Pencere: yerel menüler, başlık çubuğu, proje başına bir pencere, çoklu pencere, pencere durumunun geri gelmesi"
+    kaynak: "01 §3.17, §6.1"
+    maddeler: [pwfs1v, qcvmj2, ydm9g7]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: t09-eklendi
+    cli: "İSTİSNA: pencere, menüler ve pencere durumu pencereli uygulamaya aittir"
+    cli_durum: "istisna"
+    durum: kirmizi
   - id: ERS-01
     alan: "Erişilebilirlik"
     ozellik: "Ekran okuyucu ağacı (v2'de VS Code'dan bedava geliyordu)"
@@ -1872,7 +1922,7 @@ satirlar:
     ozellik: "Docker eklentilerini kur (VS Code Docker eklentisi)"
     kaynak: "komut docker.installExtensions"
     maddeler: [by65mt]
-    faz: 
+    faz: P2
     denetim: "Sahip kararı (24 Aralık 2026): komut kalkar, yerini yerleşik Docker sayfası (by65mt) alır; eklentinin işlevleri o sayfada ve `faustian docker` komutunda"
     tur4_bulgu: eksik-yeni-madde
     cli: "İSTİSNA: v3'te VS Code eklentisi yok"
@@ -1883,7 +1933,7 @@ satirlar:
     ozellik: "Log ve incelemede sırlar gizlenir"
     kaynak: "2.0-b1 (docker/redact.js)"
     maddeler: [zzkypd]
-    faz: 
+    faz: P2
     denetim: "v2-test: docker"
     tur4_bulgu: kismi-olcut-eklendi
     cli: "faustian docker logs/inspect (sırlar gizli)"
@@ -1894,7 +1944,7 @@ satirlar:
     ozellik: "Docker bölümü açık / kapalı (docker.enabled)"
     kaynak: "ayar"
     maddeler: [zzkypd]
-    faz: 
+    faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
     cli: "faustian settings set docker.enabled"
@@ -1938,7 +1988,7 @@ satirlar:
     ozellik: "Maddenin worktree'sini aç (projects.openWorktree)"
     kaynak: "komut"
     maddeler: [frab1w]
-    faz: 
+    faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
     cli: "faustian worktree open <id>"
