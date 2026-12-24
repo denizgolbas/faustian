@@ -1,24 +1,25 @@
 {
   "chrome": "Chrome/159.0.8154.113",
   "clicked": {
-    "line": "- link \"Blink\" [ref=e3175]",
-    "ref": "e3175",
+    "line": "- link \"Blink\" [ref=e3174]",
+    "ref": "e3174",
     "x": 878.34375,
     "y": 356.984375
   },
+  "load_avg": "{ 100.14 119.78 147.77 }",
   "ms": {
-    "click_call": 4894.8,
-    "click_to_first_frame": 6.8,
-    "click_to_next_load": 8491.3,
-    "launch_to_first_reply": 23937.6,
-    "navigate_to_load": 6098.7,
-    "new_context_page": 14370.9,
-    "read_page_1": 6703.6,
-    "read_page_2": 3278.5
+    "click_call": 2505.7,
+    "click_released_to_first_frame": 22.0,
+    "click_to_next_load": 4017.0,
+    "launch_to_first_reply": 15143.3,
+    "navigate_to_load": 4308.2,
+    "new_context_page": 8778.3,
+    "read_page_1": 4220.1,
+    "read_page_2": 459.3
   },
   "outline_1": {
     "ax_nodes": 8079,
-    "bytes": 101813,
+    "bytes": 101811,
     "lines": 2658,
     "refs": 1567
   },
@@ -29,14 +30,14 @@
     "refs": 364
   },
   "rss_mib": {
-    "before_click": 1130,
-    "end": 1169
+    "before_click": 1174,
+    "end": 1158
   },
   "screencast": {
-    "avg_frame_bytes": 105575,
-    "frames": 45,
-    "jpeg_bytes": 4750898,
-    "span_ms": 31497.2
+    "avg_frame_bytes": 105872,
+    "frames": 39,
+    "jpeg_bytes": 4129039,
+    "span_ms": 15548.6
   },
   "url": "https://en.wikipedia.org/wiki/Chromium_(web_browser)",
   "url_after": "https://en.wikipedia.org/wiki/Blink_(browser_engine)"

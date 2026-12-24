@@ -41,8 +41,8 @@ fn main() -> Res<()> {
     let frames: Arc<Mutex<Vec<Frame>>> = Arc::default();
     let f2 = Arc::clone(&frames);
     let cast = p.screencast(1280, 800, move |f| f2.lock().unwrap().push(f))?;
-    // The cast's clock starts now; marks below use the same base.
-    let cast_start = Instant::now();
+    // Marks below are `Instant`s; frames carry the `Instant` they arrived, so both share one clock.
+    let cast_start = cast.start;
 
     let t = Instant::now();
     p.navigate(url, Duration::from_secs(30))?;
@@ -68,10 +68,13 @@ fn main() -> Res<()> {
 
     let rss_before_click = b.rss_kib();
     let load = p.events("Page.loadEventFired");
-    let click_at = cast_start.elapsed();
     let t = Instant::now();
     let pt = p.click(&r)?;
     let click_call = t.elapsed();
+    // `click` returns after Chrome acknowledged mouseReleased; frames before this (including the
+    // hover paint from mouseMoved) are not the click's.
+    let clicked = Instant::now();
+    let click_at = clicked - cast_start;
     load.recv_timeout(Duration::from_secs(30))
         .map_err(|_| "the click did not load a page")?;
     let click_to_load = t.elapsed();
@@ -90,8 +93,8 @@ fn main() -> Res<()> {
     let frames = std::mem::take(&mut *frames.lock().unwrap());
     let first_after_click = frames
         .iter()
-        .find(|f| f.at > click_at)
-        .map(|f| ms(f.at - click_at));
+        .find(|f| f.received > clicked)
+        .map(|f| ms(f.received - clicked));
     let mut html_frames = Vec::new();
     for (i, f) in frames.iter().enumerate() {
         fs::write(out.join(format!("frames/{i:04}.jpg")), &f.jpeg)?;
@@ -105,13 +108,14 @@ fn main() -> Res<()> {
 
     let report = json!({
         "chrome": version,
+        "load_avg": load_avg(),
         "url": url, "clicked": { "ref": r, "line": line.trim(), "x": pt.x, "y": pt.y }, "url_after": url2,
         "ms": {
             "launch_to_first_reply": ms(launch), "new_context_page": ms(new_page),
             "navigate_to_load": ms(navigate),
             "read_page_1": ms(outline1), "read_page_2": ms(outline2),
             "click_call": ms(click_call), "click_to_next_load": ms(click_to_load),
-            "click_to_first_frame": first_after_click,
+            "click_released_to_first_frame": first_after_click,
         },
         "outline_1": { "ax_nodes": o1.nodes, "refs": o1.refs, "bytes": o1.text.len(), "lines": o1.text.lines().count() },
         "outline_2": { "ax_nodes": o2.nodes, "refs": o2.refs, "bytes": o2.text.len(), "lines": o2.text.lines().count() },
@@ -135,6 +139,22 @@ fn main() -> Res<()> {
     Ok(())
 }
 
+fn load_avg() -> String {
+    std::process::Command::new("sysctl")
+        .args(["-n", "vm.loadavg"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
 /// A page that replays the stream at its own pace, the way the preview would show it live.
 fn viewer(frames: &[serde_json::Value], url: &str, r: &str, click_at: Duration) -> String {
     format!(
@@ -145,7 +165,11 @@ fn viewer(frames: &[serde_json::Value], url: &str, r: &str, click_at: Duration) 
 <script>const F={frames};let k=0;const i=document.getElementById('i'),s=document.getElementById('s');
 function show(){{const f=F[k];i.src=f.src;s.textContent='kare '+(k+1)+'/'+F.length+' · '+f.t+' ms';
 const n=F[k+1];k=(k+1)%F.length;setTimeout(show,n?Math.max(16,n.t-f.t):1500)}}if(F.length)show();</script>"#,
+        url = esc(url),
+        r = esc(r),
         click = ms(click_at),
-        frames = serde_json::to_string(frames).unwrap_or_else(|_| "[]".into()),
+        frames = serde_json::to_string(frames)
+            .unwrap_or_else(|_| "[]".into())
+            .replace("</", "<\\/"),
     )
 }

@@ -270,9 +270,35 @@ mod tests {
     }
 
     #[test]
-    fn call_writes_nul_framed_json_and_fails_when_closed() {
+    fn call_writes_nul_framed_json() {
         let out = Arc::new(Mutex::new(Vec::new()));
-        let cdp = Cdp::new(Cursor::new(Vec::new()), Sink(Arc::clone(&out)));
+        // A reader that stays open and never answers: the call times out, the bytes stay.
+        let (r, _w) = std::io::pipe().unwrap();
+        let cdp = Cdp::new(r, Sink(Arc::clone(&out)));
+        let e = cdp.call_within(
+            Some("S1"),
+            "Page.navigate",
+            json!({ "url": "https://example.com/" }),
+            Duration::from_millis(100),
+        );
+        assert_eq!(e, Err(CdpError::Timeout("Page.navigate".into())));
+        let bytes = out.lock().unwrap().clone();
+        assert_eq!(bytes.last(), Some(&0), "each message ends with NUL");
+        assert_eq!(
+            bytes.iter().filter(|b| **b == 0).count(),
+            1,
+            "exactly one message"
+        );
+        let msg: Value = serde_json::from_slice(&bytes[..bytes.len() - 1]).unwrap();
+        assert_eq!(msg["id"], 1);
+        assert_eq!(msg["method"], "Page.navigate");
+        assert_eq!(msg["sessionId"], "S1");
+        assert_eq!(msg["params"]["url"], "https://example.com/");
+    }
+
+    #[test]
+    fn call_fails_when_closed() {
+        let cdp = Cdp::new(Cursor::new(Vec::new()), Sink(Arc::default()));
         // The empty reader closes at once, so the call ends with Closed, not a timeout.
         thread::sleep(Duration::from_millis(50));
         assert_eq!(

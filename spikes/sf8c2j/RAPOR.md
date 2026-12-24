@@ -17,8 +17,8 @@ verebilir mi?
   "Chromium" → "Blink" makalesi).
 - `Page.startScreencast` boyandıkça JPEG kareleri gönderiyor; kareler kaydedilip bir HTML'de
   oynatıldı. **Canlı v3 önizleme yüzeyi henüz yok**, bu yüzden ikinci kabul maddesi yarım (aşağıda).
-- Tarayıcı başsız ve geçici profille çalıştı; ölçüm boyunca ön plandaki uygulama bir kez bile bu Chrome
-  olmadı (`olcum/on-uygulama.log`).
+- Tarayıcı başsız ve geçici profille çalıştı. Son ölçüm koşusunun tamamında (iki sayfa, 17:57:12–17:58:31,
+  saniyede bir, zaman damgalı `olcum/on-uygulama.log`) ön plandaki uygulama bir kez bile bu Chrome olmadı.
 
 ## Ne yapıldı
 
@@ -32,9 +32,11 @@ verebilir mi?
 | Ref | `e` + `backendDOMNodeId`. Tablo tutmaya gerek yok, ref düğümü doğrudan adlar. |
 | `click_element` | Ref'in okunduğu belge hâlâ aynı mı (ana çerçevenin `loaderId`'si), düğüm hâlâ bağlı mı (`isConnected`) → `DOM.scrollIntoViewIfNeeded` → `DOM.getContentQuads` ortası → `Input.dispatchMouseEvent` moved/pressed/released. Gerçek bir fare tıklaması gibi isabet testinden geçer. |
 | `screenshot_page` | `Page.captureScreenshot` JPEG. |
-| Ekran akışı | `Page.startScreencast` (JPEG q70, en çok 1280×800), her kareye `screencastFrameAck`; kareler bir geri çağırmaya verilir (hub bunu uygulamaya yollar). |
+| Ekran akışı | `Page.startScreencast` (JPEG q70, en çok 1280×800), her kareye `screencastFrameAck`; kareler bir geri çağırmaya verilir (hub bunu uygulamaya yollar). Her kare geldiği `Instant`'ı taşır, akışın başlangıcı `Screencast::start`'ta; çağıranın işaretleri aynı saatle karşılaştırılır. |
+| Temizlik | `Page` düşünce sekmesini kapatır (`Target.closeTarget`) ve bağlamını atar (`Target.disposeBrowserContext`); `Browser` düşünce Chrome kapanır ve geçici profil silinir. |
 
-Testler: 4 birim testi (taşıma: yanıt/hata/olay yönlendirme, oturum süzme; taslak biçimi; ref ayrıştırma),
+Testler: 5 birim testi (taşıma: NUL ile ayrılmış istek biçimi, yanıt/hata/olay yönlendirme, oturum süzme,
+kapanınca hata; taslak biçimi; ref ayrıştırma),
 1 canlı test (`tests/live.rs`: yerel HTTP sunucusu, sayaç düğmesine iki tıklama, bağlantıyla ikinci
 sayfa, bayat ref reddi, akışta kare, JPEG ekran görüntüsü). Chromium yoksa canlı test not düşüp geçer.
 `cargo fmt --check`, `cargo clippy -D warnings`, `cargo deny check` temiz.
@@ -42,24 +44,30 @@ sayfa, bayat ref reddi, akışta kare, JPEG ekran görüntüsü). Chromium yoksa
 ## Ölçümler
 
 **Uyarı: sayılar yük altında alındı.** Ölçüm sırasında makinede başka ajanların derlemeleri vardı, yük
-ortalaması 10 çekirdekte **~150–180** (`olcum/yuk.txt`). Süreler bu yüzden boş bir makinedekinin kat kat
+ortalaması 10 çekirdekte **~100–110** (koşu başına `olcum/*/olcum.json` → `load_avg`, `olcum/yuk.txt`). Süreler bu yüzden boş bir makinedekinin kat kat
 üstünde; mutlak süre olarak kullanılmamalı. Boyutlar, sayılar ve bellek yükten etkilenmez.
 
 Chrome 159.0.8154.113, macOS (Apple Silicon), `cargo run --release --bin s7`.
 
 | | example.com → iana.org | Wikipedia "Chromium" → "Blink" |
 |---|---|---|
-| Başlatma → ilk yanıt | 37,2 s | 23,9 s |
-| Yeni bağlam + sayfa | 12,9 s | 14,4 s |
-| Gezinme → load | 3,6 s | 6,1 s |
-| `read_page` 1 (süre) | 1,9 s | 6,7 s |
-| `read_page` 1: AX düğümü / satır / ref / bayt | 38 / 13 / 7 / 1.511 | 8.079 / 2.658 / 1.567 / 101.813 |
-| `click_element` çağrısı | 2,1 s | 4,9 s |
-| Tıklama → sonraki sayfa load | 8,6 s | 8,5 s |
-| Tıklama → akıştaki ilk kare | 2,0 s | 7 ms |
+| Başlatma → ilk yanıt | 10,1 s | 15,1 s |
+| Yeni bağlam + sayfa | 5,0 s | 8,8 s |
+| Gezinme → load | 3,3 s | 4,3 s |
+| `read_page` 1 (süre) | 1,4 s | 4,2 s |
+| `read_page` 1: AX düğümü / satır / ref / bayt | 38 / 13 / 7 / 1.511 | 8.079 / 2.658 / 1.567 / 101.811 |
+| `click_element` çağrısı | 1,2 s | 2,5 s |
+| Tıklama → sonraki sayfa load | 4,3 s | 4,0 s |
+| mouseReleased onayı → akıştaki ilk kare | 117 ms | 22 ms |
 | `read_page` 2: satır / ref / bayt | 102 / 88 / 3.965 | 497 / 364 / 19.334 |
-| Akış: kare / süre / ort. kare | 8 / 17 s / 48,6 KB | 45 / 31,5 s / 105,6 KB |
-| Chrome süreç ağacı RSS (sonda) | 1.074 MiB | 1.169 MiB |
+| Akış: kare / süre / ort. kare | 9 / 10,8 s / 50,1 KB | 39 / 15,5 s / 105,9 KB |
+| Chrome süreç ağacı RSS (sonda) | 1.224 MiB | 1.158 MiB |
+
+"mouseReleased onayı → ilk kare": `click_element` Chrome'un mouseReleased'ı onaylamasıyla döner; sayaç
+oradan başlar, aynı saatle damgalanmış ilk kareye kadar. Bu, tıklamanın **ilk boyamasıdır** (bağlantının
+basılı görünümü, odak halkası ya da yeni sayfa); sayfa yüklemesi değil. mouseMoved'ın üzerine gelme boyaması
+ve tıklamadan önceki kareler sayılmaz. (İlk sürümde iki işaret farklı saatlerdeydi ve tıklamadan önceki
+kareler de sayılabiliyordu; o sayılar atıldı.)
 
 Aynı koşunun yüksüz bir tekrarı bu raporda yok. Bir ön deneme 3 başlatmadan birinde 40 s içinde yanıt
 alamadı (yük 370 iken); başlatma beklemesi bu yüzden 120 s yapıldı.
@@ -78,21 +86,24 @@ alamadı (yük 370 iken); başlatma beklemesi bu yüzden 120 s yapıldı.
 3. **Büyük sayfanın taslağı büyük.** Wikipedia makalesi ~100 KB / 2.658 satır / 1.567 ref. Bir ajan
    bağlamı için çok. v2'de de benzer; ürün için öneri: kesme sınırı + "devamı" sayfalaması, ya da yalnız
    görünür alan / etkileşimli öğeler kipi.
-4. **Akış boyamaya bağlı.** Kareler yalnız sayfa boyandıkça geliyor (example.com 17 s'de 8 kare; durgun
-   sayfa kare üretmiyor), bu bant genişliği için iyi. Kare ortalama 50–105 KB (JPEG q70, 1280×800);
+4. **Akış boyamaya bağlı.** Kareler yalnız sayfa boyandıkça geliyor (example.com 10,8 s'de 9 kare; durgun
+   sayfa kare üretmiyor), bu bant genişliği için iyi. Kare ortalama 50–106 KB (JPEG q70, 1280×800);
    sürekli kayan bir sayfada 60 fps ≈ 3–6 MB/s olur, önizleme küçükse `maxWidth/maxHeight` düşürülmeli.
 5. **Bellek.** Başsız Chrome süreç ağacı ~1,0–1,2 GiB RSS (paylaşılan sayfalar dahil, `ps` toplamı;
    gerçek ek yük daha az). S12 düzeneğiyle yüksüz ölçülmeli.
 6. **Başsızken ekrana çıkmıyor.** Chrome `--headless` iken LaunchServices'e ön plan uygulaması olarak
-   kaydolmuyor; Dock simgesi ve pencere yok. Ölçüm boyunca saniyede bir alınan ön plan uygulaması hiç bu
-   Chrome olmadı.
+   kaydolmuyor; Dock simgesi ve pencere yok. Son ölçüm koşusu boyunca (iki sayfa da, 17:57:12–17:58:31)
+   saniyede bir zaman damgasıyla alınan ön plan uygulaması hiç bu Chrome olmadı: 53 örneğin hepsi
+   sahibin kendi uygulaması (`olcum/on-uygulama.log`, `olcum/yuk.txt` ile karşılaştırılabilir). Canlı
+   test (`tests/live.rs`) için ayrıca bir ön plan kaydı tutulmadı.
 
 ## Kabul maddeleri
 
 - [x] **İki araç gerçek bir sayfada çalışıyor.** `read_page` ve `click_element`, example.com ve
   Wikipedia'da; çıktı `olcum/example/`, `olcum/wiki/` (`outline-1/2.txt`, `olcum.json`, `son.jpg`).
-- [ ] **Ekran görüntüsü akışı önizlemede görünüyor.** Yarım: akış çalışıyor ve kareler alınıyor; kaydı
-  `olcum/example/onizleme.html` önizleme panelinde kendi zamanlamasıyla oynatıyor. Ama karelerin **canlı**
+- [ ] **Ekran görüntüsü akışı önizlemede görünüyor.** Yarım: akış çalışıyor ve kareler alınıyor; kayıt,
+  kareleri geldikleri zamanlamayla oynatan bir HTML sayfasına yazılıyor (`olcum/example/onizleme.html`). Bu
+  sayfanın bir önizleme panelinde açıldığı kayıt altına alınmadı. Karelerin **canlı**
   olarak uygulamanın önizlemesine gitmesi denenmedi, çünkü v3'te önizleme yüzeyi yok (GPUI web adası S1,
   doku olarak kare S10). Bunu S1/S10 sonrası bağlamak kalıyor.
 
@@ -107,6 +118,9 @@ alamadı (yük 370 iken); başlatma beklemesi bu yüzden 120 s yapıldı.
 - Chrome yoksa "Chrome for Testing" indirme kararı (plan/05 açık soru 6).
 - Akışın canlı önizlemeye bağlanması (yukarıda) ve kullanıcının denetimi geri alması.
 - Süre ve bellek sayılarının yüksüz bir makinede (S12 referans makineleri) yeniden alınması.
+- Spike düzeyinde bilinen eksikler: `Browser` düşerken sayfalar hâlâ yaşıyorsa onları kapatmaz (Chrome
+  kapanınca zaten giderler); `onizleme.html` adres ve ref'i HTML'e kaçışlı yazar ama sayfa yerel bir
+  dosyadır, güvenilmeyen içerik sunmak için tasarlanmadı.
 
 ## Yeniden üretme
 

@@ -156,6 +156,7 @@ impl Browser {
             cdp: Arc::clone(&self.cdp),
             session,
             target,
+            context: ctx,
             read_in: Mutex::new(None),
         };
         for m in [
@@ -234,9 +235,28 @@ pub struct Page {
     cdp: Arc<Cdp>,
     pub session: String,
     pub target: String,
+    /// The page's own browser context (cookies, storage), disposed with the page.
+    context: String,
     /// The main frame's loader (document) the last outline was read from. Refs are DOM node ids,
     /// which Chrome may hand out again in the next document, so a ref is only good in this one.
     read_in: Mutex<Option<String>>,
+}
+
+impl Drop for Page {
+    /// Closes the tab and throws its browser context away, so a chat's pages and cookies don't
+    /// outlive it inside a long-running browser.
+    fn drop(&mut self) {
+        let _ = self.cdp.call(
+            None,
+            "Target.closeTarget",
+            json!({ "targetId": self.target }),
+        );
+        let _ = self.cdp.call(
+            None,
+            "Target.disposeBrowserContext",
+            json!({ "browserContextId": self.context }),
+        );
+    }
 }
 
 /// Where a click landed, in CSS pixels of the page's viewport.
@@ -379,6 +399,7 @@ impl Page {
             self.session.clone(),
             Arc::clone(&stop),
         );
+        // The stream's clock: every frame's `at` and `received` use this base, and so can callers.
         let start = Instant::now();
         let worker = thread::spawn(move || {
             while !stop2.load(Ordering::Relaxed) {
@@ -398,9 +419,11 @@ impl Page {
                 let Ok(jpeg) = base64::engine::general_purpose::STANDARD.decode(data) else {
                     continue;
                 };
+                let received = Instant::now();
                 sink(Frame {
                     jpeg,
-                    at: start.elapsed(),
+                    at: received - start,
+                    received,
                     chrome_ts: p["metadata"]["timestamp"].as_f64().unwrap_or(0.0),
                 });
             }
@@ -410,6 +433,7 @@ impl Page {
             json!({ "format": "jpeg", "quality": 70, "maxWidth": max_w, "maxHeight": max_h, "everyNthFrame": 1 }),
         )?;
         Ok(Screencast {
+            start,
             page_cdp: Arc::clone(&self.cdp),
             session: self.session.clone(),
             stop,
@@ -421,13 +445,17 @@ impl Page {
 /// One painted frame of the preview stream.
 pub struct Frame {
     pub jpeg: Vec<u8>,
-    /// When it reached us, from the start of the stream.
+    /// When it reached us, from [`Screencast::start`].
     pub at: Duration,
+    /// When it reached us (compare with marks taken by the caller).
+    pub received: Instant,
     /// Chrome's own paint time (seconds since the epoch).
     pub chrome_ts: f64,
 }
 
 pub struct Screencast {
+    /// The base of every frame's `at`.
+    pub start: Instant,
     page_cdp: Arc<Cdp>,
     session: String,
     stop: Arc<AtomicBool>,
