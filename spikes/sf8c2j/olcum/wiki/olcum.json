@@ -1,0 +1,43 @@
+{
+  "chrome": "Chrome/159.0.8154.113",
+  "clicked": {
+    "line": "- link \"Blink\" [ref=e3175]",
+    "ref": "e3175",
+    "x": 878.34375,
+    "y": 356.984375
+  },
+  "ms": {
+    "click_call": 4894.8,
+    "click_to_first_frame": 6.8,
+    "click_to_next_load": 8491.3,
+    "launch_to_first_reply": 23937.6,
+    "navigate_to_load": 6098.7,
+    "new_context_page": 14370.9,
+    "read_page_1": 6703.6,
+    "read_page_2": 3278.5
+  },
+  "outline_1": {
+    "ax_nodes": 8079,
+    "bytes": 101813,
+    "lines": 2658,
+    "refs": 1567
+  },
+  "outline_2": {
+    "ax_nodes": 1440,
+    "bytes": 19334,
+    "lines": 497,
+    "refs": 364
+  },
+  "rss_mib": {
+    "before_click": 1130,
+    "end": 1169
+  },
+  "screencast": {
+    "avg_frame_bytes": 105575,
+    "frames": 45,
+    "jpeg_bytes": 4750898,
+    "span_ms": 31497.2
+  },
+  "url": "https://en.wikipedia.org/wiki/Chromium_(web_browser)",
+  "url_after": "https://en.wikipedia.org/wiki/Blink_(browser_engine)"
+}

@@ -1,0 +1,2 @@
+17:23:56 https://example.com/ load: { 147.89 166.71 180.66 }
+17:25:16 https://en.wikipedia.org/wiki/Chromium_(web_browser) load: { 179.01 171.43 181.17 }
