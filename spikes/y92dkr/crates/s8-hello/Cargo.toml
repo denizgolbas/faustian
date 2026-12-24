@@ -1,0 +1,15 @@
+[package]
+name = "s8-hello"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "S8 spike: the GPUI hello-world that the release pipeline packages, signs and publishes"
+
+[features]
+# macOS: compile Metal shaders at startup. Not for release builds (they need Xcode's Metal Toolchain).
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true

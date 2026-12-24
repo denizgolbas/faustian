@@ -1,0 +1,137 @@
+name: s8-release
+
+# S8 spike (y92dkr): the Linux and Windows half of the release pipeline (08-deep §3.2).
+# A tag `s8-v<version>` opens a draft release and runs four independent target lanes; each one
+# publishes itself to the test feed when its own smoke test is green. macOS runs in s8-mac.yml
+# and never holds these back. Everything here is throwaway test material.
+on:
+  push:
+    tags: ["s8-v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/y92dkr
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release_id: ${{ steps.v.outputs.release_id }}
+      t0: ${{ steps.v.outputs.t0 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version and draft release
+        id: v
+        run: |
+          version="${GITHUB_REF_NAME#s8-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "bad tag $GITHUB_REF_NAME"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "release_id=$(ci/release.sh ensure "$GITHUB_REF_NAME")" >>"$GITHUB_OUTPUT"
+          created=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          echo "t0=$(date -u -d "$created" +%s)" >>"$GITHUB_OUTPUT"
+      - name: Feed tool (tests first)
+        run: |
+          cargo test --locked -p s8-rel
+          cargo build --locked --release -p s8-rel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s8-rel-tool
+          path: spikes/y92dkr/target/release/s8-rel
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
+  linux-x64:
+    needs: plan
+    uses: ./.github/workflows/s8-target.yml
+    secrets: inherit
+    with:
+      target: linux-x64
+      triple: x86_64-unknown-linux-gnu
+      os: linux
+      arch: x64
+      build_runner: ubuntu-22.04        # glibc 2.35 floor
+      smoke_runner: ubuntu-24.04
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  linux-arm64:
+    needs: plan
+    uses: ./.github/workflows/s8-target.yml
+    secrets: inherit
+    with:
+      target: linux-arm64
+      triple: aarch64-unknown-linux-gnu
+      os: linux
+      arch: arm64
+      build_runner: ubuntu-22.04-arm
+      smoke_runner: ubuntu-24.04-arm
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  win32-x64:
+    needs: plan
+    uses: ./.github/workflows/s8-target.yml
+    secrets: inherit
+    with:
+      target: win32-x64
+      triple: x86_64-pc-windows-msvc
+      os: windows
+      arch: x64
+      build_runner: windows-2025
+      smoke_runner: windows-2025
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  win32-arm64:
+    needs: plan
+    uses: ./.github/workflows/s8-target.yml
+    secrets: inherit
+    with:
+      target: win32-arm64
+      triple: aarch64-pc-windows-msvc
+      os: windows
+      arch: arm64
+      build_runner: windows-11-arm
+      smoke_runner: windows-11-arm
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  times:
+    if: always()
+    needs: [linux-x64, linux-arm64, win32-x64, win32-arm64, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          { echo "### Queue and run time per job"; ci/times.sh "$GITHUB_RUN_ID"; } >>"$GITHUB_STEP_SUMMARY"

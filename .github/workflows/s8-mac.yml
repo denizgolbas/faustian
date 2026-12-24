@@ -1,0 +1,275 @@
+name: s8-mac
+
+# S8 spike (y92dkr): the macOS half (08-deep §3.4, §3.5).
+# Every pool builds BOTH Mac targets, signs, (notarizes when the owner's key is there), smoke
+# tests, then tries to claim the upload. Exactly one pool wins; the others end green as
+# "superseded". A second lane proves the Linux fallback: the unsigned .app is signed with
+# rcodesign on ubuntu-latest and checked back on a Mac.
+#
+# Secrets (all optional; without them the run uses ad hoc / self-signed material and says so):
+#   MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD        Developer ID Application certificate
+#   APPLE_API_KEY_P8_BASE64, APPLE_API_KEY_ID, APPLE_API_ISSUER   App Store Connect API key
+# Variable S8_SELF_POOL=1 adds the self-hosted pool ([self-hosted, macOS, ARM64, release]).
+on:
+  push:
+    tags: ["s8-v*"]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "tag of an open draft release", required: true }
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/y92dkr
+
+jobs:
+  pools:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        working-directory: .
+        run: |
+          m='[{"pool":"arm64","runner":"macos-15"},{"pool":"intel","runner":"macos-15-intel"}'
+          if [ "${{ vars.S8_SELF_POOL }}" = 1 ]; then m="$m"',{"pool":"self","runner":["self-hosted","macOS","ARM64","release"]}'; fi
+          echo "matrix=$m]" >>"$GITHUB_OUTPUT"
+
+  leg:
+    name: mac pool ${{ matrix.pool }}
+    needs: pools
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.pools.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      HAS_CERT: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Is the Mac build already done?
+        run: |
+          version="${TAG#s8-v}"; echo "VERSION=$version" >>"$GITHUB_ENV"
+          id=$(ci/release.sh wait "$TAG" 900); echo "RELEASE_ID=$id" >>"$GITHUB_ENV"
+          if ci/release.sh assets "$id" | grep -q "^mac.done"; then
+            echo "SUPERSEDED=1" >>"$GITHUB_ENV"
+            echo "### pool ${{ matrix.pool }}: superseded before building (mac.done is there)" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Precompiled Metal shaders need Xcode's separate Metal Toolchain component (found by
+      # gnqk3g, PR #3). A release build must not fall back to runtime shaders, so its absence
+      # is an error, after one attempt to install it.
+      - name: Metal Toolchain
+        if: env.SUPERSEDED != '1'
+        run: |
+          xcodebuild -version
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            echo "no Metal Toolchain: installing"
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal --version || { echo "::error::the Metal Toolchain is missing; precompiled shaders cannot be built"; exit 1; }
+
+      - name: Rust toolchain
+        if: env.SUPERSEDED != '1'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          echo "HOST_TRIPLE=$(rustc -vV | sed -n 's/^host: //p')" >>"$GITHUB_ENV"
+
+      - name: sccache
+        if: env.SUPERSEDED != '1'
+        id: sccache
+        continue-on-error: true
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Use sccache if it runs here
+        if: env.SUPERSEDED != '1'
+        run: |
+          if [ "${{ steps.sccache.outcome }}" = success ] && sccache --version; then
+            echo "RUSTC_WRAPPER=sccache" >>"$GITHUB_ENV"
+            echo "SCCACHE_GHA_ENABLED=true" >>"$GITHUB_ENV"
+          fi
+
+      - name: Release build, both arches
+        if: env.SUPERSEDED != '1'
+        run: |
+          for arch in arm64 x64; do
+            triple=aarch64-apple-darwin; [ "$arch" = x64 ] && triple=x86_64-apple-darwin
+            start=$(date +%s)
+            S8_VERSION="$VERSION" cargo build --locked --release --target "$triple" -p s8-hello -p s8-rel
+            echo "BUILD_${arch}_S=$(( $(date +%s) - start ))" >>"$GITHUB_ENV"
+            ci/package-mac.sh "$arch" "$VERSION" "target/$triple/release" out/unsigned
+          done
+          mkdir -p out/swap
+          cp "target/$HOST_TRIPLE/release/s8-rel" out/swap/s8-rel
+          S8_VERSION="$VERSION-next" cargo build --locked --release --target "$HOST_TRIPLE" -p s8-rel
+          cp "target/$HOST_TRIPLE/release/s8-rel" out/swap/s8-rel-next
+          if [ -n "${RUSTC_WRAPPER:-}" ]; then sccache --show-stats | tee out/sccache.txt; fi
+          # tar keeps the executable bits; artifacts' zip does not.
+          tar -C out/unsigned -czf out/mac-unsigned.tgz .
+
+      - uses: actions/upload-artifact@v4
+        if: env.SUPERSEDED != '1'
+        with:
+          name: s8-mac-unsigned-${{ matrix.pool }}
+          path: spikes/y92dkr/out/mac-unsigned.tgz
+
+      - name: Signing certificate (only when the owner supplied one)
+        if: env.SUPERSEDED != '1' && env.HAS_CERT == 'true'
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: ci/mac-keychain.sh
+
+      - name: Sign, notarize, staple, DMG
+        if: env.SUPERSEDED != '1'
+        env:
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          mkdir -p out/pkg
+          cp -R out/unsigned out/signed
+          start=$(date +%s)
+          for arch in arm64 x64; do
+            app="out/signed/darwin-$arch/S8Hello.app"; name="s8-hello-$VERSION-darwin-$arch"
+            ci/sign-mac.sh "$app"
+            ci/notarize-mac.sh "$app"
+            ditto -c -k --keepParent "$app" "out/pkg/$name.zip"
+            hdiutil create -quiet -volname "S8 Hello" -srcfolder "out/signed/darwin-$arch" -ov -format UDZO "out/pkg/$name.dmg"
+            codesign --force -s "${MAC_SIGN_IDENTITY:--}" "out/pkg/$name.dmg"
+            ci/notarize-mac.sh "out/pkg/$name.dmg"
+          done
+          echo "SIGN_S=$(( $(date +%s) - start ))" >>"$GITHUB_ENV"
+          ls -l out/pkg
+
+      - name: Smoke (zip and DMG, both arches where this Mac can run them)
+        if: env.SUPERSEDED != '1'
+        env:
+          S8_EXPECT_GATEKEEPER: ${{ (env.HAS_CERT == 'true' && env.HAS_NOTARY == 'true') && '1' || '0' }}
+        run: |
+          for f in out/pkg/*.zip out/pkg/*.dmg; do ci/smoke/mac.sh "$f" "$VERSION"; done
+          ci/smoke/swap.sh out/swap/s8-rel out/swap/s8-rel-next "$VERSION-next" "darwin-$(uname -m)"
+
+      - name: Claim, and upload if this pool won
+        if: env.SUPERSEDED != '1'
+        env:
+          S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
+        run: |
+          result=$(ci/claim.sh try "$RELEASE_ID" "${{ matrix.pool }}")
+          echo "CLAIM=$result" >>"$GITHUB_ENV"
+          if [ "$result" != won ]; then echo "superseded: another pool holds the claim"; exit 0; fi
+          ci/release.sh upload "$RELEASE_ID" out/pkg/*
+          ci/claim.sh done "$RELEASE_ID" "${{ matrix.pool }}" out/pkg/*
+          for arch in arm64 x64; do
+            ci/feed-publish.sh "$PWD/out/swap/s8-rel" "darwin-$arch" "$VERSION" "$TAG" "out/pkg/s8-hello-$VERSION-darwin-$arch.zip"
+          done
+
+      - name: Summary
+        if: always() && env.SUPERSEDED != '1'
+        run: |
+          hits=$(grep -E "^Cache hits +[0-9]" out/sccache.txt 2>/dev/null | awk '{print $3}' || true)
+          miss=$(grep -E "^Cache misses +[0-9]" out/sccache.txt 2>/dev/null | awk '{print $3}' || true)
+          {
+            echo "### mac pool ${{ matrix.pool }}: claim ${CLAIM:-not reached}"
+            echo "- release build: darwin-arm64 **${BUILD_arm64_S:-?} s**, darwin-x64 **${BUILD_x64_S:-?} s**; sccache hits ${hits:-n/a}, misses ${miss:-n/a}"
+            echo "- sign + notarize + DMG, both arches: ${SIGN_S:-?} s (certificate: $HAS_CERT, notary key: $HAS_NOTARY)"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  # REL-0.2: sign (and notarize, when the key is there) on Linux with rcodesign.
+  rcodesign:
+    name: rcodesign on Linux
+    needs: leg
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      HAS_CERT: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: s8-mac-unsigned-*
+          path: spikes/y92dkr/in
+      - name: rcodesign 0.29.0 (pinned by sha256)
+        run: |
+          v=0.29.0; f="apple-codesign-$v-x86_64-unknown-linux-musl.tar.gz"
+          curl -sSfL -o "$f" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$v/$f"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $f" | sha256sum -c -
+          tar -xzf "$f" --strip-components 1 -C "$RUNNER_TEMP" "apple-codesign-$v-x86_64-unknown-linux-musl/rcodesign"
+          "$RUNNER_TEMP/rcodesign" --version
+      - name: Sign, notarize and staple on Linux
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          src=$(ls in/*/mac-unsigned.tgz | head -n 1)
+          [ -n "$src" ] || { echo "no unsigned app from any Mac pool"; exit 1; }
+          echo "unsigned app from: $src"
+          mkdir -p work && tar -C work -xzf "$src"
+          ci/rcodesign.sh "$RUNNER_TEMP/rcodesign" work
+          tar -C work -czf mac-rcodesign.tgz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: s8-mac-rcodesign
+          path: spikes/y92dkr/mac-rcodesign.tgz
+
+  rcodesign-verify:
+    name: check the Linux-signed app on a Mac
+    needs: rcodesign
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      S8_EXPECT_GATEKEEPER: ${{ (secrets.MAC_CERT_P12_BASE64 != '' && secrets.APPLE_API_KEY_P8_BASE64 != '') && '1' || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: s8-mac-rcodesign
+          path: spikes/y92dkr/in
+      - run: |
+          mkdir work && tar -C work -xzf in/mac-rcodesign.tgz
+          for arch in arm64 x64; do
+            app="work/darwin-$arch/S8Hello.app"
+            echo "::group::codesign -dvvv darwin-$arch"
+            codesign -dvvv --entitlements - "$app" 2>&1 || true
+            echo "::endgroup::"
+            ditto -c -k --keepParent "$app" "work/s8-$arch.zip"
+            ci/smoke/mac.sh "work/s8-$arch.zip" "${TAG#s8-v}" | tee -a work/result.txt
+          done
+          { echo "### rcodesign (signed on Linux), checked on macOS"; echo '```'; grep -E "^(gatekeeper|PASS|FAIL|SKIP)" work/result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+
+  times:
+    if: always()
+    needs: [leg, rcodesign-verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - run: |
+          { echo "### Queue and run time per job"; ci/times.sh "$GITHUB_RUN_ID"; } >>"$GITHUB_STEP_SUMMARY"

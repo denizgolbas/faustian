@@ -1,0 +1,18 @@
+# Classic snap of the hello-world, built from the Linux tarball (unpacked into ./payload).
+# CI builds and installs it; nothing publishes it before P4 (plan/12 §5).
+name: s8-hello
+base: core24
+version: "@VERSION@"
+summary: S8 spike hello-world
+description: Throwaway test snap from the release-pipeline spike. Never published.
+grade: devel
+confinement: classic
+apps:
+  s8-hello:
+    command: bin/s8-hello
+  rel:
+    command: bin/s8-rel
+parts:
+  payload:
+    plugin: dump
+    source: payload

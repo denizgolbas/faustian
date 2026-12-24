@@ -1,0 +1,48 @@
+name: s8-finalize
+
+# S8 spike (y92dkr): the watcher of 08-deep §3.2/§3.4. For every open s8-v* draft release it
+#   - reports which of the six targets are live in the test feed,
+#   - deletes a stale mac.claim (older than 45 min with no mac.done) and starts s8-mac.yml again.
+# `workflow_run` and `schedule` fire only for workflow files on the default branch, so this file
+# does nothing until the spike is merged; its claim logic (ci/claim.sh recover) is tested by
+# s8-claim-test.yml. See RAPOR.md §5.
+on:
+  workflow_run:
+    workflows: [s8-release, s8-mac]
+    types: [completed]
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      stale_seconds: { description: "claim age limit", default: "2700" }
+
+permissions:
+  contents: write
+  actions: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: spikes/y92dkr
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          drafts=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and (.tag_name | startswith("s8-v"))) | "\(.id) \(.tag_name)"')
+          [ -n "$drafts" ] || { echo "no open s8 draft release"; exit 0; }
+          feed=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/feed/v1/test.json?ref=s8-feed" 2>/dev/null || echo '{"targets":{}}')
+          while read -r id tag; do
+            live=$(printf '%s' "$feed" | jq -r --arg t "$tag" '[.targets | to_entries[] | select(.value.tag == $t) | .key] | join(" ")')
+            state=$(ci/claim.sh recover "$id" "${{ inputs.stale_seconds || '2700' }}")
+            echo "- $tag: live targets: ${live:-none}; mac claim: $state" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$state" = recovered ]; then
+              gh workflow run s8-mac.yml -f tag="$tag"
+              echo "  stale claim deleted, s8-mac.yml started again" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          done <<<"$drafts"
