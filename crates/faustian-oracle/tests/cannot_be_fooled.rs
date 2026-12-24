@@ -29,7 +29,7 @@ fn the_redirected_hub_naming_the_right_build_is_green() {
     );
     assert!(f.evidence.unredirected.is_empty());
     // Green for this file, but the set has two files and one was not run: still exit 1.
-    assert_eq!(code, 1);
+    assert_ne!(code, 0);
 }
 
 #[test]
@@ -46,7 +46,7 @@ fn a_hub_naming_another_build_is_red() {
         f.passed, 1,
         "its own checks passed; the oracle still says red"
     );
-    assert_eq!(code, 1);
+    assert_ne!(code, 0);
 }
 
 #[test]
@@ -66,5 +66,5 @@ fn a_start_that_goes_around_the_redirect_is_red() {
         "{f:?}"
     );
     assert_eq!(f.passed, 1);
-    assert_eq!(code, 1);
+    assert_ne!(code, 0);
 }

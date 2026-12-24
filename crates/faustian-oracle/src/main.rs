@@ -262,6 +262,24 @@ fn discover(a: &Args) -> ExitCode {
         registered: old.map(|o| o.registered).unwrap_or_default(),
     };
     let n = m.hub_tests().count();
+    let differs = manifest::against_pinned(
+        &m,
+        faustian_oracle::pinned::FILES,
+        faustian_oracle::pinned::HUB_TESTS,
+    );
+    if !differs.is_empty() {
+        eprintln!(
+            "oracle: the set differs from crates/faustian-oracle/src/pinned.rs; if this is right, put this there:"
+        );
+        for e in &m.files {
+            let role = match e.role {
+                Role::Hub => "hub",
+                Role::Helper => "helper",
+                Role::Golden => "golden",
+            };
+            eprintln!("    (\"{role}\", \"{}\"),", e.path);
+        }
+    }
     // A file that broke before it could start its hub makes the set uncertain: the committed
     // manifest is left alone and the result goes next to it for a person to look at.
     let target = if broken.is_empty() {

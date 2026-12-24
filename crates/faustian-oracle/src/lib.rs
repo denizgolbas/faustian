@@ -6,6 +6,7 @@
 pub mod exclude;
 pub mod manifest;
 pub mod parity;
+pub mod pinned;
 pub mod report;
 pub mod run;
 pub mod sandbox;

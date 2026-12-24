@@ -108,8 +108,62 @@ pub struct Problem {
     pub problem: String,
 }
 
-/// Checks a v2 `extension/` folder against the manifest. Empty means unchanged.
+/// Checks a v2 `extension/` folder against the manifest, and the manifest against the set pinned
+/// in the oracle (crate::pinned). Empty means unchanged.
 pub fn verify(manifest: &Manifest, ext: &Path) -> Vec<Problem> {
+    let mut out = against_pinned(manifest, crate::pinned::FILES, crate::pinned::HUB_TESTS);
+    out.extend(verify_files(manifest, ext));
+    out
+}
+
+fn role_name(r: Role) -> &'static str {
+    match r {
+        Role::Hub => "hub",
+        Role::Helper => "helper",
+        Role::Golden => "golden",
+    }
+}
+
+/// The manifest must list exactly the pinned (role, path) pairs, with `hub_tests` hub tests.
+pub fn against_pinned(
+    manifest: &Manifest,
+    pinned: &[(&str, &str)],
+    hub_tests: usize,
+) -> Vec<Problem> {
+    let mut out = Vec::new();
+    let listed: Vec<(&str, &str)> = manifest
+        .files
+        .iter()
+        .map(|e| (role_name(e.role), e.path.as_str()))
+        .collect();
+    for (role, path) in pinned {
+        if !listed.contains(&(role, path)) {
+            out.push(Problem {
+                path: path.to_string(),
+                problem: format!("pinned {role} file missing from the manifest"),
+            });
+        }
+    }
+    for (role, path) in &listed {
+        if !pinned.contains(&(role, path)) {
+            out.push(Problem {
+                path: path.to_string(),
+                problem: format!("{role} file in the manifest but not in the pinned set (crates/faustian-oracle/src/pinned.rs)"),
+            });
+        }
+    }
+    let hubs = manifest.hub_tests().count();
+    if hubs != hub_tests {
+        out.push(Problem {
+            path: "-".into(),
+            problem: format!("the manifest lists {hubs} hub tests, the pinned set {hub_tests}"),
+        });
+    }
+    out
+}
+
+/// The files themselves against the manifest's hashes, and the quarantine.
+pub fn verify_files(manifest: &Manifest, ext: &Path) -> Vec<Problem> {
     let mut out = Vec::new();
     for q in &manifest.quarantine {
         out.push(Problem {
@@ -183,7 +237,7 @@ mod tests {
     #[test]
     fn unchanged_set_is_clean_and_crlf_hashes_as_lf() {
         let (dir, m) = fixture();
-        assert_eq!(verify(&m, &dir), vec![]);
+        assert_eq!(verify_files(&m, &dir), vec![]);
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -191,7 +245,7 @@ mod tests {
     fn an_edited_test_is_red() {
         let (dir, m) = fixture();
         std::fs::write(dir.join("test/a.test.js"), "check('a', 1 || true);\n").unwrap();
-        let p = verify(&m, &dir);
+        let p = verify_files(&m, &dir);
         assert_eq!(p.len(), 1);
         assert!(p[0].problem.starts_with("changed"), "{p:?}");
         std::fs::remove_dir_all(dir).ok();
@@ -201,7 +255,7 @@ mod tests {
     fn a_deleted_test_or_helper_is_red() {
         let (dir, m) = fixture();
         std::fs::remove_file(dir.join("test/fakes.js")).unwrap();
-        assert_eq!(verify(&m, &dir)[0].problem, "missing");
+        assert_eq!(verify_files(&m, &dir)[0].problem, "missing");
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -212,17 +266,53 @@ mod tests {
             path: "test/a.test.js".into(),
             reason: "flaky".into(),
         });
-        let p = verify(&m, &dir);
+        let p = verify_files(&m, &dir);
         assert_eq!(p.len(), 1);
         assert!(p[0].problem.contains("no quarantine"));
         std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
+    fn a_manifest_missing_or_adding_an_entry_is_red_against_the_pinned_set() {
+        let (dir, m) = fixture();
+        let pinned = [("hub", "test/a.test.js"), ("helper", "test/fakes.js")];
+        assert!(against_pinned(&m, &pinned, 1).is_empty());
+        let mut fewer = m.clone();
+        fewer.files.retain(|e| e.path != "test/fakes.js");
+        let p = against_pinned(&fewer, &pinned, 1);
+        assert!(
+            p.iter()
+                .any(|x| x.problem.contains("missing from the manifest")),
+            "{p:?}"
+        );
+        let mut no_hub = m.clone();
+        no_hub.files.retain(|e| e.role != Role::Hub);
+        assert!(against_pinned(&no_hub, &pinned, 1).len() >= 2);
+        let mut more = m.clone();
+        more.files.push(Entry {
+            path: "test/b.test.js".into(),
+            role: Role::Hub,
+            sha256: "0".repeat(64),
+        });
+        assert!(!against_pinned(&more, &pinned, 1).is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn the_committed_manifest_matches_the_pinned_set() {
+        let m = Manifest::load(&crate::repo_root().join("testing/oracle/manifest.json")).unwrap();
+        assert_eq!(
+            against_pinned(&m, crate::pinned::FILES, crate::pinned::HUB_TESTS),
+            vec![]
+        );
+        assert_eq!(m.v2_commit, crate::pinned::V2_COMMIT);
+    }
+
+    #[test]
     fn dropping_hub_tests_from_the_manifest_is_red() {
         let (dir, mut m) = fixture();
         m.files.retain(|e| e.role != Role::Hub);
-        assert!(!verify(&m, &dir).is_empty());
+        assert!(!verify_files(&m, &dir).is_empty());
         std::fs::remove_dir_all(dir).ok();
     }
 }

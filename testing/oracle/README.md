@@ -74,7 +74,9 @@ Kümenin dışında kalanlar:
 - `quarantine` listesinde herhangi bir girdi var;
 - manifest'te hiç hub testi yok.
 
-Kümeden bir dosyayı koşmamak da kırmızıdır: yüzde, manifest'teki 29 dosyaya göre hesaplanır.
+- manifest'in dosya listesi, kâhinin kendi kodunda sabitlenmiş listeden (`crates/faustian-oracle/src/pinned.rs`: rol, yol ve hub testi sayısı) farklı.
+
+Yani manifest'ten bir girdiyi silmek, ya da manifest'e girdi eklemek de kırmızıdır. Liste ancak gözden geçirilen bir commit'le, `pinned.rs` de değiştirilerek değişir; küme gerçekten değişince `oracle discover` yapıştırılacak satırları yazar. Kümeden bir dosyayı koşmamak da kırmızıdır: yüzde, sabitlenmiş 29 dosyaya göre hesaplanır.
 
 ## Hangi hub cevap verdi (kandırılamazlık)
 
