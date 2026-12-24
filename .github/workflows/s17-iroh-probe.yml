@@ -4,20 +4,19 @@
 name: s17-iroh-probe
 
 on:
-  push:
-    branches: [item/q2xhk8]
-    paths:
-      - crates/faustian-net/**
-      - spikes/q2xhk8/probe-node.sh
-      - .github/workflows/s17-iroh-probe.yml
+  # Manual only: one dispatch starts a ~15 min, 6-runner measurement campaign.
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency: s17-iroh-probe
 
 env:
   # Run 1 (4d1f0e8e): same nodes, no TUNE (iroh defaults), START_DELAY 8,
   #   HANDOVER_AFTER 330, LISTEN_SECS 720, no netns step.
-  # Run 2 (3eee088e): exactly this file.
+  # Run 2 (3eee088e): the env and matrix below (triggered by a branch push then;
+  #   now manual only, actions pinned).
   NODES: "u1 u2 u3 arm w1 w2 mac dock"
   # 1.5 s per-path idle timeout on every node (iroh default 15 s).
   TUNE: "--path-idle-ms 1500"
@@ -37,11 +36,10 @@ jobs:
         shell: bash
         working-directory: crates/faustian-net
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: crates/faustian-net
       - if: matrix.os == 'ubuntu-22.04'
@@ -50,7 +48,7 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
       - run: cargo build --profile probe --locked
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bin-${{ matrix.os }}
           path: |
@@ -76,10 +74,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: spikes/q2xhk8
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: bin-${{ matrix.bin }}
           path: bin
@@ -93,7 +91,7 @@ jobs:
           BIN=$(ls bin/faustian-net* | head -1)
           spikes/q2xhk8/probe-node.sh "$PWD/$BIN" "s17-${GITHUB_SHA::8}" "${{ matrix.node }}" $NODES
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: result-${{ matrix.node }}
           path: |

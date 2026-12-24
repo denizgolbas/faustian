@@ -5,7 +5,7 @@
 ## Beş satırda
 
 1. **Yanıt (G0'a ek): iroh için geç, şartlı.** Doğrudan yol bulunabilen her çiftte iroh 0,1–0,7 sn içinde rölelerden doğrudan yola geçti, veri hiç kaybolmadı. Şart: yol boşta kalma süresi kısaltılmalı (varsayılan 15 sn çok uzun), telefonda ağ değişimi ayrıca dinlenmeli. Aynı kütüphane iOS simülatöründe Expo modülünün Swift sarmalayıcısıyla da çalıştı (9 denemenin 8'i).
-2. **Doğrudan yol oranı:** 28 ağ çiftinin 28'i bağlandı; **21'inde (%75) doğrudan yol** bulundu. Doğrudan yol bulunamayan 7 çiftin hepsinde bir uç, "zor NAT" arkasındaki Docker Desktop kabıydı. O çiftler rölede kaldı ama kopmadı. İkinci turda 15 bulut çiftinin 15'i yine doğrudana geçti.
+2. **Doğrudan yol oranı:** 28 ağ çiftinin 28'i bağlandı; **21'inde (%75) doğrudan yol** bulundu. Doğrudan yol bulunamayan 7 çiftin hepsinde bir uç, "zor NAT" arkasındaki Docker Desktop kabıydı. O çiftler rölede kaldı ama kopmadı. İkinci turda 15 bulut çiftinin 15'i yine doğrudana geçti. **Bu oran neye dayanıyor:** 8 düğüm; 28 çiftin 15'i bulut ↔ bulut (hepsi GitHub Actions, tek bulut sağlayıcısı), 6'sı sahibin Mac'i ↔ bulut, 7'si ikinci bir NAT arkasındaki tek Docker kabı ↔ öteki düğümler. Bu, ev ya da mobil ağların ölçüsü **değildir**. G0'da bu kayıt olmadan aktarılmamalı.
 3. **Geçiş boşluğu:** Doğrudan yol sessizce ölünce (UDP kesildi) akış, varsayılan ayarla **~15 sn** durdu (4/4 deneme). Yol boşta kalma süresi 1,5 sn yapılınca boşluk **1,7–1,8 sn**'ye indi (3/3). Arayüz ve ağ değişiminde (Wi-Fi → hücresel benzeri) röle yolunda boşluk **0,95–1,1 sn** (3/3), yüklü Mac'teki Docker'da 2,2–2,3 sn oldu. B39'un 300 ms hedefine bu haliyle **ulaşılmıyor**.
 4. **Electron'suz çalışıyor:** Ölçümlerin hepsi tek başına çalışan Rust ikili dosyasıyla yapıldı (Linux x64/arm64, Windows, macOS). Aynı kütüphane C ABI ile iOS simülatöründe Swift'ten çalıştı. Android için JNI girişli `.so` NDK ile derlendi ama cihaz olmadığı için çalıştırılamadı.
 5. **Maliyet 0 $:** Yalnız n0'ın açık röleleri (`use1-1`, `usw1-1.relay.n0.iroh.link`) ve n0 DNS'i kullanıldı. Ölçüm düğümleri GitHub Actions'ın hesaba dahil dakikalarıyla koştu, ücretli bir şey açılmadı.
@@ -60,9 +60,11 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
 | Bağlanma süresi p50 / p95 | 356 / 909 ms | 399 / 467 ms |
 | Doğrudana geçiş p50 / p95 (bağlandıktan sonra) | 136 / 544 ms | 143 / 188 ms |
 
+*1. turun 28 çifti: 15 bulut ↔ bulut, 6 Mac ↔ bulut, 7 Docker kabı ↔ öteki düğümler (Mac ↔ Docker dahil). Doğrudan bulunan 21 = 15 + 6. 2. turun 15 çiftinin hepsi bulut ↔ bulut. Ev ve mobil ağlar için bir oran değildir (bkz. 6).*
+
 - Bütün bağlantılar **önce röleden** başladı, sonra delik açmayla doğrudana geçti. Kullanıcı ilk mesajı röle üstünden, yaklaşık 0,4 sn'de gönderebilir.
 - **Doğrudan yol bulunamayan 7 çiftin hepsi `dock`'tu.** Docker Desktop'ın NAT'ı hedefe göre değişen eşleme yapıyor ("zor NAT"). iroh bu çiftlerde rölede kaldı. Bağlantı kopmadı ama RTT 200–465 ms'ydi.
-- Mac (ev NAT'ı) ↔ bulut: 5/5 çift doğrudan, geçiş 485–734 ms, RTT p50 doğrudan 157–217 ms, rölede 197–311 ms. Mac'in ABD'deki bulut düğümlerine uzaklığı RTT'nin çoğunu açıklıyor.
+- Mac (ev NAT'ı) ↔ bulut: 6/6 çift doğrudan, geçiş 485–734 ms, RTT p50 doğrudan 157–217 ms, rölede 197–311 ms. Mac'in ABD'deki bulut düğümlerine uzaklığı RTT'nin çoğunu açıklıyor.
 - Bulut ↔ bulut RTT p50 (aynı aramada her iki yol ölçüldüyse): doğrudan 24 ms, röle 58 ms (ortanca). Röle, aynı aramadaki doğrudan yola göre ortanca +32 ms ekledi (2. turda +44 ms).
 - Düğümler yalnız `use1`/`usw1` rölelerini seçti; `euc1` ve `aps1` hiç seçilmedi. Mac'in gerçekten en yakın röleyi seçip seçmediği doğrulanmadı. BAG-22'de röle gecikmeleri de kaydedilmeli.
 
@@ -122,9 +124,15 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 - Ölçüm boyunca rölelerde hız sınırına takılmadık (her akış ~3 KB/sn). Gerçek kullanımda doğrudan yol bulunan çiftlerde röle yalnız ilk ~0,4 sn taşır.
 - `dock` gibi zor NAT'lı ağlarda trafiğin tamamı rölede kalır. n0'ın açık röleleri "üretim için değil" ve hız sınırlı. Plan 14'teki yedek (WSS röle) ya da P3 sonrası kendi `iroh-relay`'imiz bu durum için gerekli kalıyor.
 
+### Lisans
+
+iroh bağımlılıklarının hepsi MIT/Apache **değil**. `webpki-roots` ve `webpki-root-certs` (`iroh-relay` ve `reqwest` üzerinden), Mozilla kök sertifikalarını **CDLA-Permissive-2.0** ile dağıtıyor. Bu izin verici bir veri lisansı, copyleft değil. Ama deponun `deny.toml` izin listesinde yok. Crate kök çalışma alanının dışında olduğu için kökteki lisans denetimi bunu görmüyordu.
+
+Şimdi crate'in kendi `deny.toml`'u var. Politika kökle aynı, yalnız bu iki crate için CDLA-Permissive-2.0'a izin veriyor. Not: "permissive data licence; pending the owner's decision before BAG-22". `crates` CI'ındaki yeni adım bunu denetliyor. Yerelde `cargo deny check licenses bans sources advisories` geçti. GPL/AGPL/LGPL'li bir crate çıkmadı.
+
 ## 6. Dürüst sınırlar
 
-- **Ağ çeşitliliği dar.** 7 düğümün 6'sı Azure veri merkezinde (kolay NAT), biri ev NAT'ı, biri yapay zor NAT. Hücresel ağ, CGNAT, otel/kafe Wi-Fi'ı ve kurumsal UDP yasağı **yok**. Gerçek dünyadaki doğrudan oranı bizim %75'imizden farklı olacaktır. n0 kendi ölçümünde "~10 ağdan 9'u" diyor.
+- **Ağ çeşitliliği dar.** 8 düğümün 6'sı Azure veri merkezinde (kolay NAT), biri ev NAT'ı, biri yapay zor NAT. Hücresel ağ, CGNAT, otel/kafe Wi-Fi'ı ve kurumsal UDP yasağı **yok**. Gerçek dünyadaki doğrudan oranı bizim %75'imizden farklı olacaktır. n0 kendi ölçümünde "~10 ağdan 9'u" diyor.
 - **Gerçek telefon yok.** iOS yalnız simülatörde, simülatör de Mac'in ağını kullanır. Android'de cihaz ve emülatör olmadığı için yalnız derleme denendi.
 - **Wi-Fi → hücresel geçişi taklit edildi.** Gerçek telefonda ölçülmedi. Doğrudan yoldayken arayüz değişimi ölçülemedi (netns iki katlı NAT yüzünden rölede kaldı).
 - **Mac çok yüklüydü** (yük ortalaması 140–240, başka ajanların derlemeleri). Mac, Docker ve iOS simülatörü satırlarındaki RTT ve boşluklar bu yüzden kötüleşmiş olabilir. Bulut düğümleri etkilenmedi.
@@ -162,6 +170,7 @@ PR'daki CI koşuları iptal edildi. Kırmızı CI bir kod hatası değildir. Ayn
 - **Expo uygulamasına bağlama:** Modül bir Expo uygulamasına kurulup `expo prebuild` ile derlenmedi. v3'te henüz telefon uygulaması yok. Kurulum P2'deki telefon işinde yapılır.
 - **Pil ve keepalive bedeli:** 1,5 sn yol süresi ve 0,5 sn keepalive'ın telefonda pil etkisi ölçülmedi.
 - **"authentication failed" günlük satırlarının nedeni** doğrulanmadı (bkz. 6).
+- **Kök sertifika lisansı:** ya sahip CDLA-Permissive-2.0'a izin verir, ya da üretim crate'i (BAG-22) başka bir kök sertifika deposu kullanır (bkz. Lisans).
 
 ## Ek: yeniden üretme
 
