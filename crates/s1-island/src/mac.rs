@@ -7,9 +7,9 @@
 
 use std::{
     borrow::Cow,
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     ptr::NonNull,
-    rc::Rc,
+    rc::{Rc, Weak},
     time::Instant,
 };
 
@@ -17,38 +17,66 @@ use gpui::{App, NativeView, Window};
 use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_core_foundation::CGSize;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use s1_island::{
-    bridge::Envelope,
-    lag::Size,
-    scheme::{self, CSP},
+use s1_bridge::{
+    assets::Asset,
+    origin::{self, CSP, Platform, SCHEME},
+    test_run::Action,
 };
+use s1_island::lag::Size;
 use wry::{
     NewWindowResponse, WebView, WebViewBuilder, WebViewExtMacOS, WryWebView,
-    http::{Response, header},
+    http::{Response, StatusCode, header},
 };
 
-/// Page -> host messages, stamped with the host time they arrived. AppKit delivers them on
-/// the main thread between GPUI frames; the view drains this queue when it renders.
-pub type Inbox = Rc<RefCell<Vec<(Instant, String)>>>;
+/// What the engine reported. AppKit delivers it on the main thread, outside any GPUI update.
+pub enum Incoming {
+    /// A page → host message and the URL of the page that sent it. The bridge session
+    /// checks the origin.
+    Message {
+        at: Instant,
+        from: String,
+        raw: String,
+    },
+    NavigationDenied(String),
+    NewWindowDenied(String),
+}
+
+/// Queue for a handler that leaves the work to the view's timer.
+pub type Inbox = Rc<RefCell<Vec<Incoming>>>;
+
+/// Runs in the engine callback. What it returns is run on the web view right after, once
+/// the handler has let go of its borrows.
+pub type Handler = Rc<dyn Fn(Incoming) -> Vec<Action>>;
+
+/// Which page the island shows: its kind (which is its origin), start URL and files.
+pub struct Spec {
+    pub kind: &'static str,
+    pub start: String,
+    pub serve: fn(&str) -> Option<Asset>,
+}
 
 pub struct Island {
     /// Keeps wry's delegates and scheme handler alive.
-    webview: WebView,
+    webview: Rc<WebView>,
     wk: Retained<WryWebView>,
     pub view: NativeView,
     /// Navigations the rule cancelled.
     pub navigations_denied: Rc<Cell<u32>>,
-    /// IPC messages dropped because they didn't come from the island's own origin.
-    pub foreign_messages: Rc<Cell<u32>>,
 }
 
 impl Island {
-    pub fn create(inbox: Inbox, window: &mut Window, cx: &mut App) -> anyhow::Result<Self> {
+    pub fn create(
+        spec: Spec,
+        handler: Handler,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> anyhow::Result<Self> {
         let navigations_denied = Rc::new(Cell::new(0));
-        let foreign_messages = Rc::new(Cell::new(0));
         let denied = navigations_denied.clone();
-        let foreign = foreign_messages.clone();
-        let origin = scheme::origin();
+        let Spec { kind, start, serve } = spec;
+        let slot: Rc<OnceCell<Weak<WebView>>> = Rc::default();
+        let (nav_slot, window_slot, ipc_slot) = (slot.clone(), slot.clone(), slot.clone());
+        let (nav_handler, window_handler) = (handler.clone(), handler.clone());
 
         let webview = WebViewBuilder::new()
             // Never focused at creation: wry activates the whole app for a visible, focused
@@ -58,36 +86,52 @@ impl Island {
             .with_visible(true)
             .with_incognito(true)
             .with_devtools(false)
-            .with_custom_protocol(scheme::SCHEME.into(), |_id, request| {
-                let served = scheme::serve(&request.uri().to_string());
-                Response::builder()
-                    .status(served.status)
-                    .header(header::CONTENT_TYPE, served.content_type)
-                    .header("Content-Security-Policy", CSP)
-                    .header(header::CACHE_CONTROL, "no-store")
-                    .body(Cow::Borrowed(served.body))
+            .with_custom_protocol(SCHEME.into(), move |_id, request| {
+                let mut response = Response::builder().header(header::CACHE_CONTROL, "no-store");
+                let body: &'static [u8] = match serve(&request.uri().to_string()) {
+                    Some(asset) => {
+                        response = response
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_TYPE, asset.content_type);
+                        if asset.csp_header {
+                            response = response.header(header::CONTENT_SECURITY_POLICY, CSP);
+                        }
+                        asset.body
+                    }
+                    None => {
+                        response = response
+                            .status(StatusCode::NOT_FOUND)
+                            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8");
+                        b""
+                    }
+                };
+                response
+                    .body(Cow::Borrowed(body))
                     .expect("static headers are valid")
             })
             .with_navigation_handler(move |url| {
-                let ok = scheme::navigation_allowed(&url);
+                let ok = origin::navigation_allowed(&url, kind, Platform::Mac);
                 if !ok {
                     denied.set(denied.get() + 1);
+                    run(&nav_slot, nav_handler(Incoming::NavigationDenied(url)));
                 }
                 ok
             })
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(move |url, _| {
+                run(&window_slot, window_handler(Incoming::NewWindowDenied(url)));
+                NewWindowResponse::Deny
+            })
             .with_download_started_handler(|_, _| false)
             .with_ipc_handler(move |request| {
                 let at = Instant::now();
                 let from = request.uri().to_string();
-                if !scheme::navigation_allowed(&from) || !from.starts_with(&origin) {
-                    foreign.set(foreign.get() + 1);
-                    return;
-                }
-                inbox.borrow_mut().push((at, request.into_body()));
+                let raw = request.into_body();
+                run(&ipc_slot, handler(Incoming::Message { at, from, raw }));
             })
-            .with_url(scheme::entry_url())
+            .with_url(start)
             .build_as_child(&*window)?;
+        let webview = Rc::new(webview);
+        let _ = slot.set(Rc::downgrade(&webview));
 
         let wk = webview.webview();
         // wry put the view inside GPUI's own NSView; NativeView wants one outside any
@@ -103,20 +147,21 @@ impl Island {
             wk,
             view,
             navigations_denied,
-            foreign_messages,
         })
     }
 
-    /// Sends one envelope to the page.
-    pub fn post(&self, env: &Envelope) {
-        if let Err(e) = self.webview.evaluate_script(&env.to_page_script()) {
-            eprintln!("faustian-island: post failed: {e}");
-        }
+    /// Hands the page one script (a bridge envelope, see s1_bridge::envelope).
+    pub fn post(&self, script: &str) {
+        apply(&self.webview, vec![Action::Post(script.into())]);
     }
 
-    /// Asks the page to navigate away; the navigation rule must cancel it.
-    pub fn try_navigate_away(&self) {
-        let _ = self.webview.load_url("https://example.com/");
+    /// Asks the engine to load `url`; the navigation rule decides.
+    pub fn load_url(&self, url: &str) {
+        apply(&self.webview, vec![Action::Load(url.into())]);
+    }
+
+    pub fn apply(&self, actions: Vec<Action>) {
+        apply(&self.webview, actions);
     }
 
     /// The web view's current frame size, logical px, as GPUI last applied it.
@@ -137,6 +182,24 @@ impl Island {
             content.frame().size.height - r.origin.y - r.size.height
         };
         Some([r.origin.x, y, r.size.width, r.size.height])
+    }
+}
+
+fn run(slot: &OnceCell<Weak<WebView>>, actions: Vec<Action>) {
+    if let Some(webview) = slot.get().and_then(Weak::upgrade) {
+        apply(&webview, actions);
+    }
+}
+
+fn apply(webview: &WebView, actions: Vec<Action>) {
+    for action in actions {
+        let result = match action {
+            Action::Post(script) => webview.evaluate_script(&script),
+            Action::Load(url) => webview.load_url(&url),
+        };
+        if let Err(e) = result {
+            eprintln!("faustian-island: island call failed: {e}");
+        }
     }
 }
 

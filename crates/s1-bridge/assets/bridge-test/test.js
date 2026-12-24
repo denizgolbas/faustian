@@ -11,8 +11,10 @@
   document.addEventListener("securitypolicyviolation", (e) => {
     violations.push(e.effectiveDirective || e.violatedDirective);
   });
-  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // The next frame, or 250 ms: a window that is never shown (the macOS hidden mode) may get
+  // no frames at all.
+  const frame = () => Promise.race([new Promise((r) => requestAnimationFrame(() => r())), wait(250)]);
 
   async function cspReport() {
     let evalRan = false;

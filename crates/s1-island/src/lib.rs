@@ -1,14 +1,14 @@
 //! S1.2 spike: a WKWebView island under a native GPUI top bar.
 //!
 //! Everything here is platform-free so it can be tested without a display: argument
-//! parsing, the `faustian-island://` scheme (assets, CSP, navigation rule), the bridge v0
-//! envelope, and the resize-lag arithmetic. The macOS glue is in `main.rs` / `mac.rs`.
+//! parsing, the probe page's files and the resize-lag arithmetic. Bridge v0 itself (envelope,
+//! `sys.*` messages, origin rule, CSP, `bridge.js`) is s1-bridge, shared with the Windows
+//! and Linux hosts since UI-S1.6. The macOS glue is in `main.rs` / `mac.rs` / `app.rs`.
 
 use std::time::Duration;
 
-pub mod bridge;
 pub mod lag;
-pub mod scheme;
+pub mod page;
 
 /// The exact GPUI release this workspace is pinned to (see the root `Cargo.toml`).
 pub const GPUI_VERSION: &str = "0.3.0";
@@ -30,6 +30,8 @@ pub struct Args {
     pub pings: usize,
     /// Sweep frame interval, ms (8 ≈ a 120 Hz panel, 16 ≈ 60 Hz).
     pub period_ms: u64,
+    /// Run the scripted bridge test (s1-bridge) instead of the pings and the sweep.
+    pub bridge_test: bool,
 }
 
 /// A hidden window can't be closed by hand, so without `--exit-after-ms` it quits after this.
@@ -62,6 +64,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
         match arg.as_str() {
             "--hidden" => out.hidden = true,
             "--resize-test" => out.resize_test = true,
+            "--bridge-test" => out.bridge_test = true,
             "--exit-after-ms" => {
                 out.exit_after = Some(Duration::from_millis(number(&mut it, &arg)?));
             }
@@ -110,9 +113,10 @@ mod tests {
             "16",
             "--exit-after-ms",
             "900",
+            "--bridge-test",
         ]))
         .unwrap();
-        assert!(a.hidden && a.resize_test);
+        assert!(a.hidden && a.resize_test && a.bridge_test);
         assert_eq!((a.steps, a.pings, a.period_ms), (60, 5, 16));
         assert_eq!(a.exit_after, Some(Duration::from_millis(900)));
     }

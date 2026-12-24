@@ -1,24 +1,30 @@
 //! The spike window: a native GPUI top bar with the web island under it, plus the
-//! hidden-mode driver that pings the bridge and sweeps the window size.
+//! hidden-mode driver that pings the bridge and sweeps the window size, or runs the
+//! scripted bridge test (`--bridge-test`).
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
+    io::Write as _,
     rc::Rc,
     time::Instant,
 };
 
 use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, canvas, div, px, rgb};
+use s1_bridge::{
+    assets,
+    origin::{self, Platform},
+    session::{Inbound, Policy, Session},
+    test_run::{self, Action, BridgeTest, Input, OUTSIDE},
+};
 use s1_island::{
     Args, TOP_BAR_HEIGHT,
-    bridge::{self, Envelope, ErrorCode, Inbound, ReadyReport},
     lag::{self, FrameSample, PageSample, Size},
-    sweep_size,
+    page, sweep_size,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{
-    mac::{FramePump, Inbox, Island},
+    mac::{FramePump, Handler, Inbox, Incoming, Island, Spec},
     report,
 };
 
@@ -47,10 +53,13 @@ pub struct IslandApp {
     island: Option<Island>,
     inbox: Inbox,
     phase: Phase,
-    next_id: u32,
-    pings_out: HashMap<u32, Instant>,
+    /// The probe page's bridge session.
+    session: Session,
+    /// Set with `--bridge-test`: the island shows the bridge test pages instead.
+    /// Its input runs in the engine callbacks, so a message is handled when it arrives,
+    /// not on the next timer tick.
+    test: Option<Rc<RefCell<BridgeTest>>>,
     ping_ms: Vec<f64>,
-    ready: Option<ReadyReport>,
     bad_messages: u32,
     /// Native size read at the start of this render, recorded by this frame's prepaint.
     native_now: Rc<Cell<Option<Size>>>,
@@ -111,7 +120,43 @@ impl IslandApp {
             }
         })
         .detach();
-        let island = match Island::create(inbox.clone(), window, cx) {
+        let spec = if args.bridge_test {
+            Spec {
+                kind: assets::TEST_KIND,
+                start: test_run::start_url(),
+                serve: assets::serve_bridge_test,
+            }
+        } else {
+            Spec {
+                kind: page::KIND,
+                start: origin::start_url(page::KIND, page::START),
+                serve: page::serve,
+            }
+        };
+        let test = args
+            .bridge_test
+            .then(|| Rc::new(RefCell::new(BridgeTest::new(Platform::Mac, Instant::now()))));
+        let handler: Handler = match &test {
+            Some(test) => {
+                let test = test.clone();
+                Rc::new(move |item| {
+                    let input = match item {
+                        Incoming::Message { from, raw, .. } => Input::Message { from, raw },
+                        Incoming::NavigationDenied(url) => Input::NavigationDenied(url),
+                        Incoming::NewWindowDenied(url) => Input::NewWindowDenied(url),
+                    };
+                    test.borrow_mut().input(input, Instant::now())
+                })
+            }
+            None => {
+                let inbox = inbox.clone();
+                Rc::new(move |item| {
+                    inbox.borrow_mut().push(item);
+                    Vec::new()
+                })
+            }
+        };
+        let island = match Island::create(spec, handler, window, cx) {
             Ok(island) => {
                 island.view.set_background(rgb(ISLAND_BG), cx);
                 report("island_created", &ms(started));
@@ -131,10 +176,9 @@ impl IslandApp {
             island,
             inbox,
             phase: Phase::Loading,
-            next_id: 1,
-            pings_out: HashMap::new(),
+            session: Session::new(Policy::new(page::KIND, &["probe"], false), Platform::Mac),
+            test,
             ping_ms: Vec::new(),
-            ready: None,
             bad_messages: 0,
             native_now: Rc::default(),
             frames: Rc::default(),
@@ -148,92 +192,118 @@ impl IslandApp {
         self.started.elapsed().as_secs_f64() * 1000.0
     }
 
-    fn post(&self, env: &Envelope) {
+    fn post(&self, script: &str) {
         if let Some(island) = &self.island {
-            island.post(env);
+            island.post(script);
+        }
+    }
+
+    fn apply(&self, actions: Vec<Action>) {
+        if let Some(island) = &self.island {
+            island.apply(actions);
         }
     }
 
     fn send_ping(&mut self) {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.pings_out.insert(id, Instant::now());
-        self.post(&Envelope::request("sys.ping", id, None));
+        let ping = self.session.ping(Instant::now());
+        self.post(&ping.to_page_script());
     }
 
     fn drain_inbox(&mut self) {
-        let messages = std::mem::take(&mut *self.inbox.borrow_mut());
-        for (at, raw) in messages {
-            let env = match bridge::parse(&raw) {
-                Ok(env) => env,
-                Err(e) => {
-                    self.bad_messages += 1;
-                    report("bad_message", &format!(",\"err\":{:?}", format!("{e:?}")));
+        let incoming = std::mem::take(&mut *self.inbox.borrow_mut());
+        for item in incoming {
+            let (at, from, raw) = match item {
+                Incoming::Message { at, from, raw } => (at, from, raw),
+                Incoming::NavigationDenied(url) => {
+                    report("navigation_denied", &format!(",\"url\":{url:?}"));
+                    continue;
+                }
+                Incoming::NewWindowDenied(url) => {
+                    report("new_window_denied", &format!(",\"url\":{url:?}"));
                     continue;
                 }
             };
+            let got = self.session.receive(&from, &raw, at);
+            if let Some(reply) = &got.reply {
+                self.post(&reply.to_page_script());
+            }
             let at_ms = at.duration_since(self.started).as_secs_f64() * 1000.0;
-            match bridge::classify(&env) {
-                Inbound::Hello { .. } => {
-                    report("hello", &format!(",\"ms\":{at_ms:.1}"));
-                    self.post(&Envelope::reply_ok(
-                        &env,
-                        Some(json!({"host": "s1-island", "v": bridge::VERSION})),
-                    ));
-                    self.post(&Envelope::event(
-                        "sys.init",
-                        Some(json!({"kind": "probe", "test": false})),
-                    ));
-                }
+            match got.inbound {
+                Inbound::Hello(_) => report("hello", &format!(",\"ms\":{at_ms:.1}")),
                 Inbound::Ready(r) => {
                     report(
                         "ready",
-                        &format!(
-                            ",\"ms\":{at_ms:.1},\"inline_script_ran\":{},\"csp_violations\":{},\"visibility\":{:?}",
-                            r.inline_script_ran, r.csp_violations, r.visibility
-                        ),
+                        &format!(",\"ms\":{at_ms:.1},\"painted_ms\":{}", r.painted_ms),
                     );
-                    self.ready = Some(r);
                     if self.phase == Phase::Loading {
                         self.phase = Phase::Pinging;
+                        // The navigation rule must cancel this.
                         if let Some(island) = &self.island {
-                            island.try_navigate_away();
+                            island.load_url(OUTSIDE);
                         }
                         self.send_ping();
                     }
                 }
-                Inbound::Reply { re, .. } => {
-                    if let Some(sent) = self.pings_out.remove(&re) {
-                        self.ping_ms
-                            .push(at.duration_since(sent).as_secs_f64() * 1000.0);
-                        if self.ping_ms.len() < self.args.pings {
-                            self.send_ping();
+                Inbound::Pong { rtt, .. } => {
+                    self.ping_ms.push(rtt.as_secs_f64() * 1000.0);
+                    if self.ping_ms.len() < self.args.pings {
+                        self.send_ping();
+                    }
+                }
+                Inbound::App(env) => {
+                    let b = env.b.unwrap_or(Value::Null);
+                    match env.t.as_str() {
+                        "probe.state" => report("state", &format!(",\"page\":{b}")),
+                        "probe.resize" => {
+                            match (b["w"].as_f64(), b["h"].as_f64(), b["kind"].as_str()) {
+                                (Some(w), Some(h), Some(kind)) => self.pages.push(PageSample {
+                                    at_ms,
+                                    size: (w as f32, h as f32),
+                                    kind: kind.into(),
+                                }),
+                                _ => self.bad_messages += 1,
+                            }
                         }
+                        _ => self.bad_messages += 1,
                     }
                 }
-                Inbound::Size(s) => self.pages.push(PageSample {
-                    at_ms,
-                    size: (s.w, s.h),
-                    kind: s.kind,
-                }),
-                Inbound::BadBody { id } | Inbound::Unknown { id } => {
+                Inbound::Dropped(why) => {
                     self.bad_messages += 1;
-                    if id.is_some() {
-                        let code = if matches!(bridge::classify(&env), Inbound::BadBody { .. }) {
-                            ErrorCode::BadBody
-                        } else {
-                            ErrorCode::UnknownType
-                        };
-                        self.post(&Envelope::reply_err(&env, code));
-                    }
+                    report("bad_message", &format!(",\"why\":{}", json!(why)));
                 }
+                Inbound::Reply(_) => {}
             }
+        }
+    }
+
+    /// `--bridge-test`: one tick of the scripted test; at the end, its report and the exit.
+    /// NSApplication's terminate: always exits 0, so the code is set here, after the report
+    /// is flushed.
+    fn drive_test(&mut self) {
+        let Some(test) = &self.test else { return };
+        // The borrow ends before the engine is called.
+        let (actions, report_json) = {
+            let mut test = test.borrow_mut();
+            let actions = test.tick(Instant::now());
+            (actions, test.finished().map(|r| (json!(r), r.pass)))
+        };
+        self.apply(actions);
+        if let Some((json, pass)) = report_json {
+            let fields = json.to_string();
+            report("bridge_test", &format!(",{}", &fields[1..fields.len() - 1]));
+            report("done", &ms(self.started));
+            let _ = std::io::stdout().flush();
+            std::process::exit(if pass { 0 } else { 1 });
         }
     }
 
     /// Moves the driver along once per tick. Returns the window content size to apply this
     /// tick, if any, and whether a frame should be pumped.
     fn drive(&mut self, tick: u64, cx: &mut Context<Self>) -> (Option<Size>, bool) {
+        if self.test.is_some() {
+            self.drive_test();
+            return (None, false);
+        }
         match self.phase {
             Phase::Loading => (None, false),
             Phase::Pinging => {
@@ -312,11 +382,11 @@ impl IslandApp {
             report(
                 "island_state",
                 &format!(
-                    ",\"frame_in_window\":{},\"top_bar_h\":{TOP_BAR_HEIGHT},\"navigations_denied\":{},\"foreign_messages\":{},\"bad_messages\":{}",
+                    ",\"frame_in_window\":{},\"top_bar_h\":{TOP_BAR_HEIGHT},\"navigations_denied\":{},\"bad_messages\":{},\"bridge\":{}",
                     serde_json::to_string(&island.frame_in_window()).unwrap(),
                     island.navigations_denied.get(),
-                    island.foreign_messages.get(),
-                    self.bad_messages
+                    self.bad_messages,
+                    json!(self.session.counts),
                 ),
             );
         }

@@ -24,8 +24,8 @@ fn main() {
         Err(e) => {
             eprintln!("faustian-island: {e}");
             eprintln!(
-                "usage: faustian-island [--hidden] [--resize-test] [--steps N] [--pings N] \
-                 [--exit-after-ms N]"
+                "usage: faustian-island [--hidden] [--resize-test] [--bridge-test] [--steps N] \
+                 [--pings N] [--exit-after-ms N]"
             );
             std::process::exit(2);
         }

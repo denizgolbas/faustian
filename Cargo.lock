@@ -5472,6 +5472,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-core-foundation",
  "raw-window-handle",
+ "s1-bridge",
  "serde",
  "serde_json",
  "wry",
