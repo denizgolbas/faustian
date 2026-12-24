@@ -1,0 +1,114 @@
+use std::time::Instant;
+
+use gpui::{
+    ActivationPolicy, App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size,
+};
+use s1_hello::{GPUI_VERSION, HelloView, parse_args, target_label};
+
+/// One JSON object per line on stdout so CI can grep the numbers.
+fn report(event: &str, fields: &str) {
+    println!(
+        "{{\"event\":\"{event}\",\"gpui\":\"{GPUI_VERSION}\",\"target\":\"{}\"{fields}}}",
+        target_label()
+    );
+}
+
+fn main() {
+    let started = Instant::now();
+    let args = match parse_args(std::env::args().skip(1)) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("faustian-hello: {e}");
+            eprintln!(
+                "usage: faustian-hello [--screenshot out.png] [--hidden] [--exit-after-ms N]"
+            );
+            std::process::exit(2);
+        }
+    };
+
+    gpui_platform::application().run(move |cx: &mut App| {
+        if args.hidden {
+            // No Dock icon, no menu bar, never activated: safe on a desk machine.
+            cx.set_activation_policy(ActivationPolicy::Accessory);
+        }
+        let bounds = Bounds::centered(None, size(px(640.), px(400.)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            show: !args.hidden,
+            focus: !args.hidden,
+            ..Default::default()
+        };
+        let screenshot = args.screenshot.clone();
+        let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
+            report(
+                "window_open",
+                &format!(",\"ms\":{}", started.elapsed().as_millis()),
+            );
+            window.on_next_frame(move |window, cx| {
+                report(
+                    "first_frame",
+                    &format!(",\"ms\":{}", started.elapsed().as_millis()),
+                );
+                if let Some(path) = screenshot {
+                    capture(window, &path);
+                    cx.quit();
+                }
+            });
+            cx.new(|_| HelloView::new())
+        });
+        cx.spawn(async move |cx| {
+            if let Err(e) = opened.await {
+                report(
+                    "error",
+                    &format!(",\"stage\":\"open_window\",\"msg\":{:?}", e.to_string()),
+                );
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        if let Some(after) = args.exit_after {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(after).await;
+                report(
+                    "timeout_quit",
+                    &format!(",\"ms\":{}", started.elapsed().as_millis()),
+                );
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
+        }
+    });
+}
+
+#[cfg(feature = "screenshot")]
+fn capture(window: &mut Window, path: &std::path::Path) {
+    let t = Instant::now();
+    match window.render_to_image().and_then(|img| {
+        let (w, h) = img.dimensions();
+        img.save(path)?;
+        Ok((w, h))
+    }) {
+        Ok((w, h)) => report(
+            "screenshot",
+            &format!(
+                ",\"ok\":true,\"method\":\"render_to_image\",\"w\":{w},\"h\":{h},\"ms\":{}",
+                t.elapsed().as_millis()
+            ),
+        ),
+        Err(e) => report(
+            "screenshot",
+            &format!(
+                ",\"ok\":false,\"method\":\"render_to_image\",\"msg\":{:?}",
+                e.to_string()
+            ),
+        ),
+    }
+}
+
+#[cfg(not(feature = "screenshot"))]
+fn capture(_window: &mut Window, _path: &std::path::Path) {
+    report(
+        "screenshot",
+        ",\"ok\":false,\"msg\":\"built without the screenshot feature\"",
+    );
+}

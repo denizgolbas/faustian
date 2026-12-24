@@ -1,0 +1,115 @@
+name: s1-hello
+
+# UI-S1.1: the pinned GPUI hello window must build, open and give a screenshot on all six targets.
+on:
+  push:
+    branches: [main, "item/gnqk3g"]
+    paths: ["Cargo.toml", "Cargo.lock", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  hello:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin,      runner: macos-15 }
+          - { target: x86_64-apple-darwin,       runner: macos-15-intel }
+          - { target: x86_64-pc-windows-msvc,    runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc,   runner: windows-11-arm }
+          - { target: x86_64-unknown-linux-gnu,  runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal -c clippy,rustfmt
+          rustup default stable
+          rustc -vV
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev \
+            libxcb1-dev libx11-xcb-dev libvulkan1 mesa-vulkan-drivers \
+            xvfb x11-apps imagemagick fonts-dejavu-core
+
+      - name: macOS Metal toolchain (precompiled shaders)
+        if: runner.os == 'macOS'
+        run: |
+          if ! xcrun -f metal >/dev/null 2>&1 || ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain || true
+          fi
+          if xcrun metal --version >/dev/null 2>&1; then
+            echo "FEATURES=" >>"$GITHUB_ENV"; echo "shaders: precompiled"
+          else
+            echo "FEATURES=--features runtime-shaders" >>"$GITHUB_ENV"; echo "shaders: runtime (no Metal Toolchain)"
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --locked -p s1-hello ${FEATURES:-} --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --locked -p s1-hello ${FEATURES:-}
+
+      - name: build release
+        run: |
+          start=$(date +%s)
+          cargo build --locked --release -p s1-hello ${FEATURES:-}
+          echo "BUILD_S=$(( $(date +%s) - start ))" >>"$GITHUB_ENV"
+
+      - name: launch + screenshot
+        run: |
+          exe=target/release/faustian-hello
+          [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          file "$exe" || true
+          size=$(wc -c <"$exe"); echo "BIN_BYTES=$size" >>"$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Linux ]; then
+            export DISPLAY=:99
+            Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+            for _ in $(seq 1 50); do xdpyinfo -display :99 >/dev/null 2>&1 && break; sleep 0.1; done
+            unset WAYLAND_DISPLAY
+          fi
+          crates/s1-hello/ci/smoke.sh "$exe" out
+          cp "$exe" out/
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.target }} (${{ matrix.runner }})"
+            echo "- release build: ${BUILD_S:-?} s (cached deps may apply), binary: ${BIN_BYTES:-?} bytes, features: '${FEATURES:-}'"
+            echo '```'; cat out/run.jsonl 2>/dev/null || echo "no run log"; echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s1-hello-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn
