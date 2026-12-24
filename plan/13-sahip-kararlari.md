@@ -144,3 +144,17 @@ Sahip: "Her limit kullanıcı tarafından her yerde ayarlanabilir ve MCP'den Fau
 ## G0 kararı: başla (24 Aralık 2026)
 
 Sahip, v3'ün bugün, Faustian v2 beta.22 yayınlandıktan hemen sonra başlamasına karar verdi. P0 maddeleri o anda taslaktan çıkarılıp ajanlara verilir (plan/15'teki atamalarla). Takvim, ilk günün ölçülen ajan hızıyla yeniden hesaplanır.
+
+## Karar: Faustian editörsüz, yalnız CLI ile tam çalışır (24 Aralık 2026)
+
+Sahip: "cliye çok önem ver, faustian tek başına editörsüz cli üstünden de çalışabilsin aynı özelliklerle."
+
+- **Editörsüz kurulum.** Pencere paketi olmadan yalnız `faustian` + `faustiand` kurulabilir: macOS, Linux (sunucu dahil) ve Windows.
+- **Aynı özellikler.** Editörde yapılan her şey CLI'den de yapılır. Bunlara şunlar dahil:
+  - ajan başlatma, model/effort/mod seçimi, sohbet okuma/yazma/izleme, onaylar
+  - hesaplar ve limitler, projeler/işler, Pano
+  - telefon eşleme (terminalde QR), bağlantı yolu ve Cloudflare ön hazırlığı
+  - bilgisayarlar, işler/zamanlayıcı, notlar, ses modu (yerel STT/TTS), güncelleme
+- **Etkileşimli kip.** `faustian` tek başına çalıştırılınca bir terminal arayüzü (TUI) açılır: sol listede ana sohbetler (alt ajanlar altında), sohbet görünümü, onay kartları ve dürüst durumlar.
+- **Görsel istisnalar.** Önizleme gibi görsel özellikler CLI'de dosya/yol çıktısı ya da `faustian ui <panel>` ile tarayıcıda açılarak karşılanır. İstisnaların listesi yazılıdır, sessiz eksik yoktur.
+- **Kapı.** G4 eşitlik kapısı (`acceptance/v2-parity.yaml`) her satır için bir "CLI" sütunu taşır. Editörsüz uçtan uca hat (yalnız `faustiand` + `faustian`, pencere yok) her PR'da üç işletim sisteminde koşar.
