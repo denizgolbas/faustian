@@ -72,15 +72,17 @@ def by_id(app, ident):
     return None
 
 
+# Interface methods are called through their interface class: on an Accessible, PyGObject
+# resolves some names (get_text) to other interfaces' methods.
 def text_of(n):
-    t = n.get_text_iface()
-    return t.get_text(0, t.get_character_count()) if t else None
+    if n is None or n.get_text_iface() is None:
+        return None
+    return Atspi.Text.get_text(n, 0, Atspi.Text.get_character_count(n))
 
 
 def caret_line(n):
-    t = n.get_text_iface()
-    off = t.get_caret_offset()
-    r = t.get_string_at_offset(off, Atspi.TextGranularity.LINE)
+    off = Atspi.Text.get_caret_offset(n)
+    r = Atspi.Text.get_string_at_offset(n, off, Atspi.TextGranularity.LINE)
     return off, r.content
 
 
@@ -116,7 +118,7 @@ def main():
         emit(event="atspi_node", depth=depth, role=n.get_role_name(), name=n.get_name(),
              id=acc_id(n), text=t)
 
-    for ident, want in [("agent-list", "list"), ("send", "button"), ("message", "entry"),
+    for ident, want in [("agent-list", "list"), ("send", "push button"), ("message", "entry"),
                         ("editor", "entry")]:
         n = by_id(app, ident)
         got = (n.get_role_name(), n.get_name()) if n else None
@@ -135,7 +137,7 @@ def main():
     # Text field: AT-SPI has no SetValue for text, and AccessKit exposes no EditableText, so a
     # reader types with real keys. Focus it through AT-SPI, then type with xdotool.
     field = by_id(app, "message")
-    focused = field.get_component_iface().grab_focus() if field else False
+    focused = Atspi.Component.grab_focus(field) if field else False
     time.sleep(0.4)
     wins = xdo("search", "--pid", str(pid)).stdout.split()
     if wins:
@@ -147,9 +149,9 @@ def main():
 
     # Button: AT-SPI Action interface (Orca's "activate").
     send = by_id(app, "send")
-    acts = send.get_action_iface() if send else None
-    names = [acts.get_action_name(i) for i in range(acts.get_n_actions())] if acts else []
-    done = acts.do_action(0) if acts else False
+    has = send is not None and send.get_action_iface() is not None
+    names = [Atspi.Action.get_action_name(send, i) for i in range(Atspi.Action.get_n_actions(send))] if has else []
+    done = Atspi.Action.do_action(send, 0) if has else False
     time.sleep(0.6)
     status = by_id(app, "status").get_name()
     check("button_press", status == "Gönderildi: merhaba", f"actions={names} done={done} status={status!r}")
@@ -157,7 +159,7 @@ def main():
     # Editor: caret line through the Text interface, after real arrow keys and after a
     # set_caret_offset (what Orca does when it moves the caret itself).
     ed = by_id(app, "editor")
-    ed.get_component_iface().grab_focus()
+    Atspi.Component.grab_focus(ed)
     time.sleep(0.4)
     off, line = caret_line(ed)
     emit(event="caret_line_before", offset=off, line=line)
@@ -168,7 +170,7 @@ def main():
     caret = by_id(app, "caret").get_name()
     check("editor_line_keys", "println!" in line and caret.startswith("Satır 3, sütun 5"),
           f"offset={off} line={line!r} caret_label={caret!r}")
-    ed.get_text_iface().set_caret_offset(14)  # line 2, column 3
+    Atspi.Text.set_caret_offset(ed, 14)  # line 2, column 3
     time.sleep(0.6)
     ed = by_id(app, "editor")
     off, line = caret_line(ed)
