@@ -10,3 +10,6 @@
 {"at": "2026-12-24T13:18:21Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devir: Deli Recep (hesap oturumu kapandı) → Uzun Hasan"}
 {"at": "2026-12-24T13:18:31Z", "by": "agent Uzun Hasan", "kind": "edit", "fields": ["owner"], "note": "devralındı"}
 {"at": "2026-12-24T15:08:37Z", "by": "agent Uzun Hasan", "kind": "edit", "fields": ["criteria"], "note": "SEA hub paketten başlıyor; Rust faustian-mcp v2 MCP akışlarını geçiyor; boyut ölçüldü"}
+{"at": "2026-12-24T15:29:24Z", "by": "agent Uzun Hasan", "kind": "edit", "fields": ["criteria"], "note": "HUB-02: link-hub ve mcp-agents üç taşımada (sock, HTTP, ACP) tek serve ile geçti; 20 sohbette serve 4,6 MB phys_footprint"}
+{"at": "2026-12-24T15:47:28Z", "by": "agent Uzun Hasan", "kind": "edit", "note": "HUB-01 tablosu plan/05-hub01-mcp-yetenekleri-tr.md (6/7 araç; Antigravity sahip kuralı gereği başlatılmadı)"}
+{"at": "2026-12-24T15:50:35Z", "by": "agent Uzun Hasan", "kind": "status", "to": "toReview", "fields": ["pr"], "note": "PR açıldı; T-0.4 (1 SEA kontrolü), HUB-01 (6/7), HUB-05 (Windows yok) işaretsiz bırakıldı, nedenleri RAPOR.md'de"}

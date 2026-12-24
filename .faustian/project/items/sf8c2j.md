@@ -3,12 +3,13 @@ id: sf8c2j
 parent: 37fmyg
 order: ou
 title: "Deneme S7: CDP ile ajan tarayıcısı"
-status: running
+status: toReview
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T14:04:52Z
-rev: 6
+updated: 2026-12-24T15:38:58Z
+rev: 7
+pr: https://github.com/denizgolbas/faustian-v3/pull/10
 owner: agent Patlak Hakkı
 account: claude-altay-ea-claude
 effort: medium
@@ -37,5 +38,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] İki araç gerçek bir sayfada çalışıyor
+- [x] İki araç gerçek bir sayfada çalışıyor
 - [ ] Ekran görüntüsü akışı önizlemede görünüyor
