@@ -13,6 +13,7 @@ const { t, language } = require('./i18n');
 const progress = require('./updateprogress');
 const snap = require('./snap');
 const msstore = require('./msstore');
+const gate = require('./releasegate');
 
 const DEFAULT_REPO = 'denizgolbas/faustian';
 const FIRST_CHECK = 15 * 1000;
@@ -41,7 +42,8 @@ const versionOf = (release) => release.tag_name.replace(/^v/, '');
 /**
  * The newest release published after the installed one, or null. Dates decide, not version numbers,
  * so a renumbering (an alpha after betas) cannot hide a newer build. A build that is not in the list
- * (a local build) is never offered anything.
+ * (a local build) is never offered anything. A release of another major version is skipped unless
+ * it carries the cutover marker (releasegate.js), so a running v2 is never offered a 3.x on its own.
  */
 function newerRelease(list, version, channel = 'build') {
   const mine = list.find((release) => versionOf(release) === version);
@@ -50,6 +52,7 @@ function newerRelease(list, version, channel = 'build') {
   const betas = channel === 'beta' || (channel !== 'stable' && mine.prerelease);
   const top = list
     .filter((release) => betas || !release.prerelease)
+    .filter((release) => gate.allowed(release, version))
     .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at))[0];
   const newer = top && versionOf(top) !== version && Date.parse(top.published_at) > Date.parse(mine.published_at) ? top : null;
   return { mine, newer };

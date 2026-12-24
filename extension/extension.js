@@ -40,6 +40,7 @@ const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
+const accountRoots = require('./accountroots');
 const workitems = require('./workitems/window');
 const balance = require('./balance');
 const procs = require('./resources/procs');
@@ -1690,8 +1691,7 @@ async function removeAccount(account) {
   if (account.isDefault) { setHidden(account.tool, true); }
   saveAccounts(loadAccounts().filter((a) => a.id !== account.id));
   statuses.delete(account.id);
-  const own = path.join(DATA_DIR, 'accounts') + path.sep;
-  if (!account.isDefault && account.directory.startsWith(own) && fs.existsSync(account.directory)) {
+  if (!account.isDefault && accountRoots.inRoots(account.directory, HOME) && fs.existsSync(account.directory)) {
     try { await vscode.workspace.fs.delete(vscode.Uri.file(account.directory), { recursive: true, useTrash: true }); } catch { /* the entry is gone from the list either way */ }
   }
   if (panels) { panels.accounts.refresh(); }
@@ -1716,8 +1716,7 @@ async function signIn(account) {
     return;
   }
   // Faustian signs in only in a card's own folder, never in a tool's usual one.
-  const own = path.join(DATA_DIR, 'accounts') + path.sep;
-  if (account.isDefault || !account.directory.startsWith(own)) {
+  if (account.isDefault || !accountRoots.inRoots(account.directory, HOME)) {
     vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
     return;
   }

@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const { fetchAsset, Cancelled } = require('./download');
+const gate = require('./releasegate');
 
 /** The install folder: the one holding Faustian.exe (appRoot is <folder>\resources\app). */
 const installDir = (appRoot) => path.resolve(appRoot, '..', '..');
@@ -54,6 +55,8 @@ function script({ dir, exe, source, setup }) {
  * @returns {Promise<{asset: string}>}
  */
 async function prepare(release, appRoot, log, options = {}) {
+  // A second check behind the offer: a release of another major version is never installed here.
+  gate.assertAllowed(release, gate.installedVersion(appRoot));
   const dir = installDir(appRoot);
   const exe = path.join(dir, 'Faustian.exe');
   const asset = assetFor(release, dir);
