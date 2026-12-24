@@ -51,6 +51,23 @@ Notlar:
 - Linux ikilisi ~3 kat büyük: wgpu + naga + Vulkan/GL yolu, X11 + Wayland ikisi birden, debug bilgisi strip edilmedi. Boyut bütçesi S8/S12'nin işi.
 - Ekran görüntüleri `spikes/gnqk3g/goruntuler/` altında ve CI artifact'larında; Linux görüntüsü 1280×800 Xvfb ekranının tamamı (pencere ortada); macOS ve Windows'ta 640×400, yalnız macOS arm64 640×401 (koşucularda ölçek 1). Yerelde Retina'da 1280×800.
 
+### Koşudan koşuya oynama
+
+Tablodaki sayılar tek ölçüm. Aynı kod beş CI koşusunda (ilk açılış, ms; `—` = iş iptal edildi):
+
+| Hedef | 51593626444 | 51598241631 | 51599018931 | 51614307990 | 51615335329 | en düşük–en yüksek |
+|---|---|---|---|---|---|---|
+| aarch64-apple-darwin | 553 | 531 | 563 | 648 | 1186 | 531–1186 (×2,2) |
+| x86_64-apple-darwin | 3261 | 2373 | 4599 | — | 1712 | 1712–4599 (×2,7) |
+| x86_64-pc-windows-msvc | 164 | 93 | 152 | 126 | 136 | 93–164 (×1,8) |
+| aarch64-pc-windows-msvc | 95 | 81 | 83 | 268 | 170 | 81–268 (×3,3) |
+| x86_64-unknown-linux-gnu | 1325 | 569 | 3484 | 5401 | 543 | 543–5401 (×10) |
+| aarch64-unknown-linux-gnu | 3089 | 3059 | 3448 | 2925 | 3981 | 2925–3981 (×1,4) |
+
+- Barındırılan koşucularda ilk açılış süresi koşudan koşuya **2 kat ve daha fazla** oynuyor. Linux x64 ilk koşuda 1325 ms, düzeltme koşusunda 569 ms (≈ ×2,3), sonraki koşularda 3484 ve 5401 ms. Bu sayılar yalnız "açılıyor mu" sorusunu yanıtlar; bütçe ölçümü değildir. Açılış bütçesi S12'de referans makinelerde ölçülmeli.
+- İlk açılışın büyük kısmı soğuk başlangıç. Aynı macOS x64 koşucusunda ikinci (gizli) açılışta ilk kare 356 ms; ilkinde 1712 ms.
+- Gizli kip denetimi (51615335329): macOS arm64 ve x64'te LaunchServices türü yalnız `UIElement` (2'şer örnek), hiç `Foreground` yok. Görüntü geldi. `--exit-after-ms` olmadan süreç 32,8 ve 33,0 sn'de kendiliğinden çıktı (30 sn zamanlayıcı + açılış). Süreç ~150 ms yaşadığı için örnek sayısı az; bu bir kanıt değil, bir örneklem. Asıl güvence, politikanın uygulama açılmadan önce kurulması. Yerelde (bu Mac, çok yüklü) aynı denetim geçti: 1280×800 görüntü geldi, süreç 35 sn'de çıktı. Ama `lsappinfo` süreci hiç listelemedi.
+
 ## Bulgular
 
 1. **Linux'ta `render_to_image` yok.** gpui 0.3.0'da yalnız Metal (macOS) ve D3D11 (Windows) arka uçları uyguluyor; `gpui_renderer_wgpu` uygulamıyor, çağrı "render_to_image not implemented for this platform" döndürüyor. CI'da görüntü Xvfb kökünden `xwd` ile alınıyor ve boş olmadığı (benzersiz renk sayısı > 8) denetleniyor. Sonuç: plan/03'ün "PR kapısı çizilen karenin metin anlık görüntüsü, piksel karşılaştırması yalnız geceleri" yaklaşımı Linux'ta piksel için OS yakalamasına muhtaç; ya wgpu'ya `render_to_image` ekleyen küçük bir GPUI yaması (plan/00 soru 22: küçük düzeltmeler gönder) ya da Linux'ta yalnız Xvfb yakalaması. Bu UI-S1.10 (sürücü) ve test maddelerinin kararı.
