@@ -10,7 +10,8 @@
 //!   **one** [`kod_text::Operation::Edit`] with up to N ranges. So a 100-cursor keystroke is one
 //!   entry in the buffer's log and one undo step. The command returns an [`EditStep`]: the op id
 //!   and the selections before and after it, which is what an undo step needs to put the cursors
-//!   back. The undo machinery itself (transactions, selective undo) is ED-S4-05, not here.
+//!   back. The undo machinery itself (transactions, `Buffer::undo`) is `kod_text`'s (ED-S4-05);
+//!   the step names the transaction its op belongs to, so one keystroke is one `undo`.
 //! - After a command every cursor sits after the text it typed (or where the deleted text was),
 //!   and cursors that land on the same place are merged into one.
 //!
@@ -37,7 +38,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 pub use kod_text as text;
-use kod_text::{Anchor, AuthorId, Bias, Buffer, BufferSnapshot, OpId, Patch};
+use kod_text::{Anchor, AuthorId, Bias, Buffer, BufferSnapshot, OpId, Patch, TransactionId};
 
 /// Identifies a selection across edits. Merged selections keep the newest id.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -311,6 +312,10 @@ fn normalize(selections: &mut Vec<Selection<usize>>) {
 pub struct EditStep {
     /// The one operation the command added to the buffer's log.
     pub op: OpId,
+    /// The transaction the operation belongs to: outside an open transaction the edit is a
+    /// transaction of its own (`TransactionId(op)`), so one [`Buffer::undo`] takes the whole
+    /// keystroke back. Inside an open transaction it is that transaction.
+    pub transaction: TransactionId,
     /// How many ranges the operation has.
     pub ranges: usize,
     pub patch: Patch,
@@ -417,8 +422,12 @@ fn run(
     let before = selections.clone();
     let applied = buffer.edit(author, edits)?;
     selections.store(buffer, after);
+    let transaction = buffer
+        .transaction_of(applied.id)
+        .expect("every edit of this buffer belongs to a transaction");
     Some(EditStep {
         op: applied.id,
+        transaction,
         ranges,
         patch: applied.patch,
         before,

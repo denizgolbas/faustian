@@ -23,6 +23,26 @@ henüz doğrulanmadı, ≤ 3 ms hedefi adını koyduğu makinede ölçülemiyor 
   ve fuzz hedefi var (§2); derlem (corpus) depoda yok. T-0.3'ün asıl sahibi ED-S4-10 (mnn733): `kod_rope`/`kod_text`
   düzenlemelerinin fuzz hedefi, 10 dakikalık koşu, depodaki derlem ve 04 §8 listesinin sayıları orada.
 
+## 0. Ek: tek geri alma adımı gerçek `undo` ile (PR #148)
+
+mnn733'ün ilk PR'ı (#146: transaction'lar ve `Buffer::undo`/`redo`) `v3`'e girdikten sonra eklendi.
+
+- `EditStep` artık işleminin `TransactionId`'sini taşıyor (`Buffer::transaction_of`); açık transaction dışında tek
+  `edit` kendi transaction'ı, kimliği `TransactionId(op)`.
+- Test `one_keystroke_at_n_cursors_is_one_undo_step`, 10 ve 100 imleçte (satırlarda é/€/😀):
+  - bir karakter yazma: **tek** `Buffer::undo()` ilk metni geri veriyor ve adımın transaction kimliğini döndürüyor;
+    ikinci `undo()` geri alacak bir şey bulmuyor; tek `redo()` yazılmış metni geri getiriyor;
+  - bir geri silme için aynısı;
+  - `undo`'dan sonra `EditStep.before` imleçlerin eski yerlerine, `redo`'dan sonra `EditStep.after` yeni yerlerine
+    çözülüyor.
+- CI: run 51673957701 (`s4-kod-select`) ve 51673957695 (`s4-kod`), PR #148'in başı `68ed5e1`. Test Linux ve Windows'ta
+  release ve debug derlemede yeşil (18 test). macOS kuyrukta; beklenmedi.
+
+**Değerlendirme:** ED-S4-07'nin "100 imleçli tuş tek işlem ve tek geri alma adımı" yarısını karşılanmış sayıyorum:
+tek işlem #145'te, tek geri alma adımı burada gerçek `undo`/`redo` ile gösterildi. "R-mac'te ≤ 3 ms" yarısı ölçüldüğü
+gibi açık (§3–4: R-mac yok; ücretsiz CI'da 100 imleçte p95 1,02–4,84 ms, bütçe güvenilir biçimde tutmuyor). Bu yüzden
+kutu işaretsiz kalıyor.
+
 ## 1. Ne yapıldı
 
 `kod_select` (ED-S4-01'den beri boş kabuktu):
