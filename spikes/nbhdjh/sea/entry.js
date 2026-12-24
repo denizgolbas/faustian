@@ -39,7 +39,7 @@ async function hub() {
   const root = path.join(home, '.faustian');
   const run = path.join(root, 'run');
   fs.mkdirSync(run, { recursive: true, mode: 0o700 });
-  const lock = await tryLock(root);
+  let lock = await tryLock(root);
   const writeJson = (state, extra = {}) => {
     const file = path.join(run, 'hub.json');
     const tmp = `${file}.${process.pid}.tmp`;
@@ -49,6 +49,19 @@ async function hub() {
   const platform = require('@v2/platform');
   const SOCK = platform.hubSocket(home);
   const STARTED = Date.now();
+  if (!lock) {
+    // A v2 hub on its way out closes its socket first, so that "a job's tick at this moment starts
+    // the next hub" (remote/hub.js stop()); its process, and so the lock, ends ~300 ms later.
+    // While nobody answers on the socket, wait for the lock instead of giving up (w0mzyq: the
+    // oracle's jobs-schedule.test.js found this). A live hub answering means: leave it be.
+    const net = require('net');
+    const answers = () => new Promise((r) => { const s = net.connect(SOCK); s.once('connect', () => { s.destroy(); r(true); }); s.once('error', () => r(false)); });
+    for (const end = Date.now() + 10000; !lock && Date.now() < end;) {
+      if (await answers()) { break; }
+      await new Promise((r) => setTimeout(r, 50));
+      lock = await tryLock(root);
+    }
+  }
   if (!lock) {
     // Held means a live hub (the OS frees it on any death): never touch its socket.
     if (process.env.FAUSTIAND_TRACE) { fs.appendFileSync(process.env.FAUSTIAND_TRACE, `${process.pid} lock-busy\n`); }

@@ -1,0 +1,155 @@
+name: oracle
+
+# The hub oracle (w0mzyq): v2's black-box hub tests, unchanged, against the Node SEA hub on
+# macOS, Windows and Linux (must be green), and nightly against the Rust hub (failures go to the
+# transit table, not red). v2 is checked out at the commit testing/oracle/manifest.json pins;
+# `oracle run` first checks those files are unchanged (any edit or quarantine is red).
+on:
+  push:
+    branches: [v3]
+    paths: ["testing/oracle/**", "crates/faustian-oracle/**", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+  pull_request:
+    paths: ["testing/oracle/**", "crates/faustian-oracle/**", "spikes/nbhdjh/sea/**", ".github/workflows/oracle.yml"]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  node:
+    name: --hub=node ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Pinned v2 commit
+        id: pin
+        run: echo "commit=$(node -p "require('./testing/oracle/manifest.json').v2_commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.pin.outputs.commit }}
+          path: v2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: oracle
+      - name: Build the oracle
+        run: cargo build --locked -p faustian-oracle
+      - name: Invariance (v2 tests unchanged, no quarantine)
+        run: target/debug/oracle verify --v2=v2
+      # The crypto golden file, Node side: v2's own test of remote/crypto.js against
+      # remote-vectors.json. The Rust side is crates/faustian-oracle/tests/remote_vectors.rs.
+      - name: remote-vectors.json, Node side
+        working-directory: v2/extension
+        run: node test/run.js test/remote-crypto.test.js
+      - name: Build the Node SEA hub
+        id: sea
+        env:
+          ORACLE_TRACE: "1"
+        run: |
+          testing/oracle/build-sea.sh v2 "$RUNNER_TEMP/sea" > "$RUNNER_TEMP/sea.out"
+          bin="$(tail -1 "$RUNNER_TEMP/sea.out")"
+          test -f "$bin" || { echo "::error::no SEA binary: $bin"; exit 1; }
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+      - name: oracle run --hub=node
+        run: |
+          target/debug/oracle run --hub=node --hub-bin="${{ steps.sea.outputs.bin }}" --v2=v2 \
+            --jobs=2 --logs="$RUNNER_TEMP/oracle-logs" --out="oracle-node-${{ runner.os }}.json"
+      - name: Keep results and logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oracle-node-${{ runner.os }}
+          path: |
+            oracle-node-*.json
+            ${{ runner.temp }}/oracle-logs
+          if-no-files-found: ignore
+
+  rust:
+    name: --hub=rust (nightly)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Pinned v2 commit
+        id: pin
+        run: echo "commit=$(node -p "require('./testing/oracle/manifest.json').v2_commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.pin.outputs.commit }}
+          path: v2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: oracle
+      - name: Build the oracle
+        run: cargo build --locked -p faustian-oracle
+      # Until the Rust hub crates exist (2mwct1), there is no binary: every file is in transit.
+      # When they do, build the hub here and pass --hub-bin.
+      - name: oracle run --hub=rust
+        run: |
+          args=()
+          if [ -n "${FAUSTIAN_RUST_HUB:-}" ] && [ -f "$FAUSTIAN_RUST_HUB" ]; then args+=(--hub-bin="$FAUSTIAN_RUST_HUB"); fi
+          target/debug/oracle run --hub=rust "${args[@]}" --v2=v2 --jobs=2 \
+            --logs="$RUNNER_TEMP/oracle-logs" --out=oracle-rust-Linux.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: oracle-rust-Linux
+          path: oracle-rust-*.json
+          if-no-files-found: ignore
+
+  report:
+    name: oracle report
+    needs: [node, rust]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: oracle-*
+          merge-multiple: true
+          path: results
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: oracle
+      - name: oracle report --json
+        run: |
+          cargo build --locked -p faustian-oracle
+          shopt -s nullglob
+          files=(results/oracle-*.json)
+          target/debug/oracle report "${files[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          target/debug/oracle report --json "${files[@]}" > oracle-report.json || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oracle-report
+          path: oracle-report.json

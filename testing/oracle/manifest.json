@@ -1,0 +1,197 @@
+{
+  "oracle": 1,
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "discovered_by": "oracle discover on macos-aarch64 (every v2 *.test.js but -live, nothing redirected; a file is a hub test when it starts remote/hub.js)",
+  "files": [
+    {
+      "path": "test/agent-browser.test.js",
+      "role": "hub",
+      "sha256": "5303654895cc2fe0585c35d0fa01741d57c2e88140e0887aa05912ff4c9a39c4"
+    },
+    {
+      "path": "test/cli-audit.test.js",
+      "role": "hub",
+      "sha256": "156342fa4d93c1b9073aece908296e95eca952c0d45abf5f0b81ca81d4e70616"
+    },
+    {
+      "path": "test/cli.test.js",
+      "role": "hub",
+      "sha256": "0a8dc5b3ed40352922bea2b2d334e6c64b69f52121464561b16802a8195b3637"
+    },
+    {
+      "path": "test/devices-hub.test.js",
+      "role": "hub",
+      "sha256": "4407275051b458a83c0a27148d4bae03c8351026705a57334292e680960ce672"
+    },
+    {
+      "path": "test/jobs-hub.test.js",
+      "role": "hub",
+      "sha256": "843dea7ef779d1cb9d1d468766a8946ea9bc5b4c797e65491d17e7627bb5012c"
+    },
+    {
+      "path": "test/jobs-schedule.test.js",
+      "role": "hub",
+      "sha256": "80c72f70d9f825f9827863ba487e6ed218e1496664394c6a852b5349c64f3d70"
+    },
+    {
+      "path": "test/link-hub.test.js",
+      "role": "hub",
+      "sha256": "9c83886dbb8b8d00bbca02caf5cc45f453779521f7a76aca70a0bf99bd00f0e0"
+    },
+    {
+      "path": "test/link-terminal.test.js",
+      "role": "hub",
+      "sha256": "21d57f6ef93259a1f15b916047ecc205c4aad67628d49f7e65fbe16a7ed296d4"
+    },
+    {
+      "path": "test/machines-agents.test.js",
+      "role": "hub",
+      "sha256": "5d39296200c085e63fc5f62f8692c2e1b676863f0a63a135f85fc713afb642f3"
+    },
+    {
+      "path": "test/machines-cli.test.js",
+      "role": "hub",
+      "sha256": "dedeec734b7902001010c4f666b894d206b428918b6ffacb324637eaed399c88"
+    },
+    {
+      "path": "test/machines-hub.test.js",
+      "role": "hub",
+      "sha256": "3a1429058afbf42998b0f670fea38958192fa6d01ef5c1abc461de5349ee4bd6"
+    },
+    {
+      "path": "test/machines-ui.test.js",
+      "role": "hub",
+      "sha256": "2c903252494ee6163ff78395266bb4d9e6bc0d1a833235c6b9aa80770a605f23"
+    },
+    {
+      "path": "test/mcp-agents.test.js",
+      "role": "hub",
+      "sha256": "dc5bb61ec98bd6a70819dbd47b9df6faae4893745128e60e311241806480e2c8"
+    },
+    {
+      "path": "test/mcp-same-work.test.js",
+      "role": "hub",
+      "sha256": "e409499dfd861a138f221efabc5f11f5bab47e46339f726bad2a481970156757"
+    },
+    {
+      "path": "test/mcp-server.test.js",
+      "role": "hub",
+      "sha256": "bb1c9cf74153705b143844f50ed45aa6420a912c734c193b79ca9405ce7de8ca"
+    },
+    {
+      "path": "test/pair-method.test.js",
+      "role": "hub",
+      "sha256": "c38f38749ccf5a6115d0e7cb5232a5f4c594050033588526f81c3cfb75e24953"
+    },
+    {
+      "path": "test/phone-ask.test.js",
+      "role": "hub",
+      "sha256": "3d1ddbd7a2042bc16b918ad6cbb5457cfc3a74c49ad2185c260ca0f2a199f445"
+    },
+    {
+      "path": "test/phone-jobs.test.js",
+      "role": "hub",
+      "sha256": "0d92e404a57f8f755a4c3bb7458b992c2062252feaa9808cec0e9740ffab317e"
+    },
+    {
+      "path": "test/phone-language.test.js",
+      "role": "hub",
+      "sha256": "d64debe8e48928f8fdb4788d0c413af3fc1e1c6302729650d9df39d08fa67169"
+    },
+    {
+      "path": "test/phone-open.test.js",
+      "role": "hub",
+      "sha256": "eb92b89bbb221ef6ce255bddfd9517e783b3a04ce6c5c64ef625e45debe2fe10"
+    },
+    {
+      "path": "test/phone-projects.test.js",
+      "role": "hub",
+      "sha256": "3fdc283f271003697063aee77159bb965d643630a546c0c3fa1412d26cb229a5"
+    },
+    {
+      "path": "test/phone-resume.test.js",
+      "role": "hub",
+      "sha256": "36a02cb0f277fc13eb83c6239fcc909250d24800498ada171da342eedee296bc"
+    },
+    {
+      "path": "test/remote-flows.test.js",
+      "role": "hub",
+      "sha256": "e1736c4bdae0fab5aeed7af3fdd772f87a6dd4d696399c4e2c8860a8c5c8b56a"
+    },
+    {
+      "path": "test/remote-paging.test.js",
+      "role": "hub",
+      "sha256": "79ff7f28852d95bf418f8c3d71585576cc77956fe06813f140b2be3ae257268f"
+    },
+    {
+      "path": "test/remove-phone.test.js",
+      "role": "hub",
+      "sha256": "b3bb4f1c73648f8186d5ced244aaf17d6057bf5ad159e7c9afdef616da405134"
+    },
+    {
+      "path": "test/start-options.test.js",
+      "role": "hub",
+      "sha256": "d8bed169fda79f31b99cbccfedec2a0c6ea8829646cdba04afa10795985afa8c"
+    },
+    {
+      "path": "test/workitems-agents.test.js",
+      "role": "hub",
+      "sha256": "af4f22fb0b036118a5c46bc46bb4263658ccf351ea8208c8a3acbd87d5d09124"
+    },
+    {
+      "path": "test/workitems-close.test.js",
+      "role": "hub",
+      "sha256": "5def781c907b26d04745f73ccee84d12d038ea4011eb03c4afcf64872e27bedc"
+    },
+    {
+      "path": "test/workitems-hub.test.js",
+      "role": "hub",
+      "sha256": "53c30ed1c5da54d1fbe18939d635eacae96af810c1def4ac340c1568ba5ffb48"
+    },
+    {
+      "path": "test/run.js",
+      "role": "helper",
+      "sha256": "7474b6a0771682f4d3c8c1bf027e149418d8bfa41e81e7b4b13cb1da6128e22e"
+    },
+    {
+      "path": "test/fakes.js",
+      "role": "helper",
+      "sha256": "b3fe36b4515fb023980f52ad70f7a024a0860b2c3385c3113edb9f4426c3cb65"
+    },
+    {
+      "path": "test/machines-fakes.js",
+      "role": "helper",
+      "sha256": "ae5c55dbdaa998b05809f835ed778c2568ccfdc61fb5a55e8c5e3117393c86ad"
+    },
+    {
+      "path": "test/stub-agent.js",
+      "role": "helper",
+      "sha256": "7ad0015f02278e54952289ad4107cfd8ca874475048641fa50030164f323d5b4"
+    },
+    {
+      "path": "test/fixtures/clock-behind.js",
+      "role": "helper",
+      "sha256": "5eaf042216b23df5e629d33bb67dc2e0817c5fd5bc8e7a1b179d7335a0352e08"
+    },
+    {
+      "path": "test/remote-vectors.json",
+      "role": "golden",
+      "sha256": "534898b8c63a166889a3d261da943f95435225e4631e53f43e292f792ab41a69"
+    }
+  ],
+  "quarantine": [],
+  "registered": [
+    {
+      "id": "headless-e2e",
+      "what": "Headless server acceptance line: clean Linux in Docker, install to desktop link (plan/11, Docker)",
+      "item": "6nq8bx",
+      "state": "registered"
+    },
+    {
+      "id": "parity-cli",
+      "what": "CLI column of acceptance/v2-parity.yaml: each row's CLI counterpart and the oracle tests its denetim names (oracle report)",
+      "item": "w0mzyq",
+      "state": "runs"
+    }
+  ]
+}
