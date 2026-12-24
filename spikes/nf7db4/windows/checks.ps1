@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)] [string] $Exe,
   [Parameter(Mandatory)] [string] $Repo,
   [Parameter(Mandatory)] [string] $V2,
-  [Parameter(Mandatory)] [string] $Out
+  [Parameter(Mandatory)] [string] $Out,
+  [ValidateSet('parity', 'corpus', 'auth', 'console')] [string] $Part = 'parity'
 )
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -22,6 +23,7 @@ Remove-Item -Recurse -Force $h -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$h\a", "$h\down" | Out-Null
 $harness = Join-Path $Repo 'spikes\nf7db4\harness'
 
+if ($Part -in 'parity', 'corpus') {
 # ------------------------------------------------------------------ CLI-0.1: the real v2 hub, over the pipe
 $hubLog = Join-Path $Out 'hub.out.txt'
 $hubProc = Start-Process -FilePath $node -ArgumentList @("$harness\serve.js", '--home', "$h\a", '--hub', 'node', '--v2', $V2) -RedirectStandardOutput $hubLog -RedirectStandardError (Join-Path $Out 'hub.err.txt') -PassThru -WindowStyle Hidden
@@ -34,10 +36,13 @@ $summary = ($parity | Select-Object -Last 1)
 Record 'CLI-0.1 parity with v2 cli/faustian.js (status, chats, --json against schema.json) over the pipe' ($LASTEXITCODE -eq 0) $summary
 $parity | Where-Object { $_ -match '^FAIL' } | ForEach-Object { Write-Host "  $_" }
 
+if ($Part -eq 'parity') {
 # --version and chats --json timing on this runner (a hosted VM: informational)
 & $node "$harness\bench.js" --rust $Exe --home "$h\a" --runs 50 --out (Join-Path $Out 'bench.json') | Out-File -Encoding utf8 (Join-Path $Out 'bench.txt')
 Get-Content (Join-Path $Out 'bench.txt') | Write-Host
 
+}
+if ($Part -eq 'corpus') {
 # ------------------------------------------------------------------ CLI-0.3: the corpus, Rust subset
 $env:CORPUS_TMP = 'C:\nf7c'
 Push-Location "$Repo\spikes\nf7db4\corpus"
@@ -47,9 +52,12 @@ Pop-Location
 $replay | Out-File -Encoding utf8 (Join-Path $Out 'corpus-rust.txt')
 Record 'CLI-0.3 the Rust client replays its subset of the v2 corpus (fake hub on a named pipe)' ($LASTEXITCODE -eq 0) ($replay | Select-Object -Last 1)
 
+}
 Stop-Process -Id $hubProc.Id -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'remote\\hub.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
+}
+if ($Part -eq 'auth') {
 # ------------------------------------------------------------------ CLI-0.5: the cookie challenge
 New-Item -ItemType Directory -Force "$h\auth" | Out-Null
 $auth = & $node "$Repo\spikes\nf7db4\auth\test.js" --rust $Exe --v2 $V2 --home "$h\auth" 2>&1
@@ -57,6 +65,8 @@ $auth | Out-File -Encoding utf8 (Join-Path $Out 'auth.txt')
 Record 'CLI-0.5 cookie challenge (file ACL, right/wrong MAC, replay, rotation, audit log)' ($LASTEXITCODE -eq 0) ($auth | Select-Object -Last 1)
 $auth | Where-Object { $_ -match '^FAIL|icacls' } | ForEach-Object { Write-Host "  $_" }
 
+}
+if ($Part -eq 'console') {
 # ------------------------------------------------------------------ CLI-0.4: a console, as a person has one (ConPTY)
 function Pty([string] $name, [string] $cmdline, [int] $ctrlcAfter = 0) {
   $bin = Join-Path $Out "$name.pty.bin"
@@ -109,9 +119,10 @@ Record 'INFO Windows PowerShell 5.1 capturing the output into a variable (code p
 $cap2 = Pty 'utf8-ps5-capture-cp' "powershell.exe -NoProfile -Command `"`$s = & '$Exe' __tr-utf8cp; [Console]::Out.WriteLine('CP=' + [Console]::OutputEncoding.CodePage); [Console]::Out.WriteLine('CAPTURED=' + (`$s -join ''))`""
 Record 'INFO the same with the exe setting the console to UTF-8 (65001) while it prints' $true ($cap2.text.Trim() -replace '\s+', ' ')
 
-$results | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $Out 'results.json')
+}
+$results | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $Out "results-$Part.json")
 $md = "| check | result | detail |`n|---|---|---|`n" + (($results | ForEach-Object { "| $($_.check) | $(if ($_.ok) { 'PASS' } else { 'FAIL' }) | $(($_.detail -replace '\|', '/' -replace "`r?`n", ' ').Substring(0, [Math]::Min(300, $_.detail.Length))) |" }) -join "`n")
-$md | Out-File -Encoding utf8 (Join-Path $Out 'summary.md')
+$md | Out-File -Encoding utf8 (Join-Path $Out "summary-$Part.md")
 if ($env:GITHUB_STEP_SUMMARY) { $md | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
 $failed = @($results | Where-Object { -not $_.ok }).Count
 Write-Host "checks: $($results.Count - $failed) passed, $failed failed"

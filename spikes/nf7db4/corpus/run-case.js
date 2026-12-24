@@ -17,7 +17,7 @@ function cleanEnv(home) {
 function scrub(text, root, home) {
   const real = (() => { try { return fs.realpathSync(root); } catch { return root; } })();
   // `resetsAt` is a moment relative to the run (the fake says "in 5.5 hours"); the corpus keeps it as 1.
-  return text.split(home).join('$HOME').split(root).join('$TMP').split(real).join('$TMP').replace(/"resetsAt":\d+/g, '"resetsAt":1');
+  return text.split(home).join('$HOME').split(real).join('$TMP').split(root).join('$TMP').replace(/"resetsAt":\d+/g, '"resetsAt":1');
 }
 
 async function runCase(c, { cli, v2, n = 0 }) {

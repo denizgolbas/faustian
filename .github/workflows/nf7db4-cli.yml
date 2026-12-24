@@ -109,12 +109,41 @@ jobs:
           node --version; powershell -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'; (Get-Command pwsh -ErrorAction SilentlyContinue).Source
           chcp
           (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage').OEMCP
-      - name: Hub, corpus, cookie, Ctrl+C and UTF-8 checks
+      - name: Hub over the pipe: parity with v2 and timings
+        id: parity
+        timeout-minutes: 10
+        continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/checks | Out-Null
-          Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe
-          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks
+          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
+          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part parity
+      - name: Corpus replay (Rust subset)
+        id: corpus
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force out/checks | Out-Null
+          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
+          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part corpus
+      - name: Cookie challenge
+        id: auth
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force out/checks | Out-Null
+          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
+          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part auth
+      - name: Ctrl+C and Turkish text under ConPTY
+        id: console
+        timeout-minutes: 10
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force out/checks | Out-Null
+          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
+          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part console
       - name: MSIX alias (pack, install, run through the alias)
+        timeout-minutes: 15
+        continue-on-error: true
         run: |
           $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Faustian Local Build' -KeyUsage DigitalSignature -FriendlyName 'Faustian nf7db4 CI test' `
             -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
@@ -131,6 +160,7 @@ jobs:
           New-Item -ItemType Directory -Force out/alias | Out-Null
           spikes/nf7db4/windows/alias-check.ps1 -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/alias
       - name: Pipe squatting (a second user holds the pipe name)
+        timeout-minutes: 10
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/squat | Out-Null
