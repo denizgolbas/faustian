@@ -433,6 +433,9 @@ fn fixtures_hold_no_secret_and_no_real_path() {
 #[test]
 fn the_home_has_the_modes_and_links_v2_makes() {
     let (dir, created) = home();
+    // Modes and links are checked on Unix only (Windows has neither); the folder is only read there.
+    #[cfg(not(unix))]
+    drop(dir);
     assert!(
         created.contains(&".local/bin/faustian".to_string())
             && created.contains(&"work/demo-repo/CLAUDE.md".to_string())
