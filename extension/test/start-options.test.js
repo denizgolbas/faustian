@@ -70,6 +70,29 @@ async function sessions() {
   const gone = fake({ id: 'd', tool: 'deepseek', defaultModel: 'opencode/gone-model' }, OPENCODE);
   await gone.s.applyStartOptions(true);
   check('a default the tool no longer offers: said in the chat, the chat still opens', gone.notices.length === 1 && /gone-model/.test(gone.notices[0]) && gone.s.options[0].current === 'deepseek/deepseek-flash', gone.notices);
+  // OpenCode falls back to Big Pickle when the DeepSeek model it is told to start on cannot run: a
+  // DeepSeek chat is put on DeepSeek's free model before its first turn, whatever the balance says.
+  const PICKLED = [{ ...OPENCODE[0], current: 'opencode/big-pickle' }, OPENCODE[1]];
+  for (const [what, st] of [['no balance read yet', null], ['a balance of 0', { auth: 'ok', note: 'dsBalanceEmpty', balanceEmpty: true, balance: '0.00 USD' }], ['no key', { auth: 'missing', note: 'signInMissing' }], ['credit left', { auth: 'ok', note: 'dsBalance' }]]) {
+    AgentSession.balanceOf = () => st;
+    const one = fake({ id: 'd', tool: 'deepseek' }, PICKLED);
+    await one.s.freeModelForBalance();
+    check(`a DeepSeek chat OpenCode put on Big Pickle runs DeepSeek's free model (${what})`, one.s.options[0].current === 'opencode/deepseek-v4.1-flash-free' && one.notices.length === 1, [one.s.options[0].current, one.notices]);
+  }
+  AgentSession.balanceOf = () => ({ auth: 'ok', note: 'dsBalanceEmpty', balanceEmpty: true, balance: '0.00 USD' });
+  const paid = fake({ id: 'd', tool: 'deepseek' }, OPENCODE);
+  await paid.s.freeModelForBalance();
+  check('a DeepSeek chat with 0 balance on the paid model goes to the free DeepSeek one', paid.s.options[0].current === 'opencode/deepseek-v4.1-flash-free', paid.s.options[0].current);
+  const chosen = fake({ id: 'd', tool: 'deepseek', defaultModel: 'deepseek/deepseek-flash' }, PICKLED);
+  await chosen.s.freeModelForBalance();
+  check('...unless the account has a default model of its own (set after this)', chosen.s.options[0].current === 'opencode/big-pickle');
+  const noFree = fake({ id: 'd', tool: 'deepseek' }, [{ ...OPENCODE[0], current: 'opencode/big-pickle', choices: OPENCODE[0].choices.filter((c) => !/deepseek-v4/.test(c.value)) }]);
+  await noFree.s.freeModelForBalance();
+  check('no free DeepSeek model on offer: never another vendor\'s instead', noFree.s.options[0].current === 'opencode/big-pickle' && noFree.notices.length === 0, noFree.notices);
+  AgentSession.balanceOf = () => null;
+  const okDs = fake({ id: 'd', tool: 'deepseek' }, OPENCODE);
+  await okDs.s.freeModelForBalance();
+  check('a DeepSeek chat on DeepSeek\'s paid model with nothing known against it stays', okDs.s.options[0].current === 'deepseek/deepseek-flash' && okDs.notices.length === 0);
   // A DeepSeek card with no balance starts on DeepSeek's own free model, not another free one.
   const free = balance.freeModel(OPENCODE, 'deepseek');
   check('a DeepSeek card\'s free model is DeepSeek\'s free one', free && free.value === 'opencode/deepseek-v4.1-flash-free', free);

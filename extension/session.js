@@ -276,20 +276,26 @@ class AgentSession {
     let st = null;
     try { st = AgentSession.balanceOf(this.account); } catch { st = null; }
     // A DeepSeek card without its key (the tool starts it on DeepSeek's paid API) runs on the free model too.
-    const noKey = this.account && this.account.tool === 'deepseek' && !!st && st.note === 'signInMissing';
-    if (!balance.isEmpty(st) && !noKey) { return; }
+    const deepseek = !!this.account && this.account.tool === 'deepseek';
+    const noKey = deepseek && !!st && st.note === 'signInMissing';
+    // A DeepSeek chat always runs a DeepSeek model: OpenCode falls back to a model of its own (Big
+    // Pickle) when the DeepSeek one it is told to start on cannot run (no key, or no balance yet read).
+    const model = (this.options.find((o) => o.category === 'model') || {}).current || '';
+    const offVendor = deepseek && !!model && !/deepseek/i.test(model);
+    if (!balance.isEmpty(st) && !noKey && !offVendor) { return; }
     // The account's own default model, or the one asked for at the start, is set after this and wins.
     if ((this.startOptions && this.startOptions.model) || (this.account && this.account.defaultModel)) { return; }
     const amount = balance.amountText(st);
-    const said = (picked) => (noKey ? t('dsNoKeyFree', picked) : t('balanceFreePicked', amount, picked));
-    const free = balance.freeModel(this.options, this.account && this.account.tool);
-    if (!free) { if (!noKey) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
+    const said = (picked) => (noKey ? t('dsNoKeyFree', picked) : balance.isEmpty(st) ? t('balanceFreePicked', amount, picked) : t('dsFreePicked', picked));
+    let free = balance.freeModel(this.options, this.account && this.account.tool);
+    if (deepseek && free && !/deepseek/i.test(free.value)) { free = null; }
+    if (!free) { if (!noKey && !offVendor) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
     if (!free.current) {
       await this.setOption(free.id, free.value);
       const now = this.options.find((o) => o.id === free.id);
-      if (!now || now.current !== free.value) { if (!noKey) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
+      if (!now || now.current !== free.value) { if (!noKey && !offVendor) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
     }
-    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value, noKey });
+    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value, noKey, offVendor });
     this.append({ kind: 'notice', text: said(free.name) });
   }
 
