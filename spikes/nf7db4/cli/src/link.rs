@@ -2,37 +2,36 @@
 //! hello -> welcome{nonce?} -> auth{mac}? -> call -> result | bye.
 
 use crate::auth;
+use crate::codes::{self, EXIT_NOT_RUNNING, WORD_NOT_ALLOWED, WORD_NOT_RUNNING};
+use faustian_proto::ErrorCode;
 use serde_json::{json, Value};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// Exit codes of v2 (plan/11 §4.4) that this spike needs.
-pub const EXIT_FAILED: i32 = 1;
-pub const EXIT_USAGE: i32 = 2;
-pub const EXIT_NOT_RUNNING: i32 = 3;
-pub const EXIT_NOT_ALLOWED: i32 = 5;
-pub const EXIT_TIMEOUT: i32 = 124;
-
 #[derive(Debug)]
 pub struct LinkError {
     pub exit: i32,
-    pub word: &'static str,
+    pub word: String,
     pub message: String,
 }
 
 impl LinkError {
-    pub fn new(exit: i32, word: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(exit: i32, word: impl Into<String>, message: impl Into<String>) -> Self {
         LinkError {
             exit,
-            word,
+            word: word.into(),
             message: message.into(),
         }
+    }
+    /// An error the schema names: its exit code and CLI word come from `faustian-proto`.
+    pub fn coded(code: ErrorCode, message: impl Into<String>) -> Self {
+        Self::new(codes::exit(code), code.word(None), message)
     }
     pub fn not_running() -> Self {
         Self::new(
             EXIT_NOT_RUNNING,
-            "not-running",
+            WORD_NOT_RUNNING,
             "Faustian is not running. Start it, or pass --launch.",
         )
     }
@@ -150,9 +149,8 @@ impl Link {
         };
         if let Some(nonce) = welcome["nonce"].as_str() {
             let cookie = auth::read_cookie(home).ok_or_else(|| {
-                LinkError::new(
-                    EXIT_NOT_ALLOWED,
-                    "unauthenticated",
+                LinkError::coded(
+                    ErrorCode::NotConnected,
                     "the hub wants proof of identity, and this user has no local.cookie to give it",
                 )
             })?;
@@ -182,9 +180,8 @@ impl Link {
             }
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(LinkError::new(
-                    EXIT_TIMEOUT,
-                    "timeout",
+                return Err(LinkError::coded(
+                    ErrorCode::Timeout,
                     "no answer from Faustian in time",
                 ));
             }
@@ -193,7 +190,7 @@ impl Link {
                 Ok(Some(0)) | Err(_) => {
                     return Err(LinkError::new(
                         EXIT_NOT_RUNNING,
-                        "not-running",
+                        WORD_NOT_RUNNING,
                         "Faustian closed the connection",
                     ))
                 }
@@ -239,21 +236,21 @@ fn bye_error(m: &Value) -> LinkError {
         .unwrap_or("closed by Faustian")
         .to_string();
     match m["code"].as_str() {
-        Some("unauthenticated") => LinkError::new(EXIT_NOT_ALLOWED, "unauthenticated", msg),
-        _ => LinkError::new(EXIT_NOT_ALLOWED, "not-allowed", msg),
+        Some("unauthenticated") => LinkError::coded(ErrorCode::NotConnected, msg),
+        _ => LinkError::new(codes::exit(ErrorCode::Refused), WORD_NOT_ALLOWED, msg),
     }
 }
 
 /// A small part of v2's fromHub(): enough for the two commands of this spike.
 fn map_hub_error(msg: &str, code: Option<&str>) -> LinkError {
     if code == Some("unauthenticated") {
-        return LinkError::new(EXIT_NOT_ALLOWED, "unauthenticated", msg);
+        return LinkError::coded(ErrorCode::NotConnected, msg);
     }
     if msg.starts_with("not allowed") || msg.contains("needs the") || msg.contains("refused") {
-        return LinkError::new(EXIT_NOT_ALLOWED, "not-allowed", msg);
+        return LinkError::new(codes::exit(ErrorCode::Refused), WORD_NOT_ALLOWED, msg);
     }
     if msg.contains("no Faustian window is open") {
         return LinkError::not_running();
     }
-    LinkError::new(EXIT_FAILED, "failed", msg)
+    LinkError::coded(ErrorCode::Failed, msg)
 }

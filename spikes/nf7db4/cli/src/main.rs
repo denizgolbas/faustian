@@ -4,6 +4,7 @@
 
 mod auth;
 mod cmds;
+mod codes;
 mod hooks;
 mod link;
 #[cfg(windows)]
@@ -88,7 +89,7 @@ fn run(args: Vec<String>) -> i32 {
             match result {
                 Ok(code) => code,
                 // v2: `status` says "not running" in its own words, and exits 3.
-                Err(e) if name == "status" && e.exit == link::EXIT_NOT_RUNNING => {
+                Err(e) if name == "status" && e.exit == codes::EXIT_NOT_RUNNING => {
                     if json_out {
                         println!("{}", json!({"v":1,"running":false}));
                     } else {
@@ -124,15 +125,14 @@ fn run(args: Vec<String>) -> i32 {
         "" | "help" | "--help" | "-h" => {
             println!("faustian (spike): status | chats | --version   [--json] [--home DIR]");
             if name.is_empty() {
-                link::EXIT_USAGE
+                faustian_proto::ErrorCode::BadArgs.exit()
             } else {
                 0
             }
         }
         other => {
-            let e = LinkError::new(
-                link::EXIT_USAGE,
-                "usage",
+            let e = LinkError::coded(
+                faustian_proto::ErrorCode::BadArgs,
                 format!("unknown command {other}; see faustian --help"),
             );
             report("", json_out, &e)

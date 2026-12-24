@@ -2,7 +2,9 @@
 //! alias breakaway probe and a ConPTY runner so cmd.exe and PowerShell can be tested as a person
 //! sees them. Not part of a release CLI; the test hooks only.
 
-use crate::link::{LinkError, Wire, EXIT_FAILED, EXIT_NOT_ALLOWED};
+use crate::codes::WORD_WRONG_OWNER;
+use crate::link::{LinkError, Wire};
+use faustian_proto::ErrorCode;
 use std::ffi::c_void;
 use std::fs::File;
 use std::os::windows::io::AsRawHandle;
@@ -81,8 +83,8 @@ pub fn check_pipe_owner(pipe: &File) -> Result<(), LinkError> {
     }
     let refuse = |why: String| {
         LinkError::new(
-            EXIT_NOT_ALLOWED,
-            "wrong-owner",
+            crate::codes::exit(ErrorCode::Refused),
+            WORD_WRONG_OWNER,
             format!("not connecting: the pipe's server is not ours ({why})"),
         )
     };
@@ -106,7 +108,7 @@ pub fn check_pipe_owner(pipe: &File) -> Result<(), LinkError> {
     let theirs = theirs.map_err(refuse)?;
     // SAFETY: GetCurrentProcess returns a pseudo handle that needs no closing.
     let ours = token_user_of(unsafe { GetCurrentProcess() })
-        .map_err(|e| LinkError::new(EXIT_FAILED, "failed", e))?;
+        .map_err(|e| LinkError::coded(ErrorCode::Failed, e))?;
     // SAFETY: both buffers hold TOKEN_USER structures.
     let same = unsafe {
         let a = &*(theirs.as_ptr().cast::<TOKEN_USER>());

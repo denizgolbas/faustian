@@ -18,6 +18,7 @@ test-hooks = []
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
+faustian-proto = { path = "../../../crates/faustian-proto" }
 hmac = "0.12"
 sha2 = "0.10"
 

@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 use std::time::Duration;
 
-pub const EXIT_OK: i32 = 0;
+use crate::codes::{self, EXIT_OK};
 const T: Duration = Duration::from_secs(10);
 
 /// v2 `table()`: columns padded to the widest cell plus two; the last column is left as it is.
@@ -83,7 +83,7 @@ fn tilde(p: &str, home: &Path) -> String {
 }
 
 pub fn status(link: &mut Link, json_out: bool) -> Result<i32, LinkError> {
-    let st = link.call("hub.status", json!({}), Duration::from_secs(5))?;
+    let st = link.call(codes::status_op(), json!({}), Duration::from_secs(5))?;
     let windows = st["windows"].as_array().cloned().unwrap_or_default();
     if windows.is_empty() {
         if json_out {
@@ -91,9 +91,9 @@ pub fn status(link: &mut Link, json_out: bool) -> Result<i32, LinkError> {
         } else {
             println!("Faustian is not running.");
         }
-        return Ok(crate::link::EXIT_NOT_RUNNING);
+        return Ok(codes::EXIT_NOT_RUNNING);
     }
-    let chats = link.call("chats.list", json!({}), T)?;
+    let chats = link.call(codes::chats_op(), json!({}), T)?;
     let list = chats.as_array().cloned().unwrap_or_default();
     let count = |s: &str| list.iter().filter(|c| c["state"] == s).count() as u64;
     let phone = st["phone"].as_bool().unwrap_or(false);
@@ -137,7 +137,7 @@ pub fn status(link: &mut Link, json_out: bool) -> Result<i32, LinkError> {
 }
 
 pub fn chats(link: &mut Link, home: &Path, json_out: bool) -> Result<i32, LinkError> {
-    let list = link.call("chats.list", json!({}), T)?;
+    let list = link.call(codes::chats_op(), json!({}), T)?;
     let list = list.as_array().cloned().unwrap_or_default();
     if json_out {
         println!("{}", doc(json!({"chats": list})));
