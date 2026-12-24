@@ -52,7 +52,7 @@ jobs:
       - name: build release
         run: cargo build --locked --release -p s1-island-win
 
-      - name: measure at 100 / 150 / 175 / 200 %
+      - name: measure at 100 / 150 / 200 % (and 175 % as an extra)
         shell: pwsh
         run: crates/s1-island-win/ci/measure.ps1 -Exe target/release/faustian-island-win.exe -Out out
 

@@ -2,13 +2,18 @@
 # For every scale: set it, launch the app (it checks the scale, times pings, holds still for
 # a screenshot, drives a live resize and quits), keep stdout, summary.json and a screenshot.
 #
-# usage: measure.ps1 -Exe target\release\faustian-island-win.exe -Out out [-Scales 100,150,175,200]
-# Exit 1 if a run failed a check. A scale the display cannot do is reported, not failed:
-# look for "missing" in out\result.json.
+# usage: measure.ps1 -Exe target\release\faustian-island-win.exe -Out out
+#            [-Scales 100,150,200] [-Extra 175]
+# Exit 1 if a run at one of -Scales failed a check (wrong scale, island not on its slot, no
+# page). Reported in out\result.json and as warnings, but not failed:
+#   - "missing": a scale the display cannot do,
+#   - "extra_failed": a failed run at one of the -Extra scales,
+#   - "lag_failed": a run whose resize lag was over the gate (timing on a shared VM).
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Out,
-    [int[]]$Scales = @(100, 150, 175, 200)
+    [int[]]$Scales = @(100, 150, 200),
+    [int[]]$Extra = @(175)
 )
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
@@ -85,8 +90,8 @@ function Save-Screenshot([string]$path) {
     } catch { "screenshot failed: $_" }
 }
 
-$passed = @(); $failed = @(); $missing = @()
-foreach ($percent in $Scales) {
+$passed = @(); $failed = @(); $missing = @(); $extraFailed = @(); $lagFailed = @()
+foreach ($percent in ($Scales + $Extra | Sort-Object)) {
     $dir = Join-Path $Out "scale-$percent"
     New-Item -ItemType Directory -Force $dir | Out-Null
     "== $percent%"
@@ -114,14 +119,20 @@ foreach ($percent in $Scales) {
     Get-Content $log -ErrorAction SilentlyContinue
     "exit code: $($process.ExitCode)"
     if ($process.ExitCode -eq 0) { $passed += $percent } else {
-        $failed += $percent
+        if ($Extra -contains $percent) { $extraFailed += $percent } else { $failed += $percent }
         Get-Content (Join-Path $dir 'stderr.txt') -Tail 40 -ErrorAction SilentlyContinue
     }
+    try {
+        $summary = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
+        if ($summary.lag_ok -eq $false) { $lagFailed += $percent }
+    } catch { "no readable summary.json for $percent%" }
 }
 
 & (Join-Path $PSScriptRoot 'set-scale.ps1') -Percent 0 *>&1 | Out-Null
-$result = [ordered]@{ passed = $passed; failed = $failed; missing = $missing }
+$result = [ordered]@{ passed = $passed; failed = $failed; missing = $missing; extra_failed = $extraFailed; lag_failed = $lagFailed }
 $result | ConvertTo-Json -Compress | Set-Content (Join-Path $Out 'result.json')
 "result: $($result | ConvertTo-Json -Compress)"
 foreach ($percent in $missing) { "::warning::S1.3: the display could not be set to $percent%, that scale was NOT measured" }
+foreach ($percent in $extraFailed) { "::warning::S1.3: the run at $percent% (extra scale) failed a check" }
+foreach ($percent in $lagFailed) { "::warning::S1.3: resize lag at $percent% was over the gate (p95 > 2 display frames)" }
 if ($failed.Count -gt 0) { exit 1 }

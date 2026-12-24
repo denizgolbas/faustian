@@ -45,6 +45,9 @@ pub struct Args {
     pub exit_after: Duration,
     /// The display's frame period, when the one Windows reports should not be used.
     pub frame: Option<Duration>,
+    /// Exit 1 when the resize lag gate fails. Off by default: on a shared CI machine the
+    /// lag is reported, and only a wrong scale or a broken island fails the run.
+    pub strict_lag: bool,
     /// Fail unless the window's scale factor is this (1.0, 1.5, 2.0 …).
     pub expect_scale: Option<f32>,
     /// Write the summary JSON here as well as to stdout.
@@ -62,6 +65,7 @@ impl Default for Args {
             hold: Duration::ZERO,
             exit_after: Duration::from_secs(60),
             frame: None,
+            strict_lag: false,
             expect_scale: None,
             out: None,
             focus: false,
@@ -70,7 +74,7 @@ impl Default for Args {
 }
 
 pub const USAGE: &str = "usage: faustian-island-win [--resize-steps N] [--pings N] [--hold-ms N] \
-[--exit-after-ms N] [--frame-ms F] [--expect-scale F] [--out summary.json] [--focus]";
+[--exit-after-ms N] [--frame-ms F] [--strict-lag] [--expect-scale F] [--out summary.json] [--focus]";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     fn num<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T, String> {
@@ -101,6 +105,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             }
             "--out" => out.out = Some(PathBuf::from(it.next().ok_or("--out needs a path")?)),
             "--focus" => out.focus = true,
+            "--strict-lag" => out.strict_lag = true,
             other => return Err(format!("unknown argument: {other}")),
         }
     }
@@ -295,12 +300,17 @@ pub struct LagSummary {
 }
 
 impl LagSummary {
-    /// The gate: something was measured, the last size arrived, and no sample was more
-    /// than [`MAX_LAG_FRAMES`] behind.
+    /// The gate: something was measured, the last size arrived, and 95% of the samples
+    /// were at most [`MAX_LAG_FRAMES`] behind (plan/09 states its budgets at p95).
     pub fn passes(&self) -> bool {
         self.samples > 0
             && self.never_acked == 0
-            && self.frames_max.is_some_and(|max| max <= MAX_LAG_FRAMES)
+            && self.frames_p95.is_some_and(|p95| p95 <= MAX_LAG_FRAMES)
+    }
+
+    /// The stricter reading: not one sample over the limit.
+    pub fn passes_max(&self) -> bool {
+        self.passes() && self.frames_max.is_some_and(|max| max <= MAX_LAG_FRAMES)
     }
 }
 
@@ -319,6 +329,9 @@ pub struct ScaleCheck {
     pub page_w: f64,
     pub page_h: f64,
     pub page_exact: bool,
+    /// The viewport in CSS pixels, as the page sees it.
+    pub page_css_w: f64,
+    pub page_css_h: f64,
     pub expect_scale: Option<f32>,
 }
 
@@ -398,6 +411,8 @@ pub struct SizeReport {
     pub w: f64,
     pub h: f64,
     pub dpr: f64,
+    pub css_w: f64,
+    pub css_h: f64,
     pub exact: bool,
 }
 
@@ -460,9 +475,21 @@ impl Shared {
                 });
             }
             Ok(PageMessage::Size {
-                w, h, dpr, exact, ..
+                w,
+                h,
+                dpr,
+                css_w,
+                css_h,
+                exact,
             }) => {
-                self.last_size.set(Some(SizeReport { w, h, dpr, exact }));
+                self.last_size.set(Some(SizeReport {
+                    w,
+                    h,
+                    dpr,
+                    css_w,
+                    css_h,
+                    exact,
+                }));
                 if self.tracking.get() {
                     self.tracker.borrow_mut().acked(
                         w.round() as i32,
@@ -498,7 +525,9 @@ pub fn frame_period(overridden: Option<Duration>, reported: Option<Duration>) ->
 /// window grows and shrinks and every step differs from the one before by `STEP` px.
 pub fn resize_plan(steps: u32) -> Vec<(f32, f32)> {
     const BASE: (f32, f32) = (640.0, 400.0);
-    const STEP: (f32, f32) = (12.0, 8.0);
+    // Small enough that the largest window (760×520) fits a 1600×1200 display at 200%;
+    // a window Windows has to clamp stops changing size and yields no samples.
+    const STEP: (f32, f32) = (4.0, 4.0);
     const HALF_PERIOD: u32 = 30;
     (1..=steps)
         .map(|i| {
@@ -754,7 +783,18 @@ mod tests {
         edge.sent(700, 500, 1, 0);
         edge.acked(700, 500, 9, 20_000);
         assert!(edge.summary(F).passes());
+        assert!(edge.summary(F).passes_max());
         assert_eq!(edge.summary(F).draws_max, Some(8));
+
+        // One slow sample in a hundred: p95 holds, the strict reading does not.
+        let mut outlier = LagTracker::default();
+        for i in 0..100u64 {
+            outlier.sent(700 + 4 * i as i32, 500, i, i * 1_000);
+            let lag = if i == 50 { 45_000 } else { 9_000 };
+            outlier.acked(700 + 4 * i as i32, 500, i + 1, i * 1_000 + lag);
+        }
+        assert!(outlier.summary(F).passes());
+        assert!(!outlier.summary(F).passes_max());
 
         let mut missing = LagTracker::default();
         missing.sent(700, 500, 1, 0);
@@ -796,6 +836,8 @@ mod tests {
             page_w: 960.0,
             page_h: 540.0,
             page_exact: true,
+            page_css_w: 640.0,
+            page_css_h: 360.0,
             expect_scale: Some(1.5),
         }
     }
@@ -831,7 +873,11 @@ mod tests {
         let plan = resize_plan(240);
         assert_eq!(plan.len(), 240);
         assert!(plan.windows(2).all(|p| p[0] != p[1]));
-        assert_eq!(plan[29], (640.0 + 12.0 * 30.0, 400.0 + 8.0 * 30.0));
+        assert_eq!(plan[29], (760.0, 520.0));
+        assert!(
+            plan.iter()
+                .all(|&(w, h)| w * 2.0 <= 1600.0 && h * 2.0 <= 1100.0)
+        );
         assert_eq!(plan[59], (640.0, 400.0));
         assert!(plan.iter().all(|&(w, h)| w >= 640.0 && h >= 400.0));
         assert!(resize_plan(0).is_empty());

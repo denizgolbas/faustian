@@ -209,6 +209,7 @@ async fn measure(
     cx: &mut AsyncApp,
 ) -> Result<Value, String> {
     let mut problems: Vec<String> = Vec::new();
+    let mut lag_problems: Vec<String> = Vec::new();
 
     // 1. Create the island. No GPUI state is borrowed here: wry pumps messages while it
     //    waits for WebView2, and GPUI must be free to handle them.
@@ -280,6 +281,8 @@ async fn measure(
         page_w: page.w,
         page_h: page.h,
         page_exact: page.exact,
+        page_css_w: page.css_w,
+        page_css_h: page.css_h,
         expect_scale: args.expect_scale,
     };
     let scale_problems = check.problems();
@@ -373,10 +376,10 @@ async fn measure(
         });
         let lag = shared.tracker.borrow().summary(frame);
         if !lag.passes() {
-            problems.push(format!(
-                "resize lag gate (max {MAX_LAG_FRAMES} display frames) failed: max {:?} \
-                 frames, {} samples, {} never acked",
-                lag.frames_max, lag.samples, lag.never_acked
+            lag_problems.push(format!(
+                "resize lag gate (p95 at most {MAX_LAG_FRAMES} display frames) failed: p95 {:?}, \
+                 max {:?} frames, {} samples, {} never acked",
+                lag.frames_p95, lag.frames_max, lag.samples, lag.never_acked
             ));
         }
         resize = json!({
@@ -386,7 +389,9 @@ async fn measure(
             "drive_ms": drive_ms,
             "gpui_draw_ms": if frames > 0 { Some(drive_ms / frames as f64) } else { None },
             "lag": lag,
-            "gate_max_frames": MAX_LAG_FRAMES,
+            "gate_frames": MAX_LAG_FRAMES,
+            "gate_p95": lag.passes(),
+            "gate_max": lag.passes_max(),
         });
         emit("resize", resize.clone());
     }
@@ -397,9 +402,14 @@ async fn measure(
             shared.bad_messages.get()
         ));
     }
+    if args.strict_lag {
+        problems.append(&mut lag_problems.clone());
+    }
     Ok(json!({
         "ok": problems.is_empty(),
         "problems": problems,
+        "lag_ok": lag_problems.is_empty(),
+        "lag_problems": lag_problems,
         "target": format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS),
         "gpui": GPUI_VERSION,
         "webview2": runtime,
