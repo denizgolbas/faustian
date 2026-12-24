@@ -57,6 +57,9 @@ iframe[hidden] { display: none; }
   padding: 14px; margin-bottom: 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--raise);
 }
 .chat:active { background: var(--card); }
+/* The chats an agent started, folded under the chat that started it. */
+.kids { display: block; width: 100%; text-align: left; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13.5px; padding: 4px 0 8px 22px; }
+.chat.kid { margin-left: 18px; }
 .chat .dot { width: 10px; height: 10px; border-radius: 50%; grid-row: span 2; }
 .chat .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat .what { grid-column: 2; font-size: 13.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

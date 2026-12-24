@@ -1334,9 +1334,12 @@ function chatsState() {
     loading: listingChats,
     machines: machinesui.forChats(),
     accounts: accounts.map((a) => ({ id: a.id, who: ownerKey(a) || a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, short: a.label, color: a.color || TOOL_COLORS[a.tool], logoSvg: toolLogo(a.tool) })),
+    // `parent`: the chat whose agent started it (chats.js parents), to fold it under that one; none when flat.
+    flat: flatChats(),
     chats: chats.all(accounts.map((a) => a.id)).slice(0, 400).map((c) => {
       const mine = used.get(c.sessionId) || null;
-      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), sleeping: sleepingIds.has(c.sessionId), mine };
+      const kept = chats.parentOf(c.sessionId);
+      return { ...c, home: c.cwd === HOME, cwdShown: c.cwd.replace(HOME, '~'), open: openIds.has(c.sessionId), sleeping: sleepingIds.has(c.sessionId), mine, ...(kept ? { parent: kept.parent, starter: kept.name } : {}) };
     }),
   };
 }
@@ -3105,6 +3108,7 @@ function activate(context) {
     revealChat: (session) => shellOpenChat(session.id),
     starterOf,
     noteStarts,
+    flatChats,
     closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
   });
   mcpClients.activate(context, { t, log, remote });
@@ -3187,7 +3191,7 @@ function activate(context) {
   voice.setEnabled(voiceSetting(), { quiet: true });
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.voice.enabled')) { voice.setEnabled(voiceSetting()); } }),
-    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.chats.flatList')) { refreshChatViews(); if (shell) { shell.refresh(); } } }),
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.chats.flatList')) { refreshChatViews(); if (shell) { shell.refresh(); } if (remote && remote.chatsChanged) { remote.chatsChanged(); } } }),
     vscode.commands.registerCommand('faustian.voice.talk', () => {
       const r = voice.talk();
       if (r === 'off') { vscode.window.showInformationMessage(t(voice.supported() ? 'voiceOff' : 'voiceNotHere')); }

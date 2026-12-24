@@ -85,9 +85,10 @@ const automatic = (s) => !!s.autoApprove || (s.options || []).some((o) => o.cate
 function chatInfo(s) {
   // `startedBy`: the chat that started it, so the hub sees chains of starts (same work) and the
   // lists nest it (chattree.js); also after a restart, from the kept starts. `startedByName`: who.
+  // `listFlat`: the user wants every chat as a row of its own (faustian.chats.flatList), the phones too.
   const by = host.starterOf ? host.starterOf(s) : { agent: !!s.startedByAgent, parent: typeof s.startedByAgent === 'string' ? s.startedByAgent : '', name: '' };
   const parent = typeof s.startedByAgent === 'string' ? s.startedByAgent : by.parent;
-  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent || by.agent ? { startedByAgent: true, ...(parent ? { startedBy: parent } : {}), ...(by.name ? { startedByName: String(by.name).slice(0, 60) } : {}) } : {}) };
+  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent || by.agent ? { startedByAgent: true, ...(parent ? { startedBy: parent } : {}), ...(by.name ? { startedByName: String(by.name).slice(0, 60) } : {}) } : {}), ...(host.flatChats && host.flatChats() ? { listFlat: true } : {}) };
 }
 
 /**

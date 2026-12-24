@@ -19,7 +19,7 @@
     offline: 'Bilgisayara ulaşılamıyor', offlineHow: 'Faustian açık mı, telefon erişimi açık mı? Evin dışındaysan bilgisayarda bir tünelin açık olması gerekir. Tünelin adresi değiştiyse QR kodunu yeniden okut.',
     retry: 'Yeniden dene', why: { timeout: 'cevap yok', error: 'bağlanamadı', silent: 'bağlandı, cevap vermedi' }, pageOk: 'adres açılıyor', pageBad: 'adres açılmıyor', noNet: 'telefon çevrimdışı', sec: (n) => `${n} sn`, tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
-    computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', balanceZero: 'Bakiye {0} · ücretsiz modeller kullanılabilir', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
+    computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', kids: '{0} alt ajan', agentsChats: 'Ajanların açtığı sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', balanceZero: 'Bakiye {0} · ücretsiz modeller kullanılabilir', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
     up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
     pairHowApp: 'Ana ekrandaki uygulama Safari\'den ayrı eşleşir. Bilgisayarda yeni bir QR kodu aç ve telefonun kamerasıyla okut; Safari\'de açılan sayfada "Bağlantıyı kopyala"ya dokun, sonra buraya dönüp yapıştır. (Kamerada, bağlantının yanındaki QR düğmesinden "Bağlantıyı Kopyala" da olur.)',
@@ -37,7 +37,7 @@
     offline: 'Cannot reach the computer', offlineHow: 'Is Faustian open, with phone access on? Away from home, the computer needs a tunnel. If the tunnel\'s address changed, scan the QR code again.',
     retry: 'Try again', why: { timeout: 'no answer', error: 'could not connect', silent: 'connected, then silent' }, pageOk: 'the address opens', pageBad: 'the address does not open', noNet: 'the phone is offline', sec: (n) => `${n} s`, tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
-    computers: 'Computers', online: 'connected', chats: 'Chats', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', balanceZero: 'Balance {0} · free models available', pickFolder: 'Which folder?', here: 'Start in this folder',
+    computers: 'Computers', online: 'connected', chats: 'Chats', kids: '{0} started by its agent', agentsChats: 'Chats agents started', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', balanceZero: 'Balance {0} · free models available', pickFolder: 'Which folder?', here: 'Start in this folder',
     up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
     pairHowApp: 'The home-screen app pairs separately from Safari. Open a new QR code on the computer and scan it with the phone\'s camera; on the page that opens in Safari tap "Copy link", then come back here and paste it. (In the camera, the QR button beside the link also offers "Copy Link".)',
@@ -626,6 +626,9 @@
       ${a.note && W.notes[a.note] ? `<small class="anote">${esc(W.notes[a.note])}</small>` : ''}</div>`).join('')}`;
   }
 
+  /** The owner's chats whose agents' chats are unfolded, and the agents' own group ('*'). */
+  const unfolded = new Set();
+
   function showChats() {
     following = null;
     previews.close();
@@ -634,9 +637,35 @@
     $('#sub').textContent = '';
     const order = { permission: 0, running: 1, starting: 2 };
     const list = [...chats].sort((a, b) => (order[a.state] ?? 3) - (order[b.state] ?? 3) || (b.lastActivity || 0) - (a.lastActivity || 0));
-    const rows = list.map((c) => `<button class="chat ${esc(stateOf(c))}" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(stateOf(c))}">${esc(W.states[stateOf(c)] || stateOf(c))}</span><span class="when">${esc(ago(c.lastActivity))}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`).join('');
+    const row = (c, kid) => `<button class="chat ${esc(stateOf(c))}${kid ? ' kid' : ''}" data-key="${esc(c.key)}"><span class="dot" style="background:${esc(colorOf(c))}"></span><span class="name">${esc(c.nickname)}${c.autoApprove ? ' ⚡' : ''}</span><span class="state ${esc(stateOf(c))}">${esc(W.states[stateOf(c)] || stateOf(c))}</span><span class="when">${esc(ago(c.lastActivity))}</span><span class="what">${chipOf()}${esc([c.title, c.toolName && `${c.toolName} · ${c.accountLabel}`, c.project].filter(Boolean).join(' · '))}</span></button>`;
+    // The owner's chats are the list; a chat an agent started folds under the chat its starts go back
+    // to (a count, unfolded with a tap), or with the agents' chats whose starter is gone. One waiting
+    // for the owner (a permission, an error) stays in the list. The user may want it flat (listFlat).
+    const byKey = new Map(list.map((c) => [c.key, c]));
+    const topOf = (c) => { const seen = new Set(); let at = c; while (at.startedByAgent && !seen.has(at.key)) { seen.add(at.key); const up = at.parentKey && byKey.get(at.parentKey); if (!up) { return null; } at = up; } return at; };
+    const flat = list.some((c) => c.listFlat);
+    const waits = (c) => c.state === 'permission' || c.state === 'error' || c.state === 'failed';
+    const under = new Map();
+    const lost = [];
+    const tops = [];
+    for (const c of list) {
+      const top = flat || !c.startedByAgent ? c : topOf(c);
+      if (top === c) { tops.push(c); continue; }
+      if (waits(c)) { tops.push(c); }
+      if (!top) { if (!waits(c)) { lost.push(c); } continue; }
+      if (!under.has(top.key)) { under.set(top.key, []); }
+      under.get(top.key).push(c);
+    }
+    const foldBtn = (id, label) => `<button class="kids${unfolded.has(id) ? ' open' : ''}" data-fold="${esc(id)}">${unfolded.has(id) ? '▾' : '▸'} ${esc(label)}</button>`;
+    const rows = tops.map((c) => {
+      const kids = under.get(c.key) || [];
+      if (!kids.length || waits(c) && c.startedByAgent) { return row(c); }
+      const rest = kids.filter((k) => !waits(k));
+      return row(c) + foldBtn(c.key, W.kids.replace('{0}', kids.length)) + (unfolded.has(c.key) ? rest.map((k) => row(k, true)).join('') : '');
+    }).join('') + (lost.length ? foldBtn('*', `${W.agentsChats} · ${lost.length}`) + (unfolded.has('*') ? lost.map((k) => row(k, true)).join('') : '') : '');
     screen(`<div class="pad">${homeHint()}${switcher()}<div class="group">${esc(W.chats)}</div>${rows || `<p class="note">${esc(W.none)}</p>`}<div style="height:12px"></div><button class="primary" id="new">${esc(W.newAgent)}</button><div id="usage">${usageHtml()}</div></div>`);
     view.querySelectorAll('.chat').forEach((b) => { b.onclick = () => openChat(b.dataset.key); });
+    view.querySelectorAll('[data-fold]').forEach((b) => { b.onclick = () => { const id = b.dataset.fold; if (unfolded.has(id)) { unfolded.delete(id); } else { unfolded.add(id); } showChats(); }; });
     view.querySelectorAll('.machine').forEach((b) => { b.onclick = () => switchTo(b.dataset.fp); });
     $('#new').onclick = () => newAgent();
     const x = $('#homex');
