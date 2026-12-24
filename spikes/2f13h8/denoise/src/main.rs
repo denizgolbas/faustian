@@ -48,7 +48,8 @@ fn fir(x: &[f32], h: &[f32]) -> Vec<f32> {
 }
 
 /// 16 kHz → 48 kHz → RNNoise → 16 kHz. Girdi ve çıktı i16 ölçeğinde f32.
-pub fn denoise_16k(x: &[f32], h: &[f32]) -> Vec<f32> {
+/// İkinci değer yalnız RNNoise'un (48 kHz çerçeveler) süresidir, ms; yeniden örnekleme hariç.
+pub fn denoise_16k(x: &[f32], h: &[f32]) -> (Vec<f32>, f64) {
     let mut up = vec![0.0f32; x.len() * UP];
     for (i, s) in x.iter().enumerate() {
         up[i * UP] = s * UP as f32;
@@ -58,15 +59,17 @@ pub fn denoise_16k(x: &[f32], h: &[f32]) -> Vec<f32> {
     let mut st = DenoiseState::new();
     let mut out48 = Vec::with_capacity(up.len() + frame);
     let mut buf = vec![0.0f32; frame];
+    let t = Instant::now();
     for chunk in up.chunks(frame) {
         let mut inp = vec![0.0f32; frame];
         inp[..chunk.len()].copy_from_slice(chunk);
         st.process_frame(&mut buf, &inp);
         out48.extend_from_slice(&buf);
     }
+    let rnn_ms = t.elapsed().as_secs_f64() * 1000.0;
     out48.truncate(up.len());
     let lp = fir(&out48, h);
-    lp.iter().step_by(UP).copied().collect()
+    (lp.iter().step_by(UP).copied().collect(), rnn_ms)
 }
 
 fn main() {
@@ -84,7 +87,7 @@ fn main() {
         .filter(|n| n.to_string_lossy().ends_with(".wav"))
         .collect();
     names.sort();
-    println!("file,audio_ms,denoise_ms");
+    println!("file,audio_ms,denoise_ms,rnnoise_ms");
     for n in names {
         let mut r = hound::WavReader::open(src.join(&n)).expect("wav");
         let spec = r.spec();
@@ -94,7 +97,7 @@ fn main() {
             .map(|s| s.expect("örnek") as f32)
             .collect();
         let t = Instant::now();
-        let y = denoise_16k(&x, &h);
+        let (y, rnn_ms) = denoise_16k(&x, &h);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         let mut w = hound::WavWriter::create(dst.join(&n), spec).expect("yaz");
         for s in y {
@@ -103,10 +106,11 @@ fn main() {
         }
         w.finalize().expect("kapat");
         println!(
-            "{},{:.0},{:.2}",
+            "{},{:.0},{:.2},{:.2}",
             n.to_string_lossy(),
             x.len() as f64 / 16.0,
-            ms
+            ms,
+            rnn_ms
         );
     }
 }
@@ -121,7 +125,7 @@ mod tests {
         let x: Vec<f32> = (0..16000)
             .map(|i| 8000.0 * (2.0 * PI * 440.0 * i as f32 / 16000.0).sin())
             .collect();
-        let y = denoise_16k(&x, &h);
+        let (y, rnn_ms) = denoise_16k(&x, &h);
         assert_eq!(y.len(), x.len());
     }
 }

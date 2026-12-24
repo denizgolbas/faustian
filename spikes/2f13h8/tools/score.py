@@ -23,9 +23,10 @@ import intent  # noqa: E402
 
 RES = os.path.join(HERE, "..", "results")
 T2 = {"push", "pr", "merge", "release", "allyes", "autoapprove"}
-ENGINES = ["apple", "whisper-small", "whisper-turbo", "vosk"]
-CONDS = ["clean", "clean_rnn", "cafe", "cafe_rnn"]
-COND_TR = {"clean": "sessiz", "clean_rnn": "sessiz + RNNoise", "cafe": "kafe 5 dB", "cafe_rnn": "kafe 5 dB + RNNoise"}
+ENGINES = ["apple", "whisper-turbo", "whisper-small", "vosk", "vosk-grammar"]
+CONDS = ["clean", "clean_rnn", "cafe15", "cafe10", "cafe", "cafe_rnn", "cafe2"]
+COND_TR = {"clean": "sessiz", "clean_rnn": "sessiz + RNNoise", "cafe": "kafe 5 dB", "cafe_rnn": "kafe 5 dB + RNNoise",
+          "cafe2": "kafe-2 5 dB (Yelda'sız kalabalık)", "cafe10": "kafe 10 dB", "cafe15": "kafe 15 dB"}
 
 
 def load(eng, cond):
@@ -82,6 +83,8 @@ def main():
             a_n = a_ok = a_wrong = d_ok = d_wrong = 0
             lat = []
             for r in rows:
+                if eng == "vosk-grammar" and int(r["id"][1:]) > 92:
+                    continue
                 res = []
                 for take in (1, 2):
                     x = raw.get(f"{r['id']}_t{take}.wav", {"text": "", "ms": 0})
@@ -116,11 +119,13 @@ def main():
                 "belirsiz": round(100 * unc / n, 1), "yanlis": wrong, "yanlis_t2": wrong_t2,
                 "p50": pct(lat, 0.5), "p95": pct(lat, 0.95),
                 "cevap_ilk": round(100 * a_ok / max(1, a_n), 1), "cevap_yanlis": a_wrong,
-                "iki_motor_ilk": round(100 * d_ok / max(1, a_n), 1), "iki_motor_yanlis": d_wrong,
+                "iki_motor_ilk": round(100 * d_ok / max(1, a_n), 1) if vg else None,
+                "iki_motor_yanlis": d_wrong if vg else None,
             }
     json.dump({"ozet": summary, "yanlislar": fails}, open(os.path.join(RES, "ozet.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
-    out = ["| Motor | Koşul | WER % | İlk deneme % | Bir tekrarla % | Belirsiz % | Yanlış işlem (T2+) | p50 ms | p95 ms |",
+    out = ["vosk-grammar satırları yalnız cevap kümesidir (92 söz); öbürleri 200 söz.", "",
+           "| Motor | Koşul | WER % | İlk deneme % | Bir tekrarla % | Belirsiz % | Yanlış işlem (T2+) | p50 ms | p95 ms |",
            "|---|---|---|---|---|---|---|---|---|"]
     for k, s in summary.items():
         eng, cond = k.split("/")
@@ -130,7 +135,7 @@ def main():
             "| Motor | Koşul | Tek motor ilk % | Tek motor yanlış | İki motor ilk % | İki motor yanlış |", "|---|---|---|---|---|---|"]
     for k, s in summary.items():
         eng, cond = k.split("/")
-        if eng == "vosk":
+        if eng.startswith("vosk") or s["iki_motor_ilk"] is None:
             continue
         out.append(f"| {eng} | {COND_TR[cond]} | {s['cevap_ilk']} | {s['cevap_yanlis']} | {s['iki_motor_ilk']} | {s['iki_motor_yanlis']} |")
     open(os.path.join(RES, "ozet.md"), "w", encoding="utf-8").write("\n".join(out) + "\n")

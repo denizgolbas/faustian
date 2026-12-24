@@ -84,7 +84,10 @@ def run_vosk(paths, grammar=False):
     model = vosk.Model(os.path.join(SPIKE, "dl/vosk-model-small-tr-0.3"))
     g = None
     if grammar:
-        g = json.dumps(sorted({p for v in intent.PHRASES.values() for p in v} | intent.FILLERS) + ["[unk]"],
+        # Soru ekleri ve geri alma kelimeleri de gramerde olmalı: yoksa Vosk onları düşürür ve
+        # "olur mu" → "olur" (evet), "evet ama sonra" → "evet onayla" olur (S16 bulgusu).
+        extra = set(intent.NEGATORS) | {"mi", "mı", "mu", "mü"}
+        g = json.dumps(sorted({p for v in intent.PHRASES.values() for p in v} | intent.FILLERS | extra) + ["[unk]"],
                        ensure_ascii=False)
     out = []
     for path in paths:
@@ -114,6 +117,10 @@ def main():
     for eng in a.engines.split(","):
         for cond in a.conds.split(","):
             paths = files(a.audio, cond, only_answers=(eng == "vosk-grammar"))
+            dest = os.path.join(a.out, f"{eng}__{cond}.jsonl")
+            if os.path.exists(dest) and sum(1 for _ in open(dest)) >= len(paths):
+                print(f"{eng} {cond}: zaten var, atlandı", file=sys.stderr, flush=True)
+                continue
             t0 = time.time()
             if eng == "apple":
                 rows = run_apple(paths)
@@ -123,7 +130,7 @@ def main():
                 rows = run_vosk(paths)
             else:
                 rows = run_vosk(paths, grammar=True)
-            with open(os.path.join(a.out, f"{eng}__{cond}.jsonl"), "w", encoding="utf-8") as fh:
+            with open(dest, "w", encoding="utf-8") as fh:
                 for r in rows:
                     fh.write(json.dumps(r, ensure_ascii=False) + "\n")
             print(f"{eng} {cond}: {len(rows)} dosya, {time.time() - t0:.0f} sn", file=sys.stderr, flush=True)

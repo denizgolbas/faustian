@@ -3,7 +3,8 @@
 // JSON satırı yazar: {"file","text","conf","ms"}. Dosyadan tanıma izin istemi açmaz (ölçüldü:
 // SFSpeechRecognizer yetkisi "belirsiz" iken de çalışıyor). Ağ kullanmaz; model cihazdadır.
 // Derleme: swiftc -parse-as-library -O apple-batch.swift -o apple-batch
-// Kullanım: ls *.wav | ./apple-batch [--hints "Hasan,Ayşe,commit,push"]
+// Kullanım: ls *.wav | ./apple-batch [--hints "Hasan,Ayşe,commit,push"] [--timeout 30]
+// Bir dosya --timeout saniyede bitmezse boş metin ve "error" yazılır, sıradakine geçilir.
 import AVFoundation
 import Foundation
 import Speech
@@ -45,7 +46,9 @@ import Speech
 
   static func main() async {
     var hints: [String] = []
+    var timeout = 30.0
     let args = CommandLine.arguments
+    if let i = args.firstIndex(of: "--timeout"), i + 1 < args.count { timeout = Double(args[i + 1]) ?? timeout }
     if let i = args.firstIndex(of: "--hints"), i + 1 < args.count {
       hints = args[i + 1].split(separator: ",").map(String.init)
     }
@@ -54,11 +57,22 @@ import Speech
       if path.isEmpty { continue }
       let t0 = Date()
       do {
-        let (text, conf) = try await transcribe(path, hints: hints)
+        // A file the speech service never answers (seen under heavy load) must not stop the batch.
+        let (text, conf) = try await withThrowingTaskGroup(of: (String, Double).self) { g in
+          g.addTask { try await transcribe(path, hints: hints) }
+          g.addTask {
+            try await Task.sleep(nanoseconds: UInt64(timeout * 1e9))
+            throw CancellationError()
+          }
+          let first = try await g.next()!
+          g.cancelAll()
+          return first
+        }
         emit(["file": (path as NSString).lastPathComponent, "text": text, "conf": conf,
               "ms": Int(Date().timeIntervalSince(t0) * 1000)])
       } catch {
-        emit(["file": (path as NSString).lastPathComponent, "error": "\(error)"])
+        emit(["file": (path as NSString).lastPathComponent, "text": "", "error": "\(error)",
+              "ms": Int(Date().timeIntervalSince(t0) * 1000)])
       }
     }
   }

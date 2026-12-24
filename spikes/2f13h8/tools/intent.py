@@ -87,8 +87,10 @@ def answer(words, asks):
     ws = [w for k, w in enumerate(ws) if k == 0 or w != ws[k - 1]]
     if not ws:
         return "unclear"
-    if asks or ws[-1] in ("mi", "mı", "mu", "mü"):
-        return "unclear"
+    # Soru biçimi ("olur mu?", "evet mi?") evet/hayır cevabı değildir. v2 bunu her cevapta belirsiz
+    # sayıyordu; whisper ve Apple soru işaretini kendisi koyduğu için "Tekrar söyler misin?" ve
+    # "Neler bekliyor?" da belirsiz oluyordu (S16 bulgusu). Kural yalnız işlem yapan cevaplarda.
+    question = asks or ws[-1] in ("mi", "mı", "mu", "mü")
     said = " ".join(ws)
     sc = {k: max(similar(said, p) for p in v) for k, v in PHRASES.items()}
     ranked = sorted(sc.items(), key=lambda kv: -kv[1])
@@ -107,6 +109,8 @@ def answer(words, asks):
         if (known == len(ws)) if only in ACTING else (known / len(ws) >= 0.5):
             intent, score = only, LIMITS["other"] + 0.05 + (0.05 if only in ACTING else 0)
     if intent in ACTING:
+        if question:
+            return "unclear"
         if any(w in NEGATORS for w in ws):
             return "unclear"
         if not all(any(similar(w, q) >= 0.85 for p in PHRASES[intent] for q in p.split()) for w in ws):
