@@ -4,3 +4,6 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:24:03Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
+{"at": "2026-12-24T13:11:52Z", "by": "agent Koordinatör", "kind": "status", "to": "doing", "note": "Çaycı Yakup"}
+{"at": "2026-12-24T13:18:21Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devir: Çaycı Yakup (hesap oturumu kapandı) → Dalgacı Cemal"}
+{"at": "2026-12-24T13:18:29Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devralındı"}

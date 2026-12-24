@@ -3,12 +3,12 @@ id: 7sveb0
 parent: 37fmyg
 order: x
 title: "Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve referans makineler"
-status: todo
+status: running
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-24T13:07:30Z
-rev: 7
+updated: 2026-12-24T13:27:56Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -17,6 +17,7 @@ reviewAccount: claude-ravenbord
 reviewModel: opus
 size: M
 tool: claude
+owner: agent Ölçümcü
 ---
 Ürün kodundan önce: uygulamaya gömülü `faustian --bench <senaryo>` (sahte ajanlar, işletim sistemi zaman damgaları, dışarıdan bellek ölçümü), aynı senaryoların v2'ye karşı CDP betiği, R-mac / R-win / R-linux referans makinelerinin ayrılmış CI makinesi olarak kurulması.
 

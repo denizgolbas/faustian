@@ -3,12 +3,12 @@ id: cdm56e
 parent: 37fmyg
 order: my
 title: "Deneme S6: faustian-term ile PTY ve giriş kartı"
-status: todo
+status: running
 flags: [p0, hub, sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:07:30Z
-rev: 6
+updated: 2026-12-24T13:28:08Z
+rev: 8
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -17,6 +17,7 @@ reviewAccount: claude-ravenbord
 reviewModel: opus
 size: S
 tool: claude
+owner: agent cdm56e
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). portable-pty + alacritty_terminal ile bir hesabın giriş komutu küçük bir terminalde çalışır. Tur 2: PTY'ler hub'ın yanındaki Rust yan süreci `faustian-term`'de; sahibi olan süreç yeniden başlasa da terminal yaşar (plan/12 §4).
 

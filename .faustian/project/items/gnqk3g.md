@@ -3,16 +3,17 @@ id: gnqk3g
 parent: 63sd4d
 order: "n"
 title: GPUI sürümünü sabitle; 6 hedefte merhaba penceresi
-status: todo
+status: running
 flags: [p0, ui, sonnet]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:07:30Z
-rev: 4
+updated: 2026-12-24T13:27:48Z
+rev: 6
 account: claude-ravenbord
 effort: high
 mode: auto
 model: sonnet
+owner: agent Kayıkçı Nuri alt ajanı (gnqk3g)
 reviewAccount: claude-ravenboard
 reviewModel: opus
 size: S

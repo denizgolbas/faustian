@@ -1,3 +1,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
+{"at":"2026-12-24T13:26:28Z","by":"agent Lahanacı Kazım","kind":"edit","fields":["status","owner"],"note":"başladı"}
+{"at":"2026-12-24T13:29:05Z","by":"agent Lahanacı Kazım","kind":"edit","fields":["status"],"note":"durum adı düzeltildi: running"}

@@ -5,3 +5,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","description"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
+{"at": "2026-12-24T13:24:25Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status", "owner"], "note": "başladı"}
+{"at": "2026-12-24T13:27:56Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status"], "note": "durum adı düzeltildi"}
