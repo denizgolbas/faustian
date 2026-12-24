@@ -18,13 +18,13 @@
 | Altay EA Claude (Claude Ultra) | Retrocket WORK | %12,4 | %5,9 | Sal 29 Ara 23:00 |
 | ravenbord (Claude Ultra) | Retrocket WORK | %8,5 (5 saatlik: %0) | %2,6 | Pzt 28 Ara 22:00 |
 | retrocket (Claude Ultra) | Retrocket WORK | **%100**, dolu | %0 | Cum 25 Ara 07:00 |
-| DeepSeek (yeni hesap) | Retrocket WORK | ücretsiz model, bakiye gerekmez | — | — |
+| DeepSeek (OpenCode hesabı "Retrocket") | Retrocket WORK | ücretsiz model, bakiye gerekmez | — | — |
 | ~~Codex (ChatGPT Plus)~~ | Orbitmice | kullanılmıyor (başka grup) | — | — |
 | ~~Antigravity~~ | Orbitmice | kullanılmıyor (başka grup) | — | — |
 
 - Kotanın mutlak büyüklüğü (bir hesap haftada kaç token) **bilinmiyor**. Faustian yalnız yüzde gösteriyor.
 - retrocket'in Fable kotası %0 ama genel haftalık kota dolu. Bu durumda Fable'ın çalışıp çalışmadığı **bilinmiyor**. Cuma sabahı sıfırlanınca sorun kalmıyor.
-- Yeni DeepSeek hesabı Faustian'a **henüz eklenmedi**. Eklenene kadar DeepSeek'e yazılan işler **Haiku 5.5** ile yapılır.
+- DeepSeek, Faustian'da "Retrocket" adlı OpenCode hesabıyla, Retrocket WORK grubunda eklendi (24 Aralık 2026). Model sorun çıkarırsa yedek **Haiku 5.5**.
 - `faustian` CLI bu makinede kurulu değil. Sayılar Faustian'ın MCP hesap listesinden alındı.
 
 ## 2. Modeller
@@ -88,7 +88,7 @@ Bütün planın ajan emeği (L karşılığı, tahmin): Opus ~41 L, Sonnet ~48 L
 | Hub ve CLI | Altay EA Claude | ravenbord |
 | Arayüz ve tasarım | retrocket | Altay Gmail |
 | Yayın, test, diğer | Altay Gmail | retrocket |
-| Bakım | DeepSeek (WORK, yeni) → yedek Haiku @ Altay Gmail | Sonnet @ retrocket |
+| Bakım | DeepSeek (OpenCode "Retrocket", WORK) → yedek Haiku @ Altay Gmail | Sonnet @ retrocket |
 
 Hesap, maddeye yazılan bir öneridir. Faustian hesabı iş başlatılırken seçer. Başlatan kişi o anki kotaya bakar.
 
