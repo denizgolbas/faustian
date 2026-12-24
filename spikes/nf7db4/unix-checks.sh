@@ -36,4 +36,7 @@ step "cookie challenge"
 H="/tmp/nf7h-auth"; rm -rf "$H"; mkdir -p "$H"
 node "$HERE/auth/test.js" --rust "$EXE" --v2 "$V2" --home "$H" | tee "$OUT/auth.txt" | tail -4
 [ "${PIPESTATUS[0]}" = 0 ] && note auth ok || note auth FAIL
+step "scratch-HOME guard"
+node "$HERE/auth/scratch-home.test.js" | tee "$OUT/scratch-home.txt" | tail -2
+[ "${PIPESTATUS[0]}" = 0 ] && note scratch-home ok || note scratch-home FAIL
 exit $FAIL

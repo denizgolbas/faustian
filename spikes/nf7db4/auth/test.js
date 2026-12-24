@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CLI-0.5: the cookie challenge, end to end, on any OS. The Node prototype hub (proto-hub.js) and the
 // Rust client (--rust) run against each other in a scratch HOME.
-//   node test.js --rust <faustian> --v2 <v2 extension dir> --home <scratch HOME>
+//   node test.js --rust <faustian> --v2 <v2 extension dir> [--home <scratch HOME under the temp dir>]
 // Checks: the cookie file and its permissions; right MAC accepted; wrong cookie, no auth, a replayed MAC
 // and a call before auth each get `bye unauthenticated` (client exit 5); a missing cookie is exit 5; the
 // cookie rotates at each hub start; refusals reach the audit log.
@@ -15,7 +15,9 @@ const { spawn, spawnSync, execFileSync } = require('child_process');
 function arg(name, dflt) { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; }
 const rust = path.resolve(arg('rust'));
 const v2 = path.resolve(arg('v2'));
-const home = path.resolve(arg('home'));
+const { assertScratchHome, makeScratchHome } = require('./scratch-home');
+// Refuses anything but a scratch HOME (under the temp dir, never the real home); no --home makes one.
+const home = arg('home') ? assertScratchHome(arg('home')) : makeScratchHome('nf7h-auth-');
 const address = require(path.join(v2, 'platform')).hubSocket(home);
 const cookieFile = path.join(home, '.faustian', 'remote', 'local.cookie');
 const auditFile = path.join(home, '.faustian', 'remote', 'audit.log');

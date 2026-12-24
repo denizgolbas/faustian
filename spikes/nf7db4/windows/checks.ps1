@@ -59,8 +59,9 @@ Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'remote\\hu
 }
 if ($Part -eq 'auth') {
 # ------------------------------------------------------------------ CLI-0.5: the cookie challenge
-New-Item -ItemType Directory -Force "$h\auth" | Out-Null
-$auth = & $node "$Repo\spikes\nf7db4\auth\test.js" --rust $Exe --v2 $V2 --home "$h\auth" 2>&1
+$authHome = Join-Path ([IO.Path]::GetTempPath()) 'nf7h-auth'   # the test refuses a HOME outside the temp dir
+New-Item -ItemType Directory -Force $authHome | Out-Null
+$auth = & $node "$Repo\spikes\nf7db4\auth\test.js" --rust $Exe --v2 $V2 --home $authHome 2>&1
 $auth | Out-File -Encoding utf8 (Join-Path $Out 'auth.txt')
 Record 'CLI-0.5 cookie challenge (file ACL, right/wrong MAC, replay, rotation, audit log)' ($LASTEXITCODE -eq 0) ($auth | Select-Object -Last 1)
 $auth | Where-Object { $_ -match '^FAIL|icacls' } | ForEach-Object { Write-Host "  $_" }

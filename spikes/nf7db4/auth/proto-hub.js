@@ -12,7 +12,7 @@ const path = require('path');
 const { gate } = require('./link-auth');
 
 function arg(name, dflt) { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; }
-const home = path.resolve(arg('home'));
+const home = require('./scratch-home').assertScratchHome(arg('home'));
 const v2 = arg('v2') && path.resolve(arg('v2'));
 // Same address v2's hub uses (a Unix socket in the data folder, or the named pipe on Windows).
 const address = v2 ? require(path.join(v2, 'platform')).hubSocket(home) : path.join(home, '.faustian', 'remote', 'hub.sock');
