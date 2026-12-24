@@ -15,8 +15,8 @@ de kapsar.
 |---|---|
 | ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI'da hiç koşmadı (§6) |
 | ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Bu maddeye düşen kısmı karşılandı; kutu işaretlenmedi.** T-0.3'ün "04 §8 listesinin sayıları" yarısı ED-S4-11'in (jb9f44) işi ve yok. Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (son baş `6b90d72`'de 51.973 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
-| ED-S4-06: K1 (birleşti) ve K2 (tutuldu, `HeldEdit` olarak bildirildi) birim testleri. proptest: temiz tamponda `apply_at(S, diff(S, D))` tam D'yi verir | SONUC06 |
-| ED-S4-12: Yeniden oynatma disk metnine eşit. 3. değişiklik setinin 2. hunk'ını reddetmek beklenen baytları verir. Hunk kimlikleri macOS, Windows ve Linux'ta altın dosyayla aynı | SONUC12 |
+| ED-S4-06: K1 (birleşti) ve K2 (tutuldu, `HeldEdit` olarak bildirildi) birim testleri. proptest: temiz tamponda `apply_at(S, diff(S, D))` tam D'yi verir | **Yerelde yeşil** (macOS arm64, sürüm, 10.000 durum). CI sonucu §10'da |
+| ED-S4-12: Yeniden oynatma disk metnine eşit. 3. değişiklik setinin 2. hunk'ını reddetmek beklenen baytları verir. Hunk kimlikleri macOS, Windows ve Linux'ta altın dosyayla aynı | **Yerelde yeşil** (macOS arm64). Windows ve Linux için CI sonucu §10'da |
 
 T-0.3'ün ikinci yarısı ("04 §8 listesinin sayıları") bu maddenin işi değil: ED-S4-11 (jb9f44).
 
@@ -432,6 +432,13 @@ zincirleme reddetmek tabanı verir; kararlar deftere eklenince aynı sona yenide
 | `itoa`, `zmij` | 1.0.19, 1.0.23 | MIT OR Apache-2.0, MIT | serde_json üzerinden |
 
 `cargo deny check licenses bans sources advisories` yeşil; `check-no-gpui.sh` 8 çekirdek pakette yeşil.
+
+### 8.4 #146 incelemesinden #147'ye taşınanlar
+
+- İş akışının yol süzgecine `spikes/s4/crates/kod_sum_tree/**`, `spikes/s4/Cargo.toml` ve `spikes/s4/Cargo.lock`
+  eklendi: fuzz kilit dosyasının çözüldüğü her şey değişince kilit denetimi koşsun. (#146'da kilit dosyası `kod_rope`
+  değişikliği yüzünden eskimişti ve bunu ancak ilgisiz bir push gösterdi.)
+- `fuzz/rust-toolchain.toml`: CI'ın kullandığı tarihli nightly; yerel `cargo fuzz run` da aynı derleyiciyle koşar.
 
 ## 9. PR 2'de var olan açık tiplere dokunuşlar
 

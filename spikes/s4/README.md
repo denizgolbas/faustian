@@ -44,8 +44,9 @@ scripts/verify-vendor.sh         # içe alınan paket crates.io'dakiyle bayt bay
 - Vendored paketin kendi `Cargo.toml`'undaki `resolver = "2"` için cargo bir uyarı basar
   ("resolver for the non root package will be ignored"). Dosyayı değiştirmediğimiz için zararsız ve beklenen.
 
-`fuzz/` ayrı bir çalışma alanıdır (ED-S4-10; nightly ve `cargo-fuzz` ister, `crates/*` üyesi değildir):
-`cargo +nightly fuzz run rope_edits -- -max_total_time=60`. Corpus `fuzz/corpus/rope_edits/` altında depodadır ve
+`fuzz/` ayrı bir çalışma alanıdır (ED-S4-10; nightly ve `cargo-fuzz` ister, `crates/*` üyesi değildir). Kendi
+`rust-toolchain.toml`'u CI'ın kullandığı tarihli nightly'ye sabittir ve kendi `deny.toml`'u vardır:
+`cd fuzz && cargo fuzz run rope_edits -- -max_total_time=60` (bu dizinden `cargo +nightly fuzz run …` de olur). Corpus `fuzz/corpus/rope_edits/` altında depodadır ve
 `cargo test -p kod_text --test fuzz_corpus` ile kararlı Rust'ta da koşar.
 
 CI: `.github/workflows/s4-kod.yml` (macOS, Windows, Linux); geri alma testleri ve fuzz: `s4-kod-undo.yml`.

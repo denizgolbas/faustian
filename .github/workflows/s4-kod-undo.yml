@@ -16,17 +16,27 @@ on:
     paths:
       - "spikes/s4/crates/kod_text/**"
       - "spikes/s4/crates/kod_rope/**"
+      - "spikes/s4/crates/kod_sum_tree/**"
       - "spikes/s4/crates/kod_diff/**"
       - "spikes/s4/crates/kod_review/**"
       - "spikes/s4/fuzz/**"
+      # Everything the fuzz lock file is resolved from: a new dependency anywhere in the tree of
+      # kod_text must run the lock check here, not surface later on an unrelated push.
+      - "spikes/s4/Cargo.toml"
+      - "spikes/s4/Cargo.lock"
       - ".github/workflows/s4-kod-undo.yml"
   pull_request:
     paths:
       - "spikes/s4/crates/kod_text/**"
       - "spikes/s4/crates/kod_rope/**"
+      - "spikes/s4/crates/kod_sum_tree/**"
       - "spikes/s4/crates/kod_diff/**"
       - "spikes/s4/crates/kod_review/**"
       - "spikes/s4/fuzz/**"
+      # Everything the fuzz lock file is resolved from: a new dependency anywhere in the tree of
+      # kod_text must run the lock check here, not surface later on an unrelated push.
+      - "spikes/s4/Cargo.toml"
+      - "spikes/s4/Cargo.lock"
       - ".github/workflows/s4-kod-undo.yml"
   workflow_dispatch:
     inputs:

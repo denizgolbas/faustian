@@ -1,0 +1,6 @@
+# cargo-fuzz needs nightly. Pinned to the dated nightly the CI job uses (FUZZ_TOOLCHAIN in
+# .github/workflows/s4-kod-undo.yml), so that `cargo fuzz run` from this directory builds with
+# the same compiler. The S4 workspace itself stays on its stable pin one directory up.
+[toolchain]
+channel = "nightly-2026-12-24"
+profile = "minimal"
