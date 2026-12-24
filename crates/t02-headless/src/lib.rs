@@ -13,6 +13,9 @@ use gpui::{
     px, rgb,
 };
 
+// The tests build their render context from it; re-exported so one dependency line serves both.
+pub use gpui_platform;
+
 actions!(t02, [Increment, Decrement, Reset]);
 
 /// Key context name used by [`Counter`]'s bindings.

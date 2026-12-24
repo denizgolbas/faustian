@@ -84,6 +84,8 @@ jobs:
         run: |
           echo "DISPLAY='${DISPLAY:-}' WAYLAND_DISPLAY='${WAYLAND_DISPLAY:-}'"
           mkdir -p out
+          # cargo test runs in the crate folder, so give the tests an absolute (native) path.
+          echo "T02_OUT=$(cd out && { pwd -W 2>/dev/null || pwd; })" >>"$GITHUB_ENV"
 
       - name: layers 1-2 (view logic, frame dump)
         run: |
@@ -94,7 +96,7 @@ jobs:
         run: |
           unset DISPLAY WAYLAND_DISPLAY
           [ "$RUNNER_OS" = Windows ] || export T02_REQUIRE_IMAGE=1
-          T02_OUT=out T02_RENDERER=platform \
+          T02_RENDERER=platform \
             cargo test --locked -p t02-headless ${FEATURES:-} --test render_image 2>&1 | tee out/layer3-platform.txt
           grep -q '"event":"done".*"ok":true' out/layer3-platform.txt
 
@@ -105,7 +107,7 @@ jobs:
         continue-on-error: true
         run: |
           ls -l /c/Windows/System32/vulkan-1.dll || echo "no Vulkan loader"
-          T02_OUT=out T02_RENDERER=wgpu \
+          T02_RENDERER=wgpu \
             cargo test --locked -p t02-headless --test render_image 2>&1 | tee out/layer3-wgpu-bare.txt
 
       - name: layer 3 Windows (wgpu + Mesa llvmpipe / lavapipe)
@@ -122,7 +124,7 @@ jobs:
           cp "$RUNNER_TEMP"/mesa/x64/*.dll "$deps"/
           export GALLIUM_DRIVER=llvmpipe
           export VK_DRIVER_FILES="$(cygpath -w "$RUNNER_TEMP/mesa/x64/lvp_icd.x86_64.json")"
-          T02_OUT=out T02_RENDERER=wgpu T02_REQUIRE_IMAGE=1 \
+          T02_RENDERER=wgpu T02_REQUIRE_IMAGE=1 \
             cargo test --locked -p t02-headless --test render_image 2>&1 | tee out/layer3-wgpu-mesa.txt
           rm -f "$deps"/opengl32.dll "$deps"/libgallium_wgl.dll "$deps"/libglapi.dll
 

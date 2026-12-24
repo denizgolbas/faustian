@@ -2,8 +2,7 @@
 //! server, no real fonts (`NoopTextSystem`). They must give the same result on every OS.
 
 use gpui::{
-    AppContext as _, Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, Window,
-    WindowBounds, WindowOptions, point, px, size,
+    Bounds, Entity, Modifiers, Pixels, TestAppContext, VisualTestContext, Window, point, px, size,
 };
 use t02_headless::{Counter, Increment, PROBE_SIZE, Probe, Reset, bind_keys, probe_selectors};
 
@@ -63,25 +62,10 @@ fn redraw(cx: &mut VisualTestContext) {
 }
 
 fn open_probe(cx: &mut TestAppContext) -> (Entity<Probe>, VisualTestContext) {
-    let bounds = Bounds::new(
-        point(px(0.), px(0.)),
-        size(px(PROBE_SIZE.0), px(PROBE_SIZE.1)),
-    );
-    let window = cx
-        .update(|cx| {
-            cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    focus: false,
-                    show: false,
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|_| Probe::new()),
-            )
-        })
-        .unwrap();
+    let window = cx.add_window(|_, _| Probe::new());
     let view = window.root(cx).unwrap();
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.simulate_resize(size(px(PROBE_SIZE.0), px(PROBE_SIZE.1)));
     redraw(&mut vcx);
     (view, vcx)
 }
