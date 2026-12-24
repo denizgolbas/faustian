@@ -4,3 +4,4 @@ RESULT corpus-schema: ok
 RESULT corpus-v2-replay: ok
 RESULT corpus-rust: ok
 RESULT auth: ok
+load averages: 9.83 10.83 13.88

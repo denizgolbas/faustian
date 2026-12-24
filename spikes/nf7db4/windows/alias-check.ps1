@@ -29,7 +29,7 @@ Record 'the alias passes arguments and stdout through (--version --json)' ("$vj"
 # The process behind the alias has the package identity
 $probe = Join-Path $Out 'probe'
 New-Item -ItemType Directory -Force $probe | Out-Null
-$o = & $alias __spawn-probe $probe
+$o = & $alias __spawn-probe $probe (Get-Command node).Source
 Write-Host $o
 $parent = Get-Content (Join-Path $probe 'parent.txt') -Raw
 Record 'the exe started through the alias has a package identity' ($parent -match 'package=Faustian\.CliSpike\.Local') ($parent -replace '\r?\n', ' ')
@@ -53,17 +53,20 @@ Record 'from inside the package: chats --json (Turkish nicknames survive the pip
 Stop-Process -Id $hub.Id -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'remote\\hub.js' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-# Children: did they break away?
+# Children: did they break away? A package exe's child keeps the package identity whatever the flag
+# (2n1p85 finding 1); an exe from outside the package (node: what the hub is) is outside by default.
 $real = Join-Path $env:APPDATA 'NF7Probe'
 $virt = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\NF7Probe"
-foreach ($tag in 'plain', 'breakaway') {
+Write-Host "outside view of the real folder: $(if (Test-Path $real) { (Get-ChildItem $real).Name -join ', ' } else { 'absent' }); package-private copy: $(if (Test-Path $virt) { (Get-ChildItem $virt).Name -join ', ' } else { 'absent' })"
+$labels = [ordered]@{ plain = 'the package exe itself, started with std::process::Command'; breakaway = 'the package exe itself, started with BREAKAWAY_ENABLE_PROCESS_TREE'; 'node-plain' = 'node.exe (outside the package; what the hub is), started with std::process::Command'; 'node-enable' = 'node.exe, started with BREAKAWAY_ENABLE_PROCESS_TREE' }
+foreach ($tag in $labels.Keys) {
   $f = Join-Path $probe "$tag.child.txt"
-  $info = if (Test-Path $f) { (Get-Content $f -Raw) -replace '\r?\n', ' ' } else { 'child wrote no report' }
+  $info = if (Test-Path $f) { (Get-Content $f -Raw) -replace '\r?\n', ' ' } else { '' }
   $inReal = Test-Path (Join-Path $real "$tag.txt")
   $inVirt = Test-Path (Join-Path $virt "$tag.txt")
   $hasPkg = $info -match 'package=Faustian\.CliSpike\.Local'
-  $verdict = if ($inReal -and -not $hasPkg) { 'BROKEN AWAY (no package identity; write went to the real %APPDATA%)' } elseif ($inVirt -and $hasPkg) { 'NOT broken away (child keeps the package identity; write virtualised into the package)' } else { 'MIXED/UNKNOWN' }
-  Record "INFO child started $(if ($tag -eq 'plain') { 'with std::process::Command' } else { 'with PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY = BREAKAWAY_ENABLE_PROCESS_TREE' }): $verdict" $true "$info; real=$inReal virtual=$inVirt"
+  $verdict = if ($inReal) { 'BROKEN AWAY: the write is visible in the real %APPDATA%' } elseif ($inVirt) { 'NOT broken away: the write was virtualised into the package' } else { 'no write seen' }
+  Record "INFO child $($labels[$tag]): $verdict" $true "package identity in child report: $hasPkg; real=$inReal virtual=$inVirt"
 }
 Remove-Item -Recurse -Force $real -ErrorAction SilentlyContinue
 $results | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8 (Join-Path $Out 'alias-results.json')

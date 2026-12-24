@@ -2,7 +2,7 @@
 //! alias breakaway probe and a ConPTY runner so cmd.exe and PowerShell can be tested as a person
 //! sees them. Not part of a release CLI; the test hooks only.
 
-use crate::link::{LinkError, EXIT_FAILED, EXIT_NOT_ALLOWED};
+use crate::link::{LinkError, Wire, EXIT_FAILED, EXIT_NOT_ALLOWED};
 use std::ffi::c_void;
 use std::fs::File;
 use std::os::windows::io::AsRawHandle;
@@ -15,7 +15,7 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::System::Console::{
     GetConsoleOutputCP, SetConsoleCtrlHandler, SetConsoleOutputCP,
 };
-use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+use windows_sys::Win32::System::Pipes::{GetNamedPipeServerProcessId, PeekNamedPipe};
 use windows_sys::Win32::System::Threading::{
     ExitProcess, GetCurrentProcess, OpenProcess, OpenProcessToken,
     PROCESS_QUERY_LIMITED_INFORMATION,
@@ -237,8 +237,29 @@ pub fn spawn_probe(args: &[String]) -> i32 {
         exe.display(),
         dir
     ));
+    // 3. what a hub is: an exe from OUTSIDE the package (node), started plain and with the policy. It writes a
+    // folder that is new to the real profile, so a virtualised write is told from a real one.
+    let node = args.get(1).cloned().unwrap_or_default();
+    let js = "const p=require('path').join(process.env.APPDATA,'NF7Probe');require('fs').mkdirSync(p,{recursive:true});require('fs').writeFileSync(p+'/TAG.txt','node')";
+    let mut node_note = String::new();
+    if !node.is_empty() {
+        let plain_node = Command::new(&node)
+            .args(["-e", &js.replace("TAG", "node-plain")])
+            .creation_flags(0x0800_0000)
+            .status();
+        let enable_node = create_breakaway(&format!(
+            "\"{}\" -e \"{}\"",
+            node,
+            js.replace("TAG", "node-enable").replace('"', "\\\"")
+        ));
+        node_note = format!(
+            "; node plain {:?}, node enable {:?}",
+            plain_node.map(|s| s.code()),
+            enable_node
+        );
+    }
     println!(
-        "plain child exit {:?}; breakaway child {}",
+        "plain child exit {:?}; breakaway child {}{node_note}",
         plain.map(|s| s.code()),
         match broke {
             Ok(code) => format!("exit {code}"),
@@ -256,7 +277,7 @@ fn create_breakaway(command_line: &str) -> Result<u32, String> {
         STARTUPINFOEXW,
     };
     const PROC_THREAD_ATTRIBUTE_DESKTOP_APP_POLICY: usize = 0x0002_0012;
-    const BREAKAWAY_ENABLE_PROCESS_TREE: u32 = 0x2;
+    const BREAKAWAY_ENABLE_PROCESS_TREE: u32 = 0x1; // 0x2 is DISABLE_PROCESS_TREE
     let mut policy: u32 = BREAKAWAY_ENABLE_PROCESS_TREE;
     let mut size = 0usize;
     // SAFETY: the first call reports the needed size.
@@ -466,6 +487,8 @@ pub fn conpty(args: &[String]) -> i32 {
         GetExitCodeProcess(pi.hProcess, &mut code);
         w
     };
+    // ConPTY paints its screen asynchronously: closing at once loses what the program printed.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
     // Closing the pseudo console ends the output pipe; do it from a thread, it can block on draining.
     let closer = std::thread::spawn(move || {
         // SAFETY: closing the pseudo console once.
@@ -489,4 +512,52 @@ pub fn conpty(args: &[String]) -> i32 {
     }
     println!("exit={code} timed_out={}", waited != 0);
     0
+}
+
+/// A named pipe as a `Wire`: reads wait by polling PeekNamedPipe, so no thread is ever blocked in ReadFile.
+pub struct PipeWire(pub File);
+
+impl Wire for PipeWire {
+    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        std::io::Write::write_all(&mut self.0, bytes)
+    }
+
+    fn read_some(
+        &mut self,
+        buf: &mut [u8],
+        timeout: std::time::Duration,
+    ) -> std::io::Result<Option<usize>> {
+        let until = std::time::Instant::now() + timeout;
+        let mut spins = 0u32;
+        loop {
+            let mut avail = 0u32;
+            // SAFETY: the handle is a live pipe handle; only the available-bytes count is asked for.
+            let ok = unsafe {
+                PeekNamedPipe(
+                    self.0.as_raw_handle() as HANDLE,
+                    null_mut(),
+                    0,
+                    null_mut(),
+                    &mut avail,
+                    null_mut(),
+                )
+            };
+            if ok == 0 {
+                return Ok(Some(0)); // broken pipe: the server closed
+            }
+            if avail > 0 {
+                let n = (avail as usize).min(buf.len());
+                return std::io::Read::read(&mut self.0, &mut buf[..n]).map(Some);
+            }
+            if std::time::Instant::now() >= until {
+                return Ok(None);
+            }
+            spins += 1;
+            if spins < 200 {
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        }
+    }
 }

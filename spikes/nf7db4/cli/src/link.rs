@@ -3,10 +3,9 @@
 
 use crate::auth;
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Exit codes of v2 (plan/11 §4.4) that this spike needs.
 pub const EXIT_FAILED: i32 = 1;
@@ -66,26 +65,51 @@ pub fn hub_address(home: &Path) -> PathBuf {
     }
 }
 
-type Halves = (Box<dyn Read + Send>, Box<dyn Write + Send>);
+/// One connection, used from one thread. A Windows named pipe opened without FILE_FLAG_OVERLAPPED
+/// serialises I/O per handle: a reader thread blocked in ReadFile would hold up every write (found on
+/// the first CI run, which hung). So there is no reader thread: reads wait with a timeout instead.
+pub trait Wire {
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()>;
+    /// Reads what is there into `buf`: Ok(Some(n)) (0 = the peer closed), or Ok(None) on timeout.
+    fn read_some(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<Option<usize>>;
+}
+
+#[cfg(unix)]
+impl Wire for std::os::unix::net::UnixStream {
+    fn write_all(&mut self, bytes: &[u8]) -> io::Result<()> {
+        io::Write::write_all(self, bytes)
+    }
+    fn read_some(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<Option<usize>> {
+        self.set_read_timeout(Some(timeout.max(Duration::from_millis(1))))?;
+        match io::Read::read(self, buf) {
+            Ok(n) => Ok(Some(n)),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
 
 pub struct Link {
-    writer: Box<dyn Write + Send>,
-    rx: Receiver<String>,
+    wire: Box<dyn Wire>,
+    buf: Vec<u8>,
     next_id: u64,
 }
 
 #[cfg(unix)]
-fn open_stream(addr: &Path) -> Result<Halves, LinkError> {
-    use std::os::unix::net::UnixStream;
-    let s = UnixStream::connect(addr).map_err(|_| LinkError::not_running())?;
-    let r = s
-        .try_clone()
-        .map_err(|e| LinkError::new(EXIT_FAILED, "failed", e.to_string()))?;
-    Ok((Box::new(r), Box::new(s)))
+fn open_stream(addr: &Path) -> Result<Box<dyn Wire>, LinkError> {
+    let s = std::os::unix::net::UnixStream::connect(addr).map_err(|_| LinkError::not_running())?;
+    Ok(Box::new(s))
 }
 
 #[cfg(windows)]
-fn open_stream(addr: &Path) -> Result<Halves, LinkError> {
+fn open_stream(addr: &Path) -> Result<Box<dyn Wire>, LinkError> {
     use std::fs::OpenOptions;
     let mut tries = 0;
     let f = loop {
@@ -99,42 +123,23 @@ fn open_stream(addr: &Path) -> Result<Halves, LinkError> {
             Err(_) => return Err(LinkError::not_running()),
         }
     };
-    // Squatting defence (plan/11 §6.1): say nothing before the server is known to be ours.
+    // Squatting defence (plan/11 6.1): say nothing before the server is known to be ours.
     crate::win::check_pipe_owner(&f)?;
-    let r = f
-        .try_clone()
-        .map_err(|e| LinkError::new(EXIT_FAILED, "failed", e.to_string()))?;
-    Ok((Box::new(r), Box::new(f)))
+    Ok(Box::new(crate::win::PipeWire(f)))
 }
 
 impl Link {
     /// Connects, says hello and answers the cookie challenge when the hub sends a nonce.
     pub fn connect(home: &Path, name: &str, version: &str) -> Result<Link, LinkError> {
         let addr = hub_address(home);
-        let (reader, mut writer) = open_stream(&addr)?;
-        let (tx, rx) = channel::<String>();
-        std::thread::spawn(move || {
-            let mut r = BufReader::new(reader);
-            let mut line = String::new();
-            loop {
-                line.clear();
-                match r.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        if tx.send(line.trim_end().to_string()).is_err() {
-                            break;
-                        }
-                    }
-                }
-            }
-        });
-        let hello = json!({"t":"hello","role":"client","client":{"name":name,"version":version}});
-        write_line(&mut writer, &hello)?;
+        let wire = open_stream(&addr)?;
         let mut link = Link {
-            writer,
-            rx,
+            wire,
+            buf: Vec::new(),
             next_id: 1,
         };
+        let hello = json!({"t":"hello","role":"client","client":{"name":name,"version":version}});
+        link.send(&hello)?;
         let welcome = loop {
             let m = link.read_message(Duration::from_secs(5))?;
             match m["t"].as_str() {
@@ -152,33 +157,48 @@ impl Link {
                 )
             })?;
             let mac = auth::mac(&cookie, nonce, name);
-            write_line(&mut link.writer, &json!({"t":"auth","mac":mac}))?;
+            link.send(&json!({"t":"auth","mac":mac}))?;
         }
         Ok(link)
     }
 
+    fn send(&mut self, v: &Value) -> Result<(), LinkError> {
+        let mut line = v.to_string();
+        line.push('\n');
+        self.wire
+            .write_all(line.as_bytes())
+            .map_err(|_| LinkError::not_running())
+    }
+
     fn read_message(&mut self, timeout: Duration) -> Result<Value, LinkError> {
+        let until = Instant::now() + timeout;
         loop {
-            match self.rx.recv_timeout(timeout) {
-                Ok(line) => {
-                    if let Ok(v) = serde_json::from_str::<Value>(&line) {
-                        return Ok(v);
-                    }
+            if let Some(at) = self.buf.iter().position(|&b| b == b'\n') {
+                let line: Vec<u8> = self.buf.drain(..=at).collect();
+                if let Ok(v) = serde_json::from_slice::<Value>(&line) {
+                    return Ok(v);
                 }
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err(LinkError::new(
-                        EXIT_TIMEOUT,
-                        "timeout",
-                        "no answer from Faustian in time",
-                    ))
-                }
-                Err(RecvTimeoutError::Disconnected) => {
+                continue;
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(LinkError::new(
+                    EXIT_TIMEOUT,
+                    "timeout",
+                    "no answer from Faustian in time",
+                ));
+            }
+            let mut chunk = [0u8; 8192];
+            match self.wire.read_some(&mut chunk, left) {
+                Ok(Some(0)) | Err(_) => {
                     return Err(LinkError::new(
                         EXIT_NOT_RUNNING,
                         "not-running",
                         "Faustian closed the connection",
                     ))
                 }
+                Ok(Some(n)) => self.buf.extend_from_slice(&chunk[..n]),
+                Ok(None) => {}
             }
         }
     }
@@ -187,10 +207,7 @@ impl Link {
     pub fn call(&mut self, op: &str, args: Value, timeout: Duration) -> Result<Value, LinkError> {
         let id = self.next_id;
         self.next_id += 1;
-        if let Err(e) = write_line(
-            &mut self.writer,
-            &json!({"t":"call","id":id,"op":op,"args":args}),
-        ) {
+        if let Err(e) = self.send(&json!({"t":"call","id":id,"op":op,"args":args})) {
             // The hub may have refused us and closed: its `bye` says why, and is already here.
             if let Ok(m) = self.read_message(Duration::from_millis(300)) {
                 if m["t"] == "bye" {
@@ -214,14 +231,6 @@ impl Link {
             }
         }
     }
-}
-
-fn write_line(w: &mut dyn Write, v: &Value) -> Result<(), LinkError> {
-    let mut s = v.to_string();
-    s.push('\n');
-    w.write_all(s.as_bytes())
-        .and_then(|_| w.flush())
-        .map_err(|_| LinkError::not_running())
 }
 
 fn bye_error(m: &Value) -> LinkError {
