@@ -13,6 +13,9 @@ import argparse
 import statistics
 import sys
 
+# Windows runners default to cp1252 on a pipe; the tables use "–", "µ" and "≤".
+sys.stdout.reconfigure(encoding="utf-8")
+
 
 def load(path):
     rows = {}

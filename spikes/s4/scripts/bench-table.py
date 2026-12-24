@@ -13,6 +13,9 @@ import os
 import subprocess
 import sys
 
+# Windows runners default to cp1252 on a pipe; the tables use "–", "µ" and "≤".
+sys.stdout.reconfigure(encoding="utf-8")
+
 target = sys.argv[1] if len(sys.argv) > 1 else "target"
 exe = os.path.join(target, "release", "kod_bench_instr" + (".exe" if os.name == "nt" else ""))
 units = {}
