@@ -45,6 +45,12 @@ export interface ChatSummary {
   window: string;
   windowLabel?: string;
   lastActivity?: number;
+  /** Started by an agent; `parentKey` is the chat that started it while that one is open. */
+  startedByAgent?: boolean;
+  parentKey?: string;
+  startedByName?: string;
+  /** The user wants every chat as a row of its own (faustian.chats.flatList). */
+  listFlat?: boolean;
   [more: string]: unknown;
 }
 

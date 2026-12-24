@@ -14,17 +14,34 @@ export interface NowGroups {
   running: ChatSummary[];
   /** Ready or asleep, the latest first: where the user left off. */
   rest: ChatSummary[];
+  /**
+   * At work, folded into `running`'s chat that started them (an agent's start, while that one is at
+   * work too): counted on the live strip, not shown one by one. Waiting or failed ones are never folded.
+   */
+  helpers: ChatSummary[];
 }
 
 const byName = (a: ChatSummary, b: ChatSummary) => String(a.nickname).localeCompare(String(b.nickname));
 const latest = (a: ChatSummary, b: ChatSummary) => (Number(b.lastActivity) || 0) - (Number(a.lastActivity) || 0) || byName(a, b);
 
+const atWork = (c: ChatSummary | undefined) => !!c && (c.state === 'running' || c.state === 'starting');
+
+/** The chat an agent's chat folds into: the top of its chain of starts, when that one is at work; else none. */
+function foldedInto(c: ChatSummary, byKey: Map<string, ChatSummary>): ChatSummary | null {
+  if (!c.startedByAgent || c.listFlat) { return null; }
+  const seen = new Set<string>();
+  let at: ChatSummary | undefined = c;
+  while (at && at.startedByAgent && at.parentKey && !seen.has(at.key)) { seen.add(at.key); at = byKey.get(at.parentKey); }
+  return at && at !== c && !at.startedByAgent && atWork(at) ? at : null;
+}
+
 export function nowGroups(chats: ChatSummary[]): NowGroups {
-  const g: NowGroups = { waiting: [], failed: [], running: [], rest: [] };
+  const g: NowGroups = { waiting: [], failed: [], running: [], rest: [], helpers: [] };
+  const byKey = new Map(chats.map((c) => [c.key, c]));
   for (const c of chats) {
     if (c.state === 'permission') { g.waiting.push(c); }
     else if (c.state === 'error') { g.failed.push(c); }
-    else if (c.state === 'running' || c.state === 'starting') { g.running.push(c); }
+    else if (atWork(c)) { (foldedInto(c, byKey) ? g.helpers : g.running).push(c); }
     else if (c.state !== 'closed') { g.rest.push(c); }
   }
   g.waiting.sort(latest);
