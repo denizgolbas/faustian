@@ -1,0 +1,77 @@
+name: s1-island-win
+
+# UI-S1.3: the WebView2 island below a native GPUI top bar must sit on its slot at 100/150/200%
+# display scale and stay within 2 frames of the window during a live resize.
+on:
+  push:
+    branches: [v3]
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", ".github/workflows/s1-island-win.yml"]
+  pull_request:
+    paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-win/**", ".github/workflows/s1-island-win.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  island:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc,  runner: windows-2025 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc -vV
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.target }}
+
+      - name: clippy
+        run: cargo clippy --locked -p s1-island-win --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --locked -p s1-island-win
+
+      - name: build release
+        run: cargo build --locked --release -p s1-island-win
+
+      - name: measure at 100 / 150 / 200 % (and 175 % as an extra)
+        shell: pwsh
+        run: crates/s1-island-win/ci/measure.ps1 -Exe target/release/faustian-island-win.exe -Out out
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.target }} (${{ matrix.runner }})"
+            echo "- scales: $(cat out/result.json 2>/dev/null || echo 'no result')"
+            for dir in out/scale-*; do
+              [ -d "$dir" ] || continue
+              echo "#### ${dir#out/}"
+              echo '```'; cat "$dir/set-scale.txt" "$dir/run.jsonl" 2>/dev/null || echo "no run log"; echo '```'
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: s1-island-win-${{ matrix.target }}
+          path: out/
+          if-no-files-found: warn

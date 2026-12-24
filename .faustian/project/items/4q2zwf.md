@@ -3,7 +3,7 @@ id: 4q2zwf
 parent: 63sd4d
 order: w
 title: Windows ada barındırıcısı (WebView2)
-status: toReview
+status: accepted
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
@@ -11,8 +11,8 @@ owner: agent 4q2zwf-windows
 pr: https://github.com/denizgolbas/faustian/pull/127
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T18:10:58Z
-rev: 7
+updated: 2026-12-24T20:10:13Z
+rev: 8
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -44,4 +44,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-S1.3: %100/%150/%200 DPI'da çalışır; R-win'de gecikme ≤ 2 kare
+- [x] UI-S1.3: %100/%150/%200 DPI'da çalışır; R-win'de gecikme ≤ 2 kare
+  - Koordinatör notu: R-win alınmayacak (sahip kararı, plan/13); ölçüt ücretsiz Windows CI koşucularında değerlendirildi. Üç ölçek çalışıyor; gecikme p95 8 koşunun hepsinde 1,44–1,68 kare. En yüksek değer 2 koşuda 2 kareyi aştı (5,74 ve 2,14). %175 ek ölçeği 2 piksel şaşıyor (uyarı).

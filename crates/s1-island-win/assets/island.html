@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>S1.3 ada</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14151a; color: #f2f2f2;
+               font: 14px/1.4 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #fill { position: fixed; inset: 0; }
+  #frame { box-sizing: border-box; height: 100%; border: 2px solid #3e63dd;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+  #size { font-size: 28px; font-variant-numeric: tabular-nums; }
+  #meta { color: #a0a4ad; }
+  /* A 1 device-pixel checker: blurry at a wrong rasterization scale, crisp at the right one. */
+  #grid { width: 96px; height: 24px; image-rendering: pixelated;
+          background: repeating-conic-gradient(#f2f2f2 0 25%, #14151a 0 50%) 0 0 / calc(2px / var(--dpr, 1)) calc(2px / var(--dpr, 1)); }
+</style>
+</head>
+<body>
+<div id="fill"><div id="frame">
+  <div>Merhaba, ada (WebView2)</div>
+  <div id="size">–</div>
+  <div id="meta">–</div>
+  <div id="grid"></div>
+</div></div>
+<script>
+(() => {
+  "use strict";
+  const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const fill = document.getElementById("fill");
+  let exact = false;
+
+  // Device-pixel size of the viewport. `devicePixelContentBoxSize` is exact; the fallback
+  // (CSS px × devicePixelRatio) can be off by a pixel at fractional scales.
+  function report(w, h) {
+    const dpr = window.devicePixelRatio;
+    document.documentElement.style.setProperty("--dpr", dpr);
+    document.getElementById("size").textContent = `${w} × ${h} px`;
+    document.getElementById("meta").textContent =
+      `dpr ${dpr} · css ${window.innerWidth} × ${window.innerHeight}`;
+    send({ t: "size", w, h, dpr, cssW: window.innerWidth, cssH: window.innerHeight, exact });
+  }
+
+  // ResizeObserver callbacks run inside the frame that lays out the new size, so this
+  // message leaves in the first frame that can draw it.
+  function observe(box) {
+    new ResizeObserver((entries) => {
+      const e = entries[entries.length - 1];
+      const dp = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
+      if (dp) {
+        exact = true;
+        report(dp.inlineSize, dp.blockSize);
+      } else {
+        const dpr = window.devicePixelRatio;
+        report(Math.round(window.innerWidth * dpr), Math.round(window.innerHeight * dpr));
+      }
+    }).observe(fill, { box });
+  }
+  try { observe("device-pixel-content-box"); } catch (_) { observe("content-box"); }
+
+  // Host → page. The host calls this with one JSON value.
+  window.__island = {
+    recv(msg) {
+      if (msg && msg.t === "ping") send({ t: "pong", seq: msg.seq });
+    },
+  };
+
+  send({ t: "ready", ua: navigator.userAgent, href: location.href, secure: window.isSecureContext });
+})();
+</script>
+</body>
+</html>
