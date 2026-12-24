@@ -11,9 +11,9 @@ Sabitlenmiş GPUI (0.3.0) penceresinde, yerel üst çubuğun altında bir WebVie
 **Henüz ölçülmedi.** Kod ve ölçüm düzeneği yazıldı, ama Windows'ta bir kez bile çalıştırılmadı:
 
 - Yerelde Windows makinesi yok.
-- GitHub Actions bu özel depoda faturalama yüzünden kapalı.
+- İş yazılırken Actions kapalıydı (eski özel depo, faturalama). v3 sonradan `denizgolbas/faustian` deposunun `v3` dalına taşındı; orada Actions ücretsiz koşuyor. Bu PR'ın `s1-island-win` koşusu ilk gerçek Windows denemesi olacak. Sonuçları bu rapora **işlenmedi**: v3, sahip kararıyla beta.22 çıkana kadar durduruldu ve iş burada bırakıldı.
 
-Yani kabul ölçütünün iki yarısı da (ölçekler ve gecikme) **bekliyor**. Aşağıdaki "Bekleyen ölçümler" bölümü tam komutları verir.
+Yani kabul ölçütünün iki yarısı da (ölçekler ve gecikme) **bekliyor**. Aşağıdaki "Bekleyen ölçümler" bölümü tam komutları ve CI çıktısında nereye bakılacağını verir.
 
 Doğrulananlar yalnız şunlar:
 
@@ -80,7 +80,7 @@ Mantıksal → aygıt pikseli çevirisinde boyut değil **kenarlar** yuvarlanır
 
 ## Bekleyen ölçümler
 
-Hiçbiri koşmadı. Actions açılınca `s1-island-win` iş akışı hepsini kendisi yapar (`windows-2025` x64 ve `windows-11-arm`); elle tetikleme: `gh workflow run s1-island-win.yml --ref item/4q2zwf`.
+Hiçbiri bu rapora işlenmedi. `s1-island-win` iş akışı hepsini kendisi yapar (`windows-2025` x64 ve `windows-11-arm`): PR'da ve `v3`'e itişte koşar. Sonuçlar koşunun özet sayfasında ve `s1-island-win-<hedef>` artifact'ında (`out/`). Elle tetikleme, iş akışı `v3`'e girdikten sonra: `gh workflow run s1-island-win.yml -R denizgolbas/faustian --ref v3`.
 
 Bir Windows 11 makinesinde elle (PowerShell 7, depo kökünde):
 
@@ -126,13 +126,14 @@ Referans makine (R-win) alınmayacağı için (plan/13, 2026-12-24) "R-win'de" s
 
 ## Bilinen açıklar
 
-- **Hiçbir şey Windows'ta çalıştırılmadı.** İlk koşuda hata çıkması beklenir; özellikle:
+- **Hiçbir şey Windows'ta çalıştırılmadı.** İlk CI koşusunda hata çıkması beklenir (kırmızı bir ilk koşu şaşırtıcı olmaz); özellikle:
   - `ci/set-scale.ps1`: `SPI_SETLOGICALDPIOVERRIDE` belgelenmemiş bir çağrı. Betik adım sayısına güvenmez, her denemeden sonra gerçek DPI'yi okur; yine de koşucuda hiç çalışmayabilir.
   - Koşucunun ekranı küçükse Windows %200'ü sunmaz. `measure.ps1` önce çözünürlüğü yükseltmeyi dener (`Set-DisplayResolution`; `windows-11-arm`'da bu komut olmayabilir).
   - Pencere görünür ama odaksız açılıyor; WebView2 odaksız pencerede `ResizeObserver`'ı kısarsa gecikme sayıları şişer. O durumda `--focus` ile yeniden ölçmek gerekir.
 - Karışık DPI (pencereyi farklı ölçekli iki monitör arasında taşımak) ölçülmüyor: CI'da tek ekran var. Kod ölçek değişince dikdörtgeni yeniden hesaplar, ama bu denenmedi.
 - CSP `'unsafe-inline'` içeriyor (sayfa tek dosya). Sıkı CSP, köprü zarfı ve `hello/init/ready` S1.6'nın işi (wqeph2).
 - Odak devri, ayrılmış kısayollar (`AcceleratorKeyPressed`), IME, pano, dondurma, anlık görüntü, çökme olayı ve bellek düzeyi bu maddede yok: S1.7–S1.9 ve S3.
+- `Cargo.lock`: bu dal 47 paket ekliyor (wry, webview2-com ve bağımlılıkları). macOS ada işi (esk68f, PR #126) de wry ekliyor; ikisi birleşirken `Cargo.lock` çakışır, `cargo metadata` ile yeniden üretilmeli.
 - Geçici kullanıcı veri klasörü (`%TEMP%\faustian-s1-island-win-<pid>`) çıkışta silinmeye çalışılır; tarayıcı süreçleri dosyaları tutuyorsa kalır.
 
 ## Kabul ölçütü
