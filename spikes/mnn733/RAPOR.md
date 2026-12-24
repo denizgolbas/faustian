@@ -13,7 +13,7 @@ ve `spikes/s4/fuzz`. İki PR hâlinde teslim edilir; bu dosya ikisini de kapsar.
 | Ölçüt | Sonuç |
 |---|---|
 | ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI işi kuyrukta kaldı (§6) |
-| ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Karşılandı.** Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (51.332 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
+| ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Bu maddeye düşen kısmı karşılandı; kutu işaretlenmedi.** T-0.3'ün "04 §8 listesinin sayıları" yarısı ED-S4-11'in (jb9f44) işi ve yok. Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (51.332 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
 | ED-S4-06, ED-S4-12 | İkinci PR |
 
 T-0.3'ün ikinci yarısı ("04 §8 listesinin sayıları") bu maddenin işi değil: ED-S4-11 (jb9f44).
