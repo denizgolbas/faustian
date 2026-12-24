@@ -362,6 +362,17 @@ fn check(buffer: &BufferSnapshot, model: &Model, anchors: &[Tracked]) {
             Some(got) => assert_eq!(got, want, "one walk, {name} order"),
             None => assert_ne!(name, "document", "one walk must work in document order"),
         }
+        // Each path on its own: the walks find every anchor `anchor_at` made, in any order.
+        assert_eq!(
+            buffer.resolve_by_walks(&input),
+            Some(want.clone()),
+            "walks, {name} order"
+        );
+        assert_eq!(
+            buffer.resolve_by_searches(&input),
+            want,
+            "searches, {name} order"
+        );
     }
     for pair in document.windows(2) {
         let (a, b) = (refs[pair[0]], refs[pair[1]]);
@@ -917,6 +928,15 @@ fn anchors_at_the_very_ends_of_an_insertion_resolve_to_its_edges() {
     ] {
         assert_eq!(buffer.try_resolve(&anchor), Some(want), "{anchor:?}");
         assert_eq!(buffer.resolve_many([&anchor, &anchor]), [want, want]);
+        // The walking paths either find it or give up; they never answer wrongly.
+        let many = vec![&anchor; 40];
+        assert_eq!(buffer.resolve_many(many.iter().copied()), vec![want; 40]);
+        for walked in [
+            buffer.resolve_by_walks(&many),
+            buffer.resolve_in_order(&many),
+        ] {
+            assert!(walked.is_none_or(|got| got == vec![want; 40]), "{anchor:?}");
+        }
     }
     // Past the end of an insertion, or in an operation that does not exist: unknown.
     let unknown = OpId {

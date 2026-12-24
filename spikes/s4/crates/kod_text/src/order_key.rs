@@ -55,6 +55,12 @@ impl OrderKey {
         self.digits().is_empty()
     }
 
+    /// The first digit (0 for [`OrderKey::MIN`]). Keys compare by it first, so it is a cheap
+    /// first sort key that needs no look at the rest.
+    pub(crate) fn first_digit(&self) -> u64 {
+        self.digits().first().copied().unwrap_or(0)
+    }
+
     /// The key of fragment `index` when a buffer's fragments are renumbered: one digit, evenly
     /// spread, so every gap is as wide as it can be.
     pub(crate) fn spaced(index: usize, count: usize) -> OrderKey {

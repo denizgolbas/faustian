@@ -29,6 +29,8 @@ pub struct BufferSnapshot {
     deleted: Rope,
     fragments: SumTree<Fragment>,
     insertions: SumTree<InsertionPiece>,
+    /// Number of entries in `insertions`.
+    index_len: usize,
     authors: Arc<Vec<Author>>,
     version: Version,
     /// How often the order keys were renumbered.
@@ -121,6 +123,7 @@ impl Buffer {
                 deleted: Rope::new(),
                 fragments,
                 insertions: SumTree::new(()),
+                index_len: 0,
                 authors: authors.list().clone(),
                 version: Version(OpId::BASE),
                 rekeys: 0,
@@ -447,30 +450,45 @@ impl BufferSnapshot {
 
     /// Resolves many anchors at once. The result is in the order of the input.
     ///
-    /// Fastest when the anchors are in document order (selections, diagnostics and hunks are
-    /// kept that way) and there are many of them: then one walk over the fragments finds them
-    /// all, without the insertion index. Otherwise each anchor is searched for, the anchors into
-    /// the base text in one sorted walk.
+    /// With many anchors for the number of fragments, no anchor is searched for:
+    /// - anchors in document order (selections, diagnostics and hunks are kept that way, see
+    ///   [`BufferSnapshot::cmp_anchors`]) are found in one walk over the fragments;
+    /// - anchors in any other order are sorted first, then found in one walk over the insertion
+    ///   index and one over the fragments.
+    ///
+    /// With few anchors each one is searched for in the trees, which is cheaper than a walk.
     ///
     /// # Panics
     /// If an anchor is not from this buffer or a replay of it.
     pub fn resolve_many<'a>(&self, anchors: impl IntoIterator<Item = &'a Anchor>) -> Vec<usize> {
         let anchors: Vec<&Anchor> = anchors.into_iter().collect();
         let fragments = self.fragments.summary().count as usize;
-        if anchors.len() >= SCAN_FROM_ANCHORS
-            && anchors.len().saturating_mul(SCAN_FRAGMENTS_PER_ANCHOR) >= fragments
-            && self.looks_in_order(&anchors)
-            && let Some(offsets) = self.resolve_in_order(&anchors)
-        {
-            return offsets;
+        let at_most_per_anchor = |n: usize| anchors.len().saturating_mul(n) >= fragments;
+        if anchors.len() >= WALK_FROM_ANCHORS {
+            if at_most_per_anchor(IN_ORDER_FRAGMENTS_PER_ANCHOR)
+                && self.looks_in_order(&anchors)
+                && let Some(offsets) = self.resolve_in_order(&anchors)
+            {
+                return offsets;
+            }
+            if at_most_per_anchor(SORTED_FRAGMENTS_PER_ANCHOR)
+                && let Some(offsets) = self.resolve_by_walks(&anchors)
+            {
+                return offsets;
+            }
         }
+        self.resolve_by_searches(&anchors)
+    }
 
+    /// Resolves anchors in any order by searching the trees: the anchors into the base text in
+    /// one sorted pass of a cursor, the others through the insertion index.
+    pub(crate) fn resolve_by_searches(&self, anchors: &[&Anchor]) -> Vec<usize> {
         let mut offsets = Vec::with_capacity(anchors.len());
         // Anchors into the base text, and (fragment key, anchor) for the others; each with its
         // index in `offsets`.
         let mut base: Vec<(&Anchor, u32)> = Vec::with_capacity(anchors.len());
         let mut keyed: Vec<(&OrderKey, &Anchor, u32)> = Vec::new();
-        for anchor in anchors {
+        for &anchor in anchors {
             let index = offsets.len() as u32;
             match self.resolve_sentinel(anchor) {
                 Some(offset) => offsets.push(offset),
@@ -596,6 +614,95 @@ impl BufferSnapshot {
             }
         }
         Some(offsets)
+    }
+
+    /// Resolves anchors in any order with one walk over the fragments: sorts them, looks up the
+    /// fragment keys of those outside the base text (in one walk over the insertion index when
+    /// they are many), sorts those by key, and reads all offsets off the walk.
+    /// O(fragments + anchors · log anchors).
+    ///
+    /// `None` if an anchor is not found that way: it is unknown here, or sits at the outer edge of
+    /// its insertion (which [`BufferSnapshot::anchor_at`] never produces) and needs the search.
+    pub(crate) fn resolve_by_walks(&self, anchors: &[&Anchor]) -> Option<Vec<usize>> {
+        let mut offsets = vec![0; anchors.len()];
+        // (offset, bias, index) of anchors into the base text; (insertion, offset, bias, index)
+        // of the others. Sorting the first puts them in document order; sorting the second puts
+        // them in the order of the insertion index.
+        let mut base: Vec<(u32, Bias, u32)> = Vec::with_capacity(anchors.len());
+        let mut other: Vec<(OpId, u32, Bias, u32)> = Vec::new();
+        for (index, anchor) in anchors.iter().enumerate() {
+            if let Some(offset) = self.resolve_sentinel(anchor) {
+                offsets[index] = offset;
+            } else if anchor.insertion == OpId::BASE {
+                base.push((anchor.offset, anchor.bias, index as u32));
+            } else {
+                other.push((anchor.insertion, anchor.offset, anchor.bias, index as u32));
+            }
+        }
+        base.sort_unstable();
+        other.sort_unstable();
+
+        // The fragment key of each of the others, with the key's first digit in front so that
+        // sorting rarely has to follow the reference.
+        let mut keyed: Vec<(u64, &OrderKey, u32)> = Vec::with_capacity(other.len());
+        if other.len().saturating_mul(IN_ORDER_FRAGMENTS_PER_ANCHOR) >= self.index_len {
+            // Many of them: one walk over the index. The entry of an anchor is the first one at
+            // or past (insertion, offset); `Right` also passes an entry that ends at its offset.
+            let mut entries = self.insertions.iter().peekable();
+            for (insertion, offset, bias, index) in other {
+                let target = (insertion, offset);
+                while entries.peek().is_some_and(|entry| {
+                    let end = (entry.insertion, entry.end);
+                    end < target || (bias == Bias::Right && end == target)
+                }) {
+                    entries.next();
+                }
+                let entry = entries
+                    .peek()
+                    .filter(|entry| entry.insertion == insertion)?;
+                keyed.push((entry.key.first_digit(), &entry.key, index));
+            }
+        } else {
+            // Few of them among many entries: search for each.
+            for (.., index) in other {
+                let entry = self.piece_for(anchors[index as usize])?;
+                keyed.push((entry.key.first_digit(), &entry.key, index));
+            }
+        }
+        keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+
+        // Both lists are now in document order; one walk over the fragments serves both.
+        let mut base = base.into_iter().peekable();
+        let mut keyed = keyed.into_iter().peekable();
+        let mut visible = 0;
+        for fragment in self.fragments.iter() {
+            if fragment.insertion == OpId::BASE {
+                while let Some(&(.., index)) = base.peek() {
+                    let anchor = anchors[index as usize];
+                    if !fragment.holds(anchor) {
+                        break;
+                    }
+                    offsets[index as usize] = visible + offset_in(fragment, anchor);
+                    base.next();
+                }
+            } else {
+                while let Some(&(.., index)) = keyed.peek() {
+                    let anchor = anchors[index as usize];
+                    if !fragment.holds(anchor) {
+                        break;
+                    }
+                    offsets[index as usize] = visible + offset_in(fragment, anchor);
+                    keyed.next();
+                }
+            }
+            if fragment.visible {
+                visible += fragment.len as usize;
+            }
+            if base.peek().is_none() && keyed.peek().is_none() {
+                return Some(offsets);
+            }
+        }
+        (base.peek().is_none() && keyed.peek().is_none()).then_some(offsets)
     }
 
     fn resolve_sentinel(&self, anchor: &Anchor) -> Option<usize> {
@@ -791,6 +898,7 @@ impl BufferSnapshot {
         pieces.retain(|piece| piece.0 != OpId::BASE);
         let index: Vec<&InsertionPiece> = self.insertions.iter().collect();
         assert_eq!(index.len(), pieces.len(), "index entries");
+        assert_eq!(index.len(), self.index_len, "index length");
         for ((insertion, _, end, key), entry) in pieces.iter().zip(index) {
             assert_eq!(
                 (*insertion, *end),
@@ -865,7 +973,10 @@ impl BufferSnapshot {
 
         let (fragments, index_edits, longest_key) = pass.finish();
         self.fragments = fragments;
-        self.insertions.edit(index_edits, ());
+        // An entry with a key the index already has replaces it; the others are new.
+        let edited = index_edits.len();
+        let replaced = self.insertions.edit(index_edits, ()).len();
+        self.index_len += edited - replaced;
         self.visible = visible;
         self.deleted = deleted;
         self.version = Version(op);
@@ -902,18 +1013,21 @@ impl BufferSnapshot {
             })
             .collect();
         index.sort_unstable_by_key(|piece| (piece.insertion, piece.end));
+        self.index_len = index.len();
         self.fragments = SumTree::from_iter(fragments, ());
         self.insertions = SumTree::from_iter(index, ());
         self.rekeys += 1;
     }
 }
 
-/// [`BufferSnapshot::resolve_many`] walks all fragments once (instead of searching per anchor)
-/// when there are at least this many anchors and at most this many fragments per anchor. Passing
-/// a fragment costs a few nanoseconds and a search costs around a hundred, so with fewer anchors
-/// than that the searches win.
-const SCAN_FROM_ANCHORS: usize = 32;
-const SCAN_FRAGMENTS_PER_ANCHOR: usize = 16;
+/// [`BufferSnapshot::resolve_many`] walks all fragments (instead of searching per anchor) when
+/// there are at least `WALK_FROM_ANCHORS` anchors and at most so many fragments per anchor.
+/// Passing a fragment costs a few nanoseconds and a search around a hundred, so with fewer anchors
+/// the searches win. Anchors that are not in document order must be sorted before the walk, which
+/// pays off only with fewer fragments per anchor. Both limits were set from `benches/anchors.rs`.
+const WALK_FROM_ANCHORS: usize = 32;
+const IN_ORDER_FRAGMENTS_PER_ANCHOR: usize = 16;
+const SORTED_FRAGMENTS_PER_ANCHOR: usize = 4;
 
 /// How to search the fragment tree for an anchor into the base text.
 ///
