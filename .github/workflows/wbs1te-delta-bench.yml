@@ -4,6 +4,12 @@ name: wbs1te-delta-bench
 # plan/08-platforms-release-deep.md §3.9). It needs ~4 GB of RAM per run, so it runs here on a
 # clean machine and only when the delta code or this file changes.
 on:
+  push:
+    branches: [v3]
+    paths:
+      - "spikes/wbs1te/crates/delta/**"
+      - "spikes/wbs1te/scripts/rel05-zed-bench.sh"
+      - ".github/workflows/wbs1te-delta-bench.yml"
   pull_request:
     paths:
       - "spikes/wbs1te/crates/delta/**"
