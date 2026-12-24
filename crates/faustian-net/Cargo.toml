@@ -6,6 +6,11 @@ license = "MIT OR Apache-2.0"
 publish = false
 description = "S17 spike: iroh endpoint and path/handover probe for Faustian v3"
 
+# Stand-alone (excluded in the root workspace): the spike keeps its own lock
+# file and profiles. The empty table also stops cargo from walking up into a
+# parent checkout when this repo is a nested git worktree.
+[workspace]
+
 [features]
 default = ["fast-apple-datapath"]
 # iroh's batched macOS socket path. The iOS build turns it off (S17 finding:

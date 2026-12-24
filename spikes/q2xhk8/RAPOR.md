@@ -1,6 +1,6 @@
 # S17 · iroh ile `faustian-net` ve Expo modülü — Rapor
 
-*Madde q2xhk8 (BAG-20). 24 Aralık 2026. Ölçümler gerçek ağlarda, n0'ın ücretsiz açık röleleriyle yapıldı. Ham veri: `data/run1`, `data/run2`{{RUN3_DATA}}. Tablolar `analyze.py` ile üretildi.*
+*Madde q2xhk8 (BAG-20). 24 Aralık 2026. Ölçümler gerçek ağlarda, n0'ın ücretsiz açık röleleriyle yapıldı. Ham veri: `data/run1`, `data/run2`. Tablolar `analyze.py` ile üretildi.*
 
 ## Beş satırda
 
@@ -45,20 +45,20 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
   - `handover-net-swap`: Docker kabının ağı akış ortasında değiştirilir (yeni arayüz, yeni adres).
 - **1. tur (4d1f0e8e):** 8 düğüm, iroh varsayılanları. Yerel düğümler CI'dan ~9 dk geç başladı, bu yüzden bulut → yerel aramaların çoğu eşi bulamadı. Bunlar aşağıda sayılmadı. Yerel → bulut yönü ölçüldü.
 - **2. tur (3eee088e):** 6 bulut düğümü, her düğümde yol boşta kalma süresi 1,5 sn (`--path-idle-ms 1500`). Yerel düğümler bu tura yetişmedi.
-{{RUN3_METHOD}}
+- **3. tur yapılamadı.** Yerel düğümleri ayarlı (1,5 sn) olarak bulutla tekrar ölçecekti. GitHub Actions işleri başlatmadı: "recent account payments have failed or your spending limit needs to be increased". Ücretsiz dakikalar bitmiş görünüyor, ücretli bir şey açılmadı.
 
 ## 3. Sonuçlar
 
 ### 3.1 Doğrudan yol oranı
 
-| | 1. tur (varsayılan) | 2. tur (1,5 sn) |{{RUN3_COL_H}}
-|---|---|---|{{RUN3_COL_SEP}}
-| Ölçülen ağ çifti | 28 | 15 |{{RUN3_C1}}
-| Bağlanan çift | 28 (%100) | 15 (%100) |{{RUN3_C2}}
-| Doğrudan yol bulunan çift | **21 (%75)** | **15 (%100)** |{{RUN3_C3}}
-| Yönlü arama / doğrudana geçen | 44 / 36 | 30 / 30 |{{RUN3_C4}}
-| Bağlanma süresi p50 / p95 | 356 / 909 ms | 399 / 467 ms |{{RUN3_C5}}
-| Doğrudana geçiş p50 / p95 (bağlandıktan sonra) | 136 / 544 ms | 143 / 188 ms |{{RUN3_C6}}
+| | 1. tur (varsayılan) | 2. tur (1,5 sn) |
+|---|---|---|
+| Ölçülen ağ çifti | 28 | 15 |
+| Bağlanan çift | 28 (%100) | 15 (%100) |
+| Doğrudan yol bulunan çift | **21 (%75)** | **15 (%100)** |
+| Yönlü arama / doğrudana geçen | 44 / 36 | 30 / 30 |
+| Bağlanma süresi p50 / p95 | 356 / 909 ms | 399 / 467 ms |
+| Doğrudana geçiş p50 / p95 (bağlandıktan sonra) | 136 / 544 ms | 143 / 188 ms |
 
 - Bütün bağlantılar **önce röleden** başladı, sonra delik açmayla doğrudana geçti. Kullanıcı ilk mesajı röle üstünden, yaklaşık 0,4 sn'de gönderebilir.
 - **Doğrudan yol bulunamayan 7 çiftin hepsi `dock`'tu.** Docker Desktop'ın NAT'ı hedefe göre değişen eşleme yapıyor ("zor NAT"). iroh bu çiftlerde rölede kaldı. Bağlantı kopmadı ama RTT 200–465 ms'ydi.
@@ -74,7 +74,6 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
 | UDP kesildi | yol boşta 1,5 sn | 3 | **1,67 / 1,76 / 1,81 sn** | 0 |
 | Arayüz kapandı, yol hücresele döndü (netns, röle yolunda) | yol boşta 1,5 sn | 3 | **0,95 / 1,00 / 1,08 sn** | 0 |
 | Docker ağ değişimi (röle yolunda, Mac çok yüklü) | varsayılan | 2 | 2,16 / 2,32 sn | 0 |
-{{RUN3_HO_ROWS}}
 
 - **Veri hiç kaybolmadı.** Bütün denemelerde gönderilen ve dönen tik sayısı eşit (QUIC akışı yeniden gönderir). Boşluk "gecikme"dir, "kayıp" değil. Oturum katmanı (HUB-19, `resume`) yine gerekir, çünkü iOS askıya almayı hiçbir taşıma aşamaz.
 - **15 sn'nin nedeni:** iroh 1.7'de yol boşta kalma süresi varsayılan ve azami 15 sn (`PATH_MAX_IDLE_TIMEOUT`). Ölü doğrudan yol 15 sn dolmadan bırakılmıyor, o sürede trafik o yoldan gidip kayboluyor. `QuicTransportConfig::default_path_max_idle_timeout(1,5 sn)` ve yol keepalive'ı (0,5 sn) bunu 1,7–1,8 sn'ye indirdi.
@@ -128,7 +127,13 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 
 ## 8. Kalanlar
 
-{{LEFT}}
+- **Gerçek telefonda ölçüm:** iPhone ve Android cihazda, hücresel ağda, Wi-Fi ↔ hücresel geçişiyle 10–20 deneme. Simülatör ve netns bunun yerini tutmaz.
+- **Doğrudan yoldayken arayüz değişimi:** netns denemesi iki katlı NAT yüzünden rölede kaldı. Tek katlı NAT'lı iki çıkışla (ör. iki ayrı bulut çıkışı) tekrarlanmalı.
+- **Yerel düğümlerle ayarlı tur (3. tur):** Actions dakikaları açılınca `local-nodes.sh` önce başlatılıp iş akışı yeniden koşulmalı (Mac ↔ bulut, iki yön, 1,5 sn).
+- **Android çalıştırma:** `.so` derlemesi denendi (aşağıda), cihazda/emülatörde çalıştırılmadı. `ndk-context` gibi bir Android başlatması gerekip gerekmediği bilinmiyor.
+- **Expo uygulamasına bağlama:** Modül bir Expo uygulamasına kurulup `expo prebuild` ile derlenmedi. v3'te henüz telefon uygulaması yok. Kurulum P2'deki telefon işinde yapılır.
+- **Pil ve keepalive bedeli:** 1,5 sn yol süresi ve 0,5 sn keepalive'ın telefonda pil etkisi ölçülmedi.
+- **"authentication failed" günlük satırlarının nedeni** doğrulanmadı (bkz. 6).
 
 ## Ek: yeniden üretme
 
