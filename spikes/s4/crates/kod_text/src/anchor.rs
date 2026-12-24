@@ -16,6 +16,12 @@ use crate::clock::OpId;
 /// When its character is deleted the anchor stays at the place where the character was (the
 /// tombstone keeps it). Anchors are plain data: they stay valid in every later snapshot of the
 /// buffer, and in any buffer that replays the same operations.
+///
+/// **An anchor does not know which buffer it belongs to.** That is what lets it work in a replayed
+/// copy, and it is also a trap: an anchor resolved in an unrelated buffer is caught only if that
+/// buffer has no text at the anchor's insertion and offset. Anchors into the base text of one
+/// file resolve "successfully" in any other file that is long enough. Keep anchors next to their
+/// buffer, and use [`BufferSnapshot::try_resolve`] for any anchor that was stored or sent.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Anchor {
     pub(crate) insertion: OpId,

@@ -1,0 +1,20 @@
+start 2026-12-24T20:21:49Z
+rustc 1.103.0-nightly (9431e4e32 2026-12-23)
+cargo-fuzz 0.13.2
+Apple M5
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 4112305199
+INFO: Loaded 1 modules   (49679 inline 8-bit counters): 49679 [0x1006c84e0, 0x1006d46ef), 
+INFO: Loaded 1 PC tables (49679 PCs): 49679 [0x1006d46f0,0x1007967e0), 
+INFO:     2928 files found in spikes/s4/fuzz/corpus/rope_edits
+INFO: seed corpus: files: 2928 min: 1b max: 149b total: 148638b rss: 42Mb
+###### Recommended dictionary. ######
+###### End of recommended dictionary. ######
+Done 445559 runs in 601 second(s)
+stat::number_of_executed_units: 445559
+stat::average_exec_per_sec:     741
+stat::new_units_added:          2267
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              462
+exit 0
+end 2026-12-24T20:31:51Z

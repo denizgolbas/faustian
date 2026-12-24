@@ -1,0 +1,20 @@
+# Elle mutasyon betiğinin kayıtlı çıktısı (yerel, macOS arm64, 2026-12-24).
+# Her satır: bozma, sonra kırmızıya dönen testler ("result:" belirteçleri betiğin ayrıştırma artığıdır, test değildir).
+# 0, 7 ve 15 numaralı bozmaların ilk hâli derlenmedi; yeniden yazılıp koşuldular (üçü de yakalandı),
+# ama o ikinci koşunun çıktısı dosyaya yazılmadı. Bu dosya o yüzden 16 bozmanın 13'ünü kanıtlar.
+0: visible rule ignores undone deletions: COMPILE ERROR (2s)
+1: undo does not revive what the edit deleted: caught by 18: a_snapshot_keeps_its_own_undo_state, apply_refuses_an_undo_that_does_not_fit, anchors_on_rejected_text_keep_their_place, k14_the_users_undo_never_touches_an_agents_edit, cascade_is_transitive_and_skips_the_users_edits, k3_rejecting_a_hunk_keeps_what_the_user_typed_inside_it, k5_cascade_rejects_both_and_reports_the_later_one, k4_rejecting_a_hunk_the_user_deleted_brings_the_original_back, k5_keep_later_takes_what_is_left_of_a_partly_rewritten_hunk, text_put_inside_an_agents_text_depends_on_it, k5_refuse_reports_the_later_agent_and_changes_nothing, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, undo_then_redo_returns_the_same_text, undoing_one_authors_ops_never_changes_text_inserted_by_another, result:, made_up_inputs_pass, result: (4s)
+2: text put inside is not a dependant: caught by 4: text_put_inside_an_agents_text_depends_on_it, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (8s)
+3: a deletion is not a dependant: caught by 8: cascade_is_transitive_and_skips_the_users_edits, k5_cascade_rejects_both_and_reports_the_later_one, k5_keep_later_takes_what_is_left_of_a_partly_rewritten_hunk, k5_refuse_reports_the_later_agent_and_changes_nothing, k5_keep_later_leaves_a_fully_rewritten_hunk_alone, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (10s)
+4: KeepLater never keeps: caught by 4: k5_keep_later_leaves_a_fully_rewritten_hunk_alone, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (10s)
+5: cascade is not transitive: caught by 4: cascade_is_transitive_and_skips_the_users_edits, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (12s)
+6: the user's edits block too: caught by 5: k4_rejecting_a_hunk_the_user_deleted_brings_the_original_back, k3_rejecting_a_hunk_keeps_what_the_user_typed_inside_it, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (12s)
+7: revealed text goes to the old offset: COMPILE ERROR (0s)
+8: apply skips the char boundary check: caught by 4: apply_refuses_a_range_inside_a_character, result:, made_up_inputs_pass, result: (7s)
+9: apply accepts any undo count: caught by 2: apply_refuses_an_undo_that_does_not_fit, result: (9s)
+10: apply accepts an id that skips ahead: caught by 4: apply_refuses_an_id_that_skips_ahead, result:, made_up_inputs_pass, result: (7s)
+11: apply counts tombstones as a change: caught by 2: apply_refuses_an_edit_that_only_covers_deleted_text, result: (10s)
+12: Cmd-Z undoes the newest transaction of anyone: caught by 3: the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (8s)
+13: redo is not cleared by a new edit: caught by 4: k14_the_users_undo_never_touches_an_agents_edit, the_random_histories_reach_every_outcome, histories_with_undo_match_the_model, result: (8s)
+14: the undo pass forgets the version: caught by 13: a_transaction_groups_edits_and_is_named_by_its_first_operation, k14_the_users_undo_never_touches_an_agents_edit, k4_rejecting_a_hunk_the_user_deleted_brings_the_original_back, k3_rejecting_a_hunk_keeps_what_the_user_typed_inside_it, k5_keep_later_takes_what_is_left_of_a_partly_rewritten_hunk, k5_cascade_rejects_both_and_reports_the_later_one, k5_refuse_reports_the_later_agent_and_changes_nothing, the_random_histories_reach_every_outcome, undo_then_redo_returns_the_same_text, histories_with_undo_match_the_model, result:, made_up_inputs_pass, result: (4s)
+15: deleted ranges are not recorded past the first: COMPILE ERROR (1s)

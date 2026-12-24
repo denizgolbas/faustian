@@ -1,0 +1,38 @@
+runner: windows-2025 (Windows X64)
+commit: 889431f9a3b8c81da83d46f357738b044dd0f107
+rustc 1.100.1 (20ddd0171 2026-11-25)
+running 27 tests
+test undo_tests::a_snapshot_keeps_its_own_undo_state ... ok
+test undo_tests::a_transaction_groups_edits_and_is_named_by_its_first_operation ... ok
+test undo_tests::an_undo_by_review_and_the_users_own_undo_do_not_fight ... ok
+test undo_tests::anchors_on_rejected_text_keep_their_place ... ok
+test undo_tests::apply_refuses_a_range_inside_a_character ... ok
+test undo_tests::apply_refuses_an_edit_that_only_covers_deleted_text ... ok
+test undo_tests::an_edit_by_someone_else_inside_a_transaction_panics - should panic ... ok
+test undo_tests::apply_refuses_an_id_that_skips_ahead ... ok
+test undo_tests::apply_refuses_an_undo_that_does_not_fit ... ok
+test undo_tests::a_keystroke_with_100_cursors_is_one_undo_step ... ok
+test undo_tests::cascade_is_transitive_and_skips_the_users_edits ... ok
+test undo_tests::k15_the_users_undo_goes_ahead_under_an_agents_edit ... ok
+test undo_tests::k14_the_users_undo_never_touches_an_agents_edit ... ok
+test undo_tests::k4_rejecting_a_hunk_the_user_deleted_brings_the_original_back ... ok
+test undo_tests::k3_rejecting_a_hunk_keeps_what_the_user_typed_inside_it ... ok
+test undo_tests::k5_cascade_rejects_both_and_reports_the_later_one ... ok
+test undo_tests::k5_keep_later_leaves_a_fully_rewritten_hunk_alone ... ok
+test undo_tests::k5_keep_later_takes_what_is_left_of_a_partly_rewritten_hunk ... ok
+test undo_tests::k5_refuse_reports_the_later_agent_and_changes_nothing ... ok
+test undo_tests::text_put_inside_an_agents_text_depends_on_it ... ok
+test undo_tests::large_text_moves_in_and_out_whole ... ok
+test undo_tests::undo_arguments_are_checked_and_repeats_are_no_ops ... ok
+test undo_tests::try_resolve_is_the_safe_way_for_anchors_from_outside ... ok
+outcomes over 200 histories: Seen { refused: 151, undone: 781, cascaded: 181, kept: 62, redone: 391, user_undone: 313, user_redone: 53 }
+test undo_tests::the_random_histories_reach_every_outcome ... ok
+test undo_tests::undoing_one_authors_ops_never_changes_text_inserted_by_another ... ok
+test undo_tests::undo_then_redo_returns_the_same_text ... ok
+test undo_tests::histories_with_undo_match_the_model ... ok
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 30.40s
+running 2 tests
+corpus: 88 entries, 18731 bytes
+test the_checked_in_corpus_passes ... ok
+test made_up_inputs_pass ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.18s

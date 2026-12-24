@@ -1,0 +1,28 @@
+# ED-S4-10: cargo-fuzz targets for the S4 spike. Needs nightly Rust and `cargo install cargo-fuzz`;
+# it is a workspace of its own so that the pinned stable toolchain of spikes/s4 never builds it.
+#   cargo +nightly fuzz run rope_edits -- -max_total_time=60
+[package]
+name = "kod-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+kod_text = { path = "../crates/kod_text" }
+libfuzzer-sys = "0.4"
+
+[[bin]]
+name = "rope_edits"
+path = "fuzz_targets/rope_edits.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

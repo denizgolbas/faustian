@@ -1,0 +1,13 @@
+advisories ok, bans ok, licenses ok, sources ok
+runner: ubuntu-24.04 (Linux X64), commit 889431f9a3b8c81da83d46f357738b044dd0f107
+rustc 1.103.0-nightly (9431e4e32 2026-12-23)
+cargo-fuzz 0.13.2
+corpus entries checked in: 88
+seconds: 60
+INFO: seed corpus: files: 88 min: 1b max: 483b total: 18731b rss: 37Mb
+Done 5696 runs in 61 second(s)
+stat::number_of_executed_units: 5696
+stat::average_exec_per_sec:     93
+stat::new_units_added:          1012
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              488

@@ -12,8 +12,10 @@ use crate::clock::{LamportClock, OpId, ReplicaId, Version};
 use crate::fragment::{
     ByBase, ByFull, ByKey, ByVisible, Deletions, FragPos, Fragment, InsertionPiece, PieceKey,
 };
+use crate::history::History;
 use crate::operation::{Applied, ApplyError, Edit, FullOffset, Operation, Patch};
 use crate::order_key::{Near, OrderKey};
+use crate::undo::UndoCounts;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct BufferId(pub u64);
@@ -24,25 +26,29 @@ pub struct BufferId(pub u64);
 pub struct BufferSnapshot {
     id: BufferId,
     /// The text the user sees.
-    visible: Rope,
+    pub(crate) visible: Rope,
     /// The bytes of all tombstones, in document order.
-    deleted: Rope,
-    fragments: SumTree<Fragment>,
-    insertions: SumTree<InsertionPiece>,
+    pub(crate) deleted: Rope,
+    pub(crate) fragments: SumTree<Fragment>,
+    pub(crate) insertions: SumTree<InsertionPiece>,
     /// Number of entries in `insertions`.
     index_len: usize,
     authors: Arc<Vec<Author>>,
-    version: Version,
+    pub(crate) version: Version,
+    /// How often each edit was undone (ED-S4-05). Shared with the buffer until the next undo.
+    pub(crate) undo: Arc<UndoCounts>,
     /// How often the order keys were renumbered.
     rekeys: u32,
 }
 
 /// A text buffer with one writer. Dereferences to its current [`BufferSnapshot`].
 pub struct Buffer {
-    snapshot: BufferSnapshot,
-    clock: LamportClock,
+    pub(crate) snapshot: BufferSnapshot,
+    pub(crate) clock: LamportClock,
     authors: Authors,
-    operations: Vec<Operation>,
+    pub(crate) operations: Vec<Operation>,
+    /// Transactions and what selective undo needs to know about each edit.
+    pub(crate) history: History,
 }
 
 /// A run of visible text that came from one insertion.
@@ -126,11 +132,13 @@ impl Buffer {
                 index_len: 0,
                 authors: authors.list().clone(),
                 version: Version(OpId::BASE),
+                undo: Arc::default(),
                 rekeys: 0,
             },
             clock,
             authors,
             operations: Vec::new(),
+            history: History::default(),
         }
     }
 
@@ -171,9 +179,12 @@ impl Buffer {
     /// range. So a replacement sits right after the text it replaced, and plain inserted text sits
     /// right after the visible character on its left, before any deleted text at that spot.
     ///
+    /// The operation joins the open transaction ([`Buffer::start_transaction`]); outside one it is
+    /// a transaction of its own, so one call is one undo step whatever the number of ranges.
+    ///
     /// # Panics
     /// If `author` is not from [`Buffer::intern_author`], or a range is reversed, past the end,
-    /// not on a char boundary, or out of order.
+    /// not on a char boundary, or out of order, or a transaction by another author is open.
     pub fn edit<I, S, T>(&mut self, author: AuthorId, edits: I) -> Option<Applied>
     where
         I: IntoIterator<Item = (Range<S>, T)>,
@@ -183,6 +194,10 @@ impl Buffer {
         assert!(
             (author.0 as usize) < self.snapshot.authors.len(),
             "{author:?} is not an author of this buffer"
+        );
+        assert!(
+            self.history.open_author().is_none_or(|open| open == author),
+            "the open transaction belongs to another author"
         );
         let mut resolved: Vec<(Range<usize>, Arc<str>)> = Vec::new();
         let mut floor = 0;
@@ -214,9 +229,10 @@ impl Buffer {
 
         let id = self.clock.tick();
         let version = self.snapshot.version;
-        let (ranges, patch) = self
-            .snapshot
-            .apply_edits(id, author, Coord::Visible, &resolved);
+        let (ranges, patch, deleted) =
+            self.snapshot
+                .apply_edits(id, author, Coord::Visible, &resolved);
+        self.record_edit(id, author, chunk_ends(&resolved), deleted, true);
         self.operations.push(Operation::Edit {
             id,
             author,
@@ -231,52 +247,92 @@ impl Buffer {
     ///
     /// The operation must be the next one in line: made on exactly this buffer's current state.
     /// Applying a whole log in order to a buffer with the same base text and the same authors
-    /// (interned in the same order) rebuilds the same text, tombstones and anchors.
+    /// (interned in the same order) rebuilds the same text, tombstones, undo state and anchors.
     ///
-    /// The ranges are trusted to lie on char boundaries, as they do in any log this crate wrote.
+    /// The log is not trusted: it may come from disk or from another process. An operation that
+    /// does not fit this buffer (wrong state, an id that is not the next one, an unknown author,
+    /// ranges that are out of order, out of bounds or inside a character, an undo of something
+    /// that is not an edit here) is refused with an [`ApplyError`] and changes nothing.
     pub fn apply(&mut self, operation: &Operation) -> Result<Applied, ApplyError> {
-        let Operation::Edit {
-            id,
-            author,
-            version,
-            ranges,
-            new_text,
-        } = operation;
-        if *version != self.snapshot.version {
+        if self.history.is_open() {
+            return Err(ApplyError::TransactionOpen);
+        }
+        let (id, author, version) = (operation.id(), operation.author(), operation.version());
+        if version != self.snapshot.version {
             return Err(ApplyError::VersionMismatch {
                 buffer: self.snapshot.version,
-                operation: *version,
+                operation: version,
             });
         }
-        if self.snapshot.version.observed(*id) || *id >= OpId::MAX {
-            return Err(ApplyError::StaleId { id: *id });
+        if self.snapshot.version.observed(id) {
+            return Err(ApplyError::StaleId { id });
+        }
+        // One line of history: the next operation has the next timestamp. This also keeps a forged
+        // id from using up the clock (`OpId::MAX` and the last timestamp are never given out).
+        let expected = self.snapshot.version.last_op().lamport + 1;
+        if id.lamport != expected || id >= OpId::MAX || id.lamport >= u32::MAX - 1 {
+            return Err(ApplyError::IdGap { id, expected });
         }
         if author.0 as usize >= self.snapshot.authors.len() {
-            return Err(ApplyError::UnknownAuthor { author: *author });
+            return Err(ApplyError::UnknownAuthor { author });
         }
+        let (ranges, new_text) = match operation {
+            Operation::Edit {
+                ranges, new_text, ..
+            } => (ranges, new_text),
+            Operation::Undo { counts, .. } => return self.apply_undo(operation, id, counts),
+        };
         if ranges.len() != new_text.len() {
             return Err(ApplyError::BadRanges);
         }
         let full_len = self.snapshot.full_len();
         let mut floor = 0;
+        let mut inserted: usize = 0;
+        let mut removed = 0;
         let mut edits = Vec::with_capacity(ranges.len());
         for (range, text) in ranges.iter().zip(new_text) {
             let range = range.start.0..range.end.0;
             if range.start > range.end || range.end > full_len || range.start < floor {
                 return Err(ApplyError::BadRanges);
             }
+            for end in [range.start, range.end] {
+                if !self.snapshot.full_is_char_boundary(end) {
+                    return Err(ApplyError::NotCharBoundary {
+                        offset: FullOffset(end),
+                    });
+                }
+            }
+            inserted = inserted.saturating_add(text.len());
+            removed += self.snapshot.visible_before_full(range.end)
+                - self.snapshot.visible_before_full(range.start);
             floor = range.end;
             edits.push((range, text.clone()));
         }
-        if edits.iter().all(|(r, t)| r.is_empty() && t.is_empty()) {
+        if u32::try_from(inserted).is_err() {
+            return Err(ApplyError::TooLarge);
+        }
+        if inserted == 0 && removed == 0 {
             return Err(ApplyError::Empty);
         }
 
-        let (_, patch) = self.snapshot.apply_edits(*id, *author, Coord::Full, &edits);
-        self.clock.observe(*id);
+        let (_, patch, deleted) = self.snapshot.apply_edits(id, author, Coord::Full, &edits);
+        self.clock.observe(id);
+        self.record_edit(id, author, chunk_ends(&edits), deleted, false);
         self.operations.push(operation.clone());
-        Ok(Applied { id: *id, patch })
+        Ok(Applied { id, patch })
     }
+}
+
+/// Where each range's new text ends inside the operation's joined text.
+fn chunk_ends(edits: &[(Range<usize>, Arc<str>)]) -> Vec<u32> {
+    let mut end = 0;
+    edits
+        .iter()
+        .map(|(_, text)| {
+            end += text.len() as u32;
+            end
+        })
+        .collect()
 }
 
 impl Deref for Buffer {
@@ -375,14 +431,22 @@ impl BufferSnapshot {
 
     /// Where `anchor` is now, as a byte offset in the visible text.
     ///
+    /// An anchor carries no buffer identity (see [`Anchor`]). Giving this an anchor from an
+    /// unrelated buffer is a caller's mistake that is **not always caught**: if this buffer
+    /// happens to have an insertion with the same id that is long enough, the answer is a
+    /// plausible but meaningless offset. Use [`BufferSnapshot::try_resolve`] for anchors that come
+    /// from outside (disk, another process).
+    ///
     /// # Panics
-    /// If the anchor is not from this buffer or a replay of it.
+    /// If this buffer has no text for the anchor's insertion and offset.
     pub fn resolve(&self, anchor: &Anchor) -> usize {
         self.try_resolve(anchor)
             .unwrap_or_else(|| panic!("{anchor:?} does not belong to buffer {:?}", self.id))
     }
 
-    /// Like [`BufferSnapshot::resolve`], but `None` for an anchor this buffer does not know.
+    /// Like [`BufferSnapshot::resolve`], but `None` instead of a panic when this buffer has no
+    /// text for the anchor's insertion and offset. It cannot tell an anchor of an unrelated
+    /// buffer that happens to fit; see [`BufferSnapshot::resolve`].
     pub fn try_resolve(&self, anchor: &Anchor) -> Option<usize> {
         if let Some(offset) = self.resolve_sentinel(anchor) {
             return Some(offset);
@@ -420,7 +484,8 @@ impl BufferSnapshot {
     /// snapshot. Use it (or [`BufferSnapshot::cmp_anchors`]) to keep anchors sorted.
     ///
     /// # Panics
-    /// If the anchor is not from this buffer or a replay of it.
+    /// If this buffer has no text for the anchor's insertion and offset (see
+    /// [`BufferSnapshot::resolve`]).
     pub fn full_offset(&self, anchor: &Anchor) -> FullOffset {
         if anchor.insertion == OpId::MIN {
             return FullOffset(0);
@@ -442,7 +507,7 @@ impl BufferSnapshot {
     /// the text before it) before `Right` (tied to the text after it).
     ///
     /// # Panics
-    /// If an anchor is not from this buffer or a replay of it.
+    /// If this buffer has no text for an anchor's insertion and offset.
     pub fn cmp_anchors(&self, a: &Anchor, b: &Anchor) -> std::cmp::Ordering {
         let place = |anchor: &Anchor| (self.full_offset(anchor), anchor.bias);
         place(a).cmp(&place(b))
@@ -459,7 +524,8 @@ impl BufferSnapshot {
     /// With few anchors each one is searched for in the trees, which is cheaper than a walk.
     ///
     /// # Panics
-    /// If an anchor is not from this buffer or a replay of it.
+    /// Exactly when [`BufferSnapshot::resolve`] would for one of the anchors; check anchors from
+    /// outside with [`BufferSnapshot::try_resolve`] first.
     pub fn resolve_many<'a>(&self, anchors: impl IntoIterator<Item = &'a Anchor>) -> Vec<usize> {
         let anchors: Vec<&Anchor> = anchors.into_iter().collect();
         let fragments = self.fragments.summary().count as usize;
@@ -720,7 +786,7 @@ impl BufferSnapshot {
     /// Entries are keyed by fragment end. `Left` wants the fragment whose bytes end at or after
     /// `offset` (the byte before the anchor), `Right` the one that ends after it (the byte at the
     /// anchor); both are "the first entry at or past the target", with the bias deciding ties.
-    fn piece_for(&self, anchor: &Anchor) -> Option<&InsertionPiece> {
+    pub(crate) fn piece_for(&self, anchor: &Anchor) -> Option<&InsertionPiece> {
         let target = PieceKey {
             insertion: anchor.insertion,
             end: anchor.offset,
@@ -847,8 +913,17 @@ impl BufferSnapshot {
             assert!(self.version.observed(fragment.insertion));
             assert_eq!(
                 fragment.visible,
-                fragment.deletions.as_slice().is_empty(),
-                "a fragment is hidden exactly when something deleted it"
+                self.should_be_visible(fragment),
+                "a fragment is visible exactly when its insertion is in force and every \
+                 deletion of it is undone"
+            );
+            assert!(
+                fragment
+                    .deletions
+                    .as_slice()
+                    .iter()
+                    .all(|deletion| self.version.observed(*deletion)),
+                "deleted by an operation this state does not have"
             );
             if fragment.visible {
                 assert!(
@@ -921,7 +996,7 @@ impl BufferSnapshot {
         author: AuthorId,
         coord: Coord,
         edits: &[(Range<usize>, Arc<str>)],
-    ) -> (Vec<Range<FullOffset>>, Patch) {
+    ) -> (Vec<Range<FullOffset>>, Patch, Buried) {
         let old_fragments = self.fragments.clone();
         let old_visible = self.visible.clone();
         let mut visible = self.visible.clone();
@@ -936,6 +1011,7 @@ impl BufferSnapshot {
             removed: 0,
             index_edits: Vec::new(),
             longest_key: 0,
+            buried: Vec::new(),
             op,
         };
 
@@ -971,7 +1047,7 @@ impl BufferSnapshot {
             });
         }
 
-        let (fragments, index_edits, longest_key) = pass.finish();
+        let (fragments, index_edits, longest_key, buried) = pass.finish();
         self.fragments = fragments;
         // An entry with a key the index already has replaces it; the others are new.
         let edited = index_edits.len();
@@ -983,7 +1059,39 @@ impl BufferSnapshot {
         if longest_key > REKEY_ABOVE_DIGITS {
             self.rekey();
         }
-        (full_ranges, Patch(patch))
+        (full_ranges, Patch(patch), buried)
+    }
+
+    /// Whether full offset `offset` (at most [`BufferSnapshot::full_len`]) is between two
+    /// characters. Fragments hold whole characters, so only an offset inside one needs a look at
+    /// the text.
+    fn full_is_char_boundary(&self, offset: usize) -> bool {
+        let (start, _, fragment) =
+            self.fragments
+                .find::<FragPos, _>((), &ByFull(offset), Bias::Right);
+        let inside = offset - start.full;
+        match fragment {
+            Some(fragment) if inside > 0 => {
+                if fragment.visible {
+                    self.visible.is_char_boundary(start.visible + inside)
+                } else {
+                    self.deleted
+                        .is_char_boundary(start.full - start.visible + inside)
+                }
+            }
+            _ => true,
+        }
+    }
+
+    /// Bytes of visible text before full offset `offset`.
+    fn visible_before_full(&self, offset: usize) -> usize {
+        let (start, _, fragment) =
+            self.fragments
+                .find::<FragPos, _>((), &ByFull(offset), Bias::Right);
+        match fragment {
+            Some(fragment) if fragment.visible => start.visible + (offset - start.full),
+            _ => start.visible,
+        }
     }
 
     /// Gives every fragment a fresh one-digit key, evenly spread, and rebuilds the index.
@@ -1054,6 +1162,9 @@ fn offset_in(fragment: &Fragment, anchor: &Anchor) -> usize {
     }
 }
 
+/// Text an operation deleted, as bytes of the insertions it belonged to.
+pub(crate) type Buried = Vec<(OpId, Range<u32>)>;
+
 /// The coordinate an edit's ranges are given in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Coord {
@@ -1091,6 +1202,9 @@ struct Pass<'a, 'd> {
     index_edits: Vec<TreeEdit<InsertionPiece>>,
     /// Digits of the longest key this pass made.
     longest_key: usize,
+    /// The text this operation deleted: bytes of the insertions it belonged to, in document
+    /// order, neighbours joined. Selective undo finds the fragments again through these.
+    buried: Buried,
     op: OpId,
 }
 
@@ -1164,6 +1278,16 @@ impl<'a> Pass<'a, '_> {
             piece.visible = false;
             piece.deletions.push(self.op);
             self.removed += n as usize;
+            match self.buried.last_mut() {
+                Some((insertion, range))
+                    if *insertion == piece.insertion && range.end == piece.start =>
+                {
+                    range.end = piece.end();
+                }
+                _ => self
+                    .buried
+                    .push((piece.insertion, piece.start..piece.end())),
+            }
         }
         if n < fragment.len && piece.insertion != OpId::BASE {
             // Its end or its key differs from the entry the whole fragment had.
@@ -1302,13 +1426,20 @@ impl<'a> Pass<'a, '_> {
         );
     }
 
-    fn finish(mut self) -> (SumTree<Fragment>, Vec<TreeEdit<InsertionPiece>>, usize) {
+    fn finish(
+        mut self,
+    ) -> (
+        SumTree<Fragment>,
+        Vec<TreeEdit<InsertionPiece>>,
+        usize,
+        Buried,
+    ) {
         if self.consumed > 0 {
             let fragment = self.cursor.item().expect("a partly consumed fragment");
             self.take(fragment.len - self.consumed, false);
         }
         let rest = self.cursor.suffix();
         self.new.append(rest, ());
-        (self.new, self.index_edits, self.longest_key)
+        (self.new, self.index_edits, self.longest_key, self.buried)
     }
 }

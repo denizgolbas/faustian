@@ -2,3 +2,6 @@
 # any checkout (a Windows checkout with core.autocrlf would otherwise turn their LF into CRLF and the
 # front-matter and JSON-lines checks, and the importer's byte-exact tests, would see other bytes).
 migrate/v2-fixtures/** -text
+
+# The fuzz corpus (ED-S4-10) is raw bytes: no end-of-line conversion on any checkout.
+spikes/s4/fuzz/corpus/** -text
