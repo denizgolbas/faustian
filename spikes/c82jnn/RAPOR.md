@@ -10,7 +10,7 @@ Tasarım: plan/04-editor-core-deep.md §2.3 ve §5.1. Kod: `spikes/s4/crates/kod
 |---|---|
 | 100 imleçli bir tuş tek işlem ve tek geri alma adımı | **Tek işlem: gösterildi.** 100 imleçli tuş günlüğe tam bir `Operation::Edit` ekliyor, 100 aralıkla (birim testler + model testi her komutta denetliyor). **Tek geri alma adımı: şimdilik "günlükte tek kayıt" olarak gösterildi.** Günlükten o tek kaydı çıkarıp yeniden oynatınca 100 imlecin hepsinin değişikliği birlikte gidiyor, başka hiçbir şey değişmiyor. Gerçek geri alma (`undo`) mnn733'ün işi; ilk PR'ı `v3`'e girince bir testle doğrulanacak (§5) |
 | Komut sayımı ölçümü kayıtlı | **Evet.** Linux CI'da valgrind (cachegrind) ile tuş başına komut sayısı: 100 imleçte 12,3–18,8 milyon, imleç başına 106–188 bin (§3.2). Betik: `spikes/s4/scripts/instr-multi-cursor.sh` |
-| Hedef: R-mac'te ≤ 3 ms | **R-mac'te ölçülmedi** (o makine yok, alınmayacak; plan/13). Ücretsiz CI'da: 100 imleçte p95 Linux'ta 1,02–2,22 ms (hepsi bütçede), Windows'ta 1,30–3,31 ms (dört senaryodan biri, 20.000 parçalı 4 MB dosyada geri silme, 3,31 ms ile bütçenin üstünde). 1.000 imleçte bütçe (11,99 ms) her yerde aşılıyor (§3) |
+| Hedef: R-mac'te ≤ 3 ms | **R-mac'te ölçülmedi** (o makine yok, alınmayacak; plan/13). Ücretsiz CI'da iki koşu, 100 imleçte p95: Linux 1,02–2,22 ms ve 1,75–3,71 ms; Windows 1,30–3,31 ms ve 1,75–3,46 ms. Yazma her koşuda bütçede (≤ 2,99 ms). 4 MB dosyada geri silme, iki koşudan birinde ya da ikisinde bütçenin üstünde. 1.000 imleçte bütçe (11,99 ms) her yerde aşılıyor (§3) |
 
 İlk kutu bu yüzden **işaretlenmedi**: tek işlem ve komut sayımı var, ama "tek geri alma adımı" gerçek geri almayla
 henüz doğrulanmadı ve ≤ 3 ms hedefi adını koyduğu makinede ölçülemiyor.
@@ -79,8 +79,12 @@ Dosyalar: `small` ~100 KB, `large` ~4 MB (~100 bin satır, kod benzeri, %5 çok 
 taşı). İmleçler satır sonlarına eşit aralıkla. 200 tuş yazma, sonra 200 geri silme; her tuş ayrı ölçüldü.
 Bütçe (plan/04 §5.1): ≤ 2 ms + imleç başına 10 µs (100 imleç: 2,99 ms; 1.000 imleç: 11,99 ms).
 
-p95, µs (CI koşusu `27af1d7`, release, tek iş parçacığı; Linux: AMD EPYC 9V45, 4 çekirdek; Windows: AMD EPYC 9V74,
-4 çekirdek):
+p95, µs. İki CI koşusu, aynı kod (`kod_select` aynı; ikincisi zw4cd2'nin `kod_rope` değişikliğinden sonra `v3`'e
+yeniden tabanlandı). Release, tek iş parçacığı, 4 çekirdekli koşucular.
+- Koşu 1 (`27af1d7`, run 51659726018): Linux AMD EPYC 9V45, Windows AMD EPYC 9V74.
+- Koşu 2 (`3e233b5`, run 51661577304): Linux AMD EPYC 9V74, Windows AMD EPYC 7763.
+
+Koşu 1:
 
 | dosya | geçmiş | tuş | 10 imleç Linux | 10 imleç Windows | 100 imleç Linux | 100 imleç Windows | 1.000 imleç Linux | 1.000 imleç Windows |
 |---|---|---|---:|---:|---:|---:|---:|---:|
@@ -93,13 +97,31 @@ p95, µs (CI koşusu `27af1d7`, release, tek iş parçacığı; Linux: AMD EPYC 
 | large | edited | yazma | 166 | 232 | 1.458 | 2.543 | **22.107** | **26.506** |
 | large | edited | geri silme | 194 | 263 | 1.808 | **3.312** | **27.297** | **31.594** |
 
-Kalın: bütçenin üstünde. 1 imleçte p95 her yerde 9–26 µs. Tam tablolar (p50, p95, en kötü) CI çıktısında ve
+Koşu 2, 100 imleç (p95, µs; 10 imleçte en kötü 377 µs, 1.000 imleçte 21.105–39.513 µs, hepsi bütçenin üstünde):
+
+| dosya | geçmiş | tuş | Linux | Windows |
+|---|---|---|---:|---:|
+| small | fresh | yazma | 1.760 | 1.754 |
+| small | fresh | geri silme | 2.258 | 2.355 |
+| small | edited | yazma | 1.748 | 1.768 |
+| small | edited | geri silme | 2.401 | 2.492 |
+| large | fresh | yazma | 2.434 | 2.139 |
+| large | fresh | geri silme | **3.130** | 2.804 |
+| large | edited | yazma | 2.523 | 2.476 |
+| large | edited | geri silme | **3.706** | **3.459** |
+
+Kalın: bütçenin üstünde. 1 imleçte p95 her yerde 9–26 µs.
+
+**İki koşu arasındaki fark koşucu donanımı.** Komut sayıları iki koşuda bayt bayt aynı (§3.2); duvar saati ikinci
+koşuda ~1,5 kat yavaş, çünkü GitHub başka işlemcili makine verdi. 100 imleç bütçenin sınırında olduğu için, aynı kodla
+bir koşuda "bütçede", ötekinde "üstünde" çıkıyor. Bu yüzden karar komut sayısına ya da sahibin makinesindeki
+sakin bir koşuya dayanmalı, CI duvar saatine değil. Tam tablolar (p50, p95, en kötü) CI çıktısında ve
 `gh run download 51659726018 -R denizgolbas/faustian` ile alınan dosyalarda.
 
 Yerel (macOS arm64, Apple M serisi): makine yüklüydü (yük ortalaması 12–16, başka ajanlar çalışıyordu), sayılar
 gürültülü ve yalnız gösterge: 100 imleçte p95 1,5–6,9 ms, 1.000 imleçte 24–55 ms. Sakin makinede elle koşulmadı.
 
-### 3.2 Komut sayımı (Linux CI, valgrind 3.22 cachegrind, x86_64)
+### 3.2 Komut sayımı (Linux CI, valgrind 3.22 cachegrind, x86_64; iki koşuda aynı, ±1 komut)
 
 Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve belirlenimci, fark / K = tuş başına komut.
 
@@ -119,7 +141,7 @@ Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve 
 
 ### 3.3 Süre nereye gidiyor (`examples/phases.rs`)
 
-~90 KB dosya, 100 tuş, tuş başına µs (Linux CI):
+~90 KB dosya, 100 tuş, tuş başına µs (Linux CI, koşu 1; koşu 2'de bütün sütunlar ~1,5 kat, oranlar aynı):
 
 | imleç | seçimleri çöz | `Buffer::edit` | yeni imleçleri çapala | yalnız N × `Rope::replace` |
 |---:|---:|---:|---:|---:|
@@ -138,9 +160,9 @@ Her senaryo iki kez koşuyor: 0 ölçülen tuşla ve K tuşla; kurulum aynı ve 
 
 - **B4a (yazma, CPU, giriş → GPU'ya gönderim, p95 ≤ 2 ms, tek imleç):** çekirdeğin payı 1 imleçte p95 9–26 µs
   (Linux/Windows CI), bütçenin %1'inden az. Kalan pay görüntü ve çizimin.
-- **04 §5.1 çoklu imleç bütçesi (≤ 2 ms + 10 µs/imleç):** 10 imleçte rahat (en kötü p95 0,28 ms / bütçe 2,09 ms).
-  100 imleçte Linux'ta hepsi bütçede (en kötü 2,22 ms), Windows'ta bir senaryo üstünde (3,31 ms). 1.000 imleçte
-  her yerde 1,4–2,6 kat üstünde.
+- **04 §5.1 çoklu imleç bütçesi (≤ 2 ms + 10 µs/imleç):** 10 imleçte rahat (en kötü p95 0,38 ms / bütçe 2,09 ms).
+  100 imleçte sınırda: yazma her koşuda bütçede (en kötü 2,52 ms), 4 MB dosyada geri silme 8 ölçümün 4'ünde
+  üstünde (en kötü 3,71 ms / 2,99 ms). 1.000 imleçte her yerde 1,4–3,3 kat üstünde.
 - **Hedefte "≤ 3 ms on R-mac":** R-mac yok (plan/13, 24 Aralık sahip kararı). Bu CI koşucuları R-mac'in yerini
   tutmaz: x86 sunucu işlemcisi, paylaşımlı makine.
 - **B20 (100 bin satırlık dosyada 1.000 hunk ile tuş, ≤ 0,05 ms):** burada ölçülmedi (hunk defteri bu işte yok).
