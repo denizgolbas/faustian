@@ -1,0 +1,3 @@
+Done 126367 runs in 61 second(s)
+advisories ok, bans ok, licenses ok, sources ok
+rustc 1.103.0-nightly (9431e4e32 2026-12-23)

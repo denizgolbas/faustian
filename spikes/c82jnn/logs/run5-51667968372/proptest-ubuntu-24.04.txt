@@ -1,0 +1,39 @@
+warning: resolver for the non root package will be ignored, specify resolver at the workspace root:
+package:   /home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree/vendor/gpui_sum_tree/Cargo.toml
+workspace: /home/runner/work/faustian/faustian/spikes/s4/Cargo.toml
+    Updating crates.io index
+   Compiling gpui_sum_tree v0.3.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree/vendor/gpui_sum_tree)
+   Compiling kod_sum_tree v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_sum_tree)
+   Compiling kod_rope v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_rope)
+   Compiling kod_text v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_text)
+   Compiling kod_select v0.0.0 (/home/runner/work/faustian/faustian/spikes/s4/crates/kod_select)
+    Finished `release` profile [optimized] target(s) in 4.00s
+     Running unittests src/lib.rs (target/release/build/kod_select/91081f78911b389d/out/kod_select-91081f78911b389d)
+
+running 17 tests
+test tests::backspace_at_the_start_only_is_no_op ... ok
+test tests::a_selection_that_collapses_is_no_longer_reversed ... ok
+test tests::backspace_merges_cursors_that_meet ... ok
+test tests::cursors_follow_edits_by_others ... ok
+test tests::delete_steps_over_whole_chars ... ok
+test tests::a_100_cursor_keystroke_is_one_op_with_100_ranges ... ok
+test tests::dropping_the_one_op_undoes_all_100_cursors ... ok
+test tests::edits_by_others_can_merge_selections ... ok
+test tests::ids_survive_edits_and_merges_keep_the_newest ... ok
+test tests::newest_survives_merging ... ok
+test tests::select_nothing_keeps_the_newest_as_a_cursor_at_its_head ... ok
+test tests::selection_edges_keep_text_inserted_there_outside ... ok
+test tests::step_before_is_the_selection_set_before_the_keystroke ... ok
+test tests::refresh_ties_cursors_to_visible_text_again ... ok
+test tests::ten_cursors_type_a_word_one_op_per_key ... ok
+test tests::typing_replaces_each_selection ... ok
+test tests::multi_cursor_matches_the_model ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+
+   Doc-tests kod_select
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

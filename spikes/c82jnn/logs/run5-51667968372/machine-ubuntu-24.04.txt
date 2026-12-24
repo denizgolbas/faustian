@@ -1,0 +1,6 @@
+runner: ubuntu-24.04 (Linux X64)
+commit: 569bef06fe0d3be5c30e759f32b31d8eab14e9da
+rustc 1.100.1 (20ddd0171 2026-11-25)
+model name	: AMD EPYC 9V74 80-Core Processor
+4
+MemTotal:       16367496 kB

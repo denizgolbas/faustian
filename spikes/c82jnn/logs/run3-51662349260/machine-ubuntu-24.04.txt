@@ -1,0 +1,6 @@
+runner: ubuntu-24.04 (Linux X64)
+commit: eba157a08911d2ea1ffbae70c6bd443299d0570b
+rustc 1.100.1 (20ddd0171 2026-11-25)
+model name	: INTEL(R) XEON(R) PLATINUM 8573C
+4
+MemTotal:       16366484 kB

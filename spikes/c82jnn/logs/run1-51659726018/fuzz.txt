@@ -1,0 +1,2 @@
+  nightly-x86_64-unknown-linux-gnu installed - rustc 1.103.0-nightly (9431e4e32 2026-12-23)
+Done 138713 runs in 61 second(s)

@@ -1,0 +1,27 @@
+# ED-S4-07 fuzz target (plan/10 T-0.3). Its own workspace: cargo-fuzz needs nightly, the S4
+# workspace stays on its pinned stable toolchain. Run from this directory:
+#   cargo +nightly fuzz run multi_cursor -- -max_total_time=60
+[package]
+name = "kod_select_fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+kod_select = { path = ".." }
+kod_text = { path = "../../kod_text" }
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "multi_cursor"
+path = "fuzz_targets/multi_cursor.rs"
+test = false
+doc = false
+bench = false

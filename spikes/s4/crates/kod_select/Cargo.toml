@@ -12,3 +12,12 @@ workspace = true
 
 [dependencies]
 kod_text = { path = "../kod_text" }
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+
+# ED-S4-07: one keystroke at 1/10/100/1000 cursors. Plain harness (the shared bench kit is
+# ED-S4-05). Run: cargo bench -p kod_select --bench multi_cursor
+[[bench]]
+name = "multi_cursor"
+harness = false
