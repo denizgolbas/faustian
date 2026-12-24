@@ -1,0 +1,10 @@
+date_utc: 2026-12-24T18:29:03Z
+uname: MINGW64_NT-10.0-26100 3.6.12-d25c02bd.x86_64 x86_64
+fixture: system temp dir, deleted after
+load_before_gen: uptime n/a
+NUMBER_OF_PROCESSORS=4
+PROCESSOR_IDENTIFIER=Intel64 Family 6 Model 173 Stepping 1, GenuineIntel
+generated 1073741824 bytes, 8788841 lines in 2.2 s
+load_before_runs: uptime n/a
+cold: page cache could not be dropped on MINGW64_NT-10.0-26100; skipped
+load_after_runs: uptime n/a
