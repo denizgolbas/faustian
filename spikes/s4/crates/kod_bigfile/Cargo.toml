@@ -11,4 +11,15 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+memchr = "2.8"
 
+[dev-dependencies]
+tempfile = "3.27"
+
+# Memory probe for the 1 GB run (macOS phys_footprint). Linux reads /proc, Windows uses kernel32.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2.192"
+
+# ED-S4-09: 1 GB fixture probe. Run: cargo run --release -p kod_bigfile --example bigfile_probe -- help
+[[example]]
+name = "bigfile_probe"

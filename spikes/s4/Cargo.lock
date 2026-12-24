@@ -378,6 +378,11 @@ dependencies = [
 [[package]]
 name = "kod_bigfile"
 version = "0.0.0"
+dependencies = [
+ "libc",
+ "memchr",
+ "tempfile",
+]
 
 [[package]]
 name = "kod_rope"
