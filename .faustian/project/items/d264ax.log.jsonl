@@ -1,3 +1,4 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
+{"at": "2026-12-24T22:58:16Z", "by": "agent Düdüklü Vahit", "kind": "note", "note": "Koordinatör notu (a155pd incelemesinden, S1 raporuna girecek): Linux adası yalnız ekransız mutter 46.2 ve kwin 5.27.11'de, yazılım çizimiyle, ölçek 1'de denendi. Gerçek GNOME Shell/Plasma, ekran kartı, ölçek≠1, glamor açık Xwayland, birden çok ada, ada üstünde yerel açılır pencere ve başka dağıtımlar denenmedi."}
