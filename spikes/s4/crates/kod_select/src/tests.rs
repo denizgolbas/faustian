@@ -317,6 +317,73 @@ fn select_nothing_keeps_the_newest_as_a_cursor_at_its_head() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// One keystroke, one undo step (Buffer::undo from ED-S4-05)
+// ---------------------------------------------------------------------------------------------
+
+/// At 10 and 100 cursors, typing one character and one backspace are each undone by **one**
+/// `Buffer::undo` and brought back by one `redo`; the step's transaction is the one undo names,
+/// and `EditStep::before` / `after` are where the cursors go after undo / redo.
+#[test]
+fn one_keystroke_at_n_cursors_is_one_undo_step() {
+    for n in [10usize, 100] {
+        let text: String = (0..n).map(|i| format!("line {i} é€😀\n")).collect();
+        let (mut buffer, user, _) = new_buffer(&text);
+        let mut sel = cursors_at_line_ends(&buffer, n);
+        let original = ranges(&sel, &buffer);
+
+        // Typing.
+        let step = insert_at_selections(&mut buffer, &mut sel, "x", user).unwrap();
+        assert_eq!(step.ranges, n);
+        assert_eq!(step.transaction, kod_text::TransactionId(step.op));
+        let typed = buffer.text();
+        let typed_cursors = ranges(&sel, &buffer);
+        assert_ne!(typed, text);
+
+        let (undone, _) = buffer.undo().expect("one undo step");
+        assert_eq!(undone, step.transaction);
+        assert_eq!(
+            buffer.text(),
+            text,
+            "{n} cursors: one undo takes all of the keystroke back"
+        );
+        assert_eq!(
+            ranges(&step.before, &buffer),
+            original,
+            "{n}: cursors go back where they were"
+        );
+        assert!(buffer.undo().is_none(), "{n}: nothing else to undo");
+
+        let (redone, _) = buffer.redo().expect("one redo step");
+        assert_eq!(redone, step.transaction);
+        assert_eq!(buffer.text(), typed);
+        assert_eq!(ranges(&step.after, &buffer), typed_cursors);
+        assert!(buffer.redo().is_none());
+
+        // Backspace (deletes the typed `x` and, after undo of that, nothing else changes).
+        let mut sel = step.after.clone();
+        let step = delete_backward(&mut buffer, &mut sel, user).unwrap();
+        assert_eq!(step.ranges, n);
+        assert_eq!(step.transaction, kod_text::TransactionId(step.op));
+        assert_eq!(buffer.text(), text);
+        let deleted_cursors = ranges(&sel, &buffer);
+
+        let (undone, _) = buffer.undo().expect("one undo step");
+        assert_eq!(undone, step.transaction);
+        assert_eq!(
+            buffer.text(),
+            typed,
+            "{n} cursors: one undo brings all {n} characters back"
+        );
+        assert_eq!(ranges(&step.before, &buffer), typed_cursors);
+
+        let (redone, _) = buffer.redo().expect("one redo step");
+        assert_eq!(redone, step.transaction);
+        assert_eq!(buffer.text(), text);
+        assert_eq!(ranges(&step.after, &buffer), deleted_cursors);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The model test (plan/10 T-0.3)
 // ---------------------------------------------------------------------------------------------
 
