@@ -1,0 +1,5 @@
+﻿{
+    "check":  "CLI-0.5 cookie challenge (file ACL, right/wrong MAC, replay, rotation, audit log)",
+    "ok":  true,
+    "detail":  "17 passed, 0 failed"
+}
