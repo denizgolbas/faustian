@@ -3445,8 +3445,8 @@ function activate(context) {
     dispose: ownerGuard.onRefuse(({ kind, state }) => {
       const key = `managedK_${kind}`;
       const what = t(key) === key ? t('managedK_other') : t(key);
-      log('write refused: the data folder is managed by Faustian 3', { kind, owner: state });
-      vscode.window.showWarningMessage(t('managedRefused', what));
+      log(state === 'unknown' ? 'write refused: owner.json cannot be read' : 'write refused: the data folder is managed by Faustian 3', { kind, owner: state });
+      vscode.window.showWarningMessage(t(state === 'unknown' ? 'managedRefusedUnreadable' : 'managedRefused', what));
     }),
   });
   // Projects: work items kept by the hub, started and continued in chats here.

@@ -124,11 +124,14 @@ function connect(start) {
 let managed = false;
 /** Says once that the folder is managed by Faustian 3, and offers the way back. */
 function standDown(found) {
-  log('data folder managed by Faustian 3: no hub is started or replaced', { owner: found.state, lock: found.lock });
+  log(found.state === 'unknown' ? 'owner.json cannot be read: no hub is started or replaced' : 'data folder managed by Faustian 3: no hub is started or replaced', { owner: found.state, lock: found.lock, why: found.why });
   if (managed) { return; }
   managed = true;
   const rollBack = t('managedRollBack');
-  vscode.window.showWarningMessage(t('managedByV3'), rollBack).then((pick) => {
+  // An owner.json that cannot be read is said so: it is not "managed by Faustian 3", it is not known whose the data is.
+  const unreadable = found.state === 'unknown';
+  const text = unreadable ? t('managedUnreadable', found.why || 'cannot be read') : `${t('managedByV3')} ${t('managedStillWrites')}`;
+  vscode.window.showWarningMessage(text, ...(unreadable ? [] : [rollBack])).then((pick) => {
     if (pick !== rollBack) { return; }
     const dir = ownerFile.snapshotDir(path.join(HOME, '.faustian'), found);
     // Nothing is changed from here: the backup Faustian 3 made is shown, and the steps said.

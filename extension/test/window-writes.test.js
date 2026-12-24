@@ -200,9 +200,12 @@ if (process.platform !== 'win32') {
     check(`words: "${kind}" has its words in both languages`, n === 2, n);
   }
   check('words: managedRefused in both languages', (i18n.match(/managedRefused:/g) || []).length === 2);
-  const en = (i18n.match(/managedByV3: '([^']*(?:\\'[^']*)*)'/) || [])[1] || '';
+  const pick = (key, from = 0) => { const at = i18n.indexOf(`${key}: '`, from); const m = /^[^']*'((?:[^'\\]|\\.)*)'/.exec(i18n.slice(at + key.length)); return { text: m ? m[1] : '', at }; };
+  const enHead = pick('managedByV3'); const enTail = pick('managedStillWrites');
+  const en = `${enHead.text} ${enTail.text}`;
   const trStart = i18n.lastIndexOf('managedByV3:');
   const tr = i18n.slice(trStart, i18n.indexOf('managedRefused:', trStart));
+  check('words: the warning is in two parts that exist in both languages', (i18n.match(/managedStillWrites:/g) || []).length === 2 && (i18n.match(/managedUnreadable:/g) || []).length === 2 && (i18n.match(/managedRefusedUnreadable:/g) || []).length === 2);
   for (const word of ['usage records', 'chat stars', 'always-allowed', 'logs', 'adapters', 'account folders', 'is not saved', 'does not save']) {
     check(`words: the warning (en) says "${word}"`, en.includes(word) || (word === 'is not saved' && /not saved/.test(en)), en.slice(0, 80));
   }

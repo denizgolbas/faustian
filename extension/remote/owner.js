@@ -19,20 +19,24 @@ const FILE = 'owner.json';
  * - `v2`: the file hands the folder back to Faustian 2 (`app: 'faustian2'`, written by a rollback).
  * - `v3`: Faustian 3 owns it.
  * - `unknown`: the file is there but unreadable, not JSON, not an object, or names another app.
- * @returns {{state: 'none'|'v2'|'v3'|'unknown', owner: object|null, lock: boolean, snapshot: string}}
+ * `why` says what is wrong with an `unknown` one (for the user's notice): the read error's code, `not JSON`,
+ * `not an object` or `names another app`.
+ * @returns {{state: 'none'|'v2'|'v3'|'unknown', owner: object|null, lock: boolean, snapshot: string, why: string}}
  */
 function read(dataDir) {
   const lock = fs.existsSync(path.join(dataDir, 'run', 'faustiand.lock'));
   let text;
   try { text = fs.readFileSync(path.join(dataDir, FILE), 'utf8'); } catch (error) {
-    return { state: error && error.code === 'ENOENT' ? 'none' : 'unknown', owner: null, lock, snapshot: '' };
+    const gone = error && error.code === 'ENOENT';
+    return { state: gone ? 'none' : 'unknown', owner: null, lock, snapshot: '', why: gone ? '' : String((error && error.code) || 'cannot be read') };
   }
   let owner = null;
-  try { owner = JSON.parse(text); } catch { /* not JSON */ }
-  if (!owner || typeof owner !== 'object' || Array.isArray(owner)) { return { state: 'unknown', owner: null, lock, snapshot: '' }; }
+  let bad = 'not JSON';
+  try { owner = JSON.parse(text); bad = 'not an object'; } catch { /* not JSON */ }
+  if (!owner || typeof owner !== 'object' || Array.isArray(owner)) { return { state: 'unknown', owner: null, lock, snapshot: '', why: bad }; }
   const state = owner.app === 'faustian3' ? 'v3' : owner.app === 'faustian2' ? 'v2' : 'unknown';
   const snapshot = typeof owner.rollback_snapshot === 'string' ? owner.rollback_snapshot : '';
-  return { state, owner, lock, snapshot };
+  return { state, owner, lock, snapshot, why: state === 'unknown' ? 'names another app' : '' };
 }
 
 /** Whether Faustian 2 must leave the hub and the data alone. */

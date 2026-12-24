@@ -178,9 +178,26 @@ const told = (hub, ...kinds) => hub.got.filter((m) => kinds.includes(m.t));
   // ---- unreadable owner.json: stands down
   fs.writeFileSync(OWNER, '{ half');
   hub = await standInHub();
-  win = await fakes.fakeWindow('Odd');
+  const oddButtons = [];
+  win = await fakes.fakeWindow('Odd', {}, { answer: (text, buttons) => { oddButtons.push(...buttons); } });
   await sleep(200);
-  check('an owner.json that cannot be understood: no join, no quit, the notice', hub.conns === 0 && win.warnings.some((w) => /managed by Faustian 3/.test(w)));
+  check('an owner.json that cannot be understood: no join, no quit, the notice', hub.conns === 0 && win.warnings.length === 1, win.warnings);
+  check('...the notice says the file could not be read, with why, and not that Faustian 3 manages the data', /could not read ~\/\.faustian\/owner\.json \(not JSON\)/.test(win.warnings[0]) && !/managed by Faustian 3/.test(win.warnings[0]) && !/Roll back/.test(win.warnings[0]), win.warnings);
+  check('...with no Roll back… button (nothing to roll back from)', oddButtons.length === 0, oddButtons);
+  end(win);
+  await close(hub);
+  // The reasons, as owner.js tells them.
+  fs.writeFileSync(OWNER, '[1,2]'); check('owner.json that is not an object: why says so', owner.read(DATA).why === 'not an object');
+  fs.writeFileSync(OWNER, JSON.stringify({ app: 'other' })); check('owner.json of another app: why says so', owner.read(DATA).why === 'names another app');
+  fs.rmSync(OWNER); fs.mkdirSync(OWNER); check('owner.json that is a folder: why is the error code', owner.read(DATA).state === 'unknown' && /^EISDIR/.test(owner.read(DATA).why), owner.read(DATA));
+  fs.rmdirSync(OWNER);
+  fs.writeFileSync(OWNER, v3()); check('a good v3 owner.json has no why', owner.read(DATA).why === '');
+  // ...and a Faustian 3 owner still gets the managed notice, with the list of what is still written and Roll back…
+  fs.writeFileSync(OWNER, v3());
+  hub = await standInHub();
+  win = await fakes.fakeWindow('Managed');
+  await sleep(200);
+  check('a Faustian 3 owner.json: the managed notice names what is still written', win.warnings.length === 1 && /managed by Faustian 3/.test(win.warnings[0]) && /still writes the usage records/.test(win.warnings[0]) && /downloaded adapters/.test(win.warnings[0]), win.warnings);
   end(win);
   await close(hub);
 

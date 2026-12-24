@@ -1409,7 +1409,7 @@ netwatch.watch({
 // Faustian 3 owns this folder (owner.json): its hub is the one to run, so this one never starts.
 const dataOwner = ownerFile.read(path.join(os.homedir(), '.faustian'));
 if (ownerFile.standsDown(dataOwner)) {
-  log('the data folder is managed by Faustian 3: this hub does not start', { owner: dataOwner.state });
+  log(dataOwner.state === 'unknown' ? 'owner.json cannot be read: this hub does not start' : 'the data folder is managed by Faustian 3: this hub does not start', { owner: dataOwner.state, why: dataOwner.why });
   process.exit(0);
 } else {
   startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
