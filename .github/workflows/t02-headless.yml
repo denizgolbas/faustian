@@ -4,7 +4,7 @@ name: t02-headless
 # GitHub-hosted runners of all three OSes, with no window, no display server and no GPU?
 on:
   push:
-    branches: [main, "item/615h7m"]
+    branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
   pull_request:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
