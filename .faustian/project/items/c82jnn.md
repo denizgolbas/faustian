@@ -10,8 +10,8 @@ owner: agent Uykucu Bekir
 pr: https://github.com/denizgolbas/faustian/pull/145
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T21:53:58Z
-rev: 9
+updated: 2026-12-24T22:02:20Z
+rev: 11
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -44,7 +44,12 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] ED-S4-07: A 100-cursor keystroke is one op and one undo step. An instruction-count bench is recorded, with a target ≤ 3 ms on R-mac
+  - Koordinatör notu: "tek işlem ve tek geri alma adımı" yarısı karşılandı (PR #148, f266d96): 10 ve 100 imleçte yazma ve geri silme tek `Buffer::undo()` ile geri alınıyor, tek `redo()` ile geri geliyor; Linux ve Windows CI yeşil. Komut sayımı kayıtlı. Kutu açık kalıyor: "R-mac'te ≤ 3 ms" ölçülemez (referans makine yok) ve ücretsiz CI'da p95 1,02–4,84 ms.
 - [x] Sayılar 09 bütçeleriyle karşılaştırıldı
 - [ ] gpui_sum_tree mi Ropey mi kararı yazıldı
 - [ ] T-0.3: proptest model testi ve bir fuzz hedefi denemeyle birlikte var
   - yalnız kod_select kısmı: proptest model testi ve fuzz hedefi var; derlem (corpus) depoda yok; T-0.3'ün asıl sahibi ED-S4-10 (mnn733)
+
+## Notlar
+
+- Ek PR (geri alma testi, #146'dan sonra): https://github.com/denizgolbas/faustian/pull/148. 10 ve 100 imleçte bir tuş ve bir geri silme tek `Buffer::undo()` ile geri alınıyor, tek `redo()` ile geri geliyor; `EditStep` artık işlemin `TransactionId`'sini taşıyor.
