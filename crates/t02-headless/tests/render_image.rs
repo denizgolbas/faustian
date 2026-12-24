@@ -13,7 +13,7 @@ use std::{path::PathBuf, sync::Arc, time::Instant};
 use anyhow::{Context as _, Result, bail, ensure};
 use gpui::{AppContext as _, HeadlessAppContext, PlatformHeadlessRenderer, Window, px, size};
 use image::RgbaImage;
-use t02_headless::{BG, PROBE_SIZE, Probe, SWATCH, SWATCHES};
+use t02_headless::{PROBE_SIZE, Probe, check_probe_image};
 
 type Factory = fn() -> Result<Option<Box<dyn PlatformHeadlessRenderer>>>;
 
@@ -71,45 +71,8 @@ fn pick_factory(name: &str) -> Result<Factory> {
     }
 }
 
-fn close(a: [u8; 4], rgb: u32, tol: u8) -> bool {
-    let want = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
-    (0..3).all(|i| a[i].abs_diff(want[i]) <= tol)
-}
-
-/// Pixel checks on a frame rendered at `scale`. Returns how many distinct colours the
-/// title row holds (glyph anti-aliasing gives many; an empty row gives one).
 fn check(img: &RgbaImage, scale: f32) -> Result<usize> {
-    let (w, h) = img.dimensions();
-    let want = ((PROBE_SIZE.0 * scale) as u32, (PROBE_SIZE.1 * scale) as u32);
-    ensure!(
-        (w, h) == want,
-        "size {w}x{h}, expected {}x{}",
-        want.0,
-        want.1
-    );
-    let px_at = |x: f32, y: f32| img.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-    let corner = px_at(PROBE_SIZE.0 - 4., PROBE_SIZE.1 - 4.);
-    ensure!(
-        close(corner, BG, 2),
-        "background {corner:?}, expected #{BG:06x}"
-    );
-    for (color, left, top) in SWATCHES {
-        let c = px_at(left + SWATCH / 2., top + SWATCH / 2.);
-        ensure!(close(c, color, 3), "swatch {c:?}, expected #{color:06x}");
-    }
-    // Title row: padding is 16 px, text_xl line height is 28 px.
-    let mut colours = std::collections::HashSet::new();
-    for y in (16. * scale) as u32..(44. * scale) as u32 {
-        for x in (16. * scale) as u32..(300. * scale) as u32 {
-            colours.insert(img.get_pixel(x, y).0);
-        }
-    }
-    ensure!(
-        colours.len() > 8,
-        "title row looks empty ({} colours)",
-        colours.len()
-    );
-    Ok(colours.len())
+    check_probe_image(img, scale).map_err(anyhow::Error::msg)
 }
 
 fn run() -> Result<()> {

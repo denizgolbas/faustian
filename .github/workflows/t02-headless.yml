@@ -128,15 +128,16 @@ jobs:
           rm -f "$deps"/opengl32.dll "$deps"/libgallium_wgl.dll "$deps"/libglapi.dll
 
       # The fallback on Windows (and the comparison on macOS): a real window that is never
-      # shown or focused, drawn by the OS renderer (D3D11 / Metal) and read back.
-      - name: hidden window render_to_image (s1-hello)
+      # shown or focused, drawn by hand once and read back by the OS renderer (D3D11 / Metal).
+      # It does not wait for a frame: run 51622098234 showed a hidden window on windows-2025
+      # never gets one, so s1-hello `--hidden --screenshot` timed out there.
+      - name: hidden window render_to_image (examples/hidden_window)
         if: runner.os != 'Linux'
         continue-on-error: true
         run: |
-          cargo build --locked -p s1-hello --features "screenshot${HELLO_EXTRA:-}"
-          exe=target/debug/faustian-hello; [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
-          "$exe" --hidden --screenshot out/hello-hidden.png --exit-after-ms 30000 | tee out/hello-hidden.jsonl
-          grep -q '"ok":true' out/hello-hidden.jsonl
+          cargo run --locked -p t02-headless ${FEATURES:-} --example hidden_window -- "$T02_OUT/hidden-window.png" \
+            | tee out/hidden-window.jsonl
+          grep -q '"event":"hidden_capture".*"ok":true' out/hidden-window.jsonl
 
       - name: summary
         if: always()

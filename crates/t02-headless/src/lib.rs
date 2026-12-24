@@ -164,6 +164,44 @@ impl Render for Probe {
     }
 }
 
+fn close(a: [u8; 4], rgb: u32, tol: u8) -> bool {
+    let want = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+    (0..3).all(|i| a[i].abs_diff(want[i]) <= tol)
+}
+
+/// Pixel checks on a [`Probe`] frame rendered at `scale`: size, background, swatch centres,
+/// and glyphs in the title row. Returns how many distinct colours the title row holds
+/// (glyph anti-aliasing gives many; an empty row gives one).
+pub fn check_probe_image(img: &image::RgbaImage, scale: f32) -> Result<usize, String> {
+    let (w, h) = img.dimensions();
+    let want = ((PROBE_SIZE.0 * scale) as u32, (PROBE_SIZE.1 * scale) as u32);
+    if (w, h) != want {
+        return Err(format!("size {w}x{h}, expected {}x{}", want.0, want.1));
+    }
+    let px_at = |x: f32, y: f32| img.get_pixel((x * scale) as u32, (y * scale) as u32).0;
+    let corner = px_at(PROBE_SIZE.0 - 4., PROBE_SIZE.1 - 4.);
+    if !close(corner, BG, 2) {
+        return Err(format!("background {corner:?}, expected #{BG:06x}"));
+    }
+    for (color, left, top) in SWATCHES {
+        let c = px_at(left + SWATCH / 2., top + SWATCH / 2.);
+        if !close(c, color, 3) {
+            return Err(format!("swatch {c:?}, expected #{color:06x}"));
+        }
+    }
+    // Title row: padding is 16 px, text_xl line height is 28 px.
+    let mut colours = std::collections::HashSet::new();
+    for y in (16. * scale) as u32..(44. * scale) as u32 {
+        for x in (16. * scale) as u32..(300. * scale) as u32 {
+            colours.insert(img.get_pixel(x, y).0);
+        }
+    }
+    if colours.len() <= 8 {
+        return Err(format!("title row looks empty ({} colours)", colours.len()));
+    }
+    Ok(colours.len())
+}
+
 /// Selectors [`Probe`] tags, in dump order.
 pub fn probe_selectors(items: usize) -> Vec<&'static str> {
     const ITEMS: [&str; 3] = ["item-0", "item-1", "item-2"];
