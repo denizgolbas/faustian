@@ -96,3 +96,7 @@ Sahip, sesli mod ve bağlantı için yalnız tamamen ücretsiz yöntemler istedi
 - **Bağlantı:** LAN, n0'ın ücretsiz açık iroh röleleri, Cloudflare ücretsiz katmanı (Workers Free, `workers.dev`). Ücretli iroh planı ya da ücretli VPS rölesi yok. Ücretsiz kota dolunca röle o gün durur, LAN ve iroh ile devam edilir (14 §5).
 - Araştırmadaki "ayda 5–19 $" ve "üretim röleleri" önerileri bu kararla düştü.
 - Bu karar ses ve bağlantı içindir. Yukarıdaki para kararları (37 bulut Mac, 44 4. mühendis) olduğu gibi durur; sahip aksini söylerse yeniden bakılır.
+
+## Ek karar: Cloudflare tüneli yedek olarak kalır (24 Aralık 2026)
+
+Sahip, v2'deki Cloudflare tünelinin (hızlı tünel ve adlı tünel) v3'te de kalmasını onayladı. Telefon önce aynı Wi-Fi ve iroh ile bağlanır; ikisi de olmazsa Cloudflare tüneline düşer. Ücretsiz katman, yeni açık kapı yok. `acceptance/v2-parity.yaml` içindeki tünel satırları "korunur" olarak kalır.

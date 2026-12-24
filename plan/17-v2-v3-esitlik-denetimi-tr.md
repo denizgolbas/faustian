@@ -62,7 +62,7 @@ P1 maddeleri G1'i (`w8cq5q`), P2 maddeleri G2'yi (`dfcm3g`) bekletir. Her yeni m
 ## 5. Sahibe notlar
 
 - **Ürün ile planın ajanları ayrı şeyler.** v2 ürünü Codex, Gemini CLI, Grok ve Antigravity'yi de çalıştırıyor; v3 bunları ürün özelliği olarak korur (`btdpg3`). Bu planın kendi ajanları yine yalnız Claude WORK hesapları ve DeepSeek ücretsizdir.
-- **Hızlı tünel ve iroh.** plan/14 telefonu iroh'a taşıyor. v2'nin Cloudflare hızlı tünel ve adlı tünel davranışları c436nc ile korunuyor. Birini bırakmak sahibin kararıdır (satırı "bırakıldı" yapmak).
+- **Hızlı tünel ve iroh.** plan/14 telefonu iroh'a taşıyor. v2'nin Cloudflare hızlı tünel ve adlı tünel davranışları c436nc ile korunuyor. **Sahip kararı (24 Aralık): ikisi de kalır; Cloudflare tüneli iroh'un yedeği** (plan/13).
 - **Satır sayısı.** 142 satır özellik düzeyindedir. T-0.9 betiği v2'nin PASS adlarını satırların altına ekleyince plan/10'daki 250–350 aralığına çıkar.
 
 ## 6. Takvim etkisi
