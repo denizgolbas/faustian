@@ -20,7 +20,7 @@
 //! | imara-diff on 10 kLoC with 200 hunks | `diff_10kloc_200hunks` | |
 //! | search across a 2 GB monorepo vs `rg` | `examples/search_probe.rs` (wall clock only) | 1 GB single file: 1p6q73 |
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::hint::black_box;
 use std::sync::{Mutex, OnceLock};
 
@@ -76,9 +76,10 @@ pub fn code_text(bytes: usize) -> String {
     text
 }
 
-/// [`code_text`], built once per size and process (criterion calls setups many times).
+/// [`code_text`], built once per size and process (criterion calls setups many times). A
+/// `BTreeMap`, not a `HashMap`: a randomly seeded hash would add noise to the instruction counts.
 pub fn cached_text(bytes: usize) -> &'static str {
-    static CACHE: OnceLock<Mutex<HashMap<usize, &'static str>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<BTreeMap<usize, &'static str>>> = OnceLock::new();
     let mut map = CACHE.get_or_init(Default::default).lock().unwrap();
     map.entry(bytes)
         .or_insert_with(|| Box::leak(code_text(bytes).into_boxed_str()))
@@ -86,7 +87,7 @@ pub fn cached_text(bytes: usize) -> &'static str {
 
 /// A rope of [`cached_text`], built once per size; cloning it is O(1).
 pub fn cached_rope(bytes: usize) -> Rope {
-    static CACHE: OnceLock<Mutex<HashMap<usize, Rope>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<BTreeMap<usize, Rope>>> = OnceLock::new();
     let mut map = CACHE.get_or_init(Default::default).lock().unwrap();
     map.entry(bytes)
         .or_insert_with(|| Rope::from_str(cached_text(bytes)))
@@ -206,7 +207,7 @@ pub fn scenarios() -> Vec<Scenario> {
             name: "snapshot_clone_1mb",
             item: "snapshot clone cost",
             unit: "Buffer::snapshot() then drop, 1 MiB file as opened",
-            units: 10_000,
+            units: 1_000_000,
             mutates: false,
             instr: true,
             prepare: || Box::new(SnapshotClone(BufferInsert::new(MB, false).buffer)),
@@ -215,7 +216,7 @@ pub fn scenarios() -> Vec<Scenario> {
             name: "snapshot_clone_edited",
             item: "snapshot clone cost",
             unit: "Buffer::snapshot() then drop, 4 MiB file after 10,000 edits",
-            units: 10_000,
+            units: 1_000_000,
             mutates: false,
             instr: true,
             prepare: || Box::new(SnapshotClone(edited_buffer(4 * MB, 10_000).0)),

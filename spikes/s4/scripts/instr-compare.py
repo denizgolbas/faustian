@@ -47,7 +47,7 @@ def main():
     print(f"| scenario | units | {cols} | spread | baseline | change |")
     print("|---|---:|" + "---:|" * len(runs) + "---:|---:|---:|")
     for n in names:
-        vals = [int(r[n]["per_unit"]) for r in runs if n in r]
+        vals = [float(r[n]["per_unit"]) for r in runs if n in r]
         if len(vals) != len(runs):
             failed.append(f"{n}: missing in a run")
         units = next(r[n]["units"] for r in runs if n in r)
@@ -57,14 +57,14 @@ def main():
             failed.append(f"{n}: spread {spread:.3f} % > {a.spread} %")
         med = statistics.median(vals)
         if n in base:
-            b = int(base[n]["per_unit"])
+            b = float(base[n]["per_unit"])
             change = (med - b) / b * 100 if b else 0.0
             if change > a.gate:
                 failed.append(f"{n}: +{change:.2f} % instructions vs baseline (gate {a.gate} %)")
-            bcol, ccol = f"{b:,}", f"{change:+.2f} %"
+            bcol, ccol = f"{b:,.2f}", f"{change:+.2f} %"
         else:
             bcol, ccol = "—", "—"
-        cells = " | ".join(f"{v:,}" for v in vals)
+        cells = " | ".join(f"{v:,.2f}" for v in vals)
         print(f"| {n} | {int(units):,} | {cells} | {spread:.4f} % | {bcol} | {ccol} |")
     print()
     if failed:
