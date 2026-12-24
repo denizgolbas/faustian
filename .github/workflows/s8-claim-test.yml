@@ -8,6 +8,8 @@ on:
   push:
     tags: ["s8-claim-*"]
 
+# No third-party code runs in this workflow: only this repository's scripts and the GitHub API.
+# The jobs need a write token because the claim is an upload to a (draft) release.
 permissions:
   contents: write
 
@@ -28,6 +30,8 @@ jobs:
       go: ${{ steps.s.outputs.go }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: s
         run: |
           ids=""
@@ -46,6 +50,8 @@ jobs:
         pool: [arm64, intel, self]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Ten simultaneous claims
         run: |
           i=0
@@ -68,6 +74,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: race-*

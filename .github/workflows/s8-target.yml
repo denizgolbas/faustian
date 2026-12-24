@@ -3,6 +3,14 @@ name: s8-target
 # S8 spike (y92dkr): one Linux or Windows target, from build to live in the test feed.
 # s8-release.yml calls this once per target, so each target goes live on its own
 # (build -> smoke on a clean machine -> publish), without waiting for any other.
+#
+# Privilege separation (this is a public repository):
+#   build, smoke, snap   compile and run third-party code (crates.io build scripts, the built
+#                        binaries). They get a read-only token, no secret, and checkout leaves
+#                        no credentials on disk.
+#   publish              holds the write token and the test feed key. It runs only this
+#                        repository's scripts and the runner's own tools, and never executes
+#                        anything a build job produced; artifacts are only hashed and uploaded.
 on:
   workflow_call:
     inputs:
@@ -16,12 +24,15 @@ on:
       tag: { type: string, required: true }
       release_id: { type: string, required: true }
       t0: { type: string, required: true }            # epoch seconds of the tag's run
+    secrets:
+      S8_TEST_FEED_KEY: { required: false }
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  GH_TOKEN: ${{ github.token }}
-  GH_REPO: ${{ github.repository }}
 
 defaults:
   run:
@@ -33,8 +44,12 @@ jobs:
     name: build ${{ inputs.target }}
     runs-on: ${{ inputs.build_runner }}
     timeout-minutes: 90
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Rust toolchain
         run: |
@@ -53,7 +68,7 @@ jobs:
       - name: sccache
         id: sccache
         continue-on-error: true
-        uses: mozilla-actions/sccache-action@v0.0.9
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
 
       - name: Use sccache if it runs here
         run: |
@@ -99,9 +114,6 @@ jobs:
             spikes/y92dkr/out/swap
           if-no-files-found: error
 
-      - name: Upload to the draft release
-        run: ci/release.sh upload "${{ inputs.release_id }}" out/pkg/*
-
       - name: Summary
         if: always()
         run: |
@@ -118,8 +130,12 @@ jobs:
     needs: build
     runs-on: ${{ inputs.smoke_runner }}
     timeout-minutes: 60
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: s8-${{ inputs.target }}
@@ -179,8 +195,12 @@ jobs:
     needs: build
     runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: s8-${{ inputs.target }}
@@ -192,7 +212,7 @@ jobs:
           sed "s/@VERSION@/${{ inputs.version }}/" ci/snap/snapcraft.yaml >snapproj/snapcraft.yaml
       - name: Build the snap
         id: snap
-        uses: snapcore/action-build@v1
+        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1
         with:
           path: spikes/y92dkr/snapproj
       - name: Install and smoke
@@ -203,28 +223,31 @@ jobs:
           name: s8-snap-${{ inputs.target }}
           path: ${{ steps.snap.outputs.snap }}
 
+  # The only job of this lane with a write token and a secret. No cargo, no built binary is run.
   publish:
     name: publish ${{ inputs.target }}
     needs: [build, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: s8-${{ inputs.target }}
           path: spikes/y92dkr/out
-      - uses: actions/download-artifact@v4
-        with:
-          name: s8-rel-tool
-          path: spikes/y92dkr/tool
-      - name: Go live in the test feed
+      - name: Upload to the draft release, then go live in the test feed
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
         run: |
-          chmod +x tool/s8-rel
+          ci/release.sh upload "${{ inputs.release_id }}" out/pkg/*
           file=$(find out/pkg -name '*.tar.gz' -o -name '*.zip' | head -n 1)
           [ -n "$file" ] || { echo "no payload in out/pkg"; exit 1; }
-          ci/feed-publish.sh "$PWD/tool/s8-rel" "${{ inputs.target }}" "${{ inputs.version }}" "${{ inputs.tag }}" "$file"
+          ci/feed-publish.sh "${{ inputs.target }}" "${{ inputs.version }}" "${{ inputs.tag }}" "$file"
           live=$(( $(date +%s) - ${{ inputs.t0 }} ))
           echo "### ${{ inputs.target }} live in the test feed **${live} s** after the tag's run started" >>"$GITHUB_STEP_SUMMARY"

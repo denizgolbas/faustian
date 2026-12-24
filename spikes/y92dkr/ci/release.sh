@@ -32,6 +32,8 @@ case "$cmd" in
     done ;;
   upload)
     id="$1"; shift
+    # Spike assets may only ever land in a draft: a published release is the product's.
+    [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" = true ] || { echo "release $id is not a draft: refusing to upload" >&2; exit 1; }
     for f in "$@"; do
       name=$(basename "$f")
       gh api --method POST -H "Content-Type: application/octet-stream" \

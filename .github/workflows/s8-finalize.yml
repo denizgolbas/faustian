@@ -34,6 +34,8 @@ jobs:
         working-directory: spikes/y92dkr
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: |
           drafts=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and (.tag_name | startswith("s8-v"))) | "\(.id) \(.tag_name)"')
           [ -n "$drafts" ] || { echo "no open s8 draft release"; exit 0; }

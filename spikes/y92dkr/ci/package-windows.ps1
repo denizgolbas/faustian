@@ -22,7 +22,8 @@ function Find-SdkTool([string]$exe) {
 
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
-$name = "s8-hello-$Version-win32-$Arch"
+# Names never end the way v2's assets do (…-win32-x64.zip): the version comes last.
+$name = "s8test-win32-$Arch-$Version"
 $work = Join-Path $Out 'stage'
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 

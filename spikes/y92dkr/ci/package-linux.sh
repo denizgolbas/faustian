@@ -4,7 +4,8 @@
 set -euo pipefail
 arch="$1"; version="$2"; bins="$3"; out="$4"
 case "$arch" in x64) debarch=amd64 ;; arm64) debarch=arm64 ;; *) echo "bad arch $arch" >&2; exit 2 ;; esac
-name="s8-hello-$version-linux-$arch"
+# Names never end the way v2's assets do (…-linux-x64.tar.gz): the version comes last.
+name="s8test-linux-$arch-$version"
 rm -rf "$out/stage"; mkdir -p "$out/stage/$name/bin" "$out/stage/$name/share/applications"
 install -m 755 "$bins/s8-hello" "$bins/s8-rel" "$out/stage/$name/bin/"
 cat >"$out/stage/$name/share/applications/s8-hello.desktop" <<D
@@ -36,6 +37,6 @@ Depends: libc6 (>= 2.35), libfontconfig1, libfreetype6, libxkbcommon0, libxkbcom
 Description: S8 spike hello-world (throwaway test package)
  Built by the release-pipeline spike. Not a product.
 D
-dpkg-deb --root-owner-group --build "$deb" "$out/s8-hello_${version}_${debarch}.deb" >/dev/null
+dpkg-deb --root-owner-group --build "$deb" "$out/$name.deb" >/dev/null
 rm -rf "$out/stage"
 ls -l "$out"

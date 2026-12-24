@@ -19,6 +19,8 @@ asset() {  # name -> "id<TAB>state<TAB>created_at", empty when missing
 epoch() { python3 -c 'import sys,datetime;print(int(datetime.datetime.strptime(sys.argv[1],"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()))' "$1"; }
 
 cmd="$1"; shift
+# The claim lives only in drafts: never write to a published (product) release.
+[ "$(gh api "repos/$GH_REPO/releases/$1" --jq .draft)" = true ] || { echo "release $1 is not a draft" >&2; exit 1; }
 case "$cmd" in
   try)
     rel="$1"; pool="$2"
