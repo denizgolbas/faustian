@@ -1,0 +1,16 @@
+{
+  "id": "job-rm-yes.ok-json",
+  "group": "job-rm-yes",
+  "args": [
+    "job",
+    "rm",
+    "j1",
+    "--yes",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"deleted\":\"j1\"}\n",
+  "stderr": ""
+}

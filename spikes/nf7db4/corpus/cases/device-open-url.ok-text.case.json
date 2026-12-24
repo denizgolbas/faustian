@@ -1,0 +1,15 @@
+{
+  "id": "device-open-url.ok-text",
+  "group": "device-open-url",
+  "args": [
+    "device",
+    "open-url",
+    "iPhone 17",
+    "myapp://orders"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Opened myapp://orders on iPhone 17 · iOS 26.5.\n",
+  "stderr": ""
+}

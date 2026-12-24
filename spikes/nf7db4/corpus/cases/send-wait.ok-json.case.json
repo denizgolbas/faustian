@@ -1,0 +1,18 @@
+{
+  "id": "send-wait.ok-json",
+  "group": "send-wait",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "--wait",
+    "--timeout",
+    "10",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"event\":\"sent\",\"chat\":\"w:c1\",\"messageId\":\"m1\",\"nickname\":\"Deli Recep\",\"status\":\"delivered\",\"state\":\"running\"}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c1\",\"state\":\"running\"}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":3,\"kind\":\"user\",\"text\":\"hello\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":4,\"kind\":\"agent\",\"text\":\"Hel\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c1\",\"item\":{\"at\":4,\"kind\":\"agent\",\"text\":\"Hello from Recep\"}}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c1\",\"state\":\"idle\"}\n{\"v\":1,\"event\":\"end\",\"chat\":\"w:c1\",\"state\":\"idle\",\"reply\":\"Hello from Recep\",\"replyState\":\"idle\"}\n",
+  "stderr": ""
+}

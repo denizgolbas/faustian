@@ -1,0 +1,17 @@
+{
+  "id": "machine-grants-set.ok-text",
+  "group": "machine-grants-set",
+  "args": [
+    "machine",
+    "grants",
+    "Desktop",
+    "--steer",
+    "--agents",
+    "on"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Desktop may here: see; agents: off\nThis computer may on Desktop: steer; agents: on\n",
+  "stderr": ""
+}

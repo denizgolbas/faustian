@@ -1,0 +1,12 @@
+{
+  "id": "show.usage-text",
+  "group": "show",
+  "args": [
+    "show"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian show: show needs an argument: faustian show <chat> [--last N]\n"
+}

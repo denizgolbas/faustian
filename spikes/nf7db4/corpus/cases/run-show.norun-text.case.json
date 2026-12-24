@@ -1,0 +1,21 @@
+{
+  "id": "run-show.norun-text",
+  "group": "run-show",
+  "args": [
+    "run",
+    "show",
+    "r1"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "no such run zz",
+      "ops": [
+        "runs.get"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian run: no such run zz\n"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "machine-grants.usage-text",
+  "group": "machine-grants",
+  "args": [
+    "machine",
+    "grants"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian machine: which computer? See faustian machines\n"
+}

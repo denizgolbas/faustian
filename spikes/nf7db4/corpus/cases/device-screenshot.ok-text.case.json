@@ -1,0 +1,16 @@
+{
+  "id": "device-screenshot.ok-text",
+  "group": "device-screenshot",
+  "args": [
+    "device",
+    "screenshot",
+    "iPhone 17",
+    "-o",
+    "$TMP/copy.jpg"
+  ],
+  "scenario": {},
+  "schema": "device.screenshot",
+  "exit": 0,
+  "stdout": "$TMP/copy.jpg\n",
+  "stderr": ""
+}

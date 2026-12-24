@@ -1,0 +1,23 @@
+{
+  "id": "start.denied-text",
+  "group": "start",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "agent.start"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian start: not allowed: this needs the control grant\n"
+}

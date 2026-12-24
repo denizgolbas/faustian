@@ -1,0 +1,15 @@
+{
+  "id": "job-run-wait.ok-text",
+  "group": "job-run-wait",
+  "args": [
+    "job",
+    "run",
+    "j1",
+    "--wait"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "All green.\n",
+  "stderr": "Nightly tests: done\n"
+}

@@ -1,0 +1,20 @@
+{
+  "id": "reveal.denied-text",
+  "group": "reveal",
+  "args": [
+    "reveal",
+    "Recep"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.reveal"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian reveal: not allowed: this needs the control grant\n"
+}

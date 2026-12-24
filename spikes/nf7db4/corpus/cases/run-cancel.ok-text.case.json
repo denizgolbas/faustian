@@ -1,0 +1,14 @@
+{
+  "id": "run-cancel.ok-text",
+  "group": "run-cancel",
+  "args": [
+    "run",
+    "cancel",
+    "r1"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "r1: cancelled\n",
+  "stderr": ""
+}

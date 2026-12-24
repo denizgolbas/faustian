@@ -1,0 +1,17 @@
+{
+  "id": "item-reopen.ok-text",
+  "group": "item-reopen",
+  "args": [
+    "item",
+    "reopen",
+    "2",
+    "--comment",
+    "totals are wrong"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.status",
+  "exit": 0,
+  "stdout": "Cart: reopened.\n",
+  "stderr": ""
+}

@@ -1,0 +1,16 @@
+{
+  "id": "item-accept.ok-json",
+  "group": "item-accept",
+  "args": [
+    "item",
+    "accept",
+    "2",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.status",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"item\":\"2\",\"status\":\"accepted\",\"result\":{\"project\":\"pshop\",\"id\":\"a2\",\"number\":\"2\",\"title\":\"Cart\",\"status\":\"accepted\",\"rev\":3}}\n",
+  "stderr": ""
+}

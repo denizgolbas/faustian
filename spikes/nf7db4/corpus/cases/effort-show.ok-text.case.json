@@ -1,0 +1,13 @@
+{
+  "id": "effort-show.ok-text",
+  "group": "effort-show",
+  "args": [
+    "effort",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "option.show",
+  "exit": 0,
+  "stdout": "   low   Low\n●  high  High\n",
+  "stderr": ""
+}

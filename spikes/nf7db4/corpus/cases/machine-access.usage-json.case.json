@@ -1,0 +1,15 @@
+{
+  "id": "machine-access.usage-json",
+  "group": "machine-access",
+  "args": [
+    "machine",
+    "access",
+    "maybe",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"machine access takes on or off\",\"exit\":2}}\n",
+  "stderr": ""
+}

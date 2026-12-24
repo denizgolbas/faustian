@@ -1,0 +1,17 @@
+{
+  "id": "device-screenshot.ok-json",
+  "group": "device-screenshot",
+  "args": [
+    "device",
+    "screenshot",
+    "iPhone 17",
+    "-o",
+    "$TMP/copy.jpg",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "device.screenshot",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"file\":\"$TMP/copy.jpg\",\"bytes\":4,\"device\":{\"id\":\"UDID-1\",\"udid\":\"UDID-1\",\"name\":\"iPhone 17\",\"platform\":\"ios\",\"runtime\":\"iOS 26.5\",\"state\":\"shutdown\",\"bootedByUs\":false}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,24 @@
+{
+  "id": "start.failed-json",
+  "group": "start",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "agent.start"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"the thing broke in the hub\",\"exit\":1}}\n",
+  "stderr": ""
+}

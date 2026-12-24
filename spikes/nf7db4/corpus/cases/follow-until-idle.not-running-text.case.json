@@ -1,0 +1,17 @@
+{
+  "id": "follow-until-idle.not-running-text",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "Recep",
+    "--until",
+    "idle"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian follow: Faustian is not running. Start it, or pass --launch.\n"
+}

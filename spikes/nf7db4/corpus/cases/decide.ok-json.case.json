@@ -1,0 +1,18 @@
+{
+  "id": "decide.ok-json",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--card",
+    "p1",
+    "--option",
+    "o-once",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "answer",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"card\":\"p1\",\"option\":\"o-once\",\"result\":{\"decision\":\"Allow\"}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,13 @@
+{
+  "id": "accounts.ok-json",
+  "group": "accounts",
+  "args": [
+    "accounts",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "accounts",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"accounts\":[{\"id\":\"claude-work\",\"tool\":\"claude\",\"toolName\":\"Claude Code\",\"label\":\"Work\",\"group\":\"work\",\"signedIn\":true,\"plan\":\"Max\",\"usage\":[{\"name\":\"5 hours\",\"percent\":91,\"resetsAt\":1}]},{\"id\":\"codex-home\",\"tool\":\"codex\",\"toolName\":\"Codex\",\"label\":\"Home\",\"group\":\"\",\"signedIn\":false,\"plan\":\"\",\"usage\":[]}]}\n",
+  "stderr": ""
+}

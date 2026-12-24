@@ -1,0 +1,14 @@
+{
+  "id": "item-add.usage-no-title-text",
+  "group": "item-add",
+  "args": [
+    "item",
+    "add"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian item: faustian item add <title> [--parent I] [--description D] [--criteria T]... [--size S|M|L] [--draft]\n"
+}

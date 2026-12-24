@@ -1,0 +1,19 @@
+{
+  "id": "accounts.denied-text",
+  "group": "accounts",
+  "args": [
+    "accounts"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "accounts.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian accounts: not allowed: this needs the control grant\n"
+}

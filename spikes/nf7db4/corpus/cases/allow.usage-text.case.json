@@ -1,0 +1,12 @@
+{
+  "id": "allow.usage-text",
+  "group": "allow",
+  "args": [
+    "allow"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian allow: allow needs an argument: faustian allow <chat> [--card ID] [--always]\n"
+}

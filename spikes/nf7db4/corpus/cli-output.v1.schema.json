@@ -1,0 +1,1170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://faustian.dev/schema/cli-output.v1.json",
+  "title": "faustian --json documents, v1 (converted from v2 cli/schema.json)",
+  "$comment": "The JSON the faustian command prints with --json, version 1. Each entry lists the fields a document always has and their types; `items` the fields of each element of its list. New fields may be added; these stay. follow and --wait print one object per line, each with an `event`. test/cli.test.js and test/cli-audit.test.js check the output against this file. An error is `{\"v\": 1, \"ok\": false, \"error\": {code, message, exit}}`, with the exit code the command ends with.",
+  "$defs": {
+    "status": {
+      "type": "object",
+      "required": [
+        "v",
+        "running"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "running": {
+          "type": "boolean"
+        }
+      }
+    },
+    "status.running": {
+      "type": "object",
+      "required": [
+        "v",
+        "running",
+        "phone",
+        "windows",
+        "chats"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "phone": {
+          "type": "boolean"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "chats"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "chats": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "chats": {
+          "type": "object"
+        }
+      }
+    },
+    "chats": {
+      "type": "object",
+      "required": [
+        "v",
+        "chats"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "window",
+              "nickname",
+              "tool",
+              "toolName",
+              "account",
+              "folder",
+              "state",
+              "waitingPermission",
+              "autoApprove"
+            ],
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "window": {
+                "type": "string"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "account": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              },
+              "waitingPermission": {
+                "type": "boolean"
+              },
+              "autoApprove": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "show": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "nickname",
+        "state",
+        "total",
+        "items"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "total": {
+          "type": "number"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "at",
+              "kind"
+            ],
+            "properties": {
+              "at": {
+                "type": "number"
+              },
+              "kind": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "required": [
+        "v",
+        "permissions"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "chat",
+              "nickname",
+              "id",
+              "title",
+              "options"
+            ],
+            "properties": {
+              "chat": {
+                "type": "string"
+              },
+              "nickname": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array"
+              }
+            }
+          }
+        }
+      }
+    },
+    "accounts": {
+      "type": "object",
+      "required": [
+        "v",
+        "accounts"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "toolName",
+              "label"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "projects": {
+      "type": "object",
+      "required": [
+        "v",
+        "projects"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "path"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "required": [
+        "v",
+        "days",
+        "limits",
+        "accounts",
+        "history"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "days": {
+          "type": "number"
+        },
+        "limits": {
+          "type": "boolean"
+        },
+        "accounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "toolName",
+              "label",
+              "usage"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "usage": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        "history": {
+          "type": "object"
+        }
+      }
+    },
+    "send": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "status"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "stop": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "result"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "result": {
+          "type": "object"
+        }
+      }
+    },
+    "start": {
+      "type": "object",
+      "required": [
+        "v",
+        "key",
+        "nickname",
+        "account",
+        "folder"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "key": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        }
+      }
+    },
+    "answer": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "card",
+        "option"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "card": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        }
+      }
+    },
+    "option.show": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "option",
+        "choices"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "option.set": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "option",
+        "value"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    },
+    "auto-approve": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "autoApprove"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "autoApprove": {
+          "type": "boolean"
+        }
+      }
+    },
+    "close": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "nickname",
+        "closed",
+        "sessionId"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "reveal": {
+      "type": "object",
+      "required": [
+        "v",
+        "chat",
+        "nickname",
+        "revealed"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "chat": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "revealed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "project.list": {
+      "type": "object",
+      "required": [
+        "v",
+        "projects"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "folder",
+              "items"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "project.new": {
+      "type": "object",
+      "required": [
+        "v",
+        "project"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "project": {
+          "type": "object"
+        }
+      }
+    },
+    "items": {
+      "type": "object",
+      "required": [
+        "v",
+        "project",
+        "tree"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "project": {
+          "type": "object"
+        },
+        "tree": {
+          "type": "object"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "v",
+        "item"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "item": {
+          "type": "object"
+        }
+      }
+    },
+    "item.add": {
+      "type": "object",
+      "required": [
+        "v",
+        "items"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "number"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "number": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "item.status": {
+      "type": "object",
+      "required": [
+        "v",
+        "item",
+        "status"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "item": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "devices": {
+      "type": "object",
+      "required": [
+        "v",
+        "devices"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "platform",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": [
+        "v",
+        "device"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "device": {
+          "type": "object"
+        }
+      }
+    },
+    "device.screenshot": {
+      "type": "object",
+      "required": [
+        "v",
+        "file",
+        "bytes"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "file": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "number"
+        }
+      }
+    },
+    "event.item": {
+      "type": "object",
+      "required": [
+        "v",
+        "event",
+        "chat",
+        "item"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "event": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "item": {
+          "type": "object"
+        }
+      }
+    },
+    "event.state": {
+      "type": "object",
+      "required": [
+        "v",
+        "event",
+        "chat",
+        "state"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "event": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      }
+    },
+    "event.permission": {
+      "type": "object",
+      "required": [
+        "v",
+        "event",
+        "chat",
+        "permission"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "event": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "object"
+        }
+      }
+    },
+    "event.end": {
+      "type": "object",
+      "required": [
+        "v",
+        "event",
+        "chat"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "event": {
+          "type": "string"
+        },
+        "chat": {
+          "type": "string"
+        }
+      }
+    },
+    "jobs": {
+      "type": "object",
+      "required": [
+        "v",
+        "jobs"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "problems",
+              "enabled",
+              "paused",
+              "account",
+              "folder",
+              "schedule",
+              "autoApprove",
+              "running",
+              "needsYou"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "problems": {
+                "type": "array"
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "paused": {
+                "type": "boolean"
+              },
+              "account": {
+                "type": "string"
+              },
+              "folder": {
+                "type": "string"
+              },
+              "schedule": {
+                "type": "string"
+              },
+              "autoApprove": {
+                "type": "boolean"
+              },
+              "running": {
+                "type": "array"
+              },
+              "needsYou": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "job": {
+      "type": "object",
+      "required": [
+        "v",
+        "job"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "job": {
+          "type": "object"
+        }
+      }
+    },
+    "job.run": {
+      "type": "object",
+      "required": [
+        "v",
+        "run",
+        "status"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "run": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "runs": {
+      "type": "object",
+      "required": [
+        "v",
+        "runs"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "run",
+              "job",
+              "outcome"
+            ],
+            "properties": {
+              "run": {
+                "type": "string"
+              },
+              "job": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "v",
+        "run"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "run": {
+          "type": "object"
+        }
+      }
+    },
+    "run.ended": {
+      "type": "object",
+      "required": [
+        "v",
+        "run",
+        "job",
+        "status",
+        "outcome",
+        "reason",
+        "turns",
+        "tokens"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "run": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "turns": {
+          "type": "number"
+        },
+        "tokens": {
+          "type": "number"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "v",
+        "ok",
+        "error"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "exit"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "exit": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "help": {
+      "type": "object",
+      "required": [
+        "v",
+        "version",
+        "commands",
+        "exitCodes"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "usage",
+              "about",
+              "options"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "usage": {
+                "type": "string"
+              },
+              "about": {
+                "type": "string"
+              },
+              "options": {
+                "type": "array"
+              }
+            }
+          }
+        },
+        "exitCodes": {
+          "type": "object"
+        }
+      }
+    },
+    "version": {
+      "type": "object",
+      "required": [
+        "v",
+        "version"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

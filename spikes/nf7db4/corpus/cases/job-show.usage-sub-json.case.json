@@ -1,0 +1,15 @@
+{
+  "id": "job-show.usage-sub-json",
+  "group": "job-show",
+  "args": [
+    "job",
+    "frob",
+    "j1",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"faustian job show|run|pause|resume|new|edit|rm <job>\",\"exit\":2}}\n",
+  "stderr": ""
+}

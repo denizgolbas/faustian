@@ -1,0 +1,12 @@
+{
+  "id": "no-args.ok-json",
+  "group": "no-args",
+  "args": [
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "help",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian: unknown command --json; see faustian --help\n"
+}

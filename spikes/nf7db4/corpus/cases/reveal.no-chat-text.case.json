@@ -1,0 +1,13 @@
+{
+  "id": "reveal.no-chat-text",
+  "group": "reveal",
+  "args": [
+    "reveal",
+    "Nobody"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian reveal: no chat named Nobody\n"
+}

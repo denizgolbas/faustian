@@ -1,0 +1,17 @@
+{
+  "id": "decide.no-option-text",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--card",
+    "p1",
+    "--option",
+    "nope"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian decide: card p1 has no option nope\n"
+}

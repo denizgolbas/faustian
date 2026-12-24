@@ -1,0 +1,13 @@
+{
+  "id": "complete-accounts.ok-text",
+  "group": "complete-accounts",
+  "args": [
+    "__complete",
+    "accounts"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Work\nHome\n",
+  "stderr": ""
+}

@@ -1,0 +1,13 @@
+{
+  "id": "run-show.usage-text",
+  "group": "run-show",
+  "args": [
+    "run",
+    "show"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian run: faustian run show|cancel|wait <run>\n"
+}

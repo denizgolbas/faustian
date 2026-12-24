@@ -1,0 +1,14 @@
+{
+  "id": "job-rm.ok-text",
+  "group": "job-rm",
+  "args": [
+    "job",
+    "rm",
+    "j1"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian job: Deleting Nightly tests: pass --yes to confirm.\n"
+}

@@ -1,0 +1,15 @@
+{
+  "id": "job-run.ok-json",
+  "group": "job-run",
+  "args": [
+    "job",
+    "run",
+    "j1",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "job.run",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"run\":\"r1\",\"status\":\"started\"}\n",
+  "stderr": ""
+}

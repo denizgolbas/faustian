@@ -1,0 +1,23 @@
+{
+  "id": "item-accept.denied-json",
+  "group": "item-accept",
+  "args": [
+    "item",
+    "accept",
+    "2",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "item.accept"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-allowed\",\"message\":\"not allowed: this needs the control grant\",\"exit\":5}}\n",
+  "stderr": ""
+}

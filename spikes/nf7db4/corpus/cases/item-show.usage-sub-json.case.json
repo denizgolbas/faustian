@@ -1,0 +1,16 @@
+{
+  "id": "item-show.usage-sub-json",
+  "group": "item-show",
+  "args": [
+    "item",
+    "frob",
+    "2",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"item takes show, add, start, continue, accept, reopen, answer, drop; see faustian help item\",\"exit\":2}}\n",
+  "stderr": ""
+}

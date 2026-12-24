@@ -1,0 +1,15 @@
+{
+  "id": "project-show.ok-json",
+  "group": "project-show",
+  "args": [
+    "project",
+    "show",
+    "shop",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "items",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"project\":{\"id\":\"pshop\",\"title\":\"Shop\",\"folder\":\"$TMP/shop\"},\"tree\":{\"id\":\"root\",\"number\":\"\",\"title\":\"Shop\",\"status\":\"todo\",\"progress\":\"1/2\",\"complete\":false,\"children\":[{\"id\":\"a1\",\"number\":\"1\",\"title\":\"Login page\",\"status\":\"accepted\",\"complete\":true},{\"id\":\"a2\",\"number\":\"2\",\"title\":\"Cart\",\"status\":\"todo\",\"flags\":[\"risky\"],\"complete\":false,\"children\":[{\"id\":\"a3\",\"number\":\"2.1\",\"title\":\"Totals\",\"status\":\"running\",\"complete\":false}]}]}}\n",
+  "stderr": ""
+}

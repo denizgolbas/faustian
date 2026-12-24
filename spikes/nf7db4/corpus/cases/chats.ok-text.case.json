@@ -1,0 +1,12 @@
+{
+  "id": "chats.ok-text",
+  "group": "chats",
+  "args": [
+    "chats"
+  ],
+  "scenario": {},
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "CHAT          AGENT             STATE                   PROJECT  TITLE\nDeli Recep    Claude Code/Work  idle                    proj     about the tests\nŞaşkın Ayşe   Claude Code/Work  idle                    proj\nBekleyen Can  Claude Code/Work  waiting for permission  proj\nKaçak Ayşe    Claude Code/Work  idle                    proj\n",
+  "stderr": ""
+}

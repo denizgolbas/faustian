@@ -1,0 +1,20 @@
+{
+  "id": "project-new.ok-json",
+  "group": "project-new",
+  "args": [
+    "project",
+    "new",
+    "--title",
+    "New one",
+    "--folder",
+    "$TMP/shop",
+    "--goal",
+    "Ship it",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "project.new",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"project\":{\"id\":\"pnew\",\"title\":\"New one\",\"folder\":\"$TMP/shop\",\"personal\":false,\"dir\":\"$TMP/shop/.faustian/project\",\"root\":\"r\"}}\n",
+  "stderr": ""
+}

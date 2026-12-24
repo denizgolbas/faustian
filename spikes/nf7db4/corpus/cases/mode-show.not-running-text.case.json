@@ -1,0 +1,15 @@
+{
+  "id": "mode-show.not-running-text",
+  "group": "mode-show",
+  "args": [
+    "mode",
+    "Can"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian mode: Faustian is not running. Start it, or pass --launch.\n"
+}

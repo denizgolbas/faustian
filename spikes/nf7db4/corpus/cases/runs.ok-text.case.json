@@ -1,0 +1,12 @@
+{
+  "id": "runs.ok-text",
+  "group": "runs",
+  "args": [
+    "runs"
+  ],
+  "scenario": {},
+  "schema": "runs",
+  "exit": 0,
+  "stdout": "RUN  JOB            STARTED                  OUTCOME  TOKENS\nr1   Nightly tests  12/24/2026, 10:00:00 AM  done     1200\n",
+  "stderr": ""
+}

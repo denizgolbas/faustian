@@ -1,0 +1,15 @@
+{
+  "id": "item-reopen.usage-no-comment-text",
+  "group": "item-reopen",
+  "args": [
+    "item",
+    "reopen",
+    "2"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian item: reopen needs --comment: what must change\n"
+}

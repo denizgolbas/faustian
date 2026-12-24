@@ -1,0 +1,14 @@
+{
+  "id": "jobs-paused.ok-json",
+  "group": "jobs-paused",
+  "args": [
+    "jobs",
+    "--paused",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "jobs",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"jobs\":[{\"id\":\"j1\",\"name\":\"Nightly tests\",\"enabled\":true,\"paused\":false,\"problems\":[],\"account\":\"claude-work\",\"folder\":\"$TMP/shop\",\"schedule\":\"every night at 03:00\",\"autoApprove\":false,\"running\":[],\"needsYou\":false,\"next\":1798117200000,\"last\":{\"outcome\":\"done\",\"reason\":\"\"}}]}\n",
+  "stderr": ""
+}

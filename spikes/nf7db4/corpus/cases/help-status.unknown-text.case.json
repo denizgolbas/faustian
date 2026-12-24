@@ -1,0 +1,13 @@
+{
+  "id": "help-status.unknown-text",
+  "group": "help-status",
+  "args": [
+    "help",
+    "frob"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian help: no command named frob; see faustian --help\n"
+}

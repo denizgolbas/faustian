@@ -1,0 +1,20 @@
+{
+  "id": "stop.failed-text",
+  "group": "stop",
+  "args": [
+    "stop",
+    "Recep"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "chat.stop"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian stop: the thing broke in the hub\n"
+}

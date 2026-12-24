@@ -1,0 +1,19 @@
+{
+  "id": "usage.failed-text",
+  "group": "usage",
+  "args": [
+    "usage"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "usage.history"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian usage: the thing broke in the hub\n"
+}

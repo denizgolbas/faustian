@@ -1,0 +1,21 @@
+{
+  "id": "mode-set.denied-text",
+  "group": "mode-set",
+  "args": [
+    "mode",
+    "Can",
+    "plan"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.option"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian mode: not allowed: this needs the control grant\n"
+}

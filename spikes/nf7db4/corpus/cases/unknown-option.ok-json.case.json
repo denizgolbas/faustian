@@ -1,0 +1,14 @@
+{
+  "id": "unknown-option.ok-json",
+  "group": "unknown-option",
+  "args": [
+    "chats",
+    "--frob",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"unknown option --frob\",\"exit\":2}}\n",
+  "stderr": ""
+}

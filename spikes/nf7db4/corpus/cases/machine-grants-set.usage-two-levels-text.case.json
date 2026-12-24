@@ -1,0 +1,16 @@
+{
+  "id": "machine-grants-set.usage-two-levels-text",
+  "group": "machine-grants-set",
+  "args": [
+    "machine",
+    "grants",
+    "Desktop",
+    "--see",
+    "--steer"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian machine: give one of --none, --see, --steer, --start\n"
+}

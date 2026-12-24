@@ -1,0 +1,13 @@
+{
+  "id": "mode-show.no-chat-text",
+  "group": "mode-show",
+  "args": [
+    "mode",
+    "Nobody"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian mode: no chat named Nobody\n"
+}

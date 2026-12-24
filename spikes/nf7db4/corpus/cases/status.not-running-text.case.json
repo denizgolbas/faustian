@@ -1,0 +1,14 @@
+{
+  "id": "status.not-running-text",
+  "group": "status",
+  "args": [
+    "status"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "status",
+  "exit": 3,
+  "stdout": "Faustian is not running.\n",
+  "stderr": ""
+}

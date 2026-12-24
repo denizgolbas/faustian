@@ -1,0 +1,23 @@
+{
+  "id": "item-add.ok-json",
+  "group": "item-add",
+  "args": [
+    "item",
+    "add",
+    "Empty",
+    "cart",
+    "--parent",
+    "2",
+    "--criteria",
+    "says so",
+    "--size",
+    "m",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.add",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"items\":[{\"id\":\"n0\",\"title\":\"Empty cart\",\"number\":\"3.1\"}]}\n",
+  "stderr": ""
+}

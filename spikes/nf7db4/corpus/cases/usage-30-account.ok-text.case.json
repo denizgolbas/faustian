@@ -1,0 +1,16 @@
+{
+  "id": "usage-30-account.ok-text",
+  "group": "usage-30-account",
+  "args": [
+    "usage",
+    "--days",
+    "30",
+    "--account",
+    "claude/work"
+  ],
+  "scenario": {},
+  "schema": "usage",
+  "exit": 0,
+  "stdout": "ACCOUNT           PLAN  LIMIT    USED  RESETS\nClaude Code/Work  Max   5 hours  91%   in 5 h 30 min\n\nSpent the last 30 days:\nACCOUNT             TURNS  TOKENS  COST\nClaude Code · Work  3      5,000   $1.50\ntotal               3      5,000   $1.50\n",
+  "stderr": ""
+}

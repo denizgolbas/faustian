@@ -1,0 +1,14 @@
+{
+  "id": "help-status.unknown-json",
+  "group": "help-status",
+  "args": [
+    "help",
+    "frob",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"no command named frob; see faustian --help\",\"exit\":2}}\n",
+  "stderr": ""
+}

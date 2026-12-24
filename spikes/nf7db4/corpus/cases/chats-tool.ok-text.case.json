@@ -1,0 +1,14 @@
+{
+  "id": "chats-tool.ok-text",
+  "group": "chats-tool",
+  "args": [
+    "chats",
+    "--tool",
+    "codex"
+  ],
+  "scenario": {},
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "No open chats.\n"
+}

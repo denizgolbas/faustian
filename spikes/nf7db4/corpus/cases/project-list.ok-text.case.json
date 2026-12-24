@@ -1,0 +1,13 @@
+{
+  "id": "project-list.ok-text",
+  "group": "project-list",
+  "args": [
+    "project",
+    "list"
+  ],
+  "scenario": {},
+  "schema": "project.list",
+  "exit": 0,
+  "stdout": "PROJECT  ID     ITEMS  PROGRESS   FOLDER\nShop     pshop  3      1/2 ▰▰▱▱▱  $TMP/shop\nSite     psite  1                 $TMP/site\n",
+  "stderr": ""
+}

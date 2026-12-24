@@ -1,0 +1,18 @@
+{
+  "id": "item-add-stdin.ok-json",
+  "group": "item-add-stdin",
+  "args": [
+    "item",
+    "add",
+    "-",
+    "--draft",
+    "--json"
+  ],
+  "stdin": "[{\"title\":\"A\",\"children\":[{\"title\":\"B\"}]},{\"title\":\"C\"}]",
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.add",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"items\":[{\"id\":\"n0\",\"title\":\"A\",\"number\":\"3.1\"},{\"id\":\"n1\",\"title\":\"C\",\"number\":\"3.2\"}]}\n",
+  "stderr": ""
+}

@@ -1,0 +1,20 @@
+{
+  "id": "send-wait-permission.ok-text",
+  "group": "send-wait-permission",
+  "args": [
+    "send",
+    "w:c2",
+    "edit",
+    "a.js",
+    "--wait",
+    "--on-permission",
+    "fail",
+    "--timeout",
+    "10"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 6,
+  "stdout": "",
+  "stderr": "Sent to Şaşkın Ayşe (delivered); waiting for the reply…\nŞaşkın Ayşe is waiting for permission:\n? Run npm test · waiting\n  npm test\n  [o-once] Allow (allow_once)\n  [o-always] Always (allow_always)\n  [o-no] Reject (reject_once)\n  card p9\nAnswer with: faustian allow \"Şaşkın Ayşe\" or faustian reject \"Şaşkın Ayşe\"\nfaustian send: Şaşkın Ayşe is waiting for permission: Run npm test\n"
+}

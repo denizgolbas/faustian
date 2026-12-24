@@ -1,0 +1,17 @@
+﻿[
+    {
+        "check":  "hub up (v2 remote/hub.js, named pipe)",
+        "ok":  true,
+        "detail":  "READY \\\\.\\pipe\\faustian-hub-runneradmin-d45c988d"
+    },
+    {
+        "check":  "CLI-0.1 parity with v2 cli/faustian.js (status, chats, --json against schema.json) over the pipe",
+        "ok":  true,
+        "detail":  "42 passed, 0 failed"
+    },
+    {
+        "check":  "CLI-0.3 the Rust client replays its subset of the v2 corpus (fake hub on a named pipe)",
+        "ok":  true,
+        "detail":  "{\"cases\":16,\"checked\":16,\"failed\":0,\"docs\":8,\"docFailed\":0,\"noSchema\":0}"
+    }
+]

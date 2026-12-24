@@ -1,0 +1,15 @@
+{
+  "id": "send.ok-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there"
+  ],
+  "scenario": {},
+  "schema": "send",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "Sent to Deli Recep (delivered).\n"
+}

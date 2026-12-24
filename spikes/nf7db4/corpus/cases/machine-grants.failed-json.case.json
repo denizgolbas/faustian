@@ -1,0 +1,22 @@
+{
+  "id": "machine-grants.failed-json",
+  "group": "machine-grants",
+  "args": [
+    "machine",
+    "grants",
+    "Desktop",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "machine.grants"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"failed\",\"message\":\"the thing broke in the hub\",\"exit\":1}}\n",
+  "stderr": ""
+}

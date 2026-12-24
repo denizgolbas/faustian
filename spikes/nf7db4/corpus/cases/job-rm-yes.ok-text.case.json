@@ -1,0 +1,15 @@
+{
+  "id": "job-rm-yes.ok-text",
+  "group": "job-rm-yes",
+  "args": [
+    "job",
+    "rm",
+    "j1",
+    "--yes"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Deleted Nightly tests.\n",
+  "stderr": ""
+}

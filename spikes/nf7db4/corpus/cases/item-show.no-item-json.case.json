@@ -1,0 +1,16 @@
+{
+  "id": "item-show.no-item-json",
+  "group": "item-show",
+  "args": [
+    "item",
+    "show",
+    "9",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-item\",\"message\":\"no item 9\",\"exit\":4}}\n",
+  "stderr": ""
+}

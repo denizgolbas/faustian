@@ -1,0 +1,14 @@
+{
+  "id": "mode-set.ok-text",
+  "group": "mode-set",
+  "args": [
+    "mode",
+    "Can",
+    "plan"
+  ],
+  "scenario": {},
+  "schema": "option.set",
+  "exit": 0,
+  "stdout": "Bekleyen Can: mode is now Plan.\n",
+  "stderr": ""
+}

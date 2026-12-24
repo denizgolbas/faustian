@@ -1,0 +1,15 @@
+{
+  "id": "start-wait.usage-wait-no-prompt-text",
+  "group": "start-wait",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--wait"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian start: --wait needs --prompt: a new agent has nothing to answer yet\n"
+}

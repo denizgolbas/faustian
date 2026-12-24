@@ -1,0 +1,16 @@
+{
+  "id": "item-show.ok-json",
+  "group": "item-show",
+  "args": [
+    "item",
+    "show",
+    "2",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"item\":{\"id\":\"a2\",\"number\":\"2\",\"title\":\"Cart\",\"status\":\"todo\",\"flags\":[\"risky\"],\"description\":\"The cart page.\",\"criteria\":[{\"text\":\"shows totals\",\"done\":false}],\"children\":[{\"id\":\"a3\",\"number\":\"2.1\",\"title\":\"Totals\",\"status\":\"running\"}],\"blocked\":[]}}\n",
+  "stderr": ""
+}

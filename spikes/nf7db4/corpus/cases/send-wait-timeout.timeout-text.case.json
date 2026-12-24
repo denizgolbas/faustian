@@ -1,0 +1,21 @@
+{
+  "id": "send-wait-timeout.timeout-text",
+  "group": "send-wait-timeout",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "--wait",
+    "--timeout",
+    "1"
+  ],
+  "scenario": {
+    "silent": [
+      "reply.wait"
+    ]
+  },
+  "schema": "error",
+  "exit": 124,
+  "stdout": "",
+  "stderr": "Sent to Deli Recep (delivered); waiting for the reply…\nfaustian send: no reply from Deli Recep in 1 s\n"
+}
