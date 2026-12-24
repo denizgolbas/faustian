@@ -7,11 +7,12 @@
 # swapped mid-stream (new interface and address).
 #
 #   local-nodes.sh <prefix> <mac-bin> <linux-arm64-bin> <outdir>
-# Env: TUNE (same as CI), IMAGE (default ubuntu:24.04), HO_TARGETS
+# Env: NODES (same as CI), TUNE (same as CI), IMAGE (default ubuntu:24.04), HO_TARGETS
 set -u
 PFX=$1 MACBIN=$2 LINBIN=$3 OUT=$4
 HERE=$(cd "$(dirname "$0")" && pwd)
-NODES="u1 u2 u3 arm w1 w2 mac dock"
+NODES=${NODES:-"u1 u2 u3 arm w1 w2 mac dock"}
+NPEERS=$(($(echo $NODES | wc -w) - 1))
 TUNE=${TUNE:-}
 mkdir -p "$OUT/mac" "$OUT/dock"
 
@@ -28,10 +29,10 @@ docker run -d --name s17-dock --network s17a \
   "$HERE/probe-node.sh" "$MACBIN" "$PFX" mac $NODES >/dev/null 2>mac.err) &
 MACPID=$!
 
-# wait for the container's mesh phase to finish (results has 7 lines)
+# wait for the container's mesh phase to finish (one line per peer)
 for _ in $(seq 1 240); do
   n=$(wc -l <"$OUT/dock/results.jsonl" 2>/dev/null || echo 0)
-  [ "$n" -ge 7 ] && break
+  [ "$n" -ge "$NPEERS" ] && break
   sleep 5
 done
 
