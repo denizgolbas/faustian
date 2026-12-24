@@ -8,6 +8,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 CRATE=$(cd "$HERE/../../../crates/faustian-net" && pwd)
 PROFILE=${PROFILE:-release}
+command -v cargo >/dev/null || . "$HOME/.cargo/env"
 cd "$CRATE"
 
 case "${1:-}" in

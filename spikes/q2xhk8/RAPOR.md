@@ -4,11 +4,11 @@
 
 ## Beş satırda
 
-1. **Yanıt (G0'a ek): iroh için geç, iki şartla.** Doğrudan yol bulunabilen her çiftte iroh 0,1–0,7 sn içinde rölelerden doğrudan yola geçti, veri hiç kaybolmadı. Şartlar: (a) yol boşta kalma süresi kısaltılmalı (varsayılan 15 sn çok uzun), (b) iOS'ta iroh'un `fast-apple-datapath` özelliği kapalı derlenmeli{{IOS_SHORT}}.
+1. **Yanıt (G0'a ek): iroh için geç, şartlı.** Doğrudan yol bulunabilen her çiftte iroh 0,1–0,7 sn içinde rölelerden doğrudan yola geçti, veri hiç kaybolmadı. Şart: yol boşta kalma süresi kısaltılmalı (varsayılan 15 sn çok uzun), telefonda ağ değişimi ayrıca dinlenmeli. Aynı kütüphane iOS simülatöründe Expo modülünün Swift sarmalayıcısıyla da çalıştı (9 denemenin 8'i).
 2. **Doğrudan yol oranı:** 28 ağ çiftinin 28'i bağlandı; **21'inde (%75) doğrudan yol** bulundu. Doğrudan yol bulunamayan 7 çiftin hepsinde bir uç, "zor NAT" arkasındaki Docker Desktop kabıydı. O çiftler rölede kaldı ama kopmadı. İkinci turda 15 bulut çiftinin 15'i yine doğrudana geçti.
 3. **Geçiş boşluğu:** Doğrudan yol sessizce ölünce (UDP kesildi) akış, varsayılan ayarla **~15 sn** durdu (4/4 deneme). Yol boşta kalma süresi 1,5 sn yapılınca boşluk **1,7–1,8 sn**'ye indi (3/3). Arayüz ve ağ değişiminde (Wi-Fi → hücresel benzeri) röle yolunda boşluk **0,95–1,1 sn** (3/3), yüklü Mac'teki Docker'da 2,2–2,3 sn oldu. B39'un 300 ms hedefine bu haliyle **ulaşılmıyor**.
-4. **Electron'suz çalışıyor:** Ölçümlerin hepsi tek başına çalışan Rust ikili dosyasıyla yapıldı (Linux x64/arm64, Windows, macOS). Aynı kütüphane C ABI ile iOS simülatöründe Swift'ten{{IOS_LINE}}; Android için JNI girişli `.so` {{ANDROID_LINE}}.
-5. **Maliyet 0 $:** Yalnız n0'ın açık röleleri (`use1-1`, `usw1-1.relay.n0.iroh.link`) ve n0 DNS'i kullanıldı. Ölçüm düğümleri GitHub Actions'ın ücretsiz dakikalarından.
+4. **Electron'suz çalışıyor:** Ölçümlerin hepsi tek başına çalışan Rust ikili dosyasıyla yapıldı (Linux x64/arm64, Windows, macOS). Aynı kütüphane C ABI ile iOS simülatöründe Swift'ten çalıştı. Android için JNI girişli `.so` NDK ile derlendi ama cihaz olmadığı için çalıştırılamadı.
+5. **Maliyet 0 $:** Yalnız n0'ın açık röleleri (`use1-1`, `usw1-1.relay.n0.iroh.link`) ve n0 DNS'i kullanıldı. Ölçüm düğümleri GitHub Actions'ın hesaba dahil dakikalarıyla koştu, ücretli bir şey açılmadı.
 
 ## 1. Ne kuruldu
 
@@ -31,7 +31,7 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
 | Düğüm | Nerede | Ağ |
 |---|---|---|
 | u1, u2, u3 | GitHub Actions Ubuntu 24.04 / 22.04 (x64) | Azure bulut NAT'ı |
-| arm | GitHub Actions Ubuntu 24.04 arm64 | Azure, başka bölge (batı röleyi seçti) |
+| arm | GitHub Actions Ubuntu 24.04 arm64 | Azure bulut NAT'ı |
 | w1, w2 | GitHub Actions Windows 2025 / 2022 | Azure, Windows güvenlik duvarı açık |
 | mac | Sahibin Mac'i | Ev/ofis internet NAT'ı (Türkiye) |
 | dock | Aynı Mac'te Docker Desktop kabı | Mac NAT'ının arkasında ikinci, kullanıcı alanı NAT'ı; "zor NAT" (hedefe göre değişen eşleme) |
@@ -43,7 +43,7 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
   - `handover-udp-cut`: 10. sn'de arayan Linux'ta UDP tamamen kesilir (iptables), 25. sn'de açılır. Doğrudan yolun sessizce ölmesini taklit eder (Wi-Fi bağlı görünür ama trafik geçmez).
   - `handover-netns`: Arayan, iki çıkışlı bir ağ ad alanında çalışır. 10. sn'de "Wi-Fi" arayüzü kapanır ve yol "hücresel" çıkışa döner, 25. sn'de geri gelir. İki çıkış farklı NAT portlarıyla çıkar. Bu, Wi-Fi → hücresel geçişine en yakın deneme.
   - `handover-net-swap`: Docker kabının ağı akış ortasında değiştirilir (yeni arayüz, yeni adres).
-- **1. tur (4d1f0e8e):** 8 düğüm, iroh varsayılanları. Yerel düğümler CI'dan ~9 dk geç başladı, bu yüzden bulut → yerel aramaların çoğu eşi bulamadı. Bunlar aşağıda sayılmadı. Yerel → bulut yönü ölçüldü.
+- **1. tur (4d1f0e8e):** 8 düğüm, iroh varsayılanları. Yerel düğümler CI'dan ~9 dk geç başladı, bu yüzden bulut → yerel aramaların çoğu eşi bulamadı. Bunlar aşağıda sayılmadı. Yerel → bulut yönü ölçüldü. Bu turda `mac` düğümü, ölçüm mantığı aynı olan ilk derlemeyi küçük bir kabuk uyarlayıcısıyla kullandı (yeni derleme yük yüzünden yetişmedi). `dock`, CI'ın arm64 Linux ikilisiyle `ubuntu:24.04` kabında koştu.
 - **2. tur (3eee088e):** 6 bulut düğümü, her düğümde yol boşta kalma süresi 1,5 sn (`--path-idle-ms 1500`). Yerel düğümler bu tura yetişmedi.
 - **3. tur yapılamadı.** Yerel düğümleri ayarlı (1,5 sn) olarak bulutla tekrar ölçecekti. GitHub Actions işleri başlatmadı: "recent account payments have failed or your spending limit needs to be increased". Ücretsiz dakikalar bitmiş görünüyor, ücretli bir şey açılmadı.
 
@@ -63,7 +63,7 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
 - Bütün bağlantılar **önce röleden** başladı, sonra delik açmayla doğrudana geçti. Kullanıcı ilk mesajı röle üstünden, yaklaşık 0,4 sn'de gönderebilir.
 - **Doğrudan yol bulunamayan 7 çiftin hepsi `dock`'tu.** Docker Desktop'ın NAT'ı hedefe göre değişen eşleme yapıyor ("zor NAT"). iroh bu çiftlerde rölede kaldı. Bağlantı kopmadı ama RTT 200–465 ms'ydi.
 - Mac (ev NAT'ı) ↔ bulut: 5/5 çift doğrudan, geçiş 485–734 ms, RTT p50 doğrudan 157–217 ms, rölede 197–311 ms. Mac'in uzaklığı (Türkiye → ABD Azure) RTT'nin çoğunu açıklıyor.
-- Bulut ↔ bulut RTT p50 (aynı aramada her iki yol ölçüldüyse): doğrudan 24 ms, röle 58 ms (ortanca). Röle ortalama +32 ms ekledi.
+- Bulut ↔ bulut RTT p50 (aynı aramada her iki yol ölçüldüyse): doğrudan 24 ms, röle 58 ms (ortanca). Röle, aynı aramadaki doğrudan yola göre ortanca +32 ms ekledi (2. turda +44 ms).
 - `use1`/`usw1` röleleri seçildi. Mac'in Avrupa rölesi (`euc1`) yerine ABD doğuyu seçmesi ilginç. Röle gecikmelerini BAG-22'de kaydetmek gerekir.
 
 ### 3.2 Geçiş boşluğu
@@ -100,7 +100,21 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 
 ## 4. Telefon: Expo modülü
 
-{{IOS_SECTION}}
+**Kurulan:** `expo-faustian-net` modülü. Swift'te `FaustianNetModule` (Expo `AsyncFunction("probeDial")`) ve ona bağlı olmayan `FaustianNetCore` var. Kotlin'de JNI'li `FaustianNetModule` var. Rust tarafı `build-native.sh ios` ile xcframework'e (cihaz + simülatör), `build-native.sh android` ile `jniLibs/arm64-v8a`'ya derlenir. iOS bağlaması için gerekenler denemede bulundu ve podspec'e yazıldı: `SystemConfiguration`, `Security`, `Network`, `CoreFoundation` ve `libresolv`. `build-native.sh ios`, cihaz (`aarch64-apple-ios`) ve simülatör dilimli `FaustianNetFFI.xcframework`'ü başlık ve module map'le birlikte üretti. Podspec'in bir Expo uygulamasında `pod install` ile kurulması denenmedi.
+
+**iOS simülatörü (ölçüldü):** `ios-harness/run.sh`, modülün `FaustianNetCore.swift` dosyasını ve Rust kütüphanesini tek bir iOS simülatörü programına bağlar. Program, betiğin açıp kapattığı başsız bir simülatörde (iPhone 17e, iOS 26.5) `simctl spawn` ile çalışır. Pencere açılmaz. Hedef, Mac'te çalışan bir dinleyiciydi.
+
+| | Deneme | Başarılı | Bağlanma | Doğrudana geçiş | Kayıp |
+|---|---|---|---|---|---|
+| Doğrudan izinli | 8 | 7 | 428–1463 ms | 285–803 ms | 0 |
+| Yalnız röle | 1 | 1 | 2274 ms (RTT p50 476 ms) | — | 0 |
+
+- **İlk deneme başarısız oldu:** 20 sn'de bağlanamadı, dinleyici yalnız "authentication failed" yazdı. Sonraki 7 denemede tekrarlanmadı. O denemedeki dinleyici, en eski koddan derlenmiş başka bir ikiliydi.
+- İlk şüphe iroh'un `fast-apple-datapath` özelliğiydi. Taze bir dinleyiciyle sırayla yapılan A/B'de özellik açıkken 3/3, kapalıyken 3/3 başarılı oldu, yani neden bu değil. Ham veri: `data/ios-sim/`.
+- Simülatör Mac'in ağını kullanır. Bu yüzden bu ölçüm ayrı bir ağ çifti sayılmadı. Kanıtladığı şey, kütüphanenin iOS çalışma ortamında (Swift → C ABI → Rust → iroh) uçtan uca çalıştığı.
+- **Boyut:** macOS'ta `release` profiliyle (boyut için optimize, LTO, strip) tek başına ikili 4,4 MB. Uygulamaya eklenecek gerçek boyut BAG-22'de cihaz derlemesinde ölçülmeli.
+
+**Android:** `build-native.sh android`, NDK 27 (API 26, arm64-v8a) ile `libfaustian_net.so` üretti. Dosya `Java_expo_modules_faustiannet_FaustianNetModule_nativeProbeDial`, `fnet_probe_dial` ve `fnet_string_free` simgelerini dışa veriyor ve yalnız sistem kitaplıklarına (`libc`, `libm`, `libdl`) bağlı. Boyut 13 MB (`probe` profili, strip'siz). **Çalıştırılmadı:** bu Mac'te Android cihazı ya da emülatörü yok. Kotlin tarafı (`System.loadLibrary` + `external fun`) derlenip denenmedi, çünkü v3'te henüz bir Expo uygulaması yok.
 
 ## 5. Ücretsiz katman
 
@@ -113,7 +127,7 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 - **Ağ çeşitliliği dar.** 7 düğümün 6'sı Azure veri merkezinde (kolay NAT), biri ev NAT'ı, biri yapay zor NAT. Hücresel ağ, CGNAT, otel/kafe Wi-Fi'ı ve kurumsal UDP yasağı **yok**. Gerçek dünyadaki doğrudan oranı bizim %75'imizden farklı olacaktır. n0 kendi ölçümünde "~10 ağdan 9'u" diyor.
 - **Gerçek telefon yok.** iOS yalnız simülatörde, simülatör de Mac'in ağını kullanır. Android'de cihaz ve emülatör olmadığı için yalnız derleme denendi.
 - **Wi-Fi → hücresel geçişi taklit edildi.** Gerçek telefonda ölçülmedi. Doğrudan yoldayken arayüz değişimi ölçülemedi (netns iki katlı NAT yüzünden rölede kaldı).
-- **Mac çok yüklüydü** (yük ortalaması 160–240, başka ajanların derlemeleri). Mac ve Docker satırlarındaki RTT ve boşluklar bu yüzden kötüleşmiş olabilir. Bulut düğümleri etkilenmedi.
+- **Mac çok yüklüydü** (yük ortalaması 140–240, başka ajanların derlemeleri). Mac, Docker ve iOS simülatörü satırlarındaki RTT ve boşluklar bu yüzden kötüleşmiş olabilir. Bulut düğümleri etkilenmedi.
 - Dinleyici günlüklerinde her başarılı bağlantı için 3–5 "accept failed: authentication failed" satırı var. Bunlar büyük olasılıkla el sıkışma paketlerinin iki yoldan (röle + doğrudan) birden gelmesi. Bağlantıları etkilemedi. BAG-22'de nedeni doğrulanmalı.
 
 ## 7. Öneri (G0 ve BAG-22 için)
@@ -121,7 +135,7 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 1. **iroh ile devam (geç).** Doğrudan yol bulunan her yerde çalıştı, bağlantı hiç kopmadı, kurulum gerektirmedi, maliyet 0.
 2. `faustian-net` üretiminde yol boşta kalma süresi **1,5–3 sn** olsun. Değer telefonda pil ölçümüyle seçilsin.
 3. Telefonda ağ değişikliği bildirimiyle anında yol taraması (B39 için şart). Ses akışında geçiş sırasında çift gönderim denensin.
-4. iOS derlemesi `fast-apple-datapath` olmadan{{IOS_REC}}.
+4. Expo modülü bu iskeletle P2'deki telefon işinde gerçek uygulamaya bağlansın. Swift/Kotlin tarafı ince kalsın, mantık Rust'ta dursun.
 5. Zor NAT ağları için röle şart. P1–P2'de n0 açık röleleri yeter, sonrası için plan 14'teki seçim (kendi röle ya da WSS yedek) geçerli.
 6. Gerçek telefon ve hücresel ağla küçük bir ölçüm (10–20 geçiş) P2'deki telefon işine eklensin.
 
@@ -130,7 +144,7 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 - **Gerçek telefonda ölçüm:** iPhone ve Android cihazda, hücresel ağda, Wi-Fi ↔ hücresel geçişiyle 10–20 deneme. Simülatör ve netns bunun yerini tutmaz.
 - **Doğrudan yoldayken arayüz değişimi:** netns denemesi iki katlı NAT yüzünden rölede kaldı. Tek katlı NAT'lı iki çıkışla (ör. iki ayrı bulut çıkışı) tekrarlanmalı.
 - **Yerel düğümlerle ayarlı tur (3. tur):** Actions dakikaları açılınca `local-nodes.sh` önce başlatılıp iş akışı yeniden koşulmalı (Mac ↔ bulut, iki yön, 1,5 sn).
-- **Android çalıştırma:** `.so` derlemesi denendi (aşağıda), cihazda/emülatörde çalıştırılmadı. `ndk-context` gibi bir Android başlatması gerekip gerekmediği bilinmiyor.
+- **Android çalıştırma:** `.so` derlendi (bkz. 4), cihazda/emülatörde çalıştırılmadı. `ndk-context` gibi bir Android başlatması gerekip gerekmediği bilinmiyor.
 - **Expo uygulamasına bağlama:** Modül bir Expo uygulamasına kurulup `expo prebuild` ile derlenmedi. v3'te henüz telefon uygulaması yok. Kurulum P2'deki telefon işinde yapılır.
 - **Pil ve keepalive bedeli:** 1,5 sn yol süresi ve 0,5 sn keepalive'ın telefonda pil etkisi ölçülmedi.
 - **"authentication failed" günlük satırlarının nedeni** doğrulanmadı (bkz. 6).
@@ -142,7 +156,7 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 # yerel düğümler (CI işleri aramaya başlamadan önce):
 TUNE="--path-idle-ms 1500" spikes/q2xhk8/local-nodes.sh s17-<sha8> <mac-ikili> <linux-arm64-ikili> /tmp/s17-out
 # sonuçlar:
-for n in u1 u3 w1; do gh run download <run> -n result-$n -D /tmp/s17-out/$n; done
+for n in u1 u2 u3 arm w1 w2; do gh run download <run> -n result-$n -D /tmp/s17-out/$n; done
 python3 spikes/q2xhk8/analyze.py /tmp/s17-out
 # iOS simülatörü (başsız, kendi aygıtını açıp siler):
 spikes/q2xhk8/ios-harness/run.sh <ENDPOINT_ID> 10

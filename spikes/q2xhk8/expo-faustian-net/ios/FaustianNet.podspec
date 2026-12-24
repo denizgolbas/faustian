@@ -4,7 +4,7 @@ Pod::Spec.new do |s|
   s.summary        = 'S17 spike: iroh (faustian-net) for the Faustian phone app'
   s.license        = 'MIT OR Apache-2.0'
   s.author         = 'Faustian'
-  s.homepage       = 'https://github.com/denizgolbas/faustian-v3'
+  s.homepage       = 'https://faustian.invalid'
   s.platforms      = { :ios => '16.0' }
   s.source         = { git: '' }
   s.static_framework = true
