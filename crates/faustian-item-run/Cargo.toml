@@ -1,0 +1,15 @@
+[package]
+name = "faustian-item-run"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Item runner contract (7yk7kf): the options a project item's agent starts with, from the item's own fields."
+publish = false
+
+# Stand-alone until the repo has a root workspace; the root may list it as a member then.
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
