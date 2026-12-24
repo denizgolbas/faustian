@@ -1,0 +1,23 @@
+{
+  "id": "job-new.ok-text",
+  "group": "job-new",
+  "args": [
+    "job",
+    "new",
+    "--name",
+    "Nightly",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop",
+    "--prompt",
+    "npm test",
+    "--cron",
+    "0 3 * * *"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Made Nightly (j2).\n",
+  "stderr": ""
+}

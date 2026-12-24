@@ -1,0 +1,17 @@
+{
+  "id": "machine-grants-set.usage-two-levels-json",
+  "group": "machine-grants-set",
+  "args": [
+    "machine",
+    "grants",
+    "Desktop",
+    "--see",
+    "--steer",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"give one of --none, --see, --steer, --start\",\"exit\":2}}\n",
+  "stderr": ""
+}

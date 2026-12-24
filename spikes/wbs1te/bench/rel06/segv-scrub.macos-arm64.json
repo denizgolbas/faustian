@@ -1,0 +1,1 @@
+{"backtrace_lines":0,"kind":"native","minidump":{"cpu":"arm64","dump_bytes":20681,"marker_thread_frames":6,"marker_thread_symbols":[],"modules":48,"os":"mac","reason":"EXC_BAD_ACCESS / KERN_INVALID_ADDRESS","threads":1},"minidump_scrubbed":6,"report_bytes":252}

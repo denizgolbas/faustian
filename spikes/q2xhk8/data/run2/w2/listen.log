@@ -1,0 +1,60 @@
+net: {"udp_v4":true,"udp_v6":false,"mapping_varies_v4":false,"mapping_varies_v6":null,"preferred_relay":"https://usw1-1.relay.n0.iroh.link./","captive_portal":null,"direct_addrs":3}
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from 522f028a98, path Some(Relay)
+522f028a98: selected DirectV4
+conn from defb835339, path Some(Relay)
+defb835339: selected DirectV4
+conn from e6d0552b22, path Some(Relay)
+e6d0552b22: selected DirectV4
+conn from c372e6fc49, path Some(Relay)
+c372e6fc49: selected DirectV4
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from 9e538f9418, path Some(Relay)
+9e538f9418: selected DirectV4
+conn from 522f028a98 closed
+conn from defb835339 closed
+conn from e6d0552b22 closed
+conn from c372e6fc49 closed
+conn from 9e538f9418 closed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from 55e2af7c5c, path Some(Relay)
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from 55e2af7c5c closed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed

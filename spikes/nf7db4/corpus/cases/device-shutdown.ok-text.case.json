@@ -1,0 +1,14 @@
+{
+  "id": "device-shutdown.ok-text",
+  "group": "device-shutdown",
+  "args": [
+    "device",
+    "shutdown",
+    "iPhone 17"
+  ],
+  "scenario": {},
+  "schema": "device",
+  "exit": 0,
+  "stdout": "iPhone 17 · iOS 26.5: shutdown\n",
+  "stderr": ""
+}

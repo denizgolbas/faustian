@@ -1,0 +1,12 @@
+{
+  "id": "projects.ok-text",
+  "group": "projects",
+  "args": [
+    "projects"
+  ],
+  "scenario": {},
+  "schema": "projects",
+  "exit": 0,
+  "stdout": "proj  /p/proj  open\nsite  /p/site\n",
+  "stderr": ""
+}

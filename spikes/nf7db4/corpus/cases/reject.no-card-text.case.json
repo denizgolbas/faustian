@@ -1,0 +1,13 @@
+{
+  "id": "reject.no-card-text",
+  "group": "reject",
+  "args": [
+    "reject",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian reject: Deli Recep has no open permission card\n"
+}

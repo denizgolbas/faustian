@@ -1,0 +1,11 @@
+date_utc: 2026-12-24T18:22:06Z
+uname: Darwin 25.5.0 arm64
+fixture: system temp dir, deleted after
+load_before_gen: 20:22  up 31 days,  9:32, 1 user, load averages: 12.01 12.21 18.67
+Apple M5
+10
+34359738368
+generated 1073741824 bytes, 8788841 lines in 2.3 s
+load_before_runs: 20:22  up 31 days,  9:32, 1 user, load averages: 12.01 12.21 18.67
+cold: page cache could not be dropped on Darwin; skipped
+load_after_runs: 20:22  up 31 days,  9:32, 1 user, load averages: 13.21 12.45 18.72

@@ -1,2 +1,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at":"2026-12-24T18:17:03Z","by":"agent Kara Lastik Şükrü","kind":"edit","fields":["status","owner","draft"],"status":"running"}
+{"at":"2026-12-24T19:11:01Z","by":"agent Kara Lastik Şükrü","kind":"edit","fields":["status","pr","acceptance","description"],"status":"toReview"}
+{"at": "2026-12-24T19:56:02Z", "by": "agent Çakır Sefer", "kind": "status", "to": "accepted", "note": "Bağımsız inceleme (Sonnet 5.5) kabul; inceleme sonrası düzeltme 3fea0ec koordinatörce okundu: önbellek dosya değişimini (boy + değişim zamanı) her okumada fark ediyor, kısa son blok saklanmıyor, okuma ve arama metni boyuna üst sınır. Linux ve Windows CI yeşil (1 GB sondası dahil), macOS CI hiç koşmadı; macOS sayıları sahibin makinesinden. Ölçüt referans makineleri anıyor; sahip kararıyla (plan/13) CI koşucuları ve sahibin Mac'i üzerinden değerlendirildi, bütçeler geniş payla tutuyor. Bilinen sınır: aynı boyda yerinde yeniden yazma mtime çözünürlüğü içinde fark edilmez. PR #137 birleşti (7483cd2)."}

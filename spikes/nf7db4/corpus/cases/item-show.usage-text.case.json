@@ -1,0 +1,14 @@
+{
+  "id": "item-show.usage-text",
+  "group": "item-show",
+  "args": [
+    "item",
+    "show"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian item: faustian item show <item>\n"
+}

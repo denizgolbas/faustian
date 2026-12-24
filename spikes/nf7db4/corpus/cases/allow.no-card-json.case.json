@@ -1,0 +1,14 @@
+{
+  "id": "allow.no-card-json",
+  "group": "allow",
+  "args": [
+    "allow",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-card\",\"message\":\"Deli Recep has no open permission card\",\"exit\":4}}\n",
+  "stderr": ""
+}

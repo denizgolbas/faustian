@@ -1,0 +1,14 @@
+{
+  "id": "permissions.not-running-text",
+  "group": "permissions",
+  "args": [
+    "permissions"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian permissions: Faustian is not running. Start it, or pass --launch.\n"
+}

@@ -1,0 +1,14 @@
+{
+  "id": "machine-grants.usage-json",
+  "group": "machine-grants",
+  "args": [
+    "machine",
+    "grants",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"which computer? See faustian machines\",\"exit\":2}}\n",
+  "stderr": ""
+}

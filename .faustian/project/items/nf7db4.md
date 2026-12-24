@@ -3,15 +3,16 @@ id: nf7db4
 parent: gwwwkc
 order: "n"
 title: "CLI denemeleri: Rust istemci, v2 altın derlemi, Windows borusu ve yerel kimlik çerezi"
-status: todo
+status: accepted
 flags: [p0, cli, sonnet]
 blockedBy: [nbhdjh, 2n1p85]
 createdBy: agent
-draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
-account: claude-ravenboard
+updated: 2026-12-24T19:44:50Z
+owner: agent Telsiz Rıfkı
+pr: https://github.com/denizgolbas/faustian/pull/133
+rev: 7
+account: claude-altay-ea-claude
 effort: high
 mode: auto
 model: sonnet
@@ -45,7 +46,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] CLI-0.1: A throwaway Rust binary connects to the Node SEA hub on macOS, Windows (pipe) and Linux. `status --json` and `chats --json` pass v2's `cli/schema.json` checks. `--version` ≤ 5 ms and `chats --json` ≤ 30 ms measured on this Mac and recorded.
-- [ ] CLI-0.3: The v2 CLI is run against a fake hub for every command × text/JSON × each error. Recorded stdout, stderr and exit codes are checked in as the v2 compat corpus. v2 `schema.json` is converted to a JSON Schema draft.
-- [ ] CLI-0.4: An MSIX app execution alias starts the Rust exe. The pipe server owner check works. Ctrl+C gives exit 130. Turkish text prints correctly in cmd and PowerShell. Starting a hub from the alias is reported as broken away or not.
-- [ ] CLI-0.5: The hub writes `local.cookie` (0600 / user ACL) and sends a nonce. A client with the right HMAC is accepted; a wrong one gets `bye unauthenticated`. A pipe-squatting test on Windows is refused by the client.
+- [x] CLI-0.1: A throwaway Rust binary connects to the Node SEA hub on macOS, Windows (pipe) and Linux. `status --json` and `chats --json` pass v2's `cli/schema.json` checks. `--version` ≤ 5 ms and `chats --json` ≤ 30 ms measured on this Mac and recorded. (Done with the Windows hub being Node, not SEA; Rust client runs `status`, `chats`, `--version` only.)
+- [x] CLI-0.3: The v2 CLI is run against a fake hub for every command × text/JSON × each error. Recorded stdout, stderr and exit codes are checked in as the v2 compat corpus. v2 `schema.json` is converted to a JSON Schema draft. (Corpus recorded against a fake hub; "377/377" is v2 replaying its own recording; the Rust client runs a 16-case subset; `open`, `--launch`, `machine`, `follow` without `--until` are excluded.)
+- [x] CLI-0.4: An MSIX app execution alias starts the Rust exe. The pipe server owner check works. Ctrl+C gives exit 130. Turkish text prints correctly in cmd and PowerShell. Starting a hub from the alias is reported as broken away or not.
+- [x] CLI-0.5: The hub writes `local.cookie` (0600 / user ACL) and sends a nonce. A client with the right HMAC is accepted; a wrong one gets `bye unauthenticated`. A pipe-squatting test on Windows is refused by the client.

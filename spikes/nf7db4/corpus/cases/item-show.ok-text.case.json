@@ -1,0 +1,15 @@
+{
+  "id": "item-show.ok-text",
+  "group": "item-show",
+  "args": [
+    "item",
+    "show",
+    "2"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item",
+  "exit": 0,
+  "stdout": "2 Cart  todo  [risky]  a2\n\nThe cart page.\n\nAcceptance criteria:\n  · shows totals\n\nItems:\n  2.1 Totals  running\n",
+  "stderr": ""
+}

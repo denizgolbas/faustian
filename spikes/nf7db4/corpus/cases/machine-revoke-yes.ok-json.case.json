@@ -1,0 +1,16 @@
+{
+  "id": "machine-revoke-yes.ok-json",
+  "group": "machine-revoke-yes",
+  "args": [
+    "machine",
+    "revoke",
+    "Desktop",
+    "--yes",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"revoked\":\"Desktop\"}\n",
+  "stderr": ""
+}

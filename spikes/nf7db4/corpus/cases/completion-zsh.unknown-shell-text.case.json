@@ -1,0 +1,13 @@
+{
+  "id": "completion-zsh.unknown-shell-text",
+  "group": "completion-zsh",
+  "args": [
+    "completion",
+    "powershell"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian completion: completion takes zsh, bash or fish\n"
+}

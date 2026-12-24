@@ -1,0 +1,16 @@
+{
+  "id": "mode-automatic-yes.ok-json",
+  "group": "mode-automatic-yes",
+  "args": [
+    "mode",
+    "Can",
+    "bypassPermissions",
+    "--yes",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "option.set",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"option\":\"mode\",\"value\":\"bypassPermissions\",\"result\":{\"option\":\"mode\",\"current\":\"bypassPermissions\"}}\n",
+  "stderr": ""
+}

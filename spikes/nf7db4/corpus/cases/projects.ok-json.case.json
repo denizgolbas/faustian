@@ -1,0 +1,13 @@
+{
+  "id": "projects.ok-json",
+  "group": "projects",
+  "args": [
+    "projects",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "projects",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"projects\":[{\"name\":\"proj\",\"path\":\"/p/proj\",\"display\":\"/p/proj\",\"open\":true},{\"name\":\"site\",\"path\":\"/p/site\"}]}\n",
+  "stderr": ""
+}

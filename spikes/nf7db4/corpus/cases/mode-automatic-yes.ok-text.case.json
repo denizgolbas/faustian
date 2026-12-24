@@ -1,0 +1,15 @@
+{
+  "id": "mode-automatic-yes.ok-text",
+  "group": "mode-automatic-yes",
+  "args": [
+    "mode",
+    "Can",
+    "bypassPermissions",
+    "--yes"
+  ],
+  "scenario": {},
+  "schema": "option.set",
+  "exit": 0,
+  "stdout": "Bekleyen Can: mode is now Bypass Permissions.\n",
+  "stderr": ""
+}

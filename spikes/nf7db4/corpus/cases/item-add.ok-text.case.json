@@ -1,0 +1,22 @@
+{
+  "id": "item-add.ok-text",
+  "group": "item-add",
+  "args": [
+    "item",
+    "add",
+    "Empty",
+    "cart",
+    "--parent",
+    "2",
+    "--criteria",
+    "says so",
+    "--size",
+    "m"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.add",
+  "exit": 0,
+  "stdout": "Added 3.1 Empty cart (n0)\n",
+  "stderr": ""
+}

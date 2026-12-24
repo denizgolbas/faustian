@@ -1,0 +1,19 @@
+{
+  "id": "devices.failed-text",
+  "group": "devices",
+  "args": [
+    "devices"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "devices.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian devices: the thing broke in the hub\n"
+}

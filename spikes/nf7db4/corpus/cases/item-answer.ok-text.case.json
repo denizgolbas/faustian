@@ -1,0 +1,17 @@
+{
+  "id": "item-answer.ok-text",
+  "group": "item-answer",
+  "args": [
+    "item",
+    "answer",
+    "2",
+    "yes",
+    "please"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Answered 2.\n",
+  "stderr": ""
+}

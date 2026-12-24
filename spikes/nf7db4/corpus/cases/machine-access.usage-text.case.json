@@ -1,0 +1,14 @@
+{
+  "id": "machine-access.usage-text",
+  "group": "machine-access",
+  "args": [
+    "machine",
+    "access",
+    "maybe"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian machine: machine access takes on or off\n"
+}

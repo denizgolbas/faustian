@@ -1,0 +1,16 @@
+{
+  "id": "machine-access.ok-text",
+  "group": "machine-access",
+  "args": [
+    "machine",
+    "access",
+    "on",
+    "--hours",
+    "2"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Computer access is on until 12/24/2026, 1:00:00 PM.\n",
+  "stderr": ""
+}

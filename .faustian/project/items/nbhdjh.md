@@ -3,13 +3,13 @@ id: nbhdjh
 parent: 37fmyg
 order: lc
 title: "Deneme S5: uygulama paketinde Node hub ve Rust faustian-mcp"
-status: toReview
+status: done
 owner: agent Uzun Hasan
 flags: [p0, hub, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T16:07:30Z
-rev: 16
+updated: 2026-12-24T19:59:44Z
+rev: 20
 account: claude-ravenbord
 effort: high
 mode: auto

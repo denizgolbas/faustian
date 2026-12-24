@@ -1,0 +1,15 @@
+{
+  "id": "machine-rename.usage-json",
+  "group": "machine-rename",
+  "args": [
+    "machine",
+    "rename",
+    "Desktop",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"machine rename <computer> <new name>\",\"exit\":2}}\n",
+  "stderr": ""
+}

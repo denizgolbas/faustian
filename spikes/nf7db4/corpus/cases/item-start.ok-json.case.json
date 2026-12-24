@@ -1,0 +1,18 @@
+{
+  "id": "item-start.ok-json",
+  "group": "item-start",
+  "args": [
+    "item",
+    "start",
+    "2",
+    "--account",
+    "claude/work",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"project\":\"pshop\",\"item\":\"a2\",\"branch\":\"faustian/cart\",\"chat\":\"w:c9\"}\n",
+  "stderr": ""
+}

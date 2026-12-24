@@ -1,0 +1,20 @@
+{
+  "id": "start-wait.ok-json",
+  "group": "start-wait",
+  "args": [
+    "start",
+    "--account",
+    "claude/work",
+    "--prompt",
+    "hi",
+    "--wait",
+    "--timeout",
+    "10",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"event\":\"started\",\"key\":\"w:new\",\"nickname\":\"Yeni Veli\",\"folder\":\"$TMP\",\"messageId\":\"start1\",\"account\":\"claude-work\"}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:new\",\"item\":{\"at\":1,\"kind\":\"agent\",\"text\":\"Ready.\"}}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:new\",\"state\":\"idle\"}\n{\"v\":1,\"event\":\"end\",\"chat\":\"w:new\",\"state\":\"idle\",\"reply\":\"Ready.\",\"replyState\":\"idle\"}\n",
+  "stderr": ""
+}

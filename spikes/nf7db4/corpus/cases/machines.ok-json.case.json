@@ -1,0 +1,13 @@
+{
+  "id": "machines.ok-json",
+  "group": "machines",
+  "args": [
+    "machines",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"machines\":[{\"id\":\"mdesktop001\",\"name\":\"Desktop\",\"online\":true,\"lastSeen\":1798113600000,\"canThere\":\"steer\",\"canHere\":\"see\"},{\"id\":\"mlaptop0002\",\"name\":\"Laptop\",\"online\":false,\"lastSeen\":1798027200000,\"canThere\":\"none\",\"canHere\":\"none\"}]}\n",
+  "stderr": ""
+}

@@ -1,0 +1,15 @@
+{
+  "id": "item-drop.ok-text",
+  "group": "item-drop",
+  "args": [
+    "item",
+    "drop",
+    "2"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.status",
+  "exit": 0,
+  "stdout": "Cart: dropped.\n",
+  "stderr": ""
+}

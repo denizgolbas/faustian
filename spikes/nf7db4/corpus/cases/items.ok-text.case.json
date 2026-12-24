@@ -1,0 +1,13 @@
+{
+  "id": "items.ok-text",
+  "group": "items",
+  "args": [
+    "items"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "items",
+  "exit": 0,
+  "stdout": "Shop · $TMP/shop\nShop  todo  1/2\n1 Login page  accepted\n2 Cart  todo  [risky]\n  2.1 Totals  running\n",
+  "stderr": ""
+}

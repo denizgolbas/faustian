@@ -6,3 +6,4 @@
 {"at":"2026-12-24T10:24:03Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria"]}
 {"at":"2026-12-24T10:39:44Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria","description"]}
 {"at":"2026-12-24T11:51:23Z","by":"agent Planlayıcı","kind":"edit","fields":["criteria","description"]}
+{"at": "2026-12-24T20:00:16Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["description"], "note": "nbhdjh raporundaki bilinen hata (süresi dolmuş HTTP oturumundan sonra yanıtsız istek) ve açık noktalar bu maddeye taşındı."}

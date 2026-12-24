@@ -1,0 +1,14 @@
+{
+  "id": "job-pause.ok-text",
+  "group": "job-pause",
+  "args": [
+    "job",
+    "pause",
+    "j1"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Nightly tests paused.\n",
+  "stderr": ""
+}

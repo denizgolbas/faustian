@@ -1,0 +1,14 @@
+{
+  "id": "close.ok-json",
+  "group": "close",
+  "args": [
+    "close",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "close",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"nickname\":\"Deli Recep\",\"closed\":true,\"sessionId\":\"sess-1\"}\n",
+  "stderr": ""
+}

@@ -1,0 +1,16 @@
+{
+  "id": "send-stdin.ok-json",
+  "group": "send-stdin",
+  "args": [
+    "send",
+    "Recep",
+    "-",
+    "--json"
+  ],
+  "stdin": "text from standard input\n",
+  "scenario": {},
+  "schema": "send",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"messageId\":\"m1\",\"nickname\":\"Deli Recep\",\"status\":\"delivered\",\"state\":\"running\"}\n",
+  "stderr": ""
+}

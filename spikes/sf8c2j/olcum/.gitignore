@@ -1,0 +1,5 @@
+# Büyük ya da tekrar üretilebilir çıktılar depoya girmez.
+*/frames/
+wiki/onizleme.html
+*.stdout
+*.stderr

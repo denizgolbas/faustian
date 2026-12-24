@@ -1,0 +1,1 @@
+{"backtrace_lines":0,"kind":"native","minidump":{"cpu":"arm64","dump_bytes":22275,"marker_thread_frames":8,"marker_thread_symbols":[],"modules":5,"os":"linux","reason":"SIGSEGV / SEGV_MAPERR","threads":1},"minidump_scrubbed":14,"report_bytes":260}

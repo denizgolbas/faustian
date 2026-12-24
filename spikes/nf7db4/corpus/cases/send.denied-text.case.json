@@ -1,0 +1,22 @@
+{
+  "id": "send.denied-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.send"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian send: not allowed: this needs the control grant\n"
+}

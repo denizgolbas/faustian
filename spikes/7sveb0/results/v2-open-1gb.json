@@ -1,0 +1,100 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "open-1gb",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798126431,
+  "metrics": [
+    {
+      "id": "first_screen_ms",
+      "budget": "B9",
+      "unit": "ms",
+      "n": 3,
+      "p50": 14556,
+      "p95": 17702,
+      "max": 17702,
+      "samples": [
+        13839,
+        17702,
+        14556
+      ],
+      "gate": 500,
+      "pass": false
+    },
+    {
+      "id": "jump_last_ms",
+      "budget": "B10",
+      "unit": "ms",
+      "n": 3,
+      "p50": 874,
+      "p95": 1120,
+      "max": 1120,
+      "samples": [
+        526,
+        874,
+        1120
+      ],
+      "gate": 300,
+      "pass": false
+    },
+    {
+      "id": "search_ms",
+      "budget": "B10",
+      "unit": "ms",
+      "n": 3,
+      "p50": 3649,
+      "p95": 3661,
+      "max": 3661,
+      "samples": [
+        3661,
+        3174,
+        3649
+      ],
+      "gate": 2000,
+      "pass": false
+    },
+    {
+      "id": "mem_added_mb",
+      "budget": "B11",
+      "unit": "MB",
+      "n": 3,
+      "p50": 1167.6740264892578,
+      "p95": 1206.673957824707,
+      "max": 1206.673957824707,
+      "samples": [
+        1166.862,
+        1167.674,
+        1206.674
+      ],
+      "gate": 100,
+      "pass": false
+    },
+    {
+      "id": "mem_added_after_search_mb",
+      "budget": "",
+      "unit": "MB",
+      "n": 3,
+      "p50": 1200.8302307128906,
+      "p95": 1229.298957824707,
+      "max": 1229.298957824707,
+      "samples": [
+        1200.83,
+        1181.987,
+        1229.299
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "1073741926 bytes (the same file the v3 harness generates); warm page cache",
+    "find widget said: 1 of 1 / 1 of 1 / 1 of 1",
+    "workbench.editorLargeFileConfirmation raised so VS Code does not ask first"
+  ]
+}

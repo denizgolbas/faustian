@@ -1,0 +1,15 @@
+{
+  "id": "model-set.ok-json",
+  "group": "model-set",
+  "args": [
+    "model",
+    "Can",
+    "sonnet",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "option.set",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"option\":\"model\",\"value\":\"sonnet\",\"result\":{\"option\":\"model\",\"current\":\"sonnet\"}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,86 @@
+{
+  "pairs": 28,
+  "pairs_connected": 28,
+  "pairs_direct": 21,
+  "dials": 44,
+  "dials_direct": 36,
+  "dials_peer_absent": 12,
+  "connect_ms_p50": 355.6877505,
+  "connect_ms_p95": 909.0017518500003,
+  "time_to_direct_ms_p50": 136.154391,
+  "time_to_direct_ms_p95": 544.33447975,
+  "nodes": {
+    "arm": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://usw1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "dock": {
+      "udp_v4": false,
+      "udp_v6": false,
+      "mapping_varies_v4": null,
+      "mapping_varies_v6": null,
+      "preferred_relay": null,
+      "captive_portal": null,
+      "direct_addrs": 1
+    },
+    "mac": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 2
+    },
+    "u1": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "u2": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "u3": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "w1": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "w2": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    }
+  }
+}

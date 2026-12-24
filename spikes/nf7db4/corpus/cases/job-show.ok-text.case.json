@@ -1,0 +1,14 @@
+{
+  "id": "job-show.ok-text",
+  "group": "job-show",
+  "args": [
+    "job",
+    "show",
+    "j1"
+  ],
+  "scenario": {},
+  "schema": "job",
+  "exit": 0,
+  "stdout": "Nightly tests (j1)\n  $TMP/jobs/nightly.json\n  next: 12/24/2026, 1:00:00 PM\n{\n  \"name\": \"Nightly tests\",\n  \"prompt\": \"npm test\"\n}\n",
+  "stderr": ""
+}

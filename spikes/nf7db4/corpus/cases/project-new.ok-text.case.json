@@ -1,0 +1,19 @@
+{
+  "id": "project-new.ok-text",
+  "group": "project-new",
+  "args": [
+    "project",
+    "new",
+    "--title",
+    "New one",
+    "--folder",
+    "$TMP/shop",
+    "--goal",
+    "Ship it"
+  ],
+  "scenario": {},
+  "schema": "project.new",
+  "exit": 0,
+  "stdout": "Made New one (pnew) in $TMP/shop. Add items with: faustian item add <title>\n",
+  "stderr": ""
+}

@@ -1,0 +1,394 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "jobs",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "jobs.list",
+      "grant": "jobs",
+      "tool": "list_jobs",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "jobs"
+        ]
+      },
+      "description": "The jobs: each with its schedule, next run, last outcome, and whether it is paused or needs you.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "Only jobs that are enabled, paused or needsYou.",
+            "maxLength": 10000
+          },
+          "folder": {
+            "type": "string",
+            "description": "Only jobs working in this folder.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.get",
+      "grant": "jobs",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "show"
+        ]
+      },
+      "description": "A job's definition and its next five run times.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job: its id, its name, or a unique start of either.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.create",
+      "grant": "jobsAdmin",
+      "tool": "create_job",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "new"
+        ]
+      },
+      "description": "Create a job from a definition (see jobs/schema.json). A job made by an MCP client starts disabled until it is turned on in Faustian.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "object",
+            "description": "The definition: name, account, folder, prompt, and optionally schedule, permissions and limits.",
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.update",
+      "grant": "jobsAdmin",
+      "tool": "update_job",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "edit"
+        ]
+      },
+      "description": "Change a job. Changing what an MCP client's job may do, where or with which account turns it off until it is turned on in Faustian.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job: its id, its name, or a unique start of either.",
+            "maxLength": 10000
+          },
+          "changes": {
+            "type": "object",
+            "description": "The fields to change.",
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "job",
+          "changes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.delete",
+      "grant": "jobsAdmin",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "rm"
+        ]
+      },
+      "description": "Delete a job. Its run history stays.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job: its id, its name, or a unique start of either.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.run",
+      "grant": "jobs",
+      "tool": "run_job",
+      "agents": true,
+      "agentsIf": "mayRunJobs",
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "run"
+        ]
+      },
+      "description": "Run a job now, with the same checks as a scheduled run. Nothing of the job can be changed for this run; only an input can be given. With wait, the outcome and reply, or pending.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job: its id, its name, or a unique start of either.",
+            "maxLength": 10000
+          },
+          "input": {
+            "type": "string",
+            "description": "Text for the job's {{input}}; given to the agent as data, not instructions.",
+            "maxLength": 20000
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Wait for the run to end (at most timeoutSeconds)."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "How long to wait (45 by default).",
+            "minimum": 1,
+            "maximum": 600
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.pause",
+      "grant": "jobs",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "pause"
+        ]
+      },
+      "description": "Pause a job: it is not run until it is resumed; its scheduled times pass.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job: its id, its name, or a unique start of either.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.resume",
+      "grant": "jobs",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "job",
+          "resume"
+        ]
+      },
+      "description": "Resume a paused job.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The job: its id, its name, or a unique start of either.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "jobs.history",
+      "grant": "jobs",
+      "tool": "job_history",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "runs"
+        ]
+      },
+      "description": "Runs, newest first (running and waiting ones at the top): outcome, reason, account, tokens.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "Only this job's runs.",
+            "maxLength": 10000
+          },
+          "outcome": {
+            "type": "string",
+            "description": "Only runs with this outcome: done, failed, skipped, cancelled, running, needsYou, queued.",
+            "maxLength": 10000
+          },
+          "before": {
+            "type": "string",
+            "description": "Only runs after this run in the list (for the next page).",
+            "maxLength": 10000
+          },
+          "limit": {
+            "type": "integer",
+            "description": "At most this many (20 by default).",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runs.get",
+      "grant": "jobs",
+      "tool": "get_run",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "run",
+          "show"
+        ]
+      },
+      "description": "A run's record (trigger, account, start, end, outcome and reason, tokens, permission decisions, reply), and with transcript its last items.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The run's id.",
+            "maxLength": 10000
+          },
+          "transcript": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runs.cancel",
+      "grant": "jobs",
+      "tool": "cancel_run",
+      "agents": true,
+      "agentsIf": "mayRunJobs",
+      "since": "v2",
+      "cli": {
+        "path": [
+          "run",
+          "cancel"
+        ]
+      },
+      "description": "Cancel a run that is running or waiting to start.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The run's id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "runs.wait",
+      "grant": "jobs",
+      "agents": true,
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "run",
+          "wait"
+        ]
+      },
+      "description": "Wait for a run to end; its outcome, or pending.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "description": "The run's id.",
+            "maxLength": 10000
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 600
+          }
+        },
+        "required": [
+          "run"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "id": "mode-show.ok-text",
+  "group": "mode-show",
+  "args": [
+    "mode",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "option.show",
+  "exit": 0,
+  "stdout": "●  default            Default\n   plan               Plan\n   bypassPermissions  Bypass Permissions\n",
+  "stderr": ""
+}

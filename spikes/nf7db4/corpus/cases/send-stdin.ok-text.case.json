@@ -1,0 +1,15 @@
+{
+  "id": "send-stdin.ok-text",
+  "group": "send-stdin",
+  "args": [
+    "send",
+    "Recep",
+    "-"
+  ],
+  "stdin": "text from standard input\n",
+  "scenario": {},
+  "schema": "send",
+  "exit": 0,
+  "stdout": "",
+  "stderr": "Sent to Deli Recep (delivered).\n"
+}

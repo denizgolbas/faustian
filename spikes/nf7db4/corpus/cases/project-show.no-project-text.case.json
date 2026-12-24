@@ -1,0 +1,14 @@
+{
+  "id": "project-show.no-project-text",
+  "group": "project-show",
+  "args": [
+    "project",
+    "show",
+    "nowhere"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian project: no project named nowhere; see faustian project list\n"
+}

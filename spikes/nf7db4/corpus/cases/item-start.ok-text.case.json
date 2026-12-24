@@ -1,0 +1,17 @@
+{
+  "id": "item-start.ok-text",
+  "group": "item-start",
+  "args": [
+    "item",
+    "start",
+    "2",
+    "--account",
+    "claude/work"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Started 2 on faustian/cart (chat w:c9).\n",
+  "stderr": ""
+}

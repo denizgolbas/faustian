@@ -1,0 +1,14 @@
+{
+  "id": "device-boot.usage-json",
+  "group": "device-boot",
+  "args": [
+    "device",
+    "boot",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"faustian device boot <device>\",\"exit\":2}}\n",
+  "stderr": ""
+}

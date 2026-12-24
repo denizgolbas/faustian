@@ -1,0 +1,194 @@
+name: s8-release
+
+# S8 spike (y92dkr): the Linux and Windows half of the release pipeline (08-deep §3.2).
+# A tag `s8-v<version>` opens a DRAFT release and runs four independent target lanes; each one
+# publishes itself to the test feed when its own smoke test is green. macOS runs in s8-mac.yml
+# and never holds these back. Everything here is throwaway test material: releases stay drafts,
+# and nothing touches the product's tags or releases.
+#
+# Token scope: read-only by default. Only `plan` (opens the draft) and each lane's `publish`
+# job may write, and neither runs third-party code. See s8-target.yml.
+on:
+  push:
+    tags: ["s8-v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/y92dkr
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # open the draft release
+      actions: read     # read this run's start time
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release_id: ${{ steps.v.outputs.release_id }}
+      t0: ${{ steps.v.outputs.t0 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Version and draft release
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#s8-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || { echo "bad tag $GITHUB_REF_NAME"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "release_id=$(ci/release.sh ensure "$GITHUB_REF_NAME")" >>"$GITHUB_OUTPUT"
+          created=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          echo "t0=$(date -u -d "$created" +%s)" >>"$GITHUB_OUTPUT"
+
+  # The client-side verifier, built with a read-only token. Used only by read-only jobs.
+  tool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          cargo test --locked -p s8-rel
+          cargo build --locked --release -p s8-rel
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: s8-rel-tool
+          path: spikes/y92dkr/target/release/s8-rel
+
+  # Licence scan of the whole lockfile (GPUI 0.3.0 tree included): allow-list in deny.toml,
+  # so GPL/AGPL/LGPL-only crates fail. Read-only token, no secret. Advisories are not gated
+  # here (see RAPOR.md §licence): RUSTSEC-2026-0620 hits curve25519-dalek's AVX-512 backend,
+  # which this stable build does not enable.
+  licences:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (licences, bans, sources)
+        run: cargo deny --locked check licenses bans sources
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libfontconfig-dev libfreetype-dev libwayland-dev libxkbcommon-x11-dev libxcb1-dev libx11-xcb-dev
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+
+  linux-x64:
+    needs: plan
+    permissions:
+      contents: write   # the ceiling for the lane; only its `publish` job takes it
+    uses: ./.github/workflows/s8-target.yml
+    with:
+      target: linux-x64
+      triple: x86_64-unknown-linux-gnu
+      os: linux
+      arch: x64
+      build_runner: ubuntu-22.04        # glibc 2.35 floor
+      smoke_runner: ubuntu-24.04
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  linux-arm64:
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/s8-target.yml
+    with:
+      target: linux-arm64
+      triple: aarch64-unknown-linux-gnu
+      os: linux
+      arch: arm64
+      build_runner: ubuntu-22.04-arm
+      smoke_runner: ubuntu-24.04-arm
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  win32-x64:
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/s8-target.yml
+    with:
+      target: win32-x64
+      triple: x86_64-pc-windows-msvc
+      os: windows
+      arch: x64
+      build_runner: windows-2025
+      smoke_runner: windows-2025
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  win32-arm64:
+    needs: plan
+    permissions:
+      contents: write
+    uses: ./.github/workflows/s8-target.yml
+    with:
+      target: win32-arm64
+      triple: aarch64-pc-windows-msvc
+      os: windows
+      arch: arm64
+      build_runner: windows-11-arm
+      smoke_runner: windows-11-arm
+      version: ${{ needs.plan.outputs.version }}
+      tag: ${{ github.ref_name }}
+      release_id: ${{ needs.plan.outputs.release_id }}
+      t0: ${{ needs.plan.outputs.t0 }}
+
+  # Read-only wrap-up: check the published feed with the Rust verifier, print the job times.
+  report:
+    if: always()
+    needs: [tool, linux-x64, linux-arm64, win32-x64, win32-arm64, lint, licences]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: s8-rel-tool
+          path: spikes/y92dkr/tool
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          chmod +x tool/s8-rel
+          { echo "### Queue and run time per job"; ci/times.sh "$GITHUB_RUN_ID"; } >>"$GITHUB_STEP_SUMMARY"
+          ci/feed-check.sh "$PWD/tool/s8-rel" "$GITHUB_REF_NAME" | tee feed.txt
+          { echo "### Test feed"; echo '```'; cat feed.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,14 @@
+{
+  "id": "items.which-project-json",
+  "group": "items",
+  "args": [
+    "items",
+    "--json"
+  ],
+  "cwd": "$TMP/elsewhere",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"which project? The current folder has none; pass --project (one of: Shop, Site)\",\"exit\":2}}\n",
+  "stderr": ""
+}

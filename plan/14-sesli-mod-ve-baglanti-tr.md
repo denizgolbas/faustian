@@ -60,7 +60,7 @@
 | Parça | PC | Telefon |
 |---|---|---|
 | Tetik | Bas-konuş: `global-hotkey` (Wayland'de XDG portalı), kulaklık medya tuşu, AirPods susturma hareketi | Kulaklık tuşu, Live Activity / bildirim düğmesi |
-| Ön işleme | İşletim sisteminin ses işlemesi, WebRTC APM (AEC), `nnnoiseless` (RNNoise); çok gürültülü kipte DeepFilterNet3; Silero VAD; Smart Turn v3.2 | iOS ses işleme birimi + Voice Isolation önerisi; Android `VOICE_COMMUNICATION` |
+| Ön işleme | İşletim sisteminin ses işlemesi, WebRTC APM (AEC); Silero VAD; Smart Turn v3.2. RNNoise (`nnnoiseless`) STT önünde **varsayılan kapalı**: S16'da hiçbir motora kazanç vermedi. DeepFilterNet3 denenmedi | iOS ses işleme birimi + Voice Isolation önerisi; Android `VOICE_COMMUNICATION` |
 | Açık dikte | macOS: Apple `DictationTranscriber` (cihaz üstü tr-TR, ölçüldü). Windows/Linux: whisper.cpp + large-v3-turbo (MIT), Türkçe ince ayarlı model lisansı uygunsa | iOS: `DictationTranscriber` (iPhone'da doğrulanacak). Android: yalnız cihaz üstü tanıma (ML Kit GenAI tr-TR beta ya da `createOnDeviceSpeechRecognizer`) |
 | Kapalı küme | Vosk small-tr gramer kipi (35 MB, Apache-2.0) | Aynı |
 | Terim listesi | `contextualStrings` / whisper `initial_prompt`: ajan adları, proje ve dal adları, merge, commit, push, PR, build, test… + ek normalizasyonu (PR'ı, push'la) | Aynı |
@@ -102,7 +102,7 @@ Değişmeyen sınırlar: ajan sahip kılığına giremez (`voice` rolü süreç 
 | B32 | Söz bitti → sonuç: kapalı küme / gramer komutu / LLM | p95 ≤ 0,8 / ≤ 1,8 / ≤ 3 sn | hedef |
 | B33 | Barge-in: sahip konuşmaya başladı → ses sustu | ≤ 300 ms | hedef |
 | **B34** | Yanlış işlem T2–T3; kaybolan soru; aynı öğe için ses + telefon bildirimi | **0; 0; 0** (T1 ≤ 1/1000) | **G2 kapısı** |
-| B35 | İlk denemede komut başarısı: sessiz / kafe gürültüsü (SNR 5 dB) / bir "tekrar" ile | ≥ %90 / ≥ %75 / ≥ %97 | hedef (P0'da ölçülüp yeniden yazılır) |
+| B35 | İlk denemede başarı, 200 sözlük set (S16), SNR kulaklık mikrofonunda. **B35a cevaplar** (kapalı küme, iki motor kuralı): sessiz / kafe 10 dB / sessizde bir "tekrar" ile. **B35b komutlar**: aynı üç koşul. Kafe 5 dB'de hedef yok: ses kipi kalabalık kipine geçer | a ≥ %95 / ≥ %75 / ≥ %97; b ≥ %85 / ≥ %50 / ≥ %90 | hedef. S16'da yerel yığınla ölçülen (yapay ses): a 94,6 / 73,9 / 95,7; b 71,3 / 35,2 / 73,1; 5 dB'de 35,9 / 9,3. Sahibin kaydıyla yeniden bakılır (`spikes/2f13h8/RAPOR.md`) |
 | B36 | `faustian-voice` beklerken (VAD + Vosk): işlemci / bellek (STT modeli ayrı raporlanır); ses kipi kapalıyken | ≤ %3 bir çekirdek / ≤ 150 MB; 0 | hedef (B13–B14 dışında) |
 | B37 | Telefon ucu: bitti → kulakta ses | p95 ≤ 3,5 sn | G3 kapısı |
 | **B38** | Kopuşta oturum: 30 sn kopuklukta üretilen 500 olay; 4 sn'den kısa kopuşta ekranda iz | **kayıp 0**; iz yok | **G2 kapısı** |

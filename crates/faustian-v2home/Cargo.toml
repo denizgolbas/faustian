@@ -1,0 +1,15 @@
+[package]
+name = "faustian-v2home"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "MIG-0.1 (xbk5ff): the machine-readable inventory of a v2 home (migrate/v2-files.toml) and a generator that builds a v2-shaped home from migrate/v2-fixtures."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"

@@ -1,2 +1,5 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at":"2026-12-24T18:25:07Z","by":"agent Kara Lastik Şükrü","kind":"edit","fields":["status","owner","draft"],"status":"running"}
+{"at":"2026-12-24T18:50:12Z","by":"agent Kara Lastik Şükrü","kind":"edit","fields":["status","pr","acceptance","description"],"status":"toReview"}
+{"at": "2026-12-24T19:56:27Z", "by": "agent Çakır Sefer", "kind": "status", "to": "accepted", "note": "Bağımsız inceleme (Sonnet 5.5) kabul; inceleme sonrası düzeltme dce6736 koordinatörce okundu: durdurulan ayrıştırıcılar tek kalıcı iş parçacığında serbest bırakılıyor (iptal başına iş parçacığı yok, başlatılamazsa panik yok), düğüm bayt aralıkları da taze ayrıştırmayla karşılaştırılıyor. Linux ve Windows CI yeşil, macOS CI hiç koşmadı. Kapsam: kod_text'e bağlı kısım (BufferSnapshot, Patch, çapalar) bu maddede yok. 4 MB tam ayrıştırma sınırı bir öneridir, karar z68jk3'te; NOTICE'e tree-sitter-typescript lisans metni ve ICU/Unicode notu eklenecek. PR #139 birleşti (e767298)."}

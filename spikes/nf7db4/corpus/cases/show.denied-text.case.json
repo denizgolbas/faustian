@@ -1,0 +1,20 @@
+{
+  "id": "show.denied-text",
+  "group": "show",
+  "args": [
+    "show",
+    "Recep"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.read"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian show: not allowed: this needs the control grant\n"
+}

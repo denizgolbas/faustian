@@ -1,0 +1,21 @@
+{
+  "id": "send-wait-permission.ok-json",
+  "group": "send-wait-permission",
+  "args": [
+    "send",
+    "w:c2",
+    "edit",
+    "a.js",
+    "--wait",
+    "--on-permission",
+    "fail",
+    "--timeout",
+    "10",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 6,
+  "stdout": "{\"v\":1,\"event\":\"sent\",\"chat\":\"w:c2\",\"messageId\":\"m1\",\"nickname\":\"Şaşkın Ayşe\",\"status\":\"delivered\",\"state\":\"running\"}\n{\"v\":1,\"event\":\"state\",\"chat\":\"w:c2\",\"state\":\"permission\"}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c2\",\"item\":{\"at\":0,\"kind\":\"user\",\"text\":\"edit a.js\"}}\n{\"v\":1,\"event\":\"item\",\"chat\":\"w:c2\",\"item\":{\"at\":1,\"kind\":\"permission\",\"id\":\"p9\",\"title\":\"Run npm test\",\"detail\":\"npm test\",\"options\":[{\"id\":\"o-once\",\"label\":\"Allow\",\"kind\":\"allow_once\"},{\"id\":\"o-always\",\"label\":\"Always\",\"kind\":\"allow_always\"},{\"id\":\"o-no\",\"label\":\"Reject\",\"kind\":\"reject_once\"}],\"decision\":null}}\n{\"v\":1,\"event\":\"permission\",\"chat\":\"w:c2\",\"permission\":{\"at\":1,\"kind\":\"permission\",\"id\":\"p9\",\"title\":\"Run npm test\",\"detail\":\"npm test\",\"options\":[{\"id\":\"o-once\",\"label\":\"Allow\",\"kind\":\"allow_once\"},{\"id\":\"o-always\",\"label\":\"Always\",\"kind\":\"allow_always\"},{\"id\":\"o-no\",\"label\":\"Reject\",\"kind\":\"reject_once\"}],\"decision\":null}}\n{\"v\":1,\"event\":\"permission\",\"chat\":\"w:c2\",\"permission\":{\"at\":1,\"kind\":\"permission\",\"id\":\"p9\",\"title\":\"Run npm test\",\"detail\":\"npm test\",\"options\":[{\"id\":\"o-once\",\"label\":\"Allow\",\"kind\":\"allow_once\"},{\"id\":\"o-always\",\"label\":\"Always\",\"kind\":\"allow_always\"},{\"id\":\"o-no\",\"label\":\"Reject\",\"kind\":\"reject_once\"}],\"decision\":null}}\n{\"v\":1,\"ok\":false,\"error\":{\"code\":\"permission\",\"message\":\"Şaşkın Ayşe is waiting for permission: Run npm test\",\"exit\":6,\"card\":{\"at\":1,\"kind\":\"permission\",\"id\":\"p9\",\"title\":\"Run npm test\",\"detail\":\"npm test\",\"options\":[{\"id\":\"o-once\",\"label\":\"Allow\",\"kind\":\"allow_once\"},{\"id\":\"o-always\",\"label\":\"Always\",\"kind\":\"allow_always\"},{\"id\":\"o-no\",\"label\":\"Reject\",\"kind\":\"reject_once\"}],\"decision\":null}}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,15 @@
+{
+  "id": "auto-approve-off.usage-json",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "maybe",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"auto-approve takes on or off\",\"exit\":2}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,15 @@
+{
+  "id": "show-last.ok-text",
+  "group": "show-last",
+  "args": [
+    "show",
+    "Recep",
+    "--last",
+    "1"
+  ],
+  "scenario": {},
+  "schema": "show",
+  "exit": 0,
+  "stdout": "(2 earlier items; --last N shows more)\n• Read a.js · done\n  /p/proj/a.js\n[idle]\n",
+  "stderr": ""
+}

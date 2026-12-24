@@ -1,0 +1,12 @@
+{
+  "id": "jobs.ok-text",
+  "group": "jobs",
+  "args": [
+    "jobs"
+  ],
+  "scenario": {},
+  "schema": "jobs",
+  "exit": 0,
+  "stdout": "JOB            ID  SCHEDULE              NEXT                    LAST\nNightly tests  j1  every night at 03:00  12/24/2026, 1:00:00 PM  done\n",
+  "stderr": ""
+}

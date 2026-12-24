@@ -1,0 +1,4 @@
+[Desktop Entry]
+Name=Faustian
+Exec=%h/.local/share/faustian/faustian
+Type=Application

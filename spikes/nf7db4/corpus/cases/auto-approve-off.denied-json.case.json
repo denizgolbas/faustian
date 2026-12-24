@@ -1,0 +1,22 @@
+{
+  "id": "auto-approve-off.denied-json",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "off",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.autoApprove"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-allowed\",\"message\":\"not allowed: this needs the control grant\",\"exit\":5}}\n",
+  "stderr": ""
+}

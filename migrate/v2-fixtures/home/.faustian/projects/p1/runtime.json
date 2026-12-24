@@ -1,0 +1,11 @@
+{
+  "folder": "~/work/demo-repo",
+  "items": {
+    "a1b2c3": {
+      "account": "claude-work",
+      "chat": "s1",
+      "worktree": "",
+      "question": ""
+    }
+  }
+}

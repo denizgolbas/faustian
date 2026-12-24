@@ -1,0 +1,16 @@
+{
+  "id": "devices-booted.ok-json",
+  "group": "devices-booted",
+  "args": [
+    "devices",
+    "--booted",
+    "--platform",
+    "ios",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "devices",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"devices\":[{\"id\":\"UDID-1\",\"udid\":\"UDID-1\",\"name\":\"iPhone 17\",\"platform\":\"ios\",\"runtime\":\"iOS 26.5\",\"state\":\"shutdown\",\"bootedByUs\":false}]}\n",
+  "stderr": ""
+}

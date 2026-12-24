@@ -1,0 +1,15 @@
+{
+  "id": "chats-empty.ok-json",
+  "group": "chats-empty",
+  "args": [
+    "chats",
+    "--json"
+  ],
+  "scenario": {
+    "emptyChats": true
+  },
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chats\":[]}\n",
+  "stderr": ""
+}

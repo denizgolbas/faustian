@@ -1,0 +1,15 @@
+{
+  "id": "close.not-running-text",
+  "group": "close",
+  "args": [
+    "close",
+    "Recep"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian close: Faustian is not running. Start it, or pass --launch.\n"
+}

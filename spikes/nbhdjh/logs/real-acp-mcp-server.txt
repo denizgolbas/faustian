@@ -1,0 +1,53 @@
+oracle: hub=node mcp=~/Projects/faustian-v3/.worktrees/nbhdjh/spikes/nbhdjh/mcp/target/debug/faustian-mcp args="stdio --via=acp" (1 files)
+
+=== mcp-server.test.js
+PASS initialize answers without the hub 
+PASS an agent is shown its tools without the hub 
+PASS with Faustian closed, every tool answers "Faustian is not running" 
+PASS an older version is spoken when asked 
+PASS no outputSchema for a version before structured results 
+PASS no structuredContent before 2025-06-18 
+PASS an unknown version gets the newest 
+PASS tools have input and output schemas from the ops table 
+PASS send_message requires chat and text, limits timeoutSeconds 
+PASS ping 
+PASS an unknown method is an error 
+PASS an unknown tool is an error 
+PASS a broken line is a parse error 
+PASS the tool names match the ops table 
+PASS an agent sees its tools and the browser's, never answer_permission 
+PASS with agentsMayCreate on, an agent also sees create_project 
+PASS create_project requires folder and title, and says where an agent may create one 
+PASS with it off, not 
+PASS list_accounts: an account's plan and limits, a model's own limit kept apart 
+PASS list_accounts: an account not read yet has no limits 
+PASS list_accounts: never the email, the sign-in or a folder 
+PASS list_chats gives structured content with you and canMessage 
+PASS and the same as text for clients that read text only 
+PASS an agent calling answer_permission anyway is refused 
+PASS arguments out of range are refused with the reason 
+PASS no token: every tool says to connect the client 
+PASS an unknown token: not connected 
+PASS an unknown token is shown the default tools 
+PASS a client is added and its token given once 
+PASS a client with the default grants sees read and message tools 
+PASS a tool of a grant that is off is refused when called anyway 
+PASS the hub keeps only a hash of the token, owner-only 
+PASS a grant turned on shows its tools 
+PASS an outside client never sees create_project, whatever its grants 
+PASS with a chat token and a client token, the server acts as the chat 
+PASS ...and never offers answer_permission 
+PASS a closed chat's token is refused 
+PASS ~/.faustian/bin/faustian-mcp runs this Node with the server, owner-only 
+PASS the stable command starts the server 
+PASS no token in the hub log 
+PASS no token in the window log 
+PASS no token on any server's error output 
+
+mcp server: 42 passed, 0 failed
+
+=== summary
+ok   mcp-server.test.js: 42 passed, 0 failed, exit 0, 2s
+oracle: redirected spawns: hub 0, mcp 9
+oracle: serve processes: 1 in 1 data roots (one at a time per root: mcp.lock); sessions per serve: 8
+oracle: traffic by transport: stdio sessions 0, HTTP requests 0, ACP frames 47

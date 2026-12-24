@@ -1,0 +1,14 @@
+{
+  "id": "allow-always.ok-text",
+  "group": "allow-always",
+  "args": [
+    "allow",
+    "Can",
+    "--always"
+  ],
+  "scenario": {},
+  "schema": "answer",
+  "exit": 0,
+  "stdout": "Bekleyen Can: Run npm test · Always\n",
+  "stderr": ""
+}

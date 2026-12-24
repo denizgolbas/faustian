@@ -1,0 +1,14 @@
+{
+  "id": "job-show.usage-sub-text",
+  "group": "job-show",
+  "args": [
+    "job",
+    "frob",
+    "j1"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian job: faustian job show|run|pause|resume|new|edit|rm <job>\n"
+}

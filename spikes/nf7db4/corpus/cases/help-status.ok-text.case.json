@@ -1,0 +1,13 @@
+{
+  "id": "help-status.ok-text",
+  "group": "help-status",
+  "args": [
+    "help",
+    "status"
+  ],
+  "scenario": {},
+  "schema": "help",
+  "exit": 0,
+  "stdout": "faustian status\n  Whether Faustian runs: its windows, and whether phone access is on.\n\nFor every command:\n  --json              print JSON for scripts: one document, or one object per line for follow and --wait\n  --launch            start Faustian when it is not running (or FAUSTIAN_LAUNCH=1)\n  --launch-timeout N  seconds to wait for Faustian to start (30)\n  --help              this help\n  --yes               confirm without asking (automatic modes, automatic approval, deleting)\n  --color             colours even when not on a terminal\n  --no-color          no colours (or NO_COLOR)\n  --machine X         another computer linked to this one (-m, or FAUSTIAN_MACHINE)\n",
+  "stderr": ""
+}

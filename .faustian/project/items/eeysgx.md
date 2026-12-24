@@ -43,3 +43,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] REL-1.8: The `deltas` job publishes deltas below 60% of full for the last 2 versions. The client uses a delta when the installed manifest matches and falls back to full on any mismatch (tamper test).
+
+- **wbs1te incelemesinden şart (24 Aralık 2026):** delta uygulama sembolik bağ üzerinden yazmamalı (hedef yolun her parçası denetlenir), ve delta arşivi imzalı feed ile bağlanmalı (feed, delta dosyasının özetini taşır; özet tutmayan delta uygulanmaz). Ayrıntı: PR #122 inceleme yorumu.

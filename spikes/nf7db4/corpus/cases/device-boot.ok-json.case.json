@@ -1,0 +1,15 @@
+{
+  "id": "device-boot.ok-json",
+  "group": "device-boot",
+  "args": [
+    "device",
+    "boot",
+    "iPhone 17",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "device",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"device\":{\"id\":\"UDID-1\",\"udid\":\"UDID-1\",\"name\":\"iPhone 17\",\"platform\":\"ios\",\"runtime\":\"iOS 26.5\",\"state\":\"booted\",\"bootedByUs\":false}}\n",
+  "stderr": ""
+}

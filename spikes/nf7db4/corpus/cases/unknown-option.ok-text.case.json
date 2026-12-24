@@ -1,0 +1,13 @@
+{
+  "id": "unknown-option.ok-text",
+  "group": "unknown-option",
+  "args": [
+    "chats",
+    "--frob"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian chats: unknown option --frob\n"
+}

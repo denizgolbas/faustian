@@ -1,0 +1,22 @@
+{
+  "id": "device-boot.denied-json",
+  "group": "device-boot",
+  "args": [
+    "device",
+    "boot",
+    "iPhone 17",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "device.boot"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-allowed\",\"message\":\"not allowed: this needs the control grant\",\"exit\":5}}\n",
+  "stderr": ""
+}

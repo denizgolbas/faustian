@@ -1,0 +1,17 @@
+{
+  "v": 1,
+  "id": "morning",
+  "name": "Morning review",
+  "account": "claude-work",
+  "folder": "~/work/demo-repo",
+  "prompt": "Review yesterday's commits.",
+  "schedule": {
+    "cron": "0 9 * * *"
+  },
+  "permissions": {
+    "allow": [
+      "read"
+    ],
+    "otherwise": "reject"
+  }
+}

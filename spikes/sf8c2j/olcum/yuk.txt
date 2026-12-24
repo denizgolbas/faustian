@@ -1,0 +1,4 @@
+17:57:13 basla example https://example.com/ yuk: { 109.75 125.36 151.95 }
+17:57:46 bitti example
+17:57:46 basla wiki https://en.wikipedia.org/wiki/Chromium_(web_browser) yuk: { 108.42 123.52 150.35 }
+17:58:29 bitti wiki

@@ -1,0 +1,14 @@
+{
+  "id": "auto-approve-off.no-chat-text",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Nobody",
+    "off"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian auto-approve: no chat named Nobody\n"
+}

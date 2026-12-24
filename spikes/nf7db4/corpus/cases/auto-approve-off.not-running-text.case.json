@@ -1,0 +1,16 @@
+{
+  "id": "auto-approve-off.not-running-text",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "off"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian auto-approve: Faustian is not running. Start it, or pass --launch.\n"
+}

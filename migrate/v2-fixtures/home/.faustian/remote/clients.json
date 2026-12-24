@@ -1,0 +1,10 @@
+[
+  {
+    "id": "k1",
+    "name": "Fixture client",
+    "hash": "FIXTURE-HASH",
+    "grants": [
+      "read"
+    ]
+  }
+]

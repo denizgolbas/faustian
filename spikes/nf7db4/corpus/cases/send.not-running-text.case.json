@@ -1,0 +1,17 @@
+{
+  "id": "send.not-running-text",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian send: Faustian is not running. Start it, or pass --launch.\n"
+}

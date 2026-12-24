@@ -1,0 +1,16 @@
+{
+  "id": "machine-add.ok-json",
+  "group": "machine-add",
+  "args": [
+    "machine",
+    "add",
+    "faustian-pair:abc#def",
+    "--yes",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"machine\":{\"id\":\"mdesktop001\",\"name\":\"Desktop\",\"online\":true,\"lastSeen\":1798113600000,\"canThere\":\"steer\",\"canHere\":\"see\"}}\n",
+  "stderr": ""
+}

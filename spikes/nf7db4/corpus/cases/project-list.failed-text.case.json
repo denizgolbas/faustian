@@ -1,0 +1,20 @@
+{
+  "id": "project-list.failed-text",
+  "group": "project-list",
+  "args": [
+    "project",
+    "list"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "project.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian project: the thing broke in the hub\n"
+}

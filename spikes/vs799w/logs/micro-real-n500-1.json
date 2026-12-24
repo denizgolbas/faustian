@@ -1,0 +1,111 @@
+{
+ "items": 2074,
+ "node": "v24.18.0",
+ "cpu": "Apple M5",
+ "loadavg": [
+  9.36767578125,
+  10.34375,
+  12.89501953125
+ ],
+ "storeBuildMs": 0.2,
+ "subscribe": {
+  "first": {
+   "wallMs": 3.6,
+   "cpuMs": 4.9
+  },
+  "wallMs": {
+   "p50": 1.2,
+   "p95": 2.2,
+   "max": 14.3
+  },
+  "cpuMs": {
+   "p50": 1.2,
+   "p95": 2.1,
+   "max": 24.6
+  },
+  "size": {
+   "rawKB": 84.7,
+   "deflatedKB": 27.5,
+   "items": 50,
+   "schema": "valid"
+  }
+ },
+ "subscribeFresh": {
+  "first": {
+   "wallMs": 1.6,
+   "cpuMs": 1.7
+  },
+  "wallMs": {
+   "p50": 1.4,
+   "p95": 3,
+   "max": 7.7
+  },
+  "cpuMs": {
+   "p50": 1.4,
+   "p95": 2.6,
+   "max": 15.3
+  }
+ },
+ "page": {
+  "first": {
+   "wallMs": 2.2,
+   "cpuMs": 2.5
+  },
+  "wallMs": {
+   "p50": 2.3,
+   "p95": 4,
+   "max": 8.5
+  },
+  "cpuMs": {
+   "p50": 2.1,
+   "p95": 3.3,
+   "max": 13.4
+  },
+  "size": {
+   "rawKB": 137.7,
+   "deflatedKB": 42.4,
+   "items": 100,
+   "schema": "valid"
+  }
+ },
+ "body": {
+  "first": {
+   "wallMs": 1.5,
+   "cpuMs": 0.8
+  },
+  "wallMs": {
+   "p50": 0.3,
+   "p95": 1.2,
+   "max": 18.5
+  },
+  "cpuMs": {
+   "p50": 0.3,
+   "p95": 0.7,
+   "max": 12.6
+  },
+  "size": {
+   "rawKB": 54.1,
+   "deflatedKB": 3.9,
+   "schema": "valid"
+  }
+ },
+ "stream": {
+  "textChars": 20000,
+  "rounds": 200,
+  "v2": {
+   "rawKB": 17801.8,
+   "wireKB": 11346.8,
+   "perTextChar": 581
+  },
+  "v3": {
+   "rawKB": 50,
+   "perTextChar": 2.6
+  },
+  "orderKB": 79
+ },
+ "loadavgAfter": [
+  9.36767578125,
+  10.34375,
+  12.89501953125
+ ]
+}

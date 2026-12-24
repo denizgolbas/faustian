@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.faustian.listen</string>
+<key>CFBundleName</key><string>faustian-listen</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Faustian voice mode listens only while you hold the talk key.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Faustian voice mode turns your short spoken answers into text on this Mac.</string>
+</dict></plist>

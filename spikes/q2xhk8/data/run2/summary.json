@@ -1,0 +1,68 @@
+{
+  "pairs": 15,
+  "pairs_connected": 15,
+  "pairs_direct": 15,
+  "dials": 30,
+  "dials_direct": 30,
+  "dials_peer_absent": 12,
+  "connect_ms_p50": 398.7003615,
+  "connect_ms_p95": 466.71662999999995,
+  "time_to_direct_ms_p50": 142.9627085,
+  "time_to_direct_ms_p95": 187.97201559999996,
+  "nodes": {
+    "arm": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "u1": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "u2": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://usw1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "u3": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://use1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "w1": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://usw1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    },
+    "w2": {
+      "udp_v4": true,
+      "udp_v6": false,
+      "mapping_varies_v4": false,
+      "mapping_varies_v6": null,
+      "preferred_relay": "https://usw1-1.relay.n0.iroh.link./",
+      "captive_portal": null,
+      "direct_addrs": 3
+    }
+  }
+}

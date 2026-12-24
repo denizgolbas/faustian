@@ -1,0 +1,15 @@
+PASS refuses the real home itself
+PASS refuses the real .faustian
+PASS refuses a folder inside the real .faustian
+PASS refuses one that does not exist yet, inside the real .faustian
+PASS refuses a folder that contains the real home
+PASS refuses the parent of the real home, written with ..
+PASS refuses empty
+PASS refuses a folder outside the temp dirs
+PASS refuses the temp root itself
+PASS refuses a symlink to the real home
+PASS refuses a path through a symlink into the real .faustian
+PASS refuses a symlink to a folder that contains the real home
+PASS accepts a new folder under the temp dir
+PASS makeScratchHome makes a folder under the temp dir
+RESULT guard ok

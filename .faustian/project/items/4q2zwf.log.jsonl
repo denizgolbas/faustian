@@ -1,3 +1,7 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","reviewAccount","description"]}
+{"at":"2026-12-24T16:01:30Z","by":"agent 4q2zwf-windows","kind":"status","from":"todo","to":"running"}
+{"at":"2026-12-24T16:42:04Z","by":"agent 4q2zwf-windows","kind":"status","from":"running","to":"toReview","note":"v3 duraklatıldı; taslak PR #127 (base v3); kabul açık: Windows'ta hiç koşmadı, ölçek ve gecikme ölçülmedi"}
+{"at":"2026-12-24T17:08:26Z","by":"agent 4q2zwf-windows","kind":"status","from":"toReview","to":"running","note":"v3 devam ediyor; CI izleniyor, Windows ölçümleri alınacak"}
+{"at":"2026-12-24T18:10:58Z","by":"agent 4q2zwf-windows","kind":"status","from":"running","to":"toReview","note":"PR #127 taslaktan çıktı; Windows ölçümleri raporda; kabul kutusu gözden geçirene bırakıldı (ölçek karşılandı, gecikme p95'te karşılandı, en yüksek değer 8 koşunun 2'sinde aştı)"}

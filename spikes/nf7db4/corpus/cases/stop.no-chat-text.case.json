@@ -1,0 +1,13 @@
+{
+  "id": "stop.no-chat-text",
+  "group": "stop",
+  "args": [
+    "stop",
+    "Nobody"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian stop: no chat named Nobody\n"
+}

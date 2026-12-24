@@ -1,0 +1,14 @@
+{
+  "id": "decide.usage-no-flags-json",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"decide needs --card and --option\",\"exit\":2}}\n",
+  "stderr": ""
+}

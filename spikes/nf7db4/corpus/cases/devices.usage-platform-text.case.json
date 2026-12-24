@@ -1,0 +1,14 @@
+{
+  "id": "devices.usage-platform-text",
+  "group": "devices",
+  "args": [
+    "devices",
+    "--platform",
+    "palm"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian devices: --platform takes ios or android\n"
+}

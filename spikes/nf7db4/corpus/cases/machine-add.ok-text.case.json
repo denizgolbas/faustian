@@ -1,0 +1,15 @@
+{
+  "id": "machine-add.ok-text",
+  "group": "machine-add",
+  "args": [
+    "machine",
+    "add",
+    "faustian-pair:abc#def",
+    "--yes"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Paired with Desktop.\n",
+  "stderr": "Pairing with the other computer…\n"
+}

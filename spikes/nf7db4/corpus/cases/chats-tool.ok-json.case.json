@@ -1,0 +1,15 @@
+{
+  "id": "chats-tool.ok-json",
+  "group": "chats-tool",
+  "args": [
+    "chats",
+    "--tool",
+    "codex",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "chats",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chats\":[]}\n",
+  "stderr": ""
+}

@@ -1,0 +1,20 @@
+{
+  "id": "allow.denied-text",
+  "group": "allow",
+  "args": [
+    "allow",
+    "Can"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "permission.answer"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian allow: not allowed: this needs the control grant\n"
+}

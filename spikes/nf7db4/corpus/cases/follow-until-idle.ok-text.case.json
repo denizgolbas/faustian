@@ -1,0 +1,20 @@
+{
+  "id": "follow-until-idle.ok-text",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "Recep",
+    "--until",
+    "idle"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": null,
+  "exit": 0,
+  "stdout": "› earlier question\nDeli Recep: earlier answer\n• Read a.js · done\n  /p/proj/a.js\n[working]\nDeli Recep: Working on it, done.\n[idle]\n",
+  "stderr": ""
+}
