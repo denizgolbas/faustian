@@ -264,3 +264,115 @@ fn replaced_file_is_reopened() {
     assert_eq!(f.refresh().unwrap(), Change::Replaced);
     assert_eq!(f.first_lines(10).unwrap(), vec!["new 1".to_string()]);
 }
+
+// --- the file changes under the viewer without refresh() (review of PR #137) ----------------
+
+fn append(path: &Path, data: &[u8]) {
+    OpenOptions::new()
+        .append(true)
+        .open(path)
+        .unwrap()
+        .write_all(data)
+        .unwrap();
+}
+
+#[test]
+fn growth_after_reading_the_tail_is_seen_without_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("f.log");
+    // Smaller than one block, so the tail block is short when first read.
+    write(&p, b"one\ntwo\n");
+    let f = BigFile::open(&p).unwrap();
+    assert_eq!(f.last_lines(2).unwrap(), vec!["one", "two"]);
+    append(&p, b"three\nfour\n");
+    assert_eq!(f.last_lines(2).unwrap(), vec!["three", "four"]);
+    assert_eq!(
+        f.first_lines(10).unwrap(),
+        vec!["one", "two", "three", "four"]
+    );
+
+    // Same at a block edge: a full block followed by a short one that grows.
+    let mut big = vec![b'a'; kod_bigfile::BLOCK - 1];
+    big.push(b'\n');
+    big.extend_from_slice(b"x\n");
+    write(&p, &big);
+    let f = BigFile::open(&p).unwrap();
+    assert_eq!(f.last_lines(1).unwrap(), vec!["x"]);
+    append(&p, b"y\n");
+    assert_eq!(f.last_lines(1).unwrap(), vec!["y"]);
+}
+
+#[test]
+fn rewrite_after_reading_the_middle_is_seen_without_refresh() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("f.log");
+    let line = |tag: &str, i: usize| format!("{tag} {i:08}\n");
+    let old: String = (0..300_000).map(|i| line("old", i)).collect();
+    write(&p, old.as_bytes());
+    let f = BigFile::open(&p).unwrap();
+    let mid = old.len() as u64 / 2;
+    let before = f.read_cached(mid, 4096).unwrap();
+    assert_eq!(
+        &before[..],
+        &old.as_bytes()[mid as usize..mid as usize + 4096]
+    );
+
+    // Log rewritten in place: cut to a third, then new text past the old middle.
+    let cut = old.len() / 3;
+    OpenOptions::new()
+        .write(true)
+        .open(&p)
+        .unwrap()
+        .set_len(cut as u64)
+        .unwrap();
+    let new: String = (0..200_000).map(|i| line("new", i)).collect();
+    append(&p, new.as_bytes());
+    let now = std::fs::read(&p).unwrap();
+    let after = f.read_cached(mid, 4096).unwrap();
+    assert_eq!(&after[..], &now[mid as usize..mid as usize + 4096]);
+
+    // And cut below the middle: nothing old comes back.
+    OpenOptions::new()
+        .write(true)
+        .open(&p)
+        .unwrap()
+        .set_len(cut as u64)
+        .unwrap();
+    assert!(f.read_cached(mid, 4096).unwrap().is_empty());
+}
+
+#[test]
+fn cache_never_exceeds_its_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("f.bin");
+    let blocks = kod_bigfile::CACHE_CAP_BYTES / kod_bigfile::BLOCK + 100;
+    write(&p, &vec![b'z'; blocks * kod_bigfile::BLOCK]);
+    let f = BigFile::open(&p).unwrap();
+    for i in 0..blocks as u64 {
+        // Odd sizes and offsets that straddle two blocks.
+        f.read_cached(i * kod_bigfile::BLOCK as u64 + 100, kod_bigfile::BLOCK)
+            .unwrap();
+        assert!(
+            f.cache_bytes() <= kod_bigfile::CACHE_CAP_BYTES,
+            "after block {i}"
+        );
+    }
+    assert!(f.cache_bytes() >= kod_bigfile::CACHE_CAP_BYTES - kod_bigfile::BLOCK);
+}
+
+#[test]
+fn allocation_sizes_are_capped() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("f.txt");
+    write(&p, b"short file\n");
+    let f = BigFile::open(&p).unwrap();
+    // A huge len allocates only what the file holds.
+    let got = f.read_cached(0, usize::MAX).unwrap();
+    assert_eq!(got, b"short file\n");
+    assert!(got.capacity() <= 11);
+    assert!(f.read_cached(1 << 40, usize::MAX).unwrap().is_empty());
+    // A needle over MAX_NEEDLE is refused, not allocated per worker.
+    let long = vec![b'a'; kod_bigfile::MAX_NEEDLE + 1];
+    let r = search(&p, 11, &long, 4, &CancelFlag::default(), &AtomicU64::new(0));
+    assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::InvalidInput);
+}

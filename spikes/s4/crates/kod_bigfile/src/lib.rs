@@ -34,8 +34,13 @@ pub const SCAN_CHUNK: usize = 4 << 20;
 pub const INDEX_STRIDE: u64 = 1024;
 /// Lines longer than this are cut to this many bytes for display.
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
+/// Largest single `read_cached` (longer requests are cut): bounds the allocation a caller's
+/// `len` can cause.
+pub const MAX_READ: usize = 16 << 20;
+/// Longest search needle: each worker's buffer is `SCAN_CHUNK + needle.len() - 1`.
+pub const MAX_NEEDLE: usize = 64 * 1024;
 /// `last_lines` gives up after scanning this many bytes backwards.
-const MAX_BACKWARD_SCAN: u64 = 16 << 20;
+const MAX_BACKWARD_SCAN: u64 = (MAX_READ - BLOCK) as u64;
 
 // ---------------------------------------------------------------------------------------------
 // ByteSource
@@ -73,6 +78,15 @@ impl PreadSource {
         // truncate, rename or delete the file while we hold it.
         Ok(Self {
             file: File::open(path)?,
+        })
+    }
+
+    /// Length and modification time: what the cache checks to notice a changed file.
+    fn stamp(&self) -> io::Result<Stamp> {
+        let m = self.file.metadata()?;
+        Ok(Stamp {
+            len: m.len(),
+            modified: m.modified().ok(),
         })
     }
 
@@ -130,14 +144,26 @@ fn identity_of(m: &std::fs::Metadata) -> io::Result<FileIdentity> {
     }
 }
 
+/// What the block cache was filled against. Same-size in-place rewrites within the file
+/// system's mtime resolution are not detected (see RAPOR.md, known limits).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Block cache
 // ---------------------------------------------------------------------------------------------
 
+/// Holds full 64 KB blocks only: a short block (the file's last) is returned but never kept, so
+/// growth shows on the next read. Every read first compares the file's `Stamp` with the one the
+/// blocks were read under and drops them all if it changed.
 struct BlockCache {
     blocks: HashMap<u64, (Arc<[u8]>, u64)>,
     tick: u64,
     cap: usize,
+    stamp: Option<Stamp>,
 }
 
 impl BlockCache {
@@ -146,6 +172,7 @@ impl BlockCache {
             blocks: HashMap::new(),
             tick: 0,
             cap: (cap_bytes / BLOCK).max(1),
+            stamp: None,
         }
     }
 
@@ -160,6 +187,9 @@ impl BlockCache {
         let n = src.read_at(index * BLOCK as u64, &mut buf)?;
         buf.truncate(n);
         let block: Arc<[u8]> = buf.into();
+        if n < BLOCK {
+            return Ok(block); // the end of the file can still move: never cache it
+        }
         if self.blocks.len() >= self.cap {
             // 256 entries at most: a linear scan for the oldest is cheaper than a linked list.
             if let Some(oldest) = self
@@ -173,6 +203,14 @@ impl BlockCache {
         }
         self.blocks.insert(index, (block.clone(), tick));
         Ok(block)
+    }
+
+    /// Drops every block if the file changed since they were read.
+    fn validate(&mut self, now: Stamp) {
+        if self.stamp != Some(now) {
+            self.blocks.clear();
+            self.stamp = Some(now);
+        }
     }
 
     fn bytes(&self) -> usize {
@@ -398,7 +436,8 @@ pub struct SearchResult {
 pub const SEARCH_KEEP: usize = 1000;
 
 /// Literal search over the whole file, in parallel chunks with `needle.len() - 1` bytes of
-/// overlap so matches across a chunk edge are found once.
+/// overlap so matches across a chunk edge are found once. A needle over `MAX_NEEDLE` bytes is
+/// refused (`InvalidInput`), so a worker buffer is at most `SCAN_CHUNK + MAX_NEEDLE - 1`.
 pub fn search(
     path: &Path,
     total: u64,
@@ -409,6 +448,12 @@ pub fn search(
 ) -> io::Result<Result<SearchResult, Cancelled>> {
     if needle.is_empty() {
         return Ok(Ok(SearchResult::default()));
+    }
+    if needle.len() > MAX_NEEDLE {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "search text longer than MAX_NEEDLE",
+        ));
     }
     let finder = memchr::memmem::Finder::new(needle);
     let per = |start: u64, data: &[u8], body: usize| {
@@ -524,10 +569,16 @@ impl BigFile {
         self.cache.lock().unwrap().bytes()
     }
 
-    /// Reads `[offset, offset + len)` through the block cache; short at EOF.
+    /// Reads `[offset, offset + len)` through the block cache; short at EOF. `len` is cut to
+    /// `MAX_READ` and the allocation to what the file still holds.
     pub fn read_cached(&self, offset: u64, len: usize) -> io::Result<Vec<u8>> {
+        let now = self.src.stamp()?;
+        let len = len
+            .min(MAX_READ)
+            .min(now.len.saturating_sub(offset) as usize);
         let mut out = Vec::with_capacity(len);
         let mut cache = self.cache.lock().unwrap();
+        cache.validate(now);
         let mut pos = offset;
         while out.len() < len {
             let bi = pos / BLOCK as u64;

@@ -108,6 +108,30 @@ büyük olasılıkla ayırıcının bıraktığı tamponları hemen geri vermeme
 iş parçacıkları arasında yeniden kullanılarak ya da 1 MB'lık parçalarla düşürülebilir; bütçe
 için gerekmiyor.
 
+## İnceleme sonrası düzeltme (PR #137 incelemesi)
+
+- **Eski önbellek:** önbellek eskiden yalnız `refresh()` ile temizleniyordu. Dosya büyüdüğünde
+  sondaki kısa blok, kesilip yeniden yazıldığında da eski bloklar dönüyordu. Çökme yoktu, ama
+  yanlış metin gösteriliyordu. Şimdi:
+  - Her `read_cached` önce dosyanın boyunu ve değişme zamanını (`fstat`, üç işletim sisteminde de
+    ucuz) önbelleğin doldurulduğu andakiyle karşılaştırıyor; fark varsa bütün bloklar atılıyor.
+  - Kısa blok (dosyanın son bloğu) hiç önbelleğe girmiyor.
+  - Testler: kuyruğu okuduktan sonra büyüme (blok sınırında da), ortayı okuduktan sonra kesip
+    yeniden yazma, ortanın altına kesme. Hiçbirinde `refresh()` çağrılmıyor. İkisi eski kodda
+    başarısızdı, şimdi geçiyor.
+- **Bilinen sınır:** boyu değişmeyen ve değişme zamanı dosya sisteminin çözünürlüğü içinde kalan
+  yerinde yeniden yazma fark edilmez. APFS, ext4 ve NTFS'te çözünürlük ns ile 100 ns arası; FAT ve
+  bazı ağ dosya sistemlerinde 1–2 s. Satır dizini de dosya değişince bayatlar: baytlar artık hep
+  güncel, ama satır numaraları `refresh()` + yeniden dizine kadar eski dizine göre. İzleyici
+  (ED-M1-21) değişikliği görünce zaten `refresh()` çağıracak.
+- **Önbellek sınırı:** 356 farklı blok okunan bir testte önbellek hiçbir an 16 MB'ı aşmıyor.
+- **Girdiye bağlı ayırma boyları:** `read_cached(len)` en çok `MAX_READ` = 16 MB ayırır ve dosyada
+  kalan kadarıyla sınırlanır. `last_lines` geriye en çok 16 MB − 64 KB tarar. Arama metni en çok
+  `MAX_NEEDLE` = 64 KB olabilir (daha uzunu `InvalidInput` ile reddedilir); bu yüzden iş parçacığı
+  başına tampon en çok 4 MB + 64 KB.
+- **Yeniden ölçülmedi:** her okumaya bir `fstat` eklendi. 1 GB sondası bu makinede yeniden
+  koşulmadı (koordinatör kararı). Yukarıdaki tablolar düzeltmeden önceki koddan.
+
 ## Bilerek yapılmayanlar (ED-M1-21'e kalanlar)
 
 - Büyüyen dosyayı izleme ("follow"): `refresh()` büyümeyi bildiriyor (`Grew`) ama dizini son
