@@ -120,7 +120,9 @@ jobs:
             echo "seconds: $FUZZ_SECONDS"
           } | tee "$log"
           set -o pipefail
-          cargo "+$FUZZ_TOOLCHAIN" fuzz run rope_edits -- \
+          # The prebuilt cargo-fuzz is a musl binary and would build for musl, where the
+          # sanitizer does not link; name the runner's own target.
+          cargo "+$FUZZ_TOOLCHAIN" fuzz run --target x86_64-unknown-linux-gnu rope_edits -- \
             "-max_total_time=$FUZZ_SECONDS" -max_len=512 -print_final_stats=1 2>&1 \
             | grep -Ev '^#[0-9]+[[:space:]]+(NEW|REDUCE|RELOAD)' | tee -a "$log"
           {
