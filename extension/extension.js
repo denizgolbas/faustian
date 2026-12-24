@@ -2552,7 +2552,7 @@ function shellSummary() {
       resumable: !!ss.sessionId,
       // Why a chat stopped (the agent's process ended or could not start): its last notice.
       failure: ss.state === 'failed' ? String(([...ss.items].reverse().find((i) => i.kind === 'notice') || {}).text || '').slice(0, 200) : null,
-      tool: ss.account.tool, account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
+      tool: ss.account.tool, logo: require('./vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
       project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
@@ -2848,7 +2848,7 @@ function registerShellPages(context) {
   const notes = new NotesPage({
     accounts: () => loadAccounts(),
     chats: () => [...open.values()].map(({ session: ss }) => ({
-      id: ss.id, name: ss.nickname, tool: ss.account.tool, toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
+      id: ss.id, name: ss.nickname, tool: ss.account.tool, logo: require('./vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
       account: String(ss.account.label || '').slice(0, 30), color: /^#[0-9a-f]{6}$/i.test(ss.account.color || '') ? ss.account.color : TOOL_COLORS[ss.account.tool] || '#ff6a3d',
       cwd: ss.cwd, startedAt: ss.items.length ? ss.items[0].time || null : null,
       edits: shellEdits(ss),
@@ -2902,6 +2902,8 @@ function activate(context) {
   AgentSession.balanceOf = (account) => statuses.get(account.id) || null;
   // A provider refused a card's saved key in a chat: its status is read again (no longer signed in).
   AgentSession.onCredentialRejected = () => { refreshUsage(true); };
+  // A chat's logo follows its model's vendor for router tools (vendors.js).
+  AgentSession.logoSvg = (name) => toolLogo(name);
   // Agents learn that the user has a preview beside the chat, so that they point at files there
   // instead of opening them in another app.
   // Agents with the `faustian` server also learn that they can reach the other agents with it.

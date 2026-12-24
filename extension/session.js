@@ -839,6 +839,12 @@ class AgentSession {
     return true;
   }
 
+  /** The logo the chat shows: its tool's, or for a router tool (OpenCode) its model's vendor's. */
+  logo() {
+    const model = (this.options.find((o) => o.category === 'model') || {}).current || '';
+    return require('./vendors').logoFor(this.account.tool, model);
+  }
+
   /** Changes one of the agent's settings (model, effort, mode). */
   async setOption(configId, value) {
     if (this.sleeping && !(await this.wake())) { return; }
@@ -1182,7 +1188,8 @@ class AgentSession {
     return {
       meta: {
         nickname: this.nickname,
-        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null, logoSvg: this.account.logoSvg || null },
+        // `logo`: the model's vendor for a router tool's chat (vendors.js), so it follows a change of model.
+        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null, logo: this.logo(), logoSvg: AgentSession.logoSvg(this.logo()) || this.account.logoSvg || null },
         sessionId: this.sessionId,
         cwd: this.cwd,
         // The project's name; empty in the free area (the home folder).
@@ -1284,6 +1291,9 @@ AgentSession.balanceOf = () => null;
 
 /** What Faustian adds to an agent's instructions when a chat opens (given the session); set by the extension. */
 AgentSession.systemNote = () => '';
+
+/** A logo's SVG by its name (media/tools); set by the extension. @type {(name: string) => string} */
+AgentSession.logoSvg = () => '';
 
 /** A provider refused an account's saved key (see credentialRejected); the extension reads its status again. */
 AgentSession.onCredentialRejected = () => {};

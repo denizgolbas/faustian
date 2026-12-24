@@ -381,6 +381,8 @@ function sendChats() {
       sessionId: s.sessionId || s.reopening || '',
       nickname: s.nickname,
       tool: s.account.tool,
+      // The logo of the model's vendor for a router tool's chat (vendors.js); the tool's own otherwise.
+      logo: require('../vendors').logoFor(s.account.tool, ((s.options || []).find((o) => o.category === 'model') || {}).current || ''),
       toolName: host.toolName(s.account.tool),
       accountLabel: s.account.label,
       color: s.account.color || '',

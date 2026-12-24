@@ -1032,7 +1032,7 @@ async function runWatch(win, chatKey, on) {
 
 /** What Link callers see of a chat in a list. */
 function chatSummary(x) {
-  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, ...(x.sleeping ? { sleeping: true } : {}), waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0 };
+  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, ...(x.logo && x.logo !== x.tool ? { logo: x.logo } : {}), toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, ...(x.sleeping ? { sleeping: true } : {}), waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0 };
 }
 
 /**

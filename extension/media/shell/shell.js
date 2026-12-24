@@ -55,7 +55,7 @@
     const a = el('div', 'av', initials(c.name));
     a.style.setProperty('--c', c.color);
     const t = el('span', 'tool');
-    t.append(logo(c.tool));
+    t.append(logo(c.logo || c.tool));
     a.append(t);
     return a;
   }

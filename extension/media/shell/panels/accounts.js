@@ -86,7 +86,11 @@
     const card = el('div', `a-ac${a.full ? ' full' : ''}${a.signedIn ? '' : ' out'}`);
     if (a.color) { card.style.setProperty('--c', a.color); }
     const lg = el('div', 'a-lg2');
-    lg.append(S.logo(a.tool));
+    // A router tool (OpenCode) with a default model shows that model's vendor, with the tool's small mark.
+    if (a.logo && a.logo !== a.tool) {
+      const mark = S.logo(a.tool); mark.classList.add('a-via'); mark.title = a.toolName;
+      lg.append(S.logo(a.logo), mark);
+    } else { lg.append(S.logo(a.tool)); }
     const mid = el('div', 'a-mid');
     const n = el('div', 'n', `${a.toolName} · ${a.label}`);
     if (a.full) { n.append(el('span', 'tag a-err', 'LİMİTTE')); }

@@ -478,7 +478,7 @@ class Ajanlar {
       const crit = b && Array.isArray(b.it.criteria) ? b.it.criteria : [];
       const last = ss.items.length ? ss.items[ss.items.length - 1].time || 0 : 0;
       return {
-        id: ss.id, name: ss.nickname, tool: ss.account.tool, color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
+        id: ss.id, name: ss.nickname, tool: ss.account.tool, logo: require('../../vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
         title: String(b ? `${b.it.number ? `${b.it.number} ` : ''}${b.it.title}` : this.deps.topicOf(ss)).slice(0, 120),
         files: changes.length, last, project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
         criteria: crit.length ? { done: crit.filter((c) => c.done).length, total: crit.length } : null,
@@ -514,7 +514,7 @@ class Ajanlar {
     });
     const cost = ss.cost && Number.isFinite(ss.cost.amount) ? ss.cost : null;
     return {
-      id: ss.id, name: ss.nickname, tool: ss.account.tool, color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
+      id: ss.id, name: ss.nickname, tool: ss.account.tool, logo: require('../../vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
       account: this.deps.accountName(ss.account), model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
       title: String(this.deps.topicOf(ss)).slice(0, 160), project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
       branch: ss.cwd && ss.cwd !== HOME ? branchOf(ss.cwd) || '' : '', state: ss.state,

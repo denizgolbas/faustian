@@ -77,7 +77,7 @@ function register(shell, deps) {
     const models = modelsBy(deps);
     const rules = rulesOf.read(store);
     const names = groups.names(saved).slice(0, 12);
-    const card = (a) => ({ ...a, emptiest: a.id === emptiest, models: (models.get(a.id) || []).slice(0, 3).map(modelName), defaultModel: c.str((saved.find((x) => x.id === a.id) || {}).defaultModel || '', 80) });
+    const card = (a) => ({ ...a, emptiest: a.id === emptiest, models: (models.get(a.id) || []).slice(0, 3).map(modelName), defaultModel: c.str((saved.find((x) => x.id === a.id) || {}).defaultModel || '', 80), logo: require('../../vendors').logoFor(a.tool, (saved.find((x) => x.id === a.id) || {}).defaultModel || '') });
     const list = names.map((name) => {
       const order = rulesOf.ordered(saved, name, rules).map((s) => rows.find((r) => r.id === s.id)).filter(Boolean);
       const accounts = rows.filter((a) => groups.same(groupOf(a.id), name)).map(card);
