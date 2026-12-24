@@ -5,7 +5,7 @@
 // amber banner with the messages that wait.
 import { useState } from 'react';
 import { router, useIsFocused } from 'expo-router';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useOutbox } from '../../chat/outbox';
 import { fill, LOCALE, W } from '../../i18n';
@@ -18,7 +18,9 @@ import { commandOf, useInbox, type InboxCard } from '../../now/inbox';
 import { post, useDecisions } from '../../now/decide';
 import { Swipe } from '../../now/Swipe';
 import { useLink } from '../../state';
-import { Avatar, Banner, Button, Card, Cmd, EmptyMark, Glass, GlassButton, Kind, Txt, usePalette, type IconName, type KindTone } from '../../b';
+import { Avatar, Banner, Button, Card, Cmd, EmptyMark, Glass, GlassButton, Group, Icon, Kind, Row, Section, Txt, usePalette, type IconName, type KindTone } from '../../b';
+import { canMark, followedChats, isImportant, setMark } from '../../now/follow';
+import { F } from '../../now/followWords';
 import { useDockInset } from '../../b/Dock';
 import { ek } from '../../b/ek';
 import { confirmOwner } from '../../b/faceid';
@@ -138,6 +140,7 @@ export default function Now() {
           })}
         </View>
 
+        <Followed onOpen={openChat} />
         {!shown.length && online ? <Empty /> : null}
       </ScrollView>
       {/* What scrolls up fades under the status bar instead of running into it. */}
@@ -180,6 +183,51 @@ function PermCard({ card, computer, hero, onAllow, onDeny }: { card: Extract<Inb
         </View>
       ) : null}
     </Card>
+  );
+}
+
+/**
+ * Takipte: the chats the owner follows (the star, now/follow.ts), important first, each with its
+ * flag; a tap opens it. Its star and flag set or clear the marks on the computer.
+ */
+function Followed({ onOpen }: { onOpen: (c: ChatSummary) => void }) {
+  const link = useLink();
+  const p = usePalette();
+  const list = followedChats(link.chats);
+  if (!list.length) { return null; }
+  const conn = link.status === 'online' ? link.connection : null;
+  const mark = async (c: ChatSummary, flag: 'starred' | 'important', on: boolean) => {
+    const r = await setMark(conn, c.key, flag, on);
+    if (!r.ok && r.error !== 'unsupported') { Alert.alert(F.notSet, r.error && r.error !== 'timeout' ? r.error : undefined); }
+  };
+  const marks = canMark(conn);
+  return (
+    <View testID="now-followed" style={{ paddingHorizontal: 20 }}>
+      <Section title={F.group} right={String(list.length)} />
+      <Group>
+        {list.map((c) => (
+          <Row
+            key={c.key}
+            testID="now-followed-chat"
+            leading={<Avatar name={c.nickname} color={c.color} tool={c.tool} size="s" />}
+            title={c.nickname}
+            bold
+            sub={[c.title, c.project].filter(Boolean).join(' · ')}
+            onPress={() => onOpen(c)}
+            right={(
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Pressable testID="now-followed-flag" accessibilityRole="button" accessibilityState={{ selected: isImportant(c) }} accessibilityLabel={F.important} disabled={!marks} hitSlop={8} onPress={() => mark(c, 'important', !isImportant(c))} style={{ padding: 6, opacity: marks || isImportant(c) ? 1 : 0 }}>
+                  <Icon name={isImportant(c) ? 'flag-on' : 'flag'} size={18} color={isImportant(c) ? p.err : p.tx3} />
+                </Pressable>
+                <Pressable testID="now-followed-star" accessibilityRole="button" accessibilityLabel={F.unfollow} disabled={!marks} hitSlop={8} onPress={() => mark(c, 'starred', false)} style={{ padding: 6 }}>
+                  <Icon name="star-on" size={18} color={p.emberTx} />
+                </Pressable>
+              </View>
+            )}
+          />
+        ))}
+      </Group>
+    </View>
   );
 }
 

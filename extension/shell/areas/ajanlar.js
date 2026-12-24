@@ -337,10 +337,16 @@ class Ajanlar {
 
   data() {
     const shown = this.shown && this.hosts.has(this.shown.id) ? this.shown.id : null;
-    const out = { route: this.route, chat: shown, held: [...this.hosts.keys()], detail: shown ? this.detailOf(shown) : null };
+    const out = { route: this.route, chat: shown, held: [...this.hosts.keys()], detail: shown ? this.detailOf(shown) : null, words: this.flagWords() };
     if (this.route === 'review') { out.review = this.reviewOf(this.reviewId || shown); out.queue = this.reviewQueue(); }
     if (this.route === 'history') { out.history = this.historyOf(); }
     return out;
+  }
+
+  /** The words of the chats' marks (Takip et, Önemli: chatflags.js) in the editor's language. */
+  flagWords() {
+    const all = this.deps.strings ? this.deps.strings() : {};
+    return { lang: String(all.lang || ''), ...Object.fromEntries(Object.entries(all).filter(([k, v]) => k.startsWith('flag') && typeof v === 'string')) };
   }
 
   /** The shown chat's right column (2-ajan.html): files to preview, changes, subagents and commands. */
@@ -847,6 +853,14 @@ class Ajanlar {
         return;
       }
       case 'show': { const host = held(m.chat); if (host) { this.show(host, true); } return; }
+      // A chat's mark (chatflags.js): the star (Takip et) or the flag (Önemli), from its row or its head.
+      case 'flag': {
+        const host = held(m.chat);
+        const e = host && this.entry(host.id);
+        if (!e || !['starred', 'important'].includes(m.flag) || typeof m.on !== 'boolean' || !this.deps.setChatFlag) { return; }
+        this.deps.setChatFlag(e.session, m.flag, m.on);
+        return;
+      }
       case 'close': {
         // A chat whose agent is at work closes only once the user said "Durdur ve kapat" (stop):
         // the page asks, and asks again here when the chat started working after it was drawn.

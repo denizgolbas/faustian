@@ -21,7 +21,7 @@ set "exe=%app%\..\..\Faustian.exe"
 
 set "first=%~1"
 rem cmd splits --machine=desktop at the =, so its first word is --machine.
-for %%c in (status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run completion help open __complete --help -h --version -v -m --machine) do if /i "%first%"=="%%c" goto cli
+for %%c in (status chats show follow permissions accounts usage projects send stop chat start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run completion help open __complete --help -h --version -v -m --machine) do if /i "%first%"=="%%c" goto cli
 goto editor
 
 :cli

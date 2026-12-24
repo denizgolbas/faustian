@@ -45,6 +45,7 @@ const balance = require('./balance');
 const procs = require('./resources/procs');
 const { Sleeper, reasonText, claudeOwnServers, claudeJsonPath } = require('./sleep');
 const { cleanView, withDraft, mergeDrafts } = require('./chatview');
+const chatflags = require('./chatflags');
 const { VoiceMode } = require('./voice');
 const { Speaker } = require('./voice/speaker');
 const { Listener } = require('./voice/stt');
@@ -2054,6 +2055,8 @@ const handovers = handover.create({
 /** A handover's new chat opened: it links to the old one at its top, and the old one is to close. */
 function handedOver(old, next) {
   handovers.handedOver(old, next);
+  // The new chat is the same work: it keeps the old one's follow and important marks.
+  chatflags.carry(old, next);
   const from = next.handedFrom;
   next.append({ kind: 'notice', text: t('handedFrom', from.name, from.title || '—'), handedFrom: { name: from.name, title: from.title } });
 }
@@ -2682,6 +2685,28 @@ function html(webview, root) {
 </html>`;
 }
 
+/**
+ * Sets or clears a chat's mark (chatflags.js): followed ("Takip et") or important ("Önemli"), from
+ * Ajanlar's list and head, the command bar, a phone, an agent or the terminal. The shell and the
+ * phones' list are drawn again. Gives the chat's marks after it.
+ */
+function setChatFlag(session, flag, on) {
+  const marks = chatflags.set(session, flag, on);
+  log('chat flag', { chat: session.nickname, flag, on: !!on });
+  if (shell) { shell.refresh(); }
+  if (remote && remote.chatsChanged) { remote.chatsChanged(); }
+  return marks;
+}
+
+/** The command bar's and the palette's "Sohbeti takip et / takibi bırak" (and the important flag): the chat in front. */
+function toggleFrontFlag(flag) {
+  const entry = frontChat();
+  if (!entry) { vscode.window.showInformationMessage(t('flagNoChat')); return; }
+  const on = !chatflags.of(entry.session)[flag];
+  setChatFlag(entry.session, flag, on);
+  vscode.window.setStatusBarMessage(t(flag === 'starred' ? (on ? 'flagStarredOn' : 'flagStarredOff') : (on ? 'flagImportantOn' : 'flagImportantOff'), entry.session.nickname), 3000);
+}
+
 /** What the shell shows: open chats, accounts with their fullest window, and the top bar's badges. */
 function shellSummary() {
   const now = Date.now();
@@ -2702,6 +2727,8 @@ function shellSummary() {
       id: ss.id, sessionId: ss.sessionId, name: ss.nickname, title: ss.topic(), state: ss.sleeping ? 'sleeping' : ss.state, accountId: String(ss.account.id || ''),
       // A chat that can be reopened from its id (its agent got that far).
       resumable: !!ss.sessionId,
+      // The owner's marks (chatflags.js): followed (the Takipte group on top) and important (first in its group).
+      ...chatflags.of(ss),
       // Why a chat stopped (the agent's process ended or could not start): its last notice.
       failure: ss.state === 'failed' ? String(([...ss.items].reverse().find((i) => i.kind === 'notice') || {}).text || '').slice(0, 200) : null,
       tool: ss.account.tool, logo: require('./vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), account: (ss.account.label || '').slice(0, 30), toolName: (TOOLS[ss.account.tool] || {}).name || String(ss.account.tool || ''),
@@ -2891,6 +2918,7 @@ function shellOpenChat(chatId) {
 function shellAjanlarDeps(context) {
   let models = null;
   return {
+    setChatFlag,
     log, strings: () => ({ lang: i18n.language(), ...i18n.all() }), entries: () => [...open.values()], topicOf: (ss) => ss.topic() || '',
     toolColor: (tool) => TOOL_COLORS[tool] || '#ff6a3d', accountName: (a) => `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, loadAccounts,
     // The same reading the Accounts panel draws (shell/panels/common.js accountRows over statuses).
@@ -3309,6 +3337,7 @@ function activate(context) {
     sessionOf: (id) => open.get(id)?.session || null,
     sessions: () => [...open.values()].map((o) => o.session),
     chatAction: (session, m) => chatAction(context, session, m, () => {}),
+    setChatFlag,
     saveDropped,
     accounts: () => loadAccounts(),
     statusOf: (id) => statuses.get(id) || null,
@@ -3343,6 +3372,8 @@ function activate(context) {
   devicesui.init(context, { t, log, frontFolder: () => frontChat()?.session.cwd || '', preview: () => preview, showDevice: showDeviceCard, showRun: showRunCard });
   remote.devEvents.on('devEvent', (m) => { if (m.kind === 'show' && m.device) { surfaceDevice(m.device, m.chat || ''); } });
   context.subscriptions.push(
+    vscode.commands.registerCommand('faustian.chat.toggleStar', () => toggleFrontFlag('starred')),
+    vscode.commands.registerCommand('faustian.chat.toggleImportant', () => toggleFrontFlag('important')),
     vscode.commands.registerCommand('faustian.remote.pair', () => remote.pair()),
     vscode.commands.registerCommand('faustian.remote.menu', () => remote.menu()),
     vscode.commands.registerCommand('faustian.remote.devices', () => remote.showDevices()),

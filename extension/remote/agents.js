@@ -374,6 +374,16 @@ function create(hub) {
     return answer.ok ? { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...answer.data } } : answer;
   }
 
+  /** Marks a chat for the user (chatflags.js): an agent only a chat it can reach, as for stop. */
+  async function flag(w, args) {
+    const target = findChat(args.chat);
+    if (target.error) { return { ok: false, error: target.error }; }
+    const no = await reach(w, target, 'stop');
+    if (no) { return refuse(w, 'chat.flag', no); }
+    const answer = await ask(target.win, { kind: 'flag', chat: target.chat, flag: args.flag, on: args.on === true, from: fromOf(w) });
+    return answer.ok ? { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...answer.data } } : answer;
+  }
+
   /** `faustian reveal` and `faustian close`: the user's terminal only (the hub checks `control`). */
   async function tabAction(w, kind, op, args) {
     const target = findChat(args.chat);
@@ -503,6 +513,7 @@ function create(hub) {
       case 'chat.send': return send(w, client, args);
       case 'reply.wait': return waitReply(w, client, args);
       case 'chat.stop': return stop(w, args);
+      case 'chat.flag': return flag(w, args);
       case 'permission.answer': return decide(w, args);
       case 'agent.start': return start(w, client, args);
       case 'chat.option': return control(w, 'option', args);

@@ -137,6 +137,7 @@ The command is `faustian <command> [arguments] [options]`. Chats are named as in
 | `faustian reject <chat> [--card ID]` | answers it with reject |
 | `faustian decide <chat> --card ID --option ID` | any option, for agents with their own wording |
 | `faustian stop <chat>` | stops the running turn |
+| `faustian chat star\|unstar\|flag\|unflag <chat>` | the owner's marks (chatflags.js): follows a chat (it stays in Takipte at the top of the chat list) or flags it important, or clears the mark; `faustian chats` shows them as ★ and ! |
 | `faustian start --account A [--folder F] [--prompt T] [--continue SESSION] [--wait]` | starts an agent and prints its nickname and key; without `--folder`, the current directory |
 | `faustian accounts` | accounts: id, tool, label, colour, signed in or not |
 | `faustian projects` | known projects, as in the folder picker |

@@ -229,6 +229,17 @@ async function main() {
     check('history periods are 1, 7 and 30 days only', area.history.days === 7);
     area.onMessage({ op: 'historyDays', days: 30 });
     check('… 30 days', area.history.days === 30);
+    // The owner's marks (chatflags.js): the row's star, its right-click menu and the head's toggles.
+    const marked = [];
+    deps.setChatFlag = (ss, flag, on) => marked.push([ss.id, flag, on]);
+    area.onMessage({ op: 'flag', chat: 'c2', flag: 'starred', on: true });
+    area.onMessage({ op: 'flag', chat: 'c2', flag: 'important', on: false });
+    area.onMessage({ op: 'flag', chat: 'c2', flag: 'pinned', on: true });
+    area.onMessage({ op: 'flag', chat: 'c2', flag: 'starred', on: 'yes' });
+    area.onMessage({ op: 'flag', chat: 'c9', flag: 'starred', on: true });
+    check('a mark from the page reaches its held chat; other marks, values and chats are dropped', JSON.stringify(marked) === JSON.stringify([['c2', 'starred', true], ['c2', 'important', false]]), marked);
+    deps.strings = () => ({ lang: 'en', flagFollow: 'Follow', flagGroup: 'Following', sSave: 'Save' });
+    check('the page gets the marks\' words in the editor\'s language, only those', JSON.stringify(area.data().words) === JSON.stringify({ lang: 'en', flagFollow: 'Follow', flagGroup: 'Following' }), area.data().words);
     // Closing a chat. The extension forgets it in its own listener, after Ajanlar's (attachPanel's):
     // the lists are drawn again only after that, else the closed chat stays in them.
     let forgotten = false;

@@ -60,6 +60,16 @@ async function main() {
   const listed = await a.call('list_chats');
   const remoteTemel = listed.ok && listed.data.chats.find((x) => x.nickname === 'Varyemez Temel');
   check('list_chats gives the other computer\'s chats, with the computer and canMessage', remoteTemel && remoteTemel.machine.name === 'Desktop' && remoteTemel.canMessage === 'ask', listed.data);
+  // The owner's marks on the other computer's chats (chatflags.js) cross with the list.
+  require('../chatflags').set(temel, 'starred', true);
+  require('../chatflags').set(temel, 'important', true);
+  await chatsRead(wb);
+  await until(() => ((wa.machines.list()[0].chats || []).find((x) => x.nickname === 'Varyemez Temel') || {}).important);
+  const marked = ((await a.call('list_chats')).data.chats || []).find((x) => x.nickname === 'Varyemez Temel');
+  check('list_chats gives the other computer\'s chat with its marks (starred, important)', marked && marked.starred === true && marked.important === true && remoteTemel.starred === false, marked);
+  require('../chatflags').set(temel, 'starred', false);
+  require('../chatflags').set(temel, 'important', false);
+  await chatsRead(wb);
   const machinesTool = await a.call('list_machines');
   check('list_machines', machinesTool.ok && machinesTool.data.items[0].name === 'Desktop' && machinesTool.data.items[0].canThere === 'start', machinesTool);
 

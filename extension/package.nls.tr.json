@@ -1,5 +1,7 @@
 {
   "cmd.newChat": "Yeni Ajan Sohbeti",
+  "cmd.chatToggleStar": "Sohbeti takip et / takibi bırak",
+  "cmd.chatToggleImportant": "Sohbeti önemli olarak işaretle / işareti kaldır",
   "cmd.addAccount": "Hesap Ekle",
   "cmd.installAdapters": "Ajan Bileşenlerini Kur",
   "cmd.refreshUsage": "Kullanımı Yenile",

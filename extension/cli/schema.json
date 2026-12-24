@@ -10,6 +10,7 @@
   "usage": { "fields": { "v": "number", "days": "number", "limits": "boolean", "accounts": "array", "history": "object" }, "list": "accounts", "items": { "id": "string", "toolName": "string", "label": "string", "usage": "array" } },
   "send": { "fields": { "v": "number", "chat": "string", "status": "string" } },
   "stop": { "fields": { "v": "number", "chat": "string", "result": "object" } },
+  "chat.mark": { "fields": { "v": "number", "chat": "string", "flag": "string", "on": "boolean", "result": "object" } },
   "start": { "fields": { "v": "number", "key": "string", "nickname": "string", "account": "string", "folder": "string" } },
   "answer": { "fields": { "v": "number", "chat": "string", "card": "string", "option": "string" } },
   "option.show": { "fields": { "v": "number", "chat": "string", "option": "string", "choices": "array" }, "list": "choices", "items": { "value": "string" } },

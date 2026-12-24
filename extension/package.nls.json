@@ -1,5 +1,7 @@
 {
   "cmd.newChat": "New Agent Chat",
+  "cmd.chatToggleStar": "Follow / Unfollow Chat",
+  "cmd.chatToggleImportant": "Mark Chat Important / Not Important",
   "cmd.addAccount": "Add Account",
   "cmd.installAdapters": "Install Agent Components",
   "cmd.refreshUsage": "Refresh Usage",
