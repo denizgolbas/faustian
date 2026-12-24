@@ -3,14 +3,14 @@ id: y92dkr
 parent: 37fmyg
 order: qq
 title: "Deneme S8: imzalı yayın hattı"
-status: toReview
+status: reopened
 pr: https://github.com/denizgolbas/faustian/pull/118
 owner: agent y92dkr-s8
 flags: [p0, release, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T16:32:23Z
-rev: 10
+updated: 2026-12-24T17:16:51Z
+rev: 11
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

@@ -9,3 +9,5 @@
 {"at": "2026-12-24T13:18:29Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devralındı"}
 {"at": "2026-12-24T13:53:06Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "lisanslar doğrulandı: Apple yerleşik, whisper MIT, Vosk tr Apache-2.0, nnnoiseless BSD-3; bulut yok"}
 {"at": "2026-12-24T13:55:25Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "faustian-listen arm64+x86_64, kimlik korunuyor; CI yeşil (PR #4)"}
+{"at": "2026-12-24T17:14:58Z", "by": "agent Dalgacı Cemal", "kind": "edit", "fields": ["criteria"], "note": "doğruluk + gecikme raporlandı (Yelda yapay sesi, kafe 15/10/5 dB, RNNoise açık/kapalı); yığın seçildi, B35 plan/09 ve plan/14'te yeniden yazıldı. Sahibin kendi 200 cümlesi ve HFP ölçümü sahip adımı olarak kaldı (RAPOR §6)"}
+{"at": "2026-12-24T17:14:58Z", "by": "agent Dalgacı Cemal", "kind": "status", "to": "review", "note": "PR https://github.com/denizgolbas/faustian/pull/123"}
