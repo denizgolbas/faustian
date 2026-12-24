@@ -1,0 +1,37 @@
+---
+id: xvdtst
+parent: sks0er
+order: zzzzzzzn
+title: "Ses · Ölçüm: faustian voice stats ve gece testi"
+status: todo
+flags: [p1, ses, test, sonnet]
+blockedBy: [7sveb0, 2f13h8, knsxff]
+createdBy: agent Planlayıcı
+draft: true
+created: 2026-12-24T07:58:25Z
+updated: 2026-12-24T07:58:44Z
+rev: 2
+size: M
+---
+B30–B36 her gece ölçülür. Ses kapısı (G1'e ek): sahip sesli modu 2 hafta kullandı; B30, B31 ve B34 tutuyor; gece testi yeşil.
+
+Alt işler:
+- **SES-16** Ölçüm: `faustian voice stats`, gece testi (kayıtlı söz + kafe gürültüsü) — M, P1; bağlı: S12, SES-V0
+
+Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/03-etkilesim-tasarimi.md. Yalnız ücretsiz yöntemler (plan/13, ek karar). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: medium
+- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve… (7sveb0); Ses · Deneme S16: yerel ses yığını (sahibin se… (2f13h8); Ses · Durum makinesi, barge-in, yankı giderme … (knsxff)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 14 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+
+## Acceptance
+
+- [ ] SES-16: S-1…S-11 her gece hesaplanır; T2–T3 yanlış işlem > 0 olursa gece kırmızı.

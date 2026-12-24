@@ -1,0 +1,40 @@
+---
+id: b0ct5z
+parent: zy2eac
+order: zzzw
+title: "Bağlantı · Ücretsiz röle düzeni ve sınır davranışı (Cloudflare Workers Free, n0 röleleri)"
+status: todo
+flags: [p2, baglanti, hub, opus]
+blockedBy: [1kbrgt, c436nc]
+createdBy: agent Planlayıcı
+draft: true
+created: 2026-12-24T07:58:25Z
+updated: 2026-12-24T07:58:44Z
+rev: 2
+size: M
+---
+Araştırmadaki BAG-24 "üretim röleleri, aylık ≤ 25 $" önerisi yalnız-ücretsiz kararıyla düştü (13). Yerine: Cloudflare Workers Free + Durable Objects rölesi, el sıkışma v2 (röle ve iroh yolunda zorunlu, K9), kayıp telefon iptali, kota sayacı ve "kendi ücretsiz Worker'ını kur" seçeneği. Kota dolunca röle o gün durur, LAN ve iroh sürer (14 §5).
+
+Alt işler:
+- **BAG-24 (ücretsiz)** Ücretsiz röle düzeni: Workers Free, n0 açık röleleri, sınır davranışı, %80 rozeti — M, P2; bağlı: BAG-22
+- **BAG-09…12** (v2'den taşıma): Worker + DO rölesi, hub `relay` yöntemi, el sıkışma v2, kayıp telefon — M, P2
+
+Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-baglanti/01-kopmayan-baglanti.md. Yalnız ücretsiz yöntemler (plan/13, ek karar). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); Bağlantı · v2 "kopma görünmesin" paketini v3 h… (c436nc)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Dalga: 17 (P2)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+
+## Acceptance
+
+- [ ] Aylık maliyet 0 $; ücretli plan ya da VPS yok
+- [ ] Kota dolunca telefon LAN ve iroh ile sürer; durum satırında "uzak bağlantı bugün sınırda", bildirim yok
+- [ ] İptalden ≤ 2 sn sonra eski anahtar LAN'dan da röleden de reddedilir

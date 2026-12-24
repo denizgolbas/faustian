@@ -5,11 +5,12 @@ order: ff
 title: v2 kimliklerini devral
 status: todo
 flags: [p4, release, cli, opus]
+blockedBy: [bykmte]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T07:54:00Z
-rev: 3
+updated: 2026-12-24T07:58:44Z
+rev: 5
 size: M
 ---
 Paket kimliği, Store ürünü, snap "faustian", ~/.faustian (önce yedek, sonra schema.json ve owner.json), hub anahtarı (telefonlar yeniden eşleşmez), iş alarmı, MCP başlatıcısı, CLI, URL şeması.
@@ -26,7 +27,8 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/11-cli-deep.md.
 - Model: Opus 5.5 (Claude Code) · efor: high
 - Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
 - Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
-- İş türü: bağımsız
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Bağlantı · QR'da EndpointId, anahtar döndürme,… (bykmte)
 - Bunu bekleyenler: Kademeli dağıtım ve acil durdurma (kzc5wk); v2'ye geri dönüş yolu (rvha2w); Kapı G4: 3.0 herkese (wvzzye)
 - Dalga: 28 (P4)
 

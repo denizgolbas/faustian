@@ -1,0 +1,41 @@
+---
+id: gg70kv
+parent: sks0er
+order: zzzzzzn
+title: "Ses · İzin sorusu ve sesli cevap; tekrar, anlamadım ve belirsizde işlem yok"
+status: todo
+flags: [p1, ses, opus]
+blockedBy: [ptvskp, zzn1p8, c5jpnq, 4s209w]
+createdBy: agent Planlayıcı
+draft: true
+created: 2026-12-24T07:58:25Z
+updated: 2026-12-24T07:58:44Z
+rev: 2
+size: M
+---
+Sahibin 2. ve 3. önceliği. Sorunun kendisi onaydır (T1); belirsiz cevapla hiçbir işlem yapılmaz, soru kaybolmaz.
+
+Alt işler:
+- **SES-02** İzin sorusu ve sesli cevap (evet / hayır / sonra / detay) — M, P1; bağlı: HUB-24, CLI-1.7
+- **SES-03** Tekrar ve açıklama: tekrar, anlamadım (3 basamak), yavaş, kısaca, detay — S, P1; bağlı: SES-01, SES-02
+- **SES-05** Belirsiz cevapta işlem yok: güven eşiği, karışık evet/hayır, dolgu, sessizlik — S, P1; bağlı: SES-02
+
+Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/03-etkilesim-tasarimi.md. Yalnız ücretsiz yöntemler (plan/13, ek karar). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp); CLI v2 eşliği II: izin kartları, işler ve bilg… (zzn1p8); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Ses · Sabit gramer: Türkçe komutlar, karışık t… (4s209w)
+- Bunu bekleyenler: Ses · Güvenlik katları T0–T3, okuma-geri ve ka… (5j249t); Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 14 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
+
+## Acceptance
+
+- [ ] SES-02: Kart p50 ≤ 1,0 sn'de okunur; "evet" `permission.answer` çağırır ve `decidedBy: voice` yazar; başka istemci önce cevaplarsa ses sessizce düşer; ikinci bir onay sorusu sorulmaz.
+- [ ] SES-03: 12 tekrar ifadesinin her biri gramerde tanınır; ikinci "anlamadım" çekirdek biçimi, üçüncüsü telefona yazar; hiçbir basamak işlem yapmaz.
+- [ ] SES-05: Kayıtlı 300 belirsiz söz örneğinde yanlış işlem 0; belirsizde tek "Evet mi, hayır mı?" sonra park; sessizlik hiçbir zaman cevap sayılmaz.

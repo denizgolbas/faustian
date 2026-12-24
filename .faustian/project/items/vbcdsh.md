@@ -9,8 +9,8 @@ blockedBy: [vs799w, nbhdjh, nf7db4]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T07:58:44Z
+rev: 3
 size: L
 ---
 Zarf, hata kodları, NDJSON ve çerçeveli codec (`faustian-proto`); uygulama, CLI, MCP ve röle için ortak istemci (`faustian-link`; 05'te `faustian-hub-client` adıyla geçiyor): bağlan, gerekirse hub'ı başlat, çağır, abone ol, kopunca kaldığı yerden sürdür. Unix soketi, Windows borusu ve `ssh … dial-stdio` üzerinden. faustiand yaşam döngüsü de burada (tek kopya kilidi, `hub.json`, boşta kapanma, log döndürme), çünkü istemcinin "gerekirse başlat" kuralı ona dayanır.
@@ -30,7 +30,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
 - İş türü: sıralı — hub çekirdek zinciri: **bu iş** → faustiand tel katmanı ve gözle → faustiand → Transkript deposu ve sayfalama → Oturum durum makinesi, izin ka
 - Önce bitmesi gerekenler: Deneme: sohbet sayfalama prototipi ve tek prot… (vs799w); Deneme S5: uygulama paketinde Node hub ve Rust… (nbhdjh); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4)
-- Bunu bekleyenler: CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1); Hesap devri, çökme kurtarma ve yerinde güncell… (nn6yff) ve 3 madde daha
+- Bunu bekleyenler: CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1) ve 5 madde daha
 - Dalga: 6 (P1)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md

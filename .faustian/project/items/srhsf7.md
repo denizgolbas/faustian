@@ -9,8 +9,8 @@ blockedBy: [b353bx]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T07:58:44Z
+rev: 3
 size: L
 ---
 Hub her sohbetin transkriptini kendi deposunda tutar (bellekte hafif öğeler, diskte gövdeler). İstemci son 50 öğeyi hafif biçimde alır, yukarı kaydırınca sayfa ister, farkı ancak açınca çeker, sonra yalnız değişiklikleri (akan metinde yalnız yeni harfleri) alır. Kopunca halka arabellekten devam eder.
@@ -30,7 +30,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
 - İş türü: sıralı — hub çekirdek zinciri: Protokol crate'leri ve faustia → faustiand tel katmanı ve gözle → faustiand → **bu iş** → Oturum durum makinesi, izin ka
 - Önce bitmesi gerekenler: faustiand: oturumlar hub'a taşınır, UI protoko… (b353bx)
-- Bunu bekleyenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Hesap devri, çökme kurtarma ve yerinde güncell… (nn6yff); Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp); Sayfalama istemcilerde: telefon, sohbet adası,… (vax89e); Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Ses · Bekleyen sorular kuyruğu ve çok ajan özeti (e3zy5s); Hesap devri, çökme kurtarma ve yerinde güncell… (nn6yff) ve 4 madde daha
 - Dalga: 9 (P1)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md

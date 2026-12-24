@@ -9,8 +9,8 @@ blockedBy: [srhsf7, vbcdsh, b02v7z]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T07:58:44Z
+rev: 3
 size: M
 ---
 `chat.handover` (özet ya da transkriptle başka hesaba geçiş); hub çökünce sohbetler "uyuyor" olarak transkriptiyle geri gelir, üst üste çökmede güvenli kip; yerinde güncelleme: boşalt → uyut → günlüğe yaz → devret, terminaller faustian-term sayesinde yaşar.
@@ -29,7 +29,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - Gözden geçiren: Sonnet 5.5 (efor: medium), ravenbord hesabında; yazandan farklı model ve hesap.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Transkript deposu ve sayfalama: chat.subscribe… (srhsf7); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); faustian-term: terminaller hub'da, giriş kartı… (b02v7z)
-- Bunu bekleyenler: Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); Ses · Kalabalık ve steril kip; isteğe bağlı LL… (4a7j7c); Kapı G1: iç kullanım tamam (w8cq5q)
 - Dalga: 12 (P1)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md

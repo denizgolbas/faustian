@@ -9,8 +9,8 @@ blockedBy: [srhsf7, zzweap, b02v7z]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T07:58:44Z
+rev: 3
 size: L
 ---
 Telefon uygulaması ve sohbet adası sayfalamayı kullanır; güncellenmemiş telefonlar için hafif yol (eşzamansız sıkıştırma, 200'lük parçalar); yavaş istemci, yavaş telefon ve terminal seli testleri; ölçüm düzeneğinde `phone-open-1800` senaryosu (B25–B29).
@@ -31,7 +31,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Transkript deposu ve sayfalama: chat.subscribe… (srhsf7); faustiand tel katmanı ve gözlem: çerçeveler, ş… (zzweap); faustian-term: terminaller hub'da, giriş kartı… (b02v7z)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Ses · Telefon ses ucu (metin taşır, STT/TTS ci… (mxwbn9); Kapı G1: iç kullanım tamam (w8cq5q)
 - Dalga: 12 (P1)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md

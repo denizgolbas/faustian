@@ -9,8 +9,8 @@ blockedBy: [b353bx, srhsf7]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T07:58:44Z
+rev: 3
 size: L
 ---
 Açık durum makinesi (başlıyor, boşta, çalışıyor, izin, iptal, uyuyor, uyanıyor, engelli, hata, kapalı); izin kartları veri olarak, ilk yanıt kazanır; kuyruk hub yeniden başlasa da korunur; hesap limiti ya da bakiye bitince "engelli" durumu, sıfırlanınca yeniden deneme (CLI çıkış 12).
@@ -30,7 +30,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
 - İş türü: sıralı — hub çekirdek zinciri: Protokol crate'leri ve faustia → faustiand tel katmanı ve gözle → faustiand → Transkript deposu ve sayfalama → **bu iş**
 - Önce bitmesi gerekenler: faustiand: oturumlar hub'a taşınır, UI protoko… (b353bx); Transkript deposu ve sayfalama: chat.subscribe… (srhsf7)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Ses · Güvenlik katları T0–T3, okuma-geri ve ka… (5j249t); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Ses · Bekleyen sorular kuyruğu ve çok ajan özeti (e3zy5s); Ses · Hub: dikkat durumu, bildirim yönlendiric… (ftzhrg); Ses · İzin sorusu ve sesli cevap; tekrar, anla… (gg70kv); Kapı G1: iç kullanım tamam (w8cq5q)
 - Dalga: 10 (P1)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md

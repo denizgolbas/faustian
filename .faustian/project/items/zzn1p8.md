@@ -9,8 +9,8 @@ blockedBy: [b5s5ej, egt6g1, vbcdsh, pekyk9]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T07:54:00Z
-rev: 2
+updated: 2026-12-24T07:58:44Z
+rev: 3
 size: M
 ---
 İzin kartları (perm allow/reject/decide/wait/watch; ilk yanıt kazanır, çift yanıtta çıkış 11), işler ve çalıştırmalar (v2 `jobs/cli.js` uyumlu), bilgisayarlar ve uzak kullanım: eşli bilgisayarlar için `-m`, doğrudan uzak kullanım için yalnız SSH (`-H ssh://`).
@@ -29,7 +29,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 - Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
 - İş türü: sıralı — CLI çekirdek zinciri: CLI çekirdeği → CLI v2 eşliği I → **bu iş** → CLI yönetim komutları
 - Önce bitmesi gerekenler: CLI v2 eşliği I: okuma, follow, gönderme/bekle… (b5s5ej); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); Kapı G0: yapıma geç / geçme (pekyk9)
-- Bunu bekleyenler: CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); CLI yönetim komutları: hesaplar ve kullanım, a… (gw19d6); Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); Ses · İzin sorusu ve sesli cevap; tekrar, anla… (gg70kv); CLI yönetim komutları: hesaplar ve kullanım, a… (gw19d6); Kapı G1: iç kullanım tamam (w8cq5q)
 - Dalga: 10 (CLI)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md
