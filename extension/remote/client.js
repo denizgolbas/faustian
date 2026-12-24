@@ -278,7 +278,7 @@ async function answer(m) {
           const line = balance.line(st, { lang: 'en', tool: a.tool });
           // Not signed in: why, and what to do, in words an agent can pass on (list_accounts).
           const why = st && st.auth !== 'ok' && st.note ? (require('../i18n').tables().en || {})[st.note] : '';
-          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}), ...(why ? { signInNote: why } : {}) };
+          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}), ...(why ? { signInNote: why } : {}), defaultModel: a.defaultModel || '' };
         }) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
@@ -297,7 +297,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'setOption': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
         return await host.agentLink.answer(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };

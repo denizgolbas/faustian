@@ -1021,7 +1021,8 @@ function create(hub) {
     const win = [...hub.windows.values()].find((w) => (w.chats || []).some((x) => platform.samePath(x.cwd || '', folder))) || win0;
     const mid = args.prompt ? newId() : null;
     if (mid) { s.theirMsgs.set(mid, { aid: String(args.aid || ''), targetKey: '', chain: null }); }
-    const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, from: { kind: 'client', name: who.label, label: who.label }, ...(who.via === 'chat' ? { fromGroup: String(from.group || '') } : {}) }, 30000);
+    const opts = Object.fromEntries(['model', 'effort', 'mode'].filter((k) => typeof args[k] === 'string' && args[k]).map((k) => [k, String(args[k]).slice(0, 200)]));
+    const answer = await hub.ask(win, { kind: 'startAgent', account: account.id, folder, prompt: String(args.prompt || ''), messageId: mid, ...opts, from: { kind: 'client', name: who.label, label: who.label }, ...(who.via === 'chat' ? { fromGroup: String(from.group || '') } : {}) }, Object.keys(opts).length ? 120000 : 30000);
     if (!answer.ok) { if (mid) { s.theirMsgs.delete(mid); } return answer; }
     const key = `${win.id}:${answer.data.chat}`;
     // A quick first reply may have gone back already.
@@ -1035,7 +1036,7 @@ function create(hub) {
     changed();
     const early = mid && earlyDone.get(mid);
     if (early) { earlyDone.delete(mid); windowDone(mid, early.reply, early.state); }
-    return { ok: true, data: { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder } };
+    return { ok: true, data: { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder, ...(answer.data.options ? { options: answer.data.options } : {}) } };
   }
   /** Why an agent of another computer is refused here: its agents are off for this link. */
   const agentsOff = (l) => `${myName()} does not let agents of ${l.name} start agents or message chats there; the owner of ${myName()} can turn it on in Computer Access, What It May Do Here (or with faustian machine grants ${JSON.stringify(l.name)} --agents on)`;
@@ -1382,11 +1383,13 @@ function create(hub) {
       extra.group = mine ? String(mine.group || '') : '';
     }
     if (msg) { hub.mcpHub.messages.set(msg.id, msg); s.sent.set(msg.id, msg); }
-    const a = await call(l, 'agent.start', { account: args.account, folder: args.folder, prompt: args.prompt || '', ...(msg ? { aid: msg.id } : {}) }, fromOf(caller, extra));
+    // The model, effort and mode go only when given: an older Faustian there knows no such arguments.
+    const opts = Object.fromEntries(['model', 'effort', 'mode'].filter((k) => typeof args[k] === 'string' && args[k]).map((k) => [k, args[k]]));
+    const a = await call(l, 'agent.start', { account: args.account, folder: args.folder, prompt: args.prompt || '', ...opts, ...(msg ? { aid: msg.id } : {}) }, fromOf(caller, extra));
     if (!a.ok) { if (msg) { hub.mcpHub.messages.delete(msg.id); s.sent.delete(msg.id); } return a; }
     const key = `${l.id}:${a.data.chat}`;
     if (msg && !s.sent.has(msg.id) && !msg.done) { s.sent.set(msg.id, msg); }
-    const result = { chat: key, key, nickname: a.data.nickname, account: a.data.account, folder: a.data.folder, machine: { id: l.id, name: l.name } };
+    const result = { chat: key, key, nickname: a.data.nickname, account: a.data.account, folder: a.data.folder, ...(a.data.options ? { options: a.data.options } : {}), machine: { id: l.id, name: l.name } };
     if (caller.kind === 'chat') { s.crossLinks.add(`${a.data.chat}>${caller.key}`); }
     if (!msg) { return { ok: true, data: result }; }
     msg.to = key;

@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { ACPConnection } = require('./acp');
 const { t } = require('./i18n');
 const balance = require('./balance');
+const modes = require('./link/modes');
 
 // Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
 const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
@@ -210,13 +211,60 @@ class AgentSession {
       this.onSessionId(this.sessionId);
       this.options = parseOptions(session.configOptions);
       // A new chat of an account whose balance is used up starts on a free model, when the agent has one.
-      if (!resumeId || !this.sessionId || this.sessionId !== resumeId) { await this.freeModelForBalance(); }
+      const fresh = !resumeId || !this.sessionId || this.sessionId !== resumeId;
+      if (fresh) { await this.freeModelForBalance(); }
+      // The model, effort and mode asked for at the start (start_agent), else the account's default
+      // model: set before the chat takes any message, so the first turn already runs on them.
+      await this.applyStartOptions(fresh);
       this.setState('idle');
       if (prompt) { this.send(prompt); } else { this.sendNextQueued(); }
     } catch (err) {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
+      this.startOptionsDone({ ok: false, error: `the agent did not start: ${err.message}` });
     }
+  }
+
+  /**
+   * Sets what the chat was asked to start with (`startOptions`: `{model, effort, mode}`, set by
+   * whoever starts the chat before it opens), else, for a new chat, the account's default model and
+   * effort (accounts.json `defaultModel`, `defaultEffort`). What was asked is checked against the
+   * agent's own choices; the answer goes to `startOptionsResult`. A default the agent does not offer
+   * is said in the chat and left.
+   */
+  async applyStartOptions(fresh) {
+    const asked = this.startOptions;
+    const own = fresh && this.account ? { model: this.account.defaultModel || undefined, effort: this.account.defaultEffort || undefined } : {};
+    const set = (id, value) => this.setOption(id, value);
+    const options = () => this.options;
+    if (asked) {
+      // An explicit model wins over the default; the default model still goes with an asked effort only.
+      const wanted = { ...(asked.model ? {} : { model: own.model }), ...asked };
+      const result = await modes.applyChoices(wanted, { options, set, automatic: !!asked.automatic });
+      if (result.ok && Object.keys(result.applied).length) { AgentSession.log('start options set', { chat: this.nickname, ...result.applied }); }
+      this.startOptionsDone(result);
+      return;
+    }
+    if (!own.model && !own.effort) { return; }
+    const result = await modes.applyChoices(own, { options, set, automatic: false });
+    if (!result.ok) { this.append({ kind: 'notice', text: t('defaultModelMissing', result.error) }); }
+    this.startOptionsDone(result);
+  }
+
+  /** The answer to `startOptions` (see applyStartOptions), once; resolves `startOptionsResult`. */
+  startOptionsDone(result) {
+    if (this.startOptionsResolve) { const done = this.startOptionsResolve; this.startOptionsResolve = null; done(result); }
+  }
+
+  /**
+   * Asks the chat, before it opens, to start on these options; resolves with `{ok, error, applied}`
+   * once they are set (or refused), before the chat takes its first message.
+   * @param {{model?: string, effort?: string, mode?: string}} wanted
+   */
+  startWith(wanted) {
+    this.startOptions = wanted;
+    this.startOptionsResult = new Promise((resolve) => { this.startOptionsResolve = resolve; });
+    return this.startOptionsResult;
   }
 
   /**
@@ -227,17 +275,22 @@ class AgentSession {
   async freeModelForBalance() {
     let st = null;
     try { st = AgentSession.balanceOf(this.account); } catch { st = null; }
-    if (!balance.isEmpty(st)) { return; }
+    // A DeepSeek card without its key (the tool starts it on DeepSeek's paid API) runs on the free model too.
+    const noKey = this.account && this.account.tool === 'deepseek' && !!st && st.note === 'signInMissing';
+    if (!balance.isEmpty(st) && !noKey) { return; }
+    // The account's own default model, or the one asked for at the start, is set after this and wins.
+    if ((this.startOptions && this.startOptions.model) || (this.account && this.account.defaultModel)) { return; }
     const amount = balance.amountText(st);
-    const free = balance.freeModel(this.options);
-    if (!free) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); return; }
+    const said = (picked) => (noKey ? t('dsNoKeyFree', picked) : t('balanceFreePicked', amount, picked));
+    const free = balance.freeModel(this.options, this.account && this.account.tool);
+    if (!free) { if (!noKey) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
     if (!free.current) {
       await this.setOption(free.id, free.value);
       const now = this.options.find((o) => o.id === free.id);
-      if (!now || now.current !== free.value) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); return; }
+      if (!now || now.current !== free.value) { if (!noKey) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
     }
-    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value });
-    this.append({ kind: 'notice', text: t('balanceFreePicked', amount, free.name) });
+    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value, noKey });
+    this.append({ kind: 'notice', text: said(free.name) });
   }
 
   /**
@@ -247,7 +300,7 @@ class AgentSession {
    */
   balanceFailed(reason, retry, opts = {}) {
     // An agent that has exited takes no model change: only another account is offered then.
-    const free = opts.exited ? null : balance.freeModel(this.options);
+    const free = opts.exited ? null : balance.freeModel(this.options, this.account && this.account.tool);
     const offer = free && !free.current ? { id: free.id, value: free.value, name: free.name } : null;
     const item = this.append({
       kind: 'balance', state: 'ask', reason: balance.shortError(reason, 300), retry: typeof retry === 'string' ? retry : '', free: offer,
@@ -307,6 +360,7 @@ class AgentSession {
     } catch (err) {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
+      this.startOptionsDone({ ok: false, error: `the agent did not start: ${err.message}` });
       return;
     }
     await this.open(prompt, resumeId);

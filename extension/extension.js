@@ -2785,6 +2785,8 @@ function shellEdits(ss) {
  * (Claude's settings.json, Codex's config.toml, Gemini's settings.json); '' when they say none.
  */
 function toolDefaultModel(account) {
+  // The card's own default model (accounts.json `defaultModel`, set on Hesaplar or the accounts panel) comes first.
+  if (account.defaultModel) { return String(account.defaultModel); }
   const home = account.isDefault || !account.directory ? path.join(HOME, { claude: '.claude', codex: '.codex', gemini: '.gemini', antigravity: '.gemini' }[account.tool] || '.none') : account.directory;
   const json = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
   let model = '';

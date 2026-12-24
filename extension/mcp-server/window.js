@@ -448,6 +448,7 @@ async function answer(m) {
       return { ok: true, data: { chat: session.nickname, decision: item.decision, kind: option.kind } };
     }
     case 'startAgent': return startAgent(m);
+    case 'setOption': return setChatOption(m);
     // The user's terminal (faustian reveal, faustian close; the hub lets only it this far).
     case 'reveal': case 'close': {
       const session = sessionNamed(m.chat);
@@ -569,8 +570,21 @@ async function startAgent(m) {
     } else if (m.prompt) { const no = await charge(caller, pendingTimes(m), 'a new agent'); if (no) { return { ok: false, error: no }; } }
   }
   const terminal = m.from.kind === 'terminal';
+  const options = startWanted(m);
   const session = host.startChat(account, folder, terminal && m.sessionId ? m.sessionId : undefined);
   if (!session) { return { ok: false, error: t('remoteStartFailed') }; }
+  // The model, effort and mode asked for are set before the first message goes, so the first turn
+  // runs on them; a value the agent does not offer closes the new chat and says the valid ones.
+  let applied = null;
+  if (options) {
+    const result = await Promise.race([session.startWith(options), new Promise((r) => setTimeout(() => r({ ok: false, error: 'the agent did not open in time' }), START_OPTIONS_FOR))]);
+    if (!result.ok) {
+      log('mcp start options refused', { account: account.id, error: String(result.error).slice(0, 200) });
+      try { if (host.closeChat) { await host.closeChat(session); } else { session.close(); } } catch { /* already gone */ }
+      return { ok: false, error: `${host.toolName(account.tool)} · ${account.label}: ${result.error}. The new chat was closed.` };
+    }
+    applied = result.applied;
+  }
   const accountName = `${host.toolName(account.tool)} · ${account.label}`;
   const by = byAgent ? caller.nickname : terminal ? 'terminal' : fromLabel(m.from);
   session.append({ kind: 'notice', text: terminal ? t('mcpStartedFromTerminal', accountName) : t('mcpStartedBy', by, accountName) });
@@ -595,7 +609,36 @@ async function startAgent(m) {
   }
   // A zero balance never refuses a start: the agent runs on a free model, and the caller is told so.
   const broke = host.statusOf ? balance.line(host.statusOf(account.id), { lang: 'en', tool: account.tool }) : '';
-  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder, ...(broke ? { balance: `${broke}: the new agent starts on a free model when its tool offers one` } : {}) } };
+  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder, ...(applied && Object.keys(applied).length ? { options: applied } : {}), ...(broke ? { balance: `${broke}: the new agent starts on a free model when its tool offers one` } : {}) } };
+}
+
+/** How long a start with a model, effort or mode waits for the agent to open and take them. */
+const START_OPTIONS_FOR = 90 * 1000;
+
+/** The model, effort and mode a start asks for (`{model, effort, mode}`), or null for none. */
+function startWanted(m) {
+  const wanted = {};
+  for (const kind of ['model', 'effort', 'mode']) { if (typeof m[kind] === 'string' && m[kind].trim()) { wanted[kind] = m[kind].trim(); } }
+  return Object.keys(wanted).length ? wanted : null;
+}
+
+/**
+ * An agent or an outside client sets a chat's model, effort or mode (set_chat_option). The hub let
+ * it this far only for a chat it may reach (as for stop). A mode that lets the agent act without
+ * asking is the user's choice only, and a chat that already runs so is for those with autoChats.
+ */
+async function setChatOption(m) {
+  const session = sessionNamed(m.chat);
+  if (!session) { return closed(); }
+  if (m.from.kind === 'client' && !m.autoChats && automatic(session)) { return { ok: false, error: `${session.nickname} runs without permission questions; changing it needs the autoChats grant.` }; }
+  const wanted = startWanted(m);
+  if (!wanted) { return { ok: false, error: 'give a model, an effort or a mode' }; }
+  if (session.state === 'starting') { return { ok: false, error: `${session.nickname} is still starting; try again in a moment` }; }
+  const result = await modes.applyChoices(wanted, { options: () => session.options || [], set: (id, value) => session.setOption(id, value), automatic: false });
+  log('mcp option set', { from: fromLabel(m.from), chat: session.nickname, ok: result.ok, ...result.applied });
+  if (!result.ok) { return { ok: false, error: `${session.nickname}: ${result.error}` }; }
+  const now = Object.fromEntries(['model', 'effort', 'mode'].map((k) => [k, (modes.optionOf(session.options, k) || {}).current]).filter(([, v]) => v));
+  return { ok: true, data: { nickname: session.nickname, applied: result.applied, current: now } };
 }
 
 /**

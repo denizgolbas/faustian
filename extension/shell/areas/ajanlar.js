@@ -710,7 +710,7 @@ class Ajanlar {
       const clip = (c) => ({ value: String(c.value).slice(0, 60), name: String(c.name || c.value).slice(0, 40) });
       const choices = seen && seen.model ? seen.model.choices.filter((c) => modelOfTool(a.tool, c.name)).map(clip) : [];
       // A zero balance: the free model the tool offers is what the dialog starts it on (balance.js).
-      const free = u.noCredit ? balance.freeModel([{ id: 'model', category: 'model', current: '', choices }]) : null;
+      const free = u.noCredit ? balance.freeModel([{ id: 'model', category: 'model', current: '', choices }], a.tool) : null;
       return {
         id: a.id, tool: a.tool, label: this.deps.accountName(a).slice(0, 40), plan: u.plan, h5: u.h5, week: u.week, windows: (u.windows || []).slice(0, 2),
         opens: u.opens, full: !!u.full, signedIn: u.signedIn, read: u.read !== false, expired: !!u.expired,

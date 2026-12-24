@@ -50,15 +50,18 @@ const isModelOption = (o) => !!o && (o.category === 'model' || (!o.category && /
 
 /**
  * The free model an agent offers (from its ACP config options, session.js parseOptions), OpenCode's
- * own first: `{id, value, name, current}`, where `current` says it is already the one in use; null
+ * own first (for a DeepSeek card, `tool` 'deepseek', its free DeepSeek model): `{id, value, name, current}`, where `current` says it is already the one in use; null
  * when the agent offers none.
  */
-function freeModel(options) {
+function freeModel(options, tool) {
   const opt = (Array.isArray(options) ? options : []).find(isModelOption);
   if (!opt || !Array.isArray(opt.choices)) { return null; }
   const free = opt.choices.filter(isFreeModel);
   if (!free.length) { return null; }
-  const pick = free.find((c) => c.value === opt.current) || free.find((c) => /^opencode\//i.test(c.value)) || free[0];
+  // A DeepSeek card keeps to DeepSeek: OpenCode Zen's free DeepSeek model before any other free one.
+  const own = tool === 'deepseek' ? free.find((c) => /^opencode\/deepseek/i.test(c.value)) : null;
+  // Never another vendor's free model for a DeepSeek card, even when that one is the agent's current.
+  const pick = own || free.find((c) => c.value === opt.current) || free.find((c) => /^opencode\//i.test(c.value)) || free[0];
   return { id: opt.id, value: pick.value, name: pick.name || pick.value, current: pick.value === opt.current };
 }
 
