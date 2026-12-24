@@ -141,7 +141,19 @@ async function main() {
     page.posted.length = 0;
     page.click(buttons.find((b) => page.text(b) === 'Varsayılan model'));
     const set = page.provider.draw({ now: Date.now(), counts: { accounts: 1, groups: 0, running: 0, full: 0 }, groups: [], loose: [{ id: 'ds', tool: 'deepseek', toolName: 'DeepSeek', label: 'Ev', plan: '', signedIn: true, full: false, isDefault: false, windows: [], agents: [], models: [], defaultModel: 'opencode/deepseek-v4.1-flash-free' }], switchOnFull: true, lines: [], add: [], palette: [], updated: 0 });
-    check('Hesaplar: Varsayılan model asks the extension; a set one is shown', JSON.stringify(page.posted) === '[{"op":"defaultModel","id":"grok-ev"}]' && page.all(set, (n) => n.tagName === 'button').some((b) => page.text(b) === 'Model: opencode/deepseek-v4.1-flash-free'), page.posted);
+    check('Hesaplar: Varsayılan model asks the extension; a set one is shown', JSON.stringify(page.posted) === '[{"op":"defaultModel","id":"grok-ev"}]' && page.all(set, (n) => n.className === 'a-dm').some((b) => page.text(b) === 'Yeni sohbetler: opencode/deepseek-v4.1-flash-free'), page.posted);
+    // Every limit: its name, percentage and reset on a line of their own, above a full-width bar, never cut.
+    const now = Date.now();
+    const lim = page.provider.draw({ now, counts: { accounts: 2, groups: 0, running: 0, full: 0 }, groups: [], switchOnFull: true, lines: [], add: [], palette: [], updated: 0, loose: [
+      { id: 'c', tool: 'claude', toolName: 'Claude Code', label: 'İş', plan: 'Max', signedIn: true, full: false, isDefault: false, agents: [], models: [], windows: [{ name: '5 saat', percent: 41, resetsAt: now + 3 * 3600000 }, { name: 'Haftalık', percent: 63, resetsAt: now + 2 * 86400000 }, { name: 'Haftalık · Fable', percent: 9, resetsAt: now + 3 * 86400000 }, { name: 'Weekly · gpt-5-codex-max with a long name', percent: 100, resetsAt: now + 5 * 3600000 }] },
+      { id: 'g', tool: 'gemini', toolName: 'Gemini CLI', label: 'Ev', plan: '', signedIn: true, full: false, isDefault: false, agents: [], models: [], windows: [] },
+    ] });
+    const rows = page.all(lim, (n) => n.className === 'a-win');
+    const shape = rows.map((r) => { const [head, bar] = r.children; const [l, v] = head ? head.children : []; return { head: head && head.className, bar: bar && bar.className, label: l && page.text(l), value: v && page.text(v) }; });
+    check('Hesaplar: every limit row has its label line above its bar, nothing beside the bar', rows.length === 5 && shape.every((x) => x.head === 'a-wh' && /^bar/.test(x.bar || '')) && rows.every((r) => r.children.length === 2), shape);
+    check('Hesaplar: the label line has the whole name, the percentage and the reset', shape[2].label === 'Haftalık · Fable' && /^%9 · yenilenme \S+ \d\d:\d\d$/.test(shape[2].value) && shape[3].label === 'Weekly · gpt-5-codex-max with a long name' && /^%100 · 5 sa 0 dk sonra yenilenir$/.test(shape[3].value) && shape[4].label === 'Kullanım' && shape[4].value === '—', shape);
+    const css = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'accounts.css'), 'utf8');
+    check('Hesaplar: a limit\'s line wraps instead of being cut', /\.a-win \.a-wh \{[^}]*flex-wrap: wrap/.test(css) && /\.a-win \.l \{[^}]*overflow-wrap: anywhere/.test(css) && !/\.a-win \.l \{[^}]*(ellipsis|nowrap)/.test(css) && /\.a-win \.bar \{[^}]*width: 100%/.test(css), css.match(/\.a-win[^\n]*/g));
     did.length = 0;
     const sh2 = fakeShell();
     accounts.register(sh2, deps({ context: { globalState: memento() }, accountAction: { defaultModel: async (a) => { did.push(`model ${a.id}`); }, palette: [] } }));
