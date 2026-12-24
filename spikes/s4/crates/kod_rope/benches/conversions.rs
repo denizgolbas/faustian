@@ -186,8 +186,13 @@ fn main() {
             },
             time(&naive, |o| {
                 let o = o.min(text.len());
-                let row = text.as_bytes()[..o].iter().filter(|&&b| b == b'\n').count();
-                let col = o - text[..o].rfind('\n').map_or(0, |i| i + 1);
+                // Bytes, not `&str`: `o` may fall inside a char.
+                let before = &text.as_bytes()[..o];
+                let row = before.iter().filter(|&&b| b == b'\n').count();
+                let col = o - before
+                    .iter()
+                    .rposition(|&b| b == b'\n')
+                    .map_or(0, |i| i + 1);
                 (row, col)
             }),
         ];
