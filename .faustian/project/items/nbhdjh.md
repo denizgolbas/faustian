@@ -8,8 +8,8 @@ owner: agent Uzun Hasan
 flags: [p0, hub, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T15:50:35Z
-rev: 15
+updated: 2026-12-24T16:07:30Z
+rev: 16
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -18,7 +18,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: M
 tool: claude
-pr: https://github.com/denizgolbas/faustian-v3/pull/12
+pr: https://github.com/denizgolbas/faustian/pull/116
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Hub Node SEA olarak uygulama paketinden çalışır; Rust ile yazılmış faustian-mcp, test/link-hub.test.js akışlarını geçer. Tur 2: bütün sohbetlere tek bir ortak `faustian-mcp serve` süreci (MCP-over-ACP, yerel HTTP ya da ince stdio rölesi); hub tek kopya kilidiyle çalışır.
 

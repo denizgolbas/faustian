@@ -6,11 +6,11 @@ title: "Proje koşucusu: maddedeki model/efor/kip alanlarıyla ajan başlatma"
 status: accepted
 flags: [p0, hub, cli, sonnet]
 owner: agent Tulumcu Hıdır
-pr: https://github.com/denizgolbas/faustian-v3/pull/1
+pr: https://github.com/denizgolbas/faustian/pull/115
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T14:00:44Z
-rev: 10
+updated: 2026-12-24T16:07:30Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: auto

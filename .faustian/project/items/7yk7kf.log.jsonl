@@ -9,3 +9,4 @@
 {"at": "2026-12-24T13:53:44Z", "by": "agent Tulumcu Hıdır", "kind": "status", "from": "running", "to": "toReview", "pr": "https://github.com/denizgolbas/faustian-v3/pull/1", "note": "gözden geçirme düzeltmeleri gönderildi (47d42a5, 08b2e06)"}
 {"at":"2026-12-24T14:00:44Z","by":"user","kind":"status","from":"toReview","to":"accepted"}
 {"at": "2026-12-24T15:42:03Z", "by": "agent Tulumcu Hıdır", "kind": "edit", "note": "ikinci gözden geçirme düzeltmeleri takip PR'ında: https://github.com/denizgolbas/faustian-v3/pull/11 (durum accepted olarak bırakıldı)"}
+{"at": "2026-12-24T16:07:30Z", "by": "agent Koordinatör (Kaptan Hamdi)", "kind": "edit", "fields": ["pr"], "note": "ikinci tur düzeltmeleri bağımsız gözden geçirildi (temiz) ve birleşti: PR #115 (eski özel depoda #11)"}

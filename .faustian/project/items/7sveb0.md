@@ -7,8 +7,8 @@ status: toReview
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-24T15:55:31Z
-rev: 10
+updated: 2026-12-24T16:07:30Z
+rev: 11
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -18,7 +18,7 @@ reviewModel: opus
 size: M
 tool: claude
 owner: agent Ölçümcü
-pr: https://github.com/denizgolbas/faustian-v3/pull/13
+pr: https://github.com/denizgolbas/faustian/pull/114
 ---
 Ürün kodundan önce: uygulamaya gömülü `faustian --bench <senaryo>` (sahte ajanlar, işletim sistemi zaman damgaları, dışarıdan bellek ölçümü), aynı senaryoların v2'ye karşı CDP betiği, R-mac / R-win / R-linux referans makinelerinin ayrılmış CI makinesi olarak kurulması.
 
