@@ -16,7 +16,8 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const STALL = 60 * 1000;
+/** How long nothing may come before a download is given up and tried again (30 s). */
+const STALL = 30 * 1000;
 const RETRIES = 5;
 const PROGRESS_EVERY = 500;
 

@@ -159,6 +159,39 @@ async function main() {
     check('the address redirected to the CDN was followed', seen.length === 1);
   }
 
+  // ---- V2G-5: a link of 1 Mbit/s (125 KB/s): the progress shows from the first second, and nothing is given up
+  {
+    // 4 KB every 32 ms is 125 KB/s: the 600 KB file takes about five seconds.
+    const file = fresh({ chunk: 4 * 1024, every: 32 });
+    const events = [];
+    const started = Date.now();
+    const r = await dl.download(url, file, { ...quick, size: SIZE, sha256: SHA, every: 100, onProgress: (p) => events.push({ ...p, t: Date.now() - started }) });
+    const down = events.filter((e) => e.state === 'downloading');
+    const rate = SIZE / ((Date.now() - started) / 1000);
+    check('throttled to 1 Mbit/s: the whole file comes, with the default stall limit', same(file) && r.size === SIZE && r.restarts === 0 && r.resumes === 0, { r });
+    check('...and the test really was at about 1 Mbit/s', rate > 60 * 1024 && rate < 250 * 1024, Math.round(rate / 1024));
+    check('...the first progress is there at once, with the total', down.length > 0 && down[0].t < 1000 && down[0].total === SIZE, down[0]);
+    const early = down.filter((e) => e.t <= 1500);
+    check('...within a second and a half it says how much has come', early.length >= 2 && early.some((e) => e.received > 0), early.length);
+    check('...within a second and a half it gives the rate (about 125 KB/s) and a time left', early.some((e) => e.speed > 60 * 1024 && e.speed < 250 * 1024 && e.eta > 0), early.slice(-2));
+    const last = down[down.length - 1];
+    const text = progress.text({ phase: 'downloading', version: '2.0.0-beta.21', received: last.received, total: SIZE, speed: 125 * 1024, eta: 3 }, 'en');
+    check('...the notice words it with MB and the rate', /MB/.test(text) && /KB\/(s|sn)/.test(text), text);
+    check('...and the percent is known for the progress bar', progress.percent({ received: SIZE / 2, total: SIZE }) === 50);
+  }
+
+  // ---- V2G-5: the stall limit is 30 s (the real timer is shortened for the test, the value it was armed with is read)
+  {
+    check('the stall limit is 30 s', dl.STALL === 30000);
+    const armed = [];
+    const realSetTimeout = global.setTimeout;
+    global.setTimeout = (fn, ms, ...rest) => { armed.push(ms); return realSetTimeout(fn, ms === 30000 ? 10 : ms, ...rest); };
+    const hang = (u, o) => new Promise((resolve, reject) => { o.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true }); });
+    let error = null;
+    try { await dl.download('http://127.0.0.1:1/x.zip', path.join(root, 'stalled', 'x.zip'), { fetch: hang, retries: 0 }); } catch (e) { error = e; } finally { global.setTimeout = realSetTimeout; }
+    check('a download that gets nothing for the default time is given up as a stall of 30 s', armed.includes(30000) && error && /nothing came for 30 s/.test(error.message), { armed: armed.slice(0, 5), error: error && error.message });
+  }
+
   // ---- A drop midway: it goes on with a range on the same file
   {
     const file = fresh({ drops: 1, dropAt: 256 * 1024 });
