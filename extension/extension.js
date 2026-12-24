@@ -1523,6 +1523,42 @@ async function renameAccount(account) {
 }
 
 /**
+ * The model an account's new chats start on (accounts.json `defaultModel`): one of the models its
+ * tool offers (seen in the open chats of the account, else of the same tool), one typed, or the
+ * tool's own. An agent's start_agent may still pick another; a model the tool stops offering is
+ * said in the chat and left.
+ */
+async function setAccountDefaultModel(account) {
+  const accounts = loadAccounts();
+  const stored = accounts.find((a) => a.id === account.id);
+  if (!stored) { return; }
+  const modes = require('./link/modes');
+  const sessions = [...open.values()].map((o) => o.session);
+  const from = sessions.filter((s) => s.account.id === stored.id).concat(sessions.filter((s) => s.account.tool === stored.tool));
+  const option = from.map((s) => modes.optionOf(s.options, 'model')).find(Boolean);
+  const now = stored.defaultModel || '';
+  const TYPE = { label: `$(edit) ${t('dmType')}`, type: true };
+  const NONE = { label: t('dmNone'), description: now ? '' : t('groupCurrent'), value: '' };
+  const picks = [...(option ? option.choices.map((c) => ({ label: c.name || c.value, description: [c.value !== c.name ? c.value : '', c.value === now ? t('groupCurrent') : ''].filter(Boolean).join(' · '), value: c.value })) : []), NONE, TYPE];
+  const pick = await vscode.window.showQuickPick(picks, { title: t('dmTitle', `${TOOLS[stored.tool].name} · ${stored.label}`), placeHolder: option ? t('dmHint') : t('dmHintNone') });
+  if (!pick) { return; }
+  let value = pick.value;
+  if (pick.type) {
+    const typed = await vscode.window.showInputBox({ prompt: t('dmAsk'), value: now, placeHolder: 'opencode/deepseek-v4.1-flash-free' });
+    if (typed === undefined) { return; }
+    value = typed.trim();
+  }
+  if ((value || '') === now) { return; }
+  if (value) { stored.defaultModel = value.slice(0, 200); } else { delete stored.defaultModel; }
+  saveAccounts(accounts);
+  for (const s of sessions) { if (s.account.id === stored.id) { if (value) { s.account.defaultModel = stored.defaultModel; } else { delete s.account.defaultModel; } } }
+  if (remote && remote.chatsChanged) { remote.chatsChanged(); }
+  panels.accounts.refresh();
+  log('account default model', { account: stored.id, set: !!value });
+  vscode.window.setStatusBarMessage(value ? t('dmSaved', stored.label, value) : t('dmCleared', stored.label), 4000);
+}
+
+/**
  * Puts an account in a group (see accountgroups.js): one of the groups in use, a new one, or none.
  * Agents start agents only with accounts of their own group; open chats follow the change at once,
  * since the rule reads the account's group when an agent asks.
@@ -2920,7 +2956,7 @@ function activate(context) {
     startChat: (account, cwd, prompt) => { if (cwd !== HOME) { projects.remember(cwd); } return startChat(context, account, cwd, prompt); },
     resumeChat: (accountId, sessionId, cwd) => resumeChat(context, accountId, sessionId, cwd),
     openChat: shellOpenChat, decide: shellDecide, newChat: (account) => newChat(context, account),
-    accountAction: { add: addAccount, signIn, rename: renameAccount, remove: removeAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
+    accountAction: { add: addAccount, signIn, rename: renameAccount, defaultModel: setAccountDefaultModel, remove: removeAccount, color: setAccountColor, group: putAccountInGroup, refresh: (force) => refreshUsage(force === true), palette: PALETTE },
     handOver: (sessionId, accountId) => { const o = [...open.values()].find((x) => x.session.id === sessionId); return o ? handOver(context, o.session, accountId) : undefined; },
     tokens: () => tokenlog.readAll(), remote, machinesui, mcpClientsList: () => remote.hubRequest({ t: 'mcpClients', op: 'list' }), mcpClientsUpdate: (client, grants) => remote.hubRequest({ t: 'mcpClients', op: 'update', client, grants }),
   });
@@ -2953,6 +2989,7 @@ function activate(context) {
       else if (m.type === 'rename') { renameAccount(account); }
       else if (m.type === 'color') { setAccountColor(account, m.color); }
       else if (m.type === 'group') { setAccountGroup(account); }
+      else if (m.type === 'defaultModel') { setAccountDefaultModel(account); }
     }, () => [vscode.Uri.file(LOGOS_DIR)]),
     chats: new SidePanel(context.extensionUri, 'chats', chatsState, (m) => {
       if (m.type === 'resume') { resumeChat(context, m.account, m.id, m.cwd); }

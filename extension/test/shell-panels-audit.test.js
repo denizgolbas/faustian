@@ -137,6 +137,18 @@ async function main() {
     check('Hesaplar: they ask the extension for that account', JSON.stringify(page.posted) === '[{"op":"rename","id":"grok-ev"},{"op":"remove","id":"grok-ev"}]', page.posted);
     const ext = fs.readFileSync(path.join(ROOT, 'extension.js'), 'utf8');
     check('Hesaplar: the extension hands the panel its remove', /accountAction: \{[^}]*remove: removeAccount/.test(ext));
+    // The model an account's new chats start on (accounts.json defaultModel): a button, shown with the model when set.
+    page.posted.length = 0;
+    page.click(buttons.find((b) => page.text(b) === 'Varsayılan model'));
+    const set = page.provider.draw({ now: Date.now(), counts: { accounts: 1, groups: 0, running: 0, full: 0 }, groups: [], loose: [{ id: 'ds', tool: 'deepseek', toolName: 'DeepSeek', label: 'Ev', plan: '', signedIn: true, full: false, isDefault: false, windows: [], agents: [], models: [], defaultModel: 'opencode/deepseek-v4.1-flash-free' }], switchOnFull: true, lines: [], add: [], palette: [], updated: 0 });
+    check('Hesaplar: Varsayılan model asks the extension; a set one is shown', JSON.stringify(page.posted) === '[{"op":"defaultModel","id":"grok-ev"}]' && page.all(set, (n) => n.tagName === 'button').some((b) => page.text(b) === 'Model: opencode/deepseek-v4.1-flash-free'), page.posted);
+    did.length = 0;
+    const sh2 = fakeShell();
+    accounts.register(sh2, deps({ context: { globalState: memento() }, accountAction: { defaultModel: async (a) => { did.push(`model ${a.id}`); }, palette: [] } }));
+    sh2.provider.onMessage({ op: 'defaultModel', id: 'grok-ev' });
+    await sleep(5);
+    check('Hesaplar: the editor asks for the model, and the list is drawn again', did.join() === 'model grok-ev' && sh2.did.includes('refresh'), { did, shell: sh2.did });
+    check('Hesaplar: the extension hands the panel its default model', /accountAction: \{[^}]*defaultModel: setAccountDefaultModel/.test(ext));
   }
 
   // ---- usage: a tool asked for its usage does not hold the extension host

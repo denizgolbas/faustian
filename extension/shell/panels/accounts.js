@@ -77,7 +77,7 @@ function register(shell, deps) {
     const models = modelsBy(deps);
     const rules = rulesOf.read(store);
     const names = groups.names(saved).slice(0, 12);
-    const card = (a) => ({ ...a, emptiest: a.id === emptiest, models: (models.get(a.id) || []).slice(0, 3).map(modelName) });
+    const card = (a) => ({ ...a, emptiest: a.id === emptiest, models: (models.get(a.id) || []).slice(0, 3).map(modelName), defaultModel: c.str((saved.find((x) => x.id === a.id) || {}).defaultModel || '', 80) });
     const list = names.map((name) => {
       const order = rulesOf.ordered(saved, name, rules).map((s) => rows.find((r) => r.id === s.id)).filter(Boolean);
       const accounts = rows.filter((a) => groups.same(groupOf(a.id), name)).map(card);
@@ -137,6 +137,7 @@ function register(shell, deps) {
       if (m.op === 'start') { shell.closeLayer(); if (deps.newChat) { deps.newChat(account); } return; }
       if (m.op === 'signIn') { if (act.signIn) { after(act.signIn(account)); } return; }
       if (m.op === 'rename') { if (act.rename) { after(act.rename(account)); } return; }
+      if (m.op === 'defaultModel') { if (act.defaultModel) { after(act.defaultModel(account)); } return; }
       // The editor asks to confirm, as the classic Accounts list does; an account with open chats stays.
       if (m.op === 'remove') { if (act.remove) { after(act.remove(account)); } return; }
       if (m.op === 'group') { const g = knownGroup(m.group); if (g !== null && act.group) { act.group(account, g); shell.refresh(); } return; }

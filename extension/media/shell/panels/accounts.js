@@ -143,7 +143,10 @@
     rename.title = `${a.toolName} · ${a.label} hesabının adını değiştir`;
     const remove = btn('Kaldır', 'ghost', () => post({ op: 'remove', id: a.id }));
     remove.title = `${a.toolName} · ${a.label} hesabını listeden kaldır`;
-    more.append(rename, remove);
+    // The model its new chats start on (accounts.json defaultModel); an agent's start_agent may still pick another.
+    const model = btn(a.defaultModel ? `Model: ${a.defaultModel}` : 'Varsayılan model', 'ghost', () => post({ op: 'defaultModel', id: a.id }));
+    model.title = `${a.toolName} · ${a.label} hesabının yeni sohbetlerinin başlayacağı model`;
+    more.append(model, rename, remove);
     side.append(more);
     card.append(lg, mid, side);
     return card;
