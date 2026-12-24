@@ -880,7 +880,7 @@ impl BufferSnapshot {
     /// Keys are private to the buffer (anchors and operations name insertions, not keys), so
     /// nothing outside notices. O(fragments); see [`REKEY_ABOVE_DIGITS`] for when it runs.
     fn rekey(&mut self) {
-        let count = self.fragments.iter().count();
+        let count = self.fragments.summary().count as usize;
         let mut index = Vec::with_capacity(count);
         let fragments: Vec<Fragment> = self
             .fragments

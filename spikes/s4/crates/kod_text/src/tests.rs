@@ -1122,6 +1122,20 @@ fn resolving_a_foreign_anchor_panics() {
     other.resolve(&anchor);
 }
 
+/// The sizes the report quotes. An anchor is plain data; a fragment costs its item plus its
+/// summary in a leaf of the tree.
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn sizes_are_what_the_report_says() {
+    use crate::fragment::{Fragment, FragmentSummary, InsertionPiece};
+    use std::mem::size_of;
+    assert_eq!(size_of::<Anchor>(), 16);
+    assert_eq!(size_of::<OpId>(), 8);
+    assert_eq!(size_of::<Fragment>(), 72);
+    assert_eq!(size_of::<FragmentSummary>(), 48);
+    assert_eq!(size_of::<InsertionPiece>(), 40);
+}
+
 /// Order keys stay short under the patterns that could make them long, and anchors survive the
 /// renumbering that the worst pattern forces. Prints the sizes (run with `--nocapture`).
 #[test]
