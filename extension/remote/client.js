@@ -713,7 +713,12 @@ function followed(chatId) { return following.has(chatId); }
 /** The hub's status as last told: phone access on, its ways in (methods), phones connected. */
 const statusNow = () => status;
 
-/** For tests: the stand-down alone. The first line of defence (leaving the hub) closes the connection at once, so the second (send() refusing quit/off) is only reachable this way. */
-const standDownForTest = (found) => standDown(found);
+/**
+ * For tests only, and only when FAUSTIAN_TEST_HOOKS=1 is in the environment when this file loads (the
+ * test files set it; the editor never does): the stand-down alone. The first line of defence (leaving
+ * the hub) closes the connection at once, so the second (send() refusing quit/off) is only reachable
+ * this way. Without the variable the export is not there at all.
+ */
+const testHooks = process.env.FAUSTIAN_TEST_HOOKS === '1' ? { standDownForTest: (found) => standDown(found) } : {};
 
-module.exports = { standDownForTest, namedToken, followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, pairWith, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };
+module.exports = { ...testHooks, namedToken, followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, pairWith, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };

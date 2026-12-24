@@ -15,6 +15,7 @@ const { spawn } = require('child_process');
 
 const HOME = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-owner-')));
 process.env.HOME = HOME; process.env.USERPROFILE = HOME;
+process.env.FAUSTIAN_TEST_HOOKS = '1'; // remote/client.js then exports standDownForTest (the second line of defence is reachable no other way)
 const fakes = require('./fakes');
 const { check, sleep, SOCK } = fakes;
 const owner = require('../remote/owner');
@@ -119,6 +120,13 @@ const told = (hub, ...kinds) => hub.got.filter((m) => kinds.includes(m.t));
   hub = await standInHub({ protocol: 99, feats: features, built: Date.now() + 1e9 });
   win = await fakes.fakeWindow('Second');
   await sleep(300);
+  // The hook is test-only: a client loaded without the variable does not have it.
+  const savedHooks = process.env.FAUSTIAN_TEST_HOOKS;
+  delete process.env.FAUSTIAN_TEST_HOOKS;
+  delete require.cache[require.resolve('../remote/client')];
+  check('the test hook is not exported unless FAUSTIAN_TEST_HOOKS=1 was set when the client loaded', require('../remote/client').standDownForTest === undefined);
+  process.env.FAUSTIAN_TEST_HOOKS = savedHooks;
+  delete require.cache[require.resolve('../remote/client')];
   check('second line: the window is joined (live connection)', hub.got.some((m) => m.t === 'hello'));
   const seen = hub.got.length;
   win.remote.standDownForTest({ state: 'v3', owner: { app: 'faustian3' }, lock: true, snapshot: '' });
