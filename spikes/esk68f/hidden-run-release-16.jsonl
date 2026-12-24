@@ -1,0 +1,8 @@
+{"event":"window_open","gpui":"0.3.0","os":"macos","ms":960}
+{"event":"island_created","gpui":"0.3.0","os":"macos","ms":1212}
+{"event":"hello","gpui":"0.3.0","os":"macos","ms":1952.4}
+{"event":"ready","gpui":"0.3.0","os":"macos","ms":1991.0,"inline_script_ran":false,"csp_violations":1,"visibility":"hidden"}
+{"event":"bridge_ping","gpui":"0.3.0","os":"macos","stats_ms":{"n":30,"p50":3.0100000000000002,"p95":16.75075,"max":20.493125}}
+{"event":"resize_lag","gpui":"0.3.0","os":"macos","frames":76,"frame_period_ms":36.734500000000025,"native_lag_frames":{"n":61,"p50":0.0,"p95":0.0,"max":0.0},"native_missed":0,"page_resize_ms":{"n":52,"p50":20.931207999999515,"p95":58.159999999999854,"max":83.49749999999949},"page_raf_ms":null,"page_raf_frames":null,"sizes_never_reported":1,"page_reports":53}
+{"event":"island_state","gpui":"0.3.0","os":"macos","frame_in_window":[0.0,40.0,648.0,426.0],"top_bar_h":40,"navigations_denied":1,"foreign_messages":0,"bad_messages":0}
+{"event":"done","gpui":"0.3.0","os":"macos","ms":5326}

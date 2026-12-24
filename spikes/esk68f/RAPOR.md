@@ -1,8 +1,9 @@
 # esk68f — UI-S1.2: macOS ada barındırıcısı (WKWebView, özel şema, köprü v0)
 
-Durum: **yarım kaldı** (sahip kararı: v3, beta.22 çıkana kadar duraklatıldı). Kod çalışıyor ve
-ölçüm alındı. Ancak kabul ölçütünün asıl kısmı, ekranda görülen canlı boyutlandırma gecikmesi,
-henüz ölçülmedi. Aşağıda yapılanlar, rakamlar ve açık noktalar var.
+Durum: **incelemeye hazır, kabul kutusu açık.** Kod çalışıyor, ölçüm alındı. Kabul ölçütünün
+asıl kısmı, ekranda görülen canlı boyutlandırma gecikmesi, "pencere öne çıkmaz" kuralı altında
+**ölçülemez**. Nasıl ölçüleceğine dair öneri aşağıda, "Ekranda görülen gecikme nasıl ölçülür"
+bölümünde.
 
 ## Ne yapıldı
 
@@ -74,6 +75,26 @@ Yorum:
   an. Pencere gösterilmeden ölçülemez. GPUI'nin kendi notu, `NativeView` taşınırken "bir iki kare"
   açıklık kalabileceğini söylüyor; bunu `set_background` ile ada rengine boyuyoruz.
 
+### Release derleme (`nice` yok, yük ortalaması ~49, yani makine hâlâ sakin değil)
+
+Ham çıktı: `hidden-run-release-16.jsonl`, `hidden-run-release-8.jsonl`. 120 adım.
+
+| Ölçü | 16 ms istendi | 8 ms istendi |
+|---|---|---|
+| Ölçülen kare aralığı | 36,7 ms | 33,3 ms |
+| Yerel gecikme | 0 kare (n=61) | 0 kare (n=38) |
+| Sayfa `resize`, p50 / p95 / max | 20,9 / 58,2 / 83,5 ms (n=52) | 23,4 / 30,6 / 56,9 ms (n=35) |
+| Köprü ping, p50 / p95 | 3,0 / 16,8 ms | 1,8 / 8,6 ms |
+| Öne çıkma | hiç | hiç |
+
+Yorum:
+- Yük altında pompa istenen hızı tutturamıyor (~34–37 ms/kare). Bu yüzden 16 ve 8 ms
+  koşuları aslında aynı hızda geçti.
+- Sayfa gecikmesinin p50 değeri **1 ölçülen karenin altında**.
+- 60 Hz karşılığı ~1,3 kare (16,7 ms'ye göre), 120 Hz karşılığı ~2,5–3 kare.
+- Debug koşusuna göre iyileşme, sayfa içeriğinin yaklaşık bir sonraki ekran karesinde yeni
+  boyuta geçtiğini gösteriyor. Kesin sonuç için sakin makine ya da CI gerekiyor (aşağıdaki öneri).
+
 ## Kabul ölçütü
 
 - [ ] UI-S1.2: yerel üst çubuğun altında ada; R-mac'te canlı boyutlandırmada gecikme ≤ 1 kare
@@ -89,20 +110,56 @@ Kutu işaretlenmedi.
 
 ## Açık noktalar
 
-1. **Sakin makinede release derlemeyle yeniden ölçmek.** 60 Hz (`--period-ms 16`) ve 120 Hz
-   (`--period-ms 8`) koşuları, her biri `nice` olmadan.
-2. **Ekranda görülen gecikme.** Pencere gösterilmeden ölçülemez. Yol ya sahibin izniyle, onun
-   gözü önünde kısa bir görünür koşu, ya da WebKit'in sunum güncellemesini bildiren genel bir
-   API. Özel API kullanılmadı.
+1. **Sakin makinede yeniden ölçmek.** Release koşuları yapıldı (yukarıda), ama yük ortalaması
+   ~49 iken. Pompa 8/16 ms'yi tutturamadı.
+2. **Ekranda görülen gecikme.** Bu kuralla ölçülemez; öneri aşağıda.
 3. **Gizli sayfada rAF durmuş.** Sayfa tarafı "çizildi" anı ancak görünür pencerede alınabilir.
 4. **Ekran görüntüsü.** GPUI karesi + `WKWebView takeSnapshot` birleşimi yazılmadı.
 5. **Köprü.** `callAsyncJavaScript` + argüman, ana çerçeve denetimi (wry'nin IPC'si
    `isMainFrame`'e bakmıyor; CSP `frame-src 'none'` şimdilik bunu kapatıyor) ve tam şema
    UI-S1.6'da (wqeph2).
-6. **CI.** `crates.yml` bu crate'i üç işletim sisteminde derleyip test edecek. macOS dışında ikili
-   yalnız `unsupported` yazıyor. CI sonucu PR'da **bekleniyor**.
+6. **CI.** `crates.yml` bu crate'i üç işletim sisteminde derleyip test ediyor. macOS dışında ikili
+   yalnız `unsupported` yazıyor. Sonuçlar PR #126'da.
 7. **Yerelde Metal Toolchain yok.** Testler `--features runtime-shaders` ile koşuldu.
    CI `--all-features` kullanıyor.
+
+## Ekranda görülen gecikme nasıl ölçülür
+
+Neden şimdi ölçülemiyor:
+- Ölçülecek şey, WebKit'in yeni boyuttaki katmanının ekrana GPUI karesiyle aynı anda konup
+  konmadığı. Bu yalnız pencere bileşiklendiğinde (compositor) olur.
+- Gizli pencere bileşiklenmez. Sayfa `visibilityState: hidden` görür, rAF durur.
+- Sahibin Mac'inde görünür pencere açmak kurala aykırı. Kural yalnız öne gelmeyi değil,
+  sahibin önüne çıkmayı da yasaklıyor.
+
+Öneri, sırayla:
+
+1. **CI'da, GitHub'ın macOS koşucusunda görünür pencere (önerilen).**
+   - Koşucunun kendi grafik oturumu var ve sahibin ekranı değil, kural orada geçerli değil.
+   - Yeni bir `--visible-capture` kipi:
+     - pencereyi gösterir;
+     - sürücü canlı boyutlandırmayı aynı kare pompasıyla yapar;
+     - ScreenCaptureKit ile **yalnız bu pencere** kaydedilir
+       (`SCContentFilter(desktopIndependentWindow:)`, kare başına zaman damgası).
+   - Her kayıt karesinde iki kenar bulunur: GPUI'nin çizdiği ada zemini (`#f4efe6`) ve sayfanın
+     4 px'lik kırmızı (`#c8553d`) çerçevesi. İkisi arasındaki fark, ekrandaki gecikmeyi kare
+     cinsinden verir.
+   - Risk: koşucuda ekran kaydı izni (TCC) verilmemiş olabilir. Bu da ilk denemede görülür.
+   - Koşucu sanal ekranlı ve yüklü olduğundan rakam "üst sınır" sayılır.
+2. **Yedek: sahibin bilerek başlattığı kısa koşu.**
+   - Sahip, uygun bir anda kendisi `faustian-island --visible-capture` komutunu çalıştırır
+     (~5 sn, kendiliğinden kapanır).
+   - Kayıt yine yalnız bu pencereden alınır. R-mac yerine sahip kararındaki "sahibin Mac'inde
+     tek koşu" ilkesine uyar.
+   - Ajan bunu kendiliğinden başlatmaz.
+3. **Denenebilir ama güvenilmez: arkada duran pencere.**
+   - Pencere, etkinleştirmeden en arkaya konur (`orderBack:`, LSUIElement) ve ScreenCaptureKit
+     örtülü pencereyi de kaydeder.
+   - Ancak örtülen pencerede WebKit görünürlüğü "gizli" sayar ve çizimi kısabilir. Ölçüm
+     gerçek durumu yansıtmayabilir.
+
+Bu, ayrı bir madde olarak açılmalı (S1 raporu d264ax'e bağlı). Bu madde kapsamında
+yazılmadı.
 
 ## Yerelde koşulanlar
 
