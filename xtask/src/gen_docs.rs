@@ -94,7 +94,7 @@ fn shape(n: &Node) -> String {
             .iter()
             .map(|x| format!("`{x}`"))
             .collect::<Vec<_>>()
-            .join(" \\| "),
+            .join(" | "),
         Node::Str { .. } => "string".into(),
         Node::Int { min, max } => match (min, max) {
             (Some(a), Some(b)) => format!("integer {a}–{b}"),
