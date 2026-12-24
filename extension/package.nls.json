@@ -242,5 +242,7 @@
   "cmd.kodViewHistory": "History",
   "cmd.kodReveal": "Reveal in Explorer",
   "cmd.kodSimRefresh": "Refresh",
-  "cmd.kodShowDevice": "Show in Preview"
+  "cmd.kodShowDevice": "Show in Preview",
+  "cmd.voiceTalk": "Answer By Voice (Voice Mode)",
+  "cfg.voice.enabled": "**Voice mode (trial).** macOS only. When an agent finishes or asks for permission, Faustian says so briefly in Turkish with the system voice Yelda, then listens for a short answer: *evet*, *hayır*, *sonra*, *tekrar*, *şimdi müsaitim*. What is said: the agent's nickname, a few words of your own request, the test result, the first words of a card's command, and the question an agent ends with (at most 12 words). Paths, URLs, keys, tokens, hashes, flags and code are left out of everything said. Speech is recognized on this Mac only (Apple's on-device recognition); no audio is sent anywhere. An unclear answer does nothing. Voice can approve only known-safe work (reading, searching, editing inside the chat's folder, a short list of test, build and install commands); everything else waits for a tap on the screen or the phone, though *hayır* still works."
 }

@@ -224,6 +224,8 @@
       row('İş sürerken bilgisayar uyumasın', 'Kapağı kapalı bir bilgisayar yine uyur', toggle('jobsAwake', 'İş sürerken uyuma')),
       row('Telefon bağlıyken bilgisayar uyumasın', 'Son bir saatte bir telefon bağlandıysa', toggle('remoteAwake', 'Telefon bağlıyken uyuma')),
     );
+    // macOS only: the extension sends the control there alone.
+    if (data.controls.voice) { c.append(row('Sesli mod (deneme)', 'Ajan bitirince ya da izin isteyince Yelda sesiyle söyler (ajanın sorusu en çok 12 kelime; yol, anahtar ve kod söylenmez); kısa cevabını bu Mac’te dinler, ses hiçbir yere gitmez. Sesle yalnız güvenli işler onaylanır, gerisi dokunuş ister', toggle('voice', 'Sesli mod'))); }
     return c;
   }
 

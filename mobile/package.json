@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@expo/ui": "~58.2.1",
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.1",
     "@noble/hashes": "^2.5.1",
@@ -25,6 +26,7 @@
     "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
     "expo-system-ui": "~58.0.7",
+    "expo-widgets": "~58.0.35",
     "fflate": "^0.8.4",
     "marked": "^18.4.2",
     "react": "19.3.0",

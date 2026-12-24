@@ -42,6 +42,9 @@ const balance = require('./balance');
 const procs = require('./resources/procs');
 const { Sleeper, reasonText, claudeOwnServers, claudeJsonPath } = require('./sleep');
 const { cleanView, withDraft, mergeDrafts } = require('./chatview');
+const { VoiceMode } = require('./voice');
+const { Speaker } = require('./voice/speaker');
+const { Listener } = require('./voice/stt');
 
 const { t } = i18n;
 const HOME = os.homedir();
@@ -1240,6 +1243,9 @@ function recordTurn(session, entry) {
   if (panels) { panels.accounts.refresh(); refreshChatViews(); }
 }
 
+/** Voice mode, trial (voice/index.js); set in `activate`. @type {VoiceMode|null} */
+let voice = null;
+
 /** The History tab; set in `activate`. @type {HistoryPanel} */
 let history = null;
 
@@ -2242,7 +2248,14 @@ function attachPanel(context, session, panel) {
     giveDraft(open.get(session.id), texts.join('\n\n'), true);
     session.append({ kind: 'notice', text: t('notSentBack') });
   };
-  session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message })); workitems.turnEnded(session, reply); };
+  session.onTurnEnd = (reply, stop) => {
+    previewMentionedFiles(reply, open.get(session.id));
+    autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message }));
+    workitems.turnEnded(session, reply);
+    if (voice) { voice.turnEnded(session, reply, stop); }
+  };
+  // A card waiting for the owner is said and asked by voice when voice mode is on.
+  session.onPermission = (item) => { if (voice) { voice.permission(session, item); } };
   session.onBalance = (item) => balanceNotice(context, session, item);
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
@@ -3124,6 +3137,26 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.remote.turnOff', () => remote.turnOff()),
     vscode.commands.registerCommand('faustian.remote.namedTunnelToken', () => remote.setNamedToken()),
     vscode.workspace.onDidChangeConfiguration((e) => remote.settingsChanged(e)),
+  );
+  // Voice mode, trial: off by default, macOS only (voice/index.js). Its answers take the chat
+  // screen's own path (chatAction), so a spoken "evet" is the same as a click.
+  voice = new VoiceMode({
+    speaker: new Speaker({ log }),
+    listener: new Listener({ storage: context.globalStorageUri.fsPath, log }),
+    decide: (session, item, option) => { chatAction(context, session, { type: 'decide', item, option }); },
+    send: async (session, text) => { const r = await chatAction(context, session, { type: 'send', text }); return !(r && r.notSent); },
+    notify: (why) => { vscode.window.showWarningMessage(t(why === 'denied' ? 'voiceDenied' : 'voiceUnavailable')); },
+    log,
+  });
+  const voiceSetting = () => vscode.workspace.getConfiguration('faustian.voice').get('enabled', false);
+  voice.setEnabled(voiceSetting(), { quiet: true });
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('faustian.voice.enabled')) { voice.setEnabled(voiceSetting()); } }),
+    vscode.commands.registerCommand('faustian.voice.talk', () => {
+      const r = voice.talk();
+      if (r === 'off') { vscode.window.showInformationMessage(t(voice.supported() ? 'voiceOff' : 'voiceNotHere')); }
+    }),
+    { dispose: () => voice.dispose() },
   );
   // Projects: work items kept by the hub, started and continued in chats here.
   workitems.init({
