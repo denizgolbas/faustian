@@ -21,11 +21,14 @@ Sabitlenmiş bir GPUI sürümüyle en küçük uygulama altı yayın hedefinde (
 ## Ne yapıldı
 
 - `faustian-hello`: 640×400 pencere, "Merhaba, Faustian v3", GPUI sürümü ve hedef adı, üç renkli kare.
-- Bayraklar: `--screenshot out.png` (ilk kareden sonra `Window::render_to_image` ile ekran dışı çizip PNG yazar ve çıkar), `--hidden` (pencere gösterilmez, odak almaz, `ActivationPolicy::Accessory`: Dock simgesi ve menü çubuğu yok), `--exit-after-ms N`.
+- Bayraklar: `--screenshot out.png` (ilk kareden sonra `Window::render_to_image` ile ekran dışı çizip PNG yazar ve çıkar), `--hidden` (pencere gösterilmez, odak almaz; macOS'ta `run`'dan önce `with_windowing(WindowingRequest::Headless)`, yani uygulama `ActivationPolicy::Accessory` ile açılır, bkz. Bulgular 2; `--exit-after-ms` verilmezse 30 sn sonra kendisi çıkar), `--exit-after-ms N`.
 - Her olay stdout'a tek satır JSON: `window_open`, `first_frame`, `screenshot` (ms, yöntem, boyut).
-- `screenshot` özelliği `gpui/test-support`'u açar; `render_to_image` yalnız onunla var. Yayın ikilisinde bu özellik kapatılmalı (`--no-default-features`).
+- `screenshot` özelliği `gpui/test-support`'u açar; `render_to_image` yalnız onunla var. Bu yüzden varsayılan kapalı (`default = []`); CI `--features screenshot` ile açar, yayın derlemesi açmaz.
 - `runtime-shaders` özelliği: Metal Toolchain yoksa macOS gölgelendiricileri açılışta derler.
-- CI matrisi: `macos-15`, `macos-15-intel`, `windows-2025`, `windows-11-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`. Her işte fmt, clippy `-D warnings`, test, release derleme, açılış + ekran görüntüsü; ikili, görüntü ve JSON günlüğü artifact olarak yüklenir.
+- `s1-hello` iş akışı, matris: `macos-15`, `macos-15-intel`, `windows-2025`, `windows-11-arm`, `ubuntu-24.04`, `ubuntu-24.04-arm`. Her işte clippy `-D warnings`, test, release derleme, açılış + ekran görüntüsü; macOS'ta ayrıca gizli kip denetimi (`ci/hidden-macos.sh`). İkili, görüntü ve JSON günlüğü artifact olarak yüklenir.
+- `crates` iş akışı: `crates/` altındaki her crate (kök workspace ve kendi `[workspace]`'i olan `faustian-item-run` gibi tek başına crate'ler) için macOS, Windows ve Linux'ta clippy `-D warnings` ve test; Linux'ta fmt ve cargo-deny (lisans izin listesi `spikes/s4/deny.toml` ile aynı: GPL/AGPL/LGPL reddedilir).
+- Araç zinciri kökte `rust-toolchain.toml` ile 1.100.1'e sabit (spikes/s4 ile aynı); üçüncü taraf action'lar commit SHA'sına sabit; push tetikleyicisi yalnız `main`.
+- `crates/faustian-item-run` kök workspace'e alınmadı (`exclude`): `hub/item-run/differ.js` örneğini crate'in kendi `target/` klasöründen çalıştırıyor.
 
 ## Ölçümler
 
@@ -46,16 +49,16 @@ Notlar:
 - macOS arm64'te derleme süresi kısa çünkü önbellek ilk adımda (clippy) ısınmıştı; diğerlerinde de clippy önce koştu, yani "soğuk" sayılar clippy'nin bıraktığı kısmi önbellekle.
 - macOS x64 koşucusu belirgin yavaş (açılış ~3 sn); bu bir Intel sanal makinesi, kullanıcı makinesi değil.
 - Linux ikilisi ~3 kat büyük: wgpu + naga + Vulkan/GL yolu, X11 + Wayland ikisi birden, debug bilgisi strip edilmedi. Boyut bütçesi S8/S12'nin işi.
-- Ekran görüntüleri `spikes/gnqk3g/goruntuler/` altında ve CI artifact'larında; Linux görüntüsü 1280×800 Xvfb ekranının tamamı (pencere ortada); macOS ve Windows'ta 640×400 (koşucularda ölçek 1). Yerelde Retina'da 1280×800.
+- Ekran görüntüleri `spikes/gnqk3g/goruntuler/` altında ve CI artifact'larında; Linux görüntüsü 1280×800 Xvfb ekranının tamamı (pencere ortada); macOS ve Windows'ta 640×400, yalnız macOS arm64 640×401 (koşucularda ölçek 1). Yerelde Retina'da 1280×800.
 
 ## Bulgular
 
 1. **Linux'ta `render_to_image` yok.** gpui 0.3.0'da yalnız Metal (macOS) ve D3D11 (Windows) arka uçları uyguluyor; `gpui_renderer_wgpu` uygulamıyor, çağrı "render_to_image not implemented for this platform" döndürüyor. CI'da görüntü Xvfb kökünden `xwd` ile alınıyor ve boş olmadığı (benzersiz renk sayısı > 8) denetleniyor. Sonuç: plan/03'ün "PR kapısı çizilen karenin metin anlık görüntüsü, piksel karşılaştırması yalnız geceleri" yaklaşımı Linux'ta piksel için OS yakalamasına muhtaç; ya wgpu'ya `render_to_image` ekleyen küçük bir GPUI yaması (plan/00 soru 22: küçük düzeltmeler gönder) ya da Linux'ta yalnız Xvfb yakalaması. Bu UI-S1.10 (sürücü) ve test maddelerinin kararı.
-2. **macOS'ta pencere göstermeden görüntü alınabiliyor.** `show: false, focus: false` ve `ActivationPolicy::Accessory` ile `render_to_image` tam kareyi veriyor; pencere ekrana hiç gelmiyor, Dock'ta simge yok. Masa başı makinede GUI testleri için doğru yol bu (sahibin "öne gelmesin" kuralı).
+2. **macOS'ta pencere göstermeden görüntü alınabiliyor.** `show: false, focus: false` ile `render_to_image` tam kareyi veriyor; pencere ekrana hiç gelmiyor. İlk sürüm Accessory politikasını `run` geri çağrısının içinde kuruyordu; GPUI `did_finish_launching`'de önce kayıtlı Regular politikayı uyguladığı için uygulama kısa bir an Dock'a kaydolabiliyordu (incelemede bulundu). Düzeltme: `--hidden` verilince macOS'ta `Application::with_windowing(WindowingRequest::Headless)` `run`'dan önce çağrılıyor; politika uygulama açılmadan Accessory oluyor. Linux'ta bu çağrı "görüntü sunucusu yok" demek olduğu için yalnız macOS'ta. CI (`ci/hidden-macos.sh`) koşarken LaunchServices'in süreç için bildirdiği türü ~20 ms'de bir örnekliyor ve "Foreground" (Dock uygulaması) görürse kırmızı oluyor; ayrıca `--exit-after-ms` olmadan gizli sürecin 30 sn'de kendiliğinden çıktığını denetliyor. Masa başı makinede GUI testleri için doğru yol bu (sahibin "öne gelmesin" kuralı).
 3. **Metal Toolchain.** Xcode 26 ile `metal` derleyicisi ayrı bileşen. Bu Mac'te yok (`xcodebuild -downloadComponent MetalToolchain` gerekir; sisteme dokunmamak için yerelde `runtime-shaders` kullanıldı). CI koşucularında var, gölgelendiriciler önceden derlendi. Yayın hattı (S8) bu bileşeni kurmalı ya da denetlemeli.
 4. **Windows arm64 ve Linux arm64 barındırılan koşucuları bu özel depoda çalıştı**, ücretsiz kotadan. Ayrı bir ARM makinesi gerekmedi.
 5. **Windows'ta ayrı GPU'su olmayan koşucuda D3D11 çalıştı**, ilk kare ~100–160 ms. Hangi adaptörün seçildiği (büyük olasılıkla Microsoft Basic Render Driver) günlüğe yazılmadı.
-6. Lisans: yalnız GPUI ve Apache/MIT bağımlılıkları; GPL Zed crate'i yok.
+6. Lisans: GPL Zed crate'i yok. Bu artık elle değil CI'da denetleniyor: kökteki `deny.toml` ile `cargo deny check licenses bans sources advisories` bütün bağımlılık ağacında (tüm hedefler, tüm özellikler) geçiyor.
 
 ## Sonraki maddeler için
 

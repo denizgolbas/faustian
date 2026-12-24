@@ -11,8 +11,9 @@ name = "faustian-hello"
 path = "src/main.rs"
 
 [features]
-default = ["screenshot"]
-# Offscreen frame capture through GPUI's render_to_image (needs gpui test-support).
+default = []
+# Offscreen frame capture through GPUI's render_to_image. Pulls in gpui test-support, so it is
+# opt-in (`--features screenshot`) and never part of a release build.
 screenshot = ["gpui/test-support", "gpui_platform/test-support"]
 # macOS: compile Metal shaders at startup instead of build time (no Metal Toolchain needed).
 runtime-shaders = ["gpui_platform/runtime_shaders"]

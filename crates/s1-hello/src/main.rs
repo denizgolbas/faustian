@@ -1,8 +1,6 @@
 use std::time::Instant;
 
-use gpui::{
-    ActivationPolicy, App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size,
-};
+use gpui::{App, AppContext as _, Bounds, Window, WindowBounds, WindowOptions, px, size};
 use s1_hello::{GPUI_VERSION, HelloView, parse_args, target_label};
 
 /// One JSON object per line on stdout so CI can grep the numbers.
@@ -26,11 +24,18 @@ fn main() {
         }
     };
 
-    gpui_platform::application().run(move |cx: &mut App| {
-        if args.hidden {
-            // No Dock icon, no menu bar, never activated: safe on a desk machine.
-            cx.set_activation_policy(ActivationPolicy::Accessory);
-        }
+    let app = gpui_platform::application();
+    // macOS: headless = Accessory policy, set before NSApplication finishes launching, so the
+    // app never registers in the Dock or menu bar and is never activated. Windows still open
+    // and render. Not used on Linux, where headless means "no display server at all".
+    #[cfg(target_os = "macos")]
+    let app = if args.hidden {
+        app.with_windowing(gpui::WindowingRequest::Headless)
+    } else {
+        app
+    };
+    let exit_after = args.effective_exit_after();
+    app.run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(640.), px(400.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -69,7 +74,7 @@ fn main() {
             }
         })
         .detach();
-        if let Some(after) = args.exit_after {
+        if let Some(after) = exit_after {
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(after).await;
                 report(

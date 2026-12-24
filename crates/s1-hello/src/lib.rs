@@ -24,6 +24,17 @@ pub struct Args {
     pub exit_after: Option<Duration>,
 }
 
+/// A hidden window can't be closed by hand, so without `--exit-after-ms` it quits after this.
+pub const HIDDEN_DEFAULT_EXIT: Duration = Duration::from_secs(30);
+
+impl Args {
+    /// The quit timer to arm: the explicit one, or [`HIDDEN_DEFAULT_EXIT`] in hidden mode.
+    pub fn effective_exit_after(&self) -> Option<Duration> {
+        self.exit_after
+            .or(self.hidden.then_some(HIDDEN_DEFAULT_EXIT))
+    }
+}
+
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     let mut out = Args::default();
     let mut it = args.into_iter();
@@ -130,6 +141,23 @@ mod tests {
         assert!(parse_args(s(&["--screenshot"])).is_err());
         assert!(parse_args(s(&["--exit-after-ms", "soon"])).is_err());
         assert!(parse_args(s(&["--nope"])).is_err());
+    }
+
+    #[test]
+    fn hidden_window_always_has_an_exit_timer() {
+        let hidden = parse_args(s(&["--hidden"])).unwrap();
+        assert_eq!(hidden.effective_exit_after(), Some(HIDDEN_DEFAULT_EXIT));
+        let explicit = parse_args(s(&["--hidden", "--exit-after-ms", "500"])).unwrap();
+        assert_eq!(
+            explicit.effective_exit_after(),
+            Some(Duration::from_millis(500))
+        );
+        assert_eq!(
+            parse_args(Vec::<String>::new())
+                .unwrap()
+                .effective_exit_after(),
+            None
+        );
     }
 
     #[test]
