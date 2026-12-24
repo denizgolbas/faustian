@@ -1,9 +1,10 @@
 //! `faustian-net` probe CLI (S17 spike).
 //!
 //!   faustian-net id     --seed S
-//!   faustian-net listen [--seed S] [--secs N] [--relay-only]
+//!   faustian-net listen [--seed S] [--secs N] [--relay-only] [--path-idle-ms N]
 //!   faustian-net dial   <ENDPOINT_ID | seed:S> [--label L] [--secs N] [--tick-ms N]
-//!                       [--relay-only] [--seed S] [--retry-secs N] [--at SECS=CMD]...
+//!                       [--relay-only] [--path-idle-ms N] [--seed S] [--retry-secs N]
+//!                       [--at SECS=CMD]...
 //!
 //! `dial` prints one JSON line (the report) on stdout. `--retry-secs` keeps
 //! re-dialing while the peer is not reachable yet (CI jobs start at slightly
@@ -23,6 +24,7 @@ struct Args {
     secs: Option<f64>,
     tick_ms: u64,
     relay_only: bool,
+    path_idle_ms: Option<u64>,
     retry_secs: f64,
     hooks: Vec<(f64, String)>,
 }
@@ -40,6 +42,7 @@ fn parse() -> Result<Args> {
         secs: None,
         tick_ms: 10,
         relay_only: false,
+        path_idle_ms: None,
         retry_secs: 0.0,
         hooks: vec![],
     };
@@ -56,6 +59,9 @@ fn parse() -> Result<Args> {
                 a.hooks.push((t.parse()?, c.to_string()));
             }
             "--relay-only" => a.relay_only = true,
+            "--path-idle-ms" => {
+                a.path_idle_ms = Some(it.next().context("--path-idle-ms value")?.parse()?)
+            }
             s if s.starts_with("--") => bail!("unknown flag {s}"),
             _ => a.pos.push(x),
         }
@@ -69,6 +75,7 @@ async fn main() -> Result<()> {
     let opts = Opts {
         seed: a.seed.clone(),
         relay_only: a.relay_only,
+        path_idle: a.path_idle_ms.map(Duration::from_millis),
     };
     match a.cmd.as_str() {
         "id" => {

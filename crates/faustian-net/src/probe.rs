@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use iroh::{
     Endpoint, EndpointId, SecretKey, TransportAddr, Watcher,
-    endpoint::{Connection, PathEvent, presets},
+    endpoint::{Connection, PathEvent, QuicTransportConfig, presets},
 };
 use n0_future::StreamExt;
 use serde::Serialize;
@@ -30,6 +30,10 @@ pub struct Opts {
     pub seed: Option<String>,
     /// Use only the relay (no UDP sockets at all).
     pub relay_only: bool,
+    /// Per-path idle timeout (iroh default 15 s, its maximum). Keepalive on
+    /// each path is set to a third of it. Lower = faster failover off a dead
+    /// path, more keepalive traffic.
+    pub path_idle: Option<Duration>,
 }
 
 pub async fn bind(opts: &Opts) -> Result<Endpoint> {
@@ -39,6 +43,14 @@ pub async fn bind(opts: &Opts) -> Result<Endpoint> {
     }
     if opts.relay_only {
         b = b.clear_ip_transports();
+    }
+    if let Some(idle) = opts.path_idle {
+        b = b.transport_config(
+            QuicTransportConfig::builder()
+                .default_path_max_idle_timeout(idle)
+                .default_path_keep_alive_interval(idle / 3)
+                .build(),
+        );
     }
     Ok(b.bind().await?)
 }

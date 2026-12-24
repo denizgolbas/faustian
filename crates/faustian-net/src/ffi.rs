@@ -25,6 +25,7 @@ pub(crate) fn run(target: &str, secs: f64, relay_only: bool) -> String {
     let opts = Opts {
         seed: None,
         relay_only,
+        path_idle: None,
     };
     let d = DialOpts {
         label: "ffi".into(),

@@ -16,6 +16,11 @@ concurrency: s17-iroh-probe
 
 env:
   NODES: "u1 u2 u3 arm w1 w2 mac dock"
+  # Campaign 2: 1.5 s per-path idle timeout on every node (iroh default 15 s).
+  TUNE: "--path-idle-ms 1500"
+  START_DELAY: "150"
+  HANDOVER_AFTER: "420"
+  LISTEN_SECS: "780"
 
 jobs:
   build:
@@ -56,14 +61,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { node: u1, os: ubuntu-24.04, bin: ubuntu-22.04, handover: mac, relay: u2 }
-          - { node: u2, os: ubuntu-24.04, bin: ubuntu-22.04, handover: arm, relay: "" }
-          - { node: u3, os: ubuntu-22.04, bin: ubuntu-22.04, handover: w1, relay: "" }
-          - { node: arm, os: ubuntu-24.04-arm, bin: ubuntu-24.04-arm, handover: u3, relay: "" }
-          - { node: w1, os: windows-2025, bin: windows-2025, handover: "", relay: "" }
-          - { node: w2, os: windows-2022, bin: windows-2025, handover: "", relay: "" }
+          - { node: u1, os: ubuntu-24.04, bin: ubuntu-22.04, handover: mac, netns: u2, relay: u2 }
+          - { node: u2, os: ubuntu-24.04, bin: ubuntu-22.04, handover: arm, netns: mac, relay: "" }
+          - { node: u3, os: ubuntu-22.04, bin: ubuntu-22.04, handover: w1, netns: arm, relay: "" }
+          - { node: arm, os: ubuntu-24.04-arm, bin: ubuntu-24.04-arm, handover: u3, netns: w2, relay: "" }
+          - { node: w1, os: windows-2025, bin: windows-2025, handover: "", netns: "", relay: "" }
+          - { node: w2, os: windows-2022, bin: windows-2025, handover: "", netns: "", relay: "" }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 18
+    timeout-minutes: 22
     defaults:
       run:
         shell: bash
@@ -78,6 +83,7 @@ jobs:
       - name: probe
         env:
           HANDOVER_TO: ${{ matrix.handover }}
+          NETNS_TO: ${{ matrix.netns }}
           RELAY_TO: ${{ matrix.relay }}
         run: |
           chmod +x bin/* || true
