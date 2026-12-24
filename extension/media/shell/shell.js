@@ -150,13 +150,15 @@
     return card;
   }
 
+  /** Where a chat's work stands once its turn is over (chatoutcome.js), when it is not finished. */
+  const OUTCOME_TAG = { children: ['run', 'ALT İŞLER'], interrupted: ['wait', 'YARIM KALDI'], limit: ['err', 'LİMİT DOLDU'] };
   const STATE_TAG = { permission: ['wait', 'BEKLİYOR'], running: ['run', 'ÇALIŞIYOR'], starting: ['run', 'BAŞLIYOR'], idle: ['idle', 'BOŞTA'], sleeping: ['idle', 'UYUYOR'], ended: ['idle', 'BİTTİ'], failed: ['idle', 'HATA'] };
   function agentCard(c) {
     const card = el('div', `card ag${c.state === 'ended' ? ' done' : ''}`);
     const hd = el('div', 'hd');
     const g = el('div', 'grow');
     g.append(el('div', 'nm', c.name), el('div', 'sub', [(c.under || c.orphan) && c.starter ? `↳ ${c.starter}` : '', c.model, c.account].filter(Boolean).join(' · ')));
-    const [tone, text] = c.asking && c.state !== 'permission' ? ['wait', 'SORUYOR'] : c.done ? ['idle', 'BİTTİ'] : STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
+    const [tone, text] = c.asking && c.state !== 'permission' ? ['wait', 'SORUYOR'] : c.done ? ['idle', 'BİTTİ'] : OUTCOME_TAG[c.outcome] || STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
     hd.append(av(c), g, el('span', `tag ${tone}`, text));
     const t = c.title ? el('div', 't', c.title) : S.none('Henüz mesaj yok', 'div');
     t.classList.add('t');
@@ -165,7 +167,7 @@
     const busy = c.state === 'running' || c.state === 'permission';
     live.append(el('span', `dot ${c.state === 'permission' || c.asking ? 'wait' : busy ? 'run' : c.done ? 'run' : 'idle'}`));
     const lt = el('span', 'grow ell');
-    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else if (c.done) { lt.classList.add('ok'); lt.textContent = `✓ ${c.summary || 'Bitti'}`; } else { lt.textContent = c.asking ? 'Cevabını bekliyor' : busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
+    if (c.live) { lt.append(document.createTextNode(`${c.live.verb} `), el('span', 'v mono', c.live.what)); } else if (OUTCOME_TAG[c.outcome]) { lt.textContent = c.outcomeText || ''; } else if (c.done) { lt.classList.add('ok'); lt.textContent = `✓ ${c.summary || 'Bitti'}`; } else { lt.textContent = c.asking ? 'Cevabını bekliyor' : busy ? 'Düşünüyor' : 'Mesajını bekliyor'; }
     live.append(lt);
     card.append(live);
     if (c.trail.length) {
@@ -362,10 +364,12 @@
     const left = el('div', 'left');
     const now = new Date();
     // At work: running, asking for a permission or an answer, or done with a turn of work in the last half hour.
-    for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000 && archived[c.id] !== c.last; }
+    // "Bitti" only for work that finished (chatoutcome.js): not while its sub-tasks run, not half way, not on the limit.
+    const finished = (c) => (c.outcome ? c.outcome === 'done' : true);
+    for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && finished(c) && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000 && archived[c.id] !== c.last; }
     // An agent's chat (chattree.js) folds into the card of the owner's chat that started it while
     // that one is on the board too; otherwise it has its own card, saying who started it.
-    const isBusy = (c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done;
+    const isBusy = (c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done || ['children', 'interrupted', 'limit'].includes(c.outcome);
     const byId = new Map(s.chats.map((c) => [c.id, c]));
     const folded = (c) => !!(c.under && byId.has(c.under) && isBusy(byId.get(c.under)));
     const busy = s.chats.filter((c) => isBusy(c) && !folded(c));

@@ -67,6 +67,9 @@ iframe[hidden] { display: none; }
 .chat .state.running { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
 .chat .state.permission { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
 .chat .state.error { color: var(--bad); }
+.chat .state.children { color: var(--ok); }
+.chat .state.interrupted { color: var(--warn); }
+.chat .state.limit { color: var(--bad); }
 .chat .state.sleeping { color: var(--dim); }
 .chat .when { grid-row: 2; grid-column: 3; justify-self: end; font-size: 12px; color: var(--dim); min-height: 1em; }
 /* A chat that waits for an answer stands out in the list. */

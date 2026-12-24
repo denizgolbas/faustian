@@ -26,6 +26,7 @@ const tokenlog = require('./tokenlog');
 const chats = require('./chats');
 const chattree = require('./chattree');
 const handover = require('./handover');
+const chatoutcome = require('./chatoutcome');
 const { HistoryPanel } = require('./history');
 const report = require('./report');
 const backup = require('./backup');
@@ -1300,6 +1301,46 @@ async function refreshChats(force = false) {
 /** Who started an open chat (chattree.js): an agent, and its open chat here if it is one. */
 const starterOf = (s) => chattree.starterOf(s, [...open.values()].map((o) => o.session), chats.parentOf);
 
+/** How many sub-tasks of a chat still run: the chats started under it at work, and its own background work. */
+const kidsRunning = (s) => chatoutcome.childrenRunning(s, [...open.values()].map((o) => o.session), (x) => starterOf(x).parent);
+
+/** When an account's full usage limit opens again (ms), or null. */
+function resetsOf(accountId) {
+  const wins = (statuses.get(accountId) || {}).windows || [];
+  const full = wins.filter((w) => (Number(w.percent) || 0) >= 100 && w.resetsAt).map((w) => Number(new Date(w.resetsAt)) || Number(w.resetsAt) || 0).filter(Boolean);
+  return full.length ? Math.max(...full) : null;
+}
+
+/** Where a chat's work stands (chatoutcome.js): "Bitti" only for work that finished. */
+const outcomeHere = (s) => chatoutcome.outcomeOf(s, { children: kidsRunning(s), resetsAt: resetsOf(s.account && s.account.id) });
+
+/**
+ * The finished signal (voice mode's "bitirdi"): held while the chat's sub-tasks run, given once
+ * when they are over (chatoutcome.js createSignals).
+ */
+const finishSignals = chatoutcome.createSignals({
+  children: kidsRunning,
+  isOpen: (s) => open.has(s.id),
+  fire: (s, reply, stop) => { if (voice) { voice.turnEnded(s, reply, stop, outcomeHere(s)); } },
+});
+
+/**
+ * "Devam et" on a chat that stopped half way: a message to go on, after reopening it from its id
+ * when its agent died.
+ */
+async function continueChat(context, session) {
+  const text = t('continueMsg');
+  if (session.state === 'failed' && session.sessionId) {
+    const { account, sessionId, cwd } = session;
+    const entry = open.get(session.id);
+    if (entry) { entry.panel.dispose(); }
+    const next = await resumeChat(context, account.id, sessionId, cwd);
+    if (next) { next.send(text); }
+    return;
+  }
+  if (session.state === 'idle') { session.send(text); }
+}
+
 /** True when the user wants every chat as a row of its own, agents' chats too (faustian.chats.flatList). */
 const flatChats = () => vscode.workspace.getConfiguration('faustian.chats').get('flatList', false) === true;
 
@@ -2136,6 +2177,8 @@ function saveOpenChats() {
       queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
       links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
       autoApprove: !!x.autoApprove,
+      // Its turn was open: brought back after a quit or a crash, it says the work stopped half way.
+      ...(['running', 'permission'].includes(x.state) || (x.state === 'starting' && x.turnWasOpen) ? { turnOpen: true } : {}),
       ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
     }));
     try {
@@ -2182,6 +2225,17 @@ function closeGhostTabs(haveList) {
 }
 
 /**
+ * A chat brought back whose turn was open when Faustian quit or crashed: its last turn never ended,
+ * so it shows "Yarım kaldı" (chatoutcome.js), not done, until a new turn begins.
+ */
+function markInterrupted(session, e) {
+  if (!e || !e.turnOpen) { return; }
+  session.turnWasOpen = true;
+  session.lastStop = { reason: 'quit', at: Date.now() };
+  log('chat brought back half way', { nickname: session.nickname });
+}
+
+/**
  * Opens again the chats that were open when Faustian was closed, with their queues and the agents
  * they talked with. Chats the editor brought back itself are left as they are.
  */
@@ -2195,7 +2249,7 @@ function restoreOpenChats(context) {
     const there = e && e.sessionId && (openChat(e.sessionId) || [...open.values()].find((o) => o.session.reopening === e.sessionId));
     // Brought back by the editor already: its draft still comes from here (the editor's own copy
     // may be older, or missing).
-    if (there) { if (typeof e.draft === 'string') { giveDraft(there, e.draft); } back.push([e, there.session]); continue; }
+    if (there) { if (typeof e.draft === 'string') { giveDraft(there, e.draft); } markInterrupted(there.session, e); back.push([e, there.session]); continue; }
     const account = e && loadAccounts().find((a) => a.id === e.accountId);
     if (!account || !e.sessionId) { continue; }
     let command;
@@ -2209,6 +2263,7 @@ function restoreOpenChats(context) {
     if (typeof e.draft === 'string' && e.draft) { open.get(session.id).view = cleanView({ draft: e.draft, atBottom: true }); }
     log('chat brought back', { account: account.id, nickname: session.nickname, queued: session.queued.length });
     session.start(undefined, e.sessionId);
+    markInterrupted(session, e);
     back.push([e, session]);
   }
   for (const [e, session] of back) {
@@ -2300,7 +2355,8 @@ function attachPanel(context, session, panel) {
     previewMentionedFiles(reply, open.get(session.id));
     autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message }));
     workitems.turnEnded(session, reply);
-    if (voice) { voice.turnEnded(session, reply, stop); }
+    // "Bitti" waits for the sub-tasks still running under it.
+    finishSignals.turnEnded(session, reply, stop);
   };
   // A card waiting for the owner is said and asked by voice when voice mode is on.
   session.onPermission = (item) => { if (voice) { voice.permission(session, item); } };
@@ -2364,9 +2420,15 @@ function attachPanel(context, session, panel) {
     timer = null;
     // An old chat of a handover waits for its own turn to end and for the new one to start.
     handovers.changed(session);
+    // A chat that started this one shows its sub-tasks: it is drawn again, and its held "bitti" may go.
+    const up = starterOf(session).parent;
+    if (up && open.has(up) && session.state !== lastState) { open.get(up).session.onChange(); }
+    finishSignals.changed();
     // One round of changes goes to the tab and to every phone following this chat.
     const update = session.snapshot(full);
     update.meta.machine = machinesui.chipHere();
+    // Where its work stands once its turn is over (chatoutcome.js): sub-tasks, half way, the limit.
+    { const o = outcomeHere(session); update.meta.outcome = { key: o.key, children: o.children, resetsAt: o.resetsAt, text: chatoutcome.words(o, i18n.language()) }; }
     session.dirty.clear();
     if (ready) {
       // A new page (first shown, or shown again) gets the view it had: scroll, draft, open boxes.
@@ -2453,8 +2515,11 @@ async function chatAction(context, session, m, insert) {
     case 'unqueue': if (Number.isInteger(m.index) && m.index >= 0) { session.queued.splice(m.index, 1); session.onChange(); } break;
     case 'steerQueued': session.steerQueued(m.index); break;
     case 'link': toggleLink(session.id, m.peer); break;
-    case 'handover': handOver(context, session, m.account); break;
+    // From a turn stopped on the limit: from the transcript at once (the summary would need the full account).
+    case 'handover': if (m.transcript === true) { handOverTranscript(context, session, m.account); } else { handOver(context, session, m.account); } break;
     // The chat this one took the work over from: opened again (or brought forward while it is open).
+    // "Devam et" on a turn cut off half way (chatoutcome.js).
+    case 'continueTurn': continueChat(context, session); break;
     case 'openHandedFrom': { const f = session.handedFrom; if (f && f.sessionId) { resumeChat(context, f.accountId, f.sessionId, f.cwd); } break; }
     case 'openFile': openFile(session, m.path, m.line); break;
     case 'openDiff': openDiff(session, m.item, m.index); break;
@@ -2581,6 +2646,8 @@ function shellSummary() {
       trail: tools.slice(-14).map(kindOf),
       subagents: ss.items.filter((i) => i.kind === 'subagent' && i.state === 'running').length,
       ask: ask ? { item: ask.id, title: String(ask.title || '').slice(0, 120), detail: String(ask.detail || '').slice(0, 200) } : null,
+      // Where its work stands (chatoutcome.js): never "Bitti" while sub-tasks run, after a cut-off turn, or on the limit.
+      ...(() => { const o = outcomeHere(ss); return { outcome: o.key, childrenRunning: o.children, resetsAt: o.resetsAt, outcomeText: chatoutcome.words(o, 'tr') }; })(),
       // Who started it (chattree.js): placed under its starter's row below.
       ...(() => { const by = starterOf(ss); return { parent: by.parent, agent: by.agent, starter: by.name.slice(0, 40) }; })(),
     };
@@ -2801,6 +2868,7 @@ function shellAjanlarDeps(context) {
     openPanel: (session) => openPanel(context, session),
     machines: () => machinesui.forChats(), startThere: (id) => machinesui.startThere(id),
     workitems: () => workitems.projects, itemAct: (name, node) => workitems.act(name, node),
+    continueChat: (session) => continueChat(context, session),
     pickHandOver: async (session) => {
       const pick = await vscode.window.showQuickPick(loadAccounts().filter((a) => a.id !== session.account.id).map((a) => ({ label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`, id: a.id })), { placeHolder: t('chMoveAsk') });
       if (pick) { handOver(context, session, pick.id); }
@@ -3133,6 +3201,7 @@ function activate(context) {
     starterOf,
     noteStarts,
     flatChats,
+    outcomeOf: outcomeHere,
     closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
   });
   mcpClients.activate(context, { t, log, remote });

@@ -11,7 +11,7 @@
   const NONCE = document.currentScript && document.currentScript.nonce;
   const post = (msg) => FS.post('ajanlar', msg);
   const redraw = () => FS.redraw();
-  const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
+  const KINDS = new Set(['ready', 'send', 'cancel', 'decide', 'option', 'unqueue', 'steerQueued', 'autoApprove', 'signin', 'link', 'mcpRefresh', 'handover', 'openHandedFrom', 'continueTurn', 'openFile', 'openDiff', 'showSubagent', 'openLink', 'copy', 'attach', 'dropFile', 'dropFailed', 'revert', 'openAt']);
   const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   const SHORT_DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
   const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -266,6 +266,14 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
   /** The owner's chats whose agents' chats are unfolded, and whether the agents' own group is ('*'). */
   const unfolded = new Set();
 
+  /** A small way on in a chat's line: "Devam et", "Başka hesapla" (not the row's own click). */
+  function outcomeBtn(text, run) {
+    const b2 = el('button', 'onward', text);
+    b2.type = 'button';
+    b2.addEventListener('click', (e) => { e.stopPropagation(); run(); });
+    return b2;
+  }
+
   function inboxItem(c, on, kid) {
     const it = el('div', `it${on ? ' on' : ''}${kid ? ' kid' : ''}`);
     const g = el('div', 'grow');
@@ -275,9 +283,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     if (c.ask) { l3.append(el('span', 'dot wait'), document.createTextNode(`İzin: ${c.ask.title || c.ask.detail}`)); }
     else if (c.asking) { l3.append(el('span', 'dot wait'), document.createTextNode('Soru soruyor')); }
     else if (c.state === 'running' || c.state === 'starting') { l3.append(el('span', 'dot run'), document.createTextNode([c.live ? [c.live.verb, c.live.what].filter(Boolean).join(' ') : c.state === 'starting' ? 'Başlıyor' : 'Düşünüyor', c.subagents ? `${c.subagents} alt ajan` : ''].filter(Boolean).join(' · '))); }
+    // Once its turn is over (chatoutcome.js): "Bitti" only for work that finished.
+    else if (c.outcome === 'children') { l3.append(el('span', 'dot run'), document.createTextNode(c.outcomeText || `Alt işler yürütülüyor · ${c.childrenRunning}`)); }
+    else if (c.outcome === 'interrupted') { l3.append(el('span', 'dot wait'), document.createTextNode('Yarım kaldı'), outcomeBtn('Devam et', () => post({ op: 'act', act: 'continue', chat: c.id }))); }
+    else if (c.outcome === 'limit') { l3.append(el('span', 'dot err'), el('span', 'ell', c.outcomeText || 'Limit doldu'), outcomeBtn('Başka hesapla', () => post({ op: 'act', act: 'handover', chat: c.id }))); }
     else if (c.state === 'failed') { l3.append(el('span', 'dot err'), document.createTextNode('Hata')); }
     else if (c.state === 'sleeping') { l3.append(el('span', 'dot idle'), document.createTextNode('Uyuyor')); }
-    else { l3.textContent = c.title ? '✓ Bitti' : 'Mesajını bekliyor'; if (on && c.title) { l3.classList.add('ok'); } }
+    else { const fin = c.outcome ? c.outcome === 'done' : !!c.title; l3.textContent = fin ? '✓ Bitti' : 'Mesajını bekliyor'; if (on && fin) { l3.classList.add('ok'); } }
     g.append(l1, el('div', `l2 ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), l3);
     // An agent's chat shown in the list itself (it waits for the owner): who started it.
     if (!kid && (c.under || c.orphan) && c.starter) { g.append(el('div', 'l4 ell', `↳ ${c.starter} başlattı`)); }
@@ -338,7 +350,8 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const placed = (c) => !!(c.under || c.orphan);
     const shownHere = (c) => !placed(c) || needsOwner(c) || c.id === data.chat || !!q;
     const chats = all.filter((c) => shownHere(c) && (!q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q)));
-    const busy = (c) => c.state === 'running' || c.state === 'starting';
+    // Its sub-tasks still running count as at work (chatoutcome.js).
+    const busy = (c) => c.state === 'running' || c.state === 'starting' || c.outcome === 'children';
     const dayStart = new Date().setHours(0, 0, 0, 0);
     const today = (c) => !(c.last || c.since) || (c.last || c.since) >= dayStart;
     const groups = [
@@ -571,7 +584,7 @@ addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage(
     if (c) { sendSkin(c.id); }
     const d = c && data.detail && data.detail.id === c.id ? data.detail : null;
     const keys = [
-      JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter]), data.chat, inboxQuery, s.logoBase, [...unfolded]]),
+      JSON.stringify([(s.chats || []).map((x) => [x.id, x.name, x.title, x.state, x.ask, x.asking, x.live, x.subagents, x.color, x.tool, ago(x.last || x.since), x.under, x.orphan, x.kids, x.kidsWaiting, x.kidsRunning, x.starter, x.outcome, x.outcomeText]), data.chat, inboxQuery, s.logoBase, [...unfolded]]),
       JSON.stringify([c, d && d.branch, d && d.reach, d && d.level, c && frames.has(c.id)]),
       JSON.stringify([c && c.id, c && c.color, d, rightTab]),
     ];

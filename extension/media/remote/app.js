@@ -20,7 +20,7 @@
     retry: 'Yeniden dene', why: { timeout: 'cevap yok', error: 'bağlanamadı', silent: 'bağlandı, cevap vermedi' }, pageOk: 'adres açılıyor', pageBad: 'adres açılmıyor', noNet: 'telefon çevrimdışı', sec: (n) => `${n} sn`, tooBig: 'Dosya 20 MB\'tan büyük.', now: 'şimdi', min: (n) => `${n} dk`, hour: (n) => `${n} sa`, day: (n) => `${n} g`, rejected: 'Eşleştirme onaylanmadı.', badCode: 'Bu QR kodunun süresi dolmuş ya da kullanılmış. Bilgisayarda yeni bir kod aç.',
     unknown: 'Bu telefon artık bu bilgisayarda kayıtlı değil. Yeniden eşleştir.', wrongKey: 'Bu adres QR kodundaki bilgisayar değil. Bağlantı kurulmadı.',
     computers: 'Bilgisayarlar', online: 'bağlı', chats: 'Sohbetler', kids: '{0} alt ajan', agentsChats: 'Ajanların açtığı sohbetler', none: 'Açık sohbet yok.', newAgent: '+ Yeni ajan', pickAccount: 'Hangi hesap?', balanceZero: 'Bakiye {0} · ücretsiz modeller kullanılabilir', pickFolder: 'Hangi klasör?', here: 'Bu klasörde başlat',
-    up: '‹ Üst klasör', projects: 'Projeler', states: { running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
+    up: '‹ Üst klasör', projects: 'Projeler', states: { children: 'alt işler yürütülüyor', interrupted: 'yarım kaldı', limit: 'limit doldu', running: 'çalışıyor', permission: 'seni bekliyor', idle: 'hazır', starting: 'başlıyor', sleeping: 'uyuyor', error: 'hata', closed: 'kapandı' },
     autoAsk: 'Bu ajan artık sormadan dosya değiştirip komut çalıştıracak. Emin misin?', wifi: 'Wi-Fi', tunnel: 'Tünel', sent: 'Gönderildi',
     pairHowApp: 'Ana ekrandaki uygulama Safari\'den ayrı eşleşir. Bilgisayarda yeni bir QR kodu aç ve telefonun kamerasıyla okut; Safari\'de açılan sayfada "Bağlantıyı kopyala"ya dokun, sonra buraya dönüp yapıştır. (Kamerada, bağlantının yanındaki QR düğmesinden "Bağlantıyı Kopyala" da olur.)',
     pasteOr: 'ya da eşleştirme bağlantısını yapıştır', pasteHint: 'Eşleştirme bağlantısı', paste: 'Yapıştır', pasteBad: 'Bu bir eşleştirme bağlantısı değil.', pasteOpen: 'Eşleştirme bağlantısı yapıştır', cancel: 'Vazgeç', close: 'Kapat',
@@ -38,7 +38,7 @@
     retry: 'Try again', why: { timeout: 'no answer', error: 'could not connect', silent: 'connected, then silent' }, pageOk: 'the address opens', pageBad: 'the address does not open', noNet: 'the phone is offline', sec: (n) => `${n} s`, tooBig: 'The file is larger than 20 MB.', now: 'now', min: (n) => `${n} min`, hour: (n) => `${n} h`, day: (n) => `${n} d`, rejected: 'The pairing was not approved.', badCode: 'This QR code has expired or was used. Open a new one on the computer.',
     unknown: 'This phone is no longer paired with this computer. Pair it again.', wrongKey: 'This address is not the computer in the QR code. Not connected.',
     computers: 'Computers', online: 'connected', chats: 'Chats', kids: '{0} started by its agent', agentsChats: 'Chats agents started', none: 'No open chats.', newAgent: '+ New agent', pickAccount: 'Which account?', balanceZero: 'Balance {0} · free models available', pickFolder: 'Which folder?', here: 'Start in this folder',
-    up: '‹ Parent folder', projects: 'Projects', states: { running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
+    up: '‹ Parent folder', projects: 'Projects', states: { children: 'sub-tasks running', interrupted: 'interrupted', limit: 'limit reached', running: 'working', permission: 'waiting for you', idle: 'ready', starting: 'starting', sleeping: 'sleeping', error: 'error', closed: 'closed' },
     autoAsk: 'This agent will change files and run commands without asking. Are you sure?', wifi: 'Wi-Fi', tunnel: 'Tunnel', sent: 'Sent',
     pairHowApp: 'The home-screen app pairs separately from Safari. Open a new QR code on the computer and scan it with the phone\'s camera; on the page that opens in Safari tap "Copy link", then come back here and paste it. (In the camera, the QR button beside the link also offers "Copy Link".)',
     pasteOr: 'or paste the pairing link', pasteHint: 'Pairing link', paste: 'Paste', pasteBad: 'This is not a pairing link.', pasteOpen: 'Paste a pairing link', cancel: 'Cancel', close: 'Close',
@@ -65,7 +65,8 @@
   if (standalone) { document.documentElement.classList.add('standalone'); }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   /** A chat's state as shown: a sleeping chat (its agent stopped to free memory) says so. */
-  const stateOf = (c) => (c.sleeping && c.state === 'idle' ? 'sleeping' : c.state);
+  // Once its turn is over, where its work stands (chatoutcome.js): its sub-tasks run, half way, the limit.
+  const stateOf = (c) => (['children', 'interrupted', 'limit'].includes(c.outcome) && ['idle', 'failed'].includes(c.state) ? c.outcome : c.sleeping && c.state === 'idle' ? 'sleeping' : c.state);
 
   // ---- What the phone keeps: its key for each paired computer ----
   const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || { computers: {} }; } catch { return { computers: {} }; } };

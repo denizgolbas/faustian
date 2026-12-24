@@ -57,6 +57,8 @@
 .ajanlar.ajan .fold .fb.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) 14%, transparent); }
 .ajanlar.ajan .fold .fb.run { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .ajanlar.ajan .it.kid { margin-left: 30px; padding-top: 6px; padding-bottom: 6px; }
+.ajanlar.ajan .it .l3 .onward { margin-left: auto; flex: none; border: 1px solid var(--line2); background: var(--bg3); color: var(--tx); border-radius: 6px; font: inherit; font-size: 11px; padding: 1px 7px; cursor: pointer; }
+.ajanlar.ajan .it .l3 .onward:hover { background: var(--bg4); }
 .ajanlar.ajan .it .l4 { font-size: 11px; color: var(--tx3); margin-top: 2px; }
 .ajanlar.ajan .inbox .foot { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); flex: none; }
 .ajanlar.ajan .inbox .foot .btn { width: 100%; justify-content: center; height: 34px; }

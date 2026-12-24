@@ -88,7 +88,17 @@ function chatInfo(s) {
   // `listFlat`: the user wants every chat as a row of its own (faustian.chats.flatList), the phones too.
   const by = host.starterOf ? host.starterOf(s) : { agent: !!s.startedByAgent, parent: typeof s.startedByAgent === 'string' ? s.startedByAgent : '', name: '' };
   const parent = typeof s.startedByAgent === 'string' ? s.startedByAgent : by.parent;
-  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent || by.agent ? { startedByAgent: true, ...(parent ? { startedBy: parent } : {}), ...(by.name ? { startedByName: String(by.name).slice(0, 60) } : {}) } : {}), ...(host.flatChats && host.flatChats() ? { listFlat: true } : {}) };
+  return { links: [...(host.links.get(s.id) || [])], automatic: automatic(s), ...(s.startedByAgent || by.agent ? { startedByAgent: true, ...(parent ? { startedBy: parent } : {}), ...(by.name ? { startedByName: String(by.name).slice(0, 60) } : {}) } : {}), ...(host.flatChats && host.flatChats() ? { listFlat: true } : {}), ...outcomeInfo(s) };
+}
+
+/**
+ * Where the chat's work stands beside its `state` (chatoutcome.js): `outcome` ('working', 'waiting',
+ * 'children', 'interrupted', 'limit', 'done', 'ready'), `childrenRunning`, and for the limit `resetsAt`.
+ */
+function outcomeInfo(s) {
+  if (!host.outcomeOf) { return {}; }
+  const o = host.outcomeOf(s);
+  return { outcome: o.key, ...(o.children ? { childrenRunning: o.children } : {}), ...(o.resetsAt ? { resetsAt: o.resetsAt } : {}) };
 }
 
 /**

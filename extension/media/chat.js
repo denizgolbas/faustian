@@ -282,6 +282,14 @@
       const key = meta.waking ? 'waking' : meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
       const subs = order.filter((id) => { const i = items.get(id); return i && i.kind === 'subagent' && i.state === 'running'; }).length;
       tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(subs === 1 ? T('subRunning1') : T('subRunning', subs)) : ''}</span>`;
+    } else if (meta.outcome && ['children', 'interrupted', 'limit'].includes(meta.outcome.key)) {
+      // Its turn is over but the work is not (chatoutcome.js): sub-tasks still run, it stopped half
+      // way ("Devam et"), or on the account's limit (another account takes it over).
+      const o = meta.outcome;
+      tail.className = `tail outcome ${o.key === 'children' ? 'working' : o.key}`;
+      const act = o.key === 'interrupted' ? `<button class="btn" data-act="continueTurn">${esc(T('outcomeContinue'))}</button>`
+        : o.key === 'limit' && (meta.accounts || []).length ? `<button class="btn" data-act="balanceOtherAccount">${esc(T('outcomeOtherAccount'))}</button>` : '';
+      tail.innerHTML = `<i>${o.key === 'children' ? '✱' : '⏸'}</i><span>${esc(o.text || '')}</span>${act}`;
     } else {
       tail.className = 'tail';
       tail.innerHTML = '';
@@ -579,6 +587,11 @@
       case 'signin': vscode.postMessage({ type: 'signin', item: d.item, accept: d.accept === '1' }); break;
       case 'balanceFree': vscode.postMessage({ type: 'balanceFree', item: d.item }); break;
       case 'openHandedFrom': vscode.postMessage({ type: 'openHandedFrom' }); break;
+      case 'continueTurn': vscode.postMessage({ type: 'continueTurn' }); break;
+      case 'balanceOtherAccount':
+        e.stopPropagation();
+        showMenu(t, [{ title: T('balanceOtherAsk'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, hint: a.noCredit ? T('balanceOtherEmpty') : '', pick: () => vscode.postMessage({ type: 'handover', account: a.id, transcript: true }) })) }]);
+        break;
       case 'balanceOther':
         e.stopPropagation();
         // Accounts with credit first; one with a zero balance stays on the list, marked.

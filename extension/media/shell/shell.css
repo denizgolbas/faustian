@@ -76,6 +76,7 @@ button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 .tag.wait { color: var(--wait); background: var(--tag-wait); }
 .tag.run { color: var(--ok); background: var(--tag-run); }
 .tag.idle { color: var(--tx3); background: var(--bg3); }
+.tag.err { color: var(--err); background: color-mix(in srgb, var(--err) 14%, transparent); }
 .tag.ember { color: var(--ember-ink); background: var(--ember-soft); }
 
 
