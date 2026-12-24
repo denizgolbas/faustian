@@ -189,7 +189,7 @@ async function main() {
   const z1 = await c.call('jobs.run', { job: 'broke', wait: true, timeoutSeconds: 30 });
   check('a zero balance does not skip the run: it starts on that account', z1.outcome === 'done' && z1.account === 'deepseek-test', z1);
   const freeSet = agentLog().filter((e) => e.event === 'option').slice(optionsBefore);
-  check('...on the free model its tool offers', freeSet.some((e) => e.id === 'model' && e.value === 'opencode/big-pickle'), freeSet);
+  check('...on the free DeepSeek model its tool offers (a DeepSeek card never runs another vendor\'s)', freeSet.some((e) => e.id === 'model' && e.value === 'opencode/deepseek-v4.1-flash-free'), freeSet);
   await c.call('jobs.create', { job: job('Broke Fallback', 'REPLY: ran with credit', { account: 'deepseek-test', fallbackAccounts: ['claude-home'] }) });
   const z2 = await c.call('jobs.run', { job: 'broke fallback', wait: true, timeoutSeconds: 30 });
   const z2rec = await c.call('runs.get', { run: z2.run });
