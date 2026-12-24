@@ -45,7 +45,7 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
   - `handover-net-swap`: Docker kabının ağı akış ortasında değiştirilir (yeni arayüz, yeni adres).
 - **1. tur (4d1f0e8e):** 8 düğüm, iroh varsayılanları. Yerel düğümler CI'dan ~9 dk geç başladı, bu yüzden bulut → yerel aramaların çoğu eşi bulamadı. Bunlar aşağıda sayılmadı. Yerel → bulut yönü ölçüldü. Bu turda `mac` düğümü, ölçüm mantığı aynı olan ilk derlemeyi küçük bir kabuk uyarlayıcısıyla kullandı (yeni derleme yük yüzünden yetişmedi). `dock`, CI'ın arm64 Linux ikilisiyle `ubuntu:24.04` kabında koştu.
 - **2. tur (3eee088e):** 6 bulut düğümü, her düğümde yol boşta kalma süresi 1,5 sn (`--path-idle-ms 1500`). Yerel düğümler bu tura yetişmedi.
-- **3. tur yapılamadı.** Yerel düğümleri ayarlı (1,5 sn) olarak bulutla tekrar ölçecekti. GitHub Actions işleri başlatmadı: "recent account payments have failed or your spending limit needs to be increased". Ücretsiz dakikalar bitmiş görünüyor, ücretli bir şey açılmadı.
+- **3. tur CI kapalıyken ölçülemedi.** Bu tur, yerel düğümleri (mac, dock) 1,5 sn ayarıyla iki yönde bulutla ölçecekti. Eski özel depoda GitHub Actions işleri başlatmadı (ödeme/harcama sınırı uyarısı). Ana depodaki koşu (51628294743) da başladıktan yaklaşık bir dakika sonra iptal edildi. Rapor 1. ve 2. turlara dayanıyor.
 
 ## 3. Sonuçlar
 
@@ -139,11 +139,25 @@ Kısacası iroh'un asıl kazancı **boşluk süresi değil, bağlantının hiç 
 5. Zor NAT ağları için röle şart. P1–P2'de n0 açık röleleri yeter, sonrası için plan 14'teki seçim (kendi röle ya da WSS yedek) geçerli.
 6. Gerçek telefon ve hücresel ağla küçük bir ölçüm (10–20 geçiş) P2'deki telefon işine eklensin.
 
-## 8. Kalanlar
+## 8. Yerel denetim (CI kapalıydı)
+
+PR'daki CI koşuları iptal edildi. Kırmızı CI bir kod hatası değildir. Aynı denetimler bu Mac'te (macOS arm64, Rust 1.100.1) `crates/faustian-net` içinde koşuldu:
+
+| Komut | Sonuç |
+|---|---|
+| `cargo fmt --check` | temiz |
+| `cargo clippy --all-targets --locked -- -D warnings` | uyarı yok |
+| `cargo test --locked` | 7/7 geçti |
+| `build-native.sh ios` (cihaz + simülatör xcframework) | başarılı |
+| `build-native.sh android` (NDK 27, arm64-v8a) | başarılı |
+
+1. ve 2. turdaki CI derlemeleri Linux'ta fmt, clippy ve testi de geçmişti (eski depoda, 4d1f0e8e ve 3eee088e).
+
+## 9. Kalanlar
 
 - **Gerçek telefonda ölçüm:** iPhone ve Android cihazda, hücresel ağda, Wi-Fi ↔ hücresel geçişiyle 10–20 deneme. Simülatör ve netns bunun yerini tutmaz.
 - **Doğrudan yoldayken arayüz değişimi:** netns denemesi iki katlı NAT yüzünden rölede kaldı. Tek katlı NAT'lı iki çıkışla (ör. iki ayrı bulut çıkışı) tekrarlanmalı.
-- **Yerel düğümlerle ayarlı tur (3. tur):** Actions dakikaları açılınca `local-nodes.sh` önce başlatılıp iş akışı yeniden koşulmalı (Mac ↔ bulut, iki yön, 1,5 sn).
+- **Yerel düğümlerle ayarlı tur (3. tur), CI kapalıyken ölçülemedi:** CI açılınca `local-nodes.sh` önce başlatılıp iş akışı yeniden koşulmalı (Mac ↔ bulut, iki yön, 1,5 sn).
 - **Android çalıştırma:** `.so` derlendi (bkz. 4), cihazda/emülatörde çalıştırılmadı. `ndk-context` gibi bir Android başlatması gerekip gerekmediği bilinmiyor.
 - **Expo uygulamasına bağlama:** Modül bir Expo uygulamasına kurulup `expo prebuild` ile derlenmedi. v3'te henüz telefon uygulaması yok. Kurulum P2'deki telefon işinde yapılır.
 - **Pil ve keepalive bedeli:** 1,5 sn yol süresi ve 0,5 sn keepalive'ın telefonda pil etkisi ölçülmedi.
