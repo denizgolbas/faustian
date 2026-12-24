@@ -184,6 +184,38 @@ async function main() {
     check('⌘K again closes it', shell.layer === null);
   }
 
+  // ---- ⌘⇧P and F1: outside Kod's editor and terminal the bar opens on its commands; in Kod the editor's palette stays
+  {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const binds = pkg.contributes.keybindings;
+    const k = binds.find((b) => b.command === 'faustian.shell.commandBar' && b.key === 'ctrl+k');
+    const p = binds.find((b) => b.command === 'faustian.shell.commandBar' && b.key === 'ctrl+shift+p' && b.mac === 'cmd+shift+p');
+    const f1 = binds.find((b) => b.command === 'faustian.shell.commandBar' && b.key === 'f1');
+    check('⌘⇧P (Ctrl+Shift+P) opens the bar on its commands', !!p && p.args === 'commands', p);
+    check('F1 does the same', !!f1 && f1.args === 'commands' && !f1.mac, f1);
+    // The when clause as the editor reads it, for the cases that matter.
+    const when = (b, ctx) => !!b && new Function(...Object.keys(ctx).map((x) => x.replace(/\./g, '_')), `return ${b.when.replace(/faustian\.(\w+)/g, 'faustian_$1')};`)(...Object.values(ctx));
+    const ctx = (area, editor, term) => ({ 'faustian.shellOn': true, 'faustian.area': area, editorTextFocus: editor, terminalFocus: term });
+    for (const b of [p, f1]) {
+      check(`${b && b.key}: on outside Kod, as ⌘K`, b && b.when === k.when && when(b, ctx('pano', false, false)) && when(b, ctx('ajanlar', false, false)));
+      check(`${b && b.key}: Kod's editor and terminal keep the editor's palette`, !when(b, ctx('kod', true, false)) && !when(b, ctx('kod', false, true)) && when(b, ctx('kod', false, false)));
+      check(`${b && b.key}: off with the shell off`, !when(b, { ...ctx('pano', false, false), 'faustian.shellOn': false }));
+    }
+    const { shell } = await started();
+    const r = recorder();
+    shell.registerPanel('command', r.provider);
+    await shell.commandBar('commands');
+    check('the bar opens with the commands mode', shell.layer === 'command' && shell.layerArg === 'commands' && r.opened[0] === 'commands', r.opened);
+    await shell.commandBar('commands');
+    shell.onMessage({ type: 'commandBar', mode: 'commands' });
+    await sleep(20);
+    check('the page asks for it too (keys pressed in a chat\'s frame)', shell.layer === 'command' && shell.layerArg === 'commands');
+    const page = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'areas', 'ajanlar.js'), 'utf8');
+    check('a chat\'s frame passes ⌘⇧P and F1 on as the palette key', /k === 'f1'/.test(page) && /e\.shiftKey && !e\.altKey && k === 'p'/.test(page) && /key === 'palette'\) \{ FS\.commandBar\('commands'\)/.test(page));
+    const bar = fs.readFileSync(path.join(ROOT, 'media', 'shell', 'panels', 'command.js'), 'utf8');
+    check('the bar starts with > in the commands mode', /d\.mode === 'commands'\) \{ ui\.input\.value = '>'/.test(bar));
+  }
+
   // ---- the command bar's search
   {
     check('a Turkish word is folded', command.fold('İŞLER Çalıştır') === 'isler calistir');

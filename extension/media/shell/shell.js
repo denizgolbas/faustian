@@ -600,7 +600,7 @@
     /** Picks an area (as the top bar does); closes the panel. */
     area(area) { if (AREAS.includes(area)) { vscode.postMessage({ type: 'area', area }); } },
     /** ⌘K, as the top bar's (for keys pressed where the editor does not see them: a chat's frame). */
-    commandBar() { vscode.postMessage({ type: 'commandBar' }); },
+    commandBar(mode) { vscode.postMessage(mode === 'commands' ? { type: 'commandBar', mode } : { type: 'commandBar' }); },
     /** The extension's messages for the area (Shell.postArea in shell/window.js). */
     listen(area, fn) { if (AREAS.includes(area) && typeof fn === 'function') { listeners[area] = fn; } },
     /** Messages from frames the area made in this page: `fn(event)` checks event.source itself. */
