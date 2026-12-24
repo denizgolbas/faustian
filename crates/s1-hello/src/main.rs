@@ -49,8 +49,11 @@ fn main() {
                     "first_frame",
                     &format!(",\"ms\":{}", started.elapsed().as_millis()),
                 );
-                if let Some(path) = screenshot {
-                    capture(window, &path);
+                // On failure keep the window up so an OS-level grab can take it
+                // (Linux: gpui 0.3.0's wgpu renderer has no render_to_image).
+                if let Some(path) = screenshot
+                    && capture(window, &path)
+                {
                     cx.quit();
                 }
             });
@@ -81,34 +84,38 @@ fn main() {
 }
 
 #[cfg(feature = "screenshot")]
-fn capture(window: &mut Window, path: &std::path::Path) {
+fn capture(window: &mut Window, path: &std::path::Path) -> bool {
     let t = Instant::now();
-    match window.render_to_image().and_then(|img| {
+    let result = window.render_to_image().and_then(|img| {
         let (w, h) = img.dimensions();
         img.save(path)?;
         Ok((w, h))
-    }) {
-        Ok((w, h)) => report(
-            "screenshot",
-            &format!(
+    });
+    let (ok, fields) = match result {
+        Ok((w, h)) => (
+            true,
+            format!(
                 ",\"ok\":true,\"method\":\"render_to_image\",\"w\":{w},\"h\":{h},\"ms\":{}",
                 t.elapsed().as_millis()
             ),
         ),
-        Err(e) => report(
-            "screenshot",
-            &format!(
+        Err(e) => (
+            false,
+            format!(
                 ",\"ok\":false,\"method\":\"render_to_image\",\"msg\":{:?}",
                 e.to_string()
             ),
         ),
-    }
+    };
+    report("screenshot", &fields);
+    ok
 }
 
 #[cfg(not(feature = "screenshot"))]
-fn capture(_window: &mut Window, _path: &std::path::Path) {
+fn capture(_window: &mut Window, _path: &std::path::Path) -> bool {
     report(
         "screenshot",
         ",\"ok\":false,\"msg\":\"built without the screenshot feature\"",
     );
+    false
 }

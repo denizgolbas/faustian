@@ -15,17 +15,21 @@ case "$(uname -s)" in
     "$bin" --screenshot "$shot" --exit-after-ms 15000 >"$log" 2>"$out/stderr.txt" &
     pid=$!
     for _ in $(seq 1 100); do
-      grep -q '"first_frame"' "$log" 2>/dev/null && break
+      grep -q '"event":"screenshot"' "$log" 2>/dev/null && break
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.1
     done
     if [ ! -s "$shot" ] && kill -0 "$pid" 2>/dev/null; then
-      sleep 0.5  # let the compositor-less X server finish the present
+      sleep 1  # let the window's first frame reach the X server
       xwd -root -silent | convert xwd:- "$shot"
       echo '{"event":"screenshot","ok":true,"method":"xwd_root"}' >>"$log"
       kill "$pid" 2>/dev/null || true
     fi
     wait "$pid" || true
+    # An empty X root is one colour; the hello window has text and three swatches.
+    colors=$(identify -format '%k' "$shot")
+    echo "unique colours: $colors"
+    [ "$colors" -gt 8 ] || { echo "screenshot looks blank"; exit 1; }
     ;;
   *)
     "$bin" --screenshot "$shot" --exit-after-ms 30000 >"$log" 2>"$out/stderr.txt" || true
