@@ -35,12 +35,28 @@
     return m < 1 ? 'şimdi' : m < 60 ? `${m} dk` : m < 1440 ? `${Math.round(m / 60)} sa` : `${Math.round(m / 1440)} gün`;
   }
 
+  /** The actions clicked a moment ago (ref -> when): drawn as busy until the list answers or this long passes. */
+  const BUSY_MS = 2500;
+  const busy = new Map();
+  let busyTimer = null;
+  const isBusy = (ref) => busy.has(ref) && Date.now() - busy.get(ref) < BUSY_MS;
+  function act(ref) {
+    if (isBusy(ref)) { return; }
+    busy.set(ref, Date.now());
+    post({ op: 'act', ref });
+    if (last) { draw(last); }
+    clearTimeout(busyTimer);
+    busyTimer = setTimeout(() => { for (const [r, at] of busy) { if (Date.now() - at >= BUSY_MS) { busy.delete(r); } } if (last && shownRoot && shownRoot.isConnected) { if (held) { waiting = last; } else { draw(last); } } }, BUSY_MS + 50);
+  }
+
   function buttons(acts) {
     const box = el('div', 'n-acts');
     for (const a of acts || []) {
-      const b = el('button', `btn sm${a.primary ? ' primary' : ''}${a.ghost ? ' ghost' : ''}`, a.label);
+      const on = isBusy(a.ref);
+      const b = el('button', `btn sm${a.primary ? ' primary' : ''}${a.ghost ? ' ghost' : ''}${on ? ' busy' : ''}`, a.label);
       b.type = 'button';
-      b.addEventListener('click', (e) => { e.stopPropagation(); b.disabled = true; post({ op: 'act', ref: a.ref }); });
+      if (on) { b.disabled = true; b.setAttribute('aria-busy', 'true'); }
+      b.addEventListener('click', (e) => { e.stopPropagation(); act(a.ref); });
       box.append(b);
     }
     return box;
@@ -98,7 +114,8 @@
       if (it.acts && it.acts.length) {
         r.classList.add('go');
         r.title = it.acts[0].label;
-        r.addEventListener('click', () => post({ op: 'act', ref: it.acts[0].ref }));
+        if (isBusy(it.acts[0].ref)) { r.classList.add('busy'); }
+        r.addEventListener('click', () => act(it.acts[0].ref));
       }
       r.append(ic, mid, right);
       box.append(r);
@@ -152,6 +169,23 @@
     if (d.muted) { m.append(el('hr'), item('Sessizliği kaldır', '', 0)); }
     return m;
   }
+
+  // A list that arrives while the pointer is down waits for the release: replacing the pressed
+  // element would lose the click, and with many agents at work a new list comes every moment.
+  let held = false;
+  let waiting = null;
+  const listen = (type, f) => { if (typeof window.addEventListener === 'function') { window.addEventListener(type, f, true); } };
+  listen('pointerdown', (e) => { if (e.button === 0 && shownRoot && shownRoot.isConnected && shownRoot.contains(e.target)) { held = true; } });
+  const release = () => {
+    if (!held) { return; }
+    // After the click that follows this release.
+    setTimeout(() => { held = false; const d = waiting; waiting = null; if (d && shownRoot && shownRoot.isConnected) { draw(d); } }, 0);
+  };
+  listen('pointerup', release);
+  listen('pointercancel', release);
+  // A release the page never sees (a menu, another window taking the pointer) must not park the list.
+  listen('blur', release);
+  listen('contextmenu', release);
 
   let last = null;
   function draw(d) {
@@ -255,7 +289,15 @@
 
   S.registerPanel(NAME, {
     kind: 'overlay',
-    draw(d) { tab = 'all'; menu = false; showAllDone = false; project = ''; projectMenu = false; rowMenu = null; shownRoot = null; return draw(d); },
-    update(d) { if (!shownRoot || !shownRoot.isConnected) { return false; } draw(d); return true; },
+    draw(d) { held = false; waiting = null; busy.clear(); tab = 'all'; menu = false; showAllDone = false; project = ''; projectMenu = false; rowMenu = null; shownRoot = null; return draw(d); },
+    update(d) {
+      if (!shownRoot || !shownRoot.isConnected) { return false; }
+      // The list answered: a busy action whose row is gone or whose list is new is done.
+      const refs = new Set((d.items || []).flatMap((x) => (x.acts || []).map((a) => a.ref)));
+      for (const r of [...busy.keys()]) { if (!refs.has(r)) { busy.delete(r); } }
+      if (held) { waiting = d; last = d; return true; }
+      draw(d);
+      return true;
+    },
   });
 })();
