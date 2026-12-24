@@ -3,15 +3,15 @@ id: xbk5ff
 parent: 37fmyg
 order: zz
 title: v2 koruma sürümü V2G (ilk açık v3 derlemesinden önce yayında)
-status: toReview
+status: accepted
 flags: [p0, release, sonnet]
 blockedBy: [73tcpn]
 createdBy: agent
 owner: agent Fırtına Murat
 pr: https://github.com/denizgolbas/faustian/pull/135, https://github.com/denizgolbas/faustian/pull/136
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T18:32:44Z
-rev: 8
+updated: 2026-12-24T19:38:58Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
