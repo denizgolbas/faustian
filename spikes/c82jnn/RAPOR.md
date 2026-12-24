@@ -19,8 +19,9 @@ henüz doğrulanmadı, ≤ 3 ms hedefi adını koyduğu makinede ölçülemiyor 
 - **Sayılar 09 bütçeleriyle karşılaştırıldı:** evet, §4.
 - **gpui_sum_tree mi Ropey mi kararı:** bu PR'ın işi değil, z68jk3'ün. Kutu açık kaldı. Karar için veri: §3.3'teki süre
   dağılımı (sürenin çoğu `kod_rope` ve fragment ağacında).
-- **T-0.3 (proptest model testi + bir fuzz hedefi):** `kod_select` için ikisi de bu PR'da var (§2). `kod_rope`/`kod_text`
-  düzenlemelerinin fuzz hedefi ED-S4-10'un (mnn733) işi.
+- **T-0.3 (proptest model testi + bir fuzz hedefi): işaretlenmedi.** Yalnız `kod_select` kısmı: proptest model testi
+  ve fuzz hedefi var (§2); derlem (corpus) depoda yok. T-0.3'ün asıl sahibi ED-S4-10 (mnn733): `kod_rope`/`kod_text`
+  düzenlemelerinin fuzz hedefi, 10 dakikalık koşu, depodaki derlem ve 04 §8 listesinin sayıları orada.
 
 ## 1. Ne yapıldı
 
