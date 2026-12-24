@@ -3,17 +3,18 @@ id: gnqk3g
 parent: 63sd4d
 order: "n"
 title: GPUI sürümünü sabitle; 6 hedefte merhaba penceresi
-status: running
+status: toReview
 flags: [p0, ui, sonnet]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:27:48Z
-rev: 6
+updated: 2026-12-24T13:58:00Z
+rev: 7
 account: claude-ravenbord
 effort: high
 mode: auto
 model: sonnet
 owner: agent Kayıkçı Nuri alt ajanı (gnqk3g)
+pr: https://github.com/denizgolbas/faustian-v3/pull/3
 reviewAccount: claude-ravenboard
 reviewModel: opus
 size: S
@@ -40,4 +41,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] UI-S1.1: macOS arm64/x64, Windows x64/arm64, Linux x64/arm64 ikilileri CI'da açılıp ekran görüntüsü veriyor
+- [x] UI-S1.1: macOS arm64/x64, Windows x64/arm64, Linux x64/arm64 ikilileri CI'da açılıp ekran görüntüsü veriyor
