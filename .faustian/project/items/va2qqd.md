@@ -9,8 +9,8 @@ blockedBy: [srgfc4]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:24:03Z
-rev: 1
+updated: 2026-12-24T10:39:44Z
+rev: 2
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/e
 - [ ] Xcode, Expo, React Native ve Gradle çalıştırmaları başlıyor, duruyor, uygulama yeniden yükleniyor; kayıt alınabiliyor (sahte araç testi)
 - [ ] devices.* ayarları (bellek bütçesi, açık cihaz sınırı, boşta kapanma, FPS, Android SDK) uygulanıyor (birim testi)
 - [ ] Kaynaklar: ajan, konteyner ve simülatör belleği ile uyuyan sohbetlerin bıraktığı bellek görünüyor; RAM göstergesi aynı sayıyı veriyor (test)
+- [ ] devices.* sınırları (bellek bütçesi, açık cihaz, boşta kapanma, FPS, kayıt süresi 10 dk) limit kaydından okunuyor (test)

@@ -9,8 +9,8 @@ blockedBy: [zzweap]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:24:03Z
-rev: 3
+updated: 2026-12-24T10:39:44Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -35,11 +35,12 @@ Kaynak: üst madde (b353bx); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — faustiand alt işleri
 - Önce bitmesi gerekenler: faustiand tel katmanı ve gözlem: çerçeveler, ş… (zzweap)
-- Bunu bekleyenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Bağlantı · v2 "kopma görünmesin" paketini v3 h… (c436nc); Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw) ve 11 madde daha
-- Dalga: 13 (P1) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b) · **kritik yolda**
+- Bunu bekleyenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Bağlantı · v2 "kopma görünmesin" paketini v3 h… (c436nc); Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw) ve 12 madde daha
+- Dalga: 13 (P1) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
 ## Acceptance
 
 - [ ] HUB-14: `session-*`, `sleep`, `stub-agent` tests pass with sessions inside faustiand and no window; the app never spawns an agent (checked)
+- [ ] Uyuma süresi (chats.sleepAfterMinutes) limit kaydından okunuyor; 0 uyumayı kapatıyor (sleep testi)

@@ -9,8 +9,8 @@ blockedBy: [srgfc4, vymb19]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:24:03Z
-rev: 1
+updated: 2026-12-24T10:39:44Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -44,3 +44,4 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/e
 - [ ] v2'nin kayıtları v3'e devrediliyor; geçişten sonra her iş tam bir kez çalışıyor, eski kayıt kalmıyor (T-2.4 ile birlikte)
 - [ ] İzin listesi dışındaki istek çalıştırmayı 'seni bekliyor' yapıyor ve bildirim gidiyor; ajan iş oluşturamıyor ve değiştiremiyor (test)
 - [ ] Store güncellemesinden sonra işler ve MCP sunucusu çalışmaya devam ediyor (msstore testi)
+- [ ] jobs.* sınırları (aynı anda, hesap başına, süre, günlük token ve maliyet, en az kalan kota, sessiz saatler, transkript günü) limit kaydından okunuyor; ajan gevşetemiyor (test)

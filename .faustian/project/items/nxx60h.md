@@ -9,8 +9,8 @@ blockedBy: [057pss, ydm9g7, hmas36, shb3jd, qcvmj2, z3gr7n, xbk5ff]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:39:44Z
+rev: 5
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7); İşletim sistemine göre pencere çerçevesi (traf… (hmas36); Üst çubuk: proje seçici, palet alanı, telefon/… (shb3jd) ve 3 madde daha
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 18 (P1) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~33 saat** (aralık 12–80 sa; plan/15 Tur 3b) · **kritik yolda**
+- Dalga: 18 (P1) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~33 saat** (aralık 12–80 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

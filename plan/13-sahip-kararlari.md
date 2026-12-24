@@ -123,3 +123,17 @@ Kapsanan seçiciler:
 | Bildirim kanalları | — | ftzhrg, c61vse |
 
 Cloudflare tüneli kalır (yukarıdaki ek karar). Bütün seçicilerin listesi ve yüzeyleri `selectors.yaml` tablo testiyle denetlenir (0tp3s2).
+
+## İlke: her limit her yerden ayarlanır (24 Aralık 2026)
+
+Sahip: "Her limit kullanıcı tarafından her yerde ayarlanabilir ve MCP'den Faustian'a yapması da söylenebilir."
+
+- **Tek kayıt.** Bütün limitler faustiand'daki tek bir kayıtta durur. Tam tablo plan/18'dedir.
+- **Her yerden ayarlanır.** Ayarlar, `faustian limit get/set/reset/history`, telefon ve MCP `get_limits` / `set_limit` aynı kayda yazar.
+- **Görünür ve korumalı.** Şu anki değer ve varsayılan her yerde görünür. Aralık dışı değer, aralık söylenerek reddedilir.
+- **Ajan kendine fazlasını veremez.**
+  - MCP'den sıkılaştırma ve nötr değişiklik hemen uygulanır.
+  - Sahibi koruyan bir limitin gevşetilmesi için sahibin kartta onayı gerekir. Kartın yerine "sahip bu sohbette tam olarak bunu yazdı" denetimi de geçer (plan/18 §4).
+  - Güvenlik limitlerinde (eşleme, süre dolması, otomatik onay, dosya erişimi, çökme raporu gönderimi) her zaman kart gerekir.
+- **Geri alınabilir.** Her değişiklik limit geçmişine yazılır ve geri alınabilir.
+- **Madde:** `0zx3k0`.

@@ -410,3 +410,20 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md ve `acceptance/v2-parity.yaml`.
 - 11 maddeye seçici ölçütü eklendi.
 - Kritik yol değişmedi: 41,0 kişi-hafta, 41 dalga. Bu yüzden takvim yeniden yazılmadı.
 - Liste planlamasıyla kontrol (olası, 8 yazar): G1 58 gün, G4 154 gün. Toplam ~7.070 ajan-saati.
+
+**Tur 4c (limit kaydı, sahip ilkesi)**
+- Yeni taslak madde `0zx3k0` "Limit kaydı": P1, Opus · acceptEdits, altay-ea → Fable @ ravenbord, ~45 ajan-saati.
+  - Bekledikleri: 0tp3s2, srgfc4, g19yb1, 415m81.
+  - G1'i bekletir.
+- 18 maddeye "limit kaydından okunuyor" ölçütü eklendi.
+- Kritik yol değişti, takvim yeniden hesaplandı:
+  - Kişi-hafta ölçeğinde kritik yol 41,0 → 41,3; G1'e kadar 20,7 → 21,0. `0zx3k0` artık kritik yolda.
+  - Toplam ajan-saati: 2.555 / **7.117** / 17.596 (iyimser / olası / kötümser).
+
+| Kapı (olası) | 8 yazar | 6 yazar |
+|---|---|---|
+| G1 | 59 gün | 69 gün |
+| G2 | 100 gün | — |
+| G4 | 154 gün | 165 gün |
+
+- G4 aralığı (iyimser–kötümser): 59–347 gün.

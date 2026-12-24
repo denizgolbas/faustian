@@ -1419,3 +1419,93 @@ satirlar:
     denetim: "v2-test: voice + madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
     durum: kirmizi
+  - id: LIM-01
+    alan: "Limitler"
+    ozellik: "Ajan 'olağan miktarları' sabit engel değil, aşılınca 'İzin verilsin mi?' (8 oto mesaj, saatte 30, 4 bekleyen, 3 başlatma)"
+    kaynak: "2.0-b12"
+    maddeler: [0zx3k0, ptvskp]
+    faz: P1
+    denetim: "v2-test: mcp-agents + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-02
+    alan: "Limitler"
+    ozellik: "Boştaki sohbetin uyuma süresi (chats.sleepAfterMinutes; 0 = kapalı)"
+    kaynak: "2.0-b7"
+    maddeler: [0zx3k0, srgfc4]
+    faz: P1
+    denetim: "v2-test: sleep + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-03
+    alan: "Limitler"
+    ozellik: "Cihaz sınırları: bellek bütçesi, açık cihaz sayısı, boşta kapanma, FPS (devices.*)"
+    kaynak: "2.0-b1"
+    maddeler: [0zx3k0, va2qqd]
+    faz: P2
+    denetim: "v2-test: devices + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-04
+    alan: "Limitler"
+    ozellik: "Telefon erişimi süresi ve süre bitince (remote.expiryHours, whenExpired)"
+    kaynak: "2.0-b1"
+    maddeler: [0zx3k0, c436nc]
+    faz: P1
+    denetim: "madde ölçütü"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-05
+    alan: "Limitler"
+    ozellik: "Bilgisayar erişimi süresi ve giden kutusu saklama (machines.expiryHours, outboxHours)"
+    kaynak: "2.0-b3"
+    maddeler: [0zx3k0, 2fv6gv]
+    faz: P2
+    denetim: "v2-test: machines + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-06
+    alan: "Limitler"
+    ozellik: "İş sınırları: aynı anda, hesap başına, süre, günlük token, günlük maliyet, en az kalan kota, sessiz saatler, transkript saklama günü (jobs.*)"
+    kaynak: "2.0-b3"
+    maddeler: [0zx3k0, ffpya0]
+    faz: P2
+    denetim: "v2-test: jobs + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-07
+    alan: "Limitler"
+    ozellik: "Proje bağlamı karakter sınırı (projects.contextChars) ve madde sınırları (çağrı başına 50, sohbet başına 200)"
+    kaynak: "2.0-b5, 2.0-b12"
+    maddeler: [0zx3k0, dvvkc0]
+    faz: P1
+    denetim: "v2-test: workitems-agents + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-08
+    alan: "Limitler"
+    ozellik: "Ajanlar ajan başlatabilir mi; aynı işte serbest ulaşma (mcp.agentsMayStart, mcp.sameWorkFree)"
+    kaynak: "2.0-b1, #96"
+    maddeler: [0zx3k0, g19yb1]
+    faz: P1
+    denetim: "v2-test: mcp-same-work + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-09
+    alan: "Limitler"
+    ozellik: "CLI'de gözetimsiz otomatik onay (cli.unattendedAutoApprove)"
+    kaynak: "2.0-b1"
+    maddeler: [0zx3k0, 79sv81]
+    faz: P1
+    denetim: "v2-test: cli + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi
+  - id: LIM-10
+    alan: "Limitler"
+    ozellik: "Güncelleme denetimi açık / kapalı ve kanal (checkForUpdates, updateChannel)"
+    kaynak: "0.1-b21"
+    maddeler: [0zx3k0, 6z0rqg]
+    faz: P1
+    denetim: "v2-test: update-download + limit kaydı testi"
+    tur4_bulgu: kismi-olcut-eklendi
+    durum: kirmizi

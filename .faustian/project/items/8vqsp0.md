@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:39:44Z
+rev: 3
 account: claude-retrocket
 effort: high
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] UI-S1.9: açılır pencere aynı karede çıkıyor, titreme yok, odak geri dönüyor
+- [ ] Açılır kart sınırı (varsayılan 24) limit kaydından okunuyor (test)

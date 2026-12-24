@@ -9,8 +9,8 @@ blockedBy: [6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:24:03Z
-rev: 1
+updated: 2026-12-24T10:39:44Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -44,3 +44,4 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/e
 - [ ] Bilgisayar erişimi 12 saatte kapanıyor; 'çalışırken kabul et' açıkken kapanmıyor (sahte saat testi)
 - [ ] machines.denyFiles, privateNetworks, discovery, outboxHours, agentReach ayarları uygulanıyor (birim testi)
 - [ ] Kaldırılan telefon ve bilgisayar listelerden hemen düşüyor (pair-leftovers, remove-phone testleri)
+- [ ] Bilgisayar limitleri (erişim süresi, giden kutusu saati, dakikada okuma 60, saatte ajan başlatma 6, dosya ve yükleme boyutu) limit kaydından okunuyor (test)

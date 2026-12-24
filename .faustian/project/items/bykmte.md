@@ -9,8 +9,8 @@ blockedBy: [g95szh, k1szsc]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:36:52Z
-rev: 6
+updated: 2026-12-24T10:39:44Z
+rev: 7
 account: claude-altay-ea-claude
 effort: medium
 mode: acceptEdits
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] BAG-27: v2'de eşlenen telefon v3'e yeniden taranmadan geçer.
+- [ ] Eşleşme düşme süresi (90 gün bağlanmayan) ve eşleme penceresi (5 dk) limit kaydında; gevşetme sahip kartı istiyor (test)

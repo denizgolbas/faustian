@@ -9,8 +9,8 @@ blockedBy: [wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:36:52Z
-rev: 7
+updated: 2026-12-24T10:39:44Z
+rev: 8
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -54,3 +54,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] REL-1.5: Unit tests cover the channel moves, the rollout bucket (stable per install, 10% ± 1% over 100k ids), pulled versions, the major gate and the managed install kinds (each gives `managed`).
 - [ ] REL-1.6: Throttled to 1 Mbit/s, the app notice shows MB, rate and ETA within 1 s, and Pause/Cancel work. Quitting at 60% resumes at the next start. `faustian update apply --json` streams `update.progress`. Metered networks wait or ask.
 - [ ] Güncelleme kanalı (kararlı / beta) Ayarlar'dan ve `faustian update channel` ile seçiliyor; kullanılan kanal Hakkında'da ve `faustian update status`'ta görünüyor (test)
+- [ ] Güncelleme denetim aralığı (6 sa) ve denetim açık/kapalı limit kaydında (test)

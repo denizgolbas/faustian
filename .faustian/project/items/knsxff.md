@@ -9,8 +9,8 @@ blockedBy: [et1qss]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:39:44Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -43,3 +43,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] SES-09: Barge-in ≤ 300 ms (S-4); Faustian'ın kendi "evet"i girdi sayılmaz (testte 0); kesilen öğe "yarım duyuldu" olarak kalır.
+- [ ] Ses cevap penceresi (8 sn) ve yeniden sorma sayıları limit kaydından okunuyor (test)

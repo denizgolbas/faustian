@@ -9,8 +9,8 @@ blockedBy: [srgfc4, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:36:52Z
-rev: 2
+updated: 2026-12-24T10:39:44Z
+rev: 3
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -44,3 +44,4 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/e
 - [ ] create_project klasör kuralları (ev klasörü yok, klasör başına bir proje) ve agentsMayCreate, agentsMayClaim, closeFinishedChats ayarları v2 ile aynı (test)
 - [ ] Bu planın .faustian/project dosyaları v3'te kayıpsız açılıyor; madde dosyası ve günlük biçimi aynı (altın test)
 - [ ] İş maddesi başına araç, hesap, model, efor, kip madde sayfasında, `faustian item set` ile ve MCP'den seçiliyor; seçilen değerler maddenin ön bilgisinde saklanıyor (E2E + CLI)
+- [ ] Madde sınırları (çağrı başına 50, sohbet başına 200, sürüm 30) ve closeFinishedChats limit kaydından okunuyor (test)
