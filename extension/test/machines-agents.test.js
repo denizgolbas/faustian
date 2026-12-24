@@ -9,6 +9,17 @@ const fs = require('fs');
 const path = require('path');
 const { computer, until, sleep } = require('./machines-fakes');
 
+/**
+ * After a change to a window's chats: the hub has read them. The window sends its chats 300 ms after
+ * a change (remote/client.js chatsChanged); a timer of the same length set after it fires after it,
+ * and a round trip on the window's own socket comes back only once the hub read what came before.
+ */
+async function chatsRead(w) {
+  w.remote.chatsChanged();
+  await sleep(300);
+  await w.machines.request('list');
+}
+
 async function main() {
   const A = await computer('Laptop');
   const B = await computer('Desktop');
@@ -37,8 +48,9 @@ async function main() {
   check('two computers paired through the real windows', added.ok, added);
   await wb.machines.request('grants', { machine: 'Laptop', grants: { level: 'start', accounts: ['*'], folders: 'projects' } });
   await wa.machines.request('grants', { machine: 'Desktop', grants: { level: 'steer' } });
-  await until(() => wa.machines.list().length === 1 && wa.machines.list()[0].online && wa.machines.list()[0].theirGrants.level === 'start');
-  check('the windows hold the list of computers', wa.machines.list()[0].name === 'Desktop' && wb.machines.list()[0].name === 'Laptop');
+  // Each window hears of the link from its own hub: wait for both lists, not only the laptop's.
+  await until(() => wa.machines.list().length === 1 && wa.machines.list()[0].online && wa.machines.list()[0].theirGrants.level === 'start' && wb.machines.list().length === 1, 10000);
+  check('the windows hold the list of computers', (wa.machines.list()[0] || {}).name === 'Desktop' && (wb.machines.list()[0] || {}).name === 'Laptop', [wa.machines.list(), wb.machines.list()]);
 
   // ---- asking and waiting across computers
   const recep = wa.openChat('Deli Recep');
@@ -86,15 +98,18 @@ async function main() {
   const reachOnly = (text, buttons) => (/wants to message/.test(text) ? buttons.find((b) => b === 'Allow') : undefined);
   wa.answer = reachOnly; wb.answer = reachOnly;
   ping.send('start bouncing');
-  await sleep(7000);
+  const stoppedNotice = () => [ping, pong].some((x) => x.items.some((i) => i.kind === 'notice' && /after 8 automatic/.test(i.text)));
+  // The bouncing ends when a chat says it stopped, however long the machine takes to get there.
+  await until(stoppedNotice, 30000);
   const sentLogs = () => [...wa.logs, ...wb.logs].filter((l) => /mcp message sent/.test(l) && /(Ping Ali|Pong Veli)/.test(l)).length;
   const bounced = sentLogs();
+  // Stopped means nothing more is sent afterwards.
   await sleep(1500);
   const quiet = sentLogs() === bounced;
   check('two agents on two computers stop: one counter for both', quiet && ping.autoRelays <= 8 && pong.autoRelays <= 8 && bounced >= 8, [bounced, ping.autoRelays, pong.autoRelays]);
   check('...after each window asked its user', [...wa.questions, ...wb.questions].some((q) => /has sent 8 messages to other agents without you\. Let it continue\?/.test(q)));
   [wa.answer, wb.answer] = answers;
-  check('...and a chat says it stopped after 8', [ping, pong].some((s) => s.items.some((i) => i.kind === 'notice' && /after 8 automatic/.test(i.text))));
+  check('...and a chat says it stopped after 8', stoppedNotice());
   for (const s of [ping, pong]) { s.brain = async () => 'resting'; }
   pong.autoRelays = 0; wb.agentLink.userWrote(pong);
   check('writing to either chat lets them go on', (await pong.mcp().call('send_message', { chat: 'Laptop:Ping Ali', text: 'again' })).ok);
@@ -158,8 +173,7 @@ async function main() {
   // Account groups hold across computers: the laptop's agent says its account's group.
   wa.accounts.find((x) => x.id === recep.account.id).group = 'İş';
   wb.accounts.find((x) => x.label === 'Work').group = 'Şahsi';
-  wa.remote.chatsChanged();
-  await sleep(300);
+  await chatsRead(wa);
   recep.autoRelays = 0; wa.agentLink.userWrote(recep);
   const otherGroup = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: shop });
   check('an account of another group on the other computer: refused', !otherGroup.ok && /is in the group "Şahsi" and your account is in the group "İş"/.test(otherGroup.text), otherGroup.text);
@@ -168,14 +182,13 @@ async function main() {
   check('...and of the same group: started', sameGroup.ok, sameGroup.text);
   delete wa.accounts.find((x) => x.id === recep.account.id).group;
   delete wb.accounts.find((x) => x.label === 'Work').group;
-  wa.remote.chatsChanged();
-  await sleep(300);
+  await chatsRead(wa);
   recep.autoRelays = 0; wa.agentLink.userWrote(recep);
   const notThere = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: B.home });
   check('an agent may start agents there only in a known project', !notThere.ok && /known projects/.test(notThere.text), notThere.text);
   const noAccount = await a.call('start_agent', { machine: 'Desktop', account: 'Nobody', folder: shop });
   check('an account the desktop does not have is refused', !noAccount.ok && /no account named/.test(noAccount.text));
-  await sleep(500);
+  await chatsRead(wb);
   const grandchild = await child.mcp().call('start_agent', { account: 'Work', folder: shop });
   check('an agent started by another computer\'s agent starts none', !grandchild.ok && /cannot start agents/.test(grandchild.text), grandchild.text);
   // Without waiting: the reply comes back into the starting chat as a new message.
@@ -216,10 +229,9 @@ async function main() {
   check('agents read other computers\' chats, not their files (no file tool)', byAgentFile.ok && !(await a.tools()).some((n) => /file/.test(n)));
   const agentFile = await rawLink(recep.chatToken, { socket: A.sock }).call('file.read', { chat: 'Desktop:Temel', path: 'notes.md' }).catch((e) => e);
   check('file.read by an agent is refused', agentFile instanceof Error && /agents cannot/.test(agentFile.message), String(agentFile.message));
-  await sleep(200);
+  check('the desktop logs each file read with its path and size', await until(() => /computer file.*notes\.md.*"bytes":\d+/.test(B.log())));
   const logs = A.log() + B.log() + wa.logs.join('\n') + wb.logs.join('\n');
   check('no log on either side has an account\'s folder, a key, .env content or a message', !/SECRET-DIR|SECRET-KEY|SECRET-ENV|six times seven/.test(logs));
-  check('the desktop logs each file read with its path and size', /computer file.*notes\.md.*"bytes":\d+/.test(B.log()));
 
   // ---- the outbox, while the desktop is away
   await wb.machines.request('access', { on: false });
@@ -249,7 +261,7 @@ async function main() {
   const theirTemel = keyTemel.slice(keyTemel.indexOf(':') + 1);
   const twice1 = await wa.machines.request('call', { machine: 'Desktop', callOp: 'chat.send', args: { chat: theirTemel, text: 'once only', oid: 'dup-1' } });
   const twice2 = await wa.machines.request('call', { machine: 'Desktop', callOp: 'chat.send', args: { chat: theirTemel, text: 'once only', oid: 'dup-1' } });
-  await sleep(300);
+  await until(() => count('once only') > 0);
   check('a message sent twice with the same id is delivered once', twice1.ok && twice2.ok && twice2.data.status === 'duplicate' && count('once only') === 1, [twice1, twice2]);
   // An outbox message older than outboxHours is dropped, with a notice.
   await wa.machines.request('settings', { settings: { outboxHours: 0.0003 } });
@@ -260,7 +272,7 @@ async function main() {
   await wb.machines.request('access', { on: true });
   await wa.machines.request('dial', { machine: 'Desktop' });
   await until(() => wa.machines.list()[0].online, 10000);
-  await sleep(500);
+  await until(() => wa.warnings.some((w) => /too late/.test(w)));
   check('an outbox message older than outboxHours is dropped, with a notice', count('too late') === 0 && wa.warnings.some((w) => /too late/.test(w)), wa.warnings);
 
   // ---- remote chat's tab: the update events reach the window part

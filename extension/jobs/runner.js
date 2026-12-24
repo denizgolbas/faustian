@@ -12,6 +12,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const platform = require('../platform');
+const { lineReader } = require('../remote/lines');
+const pages = require('../remote/pages');
 const i18n = require('../i18n');
 const { AgentSession } = require('../session');
 const agents = require('../core/agents');
@@ -48,6 +50,7 @@ let lastReply = '';
 let attended = false;
 let needsYou = false;
 let stopWhy = null; // { outcome, reason } set by a timeout, a cap or a cancel before the turn ends
+let balanceWhy = ''; // the provider's words when a turn failed for want of balance or credit (balance.js)
 
 function log(what, data) {
   try { fs.appendFileSync(path.join(os.homedir(), '.faustian', 'remote', 'hub.log'), `${new Date().toISOString()} runner ${what}${data ? ' ' + JSON.stringify(data) : ''}\n`, { mode: 0o600 }); } catch { /* ignore */ }
@@ -92,7 +95,6 @@ function sendChats(now) {
 /** Joins the hub (starting it when none runs, as a window would); joins again when it goes away. */
 function connect(attempt = 0) {
   const s = net.connect(SOCK);
-  let buffer = '';
   s.once('connect', () => {
     conn = s;
     s.write(JSON.stringify({ t: 'hello', role: 'runner', label: `⏱ ${job.name}`, run: { run: record.run, job: job.id, account: record.account, folder: record.folder, pid: process.pid, start: record.start, trigger: record.trigger } }) + '\n');
@@ -100,16 +102,10 @@ function connect(attempt = 0) {
     send({ t: 'chatToken', chat: chatId, token: chatToken });
     if (ended) { send({ t: 'runEnd', run: record.run, job: job.id, line: store.lineOf(ended) }); }
   });
-  s.on('data', (chunk) => {
-    buffer += chunk.toString('utf8');
-    let at;
-    while ((at = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, at);
-      buffer = buffer.slice(at + 1);
-      let m; try { m = JSON.parse(line); } catch { continue; }
-      onHub(m).catch((err) => log('message failed', { run: record.run, error: err.message }));
-    }
-  });
+  s.on('data', lineReader((line) => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    onHub(m).catch((err) => log('message failed', { run: record.run, error: err.message }));
+  }));
   s.on('error', () => {});
   s.on('close', () => {
     const was = conn === s;
@@ -145,6 +141,8 @@ async function reply(m) {
   if (!session) { return no(i18n.t('jobStarting')); }
   switch (m.kind) {
     case 'full': return { ok: true, data: { type: 'update', full: true, ...snapshot(true) } };
+    case 'tail': return { ok: true, data: pages.tailOf(snapshot(true), m.n) };
+    case 'earlier': { const page = pages.pageBefore(session.items, m.before, m.n); return page ? { ok: true, data: page } : no('gone'); }
     case 'transcript': return { ok: true, data: transcript(session, m) };
     case 'post': return post(m.msg || {}, m.device ? `phone ${m.device}` : m.by || 'phone');
     case 'decide': {
@@ -274,7 +272,9 @@ function promptText() {
 
 /** The agent's own options (mode, model, effort) as the job names them; a value it does not offer fails the run. */
 async function setOptions() {
-  const wanted = [['mode', job.mode, (o) => o.category === 'mode' || /mode/i.test(o.id)], ['model', job.model, (o) => o.category === 'model' || /model/i.test(o.id)], ['effort', job.effort, (o) => /thought|effort|reason/i.test(`${o.category} ${o.id}`)]];
+  // A run asked for on a free model (after a balance failure) keeps the free model the session picked.
+  const model = record.freeModel ? '' : job.model;
+  const wanted = [['mode', job.mode, (o) => o.category === 'mode' || /mode/i.test(o.id)], ['model', model, (o) => o.category === 'model' || /model/i.test(o.id)], ['effort', job.effort, (o) => /thought|effort|reason/i.test(`${o.category} ${o.id}`)]];
   for (const [name, value, isIt] of wanted) {
     if (!value) { continue; }
     const option = session.options.find(isIt);
@@ -319,6 +319,8 @@ function turnOutcome() {
     return m ? { outcome: 'failed', reason: `the agent: ${m[1] || 'failed'}`.slice(0, 300) } : { outcome: 'done', reason: '' };
   }
   if (lastStop === 'cancelled') { return { outcome: 'cancelled', reason: '' }; }
+  // Out of balance or credit: said as such, so the run's page offers a free model or another account.
+  if (balanceWhy) { return { outcome: 'failed', reason: `balance: ${balanceWhy}` }; }
   return { outcome: 'failed', reason: lastStop || 'the turn ended in an error' };
 }
 
@@ -424,11 +426,17 @@ async function main() {
   try {
     // Tests run a stand-in agent (test/stub-agent.js) instead of a real one.
     command = process.env.FAUSTIAN_TEST_AGENT
-      ? { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1' } }
+      ? { executable: process.execPath, args: [process.env.FAUSTIAN_TEST_AGENT], env: { ELECTRON_RUN_AS_NODE: '1', STUB_AGENT_TOOL: account.tool } }
       : agents.commandFor(account);
   } catch (err) { finish('failed', `the agent could not start: ${err.message}`); return; }
   command.env = { ...command.env, FAUSTIAN_CHAT_TOKEN: chatToken, FAUSTIAN_CHAT: chatId, FAUSTIAN_JOB: job.id, FAUSTIAN_RUN: record.run };
   AgentSession.log = (what, data) => log(what, { run: record.run, ...(data || {}) });
+  // The account's balance as the windows last read it (quota.json): with a zero balance, or on a run
+  // asked for on a free model, the chat starts on the free model the agent offers (session.js).
+  AgentSession.balanceOf = (acc) => {
+    const r = store.readQuota()[acc.id] || null;
+    return record.freeModel ? { ...(r || {}), balanceEmpty: true } : r;
+  };
   AgentSession.systemNote = () => JOB_NOTE;
   // The agent gets its MCP servers as in a tab, Faustian's own with this chat's token. Servers that
   // need a sign-in are not asked for: there is nobody to sign in.
@@ -439,6 +447,7 @@ async function main() {
   session.autoApprove = !!record.autoApprove;
   session.policy = record.autoApprove ? null : permissionRules();
   session.onPermission = onPermission;
+  session.onBalance = (item) => { balanceWhy = String((item && item.reason) || 'no balance or credit left').slice(0, 300); log('balance used up', { run: record.run }); };
   session.elicitation = (params) => { session.append({ kind: 'notice', text: i18n.t('jobNoSignIn', String((params && params.message) || '')) }); return Promise.resolve({ action: 'decline' }); };
   session.onOpenUrl = () => false;
   session.onChange = changed;
@@ -455,7 +464,7 @@ async function main() {
   session.onTurnEnd = onTurnEnd;
   session.onSessionId = () => sendChats(true);
   const exited = session.exited.bind(session);
-  session.exited = (code, stderr) => { exited(code, stderr); if (!finished && !stopWhy) { lastStop = 'exited'; finish('failed', `the agent exited (${code})${stderr ? `: ${String(stderr).trim().split('\n').pop().slice(0, 200)}` : ''}`); } };
+  session.exited = (code, stderr) => { exited(code, stderr); if (!finished && !stopWhy) { lastStop = 'exited'; finish('failed', balanceWhy ? `balance: ${balanceWhy}` : `the agent exited (${code})${stderr ? `: ${String(stderr).trim().split('\n').pop().slice(0, 200)}` : ''}`); } };
 
   timers.push(setTimeout(() => stop('failed', `timeout: ${job.limits.timeoutMinutes} min`), job.limits.timeoutMinutes * 60000));
   timers.push(setInterval(() => {

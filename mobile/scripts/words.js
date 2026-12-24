@@ -14,7 +14,7 @@ const KEYS = [
   'ready', 'starting', 'working', 'waiting', 'waking',
   'placeholder', 'placeholderBusy', 'placeholderSteer', 'queued', 'context',
   'modeMenu', 'autoApproveItem', 'autoApproveHint', 'autoApproveTag', 'noOptions',
-  'copy', 'copied', 'startAgain', 'sleepingMark',
+  'copy', 'copied', 'startAgain', 'sleepingMark', 'earlierLoading',
 ];
 
 function make() {

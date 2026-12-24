@@ -11,17 +11,25 @@ process.env.HOME = HOME; process.env.USERPROFILE = HOME; // Link finds the socke
 const link = require('../link/client');
 const ops = require('../link/ops');
 const SOCK = require('../platform').hubSocket(HOME);
-const PORT = 47398;
+// Phone access's port: one the system gives free now, never a fixed number another program may hold.
+let PORT = 0;
+const osPort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.once('error', reject);
+  srv.listen(0, () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+});
 
 let failed = 0;
 let passed = 0;
 const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra || '')); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits until `fn` gives something true, looking every 50 ms; false once `ms` have passed. */
+const until = async (fn, ms = 10000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) { return v; } await sleep(50); } };
 
 function fakeWindow(label, chats, sessions) {
   return new Promise((resolve) => {
     const s = net.connect(SOCK);
-    const w = { s, label, status: null, requests: [], id: null };
+    const w = { s, label, status: null, statuses: 0, requests: [], id: null };
     let buf = '';
     s.on('data', (d) => {
       buf += d;
@@ -29,7 +37,7 @@ function fakeWindow(label, chats, sessions) {
       while ((at = buf.indexOf('\n')) >= 0) {
         const m = JSON.parse(buf.slice(0, at)); buf = buf.slice(at + 1);
         if (m.t === 'welcome') { w.id = m.window; w.protocol = m.protocol; w.features = m.features || []; resolve(w); }
-        if (m.t === 'status') { w.status = m; }
+        if (m.t === 'status') { w.status = m; w.statuses++; }
         if (m.t === 'request') {
           w.requests.push(m.kind);
           let reply = { ok: false, error: 'no' };
@@ -65,11 +73,11 @@ const portOpen = (port) => new Promise((r) => {
 });
 
 async function main() {
+  PORT = await osPort();
   const hubPath = path.join(__dirname, '..', 'remote', 'hub.js');
   const hub = spawn(process.env.HUB_NODE || process.execPath, [hubPath], { env: { ...process.env, HOME, USERPROFILE: HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
   process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
-  for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
-  check('hub socket is up', require('../platform').hubUp(SOCK));
+  check('hub socket is up', await until(() => require('../platform').hubUp(SOCK), 20000));
 
   // Link with no window yet: it connects; asking for accounts says no window is open.
   const c = link.connect({ name: 'test', reconnect: false });
@@ -84,9 +92,9 @@ async function main() {
   // A window replaces a hub that lacks a service it uses (remote/client.js NEEDS).
   const needs = fs.readFileSync(path.join(__dirname, '..', 'remote', 'client.js'), 'utf8').match(/const NEEDS = (\[[^\]]*\])/);
   check('the hub has every feature a window needs', needs && JSON.parse(needs[1].replace(/'/g, '"')).every((f) => w1.features.includes(f)), w1.features);
-  await sleep(300);
-
-  const list = await c.call('chats.list');
+  // The windows' chats come on their own sockets: the list has them once the hub has read them.
+  let list = [];
+  await until(async () => (list = await c.call('chats.list')).length === 3);
   check('chats of both windows listed', list.length === 3 && new Set(list.map((x) => x.window)).size === 2, JSON.stringify(list.map((x) => x.key)));
   check('a chat summary has key, nickname, state', list.every((x) => x.key && x.nickname && x.state));
   const running = await c.call('chats.list', { state: 'running' });
@@ -137,8 +145,12 @@ async function main() {
       s.write(JSON.stringify({ t: 'hello', role: 'client', client: { name: 'rogue' } }) + '\n');
       s.write(JSON.stringify({ t: 'chats', list: [chat('x1', 'Sahte Ajan')] }) + '\n');
       s.write(JSON.stringify({ t: 'config', config: { expiresAt: Date.now() + 3600e3, methods: ['lan'], lanPort: PORT } }) + '\n');
-      setTimeout(() => resolve(s), 400);
+      // The hub reads a socket's lines in order: the answer to this call comes after it read the ones above.
+      s.write(JSON.stringify({ t: 'call', id: 1, op: 'whoami', args: {} }) + '\n');
     });
+    let buf = '';
+    s.on('data', (d) => { buf += d; if (/"t":"result"/.test(buf)) { resolve(s); } });
+    s.on('close', () => resolve(s));
   });
   const after = await c.call('chats.list');
   check('a client cannot register chats', !after.some((x) => x.nickname === 'Sahte Ajan'));
@@ -147,24 +159,23 @@ async function main() {
 
   // Phone access on and off from a window: the socket stays up.
   w1.s.write(JSON.stringify({ t: 'config', config: { methods: ['lan'], lanPort: PORT, expiresAt: Date.now() + 3600e3 } }) + '\n');
-  for (let i = 0; i < 30 && !(await portOpen(PORT)); i++) { await sleep(100); }
-  check('phone access on: its port listens', await portOpen(PORT));
-  check('windows are told it is on', w1.status && w1.status.on === true && w2.status && w2.status.on === true);
+  check('phone access on: its port listens', await until(() => portOpen(PORT)));
+  check('windows are told it is on', await until(() => w1.status && w1.status.on === true && w2.status && w2.status.on === true));
   w1.s.write(JSON.stringify({ t: 'off' }) + '\n');
-  await sleep(500);
-  check('phone access off: its port closes', !(await portOpen(PORT)));
-  check('windows are told it is off', w1.status && w1.status.on === false);
+  check('windows are told it is off', await until(() => w1.status && w1.status.on === false));
+  check('phone access off: its port closes', await until(async () => !(await portOpen(PORT))));
   check('the socket stays up after phone access is off', (await c.call('chats.list')).length === 3);
   check('the hub still runs', hub.exitCode === null);
   // Settings sent without a time do not turn it back on.
+  // The hub answers settings with a status to every window: once it came, the settings were read.
+  const statuses = w1.statuses;
   w1.s.write(JSON.stringify({ t: 'config', config: { methods: ['lan'], lanPort: PORT } }) + '\n');
-  await sleep(400);
-  check('settings alone leave phone access off', !(await portOpen(PORT)));
+  await until(() => w1.statuses > statuses);
+  check('settings alone leave phone access off', w1.status.on === false && !(await portOpen(PORT)));
 
   // A window closing takes its chats with it.
   w2.s.destroy();
-  await sleep(300);
-  check('a closed window\'s chats are gone', (await c.call('chats.list')).length === 2);
+  check('a closed window\'s chats are gone', await until(async () => (await c.call('chats.list')).length === 2));
 
   // A transcript page, as the window builds it.
   const { transcript } = require('../link/transcript');
@@ -187,7 +198,7 @@ async function main() {
   // The last window and client gone: the hub ends after its idle time.
   w1.s.destroy();
   c.close();
-  for (let i = 0; i < 40 && hub.exitCode === null; i++) { await sleep(100); }
+  await until(() => hub.exitCode !== null, 20000);
   check('the hub ends once nothing is connected', hub.exitCode === 0, String(hub.exitCode));
 
   const logText = fs.readFileSync(path.join(HOME, '.faustian', 'remote', 'hub.log'), 'utf8');

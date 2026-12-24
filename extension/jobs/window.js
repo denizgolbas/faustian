@@ -53,7 +53,11 @@ function quota(statuses) {
   const accounts = {};
   for (const [id, st] of statuses) {
     if (!st) { continue; }
-    accounts[id] = { at: st.updatedAt || Date.now(), auth: st.auth || '', windows: (st.windows || []).map((w) => ({ name: w.name, percent: w.percent, resetsAt: w.resetsAt || null })) };
+    accounts[id] = {
+      at: st.updatedAt || Date.now(), auth: st.auth || '', windows: (st.windows || []).map((w) => ({ name: w.name, percent: w.percent, resetsAt: w.resetsAt || null })),
+      // A zero balance: the account stays eligible (free models), ranked after accounts with credit.
+      ...(st.balanceEmpty ? { balanceEmpty: true, balance: String(st.balance || st.plan || '').slice(0, 60) } : {}),
+    };
   }
   deps.remote.toHub({ t: 'jobsQuota', accounts });
 }
@@ -151,6 +155,13 @@ async function notice(m) {
   const node = { run: { run: m.run, outcome: m.kind === 'needsYou' ? 'needsYou' : m.kind } };
   if (m.kind === 'needsYou') {
     if (await vscode.window.showWarningMessage(t('jobNeedsYouMsg', m.name), open) === open) { openRun(node); }
+  } else if (m.kind === 'failed' && /^balance:/.test(String(m.reason || ''))) {
+    // Out of balance: said in plain words, with the two ways on instead of the raw error.
+    const why = String(m.reason).replace(/^balance:\s*/, '');
+    const free = t('jobRunFree');
+    const other = t('jobRunOther');
+    const pick = await vscode.window.showErrorMessage(t('jobBalanceMsg', m.name, why), free, other, open);
+    if (pick === open) { openRun(node); } else if (pick === free || pick === other) { await runAgain({ job: m.job, name: m.name }, pick === free); }
   } else if (m.kind === 'failed') {
     if (await vscode.window.showErrorMessage(t('jobFailedMsg', m.name, m.reason || ''), open) === open) { openRun(node); }
   } else if (m.kind === 'done') {
@@ -301,6 +312,27 @@ async function runJob(node) {
   if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
   if (r.data.status === 'skipped') { vscode.window.showWarningMessage(t('jobSkippedMsg', job.name, skipReason(r.data.reason, t))); return; }
   vscode.window.setStatusBarMessage(t(r.data.status === 'queued' ? 'jobQueued' : 'jobStarted', job.name), 5000);
+  refreshSoon();
+}
+
+/**
+ * Runs a job once more after it failed for want of balance: on a free model (`free`), or with
+ * another account picked here (those with credit first). Nothing of the job itself changes.
+ */
+async function runAgain(job, free) {
+  if (!job || !job.job) { return; }
+  let args = { job: job.job, freeModel: true };
+  if (!free) {
+    const balance = require('../balance');
+    const accounts = balance.creditFirst(deps.accounts(), (a) => balance.isEmpty(deps.statusOf ? deps.statusOf(a.id) : null));
+    const pick = await vscode.window.showQuickPick(accounts.map((a) => ({ label: `${deps.toolName(a.tool)} · ${a.label}`, description: balance.line(deps.statusOf ? deps.statusOf(a.id) : null, { tool: a.tool }), id: a.id })), { placeHolder: t('jobRunOtherPick') });
+    if (!pick) { return; }
+    args = { job: job.job, account: pick.id };
+  }
+  const r = await request('jobs.run', args);
+  if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+  if (r.data.status === 'skipped') { vscode.window.showWarningMessage(t('jobSkippedMsg', job.name || job.job, r.data.reason)); return; }
+  vscode.window.setStatusBarMessage(t(r.data.status === 'queued' ? 'jobQueued' : 'jobStarted', job.name || job.job), 5000);
   refreshSoon();
 }
 
@@ -463,4 +495,4 @@ function activate(context, d) {
   d.remote.useJobs({ connected: () => { sendConfig(); rewatch(); refreshSoon(); }, message });
 }
 
-module.exports = { activate, request, settings, quota, message, JobsTree, openRun, onChange, answerRun, jobDraft };
+module.exports = { activate, request, settings, quota, message, JobsTree, openRun, onChange, answerRun, jobDraft, runAgain };

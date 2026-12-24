@@ -113,21 +113,28 @@ function create(hub) {
   /** The usage percent an account is at, from its last reading, or null. Readings past their reset do not count. */
   function quotaOf(accountId) {
     const r = store.readQuota()[accountId];
-    if (!r) { return { percent: null, auth: '' }; }
+    if (!r) { return { percent: null, auth: '', noCredit: false }; }
     const now = Date.now();
     const live = (r.windows || []).filter((w) => typeof w.percent === 'number' && (!w.resetsAt || w.resetsAt > now));
-    return { percent: live.length ? Math.max(...live.map((w) => w.percent)) : null, auth: r.auth || '' };
+    return { percent: live.length ? Math.max(...live.map((w) => w.percent)) : null, auth: r.auth || '', noCredit: r.balanceEmpty === true };
   }
 
-  /** The account a run uses: the job's, or the first fallback with quota left. */
+  /**
+   * The account a run uses: the job's, or the first fallback with quota left. An account with a zero
+   * balance is never skipped for it (it runs on free models): it is used when no account of the job's
+   * with credit is ready, and `tried` says the balance was 0.
+   */
   function pickAccount(job) {
     const tried = [];
+    let broke = null;
     for (const id of [job.account, ...(job.fallbackAccounts || [])]) {
       const q = quotaOf(id);
       if (q.auth === 'missing' || q.auth === 'expired') { tried.push(`${id}: not signed in`); continue; }
       if (q.percent !== null && q.percent > 100 - job.limits.minQuotaLeft) { tried.push(`${id}: ${Math.round(q.percent)}% used`); continue; }
+      if (q.noCredit) { if (!broke) { broke = id; } tried.push(`${id}: balance 0, free models only`); continue; }
       return { account: id, fallback: id !== job.account, tried };
     }
+    if (broke) { return { account: broke, fallback: broke !== job.account, tried, noCredit: true }; }
     return { account: null, tried };
   }
 
@@ -148,6 +155,8 @@ function create(hub) {
    */
   function request(entry, opts) {
     const name = (entry.job && entry.job.name) || entry.id;
+    // After a balance failure the user may run it once on a free model, or with another account (window only).
+    const chosen = opts.account && readAccounts().some((a) => a.id === opts.account) ? opts.account : null;
     if (entry.problems.length) { return skipped(entry.id, name, opts, `invalid: ${entry.problems[0]}`); }
     const job = store.normalize(entry.job, settings);
     const st = state.jobs[entry.id] || {};
@@ -166,7 +175,7 @@ function create(hub) {
       const costToday = lines.reduce((n, r) => n + ((r.cost && r.cost.amount) || 0), 0);
       if (costToday >= settings.dailyCost) { return skipped(entry.id, name, opts, `dailyCost: ${costToday.toFixed(2)} today`); }
     }
-    const pick = pickAccount(job);
+    const pick = chosen ? { account: chosen, fallback: chosen !== job.account, tried: [`${chosen}: chosen for this run`] } : pickAccount(job);
     if (!pick.account) { return skipped(entry.id, name, opts, `quota: ${pick.tried.join('; ')}`); }
     const run = store.newRunId();
     const lastDone = [...store.readRuns()].reverse().find((r) => r.job === entry.id && r.outcome === 'done');
@@ -200,6 +209,7 @@ function create(hub) {
       v: 1, run: q.run, job: q.jobId, name: q.name, definition: q.job, trigger: q.opts.trigger, by: q.opts.by || null,
       input: q.opts.input ? String(q.opts.input).slice(0, 2000) : '', inputFrom: q.opts.inputFrom || '', inputTrusted: !!q.opts.inputTrusted,
       account: q.account, fallback: !!q.fallback, tried: q.tried, folder: q.folder, queued: q.queuedAt, start: Date.now(), outcome: 'running', reason: '',
+      ...(q.opts.freeModel ? { freeModel: true } : {}),
       occurrence: q.opts.occurrence || null, late: !!q.opts.late, missedCount: q.opts.missedCount || 0, lastRun: q.lastRun, lang: settings.lang || 'en',
       autoApprove: !!q.job.autoApprove && confirmed(q.job),
     };
@@ -284,14 +294,23 @@ function create(hub) {
     return from <= to ? now >= from && now < to : now >= from || now < to;
   }
 
+  /** The job a run belongs to, from the active runs, the queue or the history; '' when unknown. */
+  function jobOfRun(runId) {
+    const a = active.get(runId) || queue.find((q) => q.run === runId);
+    if (a) { return a.jobId; }
+    const line = store.readRuns().reverse().find((r) => r.run === runId);
+    return line ? line.job : '';
+  }
+
   /** Tells the user: in the windows when one is open, else through the system. Never the prompt or the reply. */
   function notify(kind, name, run, reason) {
     const wins = realWindows();
-    if (wins.length) { for (const w of wins) { hub.toWindow(w, { t: 'jobEvent', kind, name, run, reason: String(reason || '').slice(0, 200) }); } return; }
+    if (wins.length) { for (const w of wins) { hub.toWindow(w, { t: 'jobEvent', kind, name, run, job: jobOfRun(run), reason: String(reason || '').slice(0, 200) }); } return; }
     if (kind === 'skipped' || quiet()) { return; }
+    const broke = kind === 'failed' && /^balance:/.test(String(reason || ''));
     const texts = settings.lang === 'tr'
-      ? { needsYou: `${name} seni bekliyor: Faustian'ı ya da telefonunu aç`, failed: `${name} başarısız oldu`, done: `${name} bitti` }
-      : { needsYou: `${name} needs you: open Faustian or your phone`, failed: `${name} failed`, done: `${name} is done` };
+      ? { needsYou: `${name} seni bekliyor: Faustian'ı ya da telefonunu aç`, failed: broke ? `${name}: bakiye yetmedi. Ücretsiz modelle ya da başka hesapla yeniden çalıştır` : `${name} başarısız oldu`, done: `${name} bitti` }
+      : { needsYou: `${name} needs you: open Faustian or your phone`, failed: broke ? `${name}: out of balance. Run it again on a free model or with another account` : `${name} failed`, done: `${name} is done` };
     if (texts[kind]) { alarm.notify('Faustian', texts[kind]); log('system notification', { kind, run }); }
   }
 
@@ -483,7 +502,9 @@ function create(hub) {
         if (f.error) { return { ok: false, error: f.error }; }
         const trusted = caller.kind === 'terminal' || caller.kind === 'window';
         const from = caller.kind === 'chat' ? `the agent ${caller.label}` : caller.kind === 'client' ? `the MCP client ${caller.label}` : caller.kind === 'phone' ? 'a phone' : 'the user';
-        const result = request(f.entry, { trigger: 'launch', input: args.input, inputFrom: from, inputTrusted: trusted, by: caller.label });
+        // Only the user's own window may run it once on a free model or with another account (after a balance failure).
+        const once = caller.kind === 'window' ? { ...(args.freeModel === true ? { freeModel: true } : {}), ...(typeof args.account === 'string' ? { account: args.account } : {}) } : {};
+        const result = request(f.entry, { trigger: 'launch', input: args.input, inputFrom: from, inputTrusted: trusted, by: caller.label, ...once });
         log('run asked', { job: f.entry.id, by: caller.label, status: result.status });
         if (!args.wait || result.status === 'skipped') { return { ok: true, data: result }; }
         return { ok: true, data: { ...result, ...(await waitFor(result.run, args.timeoutSeconds || 45)) } };

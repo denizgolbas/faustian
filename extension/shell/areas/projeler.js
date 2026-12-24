@@ -106,6 +106,31 @@ function mcpTools() {
 /** Commands that run tests, for a review's Testler (the worker's own runs). */
 const TEST_CMD = /\b(test|tests|jest|vitest|mocha|pytest|phpunit|pest|rspec|go test|cargo test|npm (run )?test|yarn test|pnpm test|node test)\b/i;
 
+/**
+ * A work item operation's refusal in the user's words: the hub's service answers in English (its
+ * words are for agents and Link), which the Turkish window showed as they were.
+ */
+const REFUSALS = [
+  [/^these dependencies would make a cycle/, 'Bu bağlantı bir döngü kurar: öğeler birbirini bekler.'],
+  [/^an item cannot wait for itself/, 'Bir öğe kendini bekleyemez.'],
+  [/^an item cannot move under itself/, 'Bir öğe kendi altına taşınamaz.'],
+  [/^the item is blocked/, 'Bu öğe bekliyor: önce beklediği öğeler bitmeli.'],
+  [/^changed meanwhile/, 'Öğe bu arada değişti; yeniden dene.'],
+  [/^a draft cannot be started/, 'Taslak başlatılamaz; önce planı onayla.'],
+  [/^this folder already has a project/, 'Bu klasörde zaten bir proje var.'],
+  [/^the folder does not exist/, 'Klasör bulunamadı.'],
+  [/^no project /, 'Proje bulunamadı; listeden kaldırılmış olabilir.'],
+  [/^no item /, 'Öğe bulunamadı; silinmiş olabilir.'],
+  [/^it has \d+ items under it/, 'Altında öğeler var; önce onları taşı ya da sil.'],
+  [/^not allowed/, 'Buna izin yok.'],
+  [/^no Faustian window is open/, 'Açık bir Faustian penceresi yok.'],
+];
+function refusal(error) {
+  const text = String(error || '').trim();
+  const hit = REFUSALS.find(([re]) => re.test(text));
+  return hit ? hit[1] : `Olmadı${text ? `: ${text.slice(0, 200)}` : '.'}`;
+}
+
 /** A branch's diff as files of numbered lines (workitems/git.js, which the phone's review uses too). */
 const parseDiff = gitm.parseDiff;
 
@@ -265,7 +290,7 @@ class ProjelerArea {
     const usage = this.deps.usage();
     const accounts = this.deps.accounts().slice(0, 12).map((a, i) => {
       const u = usage[i] || {};
-      return { id: clip(a.id, 200), label: clip(a.label, 60), tool: a.tool, toolName: clip(toolName(a.tool), 40), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : `var(${TOOL_TOKENS[a.tool] || '--a-violet'})`, used: u.used || 0, h5: u.h5 ?? null, week: u.week ?? null, opens: u.opens || null, plan: clip(u.plan, 30), group: groups.clean(a.group) };
+      return { id: clip(a.id, 200), label: clip(a.label, 60), tool: a.tool, toolName: clip(toolName(a.tool), 40), color: /^#[0-9a-f]{6}$/i.test(a.color || '') ? a.color : `var(${TOOL_TOKENS[a.tool] || '--a-violet'})`, used: u.used || 0, h5: u.h5 ?? null, week: u.week ?? null, opens: u.opens || null, plan: clip(u.plan, 30), group: groups.clean(a.group), noCredit: !!u.noCredit, balance: clip(u.balance, 80) };
     });
     let planner = null;
     if (p && (this.sel.view === 'planla' || this.sel.view === 'sohbet')) {
@@ -442,7 +467,7 @@ class ProjelerArea {
       const spec = (list) => list.map((x) => ({ title: x.title, description: x.description || undefined, criteria: x.criteria, size: x.size || undefined, after: x.after.length ? x.after : undefined, children: x.children.length ? spec(x.children) : undefined }));
       let r = await wi.call('plan.discard', { project: p.id, item: node.id });
       if (r.ok && prev.items.length) { r = await wi.call('items.create', { project: p.id, parent: node.id, draft: true, items: spec(prev.items) }); }
-      if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+      if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); return; }
       if (same) { const d = await wi.call('plan.dropVersion', { project: p.id, item: node.id }); if (d.ok) { got.versions = d.data.versions; } }
     } finally { got.saving = false; }
     if (this.shell.area === 'projeler') { this.shell.refresh(); }
@@ -566,7 +591,7 @@ class ProjelerArea {
         if (!tg || !tg.it) { return; }
         run(async () => {
           const r = await wi.call('plan.accept', { project: tg.p.id, item: tg.it.id });
-          if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+          if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); return; }
           this.sel = { ...this.sel, view: 'agac' };
           const first = isId(m.first) ? m.first : '';
           // The snapshot with the accepted items comes a moment later; the item is started from it.
@@ -623,7 +648,7 @@ class ProjelerArea {
           const ids = new Set(sibs.map((x) => x.id));
           const seq = sibs.some((x) => x.blockedBy.some((id) => ids.has(id)));
           const r = await wi.call('item.move', { project: tg.p.id, item: tg.it.id, ...(m.dir < 0 ? { before: other.id } : { after: other.id }) });
-          if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+          if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); return; }
           if (seq) {
             const order = sibs.slice();
             order[at] = other;
@@ -638,7 +663,7 @@ class ProjelerArea {
         if (!tg || !tg.it || !isId(m.blocker)) { return; }
         run(async () => {
           const r = await wi.call('item.edit', { project: tg.p.id, item: tg.it.id, blockedBy: tg.it.blockedBy.filter((id) => id !== m.blocker) });
-          if (!r.ok) { vscode.window.showWarningMessage(r.error); }
+          if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); }
         });
         return;
       }
@@ -658,7 +683,7 @@ class ProjelerArea {
         const list = tg && tg.it ? tg.it.criteria || [] : [];
         if (!Number.isInteger(m.index) || m.index < 0 || m.index >= list.length) { return; }
         const criteria = list.map((c, n) => ({ text: c.text, done: n === m.index ? !c.done : !!c.done }));
-        run(async () => { const r = await wi.call('item.edit', { project: tg.p.id, item: tg.it.id, criteria }); if (!r.ok) { vscode.window.showWarningMessage(r.error); } });
+        run(async () => { const r = await wi.call('item.edit', { project: tg.p.id, item: tg.it.id, criteria }); if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); } });
         return;
       }
       case 'mergeUp': {
@@ -673,7 +698,7 @@ class ProjelerArea {
           let r = await wi.call('item.edit', { project: tg.p.id, item: above.id, description: desc, criteria: [...(above.criteria || []), ...(tg.it.criteria || [])] });
           for (const k of tg.p.items.filter((i) => !i.error && i.parent === tg.it.id).sort(byOrder)) { if (r.ok) { r = await wi.call('item.move', { project: tg.p.id, item: k.id, parent: above.id }); } }
           if (r.ok) { r = await wi.call('item.delete', { project: tg.p.id, item: tg.it.id }); }
-          if (!r.ok) { vscode.window.showWarningMessage(r.error); }
+          if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); }
         });
         return;
       }
@@ -698,6 +723,23 @@ class ProjelerArea {
         return;
       }
       case 'newProject': run(() => wi.newProject()); return;
+      case 'removeProject': {
+        // Projeyi kaldır, after the page asked: off the list only; the item files too only when the
+        // user ticked "dosyaları da sil" (exactly true). The code in the folder is never touched.
+        const p = isId(m.project) ? this.project(m.project) : null;
+        if (!p || typeof wi.removeProject !== 'function') { return; }
+        const files = m.files === true;
+        run(async () => {
+          const r = await wi.removeProject(p.id, files);
+          if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); this.shell.refresh(); return; }
+          if (this.sel.project === p.id) { this.sel = { ...this.sel, project: '', node: '', item: '' }; }
+          this.shell.refresh();
+          vscode.window.showInformationMessage(files
+            ? `${clip(p.title, 80)} kaldırıldı ve iş dosyaları silindi. Klasördeki kod yerinde.`
+            : `${clip(p.title, 80)} listeden kaldırıldı. Dosyaları yerinde; aynı klasörde yeni proje açarsan geri gelir.`);
+        });
+        return;
+      }
       default:
     }
   }
@@ -715,7 +757,7 @@ class ProjelerArea {
       const next = mode === 'seq' && n > 0 ? [...own, kids[n - 1].id] : own;
       if (next.join() === kids[n].blockedBy.join()) { continue; }
       const r = await this.deps.workitems.call('item.edit', { project: p.id, item: kids[n].id, blockedBy: next });
-      if (!r.ok) { vscode.window.showWarningMessage(r.error); return; }
+      if (!r.ok) { vscode.window.showWarningMessage(refusal(r.error)); return; }
     }
   }
 }
@@ -766,4 +808,4 @@ function register(shell, deps) {
   return area;
 }
 
-module.exports = { register, ProjelerArea, itemOut, projectOut, chatOut, messagesOut, parseDiff, reviewQueue, numstat, choicesOf, draftTree, planDiff, TELL, ACTS, VIEWS };
+module.exports = { register, ProjelerArea, itemOut, projectOut, chatOut, messagesOut, parseDiff, reviewQueue, numstat, choicesOf, draftTree, planDiff, refusal, TELL, ACTS, VIEWS };

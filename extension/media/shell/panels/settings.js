@@ -124,10 +124,29 @@
     c.append(v);
     // What the last "Şimdi bak" found, said here rather than only in the bell.
     if (data.checked) { c.append(el('div', `s-note s-checked${data.checked.busy ? ' faint' : ''}`, data.checked.busy ? data.checked.text : `${data.checked.text} · ${S.hhmm(data.checked.at)}`)); }
+    // A new release being downloaded and put in place: where it stands, as in the bell.
+    const u = data.update;
+    if (u) {
+      const box = el('div', `s-upd ${u.phase}`);
+      const head = el('div', 's-upd-h');
+      head.append(el('b', 'grow', u.title));
+      if (u.stoppable) { head.append(btn('Durdur', 'ghost', () => post({ op: 'run', what: 'cancelUpdate' }))); }
+      if (u.again) { head.append(btn(u.phase === 'cancelled' ? 'Sürdür' : 'Yeniden dene', '', () => post({ op: 'run', what: 'installUpdate' }))); }
+      box.append(head);
+      if (u.percent != null && u.phase !== 'failed') {
+        const bar = el('div', 'bar');
+        const i = el('i');
+        i.style.width = `${u.percent}%`;
+        bar.append(i);
+        box.append(bar);
+      }
+      if (u.detail) { box.append(el('div', 's-note', u.detail)); }
+      c.append(box);
+    }
     c.append(
       row('Kanal', 'Beta her yeni sürümü duyar; kararlı yalnız kararlı sürümleri', seg('channel')),
       row('Yeni sürüme kendiliğinden bak', 'Birkaç saatte bir bakar ve haber verir; kendi kendine bir şey kurmaz', toggle('updates', 'Yeni sürüme bak')),
-      row('Arka planda indir, kapanınca kur', 'Henüz yok: indirmeyi ve kurmayı Faustian sana bırakıyor (Windows’ta kapanınca kendisi kurar)', soon()),
+      row('Arka planda indir, kapanınca kur', 'Henüz kendiliğinden değil: Windows’ta ve macOS’ta “Kur ve yeniden başlat” deyince indirir, ilerlemesini burada ve zilde gösterir, kapanınca kurar', soon()),
       row('Telefon uygulaması da güncel kalsın', 'Henüz yok: telefon uygulaması mağazadan güncellenir', soon()),
     );
     return c;

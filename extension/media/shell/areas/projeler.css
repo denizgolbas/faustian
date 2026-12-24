@@ -32,6 +32,13 @@
 .projeler .pj-p .nm { font-weight: 600; }
 .projeler .pj-p .s { font-size: 11.5px; color: var(--tx3); }
 .projeler .pj-p.on { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--line2); }
+/* Projeyi kaldır: on the row, shown while the row is pointed at or the button has the focus. */
+.projeler .pj-p .grow { min-width: 0; }
+.projeler .pj-p .rm { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--tx3); opacity: 0; padding: 0; }
+.projeler .pj-p .rm .ic { width: 14px; height: 14px; }
+.projeler .pj-p:hover .rm, .projeler .pj-p .rm:focus-visible { opacity: 1; }
+.projeler .pj-p .rm:hover { color: var(--err); background: color-mix(in srgb, var(--err) 10%, transparent); }
+.projeler .pj-p .rm:focus-visible { outline: 1px solid var(--ember); }
 .projeler .sp { display: flex; align-items: center; gap: 9px; padding: 5px 10px 5px 22px; border-radius: 8px; font-size: 12.5px; color: var(--tx2); position: relative; min-height: 28px; }
 .projeler .sp::before { content: ""; position: absolute; left: 24px; top: -6px; bottom: 50%; width: 10px; border-left: 1px solid var(--line2); border-bottom: 1px solid var(--line2); border-bottom-left-radius: 6px; }
 .projeler .sp.d2 { padding-left: 40px; }

@@ -3,6 +3,8 @@
 //   REPLY: text                    says the text
 //   PERMIT: {json toolCall}        asks permission for that tool call; says how it was answered
 //   SLEEP: ms                      waits
+//   AWAIT: file                    waits until the file exists (or the turn is cancelled): a test
+//                                  ends a long turn when it is ready, not after a guessed time
 //   HANG                           never ends the turn, and ignores session/cancel
 //   USAGE: n                       reports n tokens for the turn
 //   FAIL: reason                   ends its reply with OUTCOME: failed: reason
@@ -16,6 +18,10 @@
 //                                  sends a few updates with no prompt of the client's open
 //   SHELL: command                 runs the command with sh, in the agent's environment (its PATH and
 //                                  FAUSTIAN_CHAT), as an agent's shell tool does; says its output
+//   ERROR: message                 ends the turn with that error from the agent (a provider's refusal)
+//   BALANCE                        a provider out of balance: unless a free model is in use, the turn
+//                                  ends with DeepSeek's "Insufficient Balance" error (402)
+//   STDERR_EXIT: message           writes the message to stderr and exits (an agent that quit with it)
 // With STUB_AGENT_RESUME=1 it can also continue a chat (session/resume, and session/load, which
 // plays back a few messages; a chat id `stub-long-N` plays back N items of a long chat), as
 // Claude Code does when a sleeping chat wakes. With STUB_AGENT_MCP=1 it starts the stdio MCP servers
@@ -58,6 +64,11 @@ if (OTHER_MODELS[process.env.STUB_AGENT_TOOL]) {
   const [value, name] = OTHER_MODELS[process.env.STUB_AGENT_TOOL];
   options.model = { ...options.model, currentValue: value, options: [{ value, name }] };
 }
+// DeepSeek runs on OpenCode: its DeepSeek model first, then OpenCode Zen's free models, as OpenCode lists them.
+if (process.env.STUB_AGENT_TOOL === 'deepseek') {
+  options.model = { ...options.model, currentValue: 'deepseek/deepseek-flash', options: [{ value: 'deepseek/deepseek-flash', name: 'DeepSeek/DeepSeek Flash' }, { value: 'opencode/big-pickle', name: 'OpenCode Zen/Big Pickle' }, { value: 'opencode/flint-40b-free', name: 'OpenCode Zen/Flint 40B Free' }] };
+}
+const freeInUse = () => /(^|[\s/-])free\b|big-pickle/i.test(options.model.currentValue);
 const configOptions = () => Object.values(options);
 let turn = null; // { id, cancelled, hang }
 
@@ -96,6 +107,7 @@ async function prompt(id, params) {
     if (cmd === 'USAGE') { usage = Number(arg) || 0; }
     if (cmd === 'FAIL') { fail = arg || 'stub failure'; }
     if (cmd === 'SLEEP') { await new Promise((r) => setTimeout(r, Number(arg) || 0)); }
+    if (cmd === 'AWAIT') { while (!me.cancelled && !fs.existsSync(String(arg || '').trim())) { await new Promise((r) => setTimeout(r, 50)); } }
     if (cmd === 'UPDATE') { write({ method: 'session/update', params: { sessionId, update: JSON.parse(arg) } }); }
     if (cmd === 'SPAWN') {
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' });
@@ -131,6 +143,14 @@ async function prompt(id, params) {
       say(sessionId, '```\n' + out.slice(-4000) + '\n```\n');
     }
     if (cmd === 'CRASH') { log('crash'); process.exit(3); }
+    if (cmd === 'ERROR' || (cmd === 'BALANCE' && !freeInUse())) {
+      const message = cmd === 'ERROR' ? arg || 'stub error' : 'Insufficient Balance';
+      log('error', { message, model: options.model.currentValue });
+      if (turn === me) { turn = null; }
+      write({ id, error: { code: -32603, message, ...(cmd === 'BALANCE' ? { data: { status: 402, provider: 'deepseek' } } : {}) } });
+      return;
+    }
+    if (cmd === 'STDERR_EXIT') { process.stderr.write(`${arg || 'stub exit'}\n`); log('stderr exit'); setTimeout(() => process.exit(1), 20); return; }
     if (cmd === 'HANG') { me.hang = true; log('hanging'); return; }
     if (cmd === 'PERMIT') {
       const toolCall = JSON.parse(arg);

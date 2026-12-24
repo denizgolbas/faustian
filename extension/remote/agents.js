@@ -370,6 +370,16 @@ function create(hub) {
     return answer.ok ? { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...answer.data } } : answer;
   }
 
+  /** `faustian reveal` and `faustian close`: the user's terminal only (the hub checks `control`). */
+  async function tabAction(w, kind, op, args) {
+    const target = findChat(args.chat);
+    if (target.error) { return { ok: false, error: target.error }; }
+    const answer = await ask(target.win, { kind, chat: target.chat, from: fromOf(w) });
+    if (!answer.ok) { return refuse(w, op, answer.error); }
+    log(op === 'chat.close' ? 'chat closed' : 'chat revealed', { caller: w.label, chat: `${target.win.id}:${target.chat}` });
+    return { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...(answer.data || {}) } };
+  }
+
   async function decide(w, args) {
     const target = findChat(args.chat);
     if (target.error) { return { ok: false, error: target.error }; }
@@ -478,6 +488,8 @@ function create(hub) {
       case 'agent.start': return start(w, client, args);
       case 'chat.option': return control(w, 'option', args);
       case 'chat.autoApprove': return control(w, 'autoApprove', args);
+      case 'chat.reveal': return tabAction(w, 'reveal', name, args);
+      case 'chat.close': return tabAction(w, 'close', name, args);
       default: return null;
     }
   }

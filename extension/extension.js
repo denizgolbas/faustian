@@ -38,6 +38,7 @@ const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
 const workitems = require('./workitems/window');
+const balance = require('./balance');
 const procs = require('./resources/procs');
 const { Sleeper, reasonText, claudeOwnServers, claudeJsonPath } = require('./sleep');
 const { cleanView, withDraft, mergeDrafts } = require('./chatview');
@@ -1007,8 +1008,10 @@ function updatePeers() {
   const sessions = [...open.values()].map((o) => o.session);
   for (const session of sessions) {
     const mine = links.get(session.id) || new Set();
-    // The other accounts this chat could be handed to.
-    session.accounts = loadAccounts().filter((a) => a.id !== session.account.id).map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool] }));
+    // The other accounts this chat could be handed to: those with credit first; one whose balance is
+    // used up stays on the list, marked (a zero balance is information, not a block).
+    const others = loadAccounts().filter((a) => a.id !== session.account.id);
+    session.accounts = balance.creditFirst(others, (a) => balance.isEmpty(statuses.get(a.id))).map((a) => ({ id: a.id, name: `${TOOLS[a.tool].name} · ${a.label}`, color: a.color || TOOL_COLORS[a.tool], ...(balance.isEmpty(statuses.get(a.id)) ? { noCredit: true } : {}) }));
     session.peers = sessions.filter((other) => other !== session).map((other) => ({ id: other.id, nickname: other.nickname, title: titleOf(other), label: `${TOOLS[other.account.tool].name} · ${other.account.label}`, linked: mine.has(other.id) }));
     session.onChange();
   }
@@ -1751,7 +1754,8 @@ async function newChat(context, account) {
   const accounts = loadAccounts();
   const picked = account ? { account } : await vscode.window.showQuickPick(
     [
-      ...accounts.map((a) => ({ label: `${TOOLS[a.tool].name} · ${a.label}`, description: a.directory.replace(HOME, '~'), account: a })),
+      // A zero balance is said beside the account, which stays on the list (it runs free models).
+      ...accounts.map((a) => ({ label: `${TOOLS[a.tool].name} · ${a.label}`, description: balance.line(statuses.get(a.id), { tool: a.tool }) || a.directory.replace(HOME, '~'), account: a })),
       { label: `$(add) ${t('addAccount')}`, add: true },
     ],
     { placeHolder: accounts.length ? t('pickAccount') : t('pickNoAccount') },
@@ -1924,6 +1928,37 @@ async function handOver(context, session, accountId) {
   if (!how.summary) { begin(transcriptOf(session)); return; }
   session.append({ kind: 'notice', text: t('handoverWriting', target) });
   session.send(t('handoverRequest'), { label: t('handoverLabel'), onDone: (reply) => begin(reply || transcriptOf(session)) });
+}
+
+/**
+ * A chat's turn failed for want of balance or credit (session.balanceFailed). The chat shows a card
+ * with the way on; a work item's chat, or one whose tab is not in view, also says so here, with the
+ * same two ways: the free model, or another account. Nothing is marked failed in silence.
+ */
+function balanceNotice(context, session, item) {
+  const entry = open.get(session.id);
+  const bound = workitems.bindingOf ? workitems.bindingOf(session.sessionId) : null;
+  if (!bound && entry && entry.panel && entry.panel.visible) { return; }
+  const name = `${(TOOLS[session.account.tool] || {}).name || session.account.tool} · ${session.account.label}`;
+  const text = bound ? t('balanceItemStopped', bound.it.title, name) : t('balanceStopped', session.nickname, name);
+  const free = item.free ? t('balanceContinueFree') : null;
+  const other = t('balancePickOther');
+  log('balance used up', { chat: session.nickname, item: bound ? bound.it.id : null, free: !!item.free });
+  vscode.window.showWarningMessage(text, ...[free, other].filter(Boolean)).then(async (pick) => {
+    if (!pick) { return; }
+    if (pick === free) { await session.continueFree(item.id); return; }
+    const to = await pickOtherAccount(session);
+    if (to && handOverTranscript(context, session, to.id)) { session.balanceHandedOver(item.id); }
+  }, () => {});
+}
+
+/** Another account for a chat whose balance ran out: its group first, accounts with credit before those without. */
+async function pickOtherAccount(session) {
+  const groups = require('./accountgroups');
+  const others = loadAccounts().filter((a) => a.id !== session.account.id).sort((a, b) => Number(groups.same(b, session.account)) - Number(groups.same(a, session.account)));
+  const list = balance.creditFirst(others, (a) => balance.isEmpty(statuses.get(a.id)));
+  const pick = await vscode.window.showQuickPick(list.map((a) => ({ label: `${TOOLS[a.tool].name} · ${a.label}`, description: balance.line(statuses.get(a.id), { tool: a.tool }) || (groups.same(a, session.account) ? '' : groups.clean(a.group)), id: a.id })), { placeHolder: t('balanceOtherAsk') });
+  return pick || null;
 }
 
 /** Hands a chat over to another account from its transcript, with no question (its own account may be signed out). */
@@ -2208,6 +2243,7 @@ function attachPanel(context, session, panel) {
     session.append({ kind: 'notice', text: t('notSentBack') });
   };
   session.onTurnEnd = (reply) => { previewMentionedFiles(reply, open.get(session.id)); autoRelay(session, reply).catch((err) => log('relay failed', { error: err.message })); workitems.turnEnded(session, reply); };
+  session.onBalance = (item) => balanceNotice(context, session, item);
   // A chat started or reopened here goes to the top of the Chats panel.
   session.onSessionId = (id) => {
     chats.touch(session.account.id, { sessionId: id, cwd: session.cwd, title: session.topic() || '', updatedAt: Date.now() });
@@ -2357,6 +2393,10 @@ async function chatAction(context, session, m, insert) {
     case 'openDiff': openDiff(session, m.item, m.index); break;
     case 'showSubagent': showSubagent(session, m.item); break;
     case 'signin': session.answerSignIn(m.item, !!m.accept); break;
+    // A balance card's way on: the free model the agent offers, or another account (from the transcript:
+    // a summary would need the balance that ran out).
+    case 'balanceFree': if (typeof m.item === 'string') { await session.continueFree(m.item); } break;
+    case 'balanceOther': if (typeof m.item === 'string' && typeof m.account === 'string' && handOverTranscript(context, session, m.account)) { session.balanceHandedOver(m.item); } break;
     case 'openLink': openLink(open.get(session.id), m.url, m.how); break;
     case 'copy': if (typeof m.text === 'string') { await vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage(t('copiedStatus'), 1500); } break;
     case 'autoApprove': session.setAutoApprove(!session.autoApprove); log('auto approve', { chat: session.nickname, on: session.autoApprove }); break;
@@ -2506,6 +2546,8 @@ function shellSummary() {
       tool: a.tool, label: `${(TOOLS[a.tool] || {}).name || a.tool} · ${a.label}`.slice(0, 40), plan: String(status.plan || '').slice(0, 30),
       used: Math.min(100, Math.round(used)), color, h5: pct('win5h'), week: pct('winWeek') ?? pct('win7d') ?? pct('weekly') ?? null,
       opens: full ? full.resetsAt : null, signedIn: status.auth === 'ok', expired: status.auth === 'expired', id: String(a.id || ''),
+      // A zero balance (balance.js): said on Pano and in projects, never counted as a limit.
+      noCredit: balance.isEmpty(status), balance: balance.line(status, { lang: 'tr', tool: a.tool }).slice(0, 80),
       // Its group (accountgroups.js): '' is no group; `groupKey` is what two groups are compared by.
       group: require('./accountgroups').clean(a.group), groupKey: require('./accountgroups').key(a.group),
     };
@@ -2527,7 +2569,8 @@ function shellSummary() {
     questions: questions.slice(0, 6),
     badges: { ajanlar: chatsNow.filter((c) => c.state === 'permission').length + questions.length },
     stats: { turns: rows.length, tokens, accountsUsed: new Set(rows.map((r) => r.account)).size, hours, tokenHours, busyHours: shellHistory('busy', chatsNow.filter((c) => c.state === 'running' || c.state === 'permission').length), waitHours: shellHistory('wait', chatsNow.filter((c) => c.ask).length) },
-    machines: { here: os.hostname().replace(/\.local$/, '').slice(0, 40), others: machines ? machines.list.map((m) => {
+    // This computer as the user named it (faustian.machines.name, as Bilgisayarlar and paired computers say it), else its host name.
+    machines: { here: (String(vscode.workspace.getConfiguration('faustian.machines').get('name') || '').trim() || os.hostname().replace(/\.local$/, '')).slice(0, 40), others: machines ? machines.list.map((m) => {
       const full = (machineState ? machineState.list : []).find((x) => x.id === m.id) || {};
       return { id: String(m.id || '').slice(0, 80), name: String(m.name).slice(0, 40), online: !!m.online, chats: (m.chats || []).length, can: m.canThere, lastSeen: Number(m.lastSeen) || null, error: String(full.error || '').slice(0, 200), outbox: (full.outbox || []).length, address: String(full.address || '').slice(0, 80), last: (m.chats || [])[0] ? { name: String(m.chats[0].nickname || '').slice(0, 40), title: String(m.chats[0].title || '').slice(0, 80) } : null };
     }) : [] },
@@ -2647,6 +2690,7 @@ function shellAjanlarDeps(context) {
       return {
         plan: row.plan || '', h5: h5 ? h5.percent : null, week: week ? week.percent : null, windows: row.windows.slice(0, 2).map((w) => ({ name: w.name, percent: w.percent })),
         opens: row.opens || null, full: !!row.full, signedIn: !!row.signedIn, read: !!status, expired: !!(status && status.auth === 'expired'),
+        noCredit: !!row.noCredit, balance: row.balance || '',
       };
     },
     // The tool's own default model, from its settings in the account's folder.
@@ -2800,6 +2844,8 @@ function activate(context) {
   const adapterUpdate = updateAdapters().catch(() => {});
   AgentSession.beforeStart = () => adapterUpdate;
   AgentSession.log = log;
+  // A new chat of an account whose balance is used up starts on a free model (balance.js).
+  AgentSession.balanceOf = (account) => statuses.get(account.id) || null;
   // Agents learn that the user has a preview beside the chat, so that they point at files there
   // instead of opening them in another app.
   // Agents with the `faustian` server also learn that they can reach the other agents with it.
@@ -2842,7 +2888,7 @@ function activate(context) {
     refresh: () => { if (shell) { shell.refresh(); } }, log,
   });
   context.subscriptions.push({ dispose: () => shellFixes.dispose() });
-  require('./shell/areas/isler').register(shell, { request: (...a) => jobsWindow.request(...a), onChange: jobsWindow.onChange, answer: jobsWindow.answerRun, accounts: () => loadAccounts(), toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), command: (...a) => vscode.commands.executeCommand(...a), warn: (text) => vscode.window.showWarningMessage(text), log });
+  require('./shell/areas/isler').register(shell, { request: (...a) => jobsWindow.request(...a), onChange: jobsWindow.onChange, answer: jobsWindow.answerRun, runAgain: (job, free) => jobsWindow.runAgain(job, free), accounts: () => loadAccounts(), toolName: (tool) => (TOOLS[tool] ? TOOLS[tool].name : tool), command: (...a) => vscode.commands.executeCommand(...a), warn: (text) => vscode.window.showWarningMessage(text), log });
   // The shell's panels from the top bar: ⌘K, notifications, accounts, computers, pairing, settings (shell/panels/).
   require('./shell/panels').register(shell, {
     context, log, t, home: HOME,
@@ -3004,10 +3050,14 @@ function activate(context) {
     toHub: (msg) => remote.toHub(msg),
     chatAction: (session, m) => chatAction(context, session, m, () => {}),
     accounts: () => loadAccounts(),
+    statusOf: (id) => statuses.get(id) || null,
     toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     projects: () => projects.list(),
     startChat: (account, cwd, resumeId) => { projects.remember(cwd); return startChat(context, account, cwd, undefined, resumeId); },
     browse: (session, op, args) => agentPages.run({ id: session.id, sessionId: session.sessionId || '' }, op, args),
+    // faustian reveal and faustian close: as the user brings the tab forward, or closes it.
+    revealChat: (session) => shellOpenChat(session.id),
+    closeChat: (session) => { const entry = open.get(session.id); if (entry) { entry.panel.dispose(); } },
   });
   mcpClients.activate(context, { t, log, remote });
   // The faustian command in the terminal: Install / Uninstall 'faustian' Command.
@@ -3052,6 +3102,7 @@ function activate(context) {
     t, log, remote,
     lang: () => i18n.language(),
     accounts: () => loadAccounts(),
+    statusOf: (id) => statuses.get(id) || null,
     toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     folder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
     frontChat: () => {
@@ -3079,6 +3130,8 @@ function activate(context) {
     context,
     log,
     accounts: () => loadAccounts(),
+    // The account's last read status: its balance is shown when the account is picked (balance.js).
+    statusOf: (id) => statuses.get(id) || null,
     toolName: (tool) => (TOOLS[tool] || {}).name || tool,
     startChat: (account, cwd) => startChat(context, account, cwd),
     canStart: (account) => { try { commandFor(account); return ''; } catch (err) { return err.message; } },

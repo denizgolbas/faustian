@@ -10,10 +10,10 @@ import * as Haptics from 'expo-haptics';
 import { DARK, TYPE, usePalette, type Palette } from '../b/tokens';
 import { W } from '../i18n';
 import { numbered } from '../jobs/model';
-import { alpha, Bar, Button, Card, Icon, Pulse, Txt, type IconName } from '../b';
+import { alpha, Bar, Button, Card, Icon, Pulse, Spin, Txt, type IconName } from '../b';
 import { Markdown, MONO } from './Markdown';
 import { diffBox, say, TOOL_NAMES, toolView, type Item, type Meta, type StepState, type Tool, type Words } from './model';
-import { liveOf, stepsText, type Row, type StepIcon } from './rows';
+import { liveOf, sameRow, stepsText, type Row, type StepIcon } from './rows';
 import { CW, IS_TR } from './text';
 
 /** Longest text shown in a box; the rest is cut, as the chat screen does. */
@@ -65,12 +65,28 @@ export const ItemView = memo(function ItemView({ item, w, locale, onDecide, onOp
   }
 });
 
-/** One row of the timeline (rows.ts): an item, a run of steps, or a change card. */
-export const RowView = memo(function RowView({ row, w, locale, onDecide, onOpenFile }: { row: Row; w: Words; locale: string; onDecide?(item: string, option: string): void; onOpenFile?(path: string): void }) {
+type RowProps = { row: Row; w: Words; locale: string; onDecide?(item: string, option: string): void; onOpenFile?(path: string): void };
+
+/**
+ * One row of the timeline (rows.ts): an item, a run of steps, or a change card. Drawn again only
+ * when what it shows changed (sameRow), not on every round of a long chat's updates.
+ */
+export const RowView = memo(function RowView({ row, w, locale, onDecide, onOpenFile }: RowProps) {
   if (row.kind === 'steps') { return <StepsRow row={row} w={w} onOpenFile={onOpenFile} />; }
   if (row.kind === 'diff') { return <DiffCard diffs={row.diffs} w={w} />; }
   return <ItemView item={row.item} w={w} locale={locale} onDecide={onDecide} onOpenFile={onOpenFile} />;
-});
+}, (a: RowProps, b: RowProps) => a.w === b.w && a.locale === b.locale && a.onDecide === b.onDecide && a.onOpenFile === b.onOpenFile && sameRow(a.row, b.row));
+
+/** Above the items of a long chat, while the page of items before them comes from the computer. */
+export function EarlierRow({ w }: { w: Words }) {
+  const p = usePalette();
+  return (
+    <View testID="chat-earlier-loading" accessibilityRole="progressbar" accessibilityLabel={say(w, 'earlierLoading')} style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
+      <Spin />
+      <Text style={{ color: p.tx2, fontSize: 14 }}>{say(w, 'earlierLoading')}</Text>
+    </View>
+  );
+}
 
 function Notice({ text, color }: { text: string; color?: string }) {
   const { t } = useStyles();

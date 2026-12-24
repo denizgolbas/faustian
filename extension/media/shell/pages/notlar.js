@@ -11,6 +11,12 @@
   const TYPE_TEXT = { rf: 'KAYNAK', pj: 'PROJE', fb: 'GERİ BİLDİRİM', us: 'KULLANICI' };
   const STATE = { old: ['old', 'ESKİ SÜRÜM'], ok: ['ok', 'GÜNCEL'], via: ['via', 'DOLAYLI'], no: ['no', 'OKUMAZ'] };
 
+  /**
+   * Unsaved changes would go: asked in the page (a webview's window.confirm answers false at once,
+   * without showing anything, so the file never opened and Geri al never ran).
+   */
+  const loseEdits = (title) => S.confirm({ title, text: 'Kaydedilmemiş değişiklikler gidecek.', yes: { text: 'Değişiklikler gitsin', danger: true }, no: 'Vazgeç' });
+
   let root = null;
   let parts = null;
   let data = null;
@@ -48,8 +54,8 @@
     r.append(icon(item), nm);
     if (item.type) { r.append(el('span', `m-ty ty-${item.type}`, TYPE_TEXT[item.type])); } else { r.append(el('span', 'x', data.selected === item.id && dirty() ? 'düzenleniyor' : item.kind === 'memory' ? '' : item.x || '')); }
     r.title = item.description || item.x || item.name;
-    r.addEventListener('click', () => {
-      if (dirty() && doc.id !== item.id && !window.confirm('Kaydedilmemiş değişiklikler gidecek. Yine de açılsın mı?')) { return; }
+    r.addEventListener('click', async () => {
+      if (dirty() && doc.id !== item.id && !(await loseEdits('Bu dosya yine de açılsın mı?'))) { return; }
       post({ op: 'open', id: item.id });
     });
     return r;
@@ -305,8 +311,8 @@
       undo.type = 'button';
       undo.disabled = !e.undoable;
       undo.title = e.undoable ? 'Ajanın bu değişikliğini dosyadan geri al' : 'Dosya o değişiklikten sonra değişti; geri alınamaz';
-      undo.addEventListener('click', () => {
-        if (dirty() && !window.confirm('Kaydedilmemiş değişiklikler gidecek. Yine de geri alınsın mı?')) { return; }
+      undo.addEventListener('click', async () => {
+        if (dirty() && !(await loseEdits('Yine de geri alınsın mı?'))) { return; }
         undo.disabled = true;
         doc = { ...doc, text: doc.base };
         parts.ta.value = doc.text;

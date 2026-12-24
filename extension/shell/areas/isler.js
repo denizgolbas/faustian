@@ -9,6 +9,7 @@ const path = require('path');
 const fs = require('fs');
 const cron = require('../../jobs/cron');
 const policy = require('../../jobs/policy');
+const balance = require('../../balance');
 
 const DAY = 86400000;
 const DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -244,9 +245,12 @@ const FAILS = [
   [/^promptFile:/, () => 'Görev dosyası okunamadı'],
   [/^permission not listed/, () => 'Listede olmayan bir izin istedi, durduruldu'],
   [/^nobody answered/, () => 'İzin sorusu cevapsız kaldı'],
+  // Out of balance or credit (jobs/runner.js `balance:`, or the provider's own words): never a usage limit.
+  [/^balance:/, () => 'Hesabın bakiyesi yetmedi: ücretsiz modelle ya da başka hesapla yeniden çalıştırılabilir'],
   [/^the agent: (.+)/, (m) => `Ajan başaramadı: ${cut(m[1], 100)}`],
+  [{ exec: (s) => (balance.isBalanceError(s) ? [s] : null) }, () => 'Hesabın bakiyesi yetmedi: ücretsiz modelle ya da başka hesapla yeniden çalıştırılabilir'],
   [/not (signed|logged) in|\blog ?in\b|\bsign ?in\b|unauthori[sz]ed|authenticat|\b401\b|api key|credential|oauth|expired token|token (has )?expired/i, () => 'Hesaba giriş yapılmamış'],
-  [/usage limit|rate.?limit|limit reached|reached (your|the) limit|hit (your|the) limit|\bquota\b|\b429\b|too many requests|out of credits|insufficient (credit|balance|funds)/i, () => 'Hesabın kullanım sınırı doldu'],
+  [/usage limit|rate.?limit|limit reached|reached (your|the) limit|hit (your|the) limit|\bquota\b|\b429\b|too many requests/i, () => 'Hesabın kullanım sınırı doldu'],
   [/timed? ?out|\btimeout\b/i, () => 'Zaman aşımı'],
   [/^the agent exited \((-?\d+)\)/, (m) => `Ajan beklenmedik şekilde kapandı (kod ${m[1]})`],
   [/^the agent exited/, () => 'Ajan beklenmedik şekilde kapandı'],
@@ -255,6 +259,8 @@ const FAILS = [
   [/^the runner /, () => 'Çalışma yarıda kaldı: Faustian onu bitiremedi'],
   [/^(refusal|max_tokens|max_turn_requests|the turn ended in an error)$/, () => 'Ajan hata ile durdu'],
 ];
+/** Whether a failed run's reason is a balance failure (jobs/runner.js `balance:`, or a provider's words for it). */
+const isBalanceReason = (reason) => /^balance:/.test(String(reason || '')) || balance.isBalanceError(reason);
 function failWords(reason) {
   const raw = String(reason || '').trim();
   if (!raw) { return { text: 'Hata ile bitti', raw: '' }; }
@@ -419,17 +425,24 @@ function shape(input) {
       if (l.outcome === 'needsYou') { tag = ['wait', 'SENİ BEKLİYOR']; text = input.permission && input.permission.run === l.run ? `İzin listesinde olmayan bir ${input.permission.toolKind === 'execute' ? 'komut' : 'şey'} istedi` : 'Bir izin bekliyor'; }
       else if (l.outcome === 'running') { tag = ['run', 'ÇALIŞIYOR']; text = 'Şu an çalışıyor'; }
       else if (l.outcome === 'queued') { tag = ['idle', 'SIRADA']; text = 'Boş yer bekliyor'; }
-      else if (l.outcome === 'done' && fallback) { tag = ['ember', 'YEDEK HESAP']; text = `${accountInfo(accounts, toolName, j.account).label} doluydu · ${accountInfo(accounts, toolName, l.account).label} ile çalıştı`; }
+      else if (l.outcome === 'done' && fallback) {
+        // The job's account had a zero balance (not a limit): said as such.
+        const broke = (rec.tried || []).some((x) => x.startsWith(`${j.account}:`) && /balance 0/.test(x));
+        tag = ['ember', 'YEDEK HESAP']; text = `${accountInfo(accounts, toolName, j.account).label} ${broke ? 'bakiyesi 0\'dı' : 'doluydu'} · ${accountInfo(accounts, toolName, l.account).label} ile çalıştı`;
+      }
       else if (l.outcome === 'done' && lateRun(l)) { tag = ['idle', 'UYANINCA']; text = `Bilgisayar uykudaydı · ${hhmm(l.start)}'de uyanınca bir kez çalıştı`; }
       else if (l.outcome === 'done') { tag = ['run', 'SORUNSUZ']; text = reply || 'Bitti'; }
       let raw = '';
-      if (l.outcome === 'failed') { const f = failWords(l.reason); tag = ['err', 'HATA']; text = f.text; raw = cut(f.raw, 500); }
+      // A balance failure says so and offers the way on (a free model, another account), never a bare HATA.
+      const broke = l.outcome === 'failed' && isBalanceReason(l.reason);
+      if (l.outcome === 'failed') { const f = failWords(l.reason); tag = broke ? ['err', 'BAKİYE'] : ['err', 'HATA']; text = f.text; raw = cut(f.raw, 500); }
       else if (l.outcome === 'skipped') { tag = ['idle', 'ATLANDI']; text = `Çalışmadı: ${skipWord(l.reason)}`; }
       else if (l.outcome === 'cancelled') { tag = ['idle', 'DURDURULDU']; text = cut(l.reason ? `Durduruldu (${String(l.reason).replace(/^by /, '')})` : 'Durduruldu', 140); }
       const took = l.outcome === 'skipped' ? '–' : live ? `${duration(now - (l.start || now)) || '1 sn'} · ${l.outcome === 'needsYou' ? 'durdu' : 'sürüyor'}` : duration((l.end || 0) - (l.start || 0)) || '–';
       return {
         run: l.run, when: whenText(start, now), tag, text, raw, took, tokens: l.outcome === 'skipped' ? '–' : tokensText(l.tokens || rec.tokens || 0), cost: money(l.cost || rec.cost), live, you: l.outcome === 'needsYou',
         canOpen: l.outcome !== 'skipped' && l.outcome !== 'queued',
+        ...(broke ? { balance: true } : {}),
       };
     });
     const permission = input.permission && mine.some((l) => l.run === input.permission.run && l.outcome === 'needsYou') ? input.permission : null;
@@ -503,6 +516,8 @@ function check(msg, known) {
     case 'select': case 'run': case 'pause': case 'resume': case 'edit': case 'delete': return job ? { op: msg.op, job } : null;
     case 'new': case 'refresh': case 'resumeAll': return { op: msg.op };
     case 'openRun': case 'cancel': return run ? { op: msg.op, run } : null;
+    // After a balance failure: the job once more on a free model, or with another account picked in the editor.
+    case 'runFree': case 'runOther': return job ? { op: msg.op, job } : null;
     case 'decide': {
       const p = known.permission;
       if (!run || !p || p.run !== run || typeof msg.option !== 'string') { return null; }
@@ -556,7 +571,7 @@ function register(shell, deps) {
       const { transcript, ...rec } = r.data;
       // The commands its cards asked a person about (not the ones its rules answered).
       const asked = (Array.isArray(rec.decisions) ? rec.decisions : []).filter((x) => x && x.by !== 'policy' && typeof x.what === 'string' && x.what.startsWith('execute: ')).map((x) => x.what.slice(9, 309));
-      if (!live) { records.set(l.run, { reply: rec.reply || '', fallback: !!rec.fallback, tokens: rec.tokens, cost: rec.cost, asked }); }
+      if (!live) { records.set(l.run, { reply: rec.reply || '', fallback: !!rec.fallback, tried: Array.isArray(rec.tried) ? rec.tried.slice(0, 6).map(String) : [], tokens: rec.tokens, cost: rec.cost, asked }); }
       if (transcript && transcript.permission && Array.isArray(transcript.permission.options)) { permission = { run: l.run, ...transcript.permission }; }
     }));
     const summary = overview.data.jobs.find((j) => j.id === pick);
@@ -608,6 +623,7 @@ function register(shell, deps) {
       case 'delete': await deps.command('faustian.jobs.delete', jobArg()); break;
       case 'cancel': await deps.command('faustian.jobs.cancelRun', { run: { run: m.run } }); break;
       case 'openRun': await inKod(() => deps.command('faustian.jobs.openRun', { run: { run: m.run } })); return;
+      case 'runFree': case 'runOther': if (deps.runAgain) { await deps.runAgain({ job: m.job, name: jobArg().job.name }, m.op === 'runFree'); } break;
       case 'decide': {
         const r = await deps.answer(m.run, m.item, m.option);
         if (!r.ok) { deps.warn(r.error || 'İzin cevabı gitmedi'); }

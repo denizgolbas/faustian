@@ -15,6 +15,8 @@ export interface Limit { name: string; group?: string; percent: number; resetsAt
 export interface Account {
   id: string; tool: string; toolName: string; label: string; color: string; group: string;
   signedIn: boolean; plan: string; note: string; usage: Limit[];
+  /** The balance is used up (DeepSeek's `0.00 USD`, in `balance`): information, not a block; it still runs free models. */
+  noCredit: boolean; balance: string;
 }
 
 /** The computer's `accounts` answer, checked; an account without limits keeps an empty list. */
@@ -23,6 +25,7 @@ export function accountsFrom(data: unknown): Account[] {
   return data.filter((a) => a && typeof a === 'object' && str(a.id)).slice(0, 30).map((a) => ({
     id: str(a.id), tool: str(a.tool || a.toolName, 30), toolName: str(a.toolName || a.tool, 40), label: str(a.label, 60), color: str(a.color, 30),
     group: str(a.group, 40).replace(/\s+/g, ' ').trim(), signedIn: a.signedIn !== false, plan: str(a.plan, 40), note: str(a.note, 40),
+    noCredit: a.balanceEmpty === true, balance: a.balanceEmpty === true ? str(a.balance, 60) : '',
     usage: (Array.isArray(a.usage) ? a.usage : []).slice(0, 8).filter((w: any) => w && typeof w.name === 'string').map((w: any) => ({
       name: str(w.name, 40), ...(w.group ? { group: str(w.group, 40) } : {}), percent: Math.max(0, num(w.percent)), resetsAt: num(w.resetsAt),
     })),
@@ -51,12 +54,14 @@ export function readingsOf(usage: { name: string; group?: string; percent: numbe
 }
 export const isFull = (a: Account) => a.usage.some((w) => w.percent >= 100);
 export const usedOf = (a: Account) => a.usage.reduce((m, w) => Math.max(m, w.percent), 0);
+/** The emptiest first; an account with a zero balance stays in the list, after those with credit (it is never "full"). */
+const creditFirst = (x: Account, y: Account) => Number(!!x.noCredit) - Number(!!y.noCredit) || usedOf(x) - usedOf(y);
 
 /** The signed-in account with the most room, when there is a choice: the drawings' "EN BOŞ". */
 export function emptiest(list: Account[]): string | null {
   const ready = list.filter((a) => a.signedIn && !isFull(a));
   if (ready.length < 2) { return null; }
-  return ready.slice().sort((x, y) => usedOf(x) - usedOf(y))[0].id;
+  return ready.slice().sort(creditFirst)[0].id;
 }
 
 /**
@@ -520,5 +525,5 @@ export function trAtTime(clockText: string): string {
 
 /** The order to try a group's accounts in when one fills up: the most free first, full ones left out. */
 export function freeOrder(list: Account[]): Account[] {
-  return list.filter((a) => a.signedIn && !isFull(a)).sort((x, y) => usedOf(x) - usedOf(y));
+  return list.filter((a) => a.signedIn && !isFull(a)).sort(creditFirst);
 }

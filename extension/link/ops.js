@@ -56,7 +56,7 @@ const OPS = [
     name: 'accounts.list',
     tool: 'list_accounts',
     grant: 'read',
-    description: 'The agent accounts set up in Faustian, with each one\'s group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account\'s group.',
+    description: 'The agent accounts set up in Faustian, with each one\'s group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account\'s group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models.',
     args: {},
   },
   {
@@ -173,6 +173,34 @@ const OPS = [
     description: 'Stop following a chat.',
     args: {
       chat: { type: 'string', required: true, description: 'The chat, as given to chat.follow.' },
+    },
+  },
+  // The faustian command's own (`faustian reveal`, `faustian close`, `faustian usage`): no MCP
+  // tool. Revealing and closing are the user's terminal's only (`control`), never an agent's.
+  {
+    name: 'chat.reveal',
+    grant: 'control',
+    agents: false,
+    description: 'Brings a chat\'s tab forward in its window.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its key or its nickname.' },
+    },
+  },
+  {
+    name: 'chat.close',
+    grant: 'control',
+    agents: false,
+    description: 'Closes a chat as its tab\'s close button does: its agent ends. It stays in the Chats list, and agent.start with its sessionId continues it.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its key or its nickname.' },
+    },
+  },
+  {
+    name: 'usage.history',
+    grant: 'read',
+    description: 'What each account spent per day over the last 1, 7 or 30 days, from the token log: turns, tokens and cost in dollars. Sums only: no prompt, title, folder or email.',
+    args: {
+      days: { type: 'integer', min: 1, max: 30, description: '1, 7 (the default) or 30.' },
     },
   },
 

@@ -10,9 +10,12 @@ const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
 const vscode = require('vscode');
 const qr = require('./qr');
+const { lineReader } = require('./lines');
+const pages = require('./pages');
 const { transcript } = require('../link/transcript');
 const platform = require('../platform');
 const { shownStatus } = require('../usage');
+const balance = require('../balance');
 const phoneFiles = require('./phonefiles');
 
 const HOME = os.homedir();
@@ -122,17 +125,10 @@ async function join(start) {
   }
   if (!s) { return false; }
   conn = s;
-  let buffer = '';
-  s.on('data', (chunk) => {
-    buffer += chunk.toString('utf8');
-    let at;
-    while ((at = buffer.indexOf('\n')) >= 0) {
-      const line = buffer.slice(0, at);
-      buffer = buffer.slice(at + 1);
-      let m; try { m = JSON.parse(line); } catch { continue; }
-      onHub(m).catch((err) => log('remote message failed', { error: err.message }));
-    }
-  });
+  s.on('data', lineReader((line) => {
+    let m; try { m = JSON.parse(line); } catch { return; }
+    onHub(m).catch((err) => log('remote message failed', { error: err.message }));
+  }));
   s.on('close', () => { conn = null; following.clear(); for (const [, c] of devCalls) { clearTimeout(c.timer); c.reject(new Error(t('devHubGone'))); } devCalls.clear(); status = { on: false, methods: [], phones: 0, addresses: [] }; showStatus(); statusChanged(); closePairing(); reconnectLater(); });
   s.on('error', () => {});
   // `strings` are in the editor's language; `languages` holds every language's, so that the hub can
@@ -241,6 +237,19 @@ async function answer(m) {
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
         return { ok: true, data: { type: 'update', full: true, ...session.snapshot(true) } };
       }
+      // A phone opening a chat: its end only, which costs the same however long the chat is;
+      // the earlier items come in pages when the phone scrolls up to them (remote/pages.js).
+      case 'tail': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        return { ok: true, data: pages.tailOf(session.snapshot(true), m.n) };
+      }
+      case 'earlier': {
+        const session = host.sessionOf(m.chat);
+        if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+        const page = pages.pageBefore(session.items, m.before, m.n);
+        return page ? { ok: true, data: page } : { ok: false, error: 'gone' };
+      }
       case 'post': {
         const session = host.sessionOf(m.chat);
         if (!session) { return { ok: false, error: t('remoteNoChat') }; }
@@ -263,7 +272,12 @@ async function answer(m) {
       }
       // The accounts with their limits (usage.js reads them for the accounts panel); no email or folder.
       case 'accounts':
-        return { ok: true, data: host.accounts().map((a) => ({ id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(host.statusOf ? host.statusOf(a.id) : null) })) };
+        return { ok: true, data: host.accounts().map((a) => {
+          const st = host.statusOf ? host.statusOf(a.id) : null;
+          // A zero balance is said in words too (list_accounts): the account stays usable on free models.
+          const line = balance.line(st, { lang: 'en', tool: a.tool });
+          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}) };
+        }) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
       case 'previews': case 'file': return previews.answer(m);
@@ -281,7 +295,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
         return await host.agentLink.answer(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };

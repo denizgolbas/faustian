@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
+const { fetchAsset, Cancelled } = require('./download');
 
 const run = (file, args, timeout = 10 * 60 * 1000) => new Promise((resolve, reject) => {
   execFile(file, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => (error ? reject(new Error(String(stderr || error.message).trim().split('\n').pop())) : resolve(`${stdout}${stderr}`)));
@@ -18,7 +19,7 @@ function bundleOf(appRoot) {
   return at < 0 ? null : appRoot.slice(0, at + 4);
 }
 
-/** The release file for this Mac, by the name the release workflow gives it. */
+/** The release file for this Mac, by the name the release workflow gives it (not its .sha256). */
 function assetFor(release, arch = process.arch) {
   return (release.assets || []).find((a) => a.name.endsWith(`-darwin-${arch}.zip`)) || null;
 }
@@ -41,12 +42,6 @@ async function verify(fresh, installed) {
   await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', fresh]);
   const theirs = await teamOf(fresh);
   if (theirs !== team) { throw new Error(`the download is signed by another developer (${theirs || 'none'})`); }
-}
-
-async function download(url, file) {
-  const response = await fetch(url, { headers: { 'User-Agent': 'Faustian' }, signal: AbortSignal.timeout(15 * 60 * 1000) });
-  if (!response.ok) { throw new Error(`download failed: ${response.status}`); }
-  fs.writeFileSync(file, Buffer.from(await response.arrayBuffer()));
 }
 
 /**
@@ -128,20 +123,24 @@ async function stage({ zip, app, work, check = verify, opener, logFile = path.jo
 }
 
 /**
- * Downloads `release` for this install, stages it, then starts the script that waits for the quit.
- * The caller quits Faustian after this resolves.
+ * Downloads `release` for this install (download.js: streamed, resumed, checked), stages it, then
+ * starts the script that waits for the quit. The caller quits Faustian after this resolves.
+ * `onProgress` hears the download's figures, `onPhase('installing')` when it is unpacked and
+ * checked; `signal` stops it until the script starts (the part downloaded is kept for next time).
+ * @param {{signal?: AbortSignal, onProgress?: (p: object) => void, onPhase?: (phase: string) => void, dir?: string, fetch?: typeof fetch}} [options]
  * @returns {Promise<{asset: string}>}
  */
-async function prepare(release, appRoot, log) {
+async function prepare(release, appRoot, log, options = {}) {
   const app = bundleOf(appRoot);
   if (!app) { throw new Error('this Faustian is not an app bundle'); }
   const asset = assetFor(release);
   if (!asset) { throw new Error('this release has no build for this Mac'); }
+  log('update downloading', { asset: asset.name, size: asset.size });
+  const zip = await fetchAsset(release, asset, { signal: options.signal, onProgress: options.onProgress, log, dir: options.dir, fetch: options.fetch });
+  if (options.onPhase) { options.onPhase('installing'); }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'faustian-update-'));
-  const zip = path.join(work, asset.name);
-  log('update downloading', { asset: asset.name });
-  await download(asset.browser_download_url, zip);
   const staged = await stage({ zip, app, work });
+  if (options.signal && options.signal.aborted) { fs.rmSync(staged.staged, { recursive: true, force: true }); throw new Cancelled(); }
   fs.rmSync(zip, { force: true });
   const child = spawn('/bin/sh', [staged.script], { detached: true, stdio: 'ignore' });
   child.unref();

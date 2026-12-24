@@ -1,5 +1,5 @@
 // The chat model: applying updates, tool views, diffs, the waiting permission, automatic modes, words.
-import { ahead, apply, diffBox, diffLines, EMPTY, isAutomatic, itemsOf, say, shortPath, toolView, waitingPermission, wordsFor, type Tool } from '../model';
+import { addEarlier, ahead, apply, diffBox, diffLines, earlierRequest, EMPTY, isAutomatic, itemsOf, missing, PAGE, say, shortPath, toolView, waitingPermission, wordsFor, type Tool } from '../model';
 
 const meta = (state = 'idle') => ({ nickname: 'Deli Recep', account: { tool: 'claude', label: 'Work' }, state, options: [], commands: [], queued: [] });
 
@@ -15,6 +15,45 @@ test('a whole chat, then the items that changed, in the order given', () => {
   expect([...c.items.keys()]).toEqual(['a', 'c']);
   c = apply(c, { type: 'update', full: true, meta: meta(), order: ['z'], items: [{ id: 'z', kind: 'notice', text: 'x' }] });
   expect(itemsOf(c).map((i) => i.id)).toEqual(['z']);
+});
+
+/** A long chat on the computer, and its parts as the hub sends them (remote/pages.js). */
+const LONG = Array.from({ length: 2000 }, (_, i) => ({ id: `i${i}`, kind: i % 2 ? 'tool' : 'agent', text: `item ${i}` }));
+const tailOf = (n: number) => ({ type: 'update', full: true, meta: meta(), order: LONG.map((x) => x.id), items: LONG.slice(-n), before: LONG.length - n });
+const pageBefore = (id: string, n: number) => { const end = LONG.findIndex((x) => x.id === id); const start = Math.max(0, end - n); return { items: LONG.slice(start, end), before: start }; };
+
+test('a long chat: its end first, then pages of earlier items back to its start', () => {
+  let c = apply(EMPTY, tailOf(80));
+  expect(itemsOf(c).map((i) => i.id)).toEqual(LONG.slice(-80).map((x) => x.id));
+  expect(missing(c)).toBe(1920);
+  let ask = earlierRequest(c, 'w:long');
+  expect(ask).toEqual({ t: 'earlier', chat: 'w:long', before: 'i1920', n: PAGE });
+  let pages = 0;
+  while (ask) { c = addEarlier(c, pageBefore(ask.before, ask.n)); ask = earlierRequest(c, 'w:long'); pages++; }
+  expect(pages).toBe(20);
+  expect(missing(c)).toBe(0);
+  expect(itemsOf(c).map((i) => i.id)).toEqual(LONG.map((x) => x.id));
+});
+
+test('paging: what comes later goes on top, nothing is lost or doubled', () => {
+  let c = apply(EMPTY, tailOf(80));
+  c = addEarlier(c, pageBefore('i1920', 100));
+  // A round of changes: a new item and a changed one; the earlier items stay.
+  c = apply(c, { type: 'update', meta: meta('running'), order: [...LONG.map((x) => x.id), 'new'], items: [{ id: 'new', kind: 'agent', text: 'more' }, { id: 'i1999', kind: 'tool', text: 'changed' }] });
+  expect(missing(c)).toBe(1820);
+  expect(c.items.get('i1999')!.text).toBe('changed');
+  // The chat's end again (after a reconnect): the earlier items already here are kept.
+  const again = apply(c, { ...tailOf(80), order: [...LONG.map((x) => x.id), 'new'], items: [...LONG.slice(-79), { id: 'new', kind: 'agent', text: 'more' }] });
+  expect(missing(again)).toBe(1820);
+  expect(itemsOf(again)).toHaveLength(181);
+  // A whole chat (an older computer) replaces everything.
+  expect(itemsOf(apply(again, { type: 'update', full: true, meta: meta(), order: ['x'], items: [{ id: 'x', kind: 'user', text: 'hi' }] })).map((i) => i.id)).toEqual(['x']);
+  // A page with odd items, or items the chat no longer names, or ones already here, changes nothing.
+  expect(addEarlier(c, { items: [{ id: 'gone', kind: 'agent' }, { id: 'i1999', kind: 'tool', text: 'old' }, 'x', null] })).toBe(c);
+  expect(addEarlier(c, null)).toBe(c);
+  // Every item here: nothing to ask for. A chat with no item yet: nothing either.
+  expect(earlierRequest(apply(EMPTY, { full: true, meta: meta(), order: ['a'], items: [{ id: 'a', kind: 'user' }] }), 'k')).toBeNull();
+  expect(earlierRequest(EMPTY, 'k')).toBeNull();
 });
 
 test('odd updates change nothing they should not', () => {

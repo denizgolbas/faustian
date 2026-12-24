@@ -23,10 +23,12 @@ async function computer(name, extraEnv = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '600000', FAUSTIAN_MACHINES_LOOPBACK: '1', FAUSTIAN_MACHINES_PING_MS: '1000', ...extraEnv };
   delete env.FAUSTIAN_CHAT_TOKEN; delete env.FAUSTIAN_CHAT; delete env.FAUSTIAN_MCP_TOKEN; delete env.FAUSTIAN_MACHINE;
   const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env, stdio: 'inherit' });
-  for (let i = 0; i < 50 && !platform.hubUp(sock); i++) { await sleep(100); }
+  // Up when its socket answers, however long a busy machine takes to start Node.
+  await until(() => platform.hubUp(sock), 20000);
   const c = { name, home, sock, hub, env, log: () => { try { return fs.readFileSync(path.join(home, '.faustian', 'remote', 'hub.log'), 'utf8'); } catch { return ''; } } };
   c.stop = () => { try { hub.kill(); } catch { /* gone */ } };
-  c.clean = () => { c.stop(); try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* still writing */ } };
+  // Windows keeps a folder busy for a moment after the process that wrote in it is ended.
+  c.clean = () => { c.stop(); try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* still writing */ } };
   return c;
 }
 

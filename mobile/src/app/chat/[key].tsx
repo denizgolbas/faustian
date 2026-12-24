@@ -17,10 +17,11 @@ import { B } from '../../b/words';
 import { Composer } from '../../chat/Composer';
 import { outbox, useOutbox, type Waiting } from '../../chat/outbox';
 import { handoverTargets, transcriptOf } from '../../chat/handover';
-import { ahead, apply, EMPTY, isAutomatic, itemsOf, modeOption, running, settingOptions, TOOL_NAMES, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
+import { addEarlier, ahead, apply, earlierRequest, EMPTY, isAutomatic, itemsOf, modeOption, running, settingOptions, TOOL_NAMES, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
+import { cached, cacheKey, keep } from '../../chat/cache';
 import { rowsOf, type Row } from '../../chat/rows';
 import { Sheet, type Section } from '../../chat/Sheet';
-import { CommandBlock, optionWord, questionOf, RowView, Tail } from '../../chat/Timeline';
+import { CommandBlock, EarlierRow, optionWord, questionOf, RowView, Tail } from '../../chat/Timeline';
 import { CW, fill } from '../../chat/text';
 import { LOCALE, W } from '../../i18n';
 import { accountName, accountsFrom, type Account } from '../../jobs/model';
@@ -41,7 +42,12 @@ export default function Chat() {
   const link = useLink();
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const [chat, setChat] = useState<ChatState | null>(null);
+  // A chat opened before is shown as it was at once (chat/cache.ts); what the computer sends goes on top.
+  const kept = cacheKey(link.current?.fp || '', chatKey);
+  const [chat, setChat] = useState<ChatState | null>(() => cached(kept));
+  useEffect(() => { if (chat) { keep(kept, chat); } }, [kept, chat]);
+  /** A page of earlier items is on its way. */
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [text, setText] = useState('');
   const [sheet, setSheet] = useState<SheetName>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -73,6 +79,22 @@ export default function Chat() {
     return () => { stop(); release(); };
   }, [chatKey, conn, status, onUpdate, follow]);
 
+  /**
+   * The list was scrolled up to the earliest item here: the page before it, from a computer that
+   * sends a long chat as its end only. One page at a time; after one that did not come, a pause.
+   */
+  const asking = useRef(0);
+  const loadEarlier = useCallback(async () => {
+    const ask = chat && conn && conn.features.includes('earlier') ? earlierRequest(chat, chatKey) : null;
+    if (!ask || !conn || asking.current > Date.now()) { return; }
+    asking.current = Date.now() + 60000;
+    setLoadingEarlier(true);
+    const r = await conn.request(ask, 30000);
+    asking.current = r.ok ? 0 : Date.now() + 3000;
+    setLoadingEarlier(false);
+    if (r.ok) { setChat((prev) => (prev ? addEarlier(prev, r.data) : prev)); }
+  }, [chat, conn, chatKey]);
+
   /** Sends a chat action through the hub; says so when it did not go. */
   const post = useCallback(async (msg: Record<string, unknown>, to = chatKey) => {
     if (!conn) { Alert.alert(W.notSent); return false; }
@@ -93,6 +115,21 @@ export default function Chat() {
   // Newest at the bottom: the list is drawn upside down, so it stays at the end as items come.
   const rows = useMemo(() => rowsOf(items, meta).reverse(), [items, meta]);
   const waiting = chat ? waitingPermission(chat) : null;
+  /** An answer to a permission: Always asks for Face ID, Allow too when Ayarlar asks for it on every permission (as the permission sheet does). */
+  const decide = async (item: string, option: string) => {
+    const asked = items.find((i) => i.id === item);
+    const kind = (Array.isArray(asked?.options) ? asked.options : []).find((o: { id: string; kind?: string }) => o.id === option)?.kind;
+    const reason = kind === 'allow_always' ? B.perm.faceIdAlways : kind === 'allow_once' && currentPrefs().lockEach ? B.perm.faceIdAllow : null;
+    if (reason && !(await confirmOwner(reason))) { return; }
+    post({ type: 'decide', item, option });
+  };
+  const openFile = (path: string) => router.push({ pathname: '/file', params: { chat: chatKey, path } });
+  // The rows get callbacks that stay the same, so a row is drawn again only when it changed
+  // (Timeline.tsx RowView); they call the latest answers.
+  const latest = useRef({ decide, openFile });
+  useEffect(() => { latest.current = { decide, openFile }; });
+  const onDecide = useCallback((item: string, option: string) => { latest.current.decide(item, option); }, []);
+  const onOpenFile = useCallback((path: string) => { latest.current.openFile(path); }, []);
   const stack = <Stack.Screen options={{ headerShown: false }} />;
 
   if (!chat || !meta) {
@@ -107,15 +144,6 @@ export default function Chat() {
     );
   }
 
-  /** An answer to a permission: Always asks for Face ID, Allow too when Ayarlar asks for it on every permission (as the permission sheet does). */
-  const decide = async (item: string, option: string) => {
-    const asked = items.find((i) => i.id === item);
-    const kind = (Array.isArray(asked?.options) ? asked.options : []).find((o: { id: string; kind?: string }) => o.id === option)?.kind;
-    const reason = kind === 'allow_always' ? B.perm.faceIdAlways : kind === 'allow_once' && currentPrefs().lockEach ? B.perm.faceIdAllow : null;
-    if (reason && !(await confirmOwner(reason))) { return; }
-    post({ type: 'decide', item, option });
-  };
-  const openFile = (path: string) => router.push({ pathname: '/file', params: { chat: chatKey, path } });
   const isRunning = running(meta);
   const stop = () => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium); post({ type: 'cancel' }); };
 
@@ -259,7 +287,11 @@ export default function Chat() {
               {waitingOut.map((m) => <WaitingOut key={m.id} message={m} />)}
             </View>
           )}
-          renderItem={({ item }: { item: Row }) => <RowView row={item} w={WORDS} locale={LOCALE} onDecide={decide} onOpenFile={openFile} />}
+          renderItem={({ item }: { item: Row }) => <RowView row={item} w={WORDS} locale={LOCALE} onDecide={onDecide} onOpenFile={onOpenFile} />}
+          // Upside down, the list's end is its top: the earliest items, and the page before them.
+          onEndReached={loadEarlier}
+          onEndReachedThreshold={1.5}
+          ListFooterComponent={loadingEarlier ? <EarlierRow w={WORDS} /> : undefined}
           initialNumToRender={20}
           maxToRenderPerBatch={20}
           windowSize={11}

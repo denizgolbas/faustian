@@ -97,6 +97,23 @@ export function rowsOf(items: Item[], meta: Meta | null): Row[] {
   return rows;
 }
 
+/**
+ * Whether a row draws the same as before: rowsOf makes new rows on every update, but an item that
+ * did not change keeps its object (model.ts apply), so a row of unchanged items is not drawn
+ * again while an answer streams in below it.
+ */
+export function sameRow(a: Row, b: Row): boolean {
+  if (a === b) { return true; }
+  if (a.kind !== b.kind || a.id !== b.id) { return false; }
+  if (a.kind === 'item') { return a.item === (b as typeof a).item; }
+  if (a.kind === 'steps') {
+    const o = b as typeof a;
+    return a.running === o.running && a.items.length === o.items.length && a.items.every((it, i) => it === o.items[i]);
+  }
+  const d = (b as typeof a).diffs;
+  return a.diffs.length === d.length && a.diffs.every((x, i) => x.path === d[i].path && x.oldText === d[i].oldText && x.newText === d[i].newText);
+}
+
 /** The Turkish accusative ending of a number after an apostrophe: 1’ini, 2’sini, 3’ünü, 6’sını, 10’unu. */
 export function trAccusative(n: number): string {
   const ones = ['', 'ini', 'sini', 'ünü', 'ünü', 'ini', 'sını', 'sini', 'ini', 'unu'];

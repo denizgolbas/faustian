@@ -188,6 +188,66 @@
     return wrap;
   }
 
-  const api = { tile, line, none, loading, failed, button, row, icon, glyph };
+  /**
+   * A question asked in the page before something that stops work or cannot be undone. The editor's
+   * webviews have no window.confirm (their frame is sandboxed without allow-modals: it answers false
+   * at once, without showing anything), so every area asks with this.
+   * - title; text: what happens, and what is kept;
+   * - check: `{ label, hint? }`, a box left unticked (e.g. "dosyaları da sil");
+   * - yes: `{ text, danger? }`; no: the other button's text ("Vazgeç").
+   * Resolves `{ checked }` for yes, null for no, Escape or a click outside. One at a time: a new
+   * question answers the open one with null.
+   */
+  let asking = null;
+  function confirm(o) {
+    if (asking) { asking(null); }
+    return new Promise((resolve) => {
+      const scrim = el('div', 'st-scrim');
+      const box = el('div', 'st-dialog');
+      box.setAttribute('role', 'alertdialog');
+      box.setAttribute('aria-modal', 'true');
+      box.setAttribute('aria-label', o.title || '');
+      box.append(el('b', 'st-d-title', o.title || ''));
+      if (o.text) { box.append(el('p', 'st-d-text', o.text)); }
+      let input = null;
+      if (o.check) {
+        const label = el('label', 'st-d-check');
+        input = el('input');
+        input.type = 'checkbox';
+        const words = el('span');
+        words.append(el('span', null, o.check.label));
+        if (o.check.hint) { words.append(el('small', null, o.check.hint)); }
+        label.append(input, words);
+        box.append(label);
+      }
+      const acts = el('div', 'st-d-acts');
+      const no = el('button', 'btn', o.no || 'Vazgeç');
+      no.type = 'button';
+      const yes = el('button', `btn ${o.yes && o.yes.danger ? 'danger' : 'primary'}`, (o.yes && o.yes.text) || 'Tamam');
+      yes.type = 'button';
+      acts.append(no, yes);
+      box.append(acts);
+      scrim.append(box);
+      const done = (answer) => {
+        if (asking !== done) { return; }
+        asking = null;
+        document.removeEventListener('keydown', onKey, true);
+        scrim.remove();
+        resolve(answer);
+      };
+      // Escape says no here, before the shell's own Escape (which closes a panel) sees it.
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); } };
+      no.addEventListener('click', () => done(null));
+      yes.addEventListener('click', () => done({ checked: !!(input && input.checked) }));
+      scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) { done(null); } });
+      document.addEventListener('keydown', onKey, true);
+      asking = done;
+      document.body.append(scrim);
+      // The safe answer has the focus: Enter alone does not stop an agent or delete a file.
+      no.focus();
+    });
+  }
+
+  const api = { tile, line, none, loading, failed, button, row, icon, glyph, confirm };
   window.FaustianStates = api;
 })();

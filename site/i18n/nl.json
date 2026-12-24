@@ -78,8 +78,8 @@
     "text": "Faustian met demogegevens, in een eigen donker thema."
   },
   "hero.shellCaption": {
-    "en": "e352aaef",
-    "text": "Het nieuwe venster van Faustian, met demogegevens. Het staat standaard uit en is voorlopig in het Turks: <a href=\"#shell\">zo zet je het aan</a>."
+    "en": "f5372d73",
+    "text": "Het nieuwe venster van Faustian, met demogegevens. Faustian opent erin, voorlopig in het Turks; <a href=\"#shell\">het klassieke venster</a> is één instelling verwijderd."
   },
   "features.eyebrow": {
     "en": "c74ea9dc",
@@ -222,8 +222,8 @@
     "text": "<b>De bel</b> verzamelt toestemmingsvragen, afgeronde jobs en de eigen meldingen van de editor."
   },
   "shell.howto": {
-    "en": "6527fc98",
-    "text": "Het nieuwe venster staat standaard uit, en de schermen zijn voorlopig in het Turks. Zet het aan door <code>\"faustian.shell.enabled\": true</code> aan je instellingen toe te voegen en Faustian opnieuw te starten."
+    "en": "747ac87a",
+    "text": "Faustian opent in het nieuwe venster, en de schermen zijn voorlopig in het Turks. Terug naar het klassieke venster: zet <i>Yeni Faustian penceresi</i> uit in Ayarlar, of zet <code>\"faustian.shell.enabled\": false</code> en start Faustian opnieuw."
   },
   "shell.agentsCap": {
     "en": "27d6da26",
@@ -313,6 +313,10 @@
     "en": "f55ddc97",
     "text": "<b>Op hetzelfde Wi-Fi of overal.</b> Thuis praat de telefoon direct met de computer; onderweg via een Cloudflare-tunnel die Faustian opzet."
   },
+  "phone.way": {
+    "en": "76526c1e",
+    "text": "<b>Kies de weg.</b> Kies bij het koppelen Same Wi-Fi, een snelle tunnel, een benoemde tunnel of een willekeurige daarvan. De QR-code leidt alleen naar de gekozen weg, en een weg die niet klaar is zegt waarom."
+  },
   "phone.encrypted": {
     "en": "04b4b40f",
     "text": "<b>End-to-end versleuteld.</b> Het netwerk en de tunnel zien alleen onleesbare gegevens."
@@ -381,6 +385,10 @@
     "en": "e5998a74",
     "text": "<b>Je MCP-servers, voor elke agent.</b> Servers uit de instellingen van Claude, Codex en Gemini worden gevonden en gedeeld; zet er een uit of geef hem alleen aan gekozen accounts."
   },
+  "mcp.sameWork": {
+    "en": "f2aca9ec",
+    "text": "<b>Agents aan hetzelfde werk vragen niets.</b> Chats in dezelfde map of hetzelfde project, of door elkaar gestart, sturen elkaar berichten, wachten op antwoorden en starten elkaar zonder vraag; een beveiliging houdt een agent tegen die in een lus raakt. Andere vragen komen één keer per paar chats, met <i>Always allow</i>. De instelling <code>faustian.mcp.sameWorkFree</code> zet dit uit."
+  },
   "jobs.title": {
     "en": "a8ea5b20",
     "text": "Jobs die zonder jou draaien"
@@ -416,6 +424,10 @@
   "jobs.safe": {
     "en": "073f8f81",
     "text": "<b>Zonder toezicht, niet zonder controle.</b> Een job doet alleen wat zijn allowlist toestaat; al het andere stopt de run, en je krijgt een melding: <i>needs you</i>. Runs hebben limieten voor tijd, beurten, tokens en kosten, en agents kunnen nooit een job maken of wijzigen."
+  },
+  "jobs.runView": {
+    "en": "1cbdbfd9",
+    "text": "<b>Lees een run achteraf terug.</b> Een afgelopen run opent als een alleen-lezen pagina: hoe hij begon, met welk account, zijn beurten en tokens, en elke toestemmingsbeslissing in woorden."
   },
   "computers.title": {
     "en": "3686e296",
@@ -472,6 +484,10 @@
   "projects.text": {
     "en": "67adb5b6",
     "text": "Zet een project op als een boom van taken, of laat een agent het plannen. Start elke taak met de agent en het account van je keuze, in een eigen git-worktree en branch; <i>Continue</i> pakt de laatste chat van de taak weer op. Zegt een agent dat hij klaar is, dan beoordeel je de wijzigingen en accepteer je de taak of stuur je hem terug. Een bovenliggende taak toont de voortgang, zoals 3/5, en wordt groen als alles eronder geaccepteerd is."
+  },
+  "projects.closeChats": {
+    "en": "24c05fc9",
+    "text": "<b>Afgeronde taken sluiten hun chat.</b> Als de agent van een taak klaar is en er niets op je wacht, sluit de chat en stopt de agent. <i>Open Chat</i> zet hetzelfde gesprek voort, en je eigen chats worden nooit gesloten."
   },
   "simulators.title": {
     "en": "60345901",

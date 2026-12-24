@@ -28,6 +28,22 @@
    */
   const PAGE = window.CHAT_PAGE || 200;
   let first = 0;
+  /**
+   * On a phone a long chat comes as its end only (remote/pages.js): the order names every item,
+   * but the ones before `floor()` are not here yet. Scrolling up to them asks the page around this
+   * screen for the next page (`earlier`), and the row above the items says that one is coming.
+   * In the editor every item is here, and none is asked for.
+   */
+  const EARLIER = 100;
+  let asking = false;
+  /** After a page that did not come, the next is asked for no sooner than this. */
+  let askAgainAt = 0;
+  /** Index of the first item that is here: the ones before it are still on the computer. */
+  function floor() {
+    let i = 0;
+    while (i < order.length && !items.has(order[i])) { i++; }
+    return i;
+  }
   /** True once the first whole chat came: until then the page has no view worth keeping. */
   let gotChat = false;
   let meta = { state: 'starting', options: [], commands: [], queued: [], peers: [], accounts: [], nickname: '', account: { tool: 'claude', label: '' }, usage: null };
@@ -114,6 +130,17 @@
         node.innerHTML = `<div class="perm"><div class="head"><b>${esc(T('mcpSignInTitle'))}</b><span class="sum">${esc(item.server)}</span></div><div class="dec">${esc(T('mcpSignInText', item.server))}</div>${item.state === 'ask'
           ? `<div class="btns"><button class="btn pri" data-act="signin" data-item="${item.id}" data-accept="1">${esc(T('mcpSignInDo'))}</button><button class="btn" data-act="signin" data-item="${item.id}">${esc(T('mcpSignInSkip'))}</button></div>`
           : `<div class="dec">${esc(states[item.state] || '')}</div>`}</div>`;
+        break;
+      }
+      case 'balance': {
+        // A turn that failed for want of balance or credit: what happened in plain words, the
+        // provider's own words under it, and the way on (a free model, another account).
+        const done = { free: T('balanceDoneFree'), other: T('balanceDoneOther'), switching: T('balanceContinueFree') + '…' };
+        if (item.state === 'ask') { node.classList.add('run'); }
+        const btns = item.state === 'ask'
+          ? `<div class="btns">${item.free ? `<button class="btn pri" data-act="balanceFree" data-item="${item.id}">${esc(T('balanceContinueFree'))}</button>` : ''}${(meta.accounts || []).length ? `<button class="btn${item.free ? '' : ' pri'}" data-act="balanceOther" data-item="${item.id}">${esc(T('balancePickOther'))}</button>` : ''}</div>`
+          : `<div class="dec">${esc(done[item.state] || '')}</div>`;
+        node.innerHTML = `<div class="perm balance"><div class="head"><b>${esc(T('balanceTitle'))}</b><span class="sum">${esc(item.free ? item.free.name : '')}</span></div><div class="dec">${esc(item.text || '')}</div>${item.reason ? `<div class="dec dim">${esc(item.reason)}</div>` : ''}${btns}</div>`;
         break;
       }
       case 'compaction': {
@@ -208,6 +235,7 @@
   function renderLog(changed) {
     const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
     if (first > Math.max(0, order.length - 1)) { first = Math.max(0, order.length - PAGE); }
+    first = Math.max(first, floor());
     const shown = first ? order.slice(first) : order;
     const keep = new Set(shown);
     for (const [id, node] of nodes) { if (!keep.has(id)) { node.remove(); nodes.delete(id); } }
@@ -216,10 +244,13 @@
     if (first > 0) {
       if (!more) { more = document.createElement('div'); more.className = 'notice more'; more.dataset.act = 'earlier'; }
       log.prepend(more);
-      more.textContent = T('earlierItems', first);
+      // While a page of them comes from the computer, a small row says so.
+      more.classList.toggle('loading', asking);
+      more.textContent = asking && STR.earlierLoading ? T('earlierLoading') : T('earlierItems', first);
     } else if (more) { more.remove(); more = null; }
     let prev = more;
     for (const id of shown) {
+      if (!items.has(id)) { continue; }
       let node = nodes.get(id);
       const fresh = !node;
       if (fresh) {
@@ -241,7 +272,7 @@
     } else if (busy()) {
       tail.className = 'tail working';
       const key = meta.waking ? 'waking' : meta.state === 'starting' ? 'starting' : meta.state === 'permission' ? 'waiting' : 'working';
-      const subs = order.filter((id) => items.get(id).kind === 'subagent' && items.get(id).state === 'running').length;
+      const subs = order.filter((id) => { const i = items.get(id); return i && i.kind === 'subagent' && i.state === 'running'; }).length;
       tail.innerHTML = `<i>✱</i><span>${esc(T(key, meta.nickname))}${subs ? ' · ' + esc(subs === 1 ? T('subRunning1') : T('subRunning', subs)) : ''}</span>`;
     } else {
       tail.className = 'tail';
@@ -255,11 +286,41 @@
   /** Draws the next PAGE earlier items above, keeping what is on screen where it is. */
   function showEarlier(upTo) {
     if (first <= 0) { return; }
+    const low = floor();
+    if (first <= low) { askEarlier(); return; }
     const height = log.scrollHeight;
     const top = log.scrollTop;
-    first = Math.max(0, Math.min(first - PAGE, upTo === undefined ? first : upTo));
+    first = Math.max(low, Math.min(first - PAGE, upTo === undefined ? first : upTo));
     renderLog(new Set());
     log.scrollTop = top + (log.scrollHeight - height);
+  }
+
+  /** Asks for the page of items before the earliest one here (a phone's long chat); one at a time. */
+  function askEarlier() {
+    const low = floor();
+    if (asking || Date.now() < askAgainAt || low <= 0 || low >= order.length) { return; }
+    asking = true;
+    renderLog(new Set());
+    vscode.postMessage({ type: 'earlier', before: order[low], n: EARLIER });
+  }
+
+  /** A page of earlier items came (or did not): drawn above what is on screen, which stays where it is. */
+  function gotEarlier(m) {
+    asking = false;
+    const list = Array.isArray(m.items) ? m.items : [];
+    if (!m.ok || !list.length) { askAgainAt = Date.now() + 3000; }
+    for (const item of list) { if (item && item.id !== undefined) { items.set(item.id, item); } }
+    const height = log.scrollHeight;
+    const top = log.scrollTop;
+    first = Math.min(first, floor());
+    renderLog(new Set());
+    log.scrollTop = top + (log.scrollHeight - height);
+    if (m.ok) { fillScreen(); }
+  }
+
+  /** Items that do not fill the screen cannot be scrolled up to the ones before them: those are asked for now. */
+  function fillScreen() {
+    if (first > 0 && first <= floor() && log.scrollHeight <= log.clientHeight + 300) { askEarlier(); }
   }
 
   // ---- The view the extension keeps while the tab is hidden ----
@@ -508,6 +569,12 @@
       case 'copy': { const item = items.get(d.key); copyText(item && item.text); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'copyCode': { const code = t.parentElement.querySelector('code'); copyText(code ? code.textContent : t.parentElement.textContent.replace(t.textContent, '')); t.textContent = T('copied'); setTimeout(() => { t.textContent = T('copy'); }, 1200); break; }
       case 'signin': vscode.postMessage({ type: 'signin', item: d.item, accept: d.accept === '1' }); break;
+      case 'balanceFree': vscode.postMessage({ type: 'balanceFree', item: d.item }); break;
+      case 'balanceOther':
+        e.stopPropagation();
+        // Accounts with credit first; one with a zero balance stays on the list, marked.
+        showMenu(t, [{ title: T('balanceOtherAsk'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, hint: a.noCredit ? T('balanceOtherEmpty') : '', pick: () => vscode.postMessage({ type: 'balanceOther', item: d.item, account: a.id }) })) }]);
+        break;
       case 'toggle':
       case 'toggle-thought':
         if (window.getSelection().toString()) { break; }
@@ -542,7 +609,7 @@
       case 'account':
         e.stopPropagation();
         // The chat can be handed to another account: it gets a handover and carries on in a new tab.
-        showMenu(t, [{ title: T('moveChat'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, pick: () => vscode.postMessage({ type: 'handover', account: a.id }) })) }]);
+        showMenu(t, [{ title: T('moveChat'), items: (meta.accounts || []).map((a) => ({ label: a.name, mark: '●', color: a.color, hint: a.noCredit ? T('balanceOtherEmpty') : '', pick: () => vscode.postMessage({ type: 'handover', account: a.id }) })) }]);
         break;
       case 'links':
         e.stopPropagation();
@@ -644,6 +711,7 @@
       saveView(true);
       return;
     }
+    if (m.type === 'earlier') { gotEarlier(m); return; }
     if (m.type !== 'update') { return; }
     meta = m.meta;
     // What the editor needs to bring this chat back after a restart.
@@ -666,6 +734,7 @@
     void log.scrollHeight;
     if (!gotChat) { vscode.postMessage({ type: 'rendered', items: order.length, drawn: order.length - first, ms: Math.round(performance.now() - started) }); }
     gotChat = true;
+    fillScreen();
   });
 
   renderBar();

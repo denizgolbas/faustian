@@ -146,7 +146,12 @@
       const w = el('div', 'w');
       w.append(...result(r));
       row.append(el('span', 't', r.when), w, el('span', 'num', r.took), el('span', 'num', r.tokens), el('span', 'num', r.cost));
-      if (r.canOpen) {
+      if (r.balance) {
+        // Out of balance: the way on, in one click (the account is picked in the editor).
+        const two = el('span', 'row i-two');
+        two.append(btn('Ücretsiz modelle devam et', '', () => post({ op: 'runFree', job: job.id }), 'İşi bir kez ücretsiz bir modelle yeniden çalıştır'), btn('Başka hesap seç', 'ghost', () => post({ op: 'runOther', job: job.id }), 'İşi bir kez başka bir hesapla çalıştır'));
+        row.append(two);
+      } else if (r.canOpen) {
         const open = btn(r.live ? 'Sohbeti aç' : 'Sohbet', r.live ? '' : 'ghost', () => post({ op: 'openRun', run: r.run }));
         if (r.live) {
           // A run going on can be stopped from here, as from the old Jobs view.

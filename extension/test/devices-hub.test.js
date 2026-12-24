@@ -17,6 +17,8 @@ let failed = 0;
 let passed = 0;
 const check = (name, ok, extra) => { if (ok) { passed++; } else { failed++; } console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : (extra || '')); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Waits until `fn` gives something true, looking every 50 ms; false once `ms` have passed. */
+const until = async (fn, ms = 10000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v || Date.now() > end) { return v; } await sleep(50); } };
 
 function fakeWindow() {
   return new Promise((resolve) => {
@@ -41,7 +43,7 @@ function fakeWindow() {
 async function main() {
   const hub = spawn(process.env.HUB_NODE || process.execPath, [path.join(__dirname, '..', 'remote', 'hub.js')], { env: { ...process.env, HOME, USERPROFILE: HOME, ELECTRON_RUN_AS_NODE: '1', FAUSTIAN_HUB_IDLE_MS: '1500' }, stdio: 'inherit' });
   process.on('exit', () => { try { hub.kill(); } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing its log */ } });
-  for (let i = 0; i < 50 && !require('../platform').hubUp(SOCK); i++) { await sleep(100); }
+  await until(() => require('../platform').hubUp(SOCK), 20000);
   const w = await fakeWindow();
   check('the hub says it has the device service', (w.welcome.features || []).includes('devices'));
   check('the hub says when its code was written, for a newer build to replace it', w.welcome.built === fs.statSync(path.join(__dirname, '..', 'remote', 'hub.js')).mtimeMs);
@@ -74,7 +76,8 @@ async function main() {
   // By role (remote/agents.js): an agent (a command run in a chat) has no devices grant; the user's
   // terminal (no token, no chat) has it.
   w.s.write(JSON.stringify({ t: 'chats', list: [{ id: 'c1', sessionId: 'S1', nickname: 'Deli Recep', state: 'idle' }] }) + '\n');
-  await sleep(200);
+  // The hub reads a window's lines in order: the answer to a later call means it has the chat.
+  await w.call('runs.list');
   const c = link.connect({ name: 'test', chat: `${w.welcome.window}:c1`, reconnect: false });
   let refused = null;
   try { await c.call('devices.list'); } catch (err) { refused = err; }
@@ -86,7 +89,7 @@ async function main() {
   if (running.length) {
     w.events.length = 0;
     await c.call('device.surface', { platform: 'ios', device: running[0].id, why: 'boot' });
-    await sleep(200);
+    await until(() => w.events.some((e) => e.kind === 'show'), 5000);
     const shown = w.events.find((e) => e.kind === 'show');
     check('the window is told to show it beside the agent\'s own chat', shown && shown.chat === 'c1' && shown.device.id === running[0].id, JSON.stringify(shown));
   }

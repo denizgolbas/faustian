@@ -13,8 +13,8 @@ istiyor. Yapman gerekenler sırasıyla:
 3. Partner Center'da yeni bir gönderim aç. Paketi yükle, adresleri gir. Aşağıdaki metinleri
    kopyala: yetki gerekçesi ve sertifika notu. Açıklamaya "Windows 11 gerekir" satırını ekle.
 4. `store-screenshots/` klasöründeki 7 ekran görüntüsünü sırasıyla yükle, altyazıları
-   aşağıdaki tablodan al. Yeni tasarım (`faustian.shell.enabled`) main'de olduğu için yeni bir
-   sürüm etiketinden yapılan pakette var.
+   aşağıdaki tablodan al. Yeni pencere 2.0.0-beta.20'den beri varsayılan olarak açık, yani o
+   sürümden ya da daha yenisinden yapılan pakette Faustian bu pencereyle açılıyor.
 5. Gönder. Yine sorarlarsa `STORE-justification.md` dosyasındaki ilgili maddeyi gösterirsin. Yine
    reddederlerse B planı var: `MSIX_VIRTUALIZATION=full` ile yetki istemeyen paketi yaparsın.
 
@@ -81,20 +81,20 @@ Open each language one at a time. Each language needs its own screenshots and ca
 
   > Requires Windows 11.
   >
-  > A new Faustian window is being built: a dashboard with your agents, projects, jobs and
-  > accounts. It is off by default and, for now, in Turkish only. To try it, open Settings
-  > (Ctrl+,), search for "faustian.shell.enabled", turn it on and restart Faustian.
+  > Faustian opens in its new window: a dashboard with your agents, projects, jobs and
+  > accounts. Its screens are in Turkish for now. To go back to the classic window, open
+  > Ayarlar (the settings button at the top right) and turn off "Yeni Faustian penceresi".
 
   Turkish:
 
   > Windows 11 gerekir.
   >
-  > Yeni bir Faustian penceresi yapılıyor: ajanların, projelerin, işlerin ve hesapların bir
-  > arada olduğu bir pano. Varsayılan olarak kapalı. Denemek için Ayarlar'ı aç (Ctrl+,),
-  > "faustian.shell.enabled" ara, aç ve Faustian'ı yeniden başlat.
+  > Faustian yeni penceresiyle açılır: ajanların, projelerin, işlerin ve hesapların bir arada
+  > olduğu bir pano. Klasik pencereye dönmek için Ayarlar'ı aç (sağ üstteki ayarlar düğmesi) ve "Yeni
+  > Faustian penceresi"ni kapat.
 
-  The new window is in main since PR #65, so a package built from a newer release tag has it.
-  Write the Windows 11 line in every case.
+  The new window is on by default since 2.0.0-beta.20 (PR #79). For an older package, leave
+  these lines out. Write the Windows 11 line in every case.
 - **What's new in this version:** the release notes of the tag. You can add one line: "Now
   requires Windows 11."
 - **Screenshots:** see the next section.
@@ -185,11 +185,11 @@ content, which looks the same on Windows. In shot 3 the page inside the browser 
 shop as the agent's browser drew it, added to the picture afterwards: the screen capture cannot
 record the browser's own view.
 
-The new window only shows when the setting `faustian.shell.enabled` is on. It is off by default,
-and the window is in Turkish only for now, so the screenshots show Turkish UI.
+Faustian opens in the new window by default since 2.0.0-beta.20 (`faustian.shell.enabled`, PR
+#79). The window is in Turkish only for now, so the screenshots show Turkish UI.
 
-**Use them with a package that has the new window**: one built from a release tag made after
-PR #65 was merged. An older package does not have it, and the Store may refuse screenshots of
+**Use them with a package that opens in the new window**: one built from 2.0.0-beta.20 or a
+later tag (PR #79). An older package does not open in it, and the Store may refuse screenshots of
 something the app does not show. For an older package, use the pictures from the site instead:
 
 ```sh
@@ -198,7 +198,7 @@ for n in overview chat docker mcp stats preview; do sips -s format png "site/ima
 ```
 
 Their captions are the alt texts on the site. With the new screenshots, add the description
-lines about `faustian.shell.enabled` above. For the English listing, use the same files (the
+lines about the new window above. For the English listing, use the same files (the
 window is not translated yet) or the site pictures.
 
 ### Order and captions

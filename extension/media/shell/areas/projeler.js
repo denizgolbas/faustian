@@ -50,6 +50,7 @@
     pr: [['circle', { cx: 6, cy: 6, r: 3 }], ['circle', { cx: 18, cy: 18, r: 3 }], ['line', { x1: 6, y1: 9, x2: 6, y2: 21 }], ['path', { d: 'M13 6h3a2 2 0 0 1 2 2v7' }]],
     grip: [['circle', { cx: 9, cy: 6, r: 1.2 }], ['circle', { cx: 15, cy: 6, r: 1.2 }], ['circle', { cx: 9, cy: 12, r: 1.2 }], ['circle', { cx: 15, cy: 12, r: 1.2 }], ['circle', { cx: 9, cy: 18, r: 1.2 }], ['circle', { cx: 15, cy: 18, r: 1.2 }]],
     mon: [['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }], ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }], ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }]],
+    trash: [['path', { d: 'M4 7h16' }], ['path', { d: 'M9 7V4h6v3' }], ['path', { d: 'M6 7l1 13h10l1-13' }]],
   };
   function icon(name, cls) {
     const parts = (ICONS[name] || []).map(([tag, attrs]) => svg(tag, attrs));
@@ -254,6 +255,25 @@
     return e;
   }
 
+  /**
+   * Projeyi kaldır: asked here first. The project leaves Faustian's list and nothing is deleted,
+   * unless the user ticks "Dosyaları da sil" (its items and their logs; never the code).
+   */
+  async function askRemove(p0) {
+    const got = await F.states.confirm({
+      title: `${p0.title} projesi kaldırılsın mı?`,
+      text: 'Proje Faustian’ın listesinden çıkar. Klasör ve içindeki kod yerinde kalır; aynı klasörde yeni proje açarsan geri gelir.',
+      check: { label: 'Dosyaları da sil', hint: `Projenin öğeleri ve kayıtları ${p0.personal ? '~/.faustian/projects' : '.faustian/project'} içinden silinir. Kod dosyalarına dokunulmaz. Geri alınamaz.` },
+      yes: { text: 'Projeyi kaldır', danger: true },
+      no: 'Vazgeç',
+    });
+    if (got) { post({ op: 'removeProject', project: p0.id, files: got.checked === true }); }
+  }
+  /** The small button on a project's row that asks to remove it. */
+  function removeBtn(p0) {
+    return h('button', { class: 'rm', type: 'button', title: 'Projeyi kaldır', 'aria-label': `${p0.title}: Projeyi kaldır`, onclick: (e) => { e.stopPropagation(); askRemove(p0); } }, icon('trash'));
+  }
+
   /** Left column of 4a and 4b: projects, and the sub-projects of the selected one. */
   function pnav() {
     const nav = h('aside', 'panel pnav');
@@ -270,7 +290,7 @@
       const groups = subs.filter((x) => q.children(x.id).length).length;
       const line = groups ? `${groups} alt proje · ${count} öğe` : `${count} öğe`;
       if (n && !on && nav.lastChild && nav.lastChild.classList.contains('sp')) { nav.append(d('gap')); }
-      const row = d(`pj-p clk${on && fid === q.rootId ? ' on' : ''}`, (() => { const saved = P; P = q; const r = bigring(q.root); P = saved; return r; })(), d('grow', d('nm', p0.title), d('s', line)));
+      const row = d(`pj-p clk${on && fid === q.rootId ? ' on' : ''}`, (() => { const saved = P; P = q; const r = bigring(q.root); P = saved; return r; })(), d('grow', d('nm', p0.title), d('s', line)), removeBtn(p0));
       if (on && fid !== q.rootId) { row.classList.add('on'); row.style.background = 'transparent'; row.style.boxShadow = 'none'; }
       row.addEventListener('click', () => ui({ project: p0.id, node: on ? q.rootId : '', item: '' }));
       nav.append(row);
@@ -300,7 +320,7 @@
   /** Left column of 4-projeler: the projects, the sub-projects of the selected one as plain lines. */
   function plist() {
     const nav = h('aside', 'panel plist');
-    nav.append(d('row', s('h-label grow', 'Projeler'), h('button', { class: 'btn ghost sm', type: 'button', onclick: () => post({ op: 'newProject' }) }, plusIcon())));
+    nav.append(d('row', s('h-label grow', 'Projeler'), h('button', { class: 'btn ghost sm', type: 'button', title: 'Yeni proje', 'aria-label': 'Yeni proje', onclick: () => post({ op: 'newProject' }) }, plusIcon())));
     nav.firstChild.style.padding = '2px 10px 10px';
     const fid = focus().id;
     for (const p0 of D.projects) {
@@ -309,7 +329,7 @@
       const agents = new Set(q.items.flatMap((x) => ((x.runtime && x.runtime.chats) || []).filter((c) => c.role === 'worker' && !c.ended).map((c) => c.nickname)));
       const openCount = q.items.filter((x) => x.id !== q.rootId && !['accepted', 'dropped'].includes(x.status) && !q.children(x.id).length).length;
       const saved = P; P = q; const ring = bigring(q.root, 'bigring'); P = saved;
-      const row = d(`pj-p clk${on ? ' on' : ''}`, ring, d('grow', d('nm', p0.title), d('s', `${agents.size} ajan · ${openCount} açık`)));
+      const row = d(`pj-p clk${on ? ' on' : ''}`, ring, d('grow', d('nm', p0.title), d('s', `${agents.size} ajan · ${openCount} açık`)), removeBtn(p0));
       row.addEventListener('click', () => ui({ project: p0.id, node: on ? q.rootId : '', item: '' }));
       nav.append(row);
       if (on) {
@@ -830,7 +850,8 @@
     return e;
   }
   function accountPick(it) {
-    const chosen = picked.get(it.id) || (it.runtime && it.runtime.account) || (D.accounts.slice().sort((a, c) => (a.used || 0) - (c.used || 0))[0] || {}).id || '';
+    // The emptiest account by default; one with a zero balance after those with credit (it stays on the list).
+    const chosen = picked.get(it.id) || (it.runtime && it.runtime.account) || (D.accounts.slice().sort((a, c) => Number(!!a.noCredit) - Number(!!c.noCredit) || (a.used || 0) - (c.used || 0))[0] || {}).id || '';
     if (chosen && !picked.has(it.id)) { picked.set(it.id, chosen); }
     const acc = accountOf(chosen);
     const wrap = d('acc2');
@@ -840,7 +861,7 @@
     sel.addEventListener('change', () => { picked.set(it.id, sel.value); draw(); });
     sel.addEventListener('click', (e) => e.stopPropagation());
     wrap.append(sel);
-    if (acc) { wrap.append(s('faint', acc.used >= 100 ? '· dolu' : acc.used ? `· %${acc.used}` : '· boşta')); }
+    if (acc) { wrap.append(s('faint', acc.used >= 100 ? '· dolu' : acc.noCredit ? `· ${acc.balance || 'bakiye 0 · ücretsiz modeller kullanılabilir'}` : acc.used ? `· %${acc.used}` : '· boşta')); }
     return wrap;
   }
   function mapColumn(f) {
@@ -1305,6 +1326,8 @@
   function limitCell(acc) {
     if (!acc) { return d('lim'); }
     const full = acc.used >= 100;
+    // A zero balance is not a limit: the account works on free models, and says so.
+    if (!full && acc.noCredit) { return d('lim', d('bar', h('i', { style: `width:2%;background:${acc.color}` })), h('span', { title: acc.balance || '' }, acc.balance || 'bakiye 0 · ücretsiz modeller kullanılabilir')); }
     const when = acc.opens ? new Date(acc.opens) : null;
     const DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
     return d('lim', d('bar', h('i', { style: `width:${Math.max(2, acc.used || 0)}%;background:${full ? 'var(--err)' : acc.color}` })), h('span', { style: full ? 'color:var(--err)' : null }, full ? `dolu${when ? ` · ${DAYS[when.getDay()]} ${hhmm(acc.opens)}` : ''}` : `%${acc.used || 0}${acc.h5 != null ? ' · 5 saat' : ''}`));
@@ -1312,7 +1335,7 @@
   /** Limit dolarsa: Faustian does not switch by itself; the emptiest other account is where you hand over to. */
   function fallbackCell(acc) {
     if (!acc) { return d('iflim'); }
-    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100 && gkey(a.group) === gkey(acc.group)).sort((x, y) => (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
+    const others = D.accounts.filter((a) => a.id !== acc.id && (a.used || 0) < 100 && gkey(a.group) === gkey(acc.group)).sort((x, y) => Number(!!x.noCredit) - Number(!!y.noCredit) || (x.tool === acc.tool ? 0 : 1) - (y.tool === acc.tool ? 0 : 1) || (x.used || 0) - (y.used || 0));
     const to = others[0];
     const e = d('iflim', to ? s('faint', 'devret → ') : s('faint', acc.group ? 'bekle; grupta boş hesap yok' : 'bekle; boş hesap yok'));
     if (to) { e.append(logo(to.tool), to.tool === acc.tool ? to.label : `${to.toolName} ${to.label}`); }
@@ -1387,8 +1410,8 @@
       blk.append(d('grp', g, s('faint', ` · ${list.length} hesap`)));
       for (const a of list) {
         const full = a.used >= 100;
-        const row = d(`ga clk${full ? ' full' : ''}`, logo(a.tool), d(null, `${a.toolName} ${a.label}`, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`));
-        row.title = 'Grubunu değiştir';
+        const row = d(`ga clk${full ? ' full' : ''}`, logo(a.tool), d(null, `${a.toolName} ${a.label}`, a.plan ? s('faint', ` · ${a.plan}`) : null, d('bar', h('i', { style: `width:${Math.max(2, a.used || 0)}%;background:${full ? 'var(--err)' : a.color}` }))), s('p', full ? 'dolu' : a.noCredit ? 'bakiye 0' : a.h5 != null || a.week != null ? `${a.h5 ?? '–'} · ${a.week ?? '–'}` : `${a.used || 0}`));
+        row.title = a.noCredit && a.balance ? `${a.balance} · Grubunu değiştir` : 'Grubunu değiştir';
         row.addEventListener('click', () => post({ op: 'group', account: a.id }));
         blk.append(row);
       }

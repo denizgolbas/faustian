@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const vscode = require('vscode');
 const modes = require('../link/modes');
 const groups = require('../accountgroups');
+const balance = require('../balance');
 
 const HOME = os.homedir();
 const SERVER = path.join(__dirname, 'server.js');
@@ -447,6 +448,17 @@ async function answer(m) {
       return { ok: true, data: { chat: session.nickname, decision: item.decision, kind: option.kind } };
     }
     case 'startAgent': return startAgent(m);
+    // The user's terminal (faustian reveal, faustian close; the hub lets only it this far).
+    case 'reveal': case 'close': {
+      const session = sessionNamed(m.chat);
+      if (!session) { return closed(); }
+      if (m.from.kind !== 'terminal') { return { ok: false, error: `only the user can ${m.kind} a chat` }; }
+      const act = m.kind === 'reveal' ? host.revealChat : host.closeChat;
+      if (!act) { return { ok: false, error: `this window cannot ${m.kind} chats` }; }
+      log(`terminal ${m.kind}`, { chat: session.nickname, state: session.state });
+      await act(session);
+      return { ok: true, data: { nickname: session.nickname, ...(m.kind === 'close' ? { sessionId: session.sessionId || '' } : {}) } };
+    }
     case 'moreItems': {
       // The hub's projects service: an agent creates more work items than usual (workitems/service.js).
       const session = sessionNamed(m.chat);
@@ -581,7 +593,9 @@ async function startAgent(m) {
       deliver(session, m.prompt, fromLabel(m.from), m.messageId);
     }
   }
-  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder } };
+  // A zero balance never refuses a start: the agent runs on a free model, and the caller is told so.
+  const broke = host.statusOf ? balance.line(host.statusOf(account.id), { lang: 'en', tool: account.tool }) : '';
+  return { ok: true, data: { chat: session.id, nickname: session.nickname, account: accountName, folder, ...(broke ? { balance: `${broke}: the new agent starts on a free model when its tool offers one` } : {}) } };
 }
 
 /**

@@ -54,7 +54,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "startAgain": "Start again",
-    "sleepingMark": "sleeping"
+    "sleepingMark": "sleeping",
+    "earlierLoading": "Loading earlier items…"
   },
   "tr": {
     "vRead": "Okudu",
@@ -111,6 +112,7 @@
     "copy": "Kopyala",
     "copied": "Kopyalandı",
     "startAgain": "Yeniden başlat",
-    "sleepingMark": "uyuyor"
+    "sleepingMark": "uyuyor",
+    "earlierLoading": "Önceki öğeler yükleniyor…"
   }
 }

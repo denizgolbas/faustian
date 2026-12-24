@@ -13,8 +13,9 @@ const HERE = __dirname;
 // The editor's resources (app/extensions/faustian/cli → app).
 const APP = path.join(HERE, '..', '..', '..');
 
-// The same words faustian.cmd sends to the CLI. `open` is one of the CLI's commands.
-const CLI_WORDS = ['__complete', '--help', '-h', '--version', '-v'];
+// The same words faustian.cmd sends to the CLI. `open` is one of the CLI's commands; `-m` and
+// `--machine` name another computer before the command (faustian -m desktop chats).
+const CLI_WORDS = ['__complete', '--help', '-h', '--version', '-v', '-m', '--machine'];
 const ENTRIES = { '__jobs-tick': path.join(HERE, '..', 'jobs', 'tick.js'), '__mcp-server': path.join(HERE, '..', 'mcp-server', 'server.js') };
 
 /**
@@ -26,7 +27,7 @@ const ENTRIES = { '__jobs-tick': path.join(HERE, '..', 'jobs', 'tick.js'), '__mc
 function route(argv, commands = () => Object.keys(require('./faustian.js').COMMANDS)) {
   const first = argv[0];
   if (first !== undefined && Object.prototype.hasOwnProperty.call(ENTRIES, first)) { return { entry: ENTRIES[first], args: argv.slice(1) }; }
-  if (first !== undefined && (commands().includes(first.toLowerCase()) || CLI_WORDS.includes(first.toLowerCase()))) { return { cli: true, args: argv }; }
+  if (first !== undefined && (commands().includes(first.toLowerCase()) || CLI_WORDS.includes(first.toLowerCase()) || first.startsWith('--machine='))) { return { cli: true, args: argv }; }
   return { editor: true, args: argv };
 }
 

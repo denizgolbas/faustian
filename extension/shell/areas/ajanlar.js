@@ -9,6 +9,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const balance = require('../../balance');
 
 const HOME = os.homedir();
 const MAX = { text: 200000, short: 400, data: 40 * 1024 * 1024 };
@@ -25,6 +26,8 @@ const CHAT_KINDS = {
   steerQueued: (m) => int(m.index),
   autoApprove: () => true,
   signin: (m) => str(m.item),
+  balanceFree: (m) => str(m.item),
+  balanceOther: (m) => str(m.item) && str(m.account),
   link: (m) => str(m.peer),
   mcpRefresh: () => true,
   handover: (m) => str(m.account),
@@ -65,6 +68,8 @@ const isModelOpt = (o) => o.category === 'model' || (!o.category && /model/i.tes
 const isLevelOpt = (o) => o.category === 'thought_level' || /thought|effort|reason/i.test(`${o.category} ${o.id}`);
 
 const ROUTES = ['chat', 'review', 'history'];
+/** A chat's states while its agent is at work (closing it stops the work, so it is asked first). */
+const AT_WORK = ['running', 'starting', 'permission'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan' };
 const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
 const TEST_CMD = /\b(test|tests|jest|vitest|pytest|mocha|phpunit|rspec|ctest)\b|go test|cargo test|artisan test|npm t\b/i;
@@ -704,12 +709,15 @@ class Ajanlar {
       const seen = this.optionsSeen.get(`a:${a.id}`) || this.optionsSeen.get(`t:${a.tool}`) || null;
       const clip = (c) => ({ value: String(c.value).slice(0, 60), name: String(c.name || c.value).slice(0, 40) });
       const choices = seen && seen.model ? seen.model.choices.filter((c) => modelOfTool(a.tool, c.name)).map(clip) : [];
+      // A zero balance: the free model the tool offers is what the dialog starts it on (balance.js).
+      const free = u.noCredit ? balance.freeModel([{ id: 'model', category: 'model', current: '', choices }]) : null;
       return {
         id: a.id, tool: a.tool, label: this.deps.accountName(a).slice(0, 40), plan: u.plan, h5: u.h5, week: u.week, windows: (u.windows || []).slice(0, 2),
         opens: u.opens, full: !!u.full, signedIn: u.signedIn, read: u.read !== false, expired: !!u.expired,
         color: HEX.test(a.color || '') ? a.color : this.deps.toolColor(a.tool), running, group: String(a.group || '').replace(/\s+/g, ' ').trim().slice(0, 40),
         model: String(said[0] || fallback).slice(0, 30), modelKnown: !!(said[0] || fallback),
-        models: choices, levels: seen && seen.level ? seen.level.choices.map(clip) : [], level: seen && seen.level ? String(seen.level.current || '').slice(0, 60) : '',
+        models: choices.map((c) => (balance.isFreeModel(c) ? { ...c, free: true } : c)), levels: seen && seen.level ? seen.level.choices.map(clip) : [], level: seen && seen.level ? String(seen.level.current || '').slice(0, 60) : '',
+        noCredit: !!u.noCredit, balance: String(u.balance || '').slice(0, 80), freeModel: free ? free.value : '',
       };
     }).slice(0, 12);
   }
@@ -837,7 +845,22 @@ class Ajanlar {
         return;
       }
       case 'show': { const host = held(m.chat); if (host) { this.show(host, true); } return; }
-      case 'close': { const host = held(m.chat); if (host) { host.dispose(); } return; }
+      case 'close': {
+        // A chat whose agent is at work closes only once the user said "Durdur ve kapat" (stop):
+        // the page asks, and asks again here when the chat started working after it was drawn.
+        const host = held(m.chat);
+        if (!host) { return; }
+        const e = this.entry(host.id);
+        if (e && AT_WORK.includes(e.session.state) && m.stop !== true) {
+          this.shell.postArea('ajanlar', { op: 'askClose', id: host.id, name: String(e.session.nickname || '').slice(0, 60) });
+          return;
+        }
+        if (e && m.stop === true) { this.log('shell chat stopped and closed', { state: e.session.state }); }
+        host.dispose();
+        return;
+      }
+      // Text copied in a frame of the page that has no way to the editor (the review's document); said in the status bar.
+      case 'copy': if (str(m.text, MAX.text) && m.text) { vscode.env.clipboard.writeText(m.text); vscode.window.setStatusBarMessage('Panoya kopyalandı', 2000); } return;
       case 'route': {
         if (!ROUTES.includes(m.route)) { return; }
         if (m.route === 'review') { if (!held(m.chat)) { return; } this.reviewId = m.chat; }
@@ -856,8 +879,6 @@ class Ajanlar {
         if (p) { this.shell.postArea('ajanlar', { op: 'preview', chat: host.id, ...p }); }
         return;
       }
-      // Text copied in a frame of the page that has no way to the editor (the review's document).
-      case 'copy': if (str(m.text, MAX.text) && m.text) { vscode.env.clipboard.writeText(m.text); } return;
       case 'openFile': this.openFile(m.chat, m.path); return;
       case 'reviewSend': {
         const entry = held(m.chat) && this.entry(m.chat);
