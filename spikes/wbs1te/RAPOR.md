@@ -10,9 +10,9 @@ Bu, atılacak deneme kodudur. Üç soruya ölçümle cevap arar; ürün kodu de�
 |---|---|---|
 | **REL-0.4** | 8 MiB'lik Range parçalarıyla indirme GitHub'ın varlık sunucusunda kesintiden, öldürülmeden ve takılmadan sonra sürüyor mu? | **Evet.** Kesintide 0 bayt, `kill -9` sonrası 0,40 MiB kayıp (sınır 8 MiB). 1 Mbit/s'de ilerleme satırı 4 ms'de, olaylar en çok 234 ms arayla. 30 sn takılma yeniden denemeyi tetikliyor. Bozuk imzalı akış reddediliyor, tek bayt indirilmiyor. |
 | **REL-0.5** | Rust'ta bsdiff türü delta, plandaki Python ölçümünü tutturuyor mu? | **Evet.** Zed düzeltme çifti tam indirmenin **%11,1**'i (sınır %15), haftalık çift **%38,3**'ü (sınır %45). Her dosyanın sha256'sı tutuyor. Deltadan kurulan imzalı macOS uygulaması `codesign --verify` ve `spctl`'den geçiyor. |
-| **REL-0.6** | Panik, segfault ve takılma üç işletim sisteminde süreç dışı minidump ile yakalanıyor mu? | **Kısmen.** macOS arm64 ve Linux arm64'te üçü de yakalandı, temizlendi, sembolleri çözüldü. **Windows x64 ve Windows arm64 çalıştırılamadı**, Sentry'de sembol çözme **denenmedi** (aşağıda "Yapılamayanlar"). |
+| **REL-0.6** | Panik, segfault ve takılma üç işletim sisteminde süreç dışı minidump ile yakalanıyor mu? | **Yakalama: evet, beş hedefte.** macOS arm64, Linux x64 ve arm64, Windows x64 ve **Windows arm64** (yedeğe gerek kalmadan). Sembolleri hepsinde çözüldü. **Eksik iki şey:** Windows arm64'te segfault dökümünde ev klasörü adı kaldı (düzeltildi, o hedefte yeniden doğrulanamadı) ve Sentry'de sembol çözme denenmedi. |
 
-**Öneri:** REL-0.4 ve REL-0.5 kapanabilir. REL-0.6 açık kalmalı: Windows koşusu ve Sentry adımı eksik. İkisi için de kod ve CI iş akışı hazır; eksik olan çalıştıracak yer.
+**Öneri:** REL-0.4 ve REL-0.5 kapanabilir. REL-0.6 açık kalmalı: Windows arm64'teki temizleme düzeltmesinin CI'da bir kez daha koşması ve Sentry adımı eksik. İlki için PR'daki iş akışını yeniden çalıştırmak yeter; ikincisi için bir Sentry hesabı gerekiyor.
 
 ## Ne yazıldı
 
@@ -31,8 +31,11 @@ Yerelde (macOS) `cargo test --release --workspace`: 27 test, hepsi geçti. `carg
 ## Ölçüm ortamı ve güvenilirlik
 
 - **Yerel makine** ölçüm boyunca aşırı yüklüydü: yük ortalaması 165–300, takasın 24 GB'ından 23 GB'ı dolu. Yereldeki **süre ölçümleri güvenilmez**. Bayt sayıları, boyutlar ve geçti/kaldı sonuçları yükten etkilenmez.
-- **Zed delta ölçümü** bu yüzden GitHub Actions'ta temiz bir makinede yapıldı (`ubuntu-24.04`, 2 vCPU, 7 GB). Yerelde 3+ GB isteyen süreç 35 dakikada bitmedi.
-- **GitHub Actions ikinci koşuda durdu:** "recent account payments have failed or your spending limit needs to be increased". Özel deponun dakikaları tükenmiş. İlk koşu derleme ve test hatalarını gösterdi; düzeltmelerden sonraki koşu hiç başlamadı. Windows sonuçlarının olmamasının sebebi budur.
+- **Zed delta ölçümü** bu yüzden GitHub Actions'ta temiz bir makinede yapıldı (`ubuntu-24.04`, 4 vCPU, 15 GB). Yerelde 3+ GB isteyen süreç 35 dakikada bitmedi.
+- **CI üç kez kesildi; sonuçlar tek bir tam koşudan geliyor.**
+  - Özel depoda (`faustian-v3`) ilk koşu derleme ve test hatalarını gösterdi; ikincisi "recent account payments have failed or your spending limit needs to be increased" ile hiç başlamadı.
+  - Çalışma sırasında v3, herkese açık `denizgolbas/faustian` deposunun `v3` dalına taşındı (PR #122). Orada commit `e19b699` için koşu **tamamlandı**: `wbs1te-spike` #51621750331 ve `wbs1te-delta-bench` #51621750354. Bu rapordaki Linux x64, Windows ve Zed sayıları o koşudandır.
+  - Sonraki iki commit'in (`185d18c`, `cd75e89`) koşuları başladıktan bir dakika sonra elle iptal edildi; aynı anda bütün `item/*` dallarının koşuları iptal ediliyordu ve v2.0.0-beta.22 sürüm işi çalışıyordu. Zorlanmadı. **`e19b699`'dan sonraki değişiklikler (aşağıda işaretli) yalnızca yerelde, macOS ve Linux arm64'te doğrulandı.**
 
 ## REL-0.4: sürdürülebilir güncelleyici
 
@@ -82,12 +85,12 @@ Disk alanı denetimi, `mirrors[]`, ölçülü ağ, iki pencere için kilit, dü�
 
 ### Ölçüm: Zed Linux x64 sürümleri
 
-Plandaki çiftler. Makine: GitHub Actions `ubuntu-24.04`, 2 vCPU, 7 GB. Ham çıktı `bench/rel05/`.
+Plandaki çiftler. Makine: GitHub Actions `ubuntu-24.04`, 4 vCPU, 15 GB (koşu #51621750354, commit `e19b699`). Ham çıktı `bench/rel05/`.
 
 | | Düzeltme: 1.29.2 → 1.29.3 | Haftalık: 1.32.0 → 1.33.0 |
 |---|---|---|
 | GitHub `tar.gz` | 91 505 000 | 99 311 926 |
-| Tam ağaç, zstd -19 | 71 281 751 | 76 997 802 |
+| Tam ağaç, zstd -19 | 71 281 741 | 76 997 797 |
 | **`bidiff` + zstd -19** | **7 934 464 (%11,1)** | **29 499 392 (%38,3)** |
 | `qbsdiff` (bzip2) | 8 889 856 (%12,5) | 31 438 848 (%40,8) |
 | Kabul sınırı | %15 | %45 |
@@ -97,18 +100,18 @@ Yüzdeler "tam ağaç, zstd -19" satırına göre (plandaki tabloyla aynı payda
 
 | | `bidiff` + zstd | `qbsdiff` |
 |---|---|---|
-| Üretim süresi (düzeltme / haftalık) | 118 sn / 167 sn | 32 sn / 51 sn |
+| Üretim süresi (düzeltme / haftalık) | 141 sn / 180 sn | 27 sn / 34 sn |
 | Üretimde tepe bellek | 1,62 GB / 1,69 GB | 1,41 GB / 1,52 GB |
-| Uygulama süresi | 0,50 sn / 0,86 sn | 1,61 sn / 3,84 sn |
+| Uygulama süresi | 0,64 sn / 0,87 sn | 1,82 sn / 4,06 sn |
 | Uygulamada tepe bellek | 467 MB / 518 MB | 248 MB / 279 MB |
-| Doğrulama (bütün ağacın sha256'sı) | 0,15 sn / 0,16 sn | 0,15 sn / 0,16 sn |
+| Doğrulama (bütün ağacın sha256'sı) | 0,17 sn / 0,16 sn | 0,21 sn / 0,16 sn |
 
 - Her iki çiftte ağaçta 27 girdi var (15 dosya, kalanı klasör ve sembolik bağ); 3 dosya yamalandı, 12 dosya aynen kaldı. Boyutun tamamına yakını tek dosya: `libexec/zed-editor` (233–250 MB).
 - Altı koşunun hepsinde hazırlık ağacı yeni sürümle birebir aynı çıktı (araç içi sha256 denetimi ve `diff -r`).
-- `bidiff`'in paralel ayarı (8 bölüm, 4 MiB tarama parçası) 2 vCPU'da işe yaramadı: 203 sn ve 592 sn, boyut aynı (%11,2 ve %38,2).
-- Plandaki "üretim 4 dakika, 3,6 GB" Rust'ta 2–3 dakika ve 1,7 GB.
+- `bidiff`'in paralel ayarı (8 bölüm, 4 MiB tarama parçası) 4 vCPU'da da işe yaramadı: 154 sn ve 290 sn, boyut aynı (%11,2 ve %38,2).
+- Plandaki "üretim 4 dakika, 3,6 GB" Rust'ta 2,5–3 dakika ve 1,7 GB.
+- Aynı ölçüm iki ayrı makinede (2 vCPU / 7 GB ve 4 vCPU / 15 GB) ve iki commit'te yapıldı; delta boyutları bayt bayt aynı çıktı.
 
-**Bir uyarı:** bu sayılar ilk commit'te (`23aa3fc`) ölçüldü. Sonra zstd penceresi girdiye göre boyutlandırıldı (aşağıda). CI kotası bittiği için Zed çifti yeniden ölçülemedi. Değişikliğin boyuta etkisi Maccy çiftinde ölçüldü: 3 715 584 → 3 716 096 bayt (+512 bayt).
 
 ### Ölçüm: imzalı macOS uygulaması
 
@@ -171,7 +174,19 @@ Temiz çıkışta (`crashy ok`) rapor oluşmuyor ve işleyici süreç kendiliği
 
 Bu, CI'daki `ubuntu-24.04` (x64) değil, aynı makinede bir Linux arm64 kapsayıcısıdır. Kapsayıcı `--cap-add=SYS_PTRACE --security-opt seccomp=unconfined` ile başlatıldı; işleyici süreç uygulamayı `ptrace` ile okur.
 
-**Windows x64 ve Windows arm64:** çalıştırılamadı. Bilinen tek şey: `wbs_crash` (yani `crash-handler`, `minidumper`, `minidump-writer`) GitHub'ın `windows-11-arm` makinesinde `aarch64-pc-windows-msvc` için **yerel olarak derlendi** (5 dk 26 sn) ve Windows x64'te de derlendi. Plan bu crate'lerin Windows arm64'ü listelemediğini söylüyordu; derleme engeli yok. **Çalışma anında yakalayıp yakalamadığı ölçülmedi**, bu yüzden "boşluk yok" denemez ve Sentry SDK yedeği de denenmedi.
+**Linux x64, Windows x64, Windows arm64 — GitHub Actions, commit `e19b699`** (koşu #51621750331; ham çıktı `bench/rel06/ci-*.e19b699.txt`):
+
+| Hedef | Panik | Segfault | Takılma |
+|---|---|---|---|
+| Linux x64 (`ubuntu-24.04`) | geçti | geçti: `SIGSEGV / SEGV_MAPERR`, 14 yer ezildi | geçti: `SIGALRM`, 2 iş parçacığı |
+| Windows x64 (`windows-2025`) | geçti | geçti: `EXCEPTION_ACCESS_VIOLATION_WRITE`, 4 iş parçacığı | geçti: 5 iş parçacığı |
+| **Windows arm64** (`windows-11-arm`) | geçti | **yakalandı ve sembolleri çözüldü; temizleme denetimi kaldı** | geçti: 5 iş parçacığı |
+
+"Geçti" = temizleme koşusu ve sembol koşusu, ikisi de. Sembol koşularının hepsinde yığında `crashy::crash_site` ya da `crashy::hang_site` adı çıktı (Windows'ta PDB'den).
+
+- **Windows arm64'te boşluk yok.** Plan `crash-handler`, `minidumper` ve `minidump-writer`'ın bu hedefi listelemediğini, gerekirse Sentry SDK'sının minidump kipine düşüleceğini söylüyordu. Üçü de `aarch64-pc-windows-msvc` için yerel olarak derlendi ve panik, segfault ve takılmayı yakaladı. **Yedek gerekmedi ve denenmedi.**
+- **Windows arm64'teki tek hata temizlemede:** segfault dökümünde `home-zz9test` (UTF-8) kaldı. Bu, aşağıdaki 2. bulgudaki yol parçacığı sorunudur. Düzeltme sonraki commit'te (`185d18c`); macOS'ta ve Linux arm64'te doğrulandı, **Windows arm64'te doğrulanamadı** (koşular iptal edildi).
+- `e19b699` koşusu, macOS için yazılan `ping()` düzeltmesinden (4. bulgu) de önceydi; Linux ve Windows'ta o olmadan da geçti.
 
 ### Bulgular
 
@@ -191,6 +206,8 @@ Bu, CI'daki `ubuntu-24.04` (x64) değil, aynı makinede bir Linux arm64 kapsayı
 | `bzip2-1.0.6` | `libbz2-rs-sys` | `qbsdiff` | `bidiff` seçilirse hayır |
 | `0BSD` | `yaxpeax-arch`, `yaxpeax-x86` | `minidump-processor` (yalnızca `wbs-dumpcheck` test aracı) | Hayır |
 
+**Güvenlik uyarısı:** `RUSTSEC-2026-0344` (`ruzstd` 0.7, açma bombası). Yalnızca `wbs-dumpcheck` test aracının zincirinde (`minidump-unwind` → `wholesym` → `object` 0.36); güncellenemiyor, çünkü `object` 0.36 `ruzstd ^0.7` istiyor. Araç yalnızca kendi ürettiği dökümleri okuyor. `deny.toml`'da gerekçesiyle yok sayıldı. **Ürün için sonuç:** denetleyici (ve `minidump-processor`) ürünün çökme crate'ine bağımlılık olarak girmemeli; denemede ikisi aynı crate'te.
+
 Ayrıca: rustls 0.23.49 `ring` sağlayıcısını **kullanımdan kalkmış** işaretliyor (kuantum sonrası anahtar değişimi yok). Yerine geçen `aws-lc-rs` OpenSSL lisansını getiriyor; o da izin listesinde yok. Deneme `ring`'de kaldı.
 
 ## Sahibin karar vermesi gerekenler
@@ -198,19 +215,17 @@ Ayrıca: rustls 0.23.49 `ring` sağlayıcısını **kullanımdan kalkmış** iş
 1. **`CDLA-Permissive-2.0` izin listesine girsin mi?** rustls ile kaçınılmaz. Öneri: evet; bu bir veri lisansı ve serbest.
 2. **TLS sağlayıcısı:** `ring` (kullanımdan kalkıyor, lisansı temiz) mı, `aws-lc-rs` (güncel, OpenSSL lisansı ister) mı? Öneri: `aws-lc-rs` ve OpenSSL lisansını listeye eklemek; ama bu bir politika kararı.
 3. **Delta crate'i:** öneri `bidiff` + zstd.
-4. **GitHub Actions kotası:** Windows ölçümü için ya kota ya da başka bir Windows makinesi gerekiyor.
+4. **CI önceliği:** `item/*` koşuları sürüm işi sırasında iptal ediliyor. Bu PR'ın iş akışı sürüm bittikten sonra bir kez yeniden çalıştırılmalı (Windows arm64 temizleme doğrulaması).
 5. **Sentry test projesi:** bir hesap ve DSN gerekiyor (aşağıda).
 
 ## Yapılamayanlar
 
 | Ne | Neden | Hazır olan |
 |---|---|---|
-| Windows x64 ve Windows arm64'te çökme yakalama | GitHub Actions "ödeme başarısız / harcama limiti" diyerek işleri başlatmadı. Yerelde Windows yok. | `.github/workflows/wbs1te-spike.yml` üç makinede `scripts/rel06-check.sh` çalıştırır; kota gelince PR'a boş bir itme yeter. |
-| Linux x64'te çökme yakalama | Aynı sebep. Linux arm64 yerel Docker'da ölçüldü. | Aynı iş akışı. |
+| Windows arm64'te temizleme düzeltmesinin doğrulanması | Düzeltmeyi içeren commit'lerin CI koşuları elle iptal edildi (sürüm işi önceliği). | PR #122'de `wbs1te-spike` iş akışını yeniden çalıştırmak yeter. |
 | Sentry'de sembol çözme | Bu oturumda Sentry bağlantısı yetkili değil; hesap ve DSN yok. Ücretli hizmet kullanılmadı. | Dökümler geçerli minidump; yerelde `minidump-processor` ile sembolleri çözülüyor. |
-| Windows arm64 için Sentry SDK yedeği | Önce boşluğun var olup olmadığı ölçülmeliydi; ölçülemedi. | — |
-| Zed çiftinin son commit'te yeniden ölçümü | CI kotası. | `.github/workflows/wbs1te-delta-bench.yml` |
-| `cargo clippy -D warnings` ve testlerin Linux x64 / Windows'ta koşusu | CI kotası. Yerelde (macOS) koştu. | Aynı iş akışı. |
+| Windows arm64 için Sentry SDK yedeği | Gerekmedi: stok crate'ler o hedefte çalışıyor. | — |
+| Son iki commit'in Linux x64 / Windows'ta test ve lint koşusu | Aynı iptal. `e19b699`'da testler Linux x64 ve Windows x64'te geçti; lint işi `cargo deny`'da kaldı (o zaman istisnalar yoktu), yani `fmt` ve `clippy` Linux'ta geçmişti. Son hâli yerelde (macOS) geçti. | Aynı iş akışı. |
 | `tc`/`pfctl` ile kısıtlama | `root` ister, bütün makineyi kısar. | Yerel vekil ile aynı ölçüm yapıldı. |
 
 ## Yeniden çalıştırma

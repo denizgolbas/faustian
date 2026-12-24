@@ -5,7 +5,7 @@ Ham çıktılar bu klasörde. Özet ve yorum: `../RAPOR.md`.
 ## Ortam
 
 - **Yerel makine:** macOS (Darwin 25.5), Apple silicon, 10 çekirdek, 32 GB. Ölçüm sırasında makine başka işlerle doluydu: yük ortalaması 165–300, takas alanının 24 GB'ından 23 GB'ı kullanımdaydı. Bu yüzden yereldeki **süreler güvenilmez**; boyutlar, bayt sayıları ve geçti/kaldı sonuçları yükten etkilenmez.
-- **CI makinesi (yalnızca REL-0.5 Zed ölçümü):** GitHub Actions `ubuntu-24.04`, 2 vCPU, 7 GB, x86_64. Koşu: `wbs1te-delta-bench` #51615507443, commit `23aa3fc`.
+- **CI makinesi:** GitHub Actions, herkese açık `denizgolbas/faustian` deposu, commit `e19b699`. Zed ölçümü: `ubuntu-24.04`, 4 vCPU, 15 GB (`wbs1te-delta-bench` #51621750354). Çökme denetimi: `ubuntu-24.04`, `windows-2025`, `windows-11-arm` (`wbs1te-spike` #51621750331).
 - **Bağlantı:** ölçüm günü 2,4–9,7 MB/s tepe hız (kısıtlamasız senaryolarda).
 
 ## rel04/ — sürdürülebilir güncelleyici
@@ -35,3 +35,4 @@ Alanlar: `t_ms` süreç başından beri milisaniye; `received` bu sürecin aldı
 
 - `*-scrub.macos-arm64.json`, `*-sym.macos-arm64.json`: `scripts/rel06-check.sh` içindeki `wbs-dumpcheck` özetleri (yerel macOS).
 - `*.linux-arm64.json`: aynı betik, yerel Docker içinde Linux arm64 (`rust:1` imajı).
+- `ci-*.e19b699.txt`: aynı betiğin CI'daki çıktısı (Linux x64, Windows x64, Windows arm64), commit `e19b699`. Windows arm64'teki `FAIL scrub` satırı sonraki commit'te düzeltilen sızıntıdır.
