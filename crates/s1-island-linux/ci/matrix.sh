@@ -45,7 +45,22 @@ if [ "${1:-}" = "--inner" ]; then
   }
   shot() { xwd -silent -id "$wid" 2>/dev/null | convert xwd:- "$1" 2>/dev/null; }
   no_errors() { ! grep -Eiq 'BadWindow|BadDrawable|X Window System error|Gdk-ERROR|panicked' "$out/stderr.txt"; }
-  last_resize_is() { grep '"t":"resize"' "$log" | tail -1 | grep -q "\"h\":$2,\"t\":\"resize\",\"w\":$1"; }
+  last_resize_is() {
+    local last; last=$(grep '"t":"resize"' "$log" | tail -1)
+    grep -q "\"w\":$1[,}]" <<<"$last" && grep -q "\"h\":$2[,}]" <<<"$last"
+  }
+  viewable() { xwininfo -id "$wid" 2>/dev/null | grep -q 'Map State: IsViewable'; }
+  # Under a window manager the app window gets a frame as parent; wait for that before input.
+  managed() { [ "$session" = x11-bare ] || ! xwininfo -tree -id "$wid" 2>/dev/null | grep -q 'Parent window id: .*(the root window)'; }
+  wait_for() { local n="$1"; shift; for _ in $(seq 1 $((n * 10))); do "$@" && return 0; sleep 0.1; done; return 1; }
+  diag() {
+    {
+      echo "--- $1"
+      xdotool getmouselocation 2>&1
+      xprop -root _NET_ACTIVE_WINDOW _NET_CLIENT_LIST 2>&1
+      xwininfo -id "$wid" 2>&1 | grep -E 'Absolute|Width|Height|Map State'
+    } >>"$out/diag.txt"
+  }
 
   {
     echo "session=$session DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-}"
@@ -64,9 +79,16 @@ if [ "${1:-}" = "--inner" ]; then
   check "CSP header blocked the inline script"       grep -q '"inlineRan":false' "$log"
   check "host → page → host ping"                    wait_count '"event":"ping_rtt"' 1 10
 
-  wid=$(xdotool search --name '^Faustian ada denemesi$' 2>/dev/null | head -1)
-  check "window found by title" [ -n "$wid" ]
+  # The app logs its own X window id. Searching by title is wrong under mutter: its frame
+  # window carries the same title.
+  wid=$(grep '"event":"island_create"' "$log" | grep -o '"xid":[0-9]*' | cut -d: -f2)
+  check "app logged its X window id" [ -n "$wid" ]
+  check "window is viewable"                wait_for 10 viewable
+  check "window manager manages the window" wait_for 10 managed
+  [ "$session" = x11-bare ] || xdotool windowactivate "$wid" 2>>"$out/diag.txt"
   xwininfo -tree -id "$wid" >"$out/xtree.txt" 2>&1
+  xwininfo -root -tree >"$out/xtree-root.txt" 2>&1
+  diag "before input"
   check "island is a 900x560 child at +0+40" grep -Eq '900x560\+0\+40' "$out/xtree.txt"
 
   sleep 1
@@ -86,6 +108,7 @@ if [ "${1:-}" = "--inner" ]; then
   check "typing reaches the island field" wait_count '"value":"merhaba"' 1 5
   xdotool mousemove --window "$wid" 68 20 click 1
   check "native button still works after island focus" wait_count '"event":"native_click"' 2 5
+  diag "after input"
 
   # Resize: the island must follow the window. Each step waits for the page to report the new size.
   n=$(count '"event":"resize_lag"')
