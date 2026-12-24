@@ -33,7 +33,7 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
 | u1, u2, u3 | GitHub Actions Ubuntu 24.04 / 22.04 (x64) | Azure bulut NAT'ı |
 | arm | GitHub Actions Ubuntu 24.04 arm64 | Azure bulut NAT'ı |
 | w1, w2 | GitHub Actions Windows 2025 / 2022 | Azure, Windows güvenlik duvarı açık |
-| mac | Sahibin Mac'i | Ev/ofis internet NAT'ı (Türkiye) |
+| mac | Sahibin Mac'i | Ev/ofis internet NAT'ı (bulut düğümlerinden uzak bir ülkede) |
 | dock | Aynı Mac'te Docker Desktop kabı | Mac NAT'ının arkasında ikinci, kullanıcı alanı NAT'ı; "zor NAT" (hedefe göre değişen eşleme) |
 
 **Yöntem:**
@@ -62,9 +62,9 @@ Kimlik anahtarları denemeye özel ve atılabilir: `SHA-256(tohum)`'dan türetil
 
 - Bütün bağlantılar **önce röleden** başladı, sonra delik açmayla doğrudana geçti. Kullanıcı ilk mesajı röle üstünden, yaklaşık 0,4 sn'de gönderebilir.
 - **Doğrudan yol bulunamayan 7 çiftin hepsi `dock`'tu.** Docker Desktop'ın NAT'ı hedefe göre değişen eşleme yapıyor ("zor NAT"). iroh bu çiftlerde rölede kaldı. Bağlantı kopmadı ama RTT 200–465 ms'ydi.
-- Mac (ev NAT'ı) ↔ bulut: 5/5 çift doğrudan, geçiş 485–734 ms, RTT p50 doğrudan 157–217 ms, rölede 197–311 ms. Mac'in uzaklığı (Türkiye → ABD Azure) RTT'nin çoğunu açıklıyor.
+- Mac (ev NAT'ı) ↔ bulut: 5/5 çift doğrudan, geçiş 485–734 ms, RTT p50 doğrudan 157–217 ms, rölede 197–311 ms. Mac'in ABD'deki bulut düğümlerine uzaklığı RTT'nin çoğunu açıklıyor.
 - Bulut ↔ bulut RTT p50 (aynı aramada her iki yol ölçüldüyse): doğrudan 24 ms, röle 58 ms (ortanca). Röle, aynı aramadaki doğrudan yola göre ortanca +32 ms ekledi (2. turda +44 ms).
-- `use1`/`usw1` röleleri seçildi. Mac'in Avrupa rölesi (`euc1`) yerine ABD doğuyu seçmesi ilginç. Röle gecikmelerini BAG-22'de kaydetmek gerekir.
+- Düğümler yalnız `use1`/`usw1` rölelerini seçti; `euc1` ve `aps1` hiç seçilmedi. Mac'in gerçekten en yakın röleyi seçip seçmediği doğrulanmadı. BAG-22'de röle gecikmeleri de kaydedilmeli.
 
 ### 3.2 Geçiş boşluğu
 
