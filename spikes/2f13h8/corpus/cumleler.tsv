@@ -1,0 +1,201 @@
+id	intent	slot	text
+c001	yes		evet
+c002	yes		onayla
+c003	yes		izin ver
+c004	yes		evet onayla
+c005	yes		evet izin ver
+c006	yes		onaylıyorum
+c007	yes		olur
+c008	yes		tamam ver
+c009	yes		kabul
+c010	yes		evet yap
+c011	yes		ver gitsin
+c012	yes		tamam onayla
+c013	yes		kabul ediyorum
+c014	yes		evet lütfen
+c015	yes		onayla lütfen
+c016	yes		izin ver gitsin
+c017	yes		evet evet
+c018	yes		yap
+c019	yes		evet ver
+c020	yes		onayladım
+c021	no		hayır
+c022	no		reddet
+c023	no		olmaz
+c024	no		istemiyorum
+c025	no		hayır reddet
+c026	no		izin verme
+c027	no		yapma
+c028	no		reddediyorum
+c029	no		hayır yapma
+c030	no		verme
+c031	no		hayır olmaz
+c032	no		reddet lütfen
+c033	no		hayır hayır
+c034	no		olmaz reddet
+c035	no		hayır istemiyorum
+c036	no		yok
+c037	later		sonra
+c038	later		sonra sor
+c039	later		daha sonra
+c040	later		sonraya bırak
+c041	later		şimdi değil
+c042	later		bekle
+c043	later		sonra bak
+c044	later		daha sonra sor
+c045	later		sonra söyle
+c046	later		beklesin
+c047	later		şimdi değil sonra
+c048	later		sonraya bırak lütfen
+c049	repeat		tekrar
+c050	repeat		tekrarla
+c051	repeat		tekrar et
+c052	repeat		bir daha söyle
+c053	repeat		ne dedin
+c054	repeat		anlamadım
+c055	repeat		duyamadım
+c056	repeat		tekrar söyler misin
+c057	repeat		son soruyu tekrar sor
+c058	repeat		bir daha sor
+c059	repeat		efendim
+c060	repeat		pardon
+c061	repeat		tekrar söyle
+c062	repeat		bir daha söyler misin
+c063	repeat		tekrar sor
+c064	repeat		duymadım
+c065	slower		yavaş söyle
+c066	slower		daha yavaş
+c067	slower		yavaş
+c068	slower		yavaşça
+c069	shorter		kısaca
+c070	shorter		kısa söyle
+c071	shorter		kısaca söyle
+c072	shorter		daha kısa
+c073	available		şimdi müsaitim
+c074	available		müsaitim
+c075	available		döndüm
+c076	available		hazırım
+c077	available		neler bekliyor
+c078	available		ne bekliyor
+c079	available		şimdi sor
+c080	available		bekleyenleri sor
+c081	stop		sus
+c082	stop		dur
+c083	stop		sessiz ol
+c084	stop		yeter
+c085	stop		kes
+c086	stop		sus lütfen
+c087	stop		tamam dur
+c088	stop		sessiz
+c089	unclear		evet ama sonra
+c090	unclear		olur mu
+c091	unclear		evet yok hayır
+c092	unclear		tamam tamam
+c093	send	Hasan|testleri de yazsın	Hasan'a söyle testleri de yazsın
+c094	send	Ayşe|giriş sayfasını bitirince haber versin	Ayşe'ye söyle giriş sayfasını bitirince haber versin
+c095	send	Cemal|önce lint hatalarını düzeltsin	Cemal'e söyle önce lint hatalarını düzeltsin
+c096	send	Ece|tablo adı users olsun	Ece'ye söyle tablo adı users olsun
+c097	send	Recep|bu dalı main ile birleştirmesin	Recep'e söyle bu dalı main ile birleştirmesin
+c098	send	Osman|testleri bir daha koşsun	Osman'a söyle testleri bir daha koşsun
+c099	send	Hasan|README dosyasını güncellesin	Hasan'a yaz README dosyasını güncellesin
+c100	send	Ayşe|hata mesajlarını Türkçe yapsın	Ayşe'ye yaz hata mesajlarını Türkçe yapsın
+c101	send	Cemal|bekleme süresini beş saniyeye çıkarsın	Cemal'e söyle bekleme süresini beş saniyeye çıkarsın
+c102	send	Ece|giriş düğmesini sağa alsın	Ece'ye söyle giriş düğmesini sağa alsın
+c103	send	Recep|log satırlarını azaltsın	Recep'e yaz log satırlarını azaltsın
+c104	send	Osman|commit mesajını kısaltsın	Osman'a söyle commit mesajını kısaltsın
+c105	read	Hasan	Hasan ne yapıyor
+c106	read	Ayşe	Ayşe ne yapıyor
+c107	read	Cemal	Cemal ne durumda
+c108	read	Ece	Ece ne yapıyor
+c109	read	Recep	Recep ne durumda
+c110	read	Osman	Osman ne yapıyor
+c111	read	Hasan	Hasan'ın durumu ne
+c112	read	Ayşe	Ayşe'nin durumu ne
+c113	start	web	web projesinde yeni ajan aç giriş sayfasını yapsın
+c114	start	mobil	mobil projesinde yeni ajan aç bildirimleri düzeltsin
+c115	start	api	api projesinde yeni ajan aç testleri yazsın
+c116	start	web	web projesinde yeni ajan başlat
+c117	start	mobil	mobil projesinde yeni ajan başlat
+c118	start	api	api projesinde yeni ajan aç
+c119	start	web	web projesinde bir ajan aç belgeleri yazsın
+c120	start	mobil	mobil projesinde bir ajan aç
+c121	stopagent	Hasan	Hasan'ı durdur
+c122	stopagent	Ayşe	Ayşe'yi durdur
+c123	stopagent	Cemal	Cemal'i durdur
+c124	stopagent	Recep	Recep'i durdur
+c125	sleepagent	Ece	Ece'yi uyut
+c126	sleepagent	Osman	Osman'ı uyut
+c127	sleepagent	Hasan	Hasan'ı uyut
+c128	wakeagent	Ayşe	Ayşe'yi uyandır
+c129	wakeagent	Cemal	Cemal'i uyandır
+c130	wakeagent	Osman	Osman'ı uyandır
+c131	brief		özetle
+c132	brief		ne oldu
+c133	brief		neler oldu
+c134	brief		durumu özetle
+c135	brief		son durumu özetle
+c136	brief		ben yokken ne oldu
+c137	brief		bana özet geç
+c138	brief		ne oldu son yarım saatte
+c139	lasterror		son hatayı oku
+c140	lasterror		hata ne
+c141	lasterror		son hatayı söyle
+c142	lasterror		hatayı oku
+c143	lasterror		son hata neydi
+c144	lasterror		hangi hata çıktı
+c145	accept		değişiklikleri kabul et
+c146	accept		değişiklikleri onayla
+c147	accept		değişiklikleri al
+c148	accept		bütün değişiklikleri kabul et
+c149	accept		farkı kabul et
+c150	accept		değişiklikleri kabul ediyorum
+c151	commit		commit at
+c152	commit		commit'le
+c153	commit		bir commit at
+c154	commit		değişiklikleri commit'le
+c155	commit		commit yap
+c156	commit		şimdi commit at
+c157	push		push'la
+c158	push		push et
+c159	push		dalı push'la
+c160	push		uzak depoya push'la
+c161	push		şimdi push'la
+c162	push		push yap
+c163	pr		PR aç
+c164	pr		pull request aç
+c165	pr		bir PR aç
+c166	pr		pull request oluştur
+c167	pr		PR oluştur
+c168	pr		şimdi PR aç
+c169	merge		main'e merge et
+c170	merge		ana dala merge et
+c171	merge		main'e birleştir
+c172	merge		merge et
+c173	merge		ana dala birleştir
+c174	merge		bu dalı main'e merge et
+c175	release		sürüm çıkar
+c176	release		release al
+c177	release		yeni sürüm çıkar
+c178	release		sürüm yayınla
+c179	itemadd	çıkış düğmesi	madde ekle çıkış düğmesi
+c180	itemadd	karanlık tema	madde ekle karanlık tema
+c181	itemadd	şifre sıfırlama	madde ekle şifre sıfırlama
+c182	itemdone	12	madde 12 bitti
+c183	itemdone	7	madde 7 bitti
+c184	itemdone	3	madde 3 tamam
+c185	focus	Hasan	Hasan'a odaklan
+c186	focus	Ayşe	Ayşe'ye odaklan
+c187	focus	Recep	Recep'e odaklan
+c188	unfocus		odaktan çık
+c189	attention	busy	kalabalıktayım
+c190	attention	busy	meşgulüm
+c191	attention	dnd	sessiz ol bir saat
+c192	attention	busy	toplantıdayım
+c193	help		ne diyebilirim
+c194	help		neler diyebilirim
+c195	help		yardım
+c196	help		hangi komutlar var
+c197	allyes		hepsine evet
+c198	allyes		hepsini onayla
+c199	autoapprove		bu sohbette hep izin ver
+c200	autoapprove		bu sohbette hep onayla
