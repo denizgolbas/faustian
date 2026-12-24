@@ -68,8 +68,11 @@ function Remove-Quiet([string] $path) {
 }
 
 # Everything a run may have written, in the real profile and in the package's private copy.
-function Reset-State {
+# -Fresh also removes the whole npm and Python folders, so the tools must create them (as on a new
+# account). MSIX treats writes into a folder that already exists outside the package differently.
+function Reset-State([switch] $Fresh) {
   foreach ($root in @($env:APPDATA, $privateRoaming)) {
+    if ($Fresh) { Remove-Quiet (Join-Path $root 'npm'); Remove-Quiet (Join-Path $root 'Python') }
     Remove-Quiet (Join-Path $root 'npm\node_modules\cowsay')
     Get-ChildItem (Join-Path $root 'npm') -Filter 'cowsay*' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     Get-ChildItem (Join-Path $root 'npm') -Filter 'cowthink*' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -104,10 +107,12 @@ function Where-Landed([string] $relative) {
   [ordered]@{ real = $real; private = $private }
 }
 
-function Invoke-Run([string] $policy, [string] $transport) {
-  $tag = "$policy$transport"
+function Invoke-Run([string] $policy, [string] $transport, [string] $fresh) {
+  $tag = "$policy$transport$fresh"
   $dir = Join-Path $Out $tag
-  Reset-State
+  $existedBefore = [ordered]@{}
+  Reset-State -Fresh:($fresh -eq 'fresh')
+  foreach ($f in 'npm', 'Python', 'GitHub CLI') { $existedBefore[$f] = Test-Path (Join-Path $env:APPDATA $f) }
   Write-Host "::group::run $policy / $transport"
   $started = Get-Date
   & $alias launch $policy $transport $tag $dir | Out-Host
@@ -129,6 +134,8 @@ function Invoke-Run([string] $policy, [string] $transport) {
   $run = [ordered]@{
     policy     = $policy
     transport  = $transport
+    fresh      = ($fresh -eq 'fresh')
+    existedBefore = $existedBefore
     tag        = $tag
     launchExit = $launchExit
     seconds    = $seconds
@@ -150,11 +157,12 @@ function Invoke-Run([string] $policy, [string] $transport) {
 
 $runs = @()
 $matrix = @(@('enable', 'direct'), @('enable', 'conpty'), @('none', 'direct'), @('none', 'conpty'), @('disable', 'direct'), @('disable', 'conpty'),
-  @('override', 'conpty'), @('none', 'attr-inside'), @('none', 'attr-disable'), @('none', 'attr-override'), @('enable', 'attr-inside'))
+  @('override', 'conpty'), @('none', 'attr-inside'), @('none', 'attr-disable'), @('none', 'attr-override'), @('enable', 'attr-inside'),
+  @('enable', 'direct', 'fresh'), @('enable', 'conpty', 'fresh'), @('none', 'direct', 'fresh'), @('none', 'attr-inside', 'fresh'), @('disable', 'direct', 'fresh'))
 foreach ($r in $matrix) {
-  $runs += , (Invoke-Run $r[0] $r[1])
+  $runs += , (Invoke-Run $r[0] $r[1] $(if ($r.Count -gt 2) { $r[2] } else { '' }))
 }
-function Get-Run([string] $policy, [string] $transport) { $runs | Where-Object { $_.policy -eq $policy -and $_.transport -eq $transport } }
+function Get-Run([string] $policy, [string] $transport, [switch] $Fresh) { $runs | Where-Object { $_.policy -eq $policy -and $_.transport -eq $transport -and $_.fresh -eq [bool]$Fresh } }
 
 # A reference from Windows itself: Invoke-CommandInDesktopPackage starts a command "in the package".
 # With -PreventBreakaway the command should stay inside; without it, an exe outside the package may leave.
@@ -198,7 +206,12 @@ if ($UpdateMsix) {
   $alive = [ordered]@{}
   foreach ($x in $beats) { $alive[$x] = [bool]($b[$x] -gt $a[$x]) }
   $pkgNow = Get-AppxPackage -Name $PackageName
-  $aliasAfter = & $alias version
+  # Right after a forced update the alias may still be locked for a moment.
+  $aliasAfter = $null
+  foreach ($i in 1..10) {
+    try { $aliasAfter = & $alias version 2>&1; if ($LASTEXITCODE -eq 0) { break } } catch { $aliasAfter = "error: $($_.Exception.Message)" }
+    Start-Sleep -Seconds 2
+  }
   $update = [ordered]@{
     ran                 = $true
     beatsBeforeUpdate   = $before
@@ -219,21 +232,22 @@ if ($UpdateMsix) {
 }
 
 $wack = 'not run'
-if ($WackReport -and (Test-Path $WackReport)) { [xml]$w = Get-Content $WackReport; $wack = [string]$w.REPORT.OVERALL_RESULT }
+if ($WackReport -and (Test-Path $WackReport)) { [xml]$wackXml = Get-Content $WackReport; $wack = [string]$wackXml.REPORT.OVERALL_RESULT }
 
 # The eight checks. "pass" needs the write in the real profile with ENABLE on the hub, and NOT there in
 # the control (none/attr-inside: the same command kept inside the package). A control that also lands
 # in the real profile would mean the check proves nothing. "defaultReal": the hub with no flag at all.
-$control = Get-Run 'none' 'attr-inside'
+# Judged on the "fresh" runs, where npm and Python have to create their folders.
+$control = Get-Run 'none' 'attr-inside' -Fresh
 function Judge([string] $transport, [scriptblock] $real) {
-  $e = & $real (Get-Run 'enable' $transport)
-  $d = & $real (Get-Run 'none' $transport)
+  $e = & $real (Get-Run 'enable' $transport -Fresh)
+  $d = & $real (Get-Run 'none' 'direct' -Fresh)
   $n = & $real $control
   [ordered]@{ enableReal = [bool]$e; defaultReal = [bool]$d; controlReal = [bool]$n; pass = [bool]($e -and -not $n) }
 }
 $checks = [ordered]@{}
 foreach ($t in 'direct', 'conpty') {
-  $e = Get-Run 'enable' $t
+  $e = Get-Run 'enable' $t -Fresh
   $checks[$t] = [ordered]@{
     '1 npm i -g -> real %APPDATA%\npm'              = Judge $t { param($r) $r.npm.real }
     '2 pip install --user -> real %APPDATA%\Python' = Judge $t { param($r) $r.pip.real }
@@ -276,22 +290,24 @@ $result = [ordered]@{
 [System.IO.File]::WriteAllText((Join-Path $Out 'results.json'), ($result | ConvertTo-Json -Depth 8))
 
 $md = @("## S9 breakaway checks: $Arch", '', "- OS: $($result.os)", "- Package: ``$($pkg.PackageFullName)``", "- WACK: $wack", "- Ran as: $($runner.user), administrator: $($runner.admin), integrity: $($runner.integrity)", '')
-$md += '| transport | check | ENABLE on the hub: real | no flag: real | control (kept inside): real | pass |'
+$md += 'Fresh runs (npm and Python folders removed first; gh keeps its folder, which holds the sign-in):'
+$md += ''
+$md += '| transport | check | ENABLE on the hub: real | no flag (direct): real | control (kept inside): real | pass |'
 $md += '|---|---|---|---|---|---|'
 foreach ($t in $checks.Keys) { foreach ($c in $checks[$t].Keys) { $v = $checks[$t][$c]; $md += "| $t | $c | $($v.enableReal) | $($v.defaultReal) | $($v.controlReal) | $($v.pass) |" } }
 $md += ''
 $md += 'Tool writes per run (real/private):'
 $md += ''
-$md += '| run (hub policy/transport) | npm | pip | setx real | gh write | exits |'
-$md += '|---|---|---|---|---|---|'
+$md += '| run (hub policy/transport) | npm, Python folders existed | npm | pip | setx real | gh write | failed exits |'
+$md += '|---|---|---|---|---|---|---|'
 foreach ($r in $runs) {
-  $ex = ($r.exits.Keys | ForEach-Object { "$_=$($r.exits[$_])" }) -join ' '
-  $md += "| $($r.policy)/$($r.transport) | $($r.npm.real)/$($r.npm.private) | $($r.pip.real)/$($r.pip.private) | $($r.setx.real) | $($r.ghWrite.real)/$($r.ghWrite.private) | $ex |"
+  $ex = ($r.exits.Keys | Where-Object { $r.exits[$_] -ne 0 } | ForEach-Object { "$_=$($r.exits[$_])" }) -join ' '
+  $md += "| $($r.tag) | $($r.existedBefore.npm), $($r.existedBefore.Python) | $($r.npm.real)/$($r.npm.private) | $($r.pip.real)/$($r.pip.private) | $($r.setx.real) | $($r.ghWrite.real)/$($r.ghWrite.private) | $ex |"
 }
 $md += ''
 $md += 'Probes: `P` has package identity, `-` none; then the file write and the HKCU write: `R` real profile, `V` virtualized.'
 $md += ''
-$md += '| probe | ' + (($runs | ForEach-Object { "$($_.policy)/$($_.transport)" }) -join ' | ') + ' |'
+$md += '| probe | ' + (($runs | ForEach-Object { $_.tag }) -join ' | ') + ' |'
 $md += '|---|' + ('---|' * $runs.Count)
 foreach ($w in $probes) { $md += "| $w | " + (($runs | ForEach-Object { Format-Probe $_.who[$w] }) -join ' | ') + ' |' }
 $md += ''
