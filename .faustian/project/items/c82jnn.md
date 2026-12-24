@@ -3,14 +3,14 @@ id: c82jnn
 parent: nyy0ch
 order: z
 title: "Çoklu imleç: 10 ve 100 imleçte tek işlemle yazma, ölçüm"
-status: todo
+status: running
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k]
+owner: agent Uykucu Bekir
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T19:57:36Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto
