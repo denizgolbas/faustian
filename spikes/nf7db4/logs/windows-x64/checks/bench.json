@@ -1,0 +1,39 @@
+{
+  "when": "2026-12-24T19:38:10.707Z",
+  "load": [
+    0,
+    0,
+    0
+  ],
+  "platform": "win32 x64",
+  "cpus": 4,
+  "rust": {
+    "--version": {
+      "runs": 50,
+      "min": 4.18,
+      "median": 4.38,
+      "p90": 4.64,
+      "max": 5.1
+    },
+    "status --json": {
+      "runs": 50,
+      "min": 5.2,
+      "median": 5.55,
+      "p90": 6.59,
+      "max": 8.67
+    },
+    "chats --json": {
+      "runs": 50,
+      "min": 5.01,
+      "median": 5.37,
+      "p90": 6.42,
+      "max": 7.23
+    }
+  },
+  "v2": {},
+  "load_after": [
+    0,
+    0,
+    0
+  ]
+}

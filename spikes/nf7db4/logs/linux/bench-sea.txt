@@ -1,0 +1,5 @@
+rust  --version      {"runs":100,"min":1.26,"median":1.32,"p90":1.42,"max":1.94}
+rust  status --json  {"runs":100,"min":1.71,"median":1.87,"p90":2.01,"max":3.32}
+rust  chats --json   {"runs":100,"min":1.59,"median":1.73,"p90":1.85,"max":2.07}
+v2 js --version      {"runs":100,"min":37.7,"median":42.3,"p90":44.35,"max":46.65}
+v2 js chats --json   {"runs":100,"min":42.22,"median":45.67,"p90":48.7,"max":64.41}
