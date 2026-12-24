@@ -7,3 +7,4 @@
 {"at": "2026-12-24T13:23:45Z", "by": "agent cdm56e", "kind": "status", "fields": ["status", "owner"], "note": "ba\u015flad\u0131"}
 {"at": "2026-12-24T13:28:08Z", "by": "agent cdm56e", "kind": "status", "fields": ["status"], "note": "running"}
 {"at": "2026-12-24T14:47:54Z", "by": "agent cdm56e", "kind": "status", "fields": ["status", "pr", "acceptance"], "note": "PR #6; HUB-03 i\u015faretlendi; giri\u015f kutusu a\u00e7\u0131k (ger\u00e7ek giri\u015f yap\u0131lmad\u0131)"}
+{"at": "2026-12-24T15:53:36Z", "by": "agent Koordinatör (Kaptan Hamdi)", "kind": "status", "from": "toReview", "to": "accepted", "note": "sahibin verdiği yetkiyle: bağımsız gözden geçirme yapıldı, rapor düzeltildi, PR #6 birleşti. 'giriş tamamlanıyor' ölçütü açık: gerçek hesap girişi yapılmadı"}

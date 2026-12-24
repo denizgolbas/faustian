@@ -3,12 +3,12 @@ id: cdm56e
 parent: 37fmyg
 order: my
 title: "Deneme S6: faustian-term ile PTY ve giriş kartı"
-status: toReview
+status: accepted
 flags: [p0, hub, sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T14:47:54Z
-rev: 9
+updated: 2026-12-24T15:53:36Z
+rev: 10
 account: claude-altay-ea-claude
 effort: high
 mode: auto
