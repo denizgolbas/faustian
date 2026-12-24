@@ -423,3 +423,10 @@ Aralığın çoğu editörün kapsamından (R1) ve web adalarının belleğinden
 Kaynaklar: `plan/01` … `plan/10` ve 2. tur dosyaları `plan/11-cli-deep.md`, `plan/04-editor-core-deep.md`, `plan/05-agents-terminal-hub-deep.md`, `plan/03-ui-stack-deep.md`, `plan/08-platforms-release-deep.md`, `plan/12-round2-decisions.md` (her dosya kendi kaynaklarını ve okuduğu v2 dosyalarını listeler); kabuk varsayılanı için v2 PR #79 (koordinatörün bildirdiği).
 
 > Sahibin kararları: `plan/13-sahip-kararlari.md` (45 soru karara bağlandı).
+
+> **Tartışma sonucu / Debate outcome** (24 Aralık 2026): Rahatlık ve güvenlik ekiplerinin tartışmasından sonra bazı kararlar değişti. Gerekçe: `plan/tartisma/hakem-karari.md`; son liste: `plan/13-sahip-kararlari.md`. Bu belgenin metni değiştirilmedi; şu noktalarda hakem kararı geçerlidir:
+> - Fark indirme (delta) GA'dan sonra (§5 emek özetindeki "kesilebilecekler" uygulandı).
+> - Homebrew ve winget 3.0'dan sonra; G3'te yalnız apt kurulumu aranır (§5 P3, §11). WPE denemesi de 3.0'dan sonra.
+> - Yayın için önce geçici bulut Mac; Mac mini yalnız P0 ölçümü kötüyse (§7 soru 68, R19).
+> - Çökme raporları Preview ve nightly dahil varsayılan kapalı, ilk çökmede bir kez sorulur (§7 soru 30).
+> - `faustian changes record` P3'te. Hub ajanı süreç ağacıyla tanır (P1, varsayılan açık). Preview yalnız sahibin imzalı etiketiyle, Preview ve Stable anahtarları ayrı.

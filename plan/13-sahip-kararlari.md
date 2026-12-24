@@ -1,30 +1,80 @@
-# Sahibin kararları (24 Aralık 2026)
+# Sahibin kararları (24 Aralık 2026, tartışmadan sonra son hali)
 
 Sahip, 45 sorunun hepsini koordinatöre bıraktı. Ölçüt: **sahibin rahatı ve güvenliği.**
-Sorular: `12-kararlar-sorular-tr.md`. Aşağıda yazmayan her soruda **önerilen yanıt kabul edildi.**
+Sorular: `12-kararlar-sorular-tr.md`. Tartışma ve hakem kararı: `tartisma/hakem-karari.md`.
+Aşağıda yazmayan her soruda **önerilen yanıt kabul edildi.**
+
+**Temel kural:** Sahibe hiçbir şey sormayan önlem her zaman kazanır. Soru yalnız nadir ve tehlikeli işlerde, bir kez sorulur.
+
+## Tartışmadan sonra değişenler
+
+- **3:** Hub ajanı ortam değişkeniyle değil süreç ağacıyla tanır. P1'de, varsayılan açık. Ajan "terminal" kılığına giremez.
+- **15:** Proje başına "otomatik kabul" düğmesi eklendi. Hassas dosyalar yine bekler. Açarken soru yok.
+- **16:** Ajan turu sürerken yazarı bilinmeyen değişiklikler tek bir işaretli satırda toplanır; hassas dosyalar her zaman bekler.
+- **20:** `changes record` M1'den P3'e.
+- **21:** Güncelleme tur bitince sessizce kurulur; yalnız rozet. Ana sürüm geçişi yine sorulur.
+- **27:** Başarılı yeniden deneme bildirim göndermez; başarısızlar tek toplu bildirim.
+- **29, 33:** Web görünümüne sıkı güvenlik; ekran görüntüsü izni projede hatırlanabilir ama yalnız Faustian penceresinden, diğer sohbetler bulanık.
+- **37:** Mac mini hemen alınmaz. Önce geçici bulut Mac.
+- **38:** Delta güncelleme GA'dan sonraya.
+- **41:** "Varsayılan kapalı" kuralı Preview ve nightly için de geçerli.
+- **2, 30, 44:** Homebrew, winget ve WPE denemesi 3.0'dan sonraya. Preview yalnız sahibin imzalı etiketiyle çıkar.
+- **Yeni:** ajanlar arası yetki yükseltme kuralı, hassas dosya listesi, kayıp telefon önlemleri, ayrı tarayıcı profili, temiz loglar.
 
 ## Önerilenden farklı verilen kararlar
 
-| No | Konu | Karar | Neden |
-|---|---|---|---|
-| 41 | Çökme raporları (Sentry) | **Varsayılan kapalı.** İlk çökmede bir kez sorulur ("gönderilsin mi?"). Bellek dökümü hiçbir zaman kendiliğinden gitmez. Temizleme (ev klasörü, jetonlar, sohbet metni) aynen kalır. | Güvenlik: yığın izleri üçüncü bir tarafa sahip istemeden gitmesin. |
-| 22 | `faustiand` açılışta başlasın mı | Varsayılan kapalı kalır, ama **ilk telefon eşlenince bir kez sorulur**: "Uygulama kapalıyken de telefon bildirimleri gelsin mi?" | Rahat: telefon çok kullanılıyor; tek soru, sonra hiç sormaz. |
-| 3 | Terminal komutları için ek onay | Varsayılan **"hiç sorma"** (önerilenle aynı) — ama ajanlardan gelen (`FAUSTIAN_CHAT` taşıyan) komutlar her zaman ajan kurallarına tabi. | Rahat + güvenlik: sahibi rahatsız etme, ajanı sahip yerine geçirme. |
-| 45 | v2 güncelleyicisine ilerleme ve sürdürme (V2G-5) | **Yapıldı** (v2 PR #97, beta.21). | — |
+| No | Konu | Karar |
+|---|---|---|
+| 2 | Pencere olmadan çalışan sürüm | Tarball ve konteyner P2'de, apt P3'te. Homebrew ve winget 3.0'dan sonra. |
+| 3 | Terminal komutları için ek onay | Varsayılan **"hiç sorma"**. Ajan süreç ağacından tanınır (Linux cgroup, Windows Job nesnesi, macOS ata zinciri); ajan komutları her zaman ajan kurallarına uyar. |
+| 15 | Ajanlar inceleme kararı veremez | Aynen kalır. Sohbet başına yetki yalnız o sohbetin değişikliklerini kapsar ve sohbet kapanınca düşer. Proje başına **otomatik kabul**: hassas dosyalar bekler, üst çubukta "otomatik kabul açık" işareti, her şey defterde kalır ve geri alınır. Ayarı yalnız sahip değiştirir. |
+| 16 | Dış değişiklikler | Ajan çalışmıyorken sessizce kabul. Ajanın süreç ağacından gelen yazmalar normal incelemeye girer. Tur sırasındaki bilinmeyen değişiklikler (`.gitignore` ve bilinen araçlar hariç) kabul edilmiş ama işaretli olarak tek satırda: "ajan çalışırken N dış değişiklik". |
+| 20 | `faustian changes record` | **P3'te.** |
+| 21 | Tur sürerken güncelleme | Tur bitince **sessizce** kurulur, üst çubukta rozet. Yalnız ana sürüm geçişi (2→3) sorulur. |
+| 22 | `faustiand` açılışta başlasın mı | Varsayılan kapalı, **ilk telefon eşlenince bir kez sorulur.** |
+| 27 | Hesap limiti sonrası yeniden deneme | Kendiliğinden. Başarılıysa bildirim yok, listede işaret. Başarısızlar için tek toplu bildirim. |
+| 28 | Diskteki sohbet kopyaları | Yalnız sahibe açık, 30 gün. Sohbet silinince gövde önbelleği ve kararı verilmiş defter içerikleri de silinir; bekleyen varsa silme penceresinde tek satır uyarı. `faustian doctor` disk şifrelemesi kapalıysa uyarır. |
+| 29 | Her sohbete ayrı web görünümü | Evet. Sıkı CSP, Markdown temizliği, köprü yalnız o sohbetin jetonuyla. Uzak görseller yer tutucu, tek tıkla açılır; alan adına kalıcı izin yok. |
+| 30 | Wayland | 3.0'da XWayland. WPE denemesi 3.0'dan sonra. |
+| 33 | Ajanlara ekran görüntüsü | Varsayılan kapalı. İzin "bu projede hatırla" ile kalıcı olabilir. Görüntü yalnız Faustian penceresinden, diğer sohbet bölmeleri bulanık. |
+| 36 | MPL ve tedarik zinciri | MPL izinli. `cargo-deny` güvenlik uyarılarına ve kaynaklara da bakar. npm betikleri varsayılan kapalı, izinli paketler kilitli listede. Her sürüme kaynak kanıtı. |
+| 37 | Sürüm derleme makinesi | Önce **geçici bulut Mac** ya da GitHub arm64. Mac mini yalnız P0 ölçümü kötüyse; o zaman çataldan PR asla, yalnız etiketli işler, geçici çalıştırıcı, FileVault. |
+| 38 | Delta güncellemeler | **GA'dan sonra.** P1'de ilerleme ve kaldığı yerden devam. Delta gelince tam dosyanın hash'i denetlenir. |
+| 39 | Güncelleme dosyaları | GitHub'da. Akışta sıra numarası ve 30 günlük geçerlilik, CI yeniden imzalar. Süresi geçen akış yalnız "güncelleme yok" demektir. |
+| 40 | Kök anahtar | Donanım anahtarı, kâğıt yedek ve ayrı yerde **ikinci donanım anahtarı**. |
+| 41 | Çökme raporları (Sentry) | **Varsayılan kapalı, Preview ve nightly dahil.** İlk çökmede tek soru: "her zaman / bu sefer / asla", yanıt hatırlanır. Bellek dökümü asla kendiliğinden gitmez. Sağlık sayaçları kapalı. "Sorun bildir" zip'i temizlenir ve önce gösterilir. |
+| 43 | `install.sh` | İmza denetimi. Atlama bayrağı yok. Betik `main` işlevi içinde. Sürüm numaralı adres ve "indir, doğrula, çalıştır" yolu. |
+| 44 | Takvim ve ekip | P1'den 4. mühendis; B19 ve B27 G2'de kesin kapı. Preview yalnız sahibin imzalı git etiketiyle (SSH anahtarı, bir kez kurulur); Preview ve Stable anahtarları ayrı. |
+| 45 | v2 güncelleyicisine ilerleme ve sürdürme (V2G-5) | **Yapıldı** (v2 PR #97, beta.21). |
+
+## Yeni sessiz önlemler (soruların dışında)
+
+- **Yetki yükseltme yok:** Ajanın başlattığı ya da mesaj attığı sohbet, gönderenin yetkisini aşamaz. Yetmeyen işlemler tur sonunda tek toplu kart. Sahip bir sohbeti "yönetici" yapabilir.
+- **Hassas dosyalar her zaman bekler:** `~/.zshrc`, `~/.bashrc`, `~/.ssh/`, `~/Library/LaunchAgents`, systemd `--user`, `.git/hooks`, `.github/workflows`, `~/.faustian/settings`. Denetim günlüğüne işaretli yazılır.
+- **Kayıp telefon:** yeni cihaz eşlenince bildirim; 90 gün bağlanmayan eşleşme düşer; iptalde önbellek silinir; telefondan otomatik kabul açılırsa masaüstüne bildirim.
+- **Ajan tarayıcısı** ayrı ve geçici profil kullanır, sahibin Chrome'una dokunmaz.
+- **Loglar:** hub logu temizlenir, denetim günlüğü yalnız yerelde, panoda "son 24 saatte uzaktan yapılanlar" listesi.
+- **Yerel ağ kapısı** yalnız telefon erişimi açıkken dinler; eşleme 5 dakikalık pencerede, deneme sayısı sınırlı.
+
+## Sahibe sorulan soruların tamamı
+
+1. İlk telefon eşlenince bildirim sorusu (22), bir kez.
+2. İlk çökmede rapor sorusu (41), bir kez.
+3. Ana sürüm geçişinde güncelleme onayı (21).
+4. 3.0'dan sonra telefondan terminale yazarken biyometri (26).
 
 ## Önerilen yanıtla kabul edilenler, güvenlik açısından altı çizilenler
 
 - 4: CI'da "hepsine izin ver" seçeneği yok.
 - 5: başka bilgisayara yeni ağ kapısı yok, yalnız SSH ve eşleşmiş bilgisayarlar.
-- 15: ajanlar inceleme kararı veremez (sohbet başına açılabilir).
+- 17: bekleyen değişiklikler hiç kendiliğinden silinmez.
+- 25: hesap değişince yalnız devir.
 - 26: telefonda terminal yalnız okunur.
-- 28: diskteki sohbet kopyaları yalnız sahibin okuyabileceği izinlerle.
-- 33, 34: ajanlara ve diğer bilgisayarlara arayüz erişimi varsayılan kapalı.
-- 40, 43: imzalı güncellemeler ve imzalı kurulum betiği.
+- 34: diğer bilgisayarlara arayüz erişimi varsayılan kapalı.
 
 ## Para ve kişi gerektiren kararlar (v3 başlarken uygulanır)
 
-- 37: sürüm derlemeleri için ayrı Mac mini (ya da kiralık bulut Mac) — P0'da.
-- 44: P1'den itibaren 4. mühendis (CLI + hub istemcisi). B19 ve B27, G2'de kesin kapı.
+- 37: önce geçici bulut Mac (iş başına ödeme). Mac mini yalnız P0 ölçümü gerektirirse alınır.
+- 44: P1'den itibaren 4. mühendis (CLI + hub istemcisi).
 
-Bu ikisi plana yazıldı; satın alma ve işe alma v3 başlatılınca yapılır, şimdi bir şey harcanmaz.
+Bu ikisi plana yazıldı; kiralama ve işe alma v3 başlatılınca yapılır, şimdi bir şey harcanmaz.

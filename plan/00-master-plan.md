@@ -437,3 +437,10 @@ This document cites only the topic files; each of them lists its own primary sou
 - The shell default: v2 PR #79 (`faustian.shell.enabled` default `true`, v2.0.0-beta.20), as reported by the coordinator.
 
 > Owner decisions: `plan/13-sahip-kararlari.md` (all 45 questions decided; 41 and 22 differ from the recommendation).
+
+> **Tartışma sonucu / Debate outcome** (24 Dec 2026): after the comfort-vs-security debate some decisions changed. Rationale: `plan/tartisma/hakem-karari.md`; final list: `plan/13-sahip-kararlari.md`. This document's text is unchanged; the ruling overrides it on these points:
+> - Delta updates move to after GA (the "candidates to cut" list is applied).
+> - Homebrew and winget move to after 3.0; G3 checks only apt installs (P3 5a, §11). The WPE probe also moves to after 3.0.
+> - Release builds use ephemeral cloud Macs first; a Mac mini only if P0 queue measurements are bad (Q68, R19).
+> - Crash reporting is off by default in Preview and nightly too, asked once on the first crash (Q30).
+> - `faustian changes record` moves to P3. The hub identifies agents by process tree (P1, on by default). Preview ships only from the owner's signed tag, with separate Preview and Stable keys.
