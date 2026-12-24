@@ -1,0 +1,43 @@
+# schema/: the one source of the hub protocol
+
+plan/12 §6: one source, in the repository, with code generated from it. Hand-written copies are not allowed.
+
+## Files
+
+| Path | What | Written by |
+|---|---|---|
+| `hub/envelope.json` | `Msg` (hello, welcome, call, result, event, cancel, ack, bye, chunk), `ErrorCode` with each code's CLI word and exit (`x-codes`, plan/11 §4.4) | hand |
+| `hub/events.json` | event fields: `chat.delta`, `chat.list`, `chat.update`, `chat.gone` | hand |
+| `hub/ops/<area>.json` | every op: `name, grant, tool, agents, agentsIf, agentGrant, readOnly, destructive, confirm, routable, since, feature, cli, description, args, data, events` | v2 rows: `tools/export-v2-ops.js` once, then hand |
+| `chat-items.json` | chat items, items-ui 2, light and full forms; `ChatPage`, `DeltaOp` | hand |
+| `item-run.json`, `item-run.cases.json` | the item runner contract (7yk7kf) | hand |
+| `ops.json` | every op in one table; `welcome.schema` is its sha256 | `cargo xtask schema` |
+| `gen/proto.js` | the hub's validators and a table in v2's `link/ops.js` shape | `cargo xtask schema` |
+| `gen/protocol.ts` | the phone's types and the same validators | `cargo xtask schema` |
+| `gen/protocol.md` | the tables, for people and agents | `cargo xtask schema` |
+| `../crates/faustian-proto/src/generated/` | Rust types, op table, exit table, validator tables | `cargo xtask schema` |
+| `tests/golden.json`, `tests/samples.json` | cases every validator must answer the same way | `tools/golden.js` |
+
+## Commands
+
+```sh
+cargo xtask schema            # regenerate after editing a schema file
+cargo xtask schema --check    # CI: fails when a generated file differs (drift)
+node schema/tools/golden.js [--check] <v2 extension dir>        # golden cases; args answered by v2's own check()
+FAUSTIAN_V2=<v2 extension dir> node --test schema/tools/ops-parity.test.js   # the table is still v2's
+node --test schema/tools/golden-ts.test.mjs                     # golden cases against gen/proto.js and gen/protocol.ts
+cargo test -p faustian-proto                                    # golden cases and round trips in Rust
+```
+
+## The JSON Schema subset
+
+`xtask/src/ir.rs` understands a fixed part of JSON Schema 2020-12 and refuses the rest, so no generator can honour something another ignores: `type` (one word), string `maxLength` (UTF-16 units) and `enum`, number `minimum`/`maximum`, array `items`/`maxItems`, object `properties`/`required`/`additionalProperties: false`, `$ref` into `$defs`, unions as `x-tag` + `oneOf` of `$ref`s whose defs carry the tag as `const`. Extra words: `x-maxJson` (JSON.stringify length), `x-cli` (a terminal-only argument), `x-extra` (Rust keeps unknown fields in that map). `null` is the same as absent.
+
+Readers ignore unknown fields; the Rust types read an unknown tag or enum value as `Unknown`. The validators are strict: they are for the side that sends.
+
+## Known differences from v2's `check()`
+
+The generated checkers give v2's own messages for every op argument case in `tests/golden.json`, except two, kept in the file with v2's answer beside the new one:
+
+- `inherited`: v2 looks an argument up with `!op.args[name]`, so `toString`, `constructor`, `__proto__`, … pass as known arguments. v3 refuses them as unknown.
+- `notObject`: v2 reads a string or a list given as args by its indices. v3 says the args must be an object.

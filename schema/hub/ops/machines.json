@@ -1,0 +1,332 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "machines",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "machines.list",
+      "grant": "read",
+      "tool": "list_machines",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machines"
+        ]
+      },
+      "description": "The other computers this Faustian is linked to: name, online, and what this computer may do there (see, steer, start).",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.grants",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "grants"
+        ]
+      },
+      "description": "What this computer lets another computer do here, and what that computer lets this one do there.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "description": "The computer: its name or id.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "computer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "file.read",
+      "grant": "read",
+      "agents": false,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Reads a file of a chat's folder, read-only: text and images, 2 MB at most, never keys or secrets.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat whose folder the file is in.",
+            "maxLength": 10000
+          },
+          "path": {
+            "type": "string",
+            "description": "The file, absolute or relative to the chat's folder.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "file.list",
+      "grant": "read",
+      "agents": false,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "The files and folders of a chat's folder, read-only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat whose folder is listed.",
+            "maxLength": 10000
+          },
+          "path": {
+            "type": "string",
+            "description": "A folder inside the chat's folder (the folder itself by default).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.accept",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "accept"
+        ]
+      },
+      "description": "Starts letting one computer in: a pairing link for five minutes. The pairing question then comes to this client as a machine.pairAsk event.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "other": {
+            "type": "boolean",
+            "description": "Someone else's computer (not built yet)."
+          },
+          "name": {
+            "type": "string",
+            "description": "This computer's name, for one without a window.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.answer",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "accept"
+        ]
+      },
+      "description": "Answers a machine.pairAsk event: pair, or not.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "ask": {
+            "type": "string",
+            "description": "The question's id.",
+            "maxLength": 10000
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Pair."
+          }
+        },
+        "required": [
+          "ask",
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.add",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "add"
+        ]
+      },
+      "description": "Pairs with the computer of a pairing link; the six digits come to this client as a machine.pairAsk event.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The pairing link (faustian-pair:...).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "link"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.setGrants",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "grants"
+        ]
+      },
+      "description": "Sets what another computer may do here.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "description": "The computer.",
+            "maxLength": 10000
+          },
+          "level": {
+            "type": "string",
+            "description": "none, see, steer or start.",
+            "maxLength": 10000
+          },
+          "anyFolder": {
+            "type": "boolean",
+            "description": "With start: any folder, not only known projects."
+          },
+          "agents": {
+            "type": "boolean",
+            "description": "Whether its agents may start agents and message chats here (off by default)."
+          }
+        },
+        "required": [
+          "computer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.revoke",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "revoke"
+        ]
+      },
+      "description": "Unpairs a computer, on both sides.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "description": "The computer.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "computer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.rename",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "rename"
+        ]
+      },
+      "description": "Renames a computer, here only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "description": "The computer.",
+            "maxLength": 10000
+          },
+          "name": {
+            "type": "string",
+            "description": "Its new name.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "computer",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "machine.access",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "machine",
+          "access"
+        ]
+      },
+      "description": "Turns computer access on (for some hours) or off.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "On or off."
+          },
+          "hours": {
+            "type": "integer",
+            "description": "How long (faustian.machines.expiryHours by default)."
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+[alias]
+# `cargo xtask schema [--check]`: the protocol code generator (schema/README.md).
+xtask = "run --quiet --package xtask --"

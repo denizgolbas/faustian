@@ -1,0 +1,120 @@
+//! Valid values of each type (schema/tests/samples.json) read into the generated Rust types and
+//! written back give the same JSON, and pass the validator: the types and the checks agree.
+
+use faustian_proto::generated::ops::*;
+use faustian_proto::*;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+fn samples() -> Value {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../schema/tests/samples.json"
+    ))
+    .expect("samples.json");
+    serde_json::from_str(&text).expect("JSON")
+}
+
+/// Numbers compared as JSON readers see them: 1 and 1.0 are the same number.
+fn numbers(v: &Value) -> Value {
+    match v {
+        Value::Number(n) => serde_json::json!(n.as_f64()),
+        Value::Array(a) => Value::Array(a.iter().map(numbers).collect()),
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), numbers(x))).collect()),
+        _ => v.clone(),
+    }
+}
+
+fn same<T: DeserializeOwned + Serialize>(v: &Value, what: &str) {
+    let typed: T = serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{what}: {e}\n{v}"));
+    let back = serde_json::to_value(&typed).expect("serialise");
+    assert_eq!(numbers(&back), numbers(v), "{what}");
+}
+
+#[test]
+fn samples_round_trip_through_the_types() {
+    let s = samples();
+    let t = &s["types"];
+    for v in t["Msg"].as_array().unwrap() {
+        same::<Msg>(v, "Msg");
+        assert_eq!(validate("Msg", Some(v)), "");
+    }
+    for v in t["Item"].as_array().unwrap() {
+        same::<Item>(v, "Item");
+        assert_eq!(validate("Item", Some(v)), "");
+    }
+    for v in t["ChatPage"].as_array().unwrap() {
+        same::<ChatPage>(v, "ChatPage");
+    }
+    for v in t["ChatDelta"].as_array().unwrap() {
+        same::<ChatDelta>(v, "ChatDelta");
+    }
+    let d = &s["data"];
+    same::<HubStatusData>(&d["hub.status"], "hub.status");
+    same::<ChatsListData>(&d["chats.list"], "chats.list");
+    same::<ChatSendData>(&d["chat.send"], "chat.send");
+    same::<ChatSubscribeData>(&d["chat.subscribe"], "chat.subscribe");
+    same::<ChatPageData>(&d["chat.page"], "chat.page");
+    same::<ChatBodyData>(&d["chat.body"], "chat.body");
+    // chat.read's nextBefore is null at the start: read as absent, so it is not written back.
+    let read: ChatReadData = serde_json::from_value(d["chat.read"].clone()).expect("chat.read");
+    assert_eq!(read.next_before, None);
+}
+
+#[test]
+fn unknown_tags_and_fields_are_read_not_refused() {
+    let m: Msg = serde_json::from_str(r#"{"t":"teleport","x":1}"#).unwrap();
+    assert_eq!(m, Msg::Unknown);
+    let i: Item = serde_json::from_str(r#"{"kind":"hologram","id":"x"}"#).unwrap();
+    assert_eq!(i, Item::Unknown);
+    let c: Msg =
+        serde_json::from_str(r#"{"t":"bye","code":"SOMETHING_NEW","later":true}"#).unwrap();
+    assert!(matches!(
+        c,
+        Msg::Bye(Bye {
+            code: ErrorCode::Unknown,
+            ..
+        })
+    ));
+    // An event keeps its own fields beside event, sub and seq.
+    let e: Msg = serde_json::from_str(
+        r#"{"t":"event","event":"chat.delta","sub":"s","seq":3,"chat":"w:c","ops":[]}"#,
+    )
+    .unwrap();
+    let Msg::Event(e) = e else { panic!("event") };
+    assert_eq!(e.data.get("chat"), Some(&Value::String("w:c".into())));
+}
+
+#[test]
+fn the_exit_table_is_plan_11s() {
+    assert_eq!(ErrorCode::BadArgs.exit(), 2);
+    assert_eq!(ErrorCode::NotFound.word(Some("chat")), "no-chat");
+    assert_eq!(ErrorCode::NotFound.exit(), 4);
+    assert_eq!(ErrorCode::Limit.exit(), 12);
+    assert_eq!(ErrorCode::Auth.exit(), 13);
+    assert_eq!(ErrorCode::Timeout.exit(), 124);
+    assert_eq!(ErrorCode::NoWindow.word(None), "no-window");
+    for (code, _, exit) in generated::exit::ERROR_CODES {
+        let c: ErrorCode = serde_json::from_value(Value::String(code.to_string())).unwrap();
+        assert_eq!(c.exit(), *exit, "{code}");
+        assert_eq!(c.as_str(), *code);
+    }
+}
+
+#[test]
+fn the_op_table_is_complete() {
+    assert!(OPS.len() >= 128, "{}", OPS.len());
+    let read = op("chat.read").unwrap();
+    assert_eq!(
+        (read.grant, read.tool, read.routable),
+        ("read", Some("read_chat"), true)
+    );
+    assert_eq!(read.cli, Cli::Path(&["show"]));
+    let answer = op("permission.answer").unwrap();
+    assert!(!answer.agents);
+    assert!(op("chat.subscribe").unwrap().has_data);
+    assert_eq!(SCHEMA_HASH.len(), 64);
+    // Every op has a cli block (ops_coverage).
+    assert!(OPS.iter().all(|o| !matches!(o.cli, Cli::None(""))));
+}

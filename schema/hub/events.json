@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hub/events.json",
+  "title": "Hub events (plan/05-deep §3.7.3, plan/12 §6)",
+  "description": "The fields of each event, beside the envelope's event, sub and seq. Readers drop events they do not know. This draft has the events of the paging ops; the rest come with their areas.",
+  "$defs": {
+    "ChatDelta": {
+      "description": "event chat.delta: changes to a subscribed chat. seq is the subscription's (envelope).",
+      "type": "object",
+      "x-event": "chat.delta",
+      "properties": {
+        "chat": { "type": "string" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "ops": { "type": "array", "items": { "$ref": "../chat-items.json#/$defs/DeltaOp" } },
+        "meta": { "$ref": "../chat-items.json#/$defs/ChatMeta" }
+      },
+      "required": ["chat", "epoch", "total", "ops"]
+    },
+    "ChatList": {
+      "description": "event chat.list: the chat list changed (debounced 150 ms).",
+      "type": "object",
+      "x-event": "chat.list",
+      "properties": {
+        "list": { "type": "array", "items": { "$ref": "ops/chats.json#/$defs/ChatSummary" } }
+      },
+      "required": ["list"]
+    },
+    "ChatUpdate": {
+      "description": "event chat.update: v2's chat.follow event, kept for v2 clients.",
+      "type": "object",
+      "x-event": "chat.update",
+      "properties": {
+        "chat": { "type": "string" },
+        "state": { "type": "string" },
+        "items": { "type": "array" }
+      },
+      "required": ["chat"]
+    },
+    "ChatGone": {
+      "type": "object",
+      "x-event": "chat.gone",
+      "properties": { "chat": { "type": "string" } },
+      "required": ["chat"]
+    }
+  }
+}
