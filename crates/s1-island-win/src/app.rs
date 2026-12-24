@@ -16,8 +16,8 @@ use gpui::{
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use s1_island_win::{
-    Args, MAX_LAG_FRAMES, PhysRect, ScaleCheck, Shared, TOP_BAR_HEIGHT, percentile, resize_plan,
-    to_physical, webview2_version,
+    Args, MAX_LAG_FRAMES, PhysRect, ScaleCheck, Shared, TOP_BAR_HEIGHT, frame_period, percentile,
+    resize_plan, to_physical, webview2_version,
 };
 use serde_json::{Value, json};
 
@@ -37,15 +37,24 @@ struct IslandView {
     shared: Rc<Shared>,
     host: Option<Rc<Host>>,
     status: SharedString,
-    /// Window sizes still to step through, one per frame.
+    /// Window sizes still to step through, one per display frame.
     plan: VecDeque<(f32, f32)>,
+    /// The display's frame period and when the next step is due.
+    step_every: Duration,
+    next_step: Instant,
     /// Draw every display frame, so frames can be counted while nothing else changes.
     animate: bool,
 }
 
 impl Render for IslandView {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some((w, h)) = self.plan.pop_front() {
+        // GPUI may draw far faster than the display refreshes (hundreds of draws a second
+        // on a CI runner). A live resize moves once per display frame, so the plan does too.
+        let now = Instant::now();
+        if now >= self.next_step
+            && let Some((w, h)) = self.plan.pop_front()
+        {
+            self.next_step = (self.next_step + self.step_every).max(now);
             // Asynchronous on Windows (a posted SetWindowPos), so it is safe during render.
             window.resize(size(px(w), px(h)));
         }
@@ -125,6 +134,8 @@ pub fn run(args: Args) -> i32 {
                 host: None,
                 status: "S1.3 · ada açılıyor".into(),
                 plan: VecDeque::new(),
+                step_every: s1_island_win::DEFAULT_FRAME,
+                next_step: Instant::now(),
                 animate: false,
             })
         });
@@ -317,12 +328,14 @@ async fn measure(
     let mut resize = Value::Null;
     if args.resize_steps > 0 {
         let plan = resize_plan(args.resize_steps);
-        window
-            .update(cx, |view, _, cx| {
+        let reported = window
+            .update(cx, |view, window, cx| {
                 view.animate = true;
                 cx.notify();
+                window.refresh_interval(cx)
             })
             .map_err(|e| e.to_string())?;
+        let frame = frame_period(args.frame, reported);
         // Let the frame clock run before the first step.
         sleep(cx, Duration::from_millis(200)).await;
         let frames_before = shared.frame.get();
@@ -331,6 +344,8 @@ async fn measure(
         window
             .update(cx, |view, _, cx| {
                 view.plan = plan.into();
+                view.step_every = frame;
+                view.next_step = Instant::now();
                 cx.notify();
             })
             .map_err(|e| e.to_string())?;
@@ -356,19 +371,20 @@ async fn measure(
             view.animate = false;
             cx.notify();
         });
-        let lag = shared.tracker.borrow().summary();
+        let lag = shared.tracker.borrow().summary(frame);
         if !lag.passes() {
             problems.push(format!(
-                "resize lag gate (max {MAX_LAG_FRAMES} frames) failed: max {:?} frames, \
-                 {} samples, {} never acked",
+                "resize lag gate (max {MAX_LAG_FRAMES} display frames) failed: max {:?} \
+                 frames, {} samples, {} never acked",
                 lag.frames_max, lag.samples, lag.never_acked
             ));
         }
         resize = json!({
             "steps": args.resize_steps,
-            "gpui_frames": frames,
+            "display_frame_ms_reported": reported.map(|d| d.as_secs_f64() * 1000.0),
+            "gpui_draws": frames,
             "drive_ms": drive_ms,
-            "frame_ms": if frames > 0 { Some(drive_ms / frames as f64) } else { None },
+            "gpui_draw_ms": if frames > 0 { Some(drive_ms / frames as f64) } else { None },
             "lag": lag,
             "gate_max_frames": MAX_LAG_FRAMES,
         });

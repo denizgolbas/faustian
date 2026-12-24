@@ -25,12 +25,17 @@ pub const ISLAND_CSP: &str =
 /// Height of the native top bar, in logical pixels.
 pub const TOP_BAR_HEIGHT: f32 = 40.0;
 
-/// Gate from plan/03 §4.2: the island may be at most this many frames behind on Windows.
-pub const MAX_LAG_FRAMES: u64 = 2;
+/// Gate from plan/03 §4.2: the island may be at most this many display frames behind on
+/// Windows.
+pub const MAX_LAG_FRAMES: f64 = 2.0;
+
+/// Frame period assumed when the display does not report its refresh rate: 60 Hz.
+pub const DEFAULT_FRAME: Duration = Duration::from_micros(16_667);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Args {
-    /// How many window sizes the resize driver steps through (one per frame). 0 skips it.
+    /// How many window sizes the resize driver steps through (one per display frame).
+    /// 0 skips it.
     pub resize_steps: u32,
     /// How many host → page → host pings to time.
     pub pings: u32,
@@ -38,6 +43,8 @@ pub struct Args {
     pub hold: Duration,
     /// Quit after this long whatever happened. Always armed: the run is unattended.
     pub exit_after: Duration,
+    /// The display's frame period, when the one Windows reports should not be used.
+    pub frame: Option<Duration>,
     /// Fail unless the window's scale factor is this (1.0, 1.5, 2.0 …).
     pub expect_scale: Option<f32>,
     /// Write the summary JSON here as well as to stdout.
@@ -54,6 +61,7 @@ impl Default for Args {
             pings: 20,
             hold: Duration::ZERO,
             exit_after: Duration::from_secs(60),
+            frame: None,
             expect_scale: None,
             out: None,
             focus: false,
@@ -62,7 +70,7 @@ impl Default for Args {
 }
 
 pub const USAGE: &str = "usage: faustian-island-win [--resize-steps N] [--pings N] [--hold-ms N] \
-[--exit-after-ms N] [--expect-scale F] [--out summary.json] [--focus]";
+[--exit-after-ms N] [--frame-ms F] [--expect-scale F] [--out summary.json] [--focus]";
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
     fn num<T: std::str::FromStr>(flag: &str, value: Option<String>) -> Result<T, String> {
@@ -77,6 +85,13 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
             "--pings" => out.pings = num(&arg, it.next())?,
             "--hold-ms" => out.hold = Duration::from_millis(num(&arg, it.next())?),
             "--exit-after-ms" => out.exit_after = Duration::from_millis(num(&arg, it.next())?),
+            "--frame-ms" => {
+                let ms: f64 = num(&arg, it.next())?;
+                if !(ms.is_finite() && ms >= 1.0) {
+                    return Err(format!("bad --frame-ms: {ms}"));
+                }
+                out.frame = Some(Duration::from_secs_f64(ms / 1000.0));
+            }
             "--expect-scale" => {
                 let scale: f32 = num(&arg, it.next())?;
                 if !(scale.is_finite() && scale > 0.0) {
@@ -163,15 +178,16 @@ struct Sent {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct LagSample {
-    /// GPUI frames drawn between asking for the size and the page's report of it.
-    pub frames: u64,
+    /// GPUI draws between asking for the size and the page's report of it. GPUI may draw
+    /// faster than the display refreshes, so this is not a count of display frames.
+    pub draws: u64,
     pub micros: u64,
 }
 
 /// Matches the sizes the host set against the sizes the page reported.
 ///
-/// The host records every `set_bounds` with the number of the GPUI frame that draws the top
-/// bar at that size. The page reports its viewport after each layout. A report matches the
+/// The host records every `set_bounds` with the time and the number of the GPUI draw that
+/// shows the top bar at that size. The page reports its viewport after each layout. A report matches the
 /// newest request of that size; older requests still waiting were skipped by the engine
 /// (it coalesced them) and are counted, not timed.
 #[derive(Debug, Default)]
@@ -203,7 +219,7 @@ impl LagTracker {
         self.coalesced += index as u32;
         self.pending.drain(..=index);
         let sample = LagSample {
-            frames: frame.saturating_sub(sent.frame),
+            draws: frame.saturating_sub(sent.frame),
             micros: at_us.saturating_sub(sent.at_us),
         };
         self.samples.push(sample);
@@ -214,22 +230,29 @@ impl LagTracker {
         self.pending.len()
     }
 
-    pub fn summary(&self) -> LagSummary {
-        let mut frames: Vec<u64> = self.samples.iter().map(|s| s.frames).collect();
+    /// `frame` is the display's frame period; lag in frames is the elapsed time over it.
+    pub fn summary(&self, frame: Duration) -> LagSummary {
+        let mut draws: Vec<u64> = self.samples.iter().map(|s| s.draws).collect();
         let mut micros: Vec<u64> = self.samples.iter().map(|s| s.micros).collect();
-        frames.sort_unstable();
+        draws.sort_unstable();
         micros.sort_unstable();
+        let frame_us = frame.as_micros().max(1) as f64;
+        let frames = |us: Option<u64>| us.map(|us| us as f64 / frame_us);
         LagSummary {
             samples: self.samples.len(),
             coalesced: self.coalesced,
             unmatched: self.unmatched,
             never_acked: self.pending.len(),
-            frames_p50: percentile(&frames, 50),
-            frames_p95: percentile(&frames, 95),
-            frames_max: frames.last().copied(),
+            frame_ms: frame_us / 1000.0,
+            frames_p50: frames(percentile(&micros, 50)),
+            frames_p95: frames(percentile(&micros, 95)),
+            frames_max: frames(micros.last().copied()),
             ms_p50: percentile(&micros, 50).map(to_ms),
             ms_p95: percentile(&micros, 95).map(to_ms),
             ms_max: micros.last().copied().map(to_ms),
+            draws_p50: percentile(&draws, 50),
+            draws_p95: percentile(&draws, 95),
+            draws_max: draws.last().copied(),
         }
     }
 }
@@ -256,12 +279,19 @@ pub struct LagSummary {
     pub unmatched: u32,
     /// Requests still unanswered when the run ended.
     pub never_acked: usize,
-    pub frames_p50: Option<u64>,
-    pub frames_p95: Option<u64>,
-    pub frames_max: Option<u64>,
+    /// The display frame period the `frames_*` numbers are measured in.
+    pub frame_ms: f64,
+    /// Lag in display frames: elapsed time over the frame period.
+    pub frames_p50: Option<f64>,
+    pub frames_p95: Option<f64>,
+    pub frames_max: Option<f64>,
     pub ms_p50: Option<f64>,
     pub ms_p95: Option<f64>,
     pub ms_max: Option<f64>,
+    /// GPUI draws in the same interval (informative; GPUI can outrun the display).
+    pub draws_p50: Option<u64>,
+    pub draws_p95: Option<u64>,
+    pub draws_max: Option<u64>,
 }
 
 impl LagSummary {
@@ -455,6 +485,15 @@ impl Shared {
     }
 }
 
+/// The frame period to measure in: the override, else what the display reports, else 60 Hz.
+/// A display that reports nonsense (under 1 ms or over 100 ms) counts as not reporting.
+pub fn frame_period(overridden: Option<Duration>, reported: Option<Duration>) -> Duration {
+    let sane = |d: &Duration| (1..=100).contains(&d.as_millis());
+    overridden
+        .or(reported.filter(sane))
+        .unwrap_or(DEFAULT_FRAME)
+}
+
 /// The window sizes (logical px) the resize driver steps through: a triangle wave, so the
 /// window grows and shrinks and every step differs from the one before by `STEP` px.
 pub fn resize_plan(steps: u32) -> Vec<(f32, f32)> {
@@ -477,6 +516,9 @@ pub fn resize_plan(steps: u32) -> Vec<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 10 ms per display frame keeps the arithmetic readable.
+    const F: Duration = Duration::from_millis(10);
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
@@ -515,6 +557,11 @@ mod tests {
         assert!(parse_args(s(&["--resize-steps"])).is_err());
         assert!(parse_args(s(&["--pings", "many"])).is_err());
         assert!(parse_args(s(&["--expect-scale", "0"])).is_err());
+        assert!(parse_args(s(&["--frame-ms", "0"])).is_err());
+        assert_eq!(
+            parse_args(s(&["--frame-ms", "8.5"])).unwrap().frame,
+            Some(Duration::from_micros(8_500))
+        );
         assert!(parse_args(s(&["--expect-scale", "NaN"])).is_err());
         assert!(parse_args(s(&["--nope"])).is_err());
     }
@@ -640,15 +687,17 @@ mod tests {
         assert_eq!(
             t.acked(700, 500, 11, 9_000),
             Some(LagSample {
-                frames: 1,
+                draws: 1,
                 micros: 8_000
             })
         );
         assert_eq!(t.pending(), 0);
-        let sum = t.summary();
+        let sum = t.summary(F);
         assert_eq!((sum.samples, sum.coalesced, sum.unmatched), (1, 0, 0));
-        assert_eq!(sum.frames_max, Some(1));
+        assert_eq!(sum.draws_max, Some(1));
         assert_eq!(sum.ms_max, Some(8.0));
+        assert_eq!(sum.frames_max, Some(0.8));
+        assert_eq!(sum.frame_ms, 10.0);
         assert!(sum.passes());
     }
 
@@ -662,11 +711,11 @@ mod tests {
         assert_eq!(
             t.acked(724, 516, 4, 50_000),
             Some(LagSample {
-                frames: 1,
+                draws: 1,
                 micros: 18_000
             })
         );
-        let sum = t.summary();
+        let sum = t.summary(F);
         assert_eq!((sum.samples, sum.coalesced, sum.never_acked), (1, 2, 0));
     }
 
@@ -677,7 +726,7 @@ mod tests {
         t.sent(700, 500, 1, 0);
         t.sent(712, 508, 2, 0);
         t.sent(700, 500, 3, 0);
-        assert_eq!(t.acked(700, 500, 4, 0).unwrap().frames, 1);
+        assert_eq!(t.acked(700, 500, 4, 0).unwrap().draws, 1);
         assert_eq!(t.pending(), 0);
     }
 
@@ -686,29 +735,45 @@ mod tests {
         let mut t = LagTracker::default();
         t.sent(963, 541, 5, 0);
         assert!(t.acked(300, 200, 6, 0).is_none());
-        assert_eq!(t.acked(962, 542, 6, 0).unwrap().frames, 1);
-        assert_eq!(t.summary().unmatched, 1);
+        assert_eq!(t.acked(962, 542, 6, 0).unwrap().draws, 1);
+        assert_eq!(t.summary(F).unmatched, 1);
     }
 
     #[test]
     fn the_gate_fails_on_slow_missing_or_no_samples() {
-        assert!(!LagTracker::default().summary().passes());
+        assert!(!LagTracker::default().summary(F).passes());
 
+        // 20.001 ms at 10 ms per frame: just over two frames.
         let mut slow = LagTracker::default();
         slow.sent(700, 500, 1, 0);
-        slow.acked(700, 500, 1 + MAX_LAG_FRAMES + 1, 0);
-        assert!(!slow.summary().passes());
+        slow.acked(700, 500, 2, 20_001);
+        assert!(!slow.summary(F).passes());
 
+        // Exactly two frames passes, however many times GPUI drew meanwhile.
         let mut edge = LagTracker::default();
         edge.sent(700, 500, 1, 0);
-        edge.acked(700, 500, 1 + MAX_LAG_FRAMES, 0);
-        assert!(edge.summary().passes());
+        edge.acked(700, 500, 9, 20_000);
+        assert!(edge.summary(F).passes());
+        assert_eq!(edge.summary(F).draws_max, Some(8));
 
         let mut missing = LagTracker::default();
         missing.sent(700, 500, 1, 0);
         missing.acked(700, 500, 2, 0);
         missing.sent(712, 508, 3, 0);
-        assert!(!missing.summary().passes());
+        assert!(!missing.summary(F).passes());
+    }
+
+    #[test]
+    fn frame_period_prefers_override_then_display_then_60hz() {
+        let ms = Duration::from_millis;
+        assert_eq!(frame_period(Some(ms(8)), Some(ms(16))), ms(8));
+        assert_eq!(frame_period(None, Some(ms(7))), ms(7));
+        assert_eq!(frame_period(None, None), DEFAULT_FRAME);
+        assert_eq!(
+            frame_period(None, Some(Duration::from_micros(300))),
+            DEFAULT_FRAME
+        );
+        assert_eq!(frame_period(None, Some(ms(500))), DEFAULT_FRAME);
     }
 
     #[test]
@@ -809,8 +874,8 @@ mod tests {
         });
         shared.on_page_message(size);
         assert_eq!(shared.last_size.get().map(|s| s.dpr), Some(1.5));
-        assert_eq!(shared.tracker.borrow().summary().samples, 0);
-        assert_eq!(shared.tracker.borrow().summary().unmatched, 0);
+        assert_eq!(shared.tracker.borrow().summary(F).samples, 0);
+        assert_eq!(shared.tracker.borrow().summary(F).unmatched, 0);
 
         shared.tracking.set(true);
         shared.frame.set(7);
@@ -822,7 +887,7 @@ mod tests {
         });
         shared.frame.set(9);
         shared.on_page_message(size);
-        assert_eq!(shared.tracker.borrow().summary().frames_max, Some(2));
+        assert_eq!(shared.tracker.borrow().summary(F).draws_max, Some(2));
 
         shared.on_page_message(r#"{"t":"pong","seq":4}"#);
         assert!(shared.pong_at(4).is_some());

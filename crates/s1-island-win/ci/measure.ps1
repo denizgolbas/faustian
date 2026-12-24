@@ -2,28 +2,35 @@
 # For every scale: set it, launch the app (it checks the scale, times pings, holds still for
 # a screenshot, drives a live resize and quits), keep stdout, summary.json and a screenshot.
 #
-# usage: measure.ps1 -Exe target\release\faustian-island-win.exe -Out out [-Scales 100,150,200]
+# usage: measure.ps1 -Exe target\release\faustian-island-win.exe -Out out [-Scales 100,150,175,200]
 # Exit 1 if a run failed a check. A scale the display cannot do is reported, not failed:
 # look for "missing" in out\result.json.
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Out,
-    [int[]]$Scales = @(100, 150, 200)
+    [int[]]$Scales = @(100, 150, 175, 200)
 )
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path $Exe).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 
-# 200% needs a tall display; CI virtual displays start small. Best effort.
+# Windows offers 200% only on a tall display (1080 lines stop at 175%); CI virtual displays
+# start small. Ask for the tallest mode first and stop at the first one that took. The size
+# is read back from the video controller: Get-DisplayResolution's output is not usable text.
+function Get-DisplaySize {
+    $video = Get-CimInstance Win32_VideoController | Where-Object CurrentVerticalResolution | Select-Object -First 1
+    "$($video.CurrentHorizontalResolution)x$($video.CurrentVerticalResolution)"
+}
+"display: at start $(Get-DisplaySize)"
 if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) {
-    foreach ($mode in @(2560, 1600), @(2560, 1440), @(1920, 1200), @(1920, 1080)) {
-        try {
-            Set-DisplayResolution -Width $mode[0] -Height $mode[1] -Force | Out-Null
-            $now = Get-DisplayResolution
-            "display: asked $($mode[0])x$($mode[1]), now $now"
-            if ("$now" -match "$($mode[0])\D+$($mode[1])") { break }
-        } catch { "display: $($mode[0])x$($mode[1]) refused: $_" }
+    foreach ($mode in @(2560, 1600), @(2560, 1440), @(1920, 1440), @(1920, 1200), @(1920, 1080)) {
+        $want = "$($mode[0])x$($mode[1])"
+        try { Set-DisplayResolution -Width $mode[0] -Height $mode[1] -Force | Out-Null } catch { "display: $want refused: $_" }
+        Start-Sleep -Milliseconds 500
+        $now = Get-DisplaySize
+        "display: asked $want, now $now"
+        if ($now -eq $want) { break }
     }
 } else { 'display: Set-DisplayResolution not available, resolution left as is' }
 
