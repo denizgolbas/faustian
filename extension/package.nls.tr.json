@@ -7,6 +7,7 @@
   "cmd.refreshUsage": "Kullanımı Yenile",
   "cmd.tokenUsage": "Token Kullanımı",
   "cmd.searchChats": "Sohbet Ara",
+  "cmd.exportForV3": "Faustian Verilerini Faustian 3 İçin Dışa Aktar",
   "cmd.backup": "Faustian Verilerini Yedekle",
   "cmd.restore": "Yedeği Geri Yükle",
   "cmd.openHistory": "Geçmiş Ve İstatistik",

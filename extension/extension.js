@@ -41,6 +41,7 @@ const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
 const accountRoots = require('./accountroots');
+const exporter = require('./exporter');
 const workitems = require('./workitems/window');
 const balance = require('./balance');
 const procs = require('./resources/procs');
@@ -1494,6 +1495,28 @@ async function exportReport(m) {
 /** Today as YYYY-MM-DD, for file names. */
 const today = () => report.dayKey(new Date());
 
+/**
+ * "Try Faustian 3": writes a snapshot of Faustian's own files into ~/.faustian/export/<time>/ for
+ * the importer of Faustian 3 (exporter.js). The open chats are written first. The tunnel token is
+ * included only when the user says yes here, in a window of this editor, whoever asked.
+ * @returns {Promise<{dir: string, files: number, bytes: number, secrets: string}>}
+ */
+async function exportForV3(context) {
+  const done = await exporter.make({
+    dataDir: DATA_DIR,
+    version: context.extension.packageJSON.version,
+    flush: () => { clearTimeout(openSaveTimer); openSaveTimer = null; if (chatsBack) { writeOpenChats(); } },
+    token: () => remote.namedToken(),
+    consent: async () => {
+      const yes = t('exportTokenYes');
+      return (await vscode.window.showWarningMessage(t('exportTokenAsk'), { modal: true, detail: t('exportTokenDetail') }, yes)) === yes;
+    },
+  });
+  log('export for Faustian 3', { dir: done.dir, files: done.files, bytes: done.bytes, secrets: done.secrets });
+  vscode.window.showInformationMessage(t('exportDone', done.files, done.dir), t('rpReveal')).then((pick) => { if (pick === t('rpReveal')) { vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(done.dir)); } }, () => {});
+  return { dir: done.dir, files: done.files, bytes: done.bytes, secrets: done.secrets };
+}
+
 /** Saves a backup of Faustian's data (token log, chat topics, account cards, logos) where the user chooses. */
 async function backupData(context) {
   const downloads = path.join(HOME, 'Downloads');
@@ -2228,26 +2251,28 @@ let openSaveTimer = null;
 /** Writes the open chats a moment after a change; a tab closed by shutting down is not counted. */
 function saveOpenChats() {
   if (shuttingDown || !chatsBack || openSaveTimer) { return; }
-  openSaveTimer = setTimeout(() => {
-    openSaveTimer = null;
-    if (shuttingDown) { return; }
-    // A chat still connecting has no id yet; the one it is reopening counts.
-    const list = [...open.values()].map((o) => o.session).filter((x) => x.sessionId || x.reopening).map((x) => ({
-      accountId: x.account.id, sessionId: x.sessionId || x.reopening, cwd: x.cwd, nickname: x.nickname,
-      // A message from another agent waits for its answer to go back; that cannot outlive Faustian.
-      queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
-      links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
-      autoApprove: !!x.autoApprove,
-      // Its turn was open: brought back after a quit or a crash, it says the work stopped half way.
-      ...(['running', 'permission'].includes(x.state) || (x.state === 'starting' && x.turnWasOpen) ? { turnOpen: true } : {}),
-      ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
-    }));
-    try {
-      const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-      fs.renameSync(tmp, OPEN_FILE);
-    } catch { /* the list must never get in the way */ }
-  }, 1500);
+  openSaveTimer = setTimeout(() => { openSaveTimer = null; writeOpenChats(); }, 1500);
+}
+
+/** Writes the open chats into OPEN_FILE now (saveOpenChats does it a moment after a change; the export does not wait). */
+function writeOpenChats() {
+  if (shuttingDown) { return; }
+  // A chat still connecting has no id yet; the one it is reopening counts.
+  const list = [...open.values()].map((o) => o.session).filter((x) => x.sessionId || x.reopening).map((x) => ({
+    accountId: x.account.id, sessionId: x.sessionId || x.reopening, cwd: x.cwd, nickname: x.nickname,
+    // A message from another agent waits for its answer to go back; that cannot outlive Faustian.
+    queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
+    links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
+    autoApprove: !!x.autoApprove,
+    // Its turn was open: brought back after a quit or a crash, it says the work stopped half way.
+    ...(['running', 'permission'].includes(x.state) || (x.state === 'starting' && x.turnWasOpen) ? { turnOpen: true } : {}),
+    ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
+  }));
+  try {
+    const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, OPEN_FILE);
+  } catch { /* the list must never get in the way */ }
 }
 
 /**
@@ -3263,6 +3288,7 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.openMcp', () => { panels.mcp.openTab(t('mcpTabTitle')); }),
     vscode.commands.registerCommand('faustian.searchChats', () => searchChats(context)),
     vscode.commands.registerCommand('faustian.backup', () => backupData(context)),
+    vscode.commands.registerCommand('faustian.exportForV3', () => exportForV3(context).catch((err) => { log('export for Faustian 3 failed', { error: err.message }); vscode.window.showErrorMessage(t('exportFailed', err.message)); })),
     vscode.commands.registerCommand('faustian.restore', () => restoreData(context)),
     vscode.commands.registerCommand('faustian.refreshChats', () => refreshChats(true)),
     vscode.commands.registerCommand('faustian.newChat', () => (ajanlar && shell.panel && shell.panel.active && ajanlar.openNew()) || newChat(context)),
@@ -3344,6 +3370,7 @@ function activate(context) {
     titleOf,
     projects: () => projects.list(),
     docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
+    exportForV3: () => exportForV3(context),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
     // The phone's previews (remote/phonefiles.js): what the preview panel lists for a chat.
     chatFiles: (id) => open.get(id)?.files || [],

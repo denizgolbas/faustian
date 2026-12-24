@@ -320,6 +320,8 @@ async function fakeWindow(label, settings = {}, opts = {}) {
     titleOf: (s) => s.nickname,
     projects: () => win.projects,
     startChat: () => null,
+    // Faustian 3's export (v2.export), when a test gives one.
+    ...(opts.exportForV3 ? { exportForV3: opts.exportForV3 } : {}),
   });
   for (let i = 0; i < 50 && !win.remote.toHub({ t: 'status' }); i++) { await sleep(50); }
   await sleep(150);

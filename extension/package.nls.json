@@ -7,6 +7,7 @@
   "cmd.refreshUsage": "Refresh Usage",
   "cmd.tokenUsage": "Token Usage",
   "cmd.searchChats": "Search Chats",
+  "cmd.exportForV3": "Export Faustian Data For Faustian 3",
   "cmd.backup": "Back Up Faustian Data",
   "cmd.restore": "Restore A Backup",
   "cmd.openHistory": "History And Statistics",

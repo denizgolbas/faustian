@@ -312,6 +312,11 @@ async function answer(m) {
           const why = st && st.auth !== 'ok' && st.note ? (require('../i18n').tables().en || {})[st.note] : '';
           return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}), ...(why ? { signInNote: why } : {}), defaultModel: a.defaultModel || '' };
         }) };
+      // Faustian 3's importer asks for a snapshot (v2.export, the user's terminal only): the window asks the user about the token.
+      case 'v2export': {
+        if (!host.exportForV3) { return { ok: false, error: 'not available in this window' }; }
+        try { return { ok: true, data: await host.exportForV3() }; } catch (err) { return { ok: false, error: String(err.message || err).split('\n')[0].slice(0, 200) }; }
+      }
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
       case 'previews': case 'file': return previews.answer(m);
@@ -610,6 +615,9 @@ async function turnOn() {
 
 function turnOff() { send({ t: 'off' }); }
 
+/** The named tunnel's token from the editor's secret storage ('' when none), for the export to Faustian 3 (the user is asked first). */
+async function namedToken() { return (await host.context.secrets.get(SECRET)) || ''; }
+
 async function menu() {
   const on = !!(conn && status.on);
   const pick = await vscode.window.showQuickPick([
@@ -702,4 +710,4 @@ function followed(chatId) { return following.has(chatId); }
 /** The hub's status as last told: phone access on, its ways in (methods), phones connected. */
 const statusNow = () => status;
 
-module.exports = { followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, pairWith, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };
+module.exports = { namedToken, followed, phones, onStatus, removePhone, useJobs, hubReady, call, useProjects, devCall, devSend, devEvents, devConnected, init, chatUpdated, chatsChanged, pair, pairWith, menu, showDevices, turnOn, turnOff, setNamedToken, settingsChanged, toHub, hubRequest, onPairing, stopPairing, statusNow };

@@ -1,0 +1,152 @@
+// V2G-1: the export for Faustian 3 (exporter.js, the faustian.exportForV3 command's engine, and the
+// v2.export Link operation that reaches it through the hub and a window). Tried in a scratch home
+// shaped like Faustian 2's: the files that go into ~/.faustian/export/<time>/ and the ones that do
+// not (agent sign-ins, hub keys, caches), byte-identical copies with hashes in export.json, the
+// open chats written first, the tunnel token only after consent (asked only when there is a token),
+// owner-only modes, a folder that is whole or not there, links not followed, nothing of Faustian 2's
+// own changed, and the operation through a real hub, a window and the user's terminal.
+// Run: node test/export-v3.test.js
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+// A short name: a socket's path may be at most 103 characters on macOS.
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'fx3-'));
+process.env.HOME = HOME; process.env.USERPROFILE = HOME;
+const fakes = require('./fakes');
+const { check, sleep } = fakes;
+const exporter = require('../exporter');
+const DATA = path.join(HOME, '.faustian');
+const win32 = process.platform === 'win32';
+
+const put = (rel, text, mode) => { const f = path.join(DATA, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text, mode ? { mode } : undefined); return f; };
+const sha = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+/** Every file under a folder, relative, with its hash: to see that nothing of the source changed. */
+const treeHash = (root) => {
+  const out = {};
+  const walk = (rel) => {
+    for (const n of fs.readdirSync(path.join(root, rel))) {
+      const r = rel ? `${rel}/${n}` : n;
+      const st = fs.lstatSync(path.join(root, r));
+      if (st.isDirectory()) { if (r !== 'export') { walk(r); } } else if (st.isFile()) { out[r] = sha(path.join(root, r)); } else { out[r] = 'link'; }
+    }
+  };
+  walk('');
+  return out;
+};
+
+// ------------------------------------------------------------ a v2-shaped home
+put('accounts.json', JSON.stringify([{ id: 'claude-work', tool: 'claude', label: 'Work', directory: path.join(DATA, 'accounts', 'claude-work') }]), 0o600);
+put('hidden.json', '["codex"]');
+put('defaults.json', '{}');
+put('projects.json', '[{"path":"/x","lastUsed":1}]');
+put('mcp.json', '{"servers":{"a":{"command":"x","env":{"KEY":"secret-value"}}}}', 0o600);
+put('open-chats.json', '[{"stale":"before the flush"}]');
+put('logos/claude.svg', '<svg/>');
+put('usage/2026-12.jsonl', '{"at":1,"chat":"c","account":"a"}\n{"at":2,"chat":"c","account":"a"}\n');
+put('usage/chats.jsonl', '{"chat":"c","at":1}\n');
+put('usage/usage.db', 'sqlite derived'); put('usage/usage.db-wal', 'wal'); put('usage/usage.db-shm', 'shm');
+put('usage-cache.json', '{}'); put('chats.json', '[]');
+put('jobs/morning.json', '{"v":1,"id":"morning"}'); put('jobs/state.json', '{"jobs":{}}'); put('jobs/settings.json', '{}'); put('jobs/runs.jsonl', '{"run":"r1"}\n');
+put('jobs/quota.json', '{}'); put('jobs/tick.log', 'ticks'); put('jobs/alarm-task.xml', '<x/>'); put('jobs/runs/morning/20261201-090000-ab12cd.json', '{}'); put('jobs/runs/morning/transcript-x.jsonl', 'big transcript'); put('jobs/owners.json', '{"v":1,"jobs":{}}'); put('jobs/morning.json.1.2.tmp', 'half');
+put('projects/p1/project.json', '{"v":1}'); put('projects/p1/items/a1.md', '---\nid: a1\n---\n'); put('projects/p1/runtime.json', '{}');
+put('docker/state.json', '{}'); put('devices/state.json', '{"made":[]}'); put('devices/shims/adb', '#!/bin/sh'); put('devices/derived/x/y', 'cache');
+// what must never be copied
+put('accounts/claude-work/.credentials.json', 'OAUTH-REFRESH-TOKEN');
+put('remote/key.json', '{"priv":"PRIVATE-KEY"}', 0o600); put('remote/devices.json', '[]'); put('remote/clients.json', '[]'); put('remote/machines.json', '[]'); put('remote/hub.log', 'log');
+put('bin/faustian-mcp', '#!/bin/sh'); put('adapters/node_modules/x/index.js', 'x'); put('browser/c/Default/Cookies', 'cookies'); put('backups/old.zip', 'zip'); put('faustian.log', 'log'); put('worktrees/w/file', 'wt');
+if (!win32) { fs.symlinkSync(path.join(DATA, 'accounts'), path.join(DATA, 'logos', 'to-accounts')); fs.symlinkSync(path.join(DATA, 'accounts.json'), path.join(DATA, 'usage', 'link.jsonl')); }
+const before = treeHash(DATA);
+
+const MUST = ['accounts.json', 'hidden.json', 'defaults.json', 'projects.json', 'mcp.json', 'open-chats.json', 'logos/claude.svg', 'usage/2026-12.jsonl', 'usage/chats.jsonl', 'jobs/morning.json', 'jobs/state.json', 'jobs/settings.json', 'jobs/runs.jsonl', 'projects/p1/project.json', 'projects/p1/items/a1.md', 'projects/p1/runtime.json', 'docker/state.json', 'devices/state.json'];
+const NEVER = ['accounts/claude-work/.credentials.json', 'remote/key.json', 'remote/devices.json', 'remote/clients.json', 'remote/machines.json', 'remote/hub.log', 'usage/usage.db', 'usage/usage.db-wal', 'usage/usage.db-shm', 'usage-cache.json', 'chats.json', 'jobs/quota.json', 'jobs/tick.log', 'jobs/alarm-task.xml', 'jobs/runs/morning/20261201-090000-ab12cd.json', 'jobs/runs/morning/transcript-x.jsonl', 'jobs/owners.json', 'jobs/morning.json.1.2.tmp', 'devices/shims/adb', 'devices/derived/x/y', 'bin/faustian-mcp', 'adapters/node_modules/x/index.js', 'browser/c/Default/Cookies', 'backups/old.zip', 'faustian.log', 'worktrees/w/file'];
+const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8);
+
+(async () => {
+  // ---- the plan
+  const planned = exporter.plan(DATA).files;
+  check('the plan lists what the importer takes over', MUST.every((f) => planned.includes(f)), MUST.filter((f) => !planned.includes(f)));
+  check('...and none of what it must not', NEVER.every((f) => !planned.includes(f)), NEVER.filter((f) => planned.includes(f)));
+
+  // ---- an export with the open chats flushed first, no token
+  let flushed = 0;
+  const flush = () => { flushed++; put('open-chats.json', '[{"accountId":"claude-work","sessionId":"s1","nickname":"Fresh"}]'); };
+  const now = new Date('2026-12-24T17:36:25.123Z');
+  const r = await exporter.make({ dataDir: DATA, version: '2.0.0-beta.21', now, flush });
+  check('the export is in ~/.faustian/export/<time>/', r.dir === path.join(DATA, 'export', '2026-12-24T17-36-25Z') && fs.existsSync(path.join(r.dir, 'export.json')), r.dir);
+  check('open-chats.json was flushed first, and the export holds the flushed list', flushed === 1 && /Fresh/.test(fs.readFileSync(path.join(r.dir, 'open-chats.json'), 'utf8')) && !/before the flush/.test(fs.readFileSync(path.join(r.dir, 'open-chats.json'), 'utf8')));
+  check('every planned file is there, byte for byte', exporter.plan(DATA).files.every((f) => fs.existsSync(path.join(r.dir, f)) && sha(path.join(r.dir, f)) === sha(path.join(DATA, f))));
+  check('nothing else is in it', NEVER.every((f) => !fs.existsSync(path.join(r.dir, f))) && !fs.existsSync(path.join(r.dir, 'secrets.json')));
+  const manifest = JSON.parse(fs.readFileSync(path.join(r.dir, 'export.json'), 'utf8'));
+  check('export.json: version, time, every file with its size and hash', manifest.v === 1 && manifest.app === 'faustian2' && manifest.version === '2.0.0-beta.21' && manifest.createdAt === now.toISOString() && manifest.files.length === r.files && manifest.files.every((e) => sha(path.join(r.dir, e.path)) === e.sha256 && fs.statSync(path.join(r.dir, e.path)).size === e.bytes), manifest.files.length);
+  check('export.json says no token was asked about, since there was none', manifest.secrets === 'none' && r.secrets === 'none');
+  check('links were not followed, and are listed as skipped', win32 || (manifest.skipped.some((s) => s.path === 'logos/to-accounts') && manifest.skipped.some((s) => s.path === 'usage/link.jsonl') && !fs.existsSync(path.join(r.dir, 'logos', 'to-accounts')) && !fs.existsSync(path.join(r.dir, 'usage', 'link.jsonl'))), manifest.skipped);
+  check('the files are owner-only', win32 || (modeOf(r.dir) === '700' && modeOf(path.join(r.dir, 'mcp.json')) === '600' && modeOf(path.join(r.dir, 'usage', '2026-12.jsonl')) === '600' && modeOf(path.join(r.dir, 'export.json')) === '600'));
+  const after = treeHash(DATA);
+  const changed = Object.keys({ ...before, ...after }).filter((f) => before[f] !== after[f]);
+  check('nothing of Faustian 2\'s own changed, except the open chats the flush wrote', JSON.stringify(changed) === '["open-chats.json"]', changed);
+  check('no half-made folder is left', fs.readdirSync(path.join(DATA, 'export')).every((n) => !n.endsWith('.part')));
+
+  // ---- the token: asked only when there is one, written only after yes
+  let asked = 0;
+  const e1 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:00:00Z'), token: () => '', consent: () => { asked++; return true; } });
+  check('no token: the user is not asked, nothing is written', asked === 0 && e1.secrets === 'none' && !fs.existsSync(path.join(e1.dir, 'secrets.json')));
+  const e2 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:01:00Z'), token: () => 'eyJ-tunnel-token', consent: () => { asked++; return false; } });
+  check('a token and the answer no: asked once, nothing written, said so', asked === 1 && e2.secrets === 'declined' && !fs.existsSync(path.join(e2.dir, 'secrets.json')) && !fs.readFileSync(path.join(e2.dir, 'export.json'), 'utf8').includes('eyJ-tunnel-token'));
+  const e3 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:02:00Z'), token: () => 'eyJ-tunnel-token', consent: () => undefined });
+  check('an answer that is not a clear yes is no', e3.secrets === 'declined' && !fs.existsSync(path.join(e3.dir, 'secrets.json')));
+  const e4 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:03:00Z'), token: () => 'eyJ-tunnel-token' });
+  check('a token and nobody to ask: not written', e4.secrets === 'declined' && !fs.existsSync(path.join(e4.dir, 'secrets.json')));
+  const e5 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T18:04:00Z'), token: async () => 'eyJ-tunnel-token', consent: async () => true });
+  const secrets = JSON.parse(fs.readFileSync(path.join(e5.dir, 'secrets.json'), 'utf8'));
+  check('yes: the token is in secrets.json, owner-only, and only there', e5.secrets === 'included' && secrets['remote.namedTunnelToken'] === 'eyJ-tunnel-token' && (win32 || modeOf(path.join(e5.dir, 'secrets.json')) === '600') && !fs.readFileSync(path.join(e5.dir, 'export.json'), 'utf8').includes('eyJ-tunnel-token'));
+  check('...and export.json says it was included', JSON.parse(fs.readFileSync(path.join(e5.dir, 'export.json'), 'utf8')).secrets === 'included');
+
+  // ---- folders: two in one second, and a failure leaves nothing
+  const same1 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T19:00:00Z') });
+  const same2 = await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T19:00:00Z') });
+  check('two exports in the same second get two folders', same1.dir !== same2.dir && fs.existsSync(path.join(same1.dir, 'export.json')) && fs.existsSync(path.join(same2.dir, 'export.json')));
+  const names = fs.readdirSync(path.join(DATA, 'export'));
+  let failedWith = '';
+  try { await exporter.make({ dataDir: DATA, now: new Date('2026-12-24T20:00:00Z'), token: () => { throw new Error('the keychain is locked'); } }); } catch (e) { failedWith = e.message; }
+  check('a failure is passed on and leaves no folder behind', failedWith === 'the keychain is locked' && JSON.stringify(fs.readdirSync(path.join(DATA, 'export'))) === JSON.stringify(names), fs.readdirSync(path.join(DATA, 'export')));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'fx3-empty-'));
+  const none = await exporter.make({ dataDir: empty, now });
+  check('a home with nothing in it exports an empty, valid folder', none.files === 0 && JSON.parse(fs.readFileSync(path.join(none.dir, 'export.json'), 'utf8')).files.length === 0);
+  fs.rmSync(empty, { recursive: true, force: true });
+
+  // ---- the operation: a user's terminal asks the hub, the hub asks a window, the window answers
+  const ops = require('../link/ops');
+  const op = ops.byName['v2.export'];
+  check('v2.export is in the table for the user\'s terminal only: control grant, never offered to agents or as a tool', op && op.grant === 'control' && op.agents === false && !op.tool);
+  check('another computer cannot ask for it, at any level', ['see', 'steer', 'start'].every((level) => !require('../link/machines').allows({ level }, 'v2.export')));
+  const hub = await fakes.startHub();
+  const calls = [];
+  const win = await fakes.fakeWindow('Export', {}, { exportForV3: async () => { calls.push(Date.now()); return { dir: path.join(DATA, 'export', 'x'), files: 3, bytes: 99, secrets: 'none' }; } });
+  const term = fakes.rawLink(undefined, { socket: require('../platform').hubSocket(HOME) });
+  const answer = await term.call('v2.export');
+  check('the terminal gets the window\'s report', calls.length === 1 && answer && answer.files === 3 && answer.secrets === 'none', answer);
+  const stranger = fakes.rawLink('not-a-token', { socket: require('../platform').hubSocket(HOME) });
+  let refused = '';
+  try { await stranger.call('v2.export'); } catch (e) { refused = String(e.message || e); }
+  check('a client with a token the hub does not know is refused, and the window is not asked', refused !== '' && calls.length === 1, refused);
+  term.close(); stranger.close();
+  hub.kill();
+
+  // ---- a window without the export (an older build of the window code) says so, and failure comes back as words
+  const hub2 = await fakes.startHub();
+  const bad = await fakes.fakeWindow('Fails', {}, { exportForV3: async () => { throw new Error('disk full\nmore detail'); } });
+  const term2 = fakes.rawLink(undefined, { socket: require('../platform').hubSocket(HOME) });
+  let why = '';
+  try { await term2.call('v2.export'); } catch (e) { why = String(e.message || e); }
+  check('a window that fails says why, in one line', /disk full/.test(why) && !/more detail/.test(why), why);
+  term2.close(); hub2.kill();
+  void win; void bad;
+
+  const c = fakes.counts();
+  console.log(c.failed ? `${c.failed} failed` : 'all passed');
+  await sleep(100);
+  fs.rmSync(HOME, { recursive: true, force: true });
+  process.exit(c.failed ? 1 : 0);
+})().catch((error) => { console.log('FAIL', error && error.stack); process.exit(1); });
