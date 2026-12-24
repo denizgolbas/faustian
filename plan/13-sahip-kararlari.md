@@ -200,3 +200,4 @@ Sahip: "v3'te docker yönetimine de önem ver", "ve git", "worktree ayrıca". Ü
 - Worktree başına port ve önizleme ayrımı; aynı projede paralel ajanlar birbirinin sunucusunu ezmez.
 - Sol listede ve Pano'da sohbetin worktree/branch rozeti.
 - CLI ve MCP: `faustian worktree list/new/merge/pr/rm`.
+- **Docker eklentisi yerine yerleşik (24 Aralık 2026).** Sahip: "yerleşik olsun." v2'nin "Docker eklentilerini kur" komutu v3'te yok. VS Code Docker eklentisinin işlevleri yerleşik Docker sayfasında (by65mt) ve `faustian docker` komutunda. Eşitlik satırı DGW-03.

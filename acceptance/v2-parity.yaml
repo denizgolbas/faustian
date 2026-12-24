@@ -1873,7 +1873,7 @@ satirlar:
     kaynak: "komut docker.installExtensions"
     maddeler: [by65mt]
     faz: 
-    denetim: "v3'te eklenti yok: karşılığı yerleşik Docker sayfası; bırakma kararı sahibin"
+    denetim: "Sahip kararı (24 Aralık 2026): komut kalkar, yerini yerleşik Docker sayfası (by65mt) alır; eklentinin işlevleri o sayfada ve `faustian docker` komutunda"
     tur4_bulgu: eksik-yeni-madde
     cli: "İSTİSNA: v3'te VS Code eklentisi yok"
     cli_durum: "istisna"
