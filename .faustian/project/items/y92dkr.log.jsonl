@@ -7,3 +7,4 @@
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
 {"at":"2026-12-24T14:03:04Z","by":"agent y92dkr-s8","kind":"status","from":"todo","to":"running"}
 {"at":"2026-12-24T16:01:27Z","by":"agent y92dkr-s8","kind":"status","from":"running","to":"toReview","note":"PR 14; 4/7 kabul; REL-0.1 ve REL-0.7 kismen, REL-0.2 acik (Actions kotasi bitti, Apple sirlari yok); rapor spikes/y92dkr/RAPOR.md"}
+{"at":"2026-12-24T16:32:23Z","by":"agent y92dkr-s8","kind":"edit","fields":["pr","status"],"note":"PR faustian#118, 3c50b5f: herkese acik depo icin en az yetkili is akislari, sabit eylemler, rapor guncel; etiket kosulari v3 durdugu icin beklemede"}

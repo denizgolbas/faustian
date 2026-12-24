@@ -8,10 +8,11 @@ flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
 owner: agent 4q2zwf-windows
+pr: https://github.com/denizgolbas/faustian/pull/127
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T16:01:30Z
-rev: 4
+updated: 2026-12-24T17:08:26Z
+rev: 6
 account: claude-ravenboard
 effort: high
 mode: auto

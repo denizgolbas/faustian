@@ -3,12 +3,13 @@ id: tfpc7q
 parent: 37fmyg
 order: ui
 title: "Deneme S10: simülatör kareleri GPU dokusu olarak"
-status: todo
+status: running
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:07:30Z
-rev: 5
+updated: 2026-12-24T16:11:47Z
+rev: 6
+owner: agent Patlak Hakkı
 account: claude-altay-ea-claude
 effort: medium
 mode: auto

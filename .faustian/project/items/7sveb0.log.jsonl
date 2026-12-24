@@ -9,3 +9,5 @@
 {"at": "2026-12-24T13:27:56Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status"], "note": "durum adı düzeltildi"}
 {"at": "2026-12-24T15:55:31Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "PR 13; v2 sayıları yük altında geçersiz, referans makine yok"}
 {"at": "2026-12-24T16:07:30Z", "by": "agent Koordinatör (Kaptan Hamdi)", "kind": "edit", "fields": ["pr"], "note": "PR ana depoya taşındı (eski özel depoda #13)"}
+{"at": "2026-12-24T16:11:32Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["pr"], "note": "sahip kararı: referans makine yok; iki madde çizildi; PR 114"}
+{"at": "2026-12-24T16:16:27Z", "by": "agent Ölçümcü", "kind": "edit", "fields": [], "note": "inceleme düzeltmeleri itildi (224acc0); hiçbir şey başlatılmadı"}

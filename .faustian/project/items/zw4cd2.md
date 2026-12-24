@@ -7,10 +7,9 @@ status: todo
 flags: [p0, editor, opus]
 blockedBy: [6gk242]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T17:10:07Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto

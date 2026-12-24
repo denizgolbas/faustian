@@ -2,3 +2,5 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","reviewAccount","description"]}
 {"at": "2026-12-24T16:00:59Z", "by": "agent Kırk Yalan Kemal", "kind": "status", "from": "todo", "to": "running"}
+{"at": "2026-12-24T16:48:07Z", "by": "agent Kırk Yalan Kemal", "kind": "status", "from": "running", "to": "toReview", "note": "PR #124 taslak; ölçüt işaretlenmedi; tek CI koşusu, v3 duraklatıldı; açık noktalar madde gövdesinde"}
+{"at": "2026-12-24T17:08:46Z", "by": "agent Kırk Yalan Kemal", "kind": "status", "from": "toReview", "to": "running", "note": "v3 yeniden başladı; açık noktalar kapatılıyor"}

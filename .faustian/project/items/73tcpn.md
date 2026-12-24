@@ -3,12 +3,12 @@ id: 73tcpn
 parent: 37fmyg
 order: xy
 title: "Test T-0.9: \"her v2 özelliği hâlâ çalışıyor\" listesinin iskeleti"
-status: running
+status: toReview
 flags: [haiku]
 createdBy: agent
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T15:22:46Z
-rev: 8
+updated: 2026-12-24T16:50:04Z
+rev: 11
 account: claude-ravenbord
 effort: medium
 mode: auto
@@ -18,6 +18,7 @@ reviewModel: sonnet
 size: S
 tool: claude
 owner: agent Kel Mahmut
+pr: https://github.com/denizgolbas/faustian/pull/128
 ---
 acceptance/v2-parity.yaml için: v2 testlerinin bütün PASS adlarını listeleyen betik; docs/features.md ve 01 §6'dan ilk satırlar.
 
@@ -37,6 +38,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Betik v2 PASS adlarını listeliyor
-- [ ] acceptance/v2-parity.yaml, 01 envanterindeki her özellik başlığı için en az bir satır içeriyor; şema denetimi yeşil
-- [ ] acceptance/v2-parity.yaml'daki her satırda `cli` alanı var: CLI biçimi ya da gerekçeli istisna; eksik alan CI'ı kırıyor
+- [x] Betik v2 PASS adlarını listeliyor
+- [x] acceptance/v2-parity.yaml, 01 envanterindeki her özellik başlığı için en az bir satır içeriyor; şema denetimi yeşil
+- [x] acceptance/v2-parity.yaml'daki her satırda `cli` alanı var: CLI biçimi ya da gerekçeli istisna; eksik alan CI'ı kırıyor

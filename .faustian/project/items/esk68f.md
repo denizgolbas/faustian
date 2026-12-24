@@ -3,15 +3,16 @@ id: esk68f
 parent: 63sd4d
 order: t
 title: "macOS ada barındırıcısı (WKWebView, özel şema, köprü v0)"
-status: running
+status: toReview
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
 owner: agent esk68f
+pr: https://github.com/denizgolbas/faustian/pull/126
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T16:08:58Z
-rev: 4
+updated: 2026-12-24T16:35:46Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -44,3 +45,14 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] UI-S1.2: yerel üst çubuğun altında ada; R-mac'te canlı boyutlandırmada gecikme ≤ 1 kare
+
+## Açık noktalar (v3 duraklatıldı, taslak PR #126)
+
+- Kabul kutusu işaretlenmedi:
+  - yerel çerçeve 0 kare geride (geçti);
+  - sayfa içeriği gecikmesi yalnız yüklü makinede, debug derlemede ve gizli pencerede ölçüldü (p50 32,9 ms, ölçülen kare 33,6 ms);
+  - ekranda görülen gecikme ölçülmedi, çünkü görünür pencere gerekiyor.
+- Ada üst çubuğun altında: sayısal olarak gösterildi (y=40); görüntü yok.
+- Sakin makinede release derlemeyle 60/120 Hz koşusu yapılacak.
+- CI (crates.yml, üç işletim sistemi) bekleniyor.
+- Ayrıntı: spikes/esk68f/RAPOR.md.

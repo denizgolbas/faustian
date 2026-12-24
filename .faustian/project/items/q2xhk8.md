@@ -3,13 +3,13 @@ id: q2xhk8
 parent: 37fmyg
 order: zzw
 title: "Bağlantı · Deneme S17: iroh ile faustian-net ve Expo modülü"
-status: running
+status: toReview
 owner: agent Telaşlı Muhittin
 flags: [p0, baglanti, opus]
 createdBy: agent Planlayıcı
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T15:15:46Z
-rev: 12
+updated: 2026-12-24T16:51:53Z
+rev: 15
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -18,6 +18,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: L
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/130
 ---
 20 gerçek ağ çiftinde iroh denemesi. Sonuç G0'a ek: iroh için geç / geçme yanıtı. Girdi: v2'deki `feature/never-drop` (BAG-01…13) ölçümleri.
 
@@ -40,5 +41,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] BAG-20: 20 gerçek ağ çiftinde doğrudan bağlantı oranı ve geçiş boşluğu ölçülür; Electron'suz çalışır.
+- [x] BAG-20: 20 gerçek ağ çiftinde doğrudan bağlantı oranı ve geçiş boşluğu ölçülür; Electron'suz çalışır.
 - [x] Yalnız n0'ın ücretsiz açık röleleri kullanıldı
