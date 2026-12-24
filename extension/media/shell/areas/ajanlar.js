@@ -404,6 +404,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     ];
     // The followed chats on top, in Takipte (media/shell/chat-order.js), folded ones too; important first in each group.
     const order = window.FaustianChatOrder;
+    const inTakipte = (c) => !!(order && c.starred);
     const shownGroups = order ? order.pinned(groups, order.followed(s.chats, (c) => !q || `${c.name} ${c.title} ${c.project}`.toLocaleLowerCase('tr').includes(q)), word('flagGroup', 'Takipte')) : groups;
     for (const [title, tone, items] of shownGroups) {
       if (!items.length) { continue; }
@@ -412,11 +413,13 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
       list.append(g);
       for (const c of items) {
         list.append(inboxItem(c, c.id === data.chat));
-        if (!q && !placed(c) && c.kids) { kidsOf(list, c, all.filter((k) => k.under === c.id && !(needsOwner(k) || k.id === data.chat))); }
+        // A followed agent's chat stands in Takipte, not in its starter's fold too.
+        const f = order ? order.foldOf(c, all) : c;
+        if (!q && !placed(c) && f.kids) { kidsOf(list, f, all.filter((k) => k.under === c.id && !inTakipte(k) && !(needsOwner(k) || k.id === data.chat))); }
       }
     }
     // The agents' chats whose starter is closed: one folded row.
-    const orphans = q ? [] : all.filter((c) => c.orphan);
+    const orphans = q ? [] : all.filter((c) => c.orphan && !inTakipte(c));
     if (orphans.length) {
       const g = el('div', 'grp');
       g.append(el('span', 'h-label', 'Diğer'));

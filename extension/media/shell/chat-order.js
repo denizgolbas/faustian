@@ -23,17 +23,35 @@
 
   /**
    * The list's groups (`[title, tone, chats]`, as Ajanlar draws them) with Takipte on top: the
-   * followed chats leave the other groups; important first in each. No Takipte when none is followed.
+   * followed chats leave the other groups, except the one waiting for the owner (tone `wait`, "Seni
+   * bekliyor": a question or a permission must not be missed, nor its count be off); important
+   * first in each. No Takipte when none is followed.
    * @param {Array<[string, string, object[]]>} groups
    * @param {object[]} starred the followed chats to show ({@link followed})
    * @param {string} [title]
    */
   function pinned(groups, starred, title) {
     const ids = new Set((starred || []).map((c) => c.id));
-    const rest = (groups || []).map(([t, tone, items]) => [t, tone, importantFirst(items.filter((c) => !ids.has(c.id)))]);
+    const rest = (groups || []).map(([t, tone, items]) => [t, tone, importantFirst(tone === 'wait' ? items : items.filter((c) => !ids.has(c.id)))]);
     return ids.size ? [[title || 'Takipte', 'star', importantFirst(starred)], ...rest] : rest;
   }
 
-  const api = { importantFirst, followed, pinned };
+  /**
+   * An owner's chat as its fold counts it with its followed agents' chats taken out: they stand in
+   * Takipte, so "N alt ajan" (and how many wait and work) leaves them out. `c` itself when none is followed.
+   * @param {{id: string, kids?: number, kidsWaiting?: number, kidsRunning?: number}} c
+   * @param {object[]} all every chat, folded ones too
+   */
+  function foldOf(c, all) {
+    const out = (Array.isArray(all) ? all : []).filter((k) => k && k.under === c.id && k.starred);
+    if (!out.length) { return c; }
+    // As chattree.js counts them.
+    const waits = (k) => !!(k.ask || k.asking || k.state === 'permission' || k.state === 'failed');
+    const works = (k) => k.state === 'running' || k.state === 'starting';
+    const less = (n, by) => Math.max(0, (n || 0) - by);
+    return { ...c, kids: less(c.kids, out.length), kidsWaiting: less(c.kidsWaiting, out.filter(waits).length), kidsRunning: less(c.kidsRunning, out.filter(works).length) };
+  }
+
+  const api = { importantFirst, followed, pinned, foldOf };
   if (typeof module === 'object' && module.exports) { module.exports = api; } else { root.FaustianChatOrder = api; }
 })(typeof window !== 'undefined' ? window : this);
