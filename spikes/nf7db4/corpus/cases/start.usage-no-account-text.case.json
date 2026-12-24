@@ -1,0 +1,12 @@
+{
+  "id": "start.usage-no-account-text",
+  "group": "start",
+  "args": [
+    "start"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian start: start needs --account (see faustian accounts)\n"
+}

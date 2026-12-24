@@ -1,0 +1,15 @@
+{
+  "id": "project-show.no-project-json",
+  "group": "project-show",
+  "args": [
+    "project",
+    "show",
+    "nowhere",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-project\",\"message\":\"no project named nowhere; see faustian project list\",\"exit\":4}}\n",
+  "stderr": ""
+}

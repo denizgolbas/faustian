@@ -1,0 +1,16 @@
+{
+  "id": "auto-approve-on-yes.ok-json",
+  "group": "auto-approve-on-yes",
+  "args": [
+    "auto-approve",
+    "Can",
+    "on",
+    "--yes",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "auto-approve",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"autoApprove\":true,\"result\":{\"autoApprove\":true}}\n",
+  "stderr": ""
+}

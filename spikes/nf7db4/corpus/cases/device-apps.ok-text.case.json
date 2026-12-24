@@ -1,0 +1,14 @@
+{
+  "id": "device-apps.ok-text",
+  "group": "device-apps",
+  "args": [
+    "device",
+    "apps",
+    "iPhone 17"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Maps  com.example.maps\n",
+  "stderr": ""
+}

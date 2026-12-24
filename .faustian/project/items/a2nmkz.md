@@ -3,14 +3,14 @@ id: a2nmkz
 parent: 8s4v35
 order: "n"
 title: "tree-sitter: anlık görüntü üzerinde arka planda artımlı ayrıştırma, iptal, pencereli ayrıştırma"
-status: toReview
+status: accepted
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k, wsy7bt, h5mf9j, y78ybh, 8vqsp0, d264ax]
 owner: agent Kara Lastik Şükrü
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T18:50:12Z
-rev: 4
+updated: 2026-12-24T19:56:27Z
+rev: 5
 pr: https://github.com/denizgolbas/faustian/pull/139
 account: claude-ravenbord
 effort: high

@@ -1,0 +1,13 @@
+{
+  "id": "model-show.ok-text",
+  "group": "model-show",
+  "args": [
+    "model",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "option.show",
+  "exit": 0,
+  "stdout": "●  opus    Opus\n   sonnet  Sonnet\n",
+  "stderr": ""
+}

@@ -1,0 +1,49 @@
+# cargo-deny for the fuzz workspace (ED-S4-10). It is a workspace of its own, so the check of
+# spikes/s4 does not see it; this file is that check for the fuzz targets.
+#
+# The licence allow-list is the S4 one (spikes/s4/deny.toml). The one difference is an exception
+# for one crate: libfuzzer-sys carries LLVM's libFuzzer, which is under NCSA. Owner decision in
+# plan/13: NCSA is allowed for libfuzzer-sys only, and only here. It is not on the allow-list, so
+# any other crate under NCSA still fails. Nothing from this workspace is shipped.
+
+[graph]
+all-features = true
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "MPL-2.0",
+]
+unused-allowed-license = "allow"
+
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
+
+[licenses.private]
+ignore = false
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[advisories]
+version = 2
+yanked = "deny"

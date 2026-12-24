@@ -1,0 +1,21 @@
+{
+  "id": "show.denied-json",
+  "group": "show",
+  "args": [
+    "show",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chat.read"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"not-allowed\",\"message\":\"not allowed: this needs the control grant\",\"exit\":5}}\n",
+  "stderr": ""
+}

@@ -1,0 +1,19 @@
+{
+  "id": "jobs.failed-text",
+  "group": "jobs",
+  "args": [
+    "jobs"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "the thing broke in the hub",
+      "ops": [
+        "jobs.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 1,
+  "stdout": "",
+  "stderr": "faustian jobs: the thing broke in the hub\n"
+}

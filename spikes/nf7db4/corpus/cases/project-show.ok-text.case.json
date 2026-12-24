@@ -1,0 +1,14 @@
+{
+  "id": "project-show.ok-text",
+  "group": "project-show",
+  "args": [
+    "project",
+    "show",
+    "shop"
+  ],
+  "scenario": {},
+  "schema": "items",
+  "exit": 0,
+  "stdout": "Shop · $TMP/shop\nShop  todo  1/2\n1 Login page  accepted\n2 Cart  todo  [risky]\n  2.1 Totals  running\n",
+  "stderr": ""
+}

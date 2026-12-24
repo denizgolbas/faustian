@@ -1,0 +1,13 @@
+{
+  "id": "completion-zsh.ok-text",
+  "group": "completion-zsh",
+  "args": [
+    "completion",
+    "zsh"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "#compdef faustian\n# Faustian: eval \"$(faustian completion zsh)\" in ~/.zshrc, after compinit.\n_faustian() {\n  local -a names\n  if (( CURRENT == 2 )); then compadd -- status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run open completion help; _files; return; fi\n  case \"${words[CURRENT-1]}\" in\n    --account) names=(\"${(@f)$(faustian __complete accounts 2>/dev/null)}\"); compadd -- ${names}; return ;;\n    --folder|--attach) _files; return ;;\n  esac\n  case \"${words[2]}\" in\n    show|follow|permissions|send|stop|close|reveal|allow|reject|decide|mode|model|effort|auto-approve) if (( CURRENT == 3 )); then names=(\"${(@f)$(faustian __complete chats 2>/dev/null)}\"); compadd -- ${names}; fi ;;\n    completion) compadd zsh bash fish ;;\n    open) _files -/ ;;\n  esac\n}\ncompdef _faustian faustian\n",
+  "stderr": ""
+}

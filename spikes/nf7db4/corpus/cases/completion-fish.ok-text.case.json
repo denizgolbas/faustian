@@ -1,0 +1,13 @@
+{
+  "id": "completion-fish.ok-text",
+  "group": "completion-fish",
+  "args": [
+    "completion",
+    "fish"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "# Faustian: faustian completion fish > ~/.config/fish/completions/faustian.fish\ncomplete -c faustian -f\ncomplete -c faustian -n \"__fish_use_subcommand\" -a \"status chats show follow permissions accounts usage projects send stop start close reveal allow reject decide mode model effort auto-approve project items item devices device machines machine jobs job runs run open completion help\"\ncomplete -c faustian -n \"__fish_seen_subcommand_from show follow permissions send stop close reveal allow reject decide mode model effort auto-approve\" -a \"(faustian __complete chats 2>/dev/null)\"\ncomplete -c faustian -n \"__fish_seen_subcommand_from completion\" -a \"zsh bash fish\"\ncomplete -c faustian -l account -x -a \"(faustian __complete accounts 2>/dev/null)\"\ncomplete -c faustian -l folder -r -a \"(__fish_complete_directories)\"\ncomplete -c faustian -l json -d \"JSON output\"\n",
+  "stderr": ""
+}

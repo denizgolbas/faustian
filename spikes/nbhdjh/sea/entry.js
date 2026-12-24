@@ -32,6 +32,16 @@ function runOnDisk(file, args) {
   mod.loaded = true;
 }
 
+/** Does a hub answer on the socket now? A probe gives up after 3 s, as v2's jobs tick does. */
+function answersNow(sock) {
+  return new Promise((r) => {
+    const s = require('net').connect(sock);
+    const t = setTimeout(() => { s.destroy(); r(false); }, 3000);
+    s.once('connect', () => { clearTimeout(t); s.destroy(); r(true); });
+    s.once('error', () => { clearTimeout(t); r(false); });
+  });
+}
+
 async function hub() {
   const os = require('os');
   const { tryLock } = require('./lock');
@@ -39,7 +49,7 @@ async function hub() {
   const root = path.join(home, '.faustian');
   const run = path.join(root, 'run');
   fs.mkdirSync(run, { recursive: true, mode: 0o700 });
-  const lock = await tryLock(root);
+  let lock = await tryLock(root);
   const writeJson = (state, extra = {}) => {
     const file = path.join(run, 'hub.json');
     const tmp = `${file}.${process.pid}.tmp`;
@@ -50,9 +60,26 @@ async function hub() {
   const SOCK = platform.hubSocket(home);
   const STARTED = Date.now();
   if (!lock) {
-    // Held means a live hub (the OS frees it on any death): never touch its socket.
-    if (process.env.FAUSTIAND_TRACE) { fs.appendFileSync(process.env.FAUSTIAND_TRACE, `${process.pid} lock-busy\n`); }
-    process.exit(0);
+    // A v2 hub on its way out closes its socket first, so that "a job's tick at this moment starts
+    // the next hub" (remote/hub.js stop()); its process, and so the lock, ends ~300 ms later.
+    // While nobody answers on the socket, wait for the lock instead of giving up (w0mzyq: the
+    // oracle's jobs-schedule.test.js found this). A live hub answering means: leave it be.
+    for (const end = Date.now() + 10000; !lock && Date.now() < end;) {
+      if (await answersNow(SOCK)) { break; }
+      await new Promise((r) => setTimeout(r, 50));
+      lock = await tryLock(root);
+    }
+  }
+  if (!lock) {
+    // Held means a live process (the OS frees it on any death): never touch its socket.
+    if (await answersNow(SOCK)) {
+      if (process.env.FAUSTIAND_TRACE) { fs.appendFileSync(process.env.FAUSTIAND_TRACE, `${process.pid} lock-busy\n`); }
+      process.exit(0);
+    }
+    // The lock is held but nobody has answered for 10 s: a stuck hub. Say so; exit 3.
+    console.error(`faustiand: the hub lock of ${root} is held but no hub answers on ${SOCK} (stuck hub?)`);
+    if (process.env.FAUSTIAND_TRACE) { fs.appendFileSync(process.env.FAUSTIAND_TRACE, `${process.pid} lock-stuck\n`); }
+    process.exit(3);
   }
   if (process.env.FAUSTIAND_TRACE) { fs.appendFileSync(process.env.FAUSTIAND_TRACE, `${process.pid} lock-held\n`); }
   writeJson('starting');

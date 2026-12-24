@@ -9,8 +9,8 @@ blockedBy: [vs799w]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T11:49:04Z
-rev: 4
+updated: 2026-12-24T19:53:17Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -39,6 +39,16 @@ Kaynak: üst madde (vbcdsh); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Dalga: 11 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
+
+## nf7db4'ten taşınan: şemada gerekenler
+
+Kaynak: `spikes/nf7db4/RAPOR.md`, "Şemada gerekenler" (PR #133). Rust istemcide şimdilik `cli/src/codes.rs` içinde adlı duruyor; şemaya ve `faustian-proto`'ya girmeli:
+
+- `welcome.nonce` ve `auth{mac}` iletileri; `bye{code:"unauthenticated"}` ve `bye` için kod değerleri.
+- `not-running` (çıkış 3): hub yokken istemcinin kendi durumu; bir `ErrorCode` değil. `status` bu durumda `{"v":1,"running":false}` yazar ve 3 ile çıkar (`DRAINING` de 3 verir ama başka anlamda).
+- `not-allowed` / `refused`: v2 çıktısı `not-allowed`, şemadaki sözcük `refused`; çıkış aynı (5). Hangisinin kalacağı bu maddede karara bağlanır; v2 derlemi ve parite denetimi `not-allowed`'a dayanıyor.
+- `wrong-owner` (çıkış 5): istemcinin başkasının borusunu reddetmesi; istemci içi, `REFUSED`'ın çıkışını kullanır.
+- `protocol` şemada 4, `MIN_PROTOCOL` 3; istemci `welcome.protocol`'ü henüz denetlemiyor.
 
 ## Acceptance
 

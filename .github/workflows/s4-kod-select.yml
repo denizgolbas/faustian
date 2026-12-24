@@ -1,0 +1,149 @@
+name: s4-kod-select
+
+# ED-S4-07 (item c82jnn): multi-cursor typing in kod_select.
+#   - the proptest model test in release with 20 times the default case count (Linux, Windows)
+#   - the wall-clock bench per keystroke at 1/10/100/1000 cursors (Linux, Windows)
+#   - instructions per keystroke under valgrind (Linux)
+#   - the fuzz target for 60 s and cargo-deny on the fuzz workspace (Linux, dated nightly)
+# Every result goes to the job summary and an artifact. macOS is left out on purpose: the free
+# macOS queue is too slow to wait for; s4-kod.yml still builds and tests the crate there.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "spikes/s4/crates/kod_select/**"
+      - "spikes/s4/crates/kod_text/**"
+      - "spikes/s4/crates/kod_rope/**"
+      - "spikes/s4/scripts/instr-multi-cursor.sh"
+      - ".github/workflows/s4-kod-select.yml"
+  pull_request:
+    paths:
+      - "spikes/s4/crates/kod_select/**"
+      - "spikes/s4/crates/kod_text/**"
+      - "spikes/s4/crates/kod_rope/**"
+      - "spikes/s4/scripts/instr-multi-cursor.sh"
+      - ".github/workflows/s4-kod-select.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s4-kod-select-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  measure:
+    name: proptest + wall clock ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/kod-select"
+          {
+            echo "runner: ${{ matrix.os }} ($RUNNER_OS $RUNNER_ARCH)"
+            echo "commit: $GITHUB_SHA"
+            rustc --version
+            case "$RUNNER_OS" in
+              Linux) grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo ;;
+              Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors" ;;
+            esac
+          } | tee "$RUNNER_TEMP/kod-select/machine-${{ matrix.os }}.txt"
+      - name: proptests in release, 20x cases
+        env:
+          KOD_TEXT_CASES_X: "20"
+        run: cargo test --locked --release -p kod_select -- --nocapture 2>&1 | tee "$RUNNER_TEMP/kod-select/proptest-${{ matrix.os }}.txt"
+      - name: wall-clock bench
+        run: |
+          {
+            echo "runner: ${{ matrix.os }}"
+            echo
+            cargo bench --locked -p kod_select --bench multi_cursor
+            echo
+            cargo run --locked --release -p kod_select --example phases
+          } | tee "$RUNNER_TEMP/kod-select/bench-${{ matrix.os }}.md"
+          cat "$RUNNER_TEMP/kod-select/bench-${{ matrix.os }}.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kod-select-${{ matrix.os }}
+          path: ${{ runner.temp }}/kod-select/
+          if-no-files-found: error
+
+  instructions:
+    name: instruction counts (valgrind)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: valgrind
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version
+      - name: instructions per keystroke
+        run: |
+          mkdir -p "$RUNNER_TEMP/kod-select"
+          scripts/instr-multi-cursor.sh | tee "$RUNNER_TEMP/kod-select/instructions.md"
+          cat "$RUNNER_TEMP/kod-select/instructions.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kod-select-instructions
+          path: ${{ runner.temp }}/kod-select/
+          if-no-files-found: error
+
+  fuzz:
+    name: fuzz 60 s + cargo-deny (fuzz workspace)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: spikes/s4/crates/kod_select/fuzz
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: dated nightly (from fuzz/rust-toolchain.toml) and cargo-fuzz
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Cargo.lock is up to date
+        # cargo-fuzz 0.13.2 has no --locked; this fails if the lock file would change.
+        run: cargo metadata --locked --format-version 1 > /dev/null
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (fuzz workspace's own deny.toml; plan/13 NCSA decision)
+        run: cargo deny --locked check licenses bans sources advisories
+      - name: fuzz
+        run: cargo fuzz run multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cargo.lock still unchanged
+        run: git diff --exit-code Cargo.lock

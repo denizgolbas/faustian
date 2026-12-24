@@ -1,0 +1,13 @@
+{
+  "id": "reject.ok-text",
+  "group": "reject",
+  "args": [
+    "reject",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "answer",
+  "exit": 0,
+  "stdout": "Bekleyen Can: Run npm test · Reject\n",
+  "stderr": ""
+}

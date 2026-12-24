@@ -1,0 +1,13 @@
+{
+  "id": "allow.ok-text",
+  "group": "allow",
+  "args": [
+    "allow",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "answer",
+  "exit": 0,
+  "stdout": "Bekleyen Can: Run npm test · Allow\n",
+  "stderr": ""
+}

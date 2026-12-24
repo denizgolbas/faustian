@@ -1,0 +1,13 @@
+{
+  "id": "permissions-chat.no-chat-text",
+  "group": "permissions-chat",
+  "args": [
+    "permissions",
+    "Nobody"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian permissions: no chat named Nobody\n"
+}

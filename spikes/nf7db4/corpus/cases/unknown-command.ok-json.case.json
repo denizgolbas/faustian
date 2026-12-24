@@ -1,0 +1,13 @@
+{
+  "id": "unknown-command.ok-json",
+  "group": "unknown-command",
+  "args": [
+    "frobnicate",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"unknown command frobnicate; see faustian --help\",\"exit\":2}}\n",
+  "stderr": ""
+}

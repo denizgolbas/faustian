@@ -1,0 +1,17 @@
+{
+  "id": "item-add-stdin.ok-text",
+  "group": "item-add-stdin",
+  "args": [
+    "item",
+    "add",
+    "-",
+    "--draft"
+  ],
+  "stdin": "[{\"title\":\"A\",\"children\":[{\"title\":\"B\"}]},{\"title\":\"C\"}]",
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "item.add",
+  "exit": 0,
+  "stdout": "Added 3.1 A (n0)\nAdded 3.2 C (n1)\n",
+  "stderr": ""
+}

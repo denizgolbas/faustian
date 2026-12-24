@@ -1,0 +1,18 @@
+{
+  "id": "decide.no-card-json",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--card",
+    "zz",
+    "--option",
+    "o-once",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"no-card\",\"message\":\"Bekleyen Can has no open card zz\",\"exit\":4}}\n",
+  "stderr": ""
+}

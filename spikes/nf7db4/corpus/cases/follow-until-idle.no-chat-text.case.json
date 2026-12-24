@@ -1,0 +1,20 @@
+{
+  "id": "follow-until-idle.no-chat-text",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "Nobody",
+    "--until",
+    "idle"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian follow: no chat named Nobody\n"
+}

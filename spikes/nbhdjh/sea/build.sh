@@ -2,6 +2,7 @@
 # Builds faustiand (Node SEA) and a minimal app bundle around it.
 #   V2=<v2 extension dir> NODE_BIN=<node> ARCH=arm64|x86_64 ./build.sh [out]
 set -euo pipefail
+[ -n "${ORACLE_TRACE:-}" ] && set -x
 HERE="$(cd "$(dirname "$0")" && pwd)"
 V2="${V2:-$HOME/Projects/faustian/extension}"
 NODE_BIN="${NODE_BIN:-$(command -v node)}"
@@ -26,7 +27,7 @@ if [ "$OS" = Darwin ]; then
   lipo -thin "$ARCH" "$NODE_BIN" -output "$BIN/faustiand" 2>/dev/null || cp "$NODE_BIN" "$BIN/faustiand"
   codesign --remove-signature "$BIN/faustiand"
   node_modules/.bin/postject "$BIN/faustiand" NODE_SEA_BLOB "$OUT/faustiand.blob" \
-    --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 --macho-segment-name NODE_SEA >/dev/null
+    --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 --macho-segment-name NODE_SEA >&2
   codesign -s - "$BIN/faustiand"
   cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
@@ -42,7 +43,7 @@ else
   RES="$OUT/faustian"; BIN="$RES/bin"; rm -rf "$RES"; mkdir -p "$BIN"
   cp "$NODE_BIN" "$BIN/faustiand"
   node_modules/.bin/postject "$BIN/faustiand" NODE_SEA_BLOB "$OUT/faustiand.blob" \
-    --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 >/dev/null
+    --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2 >&2
 fi
 # files the bundled v2 code reads next to itself (__dirname is the binary's folder in a SEA)
 cp "$V2/jobs/schema.json" "$BIN/"

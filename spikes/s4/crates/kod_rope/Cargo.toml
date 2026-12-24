@@ -10,8 +10,18 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+# ED-S4-03 experiment: the tree stores Box<ChunkData> instead of the chunk inline, so inner tree
+# nodes (same enum as leaves) stay small. Off by default.
+boxed-chunks = []
+# ED-S4-03 experiment: no bitmap of 4-byte chars, only their count; UTF-16 conversions scan the
+# chunk when it holds one. Saves CHUNK_MAX / 8 bytes per chunk. Off by default.
+no-wide-bits = []
+
 [dependencies]
 kod_sum_tree.workspace = true
+# Already in the tree through gpui_sum_tree (its from_par_iter); ED-S4-03 uses its pool directly.
+rayon = "1.12"
 
 [dev-dependencies]
 proptest = { version = "1.12", default-features = false, features = ["std"] }
@@ -20,4 +30,10 @@ proptest = { version = "1.12", default-features = false, features = ["std"] }
 # kit is ED-S4-05). Run: cargo bench -p kod_rope --bench conversions
 [[bench]]
 name = "conversions"
+harness = false
+
+# ED-S4-03: open time and memory from a file, seq vs parallel, at the CHUNK_MAX built in
+# (KOD_ROPE_CHUNK_MAX). Run: cargo bench -p kod_rope --bench open
+[[bench]]
+name = "open"
 harness = false

@@ -1,0 +1,13 @@
+{
+  "id": "decide.usage-no-flags-text",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian decide: decide needs --card and --option\n"
+}

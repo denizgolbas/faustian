@@ -1,0 +1,21 @@
+{
+  "id": "follow-until-idle.usage-until-json",
+  "group": "follow-until-idle",
+  "args": [
+    "follow",
+    "Recep",
+    "--until",
+    "never",
+    "--json"
+  ],
+  "scenario": {
+    "states": {
+      "w:c1": "running"
+    },
+    "followScript": true
+  },
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"--until takes idle\",\"exit\":2}}\n",
+  "stderr": ""
+}

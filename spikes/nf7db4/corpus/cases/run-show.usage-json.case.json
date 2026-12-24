@@ -1,0 +1,14 @@
+{
+  "id": "run-show.usage-json",
+  "group": "run-show",
+  "args": [
+    "run",
+    "show",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"faustian run show|cancel|wait <run>\",\"exit\":2}}\n",
+  "stderr": ""
+}

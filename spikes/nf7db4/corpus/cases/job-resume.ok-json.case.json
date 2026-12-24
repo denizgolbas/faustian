@@ -1,0 +1,15 @@
+{
+  "id": "job-resume.ok-json",
+  "group": "job-resume",
+  "args": [
+    "job",
+    "resume",
+    "j1",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"job\":\"Nightly tests\",\"paused\":false}\n",
+  "stderr": ""
+}

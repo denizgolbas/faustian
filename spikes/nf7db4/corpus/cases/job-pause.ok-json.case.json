@@ -1,0 +1,15 @@
+{
+  "id": "job-pause.ok-json",
+  "group": "job-pause",
+  "args": [
+    "job",
+    "pause",
+    "j1",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"job\":\"Nightly tests\",\"paused\":true}\n",
+  "stderr": ""
+}

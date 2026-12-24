@@ -1,0 +1,14 @@
+{
+  "id": "auto-approve-off.ok-text",
+  "group": "auto-approve-off",
+  "args": [
+    "auto-approve",
+    "Can",
+    "off"
+  ],
+  "scenario": {},
+  "schema": "auto-approve",
+  "exit": 0,
+  "stdout": "Bekleyen Can: automatic approval is off.\n",
+  "stderr": ""
+}

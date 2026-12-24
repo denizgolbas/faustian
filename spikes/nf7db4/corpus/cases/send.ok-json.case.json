@@ -1,0 +1,16 @@
+{
+  "id": "send.ok-json",
+  "group": "send",
+  "args": [
+    "send",
+    "Recep",
+    "hello",
+    "there",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "send",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"messageId\":\"m1\",\"nickname\":\"Deli Recep\",\"status\":\"delivered\",\"state\":\"running\"}\n",
+  "stderr": ""
+}

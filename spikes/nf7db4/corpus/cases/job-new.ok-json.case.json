@@ -1,0 +1,24 @@
+{
+  "id": "job-new.ok-json",
+  "group": "job-new",
+  "args": [
+    "job",
+    "new",
+    "--name",
+    "Nightly",
+    "--account",
+    "claude/work",
+    "--folder",
+    "$TMP/shop",
+    "--prompt",
+    "npm test",
+    "--cron",
+    "0 3 * * *",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"job\":\"j2\",\"name\":\"Nightly\"}\n",
+  "stderr": ""
+}

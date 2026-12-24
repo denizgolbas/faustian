@@ -1,0 +1,14 @@
+{
+  "id": "mode-automatic.ok-text",
+  "group": "mode-automatic",
+  "args": [
+    "mode",
+    "Can",
+    "bypassPermissions"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian mode: Bekleyen Can will act without asking in Bypass Permissions mode. Pass --yes to confirm.\n"
+}

@@ -1,0 +1,13 @@
+{
+  "id": "reveal.ok-text",
+  "group": "reveal",
+  "args": [
+    "reveal",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "reveal",
+  "exit": 0,
+  "stdout": "Deli Recep is in front.\n",
+  "stderr": ""
+}

@@ -1,0 +1,15 @@
+{
+  "id": "machine-revoke-yes.ok-text",
+  "group": "machine-revoke-yes",
+  "args": [
+    "machine",
+    "revoke",
+    "Desktop",
+    "--yes"
+  ],
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "Unpaired Desktop.\n",
+  "stderr": ""
+}

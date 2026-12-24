@@ -311,3 +311,23 @@ Koordinatör kararı, sahibin devrettiği yetkiyle. Bağımsız inceleme (PR #13
 3. **Plan tablosunda olmayan üç v2 ayarı** (`faustian.voice.enabled`, `chats.closeHandedOver`, `chats.flatList`) v3'e aynı anlamla taşınır. Dayanak: "her v2 özelliği hâlâ çalışıyor" ilkesi.
 
 4. **Yayın kuralı (PR #135 incelemesinden).** Koruma sürümünden eski v2 kurulumlarında hiçbir koruma yoktur. Bu yüzden hiçbir 3.x sürümü, koruma sürümü yaygınlaşana kadar v2'nin okuduğu sürüm listesine konmaz; v3 ön sürümleri ayrı bir akıştan (Preview) dağıtılır. "Yaygınlaştı" eşiği ve nasıl ölçüleceği ilk açık v3 derlemesinden önce yayın maddesinde yazılı olmalıdır (inceleme önerisi: kurulumların %80'i).
+
+## Karar: NCSA lisansı, yalnız fuzz çalışma alanlarındaki `libfuzzer-sys` için (24 Aralık 2026)
+
+Koordinatör kararı, sahibin devrettiği yetkiyle (koordinatör: Çakır Sefer). Kaynak: c82jnn incelemesi (PR #145).
+
+- `libfuzzer-sys` paketinin lisansı `(MIT OR Apache-2.0) AND NCSA`'dır. NCSA (University of Illinois/NCSA Open Source License) serbest bir lisanstır, copyleft değildir; LLVM'in libFuzzer kodundan gelir.
+- Bu lisansa **yalnız `libfuzzer-sys` için ve yalnız fuzz çalışma alanlarında** izin verilir. Fuzz hedefleri test aracıdır; ürünle birlikte dağıtılmaz, bu yüzden ürünün NOTICE dosyasına girmez.
+- Şart: her fuzz çalışma alanı kendi `deny.toml` dosyasını taşır (S4 listesi + yalnız `libfuzzer-sys` için NCSA istisnası) ve CI'da `cargo deny check` bu çalışma alanında da koşar. Lisans denetiminin dışında kalan çalışma alanı olmaz.
+- Genel lisans kuralı değişmez: GPL/AGPL yok; başka her yeni lisans ayrıca karara bağlanır.
+
+## Karar: seçmeli geri almada iki anlam seçimi (mnn733, 24 Aralık 2026)
+
+Koordinatör kararı, sahibin devrettiği yetkiyle (koordinatör: Çakır Sefer). Kaynak: PR #146 ve bağımsız incelemesi. Bunlar deneme (S4-b) için geçerlidir; üretim maddesi (`egez71`) başlarken yeniden bakılır.
+
+1. **`KeepLater`: tamamı yeniden yazılmış düzenleme geri alınmaz.** Sonraki ajan, geri alınmak istenen düzenlemenin metninin tamamını yeniden yazmışsa o düzenleme hiç geri alınmaz ve `UndoReport::kept` ile bildirilir. Metnin bir kısmı hâlâ görünüyorsa geri alınır. Plandaki "yalnız hâlâ görünen kısımları reddeder" cümlesiyle uyumludur.
+   - Bilinen sınır: kısmi yeniden yazımda A'nın sildiği metnin tamamı geri gelir; özgün satır sonraki ajanın satırının yanında yeniden belirir. Kullanıcıya inceleme arayüzünde gösterilmelidir.
+2. **"İçine eklenmiş" bağımlılığı metnin şimdiki yerine göre sayılır.** Kullanıcının bir hunk'ın içine yazdığı metnin içine yazan ajan da o hunk'ın bağımlısı sayılır. Bu, planın sözünden geniştir.
+   - `Refuse` (varsayılan) kipinde etkisi yalnız fazladan bir sorudur.
+   - `Cascade` kipinde etkisi: A reddedilince, yalnız kullanıcının metninin içine yazmış olan C ajanının düzenlemesi de geri alınabilir. Bu yüzden `Cascade` hiçbir yerde varsayılan olmaz ve geri alınanlar her zaman `UndoReport::cascaded` ile kullanıcıya bildirilir.
+3. **Modellenmeyen:** plandaki "başka bir ajan ya da hâlâ Bekleyen başka bir değişiklik kümesi" ayrımı `kod_text`'te yok; kullanıcı olmayan her yazar engeller. Hunk durumuna göre süzmek inceleme katmanının (`mx7ft0`) işidir.

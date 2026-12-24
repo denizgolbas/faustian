@@ -1,0 +1,13 @@
+{
+  "id": "usage.ok-json",
+  "group": "usage",
+  "args": [
+    "usage",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "usage",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"days\":7,\"limits\":true,\"accounts\":[{\"id\":\"claude-work\",\"tool\":\"claude\",\"toolName\":\"Claude Code\",\"label\":\"Work\",\"group\":\"work\",\"signedIn\":true,\"plan\":\"Max\",\"usage\":[{\"name\":\"5 hours\",\"percent\":91,\"resetsAt\":1}]},{\"id\":\"codex-home\",\"tool\":\"codex\",\"toolName\":\"Codex\",\"label\":\"Home\",\"group\":\"\",\"signedIn\":false,\"plan\":\"\",\"usage\":[]}],\"history\":{\"span\":7,\"days\":[{\"day\":\"2026-12-24\",\"accounts\":[{\"account\":\"claude-work\",\"cost\":1.5,\"tokens\":5000,\"turns\":3},{\"account\":\"codex-home\",\"cost\":0,\"tokens\":700,\"turns\":1}]}],\"accounts\":[{\"id\":\"claude-work\",\"name\":\"Claude Code · Work\",\"tool\":\"claude\"},{\"id\":\"codex-home\",\"name\":\"Codex · Home\",\"tool\":\"codex\"}],\"total\":{\"cost\":1.5,\"tokens\":5700,\"turns\":4,\"chats\":2}}}\n",
+  "stderr": ""
+}

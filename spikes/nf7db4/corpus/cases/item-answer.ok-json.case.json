@@ -1,0 +1,18 @@
+{
+  "id": "item-answer.ok-json",
+  "group": "item-answer",
+  "args": [
+    "item",
+    "answer",
+    "2",
+    "yes",
+    "please",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": null,
+  "exit": 0,
+  "stdout": "{\"v\":1,\"item\":\"2\",\"answered\":true,\"result\":{\"project\":\"pshop\",\"item\":\"a2\",\"status\":\"running\"}}\n",
+  "stderr": ""
+}

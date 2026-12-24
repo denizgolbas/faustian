@@ -1,0 +1,16 @@
+{
+  "id": "show-last.ok-json",
+  "group": "show-last",
+  "args": [
+    "show",
+    "Recep",
+    "--last",
+    "1",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "show",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"nickname\":\"Deli Recep\",\"state\":\"idle\",\"total\":3,\"nextBefore\":2,\"items\":[{\"at\":2,\"kind\":\"tool\",\"title\":\"Read a.js\",\"toolKind\":\"read\",\"status\":\"completed\",\"paths\":[\"/p/proj/a.js\"]}],\"permission\":null}\n",
+  "stderr": ""
+}

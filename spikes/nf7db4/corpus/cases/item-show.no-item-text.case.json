@@ -1,0 +1,15 @@
+{
+  "id": "item-show.no-item-text",
+  "group": "item-show",
+  "args": [
+    "item",
+    "show",
+    "9"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian item: no item 9\n"
+}

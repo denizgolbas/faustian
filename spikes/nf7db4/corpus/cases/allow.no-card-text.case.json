@@ -1,0 +1,13 @@
+{
+  "id": "allow.no-card-text",
+  "group": "allow",
+  "args": [
+    "allow",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian allow: Deli Recep has no open permission card\n"
+}

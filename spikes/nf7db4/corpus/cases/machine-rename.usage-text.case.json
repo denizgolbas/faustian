@@ -1,0 +1,14 @@
+{
+  "id": "machine-rename.usage-text",
+  "group": "machine-rename",
+  "args": [
+    "machine",
+    "rename",
+    "Desktop"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian machine: machine rename <computer> <new name>\n"
+}

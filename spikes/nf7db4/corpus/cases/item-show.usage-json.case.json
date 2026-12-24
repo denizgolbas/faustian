@@ -1,0 +1,15 @@
+{
+  "id": "item-show.usage-json",
+  "group": "item-show",
+  "args": [
+    "item",
+    "show",
+    "--json"
+  ],
+  "cwd": "$TMP/shop/src",
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"faustian item show <item>\",\"exit\":2}}\n",
+  "stderr": ""
+}

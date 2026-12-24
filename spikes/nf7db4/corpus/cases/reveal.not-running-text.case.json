@@ -1,0 +1,15 @@
+{
+  "id": "reveal.not-running-text",
+  "group": "reveal",
+  "args": [
+    "reveal",
+    "Recep"
+  ],
+  "scenario": {
+    "down": true
+  },
+  "schema": "error",
+  "exit": 3,
+  "stdout": "",
+  "stderr": "faustian reveal: Faustian is not running. Start it, or pass --launch.\n"
+}

@@ -1,0 +1,17 @@
+{
+  "id": "decide.no-card-text",
+  "group": "decide",
+  "args": [
+    "decide",
+    "Can",
+    "--card",
+    "zz",
+    "--option",
+    "o-once"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian decide: Bekleyen Can has no open card zz\n"
+}

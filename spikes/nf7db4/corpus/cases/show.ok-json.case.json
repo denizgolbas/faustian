@@ -1,0 +1,14 @@
+{
+  "id": "show.ok-json",
+  "group": "show",
+  "args": [
+    "show",
+    "Recep",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "show",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c1\",\"nickname\":\"Deli Recep\",\"state\":\"idle\",\"total\":3,\"nextBefore\":null,\"items\":[{\"at\":0,\"kind\":\"user\",\"text\":\"earlier question\"},{\"at\":1,\"kind\":\"agent\",\"text\":\"earlier answer\"},{\"at\":2,\"kind\":\"tool\",\"title\":\"Read a.js\",\"toolKind\":\"read\",\"status\":\"completed\",\"paths\":[\"/p/proj/a.js\"]}],\"permission\":null}\n",
+  "stderr": ""
+}

@@ -1,0 +1,14 @@
+{
+  "id": "mode-show.ok-json",
+  "group": "mode-show",
+  "args": [
+    "mode",
+    "Can",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "option.show",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"option\":\"mode\",\"current\":\"default\",\"choices\":[{\"value\":\"default\",\"name\":\"Default\"},{\"value\":\"plan\",\"name\":\"Plan\"},{\"value\":\"bypassPermissions\",\"name\":\"Bypass Permissions\"}]}\n",
+  "stderr": ""
+}

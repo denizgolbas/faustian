@@ -1,0 +1,14 @@
+{
+  "id": "run-wait.ok-text",
+  "group": "run-wait",
+  "args": [
+    "run",
+    "wait",
+    "r1"
+  ],
+  "scenario": {},
+  "schema": "run.ended",
+  "exit": 0,
+  "stdout": "All green.\n",
+  "stderr": "Nightly tests: done\n"
+}

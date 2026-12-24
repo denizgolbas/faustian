@@ -1,0 +1,13 @@
+{
+  "id": "close.ok-text",
+  "group": "close",
+  "args": [
+    "close",
+    "Recep"
+  ],
+  "scenario": {},
+  "schema": "close",
+  "exit": 0,
+  "stdout": "Closed Deli Recep. Continue it with: faustian start --account \"claude/Work\" --continue sess-1\n",
+  "stderr": ""
+}

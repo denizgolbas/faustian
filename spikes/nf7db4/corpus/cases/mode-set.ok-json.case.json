@@ -1,0 +1,15 @@
+{
+  "id": "mode-set.ok-json",
+  "group": "mode-set",
+  "args": [
+    "mode",
+    "Can",
+    "plan",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "option.set",
+  "exit": 0,
+  "stdout": "{\"v\":1,\"chat\":\"w:c3\",\"option\":\"mode\",\"value\":\"plan\",\"result\":{\"option\":\"mode\",\"current\":\"plan\"}}\n",
+  "stderr": ""
+}

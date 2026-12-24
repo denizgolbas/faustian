@@ -1,0 +1,16 @@
+{
+  "id": "send.ambiguous-json",
+  "group": "send",
+  "args": [
+    "send",
+    "Ayşe",
+    "hello",
+    "there",
+    "--json"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "{\"v\":1,\"ok\":false,\"error\":{\"code\":\"ambiguous\",\"message\":\"Ayşe names 2 chats: Şaşkın Ayşe (w:c2), Kaçak Ayşe (w:c4)\",\"exit\":4}}\n",
+  "stderr": ""
+}

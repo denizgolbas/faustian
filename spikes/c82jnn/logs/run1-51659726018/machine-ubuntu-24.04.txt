@@ -1,0 +1,6 @@
+runner: ubuntu-24.04 (Linux X64)
+commit: 27af1d7e6a3f893010f9af2702a4ad782fa1eb20
+rustc 1.100.1 (20ddd0171 2026-11-25)
+model name	: AMD EPYC 9V45 96-Core Processor
+4
+MemTotal:       16367496 kB

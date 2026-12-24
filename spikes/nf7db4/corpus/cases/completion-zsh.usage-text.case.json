@@ -1,0 +1,12 @@
+{
+  "id": "completion-zsh.usage-text",
+  "group": "completion-zsh",
+  "args": [
+    "completion"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 2,
+  "stdout": "",
+  "stderr": "faustian completion: completion needs an argument: faustian completion zsh|bash|fish\n"
+}

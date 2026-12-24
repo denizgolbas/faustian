@@ -1,0 +1,19 @@
+{
+  "id": "chats.denied-text",
+  "group": "chats",
+  "args": [
+    "chats"
+  ],
+  "scenario": {
+    "fail": {
+      "error": "not allowed: this needs the control grant",
+      "ops": [
+        "chats.list"
+      ]
+    }
+  },
+  "schema": "error",
+  "exit": 5,
+  "stdout": "",
+  "stderr": "faustian chats: not allowed: this needs the control grant\n"
+}

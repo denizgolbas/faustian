@@ -1,0 +1,13 @@
+{
+  "id": "show.no-chat-text",
+  "group": "show",
+  "args": [
+    "show",
+    "Nobody"
+  ],
+  "scenario": {},
+  "schema": "error",
+  "exit": 4,
+  "stdout": "",
+  "stderr": "faustian show: no chat named Nobody\n"
+}

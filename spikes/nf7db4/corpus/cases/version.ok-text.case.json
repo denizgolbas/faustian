@@ -1,0 +1,12 @@
+{
+  "id": "version.ok-text",
+  "group": "version",
+  "args": [
+    "--version"
+  ],
+  "scenario": {},
+  "schema": "version",
+  "exit": 0,
+  "stdout": "0.1.79\n",
+  "stderr": ""
+}

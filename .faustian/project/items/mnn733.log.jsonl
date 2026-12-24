@@ -2,3 +2,10 @@
 {"at":"2026-12-24T07:54:00Z","by":"agent Planlayıcı","kind":"edit","fields":["description","flags"]}
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","blockedBy","description"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at": "2026-12-24T19:53:17Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["description"], "note": "PR #138 incelemesinin küçük bulguları bu maddeye taşındı (devir listesi 1)."}
+{"at": "2026-12-24T19:57:26Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["draft"], "note": "Taslak işareti kaldırıldı: engeli vpqs1k birleşti (PR #138), madde ajana veriliyor."}
+{"at": "2026-12-24T19:58:08Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["status", "owner"], "status": "running"}
+{"at": "2026-12-24T21:02:22Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "PR 1/2 açıldı: https://github.com/denizgolbas/faustian/pull/146"}
+{"at": "2026-12-24T21:24:15Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "ED-S4-05 kutusu işaretlendi (CI: Ubuntu+Windows, yerel: macOS). ED-S4-10 için not eklendi."}
+{"at": "2026-12-24T21:29:12Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "PR 2/2 açıldı: https://github.com/denizgolbas/faustian/pull/147"}
+{"at": "2026-12-24T21:54:47Z", "by": "agent Çakır Sefer", "kind": "edit", "note": "PR 1/2 birleşti: #146 (78a253f). Bağımsız inceleme (Tavşan Mehmet, Opus 5.5) 6b90d72 için kabul: K3/K4/K5 baytları plandan elle doğrulandı, 7/7 mutasyon yakalandı, fuzz çalışma alanı lisans kapısı iki yönden sınandı. Sonraki iki commit (68bc084, c11504b) yalnız rapor ve günlük, koordinatörce okundu. Linux ve Windows CI 6b90d72'de yeşil, 10 dk fuzz çökmesiz (51.973 koşu); macOS hiç koşmadı. ED-S4-05 işaretli; ED-S4-10 açık (04 §8 sayıları jb9f44'ün işi). Durum running kalır: PR 2/2 (#147) bekliyor."}

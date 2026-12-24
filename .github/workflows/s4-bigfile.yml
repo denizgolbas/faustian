@@ -1,0 +1,64 @@
+name: s4-bigfile
+
+# ED-S4-09 (item 1p6q73): the kod_bigfile viewer core on a 1 GB generated log on macOS, Windows
+# and Linux: first screen, end, full search, memory added (plan/09 B9-B11), and truncation while
+# viewing. The fixture is generated in $RUNNER_TEMP, never committed. Raw results are uploaded as
+# an artifact and printed into the job summary. Unit tests and lint run in s4-kod.yml.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "spikes/s4/crates/kod_bigfile/**"
+      - "spikes/s4/scripts/bigfile-1g.sh"
+      - ".github/workflows/s4-bigfile.yml"
+  pull_request:
+    paths:
+      - "spikes/s4/crates/kod_bigfile/**"
+      - "spikes/s4/scripts/bigfile-1g.sh"
+      - ".github/workflows/s4-bigfile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  probe-1g:
+    name: 1 GB probe ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: 1 GB fixture run (warm, cold where the cache can be dropped, truncation)
+        run: |
+          scripts/bigfile-1g.sh "$RUNNER_TEMP/bigfile-results" 1073741824 cold
+          {
+            echo "### kod_bigfile 1 GB, ${{ matrix.os }}"
+            echo '```'
+            cat "$RUNNER_TEMP/bigfile-results/machine.txt"
+            cat "$RUNNER_TEMP/bigfile-results/runs.jsonl"
+            cat "$RUNNER_TEMP/bigfile-results/truncate.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: bigfile-1g-${{ matrix.os }}
+          path: ${{ runner.temp }}/bigfile-results
