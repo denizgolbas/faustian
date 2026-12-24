@@ -158,3 +158,11 @@ Sahip: "cliye çok önem ver, faustian tek başına editörsüz cli üstünden d
 - **Etkileşimli kip.** `faustian` tek başına çalıştırılınca bir terminal arayüzü (TUI) açılır: sol listede ana sohbetler (alt ajanlar altında), sohbet görünümü, onay kartları ve dürüst durumlar.
 - **Görsel istisnalar.** Önizleme gibi görsel özellikler CLI'de dosya/yol çıktısı ya da `faustian ui <panel>` ile tarayıcıda açılarak karşılanır. İstisnaların listesi yazılıdır, sessiz eksik yoktur.
 - **Kapı.** G4 eşitlik kapısı (`acceptance/v2-parity.yaml`) her satır için bir "CLI" sütunu taşır. Editörsüz uçtan uca hat (yalnız `faustiand` + `faustian`, pencere yok) her PR'da üç işletim sisteminde koşar.
+- **Sunucuya yalnız CLI kurmak yeter.** Sahip: "bir servere faustian cli kurmam yeterli olabilsin." Ekranı olmayan bir Linux sunucusunda tam Faustian şunlarla kurulur:
+  - **Kurulum.** Tek komutla kurulur: `curl … | sh` ya da paket (deb/rpm/brew), ve tek statik ikili gelir.
+  - **Servis.** `faustian service install` komutu `faustiand`'ı sistem servisi yapar (systemd/launchd/Windows hizmeti). Servis yeniden başlatmada açılır, kendini günceller ve günlüğü `faustian logs` ile okunur.
+  - **Ajan CLI hesapları.** Ajan CLI'larının hesapları ekransız eklenir: cihaz kodu ya da bağlantı ile giriş (`faustian account add <araç>`). Gerekirse ajan CLI'larını da kurar: `faustian tools install`.
+  - **Telefon.** Terminalde QR gösterilerek doğrudan sunucuya eşlenir.
+  - **Bağlantı.** Bağlantı yolu seçicisi (iroh / Cloudflare / LAN) sunucuda da aynıdır, açık port gerekmez.
+  - **Masaüstü.** Masaüstü editör ya da başka bir CLI, sunucuyu "Bilgisayarlar" altında bağlar ve oradaki sohbetleri yerel gibi kullanır.
+  - **Test.** Kabul testi temiz bir Linux sunucusunda (Docker, ekransız) koşar: kurulum → servis → hesap → ajan sohbeti → telefon eşleme → masaüstünden bağlanma. Bu hat her PR'da çalışır.
