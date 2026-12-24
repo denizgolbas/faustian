@@ -12,6 +12,10 @@ path = "src/main.rs"
 
 [workspace]
 
+[features]
+# Environment-variable test hooks (src/hooks.rs). Off in every release build.
+test-hooks = []
+
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 hmac = "0.12"

@@ -23,8 +23,9 @@ pub fn cookie_path(home: &Path) -> std::path::PathBuf {
 }
 
 pub fn read_cookie(home: &Path) -> Option<Vec<u8>> {
-    // Test hook: another cookie file than the home's own, to play a client with the wrong cookie.
-    let path = std::env::var_os("FAUSTIAN_TEST_COOKIE_FILE")
+    // Test hook (`test-hooks` builds only): another cookie file than the home's own, to play a client
+    // with the wrong cookie.
+    let path = crate::hooks::var("FAUSTIAN_TEST_COOKIE_FILE")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| cookie_path(home));
     let bytes = std::fs::read(path).ok()?;

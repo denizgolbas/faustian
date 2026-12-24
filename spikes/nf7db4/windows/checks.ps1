@@ -6,6 +6,7 @@ param(
   [Parameter(Mandatory)] [string] $Repo,
   [Parameter(Mandatory)] [string] $V2,
   [Parameter(Mandatory)] [string] $Out,
+  [string] $ReleaseExe = '',     # the plain release build; -Exe is the build with --features test-hooks
   [ValidateSet('parity', 'corpus', 'auth', 'console')] [string] $Part = 'parity'
 )
 $ErrorActionPreference = 'Continue'
@@ -61,7 +62,7 @@ if ($Part -eq 'auth') {
 # ------------------------------------------------------------------ CLI-0.5: the cookie challenge
 $authHome = Join-Path ([IO.Path]::GetTempPath()) 'nf7h-auth'   # the test refuses a HOME outside the temp dir
 New-Item -ItemType Directory -Force $authHome | Out-Null
-$auth = & $node "$Repo\spikes\nf7db4\auth\test.js" --rust $Exe --v2 $V2 --home $authHome 2>&1
+$auth = & $node "$Repo\spikes\nf7db4\auth\test.js" --rust $Exe --release-exe $ReleaseExe --v2 $V2 --home $authHome 2>&1
 $auth | Out-File -Encoding utf8 (Join-Path $Out 'auth.txt')
 Record 'CLI-0.5 cookie challenge (file ACL, right/wrong MAC, replay, rotation, audit log)' ($LASTEXITCODE -eq 0) ($auth | Select-Object -Last 1)
 $auth | Where-Object { $_ -match '^FAIL|icacls' } | ForEach-Object { Write-Host "  $_" }

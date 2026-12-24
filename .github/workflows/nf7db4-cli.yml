@@ -52,6 +52,8 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+          cargo build --locked --release --features test-hooks
+          cp target/release/faustian "$RUNNER_TEMP/faustian-hooks"
           cargo build --locked --release
       - name: Build the Node SEA hub (spikes/nbhdjh/sea)
         working-directory: spikes/nbhdjh/sea
@@ -59,7 +61,7 @@ jobs:
       - name: Checks
         run: |
           mkdir -p out
-          spikes/nf7db4/unix-checks.sh "$PWD/spikes/nf7db4/cli/target/release/faustian" "$PWD/v2src/extension" "$RUNNER_TEMP/sea" "$PWD/out"
+          spikes/nf7db4/unix-checks.sh "$PWD/spikes/nf7db4/cli/target/release/faustian" "$PWD/v2src/extension" "$RUNNER_TEMP/sea" "$PWD/out" "$RUNNER_TEMP/faustian-hooks"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -101,8 +103,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cargo clippy' }
           cargo test --locked
           if ($LASTEXITCODE -ne 0) { throw 'cargo test' }
+          cargo build --locked --release --features test-hooks
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build (test-hooks)' }
+          Copy-Item target/release/faustian.exe C:\nf7-faustian.exe
           cargo build --locked --release
           if ($LASTEXITCODE -ne 0) { throw 'cargo build' }
+          Copy-Item target/release/faustian.exe C:\nf7-faustian-release.exe
       - name: Versions
         continue-on-error: true
         run: |
@@ -115,7 +121,6 @@ jobs:
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/checks | Out-Null
-          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
           spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part parity
       - name: Corpus replay (Rust subset)
         id: corpus
@@ -123,7 +128,6 @@ jobs:
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/checks | Out-Null
-          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
           spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part corpus
       - name: Cookie challenge
         id: auth
@@ -131,15 +135,13 @@ jobs:
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/checks | Out-Null
-          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
-          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part auth
+          spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part auth -ReleaseExe C:\nf7-faustian-release.exe
       - name: Ctrl+C and Turkish text under ConPTY
         id: console
         timeout-minutes: 10
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/checks | Out-Null
-          if (-not (Test-Path C:\nf7-faustian.exe)) { Copy-Item spikes/nf7db4/cli/target/release/faustian.exe C:\nf7-faustian.exe }
           spikes/nf7db4/windows/checks.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/checks -Part console
       - name: MSIX alias (pack, install, run through the alias)
         timeout-minutes: 15
@@ -164,7 +166,7 @@ jobs:
         continue-on-error: true
         run: |
           New-Item -ItemType Directory -Force out/squat | Out-Null
-          spikes/nf7db4/windows/squat-check.ps1 -Exe C:\nf7-faustian.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/squat
+          spikes/nf7db4/windows/squat-check.ps1 -Exe C:\nf7-faustian.exe -ReleaseExe C:\nf7-faustian-release.exe -Repo $PWD -V2 "$PWD\v2src\extension" -Out out/squat
       - name: Remove the package
         if: always()
         continue-on-error: true

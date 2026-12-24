@@ -4,6 +4,7 @@
 
 mod auth;
 mod cmds;
+mod hooks;
 mod link;
 #[cfg(windows)]
 mod win;

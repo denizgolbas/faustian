@@ -76,7 +76,7 @@ fn sid_text(user: &[u8]) -> String {
 /// Refuses a pipe whose server process does not run as the same user (plan/11 §6.1, F3).
 /// Nothing has been written to the pipe when this runs.
 pub fn check_pipe_owner(pipe: &File) -> Result<(), LinkError> {
-    if std::env::var_os("FAUSTIAN_TEST_SKIP_OWNER_CHECK").is_some() {
+    if crate::hooks::var("FAUSTIAN_TEST_SKIP_OWNER_CHECK").is_some() {
         return Ok(());
     }
     let refuse = |why: String| {
@@ -128,7 +128,7 @@ unsafe extern "system" fn on_ctrl(kind: u32) -> i32 {
     // CTRL_C_EVENT = 0, CTRL_BREAK_EVENT = 1
     if kind == 0 || kind == 1 {
         // Test hook: leave a note of the exit code, since a parent shell may hide it.
-        if let Some(f) = std::env::var_os("FAUSTIAN_TEST_EXITFILE") {
+        if let Some(f) = crate::hooks::var("FAUSTIAN_TEST_EXITFILE") {
             let _ = std::fs::write(f, "130");
         }
         // SAFETY: ExitProcess ends the process; it is what a console app is allowed to do here.

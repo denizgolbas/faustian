@@ -3,7 +3,7 @@
 # the corpus replay (v2 itself, then the Rust subset) and the cookie challenge.
 #   unix-checks.sh <faustian binary> <v2 extension dir> <SEA dir (build.sh output)> <out dir>
 set -uo pipefail
-EXE="$1"; V2="$2"; SEA="$3"; OUT="$4"
+EXE="$1"; V2="$2"; SEA="$3"; OUT="$4"; HOOKS="${5:-$1}"   # HOOKS: a build with --features test-hooks (the cookie test needs it)
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 FAIL=0
@@ -34,7 +34,7 @@ step "corpus: the Rust subset"
 
 step "cookie challenge"
 H="/tmp/nf7h-auth"; rm -rf "$H"; mkdir -p "$H"
-node "$HERE/auth/test.js" --rust "$EXE" --v2 "$V2" --home "$H" | tee "$OUT/auth.txt" | tail -4
+node "$HERE/auth/test.js" --rust "$HOOKS" --release-exe "$EXE" --v2 "$V2" --home "$H" | tee "$OUT/auth.txt" | tail -4
 [ "${PIPESTATUS[0]}" = 0 ] && note auth ok || note auth FAIL
 step "scratch-HOME guard"
 node "$HERE/auth/scratch-home.test.js" | tee "$OUT/scratch-home.txt" | tail -2

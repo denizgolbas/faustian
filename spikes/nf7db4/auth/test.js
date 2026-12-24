@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // CLI-0.5: the cookie challenge, end to end, on any OS. The Node prototype hub (proto-hub.js) and the
 // Rust client (--rust) run against each other in a scratch HOME.
-//   node test.js --rust <faustian> --v2 <v2 extension dir> [--home <scratch HOME under the temp dir>]
+//   node test.js --rust <faustian built with --features test-hooks> --release-exe <faustian, plain release build>
+//                --v2 <v2 extension dir> [--home <scratch HOME under the temp dir>]
 // Checks: the cookie file and its permissions; right MAC accepted; wrong cookie, no auth, a replayed MAC
 // and a call before auth each get `bye unauthenticated` (client exit 5); a missing cookie is exit 5; the
 // cookie rotates at each hub start; refusals reach the audit log.
@@ -14,6 +15,7 @@ const { spawn, spawnSync, execFileSync } = require('child_process');
 
 function arg(name, dflt) { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : dflt; }
 const rust = path.resolve(arg('rust'));
+const releaseExe = arg('release-exe') ? path.resolve(arg('release-exe')) : null;
 const v2 = path.resolve(arg('v2'));
 const { assertScratchHome, makeScratchHome } = require('./scratch-home');
 // Refuses anything but a scratch HOME (under the temp dir, never the real home); no --home makes one.
@@ -91,6 +93,17 @@ const mac = (cookie, nonce, name) => crypto.createHmac('sha256', cookie).update(
   // 4. no cookie file at all
   const none = client(['status'], { FAUSTIAN_TEST_COOKIE_FILE: path.join(home, 'absent.cookie') });
   check('a client without a cookie file: exit 5, nothing sent after the nonce', none.status === 5 && /local\.cookie/.test(none.stderr), `${none.status} ${none.stderr}`);
+
+  // 4b. a release build ignores the test hooks: the variables change nothing, and the strings are not in the binary
+  if (releaseExe) {
+    const rel = (args, extra) => spawnSync(releaseExe, args, { env: cleanEnv(extra), encoding: 'utf8' });
+    const relWrong = rel(['status', '--json'], { FAUSTIAN_TEST_COOKIE_FILE: other });
+    check('release build ignores FAUSTIAN_TEST_COOKIE_FILE (pointing it at a wrong cookie still authenticates)', relWrong.status === 0 && JSON.parse(relWrong.stdout).running === true, `${relWrong.status} ${relWrong.stdout}${relWrong.stderr}`);
+    const relNone = rel(['status', '--json'], { FAUSTIAN_TEST_COOKIE_FILE: path.join(home, 'absent.cookie') });
+    check('release build ignores it when the file is missing too', relNone.status === 0, `${relNone.status} ${relNone.stdout}${relNone.stderr}`);
+    check('the release binary holds no FAUSTIAN_TEST_ string at all', !fs.readFileSync(releaseExe).includes('FAUSTIAN_TEST_'));
+    check('(control) the test-hooks build does hold them', fs.readFileSync(rust).includes('FAUSTIAN_TEST_COOKIE_FILE'));
+  }
 
   // 5. raw protocol checks
   const noAuth = await raw([{ t: 'hello', role: 'client', client: { name: 'raw' } }, { t: 'call', id: 1, op: 'hub.status', args: {} }]);

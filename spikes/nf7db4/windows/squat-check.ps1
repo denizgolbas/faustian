@@ -3,7 +3,8 @@
 # shows the same client sending its `hello` to the squatter.
 #   squat-check.ps1 -Exe <faustian.exe> -Repo <repo root> -V2 <v2 extension dir> -Out <dir>   (needs administrator)
 param(
-  [Parameter(Mandatory)] [string] $Exe,
+  [Parameter(Mandatory)] [string] $Exe,            # a build with --features test-hooks (for the control run)
+  [Parameter(Mandatory)] [string] $ReleaseExe,     # the plain release build: this one must refuse the squatted pipe
   [Parameter(Mandatory)] [string] $Repo,
   [Parameter(Mandatory)] [string] $V2,
   [Parameter(Mandatory)] [string] $Out
@@ -12,6 +13,7 @@ $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $Exe = (Resolve-Path $Exe).Path
+$ReleaseExe = (Resolve-Path $ReleaseExe).Path
 $results = New-Object System.Collections.ArrayList
 function Record([string] $name, [bool] $ok, [string] $detail) {
   [void]$results.Add([pscustomobject]@{ check = $name; ok = $ok; detail = $detail })
@@ -46,7 +48,7 @@ $up = (Test-Path $log) -and ((Get-Content $log -Raw) -match 'listening')
 Record 'the squatter (another user) holds the hub pipe name' $up ((Get-Content $log -Raw -ErrorAction SilentlyContinue) -replace '\r?\n', ' ')
 
 $env:USERPROFILE = $h
-$null = & $Exe status --json 2>&1 | Tee-Object -Variable refused
+$null = & $ReleaseExe status --json 2>&1 | Tee-Object -Variable refused
 $code = $LASTEXITCODE
 $squatLog = Get-Content $log -Raw
 Record 'CLI-0.5 the client refuses the squatted pipe: exit 5, wrong-owner' ($code -eq 5 -and "$refused" -match 'wrong-owner') "exit $code; $("$refused")"
