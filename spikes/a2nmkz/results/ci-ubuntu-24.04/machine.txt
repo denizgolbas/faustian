@@ -1,0 +1,7 @@
+date_utc: 2026-12-24T18:48:29Z
+uname: Linux 7.0.0-1020-azure x86_64
+4
+model name	: AMD EPYC 9V74 80-Core Processor
+MemTotal:       16371780 kB
+load_before:  18:48:29 up 1 min,  0 user,  load average: 1.25, 0.35, 0.12
+load_after:  18:48:47 up 2 min,  0 user,  load average: 1.25, 0.40, 0.14
