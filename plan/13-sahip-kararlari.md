@@ -101,6 +101,8 @@ Sahip, sesli mod ve bağlantı için yalnız tamamen ücretsiz yöntemler istedi
 
 Sahip, v2'deki Cloudflare tünelinin (hızlı tünel ve adlı tünel) v3'te de kalmasını onayladı. Telefon önce aynı Wi-Fi ve iroh ile bağlanır; ikisi de olmazsa Cloudflare tüneline düşer. Ücretsiz katman, yeni açık kapı yok. `acceptance/v2-parity.yaml` içindeki tünel satırları "korunur" olarak kalır.
 
+**Cloudflare'i önceden hazırlama (24 Aralık 2026).** v2'de hızlı tünel eşleme anında açılıyor ve Cloudflare adresi DNS'e geç yayınladığı için 20 sn ile 2 dk arası bekleniyordu (v2 `extension/remote/methods/cloudflare.js` `whenResolvable`). v3'te yedek tünel isteğe bağlı olarak uygulama açılırken arka planda açılır; adres yayınlanınca saklanır. Yedeğe düşüldüğünde adres zaten çalışır. Ayar "Cloudflare yedeğini önceden hazırla": Kapalı / Yalnız telefon eşliyken / Her zaman (varsayılan: Yalnız telefon eşliyken). Bu ayar bir seçicidir (aşağıdaki ilke ve tablo). Ayarlar sayfasından, telefonun ayarlarından, `faustian phone prewarm <off|paired|always>` komutuyla ve MCP ile değiştirilir. Tünel ölünce yenisi arka planda açılır. Cloudflare 429 ile reddederse kullanıcıya söylenir. Adlı tünelde bu bekleme zaten yok.
+
 ## İlke: her otomatik seçimin elle seçeneği var (24 Aralık 2026)
 
 Sahip: "bu seçme ve diğer tool işlerine önem ver." Bu bir ürün ilkesidir.
@@ -115,6 +117,7 @@ Kapsanan seçiciler:
 | Seçici | Nerede | Madde |
 |---|---|---|
 | Bağlantı yolu: Otomatik (aynı Wi-Fi → iroh → Cloudflare), Yalnız aynı Wi-Fi, iroh, Cloudflare hızlı tünel, Cloudflare adlı tünel | Telefon ve bağlı bilgisayar başına. Masaüstü, telefon ayarları, `faustian phone route <id> <route>`. Rozet: "Wi-Fi", "iroh doğrudan", "iroh röle", "Cloudflare" | k1szsc, 53q4cd |
+| Cloudflare yedeğini önceden hazırla: Kapalı, Yalnız telefon eşliyken, Her zaman | Bilgisayar başına. Ayarlar sayfası, telefon ayarları, `faustian phone prewarm`, MCP. Rozet: "Cloudflare hazır" / "hazırlanıyor" | k1szsc |
 | Araç, hesap, model, efor, kip | Sohbet ve iş maddesi başına; start_agent ve CLI dahil | 0tp3s2, 79sv81, tyoqxi, 7yk7kf, dvvkc0 |
 | Varsayılan model | Hesap başına | tyoqxi |
 | Ses: STT motoru (Apple / whisper.cpp / Vosk) ve TTS sesi | Masaüstü, CLI ve telefon | ftzhrg, mxwbn9 |

@@ -9,8 +9,8 @@ blockedBy: [1kbrgt, c436nc, g95szh, b0ct5z]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:36:52Z
-updated: 2026-12-24T10:36:52Z
-rev: 1
+updated: 2026-12-24T10:48:25Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -45,3 +45,4 @@ Kaynak: plan/13 'İlke: her otomatik seçimin elle seçeneği var' ve plan/17 §
 - [ ] Zorlanan yol başarısızsa başka yola sessizce düşme 0: hata nedeniyle söyleniyor ve "Otomatik'e dön" düğmesi çıkıyor (her yol için hata enjeksiyonu testi)
 - [ ] Bağlı bilgisayar başına da aynı seçici ve rozet var (Bilgisayarlar sayfası, `faustian machine route`)
 - [ ] Yol seçimi yeniden başlatmada ve güncellemede korunuyor; v2'nin eşleme yolu seçimi (pair-method) v3'te bu seçicinin bir hâli (v2 pair-method testi)
+- [ ] Cloudflare yedeği önceden hazırlanıyor: "Cloudflare yedeğini önceden hazırla" ayarı (Kapalı / Yalnız telefon eşliyken / Her zaman) Ayarlar sayfasında, telefon ayarlarında, `faustian phone prewarm` ile ve MCP ile değişiyor. Açıkken yedeğe düşüşte bağlantı 5 sn içinde kuruluyor; v2'deki 20 sn–2 dk DNS bekleyişi yok (ağ benzetimi testi, plan/13 ek karar)
