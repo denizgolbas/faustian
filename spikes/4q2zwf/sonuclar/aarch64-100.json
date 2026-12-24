@@ -1,0 +1,66 @@
+{
+  "ok": true,
+  "problems": [],
+  "lag_ok": true,
+  "lag_problems": [],
+  "target": "aarch64-windows",
+  "gpui": "0.3.0",
+  "webview2": "159.0.0.0",
+  "create_ms": 906,
+  "ready_ms_since_start": 1306,
+  "scale": {
+    "gpui_scale": 1.0,
+    "page_dpr": 1.0,
+    "wanted": {
+      "x": 0,
+      "y": 40,
+      "w": 640,
+      "h": 360
+    },
+    "actual": {
+      "x": 0,
+      "y": 40,
+      "w": 640,
+      "h": 360
+    },
+    "page_w": 640.0,
+    "page_h": 360.0,
+    "page_exact": true,
+    "page_css_w": 640.0,
+    "page_css_h": 360.0,
+    "expect_scale": 1.0
+  },
+  "ping": {
+    "count": 20,
+    "ms_p50": 0.634,
+    "ms_p95": 0.808,
+    "ms_max": 0.931
+  },
+  "resize": {
+    "steps": 240,
+    "display_frame_ms_reported": 15.625,
+    "gpui_draws": 420,
+    "drive_ms": 4038.5517999999997,
+    "gpui_draw_ms": 9.615599523809523,
+    "lag": {
+      "samples": 240,
+      "coalesced": 0,
+      "unmatched": 0,
+      "never_acked": 0,
+      "frame_ms": 15.625,
+      "frames_p50": 0.668928,
+      "frames_p95": 1.641344,
+      "frames_max": 1.745984,
+      "ms_p50": 10.452,
+      "ms_p95": 25.646,
+      "ms_max": 27.281,
+      "draws_p50": 0,
+      "draws_p95": 2,
+      "draws_max": 2
+    },
+    "gate_frames": 2.0,
+    "gate_p95": true,
+    "gate_max": true
+  },
+  "blocked_navigations": 0
+}
