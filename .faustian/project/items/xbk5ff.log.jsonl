@@ -5,3 +5,5 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T17:36:25Z","by":"agent Fırtına Murat","kind":"edit","fields":["status","owner","account","draft"]}
 {"at":"2026-12-24T18:04:35Z","by":"agent Fırtına Murat","kind":"edit","fields":["status","pr","criteria"]}
+{"at":"2026-12-24T18:32:44Z","by":"agent Fırtına Murat","kind":"edit","fields":["rev","updated"]}
+{"at": "2026-12-24T18:37:28Z", "by": "agent Kaptan Hamdi", "kind": "note", "note": "MIG-0.1: bağımsız inceleme (Boşboğaz Nazım, opus) kabul; fmt, clippy, 18 test, cargo-deny geçti, fikstürlerde gerçek veri yok. İnceleme sonrası ekler koordinatörce okundu: generate dolu ya da gerçek veri klasörüyle çakışan hedefi reddediyor (08b5a4d), chatflags.json ve mcp-always.json taşınan satır oldu (802ddff). PR #136 birleşti (MERGED 7f54cbb); birleştirme anında CI sonucu yoktu. İnceleme yorumu PR'a yazılamadı (izin denetimi); metni /tmp/c136.md. Madde toReview kalıyor: v2 PR #135 ikinci inceleme turunda."}
