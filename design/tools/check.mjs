@@ -1,6 +1,6 @@
 // Tasarım denetimi (k4asqg). Görünmez Chromium; pencere açmaz.
-//  1. tokens.css, tokens.json ile aynı mı (üretim güncel mi)
-//  2. belirteç çiftlerinin kontrastı (WCAG 2.2 AA; tokens.json contrastPairs)
+//  1. tokens.css, tokens/tokens.json ile aynı mı (üretim güncel mi)
+//  2. belirteç çiftlerinin kontrastı (WCAG 2.2 AA; tokens/tokens.json contrastPairs)
 //  3. her ekran × durum × tema × dil için:
 //     a. axe-core: color-contrast ve ad kuralları (wcag2a/aa, wcag21a/aa, wcag22aa)
 //     b. erişilebilirlik ağacı: etkileşimli her düğümün boş olmayan adı var
@@ -147,6 +147,8 @@ async function main() {
       if (quick && !((theme === 'dark' && lang === 'tr') || (theme === 'light' && lang === 'en'))) continue;
       jobs.push({ screen: s.id, no: s.no, title: s.title, state, theme, lang });
     }
+    // renk varyantı B (sıcak grafit): her ekranın normal durumu da denetlenir
+    if (!quick) jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark-warm', lang: 'tr' });
   }
   const results = [];
   const W = 4;

@@ -1,4 +1,4 @@
-/* ÜRETİLDİ: design/tokens.json → node design/tools/tokens.mjs. Elle düzenleme. */
+/* ÜRETİLDİ: design/tokens/tokens.json → node design/tools/tokens.mjs. Elle düzenlemeyin. */
 :root {
   --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, "DejaVu Sans", sans-serif;
   --font-mono: "SF Mono", ui-monospace, "Cascadia Code", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
@@ -160,6 +160,62 @@
   --shadow-1: 0 1px 2px #1a18141a;
   --shadow-2: 0 8px 24px -8px #1a181433, 0 0 0 1px #1a18141a;
   --shadow-3: 0 24px 64px -16px #1a181459, 0 0 0 1px #1a181421;
+}
+[data-theme="dark-warm"] {
+  color-scheme: dark;
+  --bg-0: #0e0c0b;
+  --bg-1: #14120f;
+  --bg-2: #1a1715;
+  --bg-3: #221f1b;
+  --bg-4: #2b2723;
+  --bg-sel: #322d28;
+  --overlay: #000000a6;
+  --line-1: #fff4e80f;
+  --line-2: #fff4e81c;
+  --line-3: #fff4e82d;
+  --tx-1: #efebe5;
+  --tx-2: #b4ada5;
+  --tx-3: #9b948c;
+  --tx-4: #625c56;
+  --ember: #ff6a3d;
+  --ember-hi: #ff845c;
+  --ember-ink: #ff8a62;
+  --ember-on: #1d0b04;
+  --ember-soft: #ff6a3d1f;
+  --ember-line: #ff6a3d66;
+  --focus: #86b4ff;
+  --ok: #43d69c;
+  --ok-soft: #43d69c1a;
+  --err: #ff6178;
+  --err-soft: #ff61781f;
+  --info: #86b4ff;
+  --info-soft: #86b4ff1a;
+  --halt: #c9b27a;
+  --halt-soft: #c9b27a1a;
+  --idle: #625c56;
+  --diff-add: #43d69c1c;
+  --diff-add-strong: #43d69c33;
+  --diff-del: #ff61781c;
+  --diff-del-strong: #ff617833;
+  --a1: #a993ff;
+  --a2: #36cfb8;
+  --a3: #72adff;
+  --a4: #f27bba;
+  --a5: #a6da52;
+  --a6: #e5c266;
+  --a7: #9299ff;
+  --a8: #5fd1e7;
+  --syn-kw: #ff9d78;
+  --syn-fn: #92baff;
+  --syn-str: #b6e18d;
+  --syn-num: #f1c47e;
+  --syn-type: #c8aaff;
+  --syn-com: #a0a0a7;
+  --syn-punc: #a0a0ab;
+  --syn-var: #e4e4eb;
+  --shadow-1: 0 1px 2px #0000008c;
+  --shadow-2: 0 8px 24px -6px #000000b3, 0 0 0 1px #ffffff0f;
+  --shadow-3: 0 24px 64px -12px #000000d9, 0 0 0 1px #ffffff17;
 }
 [data-density="compact"] {
   --h-control: 24px;

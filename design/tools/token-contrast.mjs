@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parse, over, ratio } from './contrast.mjs';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const T = JSON.parse(readFileSync(join(root, 'tokens.json'), 'utf8'));
+const T = JSON.parse(readFileSync(join(root, 'tokens', 'tokens.json'), 'utf8'));
+// "$extends": bir temanın renklerini başka bir temadan miras al; "$" ile başlayan anahtarlar açıklamadır.
+for (const [name, cols] of Object.entries(T.color)) {
+  const base = cols.$extends ? T.color[cols.$extends] : {};
+  T.color[name] = Object.fromEntries(Object.entries({ ...base, ...cols }).filter(([k]) => !k.startsWith('$')));
+}
 export function tokenContrast() {
   const rows = [];
   const P = T.contrastPairs;

@@ -1,11 +1,16 @@
-// design/tokens.json → design/tokens.css. `--check`: dosya güncel değilse çık 1.
+// design/tokens/tokens.json → design/tokens.css. `--check`: dosya güncel değilse çık 1.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const T = JSON.parse(readFileSync(join(root, 'tokens.json'), 'utf8'));
+const T = JSON.parse(readFileSync(join(root, 'tokens', 'tokens.json'), 'utf8'));
+// "$extends": bir temanın renklerini başka bir temadan miras al; "$" ile başlayan anahtarlar açıklamadır.
+for (const [name, cols] of Object.entries(T.color)) {
+  const base = cols.$extends ? T.color[cols.$extends] : {};
+  T.color[name] = Object.fromEntries(Object.entries({ ...base, ...cols }).filter(([k]) => !k.startsWith('$')));
+}
 const L = [];
-L.push('/* ÜRETİLDİ: design/tokens.json → node design/tools/tokens.mjs. Elle düzenleme. */', ':root {');
+L.push('/* ÜRETİLDİ: design/tokens/tokens.json → node design/tools/tokens.mjs. Elle düzenlemeyin. */', ':root {');
 L.push(`  --font-ui: ${T.font.ui};`, `  --font-mono: ${T.font.mono};`);
 for (const [k, [s, lh]] of Object.entries(T.type)) L.push(`  --t-${k}: ${s}px; --lh-${k}: ${lh}px;`);
 for (const [k, v] of Object.entries(T.weight)) L.push(`  --w-${k}: ${v};`);
@@ -15,7 +20,7 @@ for (const [k, v] of Object.entries(T.size)) L.push(`  --h-${k}: ${v}px;`);
 for (const [k, v] of Object.entries(T.motion)) L.push(typeof v === 'number' ? `  --d-${k}: ${v}ms;` : `  --${k}: ${v};`);
 L.push('}');
 for (const [theme, cols] of Object.entries(T.color)) {
-  L.push(theme === 'dark' ? ':root, [data-theme="dark"] {' : `[data-theme="${theme}"] {`, `  color-scheme: ${theme};`);
+  L.push(theme === 'dark' ? ':root, [data-theme="dark"] {' : `[data-theme="${theme}"] {`, `  color-scheme: ${theme.startsWith('light') ? 'light' : 'dark'};`);
   for (const [k, v] of Object.entries(cols)) L.push(`  --${k}: ${v};`);
   L.push('}');
 }
