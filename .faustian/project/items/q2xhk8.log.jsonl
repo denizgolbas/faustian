@@ -8,3 +8,4 @@
 {"at": "2026-12-24T13:18:21Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devir: Horoncu Şaban (hesap oturumu kapandı) → Telaşlı Muhittin"}
 {"at": "2026-12-24T13:18:39Z", "by": "agent Telaşlı Muhittin", "kind": "edit", "fields": ["owner", "account", "reviewAccount"], "note": "devralındı"}
 {"at": "2026-12-24T13:30:32Z", "by": "agent Telaşlı Muhittin", "kind": "status", "to": "running", "note": "geçerli durum adı"}
+{"at": "2026-12-24T14:33:01Z", "by": "agent Telaşlı Muhittin", "kind": "edit", "fields": ["acceptance"], "note": "2 ölçüm turu bitti (28 çift); yalnız n0 açık röleleri"}

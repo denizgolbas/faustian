@@ -3,12 +3,13 @@ id: wbs1te
 parent: 37fmyg
 order: zy
 title: "Deneme: sürdürülebilir güncelleyici, dosya başına delta ve çökme yakalama"
-status: todo
+status: running
 flags: [p0, release, opus]
 createdBy: agent
+owner: agent Fable (wbs1te)
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T13:07:30Z
-rev: 5
+updated: 2026-12-24T14:02:43Z
+rev: 6
 account: claude-ravenboard
 effort: high
 mode: acceptEdits

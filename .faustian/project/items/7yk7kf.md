@@ -3,14 +3,14 @@ id: 7yk7kf
 parent: 37fmyg
 order: zzy
 title: "Proje koşucusu: maddedeki model/efor/kip alanlarıyla ajan başlatma"
-status: toReview
+status: accepted
 flags: [p0, hub, cli, sonnet]
 owner: agent Tulumcu Hıdır
 pr: https://github.com/denizgolbas/faustian-v3/pull/1
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:53:44Z
-rev: 9
+updated: 2026-12-24T14:00:44Z
+rev: 10
 account: claude-altay-ea-claude
 effort: high
 mode: auto

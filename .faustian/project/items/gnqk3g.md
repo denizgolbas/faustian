@@ -3,12 +3,12 @@ id: gnqk3g
 parent: 63sd4d
 order: "n"
 title: GPUI sürümünü sabitle; 6 hedefte merhaba penceresi
-status: toReview
+status: running
 flags: [p0, ui, sonnet]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T13:58:00Z
-rev: 7
+updated: 2026-12-24T14:51:22Z
+rev: 8
 account: claude-ravenbord
 effort: high
 mode: auto

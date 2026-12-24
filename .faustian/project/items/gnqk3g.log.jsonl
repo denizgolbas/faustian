@@ -5,3 +5,4 @@
 {"at": "2026-12-24T13:13:02Z", "by": "agent gnqk3g", "kind": "edit", "fields": ["status", "owner"], "note": "başladı"}
 {"at": "2026-12-24T13:27:48Z", "by": "agent gnqk3g", "kind": "edit", "fields": ["status"], "note": "geçerli durum adı: running"}
 {"at": "2026-12-24T13:58:00Z", "by": "agent gnqk3g", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "6/6 hedef CI'da açıldı ve ekran görüntüsü verdi (koşular 51593626444, 51598241631); PR #3"}
+{"at": "2026-12-24T14:51:22Z", "by": "agent gnqk3g", "kind": "edit", "fields": ["status"], "note": "inceleme: CHANGES, düzeltiliyor"}

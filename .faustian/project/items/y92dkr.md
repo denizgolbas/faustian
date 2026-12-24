@@ -3,12 +3,13 @@ id: y92dkr
 parent: 37fmyg
 order: qq
 title: "Deneme S8: imzalı yayın hattı"
-status: todo
+status: running
+owner: agent y92dkr-s8
 flags: [p0, release, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:07:30Z
-rev: 7
+updated: 2026-12-24T14:03:04Z
+rev: 8
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
