@@ -22,6 +22,7 @@ const OP_GRANT = {
   'hub.status': 'see',
   'chat.send': 'steer',
   'chat.stop': 'steer',
+  'chat.flag': 'steer',
   'permission.answer': 'steer',
   // The chat screen's own messages (a remote chat's tab), and files dropped into it.
   post: 'steer',

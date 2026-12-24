@@ -72,7 +72,7 @@ open_editor() {
 }
 
 case "$1" in
-  status|chats|show|follow|permissions|accounts|usage|projects|send|stop|start|close|reveal|allow|reject|decide|mode|model|effort|auto-approve|project|items|item|devices|device|machines|machine|jobs|job|runs|run|completion|help) # the CLI's commands
+  status|chats|show|follow|permissions|accounts|usage|projects|send|stop|chat|start|close|reveal|allow|reject|decide|mode|model|effort|auto-approve|project|items|item|devices|device|machines|machine|jobs|job|runs|run|completion|help) # the CLI's commands
     run_cli "$@" ;;
   # Its own words, and another computer named before the command (faustian -m desktop chats).
   __complete|--help|-h|--version|-v|-m|--machine|--machine=*)

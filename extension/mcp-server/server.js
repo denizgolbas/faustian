@@ -59,6 +59,7 @@ function schemaOf(spec) {
     if (spec.max !== undefined) { s.maximum = spec.max; }
   }
   if (spec.type === 'string') { s.maxLength = spec.maxLength || 10000; }
+  if (spec.enum) { s.enum = spec.enum.slice(); }
   return s;
 }
 

@@ -79,7 +79,9 @@ const PHONE_UI = 1;
 // or, when that is gone, a fresh start (`resumed: false`). Requests that change something carry an
 // id of their own (`cid`): one that comes twice is done once and answered twice. `ping` is answered
 // with `pong`, and `ack` says what came, so the hub keeps no more than it must.
-const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history', 'earlier', 'resume'];
+// `flags`: the chats in the list carry the owner's marks (`starred`, `important`), and
+// `{ t: 'flag', chat, flag: 'starred'|'important', on }` sets or clears one (chatflags.js).
+const PHONE_FEATURES = ['client', 'usage', 'trouble', 'lang', 'ask', 'projects', 'jobs', 'history', 'earlier', 'resume', 'flags'];
 /** What a phone's session keeps of what it was sent, at most: bytes, and time since it was sent. */
 const RING_BYTES = Number(process.env.FAUSTIAN_RING_BYTES) || 4 * 1024 * 1024;
 const RING_FOR = Number(process.env.FAUSTIAN_RING_MS) || 10 * 60 * 1000;
@@ -902,6 +904,15 @@ async function onPhoneMessage(phone, m, reply) {
       return;
     }
     case 'unfollow': if (phone.follows.delete(m.chat)) { unfollow(m.chat); } reply({ ok: true }); return;
+    // The owner's marks on a chat (chatflags.js): followed (starred) or important.
+    case 'flag': {
+      const w = windowOf(m.chat);
+      if (!w || !w.win) { reply({ ok: false, error: 'no such chat' }); return; }
+      if (!['starred', 'important'].includes(m.flag)) { reply({ ok: false, error: 'no such mark' }); return; }
+      log('phone action', { device: phone.device.id, chat: m.chat, kind: 'flag' });
+      reply(await ask(w.win, { kind: 'flag', chat: w.chat, flag: m.flag, on: m.on === true, from: { kind: 'phone' } }));
+      return;
+    }
     case 'post': {
       const w = windowOf(m.chat);
       if (!w || !w.win || !m.msg || !POSTABLE.has(m.msg.type)) { reply({ ok: false, error: 'not allowed from a phone' }); return; }
@@ -1128,7 +1139,8 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
       return { ok: true, data: { role: caller.kind === 'terminal' ? 'terminal' : 'client', client: client.id, name: caller.kind === 'client' ? caller.record.name : client.name, grants: [...caller.grants] } };
     }
     case 'chats.list': {
-      let list = mcpHub.decorate(caller, allChats().map(chatSummary));
+      // The owner's marks (chatflags.js) beside what chatSummary gives.
+      let list = mcpHub.decorate(caller, allChats().map((x) => ({ ...chatSummary(x), starred: !!x.starred, important: !!x.important })));
       if (args.window) { list = list.filter((x) => x.window === args.window); }
       if (args.state) { list = list.filter((x) => x.state === args.state); }
       return { ok: true, data: list };

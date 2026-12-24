@@ -10,14 +10,14 @@ process.env.HOME = HOME; process.env.USERPROFILE = HOME;
 const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient } = require('./fakes');
 const ops = require('../link/ops');
 
-const AGENT_TOOLS = ['get_run', 'job_history', 'list_accounts', 'list_chats', 'list_jobs', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'start_agent', 'stop', 'wait_reply'];
+const AGENT_TOOLS = ['get_run', 'job_history', 'list_accounts', 'list_chats', 'list_jobs', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'set_chat_flag', 'start_agent', 'stop', 'wait_reply'];
 // Jobs (jobs/ops.js): agents list and read them; running them needs faustian.jobs.agentsMayRun; changing them is the user's.
 const JOB_ONLY_TOOLS = ['create_job', 'update_job', 'run_job', 'cancel_run'];
 // Creating work-item projects: an agent's only while faustian.projects.agentsMayCreate is on; never an outside client's.
 const PROJECT_TOOLS = ['create_project'];
 // An agent's own web pages in its chat's preview (link/browser.js): an agent's only, while faustian.browser.agents is on.
 const BROWSER_TOOLS = ['click_element', 'close_browser_page', 'list_browser_pages', 'navigate_page', 'open_browser_page', 'read_page', 'screenshot_page', 'type_in_page'];
-const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'stop', 'wait_reply'];
+const DEFAULT_CLIENT_TOOLS = ['list_accounts', 'list_chats', 'list_machines', 'list_projects', 'read_chat', 'send_message', 'set_chat_flag', 'stop', 'wait_reply'];
 
 async function main() {
   const clients = [];

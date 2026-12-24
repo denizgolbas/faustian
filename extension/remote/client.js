@@ -17,6 +17,7 @@ const platform = require('../platform');
 const { shownStatus } = require('../usage');
 const balance = require('../balance');
 const phoneFiles = require('./phonefiles');
+const chatflags = require('../chatflags');
 
 const HOME = os.homedir();
 /** An access time that does not end (expiryHours 0): the latest time a Date holds. */
@@ -297,6 +298,9 @@ async function answer(m) {
       // Messages between agents and from MCP clients (mcp-server/window.js).
       case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
         return await host.agentLink.answer(m);
+      // A chat's marks (chatflags.js), from an agent (set_chat_flag; the hub checked its reach), the
+      // user's terminal (faustian chat star|flag), another computer or a phone.
+      case 'flag': return setFlag(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };
       case 'start': {
@@ -313,6 +317,18 @@ async function answer(m) {
   } catch (err) {
     return { ok: false, error: err.message };
   }
+}
+
+/** Sets or clears a chat's mark: `flag` is starred or important, `on` whether it is set. */
+function setFlag(m) {
+  const session = host.sessionOf(m.chat);
+  if (!session) { return { ok: false, error: t('remoteNoChat') }; }
+  if (!chatflags.FLAGS.includes(m.flag)) { return { ok: false, error: `no such mark: ${String(m.flag).slice(0, 40)} (starred or important)` }; }
+  const marks = host.setChatFlag ? host.setChatFlag(session, m.flag, m.on === true) : chatflags.set(session, m.flag, m.on === true);
+  const from = m.from && typeof m.from === 'object' ? m.from : {};
+  log('chat marked', { chat: session.nickname, flag: m.flag, on: m.on === true, by: from.kind === 'chat' ? from.nickname : from.kind || 'phone' });
+  chatsChanged();
+  return { ok: true, data: { nickname: session.nickname, ...marks } };
 }
 
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch { return false; } }
@@ -391,6 +407,8 @@ function sendChats() {
       autoApprove: !!s.autoApprove,
       options: (s.options || []).map((o) => ({ id: o.id, category: o.category, current: o.current || '', choices: (o.choices || o.options || []).map((c) => ({ value: c.value, name: c.name })) })),
       lastActivity: lastActivity.get(s.id) || 0,
+      // The owner's marks (chatflags.js): followed (Takipte) and important.
+      ...chatflags.of(s),
       ...(host.agentLink ? host.agentLink.chatInfo(s) : {}),
     })),
     ...(host.agentLink ? { mcp: host.agentLink.settings() } : {}),

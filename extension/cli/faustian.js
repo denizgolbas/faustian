@@ -38,6 +38,14 @@ const jobCommand = (name) => (ctx) => require('../jobs/cli')[name](ctx, { EXIT, 
 
 // ---------------------------------------------------------------- the commands
 
+/** `faustian chat` words: the mark (chat.flag) each sets or clears, and what it does (for help). */
+const CHAT_MARKS = {
+  star: { flag: 'starred', on: true, about: '<chat>  follow it: it stays in Takipte at the top of the chat list' },
+  unstar: { flag: 'starred', on: false, about: '<chat>  stop following it' },
+  flag: { flag: 'important', on: true, about: '<chat>  flag it important: it comes first in its group' },
+  unflag: { flag: 'important', on: false, about: '<chat>  clear the important flag' },
+};
+
 /**
  * Every command: the Link operation it maps onto (its description comes from Link's table when the
  * table has it), its arguments and flags. Flag types: bool, string, int, list (repeatable).
@@ -53,6 +61,7 @@ const COMMANDS = {
   projects: { op: 'projects.list', args: '', pos: [0, 0], about: 'The known project folders, as the folder picker has them (work-item projects: faustian project list).', run: cmdProjects },
   send: { op: 'chat.send', args: '<chat> <text>|- [--stdin] [--attach FILE] [--queue] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [1, Infinity], about: 'Send a message to a chat; with --wait, print the reply.', flags: { stdin: 'bool', attach: 'list', queue: 'bool', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdSend },
   stop: { op: 'chat.stop', args: '<chat>', pos: [1, 1], about: 'Stop the running turn of a chat.', run: cmdStop },
+  chat: { op: 'chat.flag', args: `${Object.keys(CHAT_MARKS).join('|')} <chat>`, pos: [2, 2], about: 'Mark a chat: follow it (star: it stays in Takipte at the top of the chat list) or flag it important, or clear the mark.', run: chatMark },
   start: { op: 'agent.start', args: '--account A [--folder F] [--prompt T] [--continue SESSION] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [0, 0], about: 'Start an agent with an account in a folder (the current one by default).', flags: { account: 'string', folder: 'string', prompt: 'string', continue: 'string', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdStart },
   close: { op: 'chat.close', args: '<chat>', pos: [1, 1], about: 'Close a chat, as its tab\'s close button does: the agent ends; faustian start --continue SESSION brings it back.', run: (ctx) => cmdTab(ctx, 'close') },
   reveal: { op: 'chat.reveal', args: '<chat>', pos: [1, 1], about: 'Bring a chat\'s tab forward in its window.', run: (ctx) => cmdTab(ctx, 'reveal') },
@@ -535,7 +544,8 @@ async function cmdChats(ctx) {
   const where = list.some((x) => x.machine) ? (x) => [x.machine ? x.machine.name : 'this'] : () => [];
   ctx.out(table([
     [...where({ machine: { name: 'COMPUTER' } }), 'CHAT', 'AGENT', 'STATE', 'PROJECT', 'TITLE'].map((h) => c.dim(h)),
-    ...list.map((x) => [...where(x), c.bold(x.nickname), `${x.toolName}/${x.account}`, render.state(x.state, c) + (x.autoApprove ? c.yellow(' auto') : ''), x.project || (x.machine ? x.folder : display(x.folder)), x.title || '']),
+    // The owner's marks (chatflags.js): ★ followed, ! important.
+    ...list.map((x) => [...where(x), c.bold(x.nickname) + (x.starred ? c.yellow(' ★') : '') + (x.important ? c.red(' !') : ''), `${x.toolName}/${x.account}`, render.state(x.state, c) + (x.autoApprove ? c.yellow(' auto') : ''), x.project || (x.machine ? x.folder : display(x.folder)), x.title || '']),
   ]));
   return EXIT.ok;
 }
@@ -812,6 +822,21 @@ async function cmdAnswer(ctx, how) {
   const result = await call(ctx, 'permission.answer', { chat: chat.key, item: card.id, option: option.id });
   if (ctx.json) { ctx.emit({ chat: chat.key, card: card.id, option: option.id, result: result === undefined ? null : result }); return EXIT.ok; }
   ctx.line(`${chat.nickname}: ${card.title} · ${option.label}`);
+  return EXIT.ok;
+}
+
+/** `faustian chat star|unstar|flag|unflag <chat>`: sets or clears a chat's mark (chatflags.js). */
+async function chatMark(ctx) {
+  const word = String(ctx.rest[0] || '').toLowerCase();
+  const mark = Object.prototype.hasOwnProperty.call(CHAT_MARKS, word) ? CHAT_MARKS[word] : null;
+  if (!mark) { throw usageError(`chat takes ${Object.keys(CHAT_MARKS).join(', ')}, not ${JSON.stringify(ctx.rest[0])}: faustian chat ${Object.keys(CHAT_MARKS).join('|')} <chat>`); }
+  await ready(ctx);
+  ctx.rest = ctx.rest.slice(1);
+  const chat = await chatArg(ctx);
+  const result = await call(ctx, 'chat.flag', { chat: chat.key, flag: mark.flag, on: mark.on });
+  if (ctx.json) { ctx.emit({ chat: chat.key, flag: mark.flag, on: mark.on, result: result === undefined ? null : result }); return EXIT.ok; }
+  const said = { star: 'Following', unstar: 'No longer following', flag: 'Flagged important:', unflag: 'No longer flagged important:' }[word];
+  ctx.line(`${said} ${chat.nickname}.`);
   return EXIT.ok;
 }
 
@@ -1192,7 +1217,7 @@ function cmdHelp(ctx) {
   if (which) {
     ctx.line(usage(which));
     ctx.line(`  ${about(which)}`);
-    const sub = which === 'item' ? items.ITEM : which === 'project' ? items.PROJECT : which === 'device' ? devices.SUBCOMMANDS : which === 'machine' ? machines.SUBCOMMANDS : null;
+    const sub = which === 'item' ? items.ITEM : which === 'project' ? items.PROJECT : which === 'device' ? devices.SUBCOMMANDS : which === 'machine' ? machines.SUBCOMMANDS : which === 'chat' ? Object.fromEntries(Object.entries(CHAT_MARKS).map(([k, v]) => [k, v.about])) : null;
     if (sub) {
       // Each subcommand's words, then what it does (the tables keep them apart with two spaces or more).
       const rows = Object.entries(sub).map(([k, v]) => { const [words, what = ''] = String(v).trim().split(/\s{2,}/); return [`faustian ${which} ${k} ${words}`.trimEnd(), what]; });

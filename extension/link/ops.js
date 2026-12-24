@@ -3,7 +3,8 @@
 // commands from this table, so both have the same names, arguments and limits. The hub checks
 // arguments and grants against it; the rules themselves are kept by the hub and the windows.
 //
-// Argument types: 'string', 'integer', 'number', 'boolean', 'array', 'object'; `required` lists what must be given.
+// Argument types: 'string', 'integer', 'number', 'boolean', 'array', 'object'; `required` lists what must be given;
+// `enum` the only values a string may have.
 // Grants: read (see), message (steer), start (start agents), permissions (answer cards), control
 // (chat options and automatic approval: the user's own terminal only), items (an agent's
 // work-item tools: the hub checks each call against who may set what, see workitems/model.js),
@@ -98,6 +99,18 @@ const OPS = [
     description: 'Stops the turn a chat is running.',
     args: {
       chat: { type: 'string', required: true, description: 'The chat: its nickname or its key.' },
+    },
+  },
+  {
+    // The owner's marks on a chat (chatflags.js); list_chats gives them as starred and important.
+    name: 'chat.flag',
+    tool: 'set_chat_flag',
+    grant: 'message',
+    description: 'Marks a chat for the user, or clears the mark: starred (followed: it stays in the Takipte group at the top of the user\'s chat list) or important (a flag: it comes first in its group). list_chats gives both as starred and important. Mark a chat when the user asks for it, or when it plainly needs their attention.',
+    args: {
+      chat: { type: 'string', required: true, description: 'The chat: its nickname or its key.' },
+      flag: { type: 'string', required: true, enum: ['starred', 'important'], description: 'starred or important.' },
+      on: { type: 'boolean', required: true, description: 'Set the mark (true) or clear it (false).' },
     },
   },
   {
@@ -652,6 +665,7 @@ function check(op, args) {
       return `${op.name}: ${name} must be a ${spec.type}`;
     }
     if (spec.type === 'string' && value.length > (spec.maxLength || 10000)) { return `${op.name}: ${name} is too long`; }
+    if (spec.enum && !spec.enum.includes(value)) { return `${op.name}: ${name} must be one of ${spec.enum.join(', ')}`; }
   }
   for (const name of Object.keys(args)) {
     if (!op.args[name]) { return `${op.name}: unknown argument ${name}`; }

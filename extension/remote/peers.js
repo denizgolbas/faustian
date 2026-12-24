@@ -894,6 +894,13 @@ function create(hub) {
         if (who.via === 'chat') { const no = await reachHere(l, s, from, t, 'stop'); if (no) { return { ok: false, error: no, code: 'REFUSED' }; } }
         return hub.ask(t.win, { kind: 'stop', chat: t.chat, from: windowFrom(l, from, who) });
       }
+      // The owner's marks on a chat (chatflags.js), with the same reach as a stop.
+      case 'chat.flag': {
+        const t = target(args.chat);
+        if (t.error) { return { ok: false, error: t.error }; }
+        if (who.via === 'chat') { const no = await reachHere(l, s, from, t, 'stop'); if (no) { return { ok: false, error: no, code: 'REFUSED' }; } }
+        return hub.ask(t.win, { kind: 'flag', chat: t.chat, flag: args.flag, on: args.on === true, from: windowFrom(l, from, who) });
+      }
       case 'permission.answer': {
         const t = target(args.chat);
         if (t.error) { return { ok: false, error: t.error }; }
@@ -1269,7 +1276,7 @@ function create(hub) {
   async function routed(client, caller, op, args, l, chatHandle) {
     const s = stateOf(l.id);
     let theirChat = null;
-    if (chatHandle !== undefined && chatHandle !== null && ['chat.read', 'chat.follow', 'chat.unfollow', 'chat.send', 'chat.stop', 'permission.answer', 'file.read', 'file.list'].includes(op)) {
+    if (chatHandle !== undefined && chatHandle !== null && ['chat.read', 'chat.follow', 'chat.unfollow', 'chat.send', 'chat.stop', 'chat.flag', 'permission.answer', 'file.read', 'file.list'].includes(op)) {
       const f = findTheirs(l, chatHandle);
       if (f.error) {
         if (!online(l)) { return { ok: false, error: `${l.name} is offline`, code: 'OFFLINE' }; }
@@ -1307,7 +1314,7 @@ function create(hub) {
       case 'chat.send': return log2(await sendThere(client, caller, l, s, theirChat, args));
       case 'agent.start': return log2(await startThere(client, caller, l, s, args));
       default: {
-        if (caller.kind === 'chat' && op === 'chat.stop') {
+        if (caller.kind === 'chat' && (op === 'chat.stop' || op === 'chat.flag')) {
           const no = reachThere(caller, l, s, theirChat);
           if (no) { return { ok: false, error: no }; }
         }
