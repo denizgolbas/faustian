@@ -4,13 +4,13 @@ parent: 37fmyg
 order: hk
 title: "Deneme S3: bugünkü kabuk ve altı sohbet, bölme başına ayrı web görünümünde"
 status: todo
-flags: [p0, ui]
+flags: [p0, ui, opus]
 blockedBy: [63sd4d]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 3
+updated: 2026-12-24T07:54:00Z
+rev: 4
 size: L
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Bugünkü media/shell sayfaları ve altı sohbet açılır. Tur 2 kararı (plan/12 §4): görünen her sohbet bölmesi kendi web görünümünde (en çok 6 canlı, iç içe çerçeve yok); tasarımın ızgarası bunu gerektiriyor ve kopyala/yapıştır sorununu çözüyor. Ölçülen: altıncı sohbet ayrı görünümde ~28 MB, ortak görünümde iframe olarak ~15 MB. Bellek (B14), ilk çizim ve donuktan canlıya geçiş v2 ile karşılaştırılır; gerçek sohbet adası R-mac'te 35 MB'ı aşarsa yedek: yerel sohbet günlüğü.
@@ -26,6 +26,18 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 4,2 kişi-hafta; kabul ölç
 - **UI-S3.6** S3 raporu: bölme başına ada mı, erken yerel sohbet mi — S, P0; bağlı: UI-S3.3…UI-S3.5
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Deneme S1: GPUI penceresinde web görünümü adası (63sd4d)
+- Bunu bekleyenler: Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6); Kapı G0: yapıma geç / geçme (pekyk9)
+- Dalga: 2 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

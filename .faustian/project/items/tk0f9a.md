@@ -4,13 +4,13 @@ parent: zy2eac
 order: wn
 title: "Test T-2.3: tampon için özellik testleri ve fuzzing"
 status: todo
-flags: [p2, editor, test]
-blockedBy: [avj5r5, wvqdbr, bs7gmf]
+flags: [p2, editor, test, sonnet]
+blockedBy: [avj5r5, wvqdbr, bs7gmf, kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-23T23:39:37Z
-rev: 2
+updated: 2026-12-24T07:54:00Z
+rev: 3
 size: M
 ---
 Seçmeli geri alma ve parça kabul/ret için proptest; fuzz hedefleri her gece; kodlama ve satır sonu gidiş-dönüş örnekleri; 50 MB ve 1 GB dosyalar.
@@ -22,6 +22,18 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 1,1 kişi-hafta; kabul ölç
 - **ED-M1-58** Gece fuzz hedefleri: rope, kodlama algılayıcı, diff, defter okuyucu — S, P2; bağlı: ED-M1-29, ED-M1-26, ED-M1-06
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Tampon dayanıklılığı: geçmiş sıkıştırma, kodla… (bs7gmf); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Dalga: 21 (P2)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

@@ -4,13 +4,13 @@ parent: zy2eac
 order: ir
 title: "Dosya ağacı, dosya bulucu ve proje araması"
 status: todo
-flags: [p2, editor]
+flags: [p2, editor, sonnet]
 blockedBy: [3j7e6v, kf6mbg]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 2
+updated: 2026-12-24T07:54:00Z
+rev: 3
 size: M
 ---
 Yalnız değişenler süzgeci ve ajan rozetleri olan dosya ağacı; dosya adı bulucu; ripgrep crate'leriyle proje araması (kaydedilmemiş tamponlar dahil).
@@ -23,6 +23,18 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 2,4 kişi-hafta; kabul ölç
 - **ED-M1-54** Dosya içi bul/değiştir ve dosya bulucu (nucleo) — M, P2; bağlı: ED-M1-37
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: medium
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v); Ajan incelemesi: parça parça kabul · ret · sor (kf6mbg)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Dalga: 22 (P2)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

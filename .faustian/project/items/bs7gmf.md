@@ -4,13 +4,13 @@ parent: zy2eac
 order: "y"
 title: "Tampon dayanıklılığı: geçmiş sıkıştırma, kodlama, atomik kayıt, kurtarma, IME"
 status: todo
-flags: [p2, editor]
+flags: [p2, editor, opus]
 blockedBy: [3j7e6v]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: L
 ---
 Uzun oturumda bellek büyümez; kodlama ve satır sonu bayt bayt korunur; kayıt atomik, izinler ve xattr korunur; çökmede kaydedilmemiş tamponlar geri gelir; IME işaretli metni işlem sayılmaz.
@@ -23,6 +23,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **ED-M1-09** IME işaretli metin katmanı — S, P2; bağlı: ED-M1-02
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-editor-core-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Fable 5.2 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — tampon zinciri: Editör çekirdeği M1 → **bu iş** → Dosya izleyici ve DiskSync
+- Önce bitmesi gerekenler: Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Dosya izleyici ve DiskSync: diskten yeniden yü… (kyppq9); Test T-2.3: tampon için özellik testleri ve fu… (tk0f9a)
+- Dalga: 18 (P2)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

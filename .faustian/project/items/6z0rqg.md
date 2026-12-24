@@ -4,12 +4,13 @@ parent: sks0er
 order: su
 title: "Güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme ve ilerleme"
 status: todo
-flags: [p1, release, cli]
+flags: [p1, release, cli, opus]
+blockedBy: [wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 3
+updated: 2026-12-24T07:54:00Z
+rev: 4
 size: M
 ---
 Ed25519 imzalı akış (iki düzey anahtar: çevrimdışı kök + yıllık sürüm anahtarı), ana sürüm sınırını geçmeme kuralı, kanallar, kademeli dağıtım kovası, acil durdurma; kaldığı yerden süren parçalı indirme ve uygulamada, CLI'de (`faustian update apply --json`) ilerleme. Çökme raporları ayrı maddede (tur 2).
@@ -22,6 +23,18 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 2,4 kişi-hafta; kabul ölç
 - **REL-1.6** Sürdürülebilir indirme ve ilerleme: uygulama bildirimi, CLI JSONL, hub olayı — M, P1; bağlı: REL-1.5
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — güncelleyici zinciri: **bu iş** → Hazırla-değiştir kurulumu ve d → Preview paketleri ve sürüm dum
+- Önce bitmesi gerekenler: Deneme: sürdürülebilir güncelleyici, dosya baş… (wbs1te)
+- Bunu bekleyenler: Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); faustian-server paketi, imzalı kurulum betikle… (5xfp0y); CLI yönetim komutları: hesaplar ve kullanım, a… (gw19d6); Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 6 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

@@ -4,13 +4,13 @@ parent: gwwwkc
 order: "n"
 title: "CLI denemeleri: Rust istemci, v2 altın derlemi, Windows borusu ve yerel kimlik çerezi"
 status: todo
-flags: [p0, cli]
+flags: [p0, cli, sonnet]
 blockedBy: [nbhdjh, 2n1p85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: S
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Rust ile küçük bir `faustian` istemcisi Node SEA hub'a üç işletim sisteminde bağlanır; v2 CLI'nin bütün çıktıları uyumluluk derlemi olarak kaydedilir; Windows'ta MSIX takma adı, adlandırılmış boru ve Ctrl+C denenir; yerel soket için kimlik çerezi tasarlanır.
@@ -22,6 +22,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **CLI-0.5** Yerel kimlik çerezi ve meydan okuma tasarımı (Node hub prototipi) — S, P0; bağlı: S5
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cli-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Deneme S5: uygulama paketinde Node hub ve Rust… (nbhdjh); Deneme S9: MSIX breakaway (2n1p85)
+- Bunu bekleyenler: CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); Kapı G0: yapıma geç / geçme (pekyk9); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh)
+- Dalga: 2 (CLI)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

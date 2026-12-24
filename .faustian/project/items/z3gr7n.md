@@ -4,13 +4,13 @@ parent: sks0er
 order: zzzzw
 title: "Preview paketleri ve sürüm duman testleri: Linux tar, MSIX, altı hedef"
 status: todo
-flags: [p1, release]
-blockedBy: [gehhva, 3r3s9w]
+flags: [p1, release, sonnet]
+blockedBy: [gehhva, 3r3s9w, 2n1p85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: M
 ---
 Linux tar.gz ve `install.sh` (sürüm klasörleri, `current` bağlantısı, `.desktop`, URL şeması; Preview'da snap yok, plan/12 §5); S9 sonucuna göre MSIX Preview paketi, takma ad doğrudan Rust CLI'ye; her hedefte kur → başlat → CLI → önceki sürümden güncelle → kaldır duman testi.
@@ -21,6 +21,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **REL-1.14** Sürüm duman testleri: kur, başlat, CLI, önceki sürümden güncelle, kaldır — M, P1; bağlı: REL-1.7, REL-1.12
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-platforms-release-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: medium
+- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — güncelleyici zinciri: Güncelleyici → Hazırla-değiştir kurulumu ve d → **bu iş**
+- Önce bitmesi gerekenler: Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); Deneme S9: MSIX breakaway (2n1p85)
+- Bunu bekleyenler: Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 14 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

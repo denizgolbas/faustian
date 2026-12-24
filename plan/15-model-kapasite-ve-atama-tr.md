@@ -1,0 +1,185 @@
+# 15 · Model kapasitesi ve iş ataması
+
+*24 Aralık 2026. Yalnız plan: hiçbir iş başlamadı, hiçbir madde kabul edilmedi, taslaklar taslak kaldı. Kota sayıları Faustian'ın hesap listesinden (24 Aralık sabahı). "Tahmin" yazan yerler ölçüm değil, yargıdır.*
+
+## Beş satırda
+
+1. Bütün işi **Claude** yapar: Fable 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5, dört "Retrocket WORK" hesabında. Ufak bakım işleri ücretsiz **DeepSeek V4.1 Flash Free** modelinde.
+2. **Codex ve Antigravity kullanılmaz**, çünkü başka hesap grubundalar (Orbitmice). Sahip ikisini de dışarıda bıraktı.
+3. 137 maddenin hepsine model, efor, gözden geçiren ve iş türü yazıldı. Dağılım: Sonnet 66, Opus 38, Fable 12, Haiku 7, DeepSeek 5. Kalan 9 madde kapsayıcı.
+4. Bağımlılıklardan **31 dalga** çıktı. Kritik yol 31 madde, G4'e kadar 29 madde (~65 kişi-hafta, kaba).
+5. Darboğaz kota değil, **bağımlılık zinciri ve gözden geçirme**. Kota aynı anda 6–8 ajana yeter.
+
+## 1. Hesaplar ve kotalar (bugün)
+
+| Hesap | Grup | Haftalık kullanım | Fable kotası | Sıfırlanma |
+|---|---|---|---|---|
+| Altay Gmail (Claude Ultra) | Retrocket WORK | %34,6 | %8,7 | Cmt 26 Ara 07:00 |
+| Altay EA Claude (Claude Ultra) | Retrocket WORK | %12,4 | %5,9 | Sal 29 Ara 23:00 |
+| ravenbord (Claude Ultra) | Retrocket WORK | %8,5 (5 saatlik: %0) | %2,6 | Pzt 28 Ara 22:00 |
+| retrocket (Claude Ultra) | Retrocket WORK | **%100**, dolu | %0 | Cum 25 Ara 07:00 |
+| DeepSeek (yeni hesap) | Retrocket WORK | ücretsiz model, bakiye gerekmez | — | — |
+| ~~Codex (ChatGPT Plus)~~ | Orbitmice | kullanılmıyor (başka grup) | — | — |
+| ~~Antigravity~~ | Orbitmice | kullanılmıyor (başka grup) | — | — |
+
+- Kotanın mutlak büyüklüğü (bir hesap haftada kaç token) **bilinmiyor**. Faustian yalnız yüzde gösteriyor.
+- retrocket'in Fable kotası %0 ama genel haftalık kota dolu. Bu durumda Fable'ın çalışıp çalışmadığı **bilinmiyor**. Cuma sabahı sıfırlanınca sorun kalmıyor.
+- Yeni DeepSeek hesabı Faustian'a **henüz eklenmedi**. Eklenene kadar DeepSeek'e yazılan işler **Haiku 5.5** ile yapılır.
+- `faustian` CLI bu makinede kurulu değil. Sayılar Faustian'ın MCP hesap listesinden alındı.
+
+## 2. Modeller
+
+Göreli maliyet için API fiyatlarını vekil olarak kullandık: Fable $8/$40, Opus $4/$20, Sonnet $2/$10, Haiku $0,10/$0,50 (milyon token başına). Abonelik kotası aynı oranda harcanır mı, **bilinmiyor**. Tablo yalnız sıralamayı gösterir.
+
+| Model | Bu projede güçlü yanı | Zayıf yanı | Hız | Kota maliyeti (göreli, tahmin) | Aldığı işler |
+|---|---|---|---|---|---|
+| **Fable 5.2** | En güçlü model. Uzun, çok adımlı mimari işler: editör çekirdeği (rope, geri alma, defter), protokol temeli, kapı raporları. En sıkı gözden geçiren. | Ayrı ve sınırlı haftalık kota. Uzun turlar, yavaş. Kısa ve basit işte israf. | yavaş | 2× Opus, ama **ayrı kota** | 12 iş: S4, S4-b, protokol crate'leri, faustiand, inceleme defteri, tampon M1, yeniden oynatma, 5 kapı raporu. Ayrıca 20 kritik gözden geçirme. |
+| **Opus 5.5** | Rust/GPUI, hub mimarisi, güvenlik (imzalama, güncelleyici, soket), ilk tasarım, zor UI denemeleri. Güvenilir varsayılan. | Sonnet'ten pahalı. Mekanik işte gereksiz. | orta | 1× (birim) | 38 iş. Ayrıca 78 gözden geçirme (Sonnet ve Fable işlerinin çoğu). |
+| **Sonnet 5.5** | Gündelik kod: CLI komutları, hub/TS, ekranlar, testler, paketleme, Expo. Hızlı ve iyi. | Yeni mimaride ve ince güvenlik kararlarında Opus'un gerisinde (tahmin). | hızlı | ½ Opus | 66 iş. Ayrıca Opus işlerinin bir kısmı ve bütün Haiku/DeepSeek işleri için gözden geçirme (28). |
+| **Haiku 5.5** | Çok ucuz. İskelet listeler, ekran görüntüleri, gramer ve lisans listeleri, çeviri, duman testleri. DeepSeek'in yedeği. | Zayıf akıl yürütme. Mimari, güvenlik ve çekirdek işe verilmez. | çok hızlı | ~1/20 Sonnet | 7 iş |
+| **DeepSeek V4.1 Flash Free** (OpenCode, `opencode/deepseek-v4.1-flash-free`) | Ücretsiz, küçük işte neredeyse sınırsız. Dal ve çalışma ağacı temizliği, rebase/merge düzeni, CHANGELOG, sürüm notları, sürüm numarası, fmt/lint, basit belge. | Akıl yürütmesi en zayıf model. **Mimari, güvenlik ve editör çekirdeğinde asla kullanılmaz.** Çıktısını her zaman bir Claude modeli okur. | hızlı | 0 $ | 5 bakım işi (her aşamaya bir tane) |
+
+Alanlara göre (✓ = ilk seçim, ○ = olur, — = verilmez):
+
+| Alan | Fable | Opus | Sonnet | Haiku | DeepSeek |
+|---|---|---|---|---|---|
+| Editör çekirdeği (rope, geri alma, defter, diff) | ✓ | ✓ | ○ (gözden geçirmeyle) | — | — |
+| Rust/GPUI arayüz, ada yöneticisi | ○ | ✓ | ✓ (M işler) | — | — |
+| Hub (Node/TS) ve protokol | ✓ (temel) | ✓ | ✓ | — | — |
+| CLI | — | ✓ (çekirdek) | ✓ | ○ (çeviri) | — |
+| Mobil (Expo/Swift) | — | ○ | ✓ | — | — |
+| Yayın, imzalama, güncelleyici | ○ (gözden geçirme) | ✓ | ✓ (paketleme) | ○ (duman testi) | ○ (sürüm notu) |
+| Tasarım ve belge | — | ✓ (ilk tasarım) | ✓ | ✓ (ekran görüntüsü) | ○ (basit belge) |
+| Testler | — | ○ | ✓ | ✓ (iskelet) | — |
+| Gözden geçirme | ✓ (kritik) | ✓ | ○ (ucuz işler) | — | — |
+| Bakım (git, lint, changelog) | — | — | — | ○ (yedek) | ✓ |
+
+## 3. Haftalık kapasite (kaba tahmin)
+
+Birim: **1 L iş** = bir L boy taslak madde (≈ 2–3 kişi-haftalık bir alt iş kümesi; plan/12 §8). M ≈ ⅔ L, S ≈ ⅓ L.
+
+| Model, dolu bir Ultra hesabında | Haftada kaç L iş (tahmin) | Not |
+|---|---|---|
+| Fable 5.2 (ayrı kota) | 1–2 | Kapı raporları ve en zor çekirdek işler için saklanır |
+| Opus 5.5, efor high | 3–4 | Hesabın genel kotasını en hızlı bitiren |
+| Sonnet 5.5, efor medium/high | 6–8 | |
+| Haiku 5.5 | 20+ | Sınır kota değil, işin kalitesi |
+| DeepSeek Flash Free | sınırsıza yakın (küçük işte) | Hesap başına hız sınırı **bilinmiyor** |
+
+Bugünkü boş yerle (Altay Gmail ~%65, Altay EA ~%88, ravenbord ~%91; retrocket Cuma'dan sonra %100) bu hafta toplam **~3,4 hesap-haftası** var. Bu da yaklaşık 10–14 Opus-L ya da 20–27 Sonnet-L eder.
+
+Bütün planın ajan emeği (L karşılığı, tahmin): Opus ~31 L, Sonnet ~41 L, Fable ~8 L, Haiku ~3 L. Gözden geçirmeye bunun ~¼'ü kadar daha eklenir. Kota, planın 17–22 aylık takviminin çok altında kalıyor. Yani hızı **zincirler, kapılar ve insan gözden geçirmesi** belirler, token değil.
+
+**Ayarlama:** Dalga 1'de her işin başlangıç ve bitişindeki haftalık yüzde not edilir (Faustian kullanım ekranı). "L başına %" ilk ölçümle bu tablo yeniden yazılır.
+
+## 4. Atama kuralları
+
+1. **En zor mimari → Fable.** Editör çekirdeğinin temeli, protokol temeli, inceleme defteri, kapı raporları.
+2. **Güvenlik ve yeni mimari → Opus.** İmzalama, güncelleyici, soket sertleştirme, gizli değerler, kimlik devri, GPUI denemeleri, hub durum makinesi. Gözden geçiren: Fable.
+3. **Gündelik kod ve testler → Sonnet.** Gözden geçiren: Opus.
+4. **Mekanik işler → Haiku**, gözden geçiren Sonnet. **Bakım işleri → DeepSeek** (yedek Haiku), gözden geçiren Sonnet.
+5. **Gözden geçiren her zaman başka model ve başka hesap.** Başka sağlayıcıdan çapraz göz yok (Codex ve Antigravity dışarıda). Bu yüzden kritik işlerde model sırası çaprazlanır: Opus yazar, Fable okur; Fable yazar, Opus okur.
+6. **Kapı maddeleri** (G0–G4, D-G, sahibin kararları): ajan yalnız kanıt raporunu hazırlar. Geç / geçme kararı sahibindir.
+7. **Hesaplar akışlara bölünür.** Böylece kotalar eşit harcanır ve gözden geçiren başka hesapta olur:
+
+| Akış | Yazan hesap | Gözden geçiren hesap |
+|---|---|---|
+| Editör | ravenbord | Altay EA Claude |
+| Hub ve CLI | Altay EA Claude | ravenbord |
+| Arayüz ve tasarım | retrocket | Altay Gmail |
+| Yayın, test, diğer | Altay Gmail | retrocket |
+| Bakım | DeepSeek (WORK, yeni) → yedek Haiku @ Altay Gmail | Sonnet @ retrocket |
+
+Hesap, maddeye yazılan bir öneridir. Faustian hesabı iş başlatılırken seçer. Başlatan kişi o anki kotaya bakar.
+
+## 5. Maddelere nasıl yazıldı
+
+- Faustian v2'nin madde biçiminde **model, araç, hesap ya da efor alanı yok** (`extension/workitems/service.js`, `PUBLIC_FIELDS`). Hesap, iş başlarken bilgisayara özel `runtime.json`'a yazılır. Araç ise başlatınca `owner: agent <araç>` olur. Projenin `defaults.tool` değeri `claude`; bu doğru, değiştirilmedi.
+- Bu yüzden:
+  - **`flags`** alanına bir model bayrağı eklendi: `fable`, `opus`, `sonnet`, `haiku` ya da `deepseek`. Uygulama bunu ağaçta gösterir.
+  - **Gövdeye `## Atama` bölümü** eklendi: model, efor, hesap önerisi, gözden geçiren, iş türü, önce bitmesi gerekenler, bunu bekleyenler ve dalga. Bölüm `## Acceptance`'tan önce durur; ayrıştırıcı onu açıklamanın parçası sayar.
+  - **`blockedBy`** planın "bağlı:" satırlarına göre tamamlandı: 34 maddeye **46 yeni bağ** eklendi. Döngü yok (uygulamanın `makesCycle` denetimiyle).
+  - Her değişiklikte `rev` bir arttı, `updated` yazıldı ve `.log.jsonl` dosyasına bir satır eklendi: `{"by":"agent Planlayıcı","kind":"edit","fields":[…]}`.
+- **5 yeni taslak bakım maddesi** eklendi (P0–P4'e birer tane): dal ve çalışma ağacı temizliği, CHANGELOG, sürüm notları, fmt/lint. Hiçbir kapıyı bloklamaz.
+- Doğrulama: 137 dosyanın hepsi uygulamanın kendi `readItem` ayrıştırıcısıyla okundu. Hata 0, döngü 0, olmayan maddeye bağ 0. Bütün maddeler `todo`, kök dışında hepsi taslak.
+
+**İş türleri:**
+
+| Tür | Anlamı | Sayı |
+|---|---|---|
+| sıralı | Kardeşleriyle aynı dosyalarda, sırayla. 11 zincir: S4, S1, CLI çekirdeği, changes, LSP, tampon, inceleme, hub çekirdeği, güncelleyici, ada, kısayol. | 33 |
+| bağımlı | Başka maddeleri bekler (`blockedBy`). | 62 |
+| bağımsız | Bekleyeceği madde yok, dalgasında paralel çalışır. | 42 |
+
+## 6. Paralellik
+
+- Hesap başına aynı anda **en çok 2 yazan ajan + 1 gözden geçiren**. Fable aynı anda hesap başına en çok 1.
+- Bugün 3 hesap boşta: **6 yazan ajan**. Cuma'dan sonra retrocket da gelir: **8**. DeepSeek bakım işleri bu sayıya girmez.
+- Dalga 1'de 15 iş var. 1a (kritik yoldakiler ve L'ler önce) ve 1b diye ikiye bölünür.
+- Kural: kritik yoldaki iş beklemez. Boş yer kalırsa aynı aşamanın bağımsız işleri doldurur.
+
+## 7. Dalgalar
+
+Dalga = en uzun bağımlılık zincirindeki sıra. Aşamanın bütün işleri, üst maddesinin beklediği kapıyı da bekler. Bakım işleri her dalganın sonunda çalışır, sayıma girmez.
+
+| Dalga | Aşama | İş | Modeller | Örnek işler |
+|---|---|---|---|---|
+| 1 | P0 | 15 | Sonnet 8, Opus 5, Haiku 1, Fable 1 | S1, S4, S5, S8, S9, S12, sahibin kararları, testler +8 |
+| 2 | P0, CLI | 6 | Sonnet 3, Opus 2, Fable 1 | S4-b, S3, CLI denemeleri, sayfalama prototipi, V2G, T-0.1 |
+| 3 | P0 | 1 | Opus 1 | S1-b |
+| 4 | P0 | 2 | Opus 2 | S4-c, S2 |
+| 5 | P0 | 1 | Fable 1 | **Kapı G0** |
+| 6 | D, P1 | 10 | Opus 4, Sonnet 3, Fable 2, Haiku 1 | Tasarım, tasarım sistemi, protokol crate'leri, inceleme defteri, güncelleyici, ada yöneticisi +4 |
+| 7 | P1, CLI, D | 6 | Sonnet 3, Opus 3 | Kapı D-G, CLI çekirdeği, faustian-mcp, tel katmanı, çökme raporlama, ada kurtarma |
+| 8 | CLI, P1, D | 4 | Sonnet 2, Fable 1, Haiku 1 | faustiand, belirteç hattı, CLI açma, prototip ekranları |
+| 9 | P1, CLI | 5 | Opus 3, Sonnet 2 | Pencere, eylem kaydı, transkript deposu, CLI eşliği I, T-1.3 |
+| 10 | P1, CLI | 6 | Sonnet 5, Opus 1 | Ray, komut paleti, UiControl, oturum durum makinesi, CLI eşliği II, Preview kimliği |
+| 11 | P1, CLI | 5 | Sonnet 4, Opus 1 | faustian-term, kabuk web adasında, T-1.4, CLI yönetim, erişilebilirlik |
+| 12 | CLI, P1 | 4 | Sonnet 3, Opus 1 | Daemon, bekleyenler, hesap devri, sayfalama istemcileri |
+| 13 | P1, CLI | 2 | Opus 2 | Hazırla-değiştir kurulumu, CLI güvencesi |
+| 14 | P1 | 2 | Sonnet 2 | Taşıma güvencesi, Preview paketleri |
+| 15 | P1 | 1 | Opus 1 | Taşıma (VS Code durumu, gizli değerler) |
+| 16 | P1 | 1 | Fable 1 | **Kapı G1** |
+| 17 | P2, CLI | 13 | Sonnet 8, Opus 2, Haiku 2, Fable 1 | Tampon M1, hub tarafı inceleme, ajan tarayıcısı, sunucu paketi, testler +8 |
+| 18 | P2, CLI | 4 | Opus 3, Sonnet 1 | Tampon dayanıklılığı, sözdizimi, kod_diff, CLI cihaz |
+| 19 | P2 | 4 | Sonnet 3, Haiku 1 | Çoklu imleç, büyük dosya, DiskSync, gramerler |
+| 20 | P2 | 2 | Fable 1, Opus 1 | Yeniden oynatma, görüntü haritası |
+| 21 | CLI, P2 | 3 | Sonnet 2, Opus 1 | Ajan incelemesi, faustian changes, T-2.3 |
+| 22 | CLI, P2 | 4 | Sonnet 4 | Yan yana diff, dosya ağacı, faustian diff, ölçüm senaryoları |
+| 23 | P2 | 1 | Fable 1 | **Kapı G2** |
+| 24 | P3, CLI | 8 | Sonnet 6, Opus 1, Haiku 1 | LSP istemcisi, içe aktarma, telefon API 3, deb, T-3.1, T-3.5 +2 |
+| 25 | P3 | 1 | Sonnet 1 | LSP özellikleri I |
+| 26 | P3 | 1 | Sonnet 1 | LSP özellikleri II |
+| 27 | P3 | 1 | Fable 1 | **Kapı G3** |
+| 28 | P4 | 3 | Sonnet 2, Opus 1 | v2 kimliklerini devral, T-4.1, T-4.2 |
+| 29 | P4 | 2 | Sonnet 2 | Kademeli dağıtım, geri dönüş yolu |
+| 30 | P4 | 1 | Fable 1 | **Kapı G4** |
+| 31 | P5 | 4 | Opus 3, Sonnet 1 | Hub'ı Rust'a taşı, eklenti sistemi, editör M2–M3, v2 emekliliği |
+
+## 8. Kritik yol
+
+Ağırlık: S = 1, M = 2, L = 3 kişi-hafta (kaba). G4'e kadar **29 madde, ~65 kişi-hafta**. P5 dahil 31 madde, ~68.
+
+S1 → T-0.1 → S1-b → S2 → **G0** → Tasarım (ana ekran) → **D-G** → Belirteç hattı → Pencere/üst çubuk → Ray ve tuval → faustian-term → Hesap devri → Hazırla-değiştir → Preview paketleri → Taşıma → **G1** → Tampon M1 → Tampon dayanıklılığı → DiskSync → Yeniden oynatma → faustian changes → faustian diff → **G2** → LSP istemcisi → LSP I → LSP II → **G3** → v2 kimliklerini devral → Kademeli dağıtım → **G4** (→ Hub'ı Rust'a taşı)
+
+Çıkarımlar:
+- P0'da yol **GPUI ve web adası** denemelerinden (S1, S1-b, S2) geçiyor. Bu üçü Opus high ile ve ilk sırada başlar.
+- P1'de yol **tasarım kapısı ve arayüz** zincirinden, sonra **güncelleyici ve taşıma** zincirinden geçiyor. D-G kararını hızlı vermek bütün takvimi kısaltır.
+- P2'de yol **editör çekirdeği** (Fable/Opus) zinciri. P3'te LSP zinciri sıralı.
+
+## 9. Eşlenemeyenler ve açık noktalar
+
+- **Plan 14'teki "Ses ·" (13 madde) ve "Bağlantı ·" (9 madde) akışları projede yok.** Plan 14 bunlardan "projedeki taslak maddeler" diye söz ediyor ama dosyaları oluşturulmamış. O yüzden atanmadılar. Oluşturulunca önerilen atama şöyle:
+
+| Parça | Model | Gözden geçiren |
+|---|---|---|
+| `faustian-voice`, uç kirası, güvenlik katları T0–T3 | Opus high | Fable |
+| Hub eklemeleri (tur özeti, risk sınıfı, dikkat) | Sonnet | Opus |
+| Gramer, terim listesi, ölçüm | Sonnet ya da Haiku | Sonnet |
+| `faustian-net` (iroh), oturum `seq/ack` | Opus high | Fable |
+| Telefon ses ucu (Expo, iOS ve Android) | Sonnet | Opus |
+
+  Ses, hub protokolü hazır olunca (P1'in ikinci yarısı) başlar ve kritik yolda değildir (14 §7).
+- Planda madde karşılığı olmayan bazı "bağlı:" girdileri bağa çevrilmedi: "Q1", "08 deb", "T-1.x stub agent", "hub `phone.*` ops", "P5 hub port" gibi. Bunlar kapılarla ya da üst maddeyle zaten karşılanıyor.
+- Kota mutlak değerleri ve DeepSeek ücretsiz modelinin hız sınırı **bilinmiyor**. Kapasite tablosu ilk dalgadan sonra yeniden yazılır.
+- Bütün atamalar taslaktır. Sahip G0'da "başla" demeden hiçbir iş başlatılmaz.

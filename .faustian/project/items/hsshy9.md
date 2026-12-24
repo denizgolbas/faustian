@@ -4,13 +4,13 @@ parent: gwwwkc
 order: zz
 title: "faustian diff, open --wait, proje maddesi komutları ve editör CLI sözleşme testleri"
 status: todo
-flags: [p2, cli, editor]
-blockedBy: [wvqdbr, e5c8ag, w8cq5q]
+flags: [p2, cli, editor, sonnet]
+blockedBy: [wvqdbr, e5c8ag, w8cq5q, kzejng, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: L
 ---
 `faustian diff` hub olmadan çalışır (git tabanları, `--stat`, `--json`, `--exit-code`); `faustian open yol:satır:sütun --wait --diff --viewer`; proje, madde, plan ve inceleme (proje maddeleri) işlemlerinin hepsine komut; editör ve inceleme komutlarının her biri için JSON altın dosyası ve çıkış kodu testi.
@@ -22,6 +22,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **CLI-2.2** Proje maddeleri, plan ve inceleme komutları — M, P2; bağlı: CLI-1.19
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-editor-core-deep.md, plan/11-cli-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — changes zinciri: faustian changes → **bu iş**
+- Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); faustian changes: ajan değişikliklerini CLI'de… (e5c8ag); Kapı G1: iç kullanım tamam (w8cq5q); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Dalga: 22 (CLI)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

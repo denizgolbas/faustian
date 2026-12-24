@@ -4,13 +4,13 @@ parent: sks0er
 order: zw
 title: "Oturum durum makinesi, izin kartları v3, kalıcı kuyruk ve limit/bakiye"
 status: todo
-flags: [p1, hub]
+flags: [p1, hub, opus]
 blockedBy: [b353bx, srhsf7]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: L
 ---
 Açık durum makinesi (başlıyor, boşta, çalışıyor, izin, iptal, uyuyor, uyanıyor, engelli, hata, kapalı); izin kartları veri olarak, ilk yanıt kazanır; kuyruk hub yeniden başlasa da korunur; hesap limiti ya da bakiye bitince "engelli" durumu, sıfırlanınca yeniden deneme (CLI çıkış 12).
@@ -22,6 +22,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **HUB-26** Limit/bakiye hataları: blocked durumu, limit öğesi, sıfırlanınca yeniden dene — M, P1; bağlı: HUB-23
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-agents-terminal-hub-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Fable 5.2 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — hub çekirdek zinciri: Protokol crate'leri ve faustia → faustiand tel katmanı ve gözle → faustiand → Transkript deposu ve sayfalama → **bu iş**
+- Önce bitmesi gerekenler: faustiand: oturumlar hub'a taşınır, UI protoko… (b353bx); Transkript deposu ve sayfalama: chat.subscribe… (srhsf7)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 10 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

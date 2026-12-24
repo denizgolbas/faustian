@@ -4,12 +4,12 @@ parent: 37fmyg
 order: qq
 title: "Deneme S8: imzalı yayın hattı"
 status: todo
-flags: [p0, release]
+flags: [p0, release, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 3
+updated: 2026-12-24T07:54:00Z
+rev: 4
 size: M
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). CI altı hedef için imzalı (macOS noter onaylı) bir merhaba-dünya üretir; MSIX WACK testinden geçer; classic snap yalnız CI'da derlenip kurulur (P4'e kadar yayımlanmaz, plan/12 §5); Ed25519 imzalı güncelleyici takası.
@@ -22,6 +22,17 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 2,1 kişi-hafta; kabul ölç
 - **REL-0.7** Rust sürüm derleme sürelerini havuz başına ölç (soğuk/ılık) — S, P0; bağlı: REL-0.1
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Fable 5.2 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımsız
+- Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Kapı G0: yapıma geç / geçme (pekyk9)
+- Dalga: 1 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

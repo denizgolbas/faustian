@@ -4,13 +4,13 @@ parent: 37fmyg
 order: fo
 title: "Deneme S2: GPUI ile ekran okuyucu"
 status: todo
-flags: [p0, ui]
+flags: [p0, ui, opus]
 blockedBy: [63sd4d, p62aa8]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 3
+updated: 2026-12-24T07:54:00Z
+rev: 4
 size: L
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Liste, düğme ve metin alanı olan bir pencere; VoiceOver, Narrator/NVDA ve Orca ile denenir.
@@ -26,6 +26,18 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 3,8 kişi-hafta; kabul ölç
 - **UI-S2.6** Ekran okuyucu için yazılı cevap + CI ağaç yoklama betiği — S, P0; bağlı: UI-S2.2…UI-S2.5
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: retrocket (yedek: Altay Gmail). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Sonnet 5.5 (efor: medium), Altay Gmail hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Deneme S1: GPUI penceresinde web görünümü adası (63sd4d); Deneme S1-b: odak devri, IME ve pano matrisi, … (p62aa8)
+- Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); Erişilebilirlik iskeleti: AccessKit ağacı ve c… (vzc23z)
+- Dalga: 4 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

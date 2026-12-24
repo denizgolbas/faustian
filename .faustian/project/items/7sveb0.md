@@ -4,17 +4,28 @@ parent: 37fmyg
 order: x
 title: "Deneme S12: ölçüm düzeneği, v2 temel ölçümü ve referans makineler"
 status: todo
-flags: []
+flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-23T21:36:19Z
-rev: 2
+updated: 2026-12-24T07:54:00Z
+rev: 3
 size: M
 ---
 Ürün kodundan önce: uygulamaya gömülü `faustian --bench <senaryo>` (sahte ajanlar, işletim sistemi zaman damgaları, dışarıdan bellek ölçümü), aynı senaryoların v2'ye karşı CDP betiği, R-mac / R-win / R-linux referans makinelerinin ayrılmış CI makinesi olarak kurulması.
 
 Kaynak: plan/00-master-plan.md §4, §5 P0 S12 (Türkçesi: plan/00-ana-plan-tr.md); ayrıntı: plan/09-performance-budgets.md §3–§4. Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımsız
+- Bunu bekleyenler: Deneme S4-c: tree-sitter, 1 GB görüntüleyici (… (8s4v35); Kapı G0: yapıma geç / geçme (pekyk9); CLI telefon eşleme (QR), sürücü, ajan rehberi … (t76b31)
+- Dalga: 1 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

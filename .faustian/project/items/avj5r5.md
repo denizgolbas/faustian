@@ -4,13 +4,13 @@ parent: zy2eac
 order: zzt
 title: "Yeniden oynatma, ReviewStore, atıf ve red bildirimi"
 status: todo
-flags: [p2, editor]
-blockedBy: [z8sqwq, kyppq9, 3j7e6v, wvqdbr]
+flags: [p2, editor, fable]
+blockedBy: [z8sqwq, kyppq9, 3j7e6v, wvqdbr, kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: L
 ---
 Defter zinciri + disk farkı → yazarlı tampon işlemleri (canlı, başsız ve yeniden başlatmada tek yol, kararlı hunk kimlikleri); durumlar, kararlar ve üst üste binen yığınlar; kabuk aracıyla yazan ajanın atfı; red bildirimi ajana kuyrukla gider; Sor / Düzelt / Test yaz / Açıkla.
@@ -22,6 +22,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **ED-M1-36** Red bildirimi (kuyruğa alınmış) ve Sor / Düzelt / Test yaz / Açıkla — S, P2; bağlı: ED-M1-34
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-editor-core-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Fable 5.2 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — inceleme zinciri: **bu iş** → Ajan incelemesi → Yan yana diff, ajan işaretleri
+- Önce bitmesi gerekenler: Hub tarafı inceleme: blob deposu, ACP gözlem k… (z8sqwq); Dosya izleyici ve DiskSync: diskten yeniden yü… (kyppq9); Editör çekirdeği M1: tampon API'si, kullanıcı … (3j7e6v); kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); faustian changes: ajan değişikliklerini CLI'de… (e5c8ag); Ajan incelemesi: parça parça kabul · ret · sor (kf6mbg); Yan yana diff, ajan işaretleri ve satır içi ça… (p7tnh0); Test T-2.3: tampon için özellik testleri ve fu… (tk0f9a)
+- Dalga: 20 (P2)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

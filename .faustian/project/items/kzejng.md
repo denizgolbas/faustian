@@ -4,12 +4,13 @@ parent: sks0er
 order: zz
 title: İnceleme defteri v1 (hub yazar) ve changes.* işlemleri şemada
 status: todo
-flags: [p1, editor, hub, cli]
+flags: [p1, editor, hub, cli, fable]
+blockedBy: [mnn733]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: M
 ---
 Ajan değişiklik kümeleri hub'daki ek-yalnız, sürümlü defterde durur; tek yazıcı hub'dır (plan/12 §4). Defter biçimi v1 şeması, Node yazıcı, Rust okuyucu, yırtık satır kurtarma. Editör ve inceleme işlemleri ops şemasında `changes.*` adıyla ve `changes` / `changesDecide` yetkileriyle (ajanlar varsayılan olarak karar veremez). Hub, CLI, MCP ve uygulama bunlara dayandığı için P1'de.
@@ -19,6 +20,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **ED-M1-39** Editör ve inceleme için Link ops şeması ve yetkiler (`edit`, `changes`, `changesDecide`) — S, P1
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-editor-core-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Fable 5.2 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Deneme S4-b: seçmeli geri alma, apply_at, deft… (mnn733)
+- Bunu bekleyenler: Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); faustian changes: ajan değişikliklerini CLI'de… (e5c8ag); faustian diff, open --wait, proje maddesi komu… (hsshy9); Test T-2.3: tampon için özellik testleri ve fu… (tk0f9a); Kapı G1: iç kullanım tamam (w8cq5q); Hub tarafı inceleme: blob deposu, ACP gözlem k… (z8sqwq)
+- Dalga: 6 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

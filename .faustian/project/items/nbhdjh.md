@@ -4,12 +4,12 @@ parent: 37fmyg
 order: lc
 title: "Deneme S5: uygulama paketinde Node hub ve Rust faustian-mcp"
 status: todo
-flags: [p0, hub]
+flags: [p0, hub, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 3
+updated: 2026-12-24T07:54:00Z
+rev: 4
 size: M
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Hub Node SEA olarak uygulama paketinden çalışır; Rust ile yazılmış faustian-mcp, test/link-hub.test.js akışlarını geçer. Tur 2: bütün sohbetlere tek bir ortak `faustian-mcp serve` süreci (MCP-over-ACP, yerel HTTP ya da ince stdio rölesi); hub tek kopya kilidiyle çalışır.
@@ -22,6 +22,17 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 1,4 kişi-hafta; kabul ölç
 - **HUB-05** faustiand Node SEA açılışı ve tek kopya kilidi — S, P0
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/05-agents-terminal-hub-deep.md.
+
+## Atama
+
+- Model: Opus 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Sonnet 5.5 (efor: medium), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımsız
+- Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4); Kapı G0: yapıma geç / geçme (pekyk9); Protokol crate'leri ve faustiand yaşam döngüsü… (vbcdsh); Deneme: sohbet sayfalama prototipi ve tek prot… (vs799w)
+- Dalga: 1 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

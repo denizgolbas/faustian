@@ -4,12 +4,12 @@ parent: 37fmyg
 order: jg
 title: "Deneme S4: editör çekirdeği (rope, çapalar, çoklu imleç)"
 status: todo
-flags: [p0, editor]
+flags: [p0, editor, fable]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 3
+updated: 2026-12-24T07:54:00Z
+rev: 4
 size: L
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). sum-tree rope + çapa (anchor) + yazarlı işlem günlüğü; 100 MB dosya; 10 imleç; anlık görüntüde tree-sitter yeniden ayrıştırma.
@@ -24,6 +24,17 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 2,7 kişi-hafta; kabul ölç
 - **ED-S4-07** Çoklu imleç: 10 ve 100 imleçte tek işlemle yazma, ölçüm — S, P0; bağlı: ED-S4-04
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
+
+## Atama
+
+- Model: Fable 5.2 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — S4 zinciri: **bu iş** → Deneme S4-b → Deneme S4-c
+- Bunu bekleyenler: Deneme S4-c: tree-sitter, 1 GB görüntüleyici (… (8s4v35); Deneme S4-b: seçmeli geri alma, apply_at, deft… (mnn733); Kapı G0: yapıma geç / geçme (pekyk9)
+- Dalga: 1 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

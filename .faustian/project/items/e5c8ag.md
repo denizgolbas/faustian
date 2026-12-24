@@ -4,13 +4,13 @@ parent: gwwwkc
 order: zy
 title: "faustian changes: ajan değişikliklerini CLI'den listele, kabul et, reddet, sor, bekle"
 status: todo
-flags: [p2, cli, editor]
-blockedBy: [580fxe, avj5r5, z8sqwq, w8cq5q]
+flags: [p2, cli, editor, sonnet]
+blockedBy: [580fxe, avj5r5, z8sqwq, w8cq5q, kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: L
 ---
 Ajan değişiklik kümeleri hub'da (inceleme defteri) olduğu için inceleme uygulama kapalıyken de yapılır: `faustian changes list|show|watch|accept|reject|ask|wait|record`. 04'teki `faustian review …` / `accept` / `reject` adları `changes` altında toplandı (v2'nin `faustian reject` komutu izin kartını reddeder; plan/12 §2). Çakışma = çıkış 11; bekleyen hunk'larla zaman aşımı = 124.
@@ -22,6 +22,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **ED-M1-44** `faustian changes record` ve `changes wait` (CI) — M, P2; bağlı: ED-M1-41
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cli-deep.md, plan/04-editor-core-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: ravenbord (yedek: Altay EA Claude). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), Altay EA Claude hesabında; yazandan farklı model ve hesap.
+- İş türü: sıralı — changes zinciri: **bu iş** → faustian diff, open --wait, pr
+- Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); Yeniden oynatma, ReviewStore, atıf ve red bild… (avj5r5); Hub tarafı inceleme: blob deposu, ACP gözlem k… (z8sqwq); Kapı G1: iç kullanım tamam (w8cq5q); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); faustian diff, open --wait, proje maddesi komu… (hsshy9)
+- Dalga: 21 (CLI)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

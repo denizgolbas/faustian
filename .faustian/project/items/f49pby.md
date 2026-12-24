@@ -4,13 +4,13 @@ parent: sks0er
 order: zzzzz
 title: "Taşıma güvencesi: iş taşıma, ek-yalnız kural denetimi, migrate komutları, devir provası iskeleti"
 status: todo
-flags: [p1, release, cli]
-blockedBy: [057pss, egt6g1, 3r3s9w]
+flags: [p1, release, cli, sonnet]
+blockedBy: [057pss, egt6g1, 3r3s9w, xbk5ff]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: L
 ---
 İşler iki zamanlayıcı arasında kilitle taşınır ve her biri tam bir kez çalışır; v3'ün yazdığı dosyalar v2'nin kendi okuyucularıyla denetlenir (ek-yalnız kural); `faustian migrate plan|import|status|adopt|rollback` ve `job move`; sahte v2 kurulumuyla devir ve geri dönüş iskeleti.
@@ -22,6 +22,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **MIG-1.10** Devir provası iskeleti: `migrate adopt` ve `migrate rollback` (sahte v2 kurulumuyla) — M, P1; bağlı: MIG-1.8, REL-1.7
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-platforms-release-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Hazırla-değiştir kurulumu ve delta güncellemel… (3r3s9w); v2 koruma sürümü V2G (ilk açık v3 derlemesinde… (xbk5ff)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 14 (P1)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

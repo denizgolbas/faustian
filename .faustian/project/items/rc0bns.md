@@ -4,13 +4,13 @@ parent: gwwwkc
 order: zzn
 title: "CLI cihaz, Docker, ajan tarayıcısı ve önizleme komutları"
 status: todo
-flags: [p2, cli]
-blockedBy: [n7aczp, w8cq5q]
+flags: [p2, cli, sonnet]
+blockedBy: [n7aczp, w8cq5q, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-23T23:39:37Z
-rev: 1
+updated: 2026-12-24T07:54:00Z
+rev: 2
 size: M
 ---
 Yaklaşık 30 cihaz işlemi ve cihaz çalıştırmaları; Docker'ın okuma, işletme ve yok etme katmanları (yok etme her zaman bir insana sorar) ve `docker shell` (faustian-term'de `docker exec`); terminalden ajan tarayıcısı (`--chat`, kartta "terminalden sürülüyor") ve kullanıcının önizlemesi (`preview …`, uygulama yoksa çıkış 9).
@@ -21,6 +21,18 @@ Alt işler (tur 2 görev tabloları; S ≤ 2 gün, M 3–5 gün, L 1–2 hafta; 
 - **CLI-2.5** Ajan tarayıcısı ve önizleme komutları — M, P2; bağlı: agent browser (P2-4)
 
 Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cli-deep.md ("New project tasks"; ölçütler olduğu gibi alındı, çoğu İngilizce). Taslak: kimse başlatmaz, sahibi G0'da onay verene kadar.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: medium
+- Hesap önerisi: Altay EA Claude (yedek: ravenbord). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), ravenbord hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Ajan tarayıcısı tamam (8 araç) (n7aczp); Kapı G1: iç kullanım tamam (w8cq5q); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Dalga: 18 (CLI)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 

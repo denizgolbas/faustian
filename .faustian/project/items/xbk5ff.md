@@ -4,13 +4,13 @@ parent: 37fmyg
 order: zz
 title: v2 koruma sürümü V2G (ilk açık v3 derlemesinden önce yayında)
 status: todo
-flags: [p0, release]
+flags: [p0, release, sonnet]
 blockedBy: [73tcpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-23T23:39:37Z
-rev: 2
+updated: 2026-12-24T07:54:00Z
+rev: 3
 size: L
 ---
 Küçük bir 2.x sürümü (v2 işi; G0'ı beklemez, P0 sırasında yapılabilir): güncelleyici ana sürüm atlamaz, owner.json'a uyar, dışa aktarma kancası, iş sahipliği, v2 güncelleyicisinde ilerleme ve kaldığı yerden sürme (sahibin 11 sessiz dakikası). Bu olmadan ilk v3 ön sürümü bütün v2 beta kullanıcılarına gider. G1'den önce yayında olmalı.
@@ -26,6 +26,18 @@ Tur 2'de bu maddeye katılan alt işler (toplam ≈ 2,8 kişi-hafta; kabul ölç
 - **MIG-0.1** v2 dosya envanteri makine biçimi (`migrate/v2-files.toml`) ve v2 biçimli ev üretici — M, P0; bağlı: T-0.9
 
 Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
+
+## Atama
+
+- Model: Sonnet 5.5 (Claude Code) · efor: high
+- Hesap önerisi: Altay Gmail (yedek: retrocket). Başlatırken haftalık kotaya bakılır.
+- Gözden geçiren: Opus 5.5 (efor: high), retrocket hesabında; yazandan farklı model ve hesap.
+- İş türü: bağımlı
+- Önce bitmesi gerekenler: Test T-0.9: "her v2 özelliği hâlâ çalışıyor" l… (73tcpn)
+- Bunu bekleyenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby); Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q)
+- Dalga: 2 (P0)
+
+Kaynak: plan/15-model-kapasite-ve-atama-tr.md
 
 ## Acceptance
 
