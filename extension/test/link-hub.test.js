@@ -97,6 +97,18 @@ async function main() {
   await until(async () => (list = await c.call('chats.list')).length === 3);
   check('chats of both windows listed', list.length === 3 && new Set(list.map((x) => x.window)).size === 2, JSON.stringify(list.map((x) => x.key)));
   check('a chat summary has key, nickname, state', list.every((x) => x.key && x.nickname && x.state));
+  // A chat an agent started (mcp-server/window.js chatInfo): list_chats names its starter, and leaves no chat out.
+  w1.s.write(JSON.stringify({ t: 'chats', list: [chat('c1', 'Deli Recep'), { ...chat('c2', 'Varyemez Temel', 'running'), startedByAgent: true, startedBy: 'c1' }, { ...chat('c4', 'Yalnız Dursun'), startedByAgent: true, startedByName: 'Some tool (MCP)' }] }) + '\n');
+  let tree = [];
+  await until(async () => (tree = await c.call('chats.list')).length === 4);
+  const kid = tree.find((x) => x.nickname === 'Varyemez Temel');
+  const lone = tree.find((x) => x.nickname === 'Yalnız Dursun');
+  const top = tree.find((x) => x.nickname === 'Deli Recep');
+  check('list_chats: a chat an agent started names its starter by key and nickname', kid && kid.startedBy && kid.startedBy.key === top.key && kid.startedBy.nickname === 'Deli Recep', JSON.stringify(kid && kid.startedBy));
+  check('list_chats: an outside agent\'s start has its name and no key', lone && lone.startedBy && !lone.startedBy.key && lone.startedBy.nickname === 'Some tool (MCP)', JSON.stringify(lone && lone.startedBy));
+  check('list_chats: the owner\'s chat has no starter', top && !('startedBy' in top));
+  w1.s.write(JSON.stringify({ t: 'chats', list: [chat('c1', 'Deli Recep'), chat('c2', 'Varyemez Temel', 'running')] }) + '\n');
+  await until(async () => (await c.call('chats.list')).length === 3);
   const running = await c.call('chats.list', { state: 'running' });
   check('chats filtered by state', running.length === 1 && running[0].nickname === 'Varyemez Temel');
 
