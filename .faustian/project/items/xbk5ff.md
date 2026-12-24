@@ -3,15 +3,15 @@ id: xbk5ff
 parent: 37fmyg
 order: zz
 title: v2 koruma sürümü V2G (ilk açık v3 derlemesinden önce yayında)
-status: todo
+status: running
 flags: [p0, release, sonnet]
 blockedBy: [73tcpn]
 createdBy: agent
-draft: true
+owner: agent Fırtına Murat
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 5
-account: claude-ravenboard
+updated: 2026-12-24T17:36:25Z
+rev: 6
+account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
 model: sonnet

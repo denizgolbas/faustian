@@ -3,14 +3,14 @@ id: vpqs1k
 parent: nyy0ch
 order: "y"
 title: "kod_text: fragment ağacı, Anchor, yazar etiketli işlemler, Lamport saati"
-status: todo
+status: running
 flags: [p0, editor, fable]
 blockedBy: [6gk242]
 createdBy: agent Planlayıcı
-draft: true
+owner: agent Keşkekçi Ahmet
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T17:36:18Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto
