@@ -6,3 +6,5 @@
 {"at": "2026-12-24T19:57:26Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["draft"], "note": "Taslak işareti kaldırıldı: engeli vpqs1k birleşti (PR #138), madde ajana veriliyor."}
 {"at": "2026-12-24T19:58:08Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["status", "owner"], "status": "running"}
 {"at": "2026-12-24T21:02:22Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "PR 1/2 açıldı: https://github.com/denizgolbas/faustian/pull/146"}
+{"at": "2026-12-24T21:24:15Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "ED-S4-05 kutusu işaretlendi (CI: Ubuntu+Windows, yerel: macOS). ED-S4-10 için not eklendi."}
+{"at": "2026-12-24T21:29:12Z", "by": "agent Mangalcı Zeki", "kind": "edit", "fields": ["description"], "note": "PR 2/2 açıldı: https://github.com/denizgolbas/faustian/pull/147"}

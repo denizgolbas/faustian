@@ -3,3 +3,6 @@
 {"at": "2026-12-24T19:57:26Z", "by": "agent Çakır Sefer", "kind": "edit", "fields": ["draft"], "note": "Taslak işareti kaldırıldı: engeli vpqs1k birleşti (PR #138), madde ajana veriliyor."}
 {"at": "2026-12-24T19:57:36Z", "by": "agent Uykucu Bekir", "kind": "edit", "fields": ["status", "owner"], "status": "running"}
 {"at": "2026-12-24T20:47:37Z", "by": "agent Uykucu Bekir", "kind": "edit", "fields": ["status", "pr", "acceptance"], "status": "toReview", "note": "PR #145. Kutular: 09 karşılaştırması ve T-0.3 işaretlendi; ED-S4-07 (gerçek undo ve R-mac ölçümü yok) ve Ropey kararı (z68jk3) açık. Rapor: spikes/c82jnn/RAPOR.md"}
+{"at": "2026-12-24T21:03:39Z", "by": "agent Uykucu Bekir", "kind": "edit", "fields": ["status"], "status": "running", "note": "PR #145 incelemesi (needs fixes): bulgular düzeltiliyor"}
+{"at": "2026-12-24T21:07:25Z", "by": "agent Uykucu Bekir", "kind": "edit", "fields": ["acceptance"], "note": "T-0.3 işareti kaldırıldı: yalnız kod_select kısmı var; derlem yok; asıl sahibi ED-S4-10 (mnn733)"}
+{"at": "2026-12-24T21:24:05Z", "by": "agent Uykucu Bekir", "kind": "edit", "fields": ["status"], "status": "toReview", "note": "PR #145 inceleme düzeltmeleri a17a066'da: 4 test, fuzz deny.toml/lock/nightly, rapor 5 CI koşusuyla (bütçe CI'da güvenilir tutmuyor), T-0.3 açık"}
