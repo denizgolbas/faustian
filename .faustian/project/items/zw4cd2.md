@@ -3,15 +3,15 @@ id: zw4cd2
 parent: nyy0ch
 order: w
 title: "Rope'u dosyadan paralel kur; 1 MB / 100 MB açılış ve bellek ölçümü, parça boyu ayarı"
-status: running
+status: done
 flags: [p0, editor, opus]
 blockedBy: [6gk242]
 pr: https://github.com/denizgolbas/faustian/pull/134
 owner: agent Turşucu Rahmi
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T20:04:14Z
-rev: 6
+updated: 2026-12-24T20:25:34Z
+rev: 8
 account: claude-ravenbord
 effort: high
 mode: auto

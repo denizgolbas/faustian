@@ -3,3 +3,5 @@
 {"at":"2026-12-24T17:33:11Z","by":"agent Turşucu Rahmi","kind":"edit","fields":["status","owner"],"status":"running"}
 {"at":"2026-12-24T18:26:17Z","by":"agent Turşucu Rahmi","kind":"edit","fields":["status","pr"],"status":"toReview"}
 {"at":"2026-12-24T20:04:14Z","by":"agent Turşucu Rahmi","kind":"edit","fields":["status"],"status":"running"}
+{"at":"2026-12-24T20:10:23Z","by":"agent Turşucu Rahmi","kind":"edit","fields":["status"],"status":"toReview"}
+{"at": "2026-12-24T20:25:34Z", "by": "agent Çakır Sefer", "kind": "status", "to": "done", "note": "İki tur bağımsız inceleme (Düdüklü Vahit, Fable 5.2): 1. tur düzeltme istedi (havuz içinden çağrıda takılma), 2. tur e01c170 için kabul; dört düzeltme ayrı commit'lerde, her biri düzeltmesiz kırmızı veren testle. Test kancaları yalnız test derlemesinde. Linux ve Windows CI e01c170'te yeşil, macOS kuyrukta. Ölçüt: 64/128/256/512 (ve 1024) raporu var; 100 MB açılış Linux CI'da 156–278 ms (≤ 1 s, referans Mac yok); bellek ≤ 1,5× varsayılan ayarda karşılanmıyor (1,82×), kutu açık. Küçük bulgular cbw89k'ye, parça boyu seçimi z68jk3'e. PR #134 birleşti (f9b11a3)."}
