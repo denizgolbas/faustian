@@ -52,7 +52,7 @@ function chatOut(s, toolName) {
   const lastTool = [...s.items].reverse().find((i) => i.kind === 'tool');
   const color = /^#[0-9a-f]{6}$/i.test(s.account.color || '') ? s.account.color : `var(${TOOL_TOKENS[s.account.tool] || '--a-violet'})`;
   return {
-    chatId: s.id, nickname: clip(s.nickname, 60), state: s.sleeping ? 'sleeping' : s.state, tool: s.account.tool, toolName: clip(toolName(s.account.tool), 40),
+    chatId: s.id, nickname: clip(s.nickname, 60), state: s.sleeping ? 'sleeping' : s.state, tool: s.account.tool, logo: require('../../vendors').logoFor(s.account.tool, ((s.options || []).find((o) => o.category === 'model') || {}).current || ''), toolName: clip(toolName(s.account.tool), 40),
     account: clip(s.account.label, 60), model: s.modelName ? clip(s.modelName() || '', 40) : '', color,
     ask: ask ? { id: ask.id, title: clip(ask.title, 160), detail: clip(ask.detail, 240) } : null,
     live: lastTool && lastTool.status !== 'completed' && lastTool.status !== 'failed' ? { what: clip(lastTool.title, 120), kind: lastTool.toolKind || 'other' } : null,

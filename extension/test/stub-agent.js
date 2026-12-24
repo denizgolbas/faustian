@@ -66,7 +66,7 @@ if (OTHER_MODELS[process.env.STUB_AGENT_TOOL]) {
 }
 // DeepSeek runs on OpenCode: its DeepSeek model first, then OpenCode Zen's free models, as OpenCode lists them.
 if (process.env.STUB_AGENT_TOOL === 'deepseek') {
-  options.model = { ...options.model, currentValue: 'deepseek/deepseek-flash', options: [{ value: 'deepseek/deepseek-flash', name: 'DeepSeek/DeepSeek Flash' }, { value: 'opencode/big-pickle', name: 'OpenCode Zen/Big Pickle' }, { value: 'opencode/flint-40b-free', name: 'OpenCode Zen/Flint 40B Free' }] };
+  options.model = { ...options.model, currentValue: 'deepseek/deepseek-flash', options: [{ value: 'deepseek/deepseek-flash', name: 'DeepSeek/DeepSeek Flash' }, { value: 'opencode/big-pickle', name: 'OpenCode Zen/Big Pickle' }, { value: 'opencode/deepseek-v4.1-flash-free', name: 'OpenCode Zen/DeepSeek V4.1 Flash Free' }, { value: 'opencode/flint-40b-free', name: 'OpenCode Zen/Flint 40B Free' }] };
 }
 const freeInUse = () => /(^|[\s/-])free\b|big-pickle/i.test(options.model.currentValue);
 const configOptions = () => Object.values(options);

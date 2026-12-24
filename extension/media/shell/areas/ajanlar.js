@@ -329,7 +329,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     close.title = 'Sohbeti kapat';
     close.append(icon('x', 11));
     close.addEventListener('click', (e) => { e.stopPropagation(); closeChat(c); });
-    it.append(avatar(c.name, c.color, c.tool), g, starBtn(c, 'star'), close);
+    it.append(avatar(c.name, c.color, c.logo || c.tool), g, starBtn(c, 'star'), close);
     if (c.starred) { it.classList.add('starred'); }
     it.addEventListener('click', () => post({ op: 'show', chat: c.id }));
     it.addEventListener('contextmenu', (e) => {
@@ -463,7 +463,7 @@ window.addEventListener('keydown', (e) => { const k = String(e.key || '').toLowe
     const act = (text, iconName, cls, what) => { const x = btn('', `sm ${cls}`, () => post({ op: 'act', chat: c.id, act: what })); x.prepend(icon(iconName)); x.append(document.createTextNode(text)); return x; };
     r1.append(el('h1', `grow ell${c.title ? '' : ' faint'}`, c.title || 'Henüz mesaj yok'), headFlags(c), act('Devret', 'hand', 'ghost', 'handover'), act('Kodda aç', 'code', '', 'openCode'));
     const r2 = el('div', 'row chips');
-    const who = chip(logo(c.tool), b(c.name), document.createTextNode(`· ${c.account || c.toolName}`));
+    const who = chip(logo(c.logo || c.tool), b(c.name), document.createTextNode(`· ${c.account || c.toolName}`));
     who.style.borderColor = `color-mix(in srgb, ${c.color} 40%, transparent)`;
     r2.append(who);
     if (c.model) { r2.append(chip(b(c.model), ...(d && d.level ? [document.createTextNode(d.level)] : []))); }
@@ -687,7 +687,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
       if (q.criteria) { sub.append(el('span', `cr ${q.criteria.done === q.criteria.total ? 'ok' : 'part'}`, `${q.criteria.done}/${q.criteria.total} ölçüt`)); }
       sub.append(document.createTextNode([`${q.files} dosya`, q.project || 'proje dışı', ago(q.last)].filter(Boolean).join(' · ')));
       g.append(el('div', `n ell${q.title ? '' : ' faint'}`, q.title || 'Henüz mesaj yok'), sub);
-      it.append(avatar(q.name, q.color, q.tool), g);
+      it.append(avatar(q.name, q.color, q.logo || q.tool), g);
       it.addEventListener('click', () => post({ op: 'route', route: 'review', chat: q.id }));
       list.append(it);
     }
@@ -747,7 +747,7 @@ ${MAC ? `addEventListener('keydown', (e) => { const k = String(e.key || '').toLo
     const status = r.item ? (r.item.status === 'toReview' || r.item.status === 'done' ? ['wait', 'İNCELEMEDE'] : r.item.status === 'accepted' ? ['run', 'KABUL EDİLDİ'] : ['idle', String(r.item.status).toLocaleUpperCase('tr')]) : r.state === 'permission' ? ['wait', 'SENİ BEKLİYOR'] : r.state === 'running' ? ['wait', 'ÇALIŞIYOR'] : ['run', 'BİTTİ'];
     r1.append(el('h1', `grow ell${r.item || r.title ? '' : ' faint'}`, r.item ? `${r.item.number ? `${r.item.number} ` : ''}${r.item.title}` : r.title || 'Henüz mesaj yok'), el('span', `tag ${status[0]}`, status[1]));
     const meta = el('div', 'meta');
-    meta.append(avatar(r.name, r.color, null, 'xs'), el('span', 'who', r.name), chip(logo(r.tool), b(r.account), ...(r.model ? [document.createTextNode(`· ${r.model}`)] : [])));
+    meta.append(avatar(r.name, r.color, null, 'xs'), el('span', 'who', r.name), chip(logo(r.logo || r.tool), b(r.account), ...(r.model ? [document.createTextNode(`· ${r.model}`)] : [])));
     if (r.project) { meta.append(chip(icon('branch', 13), b(r.branch || r.project), ...(r.branch ? [document.createTextNode(`· ${r.project}`)] : []))); }
     meta.append(chip(el('span', 'plus', `+${r.add}`), el('span', 'minus', `−${r.del}`), document.createTextNode(`· ${r.count} dosya`)));
     if (r.ms) { meta.append(chip(document.createTextNode([dur(r.ms), r.cost ? money(r.cost.amount) : ''].filter(Boolean).join(' · ')))); }

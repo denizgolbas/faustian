@@ -115,7 +115,9 @@ async function callTool(name, args) {
   // A call that waits for a reply, or for the user's "Allow?", holds the request open that long.
   const waits = given.wait || op.name === 'reply.wait' || op.name === 'runs.wait' ? (Number(given.timeoutSeconds) || 45) * 1000 : 0;
   try {
-    const data = await connection().call(op.name, given, { timeout: 150000 + waits });
+    // A start with a model, effort or mode waits for the agent to open and take them.
+    const opens = op.name === 'agent.start' && (given.model || given.effort || given.mode) ? 90000 : 0;
+    const data = await connection().call(op.name, given, { timeout: 150000 + waits + opens });
     let structured = Array.isArray(data) ? { [LIST_KEYS[op.name] || 'items']: data } : data && typeof data === 'object' ? data : { result: data };
     // A picture (screenshot_page) goes to the agent as an image, and its bytes only there.
     const image = imageOf(structured);

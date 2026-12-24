@@ -1244,7 +1244,7 @@ function chatSummary(x) {
   // `startedBy`: the agent that started it (its chat's key when it is open, and its name), so agents
   // see the tree the user sees; no chat is left out for being started by an agent.
   const by = x.startedByAgent ? { startedBy: { ...(x.parentKey ? { key: x.parentKey } : {}), nickname: String(x.startedByName || (allChats().find((y) => y.key === x.parentKey) || {}).nickname || '') } } : {};
-  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, ...(x.sleeping ? { sleeping: true } : {}), waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0, ...(x.outcome ? { outcome: x.outcome } : {}), ...(x.childrenRunning ? { childrenRunning: x.childrenRunning } : {}), ...(x.resetsAt ? { resetsAt: x.resetsAt } : {}), ...by };
+  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, ...(x.logo && x.logo !== x.tool ? { logo: x.logo } : {}), toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, ...(x.sleeping ? { sleeping: true } : {}), waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0, ...(x.outcome ? { outcome: x.outcome } : {}), ...(x.childrenRunning ? { childrenRunning: x.childrenRunning } : {}), ...(x.resetsAt ? { resetsAt: x.resetsAt } : {}), ...by };
 }
 
 /**

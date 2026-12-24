@@ -42,20 +42,26 @@
 .layer-accounts .a-ac::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c); }
 .layer-accounts .a-lg2 { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 14%, var(--bg1)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent); }
 .layer-accounts .a-lg2 img { width: 17px; height: 17px; }
+.layer-accounts .a-lg2 { position: relative; }
+.layer-accounts .a-lg2 img.a-via { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; padding: 1px; border-radius: 4px; background: var(--bg1); }
 .layer-accounts .a-mid { min-width: 0; }
 .layer-accounts .a-ac .n { font-weight: 600; display: flex; align-items: center; gap: 7px; }
 .layer-accounts .a-ac .p { font-size: 11.5px; color: var(--tx3); }
 .layer-accounts .a-ac .p b { color: var(--tx2); font-weight: 500; }
-.layer-accounts .a-win { display: grid; grid-template-columns: 58px minmax(0, 1fr) 118px; gap: 8px; align-items: center; font-size: 11.5px; margin-top: 7px; }
-.layer-accounts .a-win .l { color: var(--tx3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.layer-accounts .a-win .bar { height: 5px; }
-.layer-accounts .a-win .r { font: 11px var(--mono); color: var(--tx2); text-align: right; white-space: nowrap; }
+.layer-accounts .a-win { display: block; font-size: 11.5px; margin-top: 8px; }
+.layer-accounts .a-win .a-wh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.4; margin-bottom: 4px; min-width: 0; }
+.layer-accounts .a-win .l { color: var(--tx2); overflow-wrap: anywhere; }
+.layer-accounts .a-win .bar { display: block; width: 100%; height: 5px; }
+.layer-accounts .a-win .r { font: 11px var(--mono); color: var(--tx3); overflow-wrap: anywhere; }
+.layer-accounts .a-win .r::before { content: "— "; }
+.layer-accounts .a-dm { margin-top: 7px; font-size: 11.5px; color: var(--tx3); overflow-wrap: anywhere; }
 .layer-accounts .a-win .r.full { color: var(--err); }
 .layer-accounts .a-win .r.none { color: var(--tx3); }
 .layer-accounts .a-ags { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 11.5px; color: var(--tx3); }
 .layer-accounts .a-agn { margin-left: 4px; }
 .layer-accounts .a-ac .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.layer-accounts .a-acts { display: flex; gap: 2px; margin-top: auto; }
+/* Stacked, so the side stays narrow and the limits keep the card's width. */
+.layer-accounts .a-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 0; margin-top: auto; }
 .layer-accounts .a-acts .btn { font-size: 11px; padding: 2px 6px; color: var(--tx2); }
 .layer-accounts .a-ac.full { border-color: color-mix(in srgb, var(--err) 25%, transparent); }
 .layer-accounts .a-ac.out { opacity: .62; }

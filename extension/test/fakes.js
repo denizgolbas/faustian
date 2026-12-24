@@ -143,6 +143,8 @@ class FakeSession {
 
   steer(text) { this.steered.push(text); this.append({ kind: 'user', text, label: null }); }
   async setOption(id, value) { const o = this.options.find((x) => x.id === id); if (o) { o.current = value; this.changed(); } }
+  /** As AgentSession: the start options are set (against the agent's own choices) before the first message. */
+  startWith(wanted) { this.startOptions = wanted; return require('../link/modes').applyChoices(wanted, { options: () => this.options, set: (id, value) => this.setOption(id, value), automatic: false }); }
   setAutoApprove(on) { this.autoApprove = !!on; this.changed(); }
 
   /** The chat's state for a viewer, as AgentSession gives it (a tab, a phone, another computer). */
@@ -271,7 +273,8 @@ async function fakeWindow(label, settings = {}, opts = {}) {
     accounts: () => win.accounts,
     toolName,
     projects: () => win.projects,
-    startChat: (account, cwd, resumeId) => { const s = win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }); s.resumedFrom = resumeId || null; return s; },
+    // `win.startedOptions`: the options the started agent offers (its model, effort, mode), as the tool reports them.
+    startChat: (account, cwd, resumeId) => { const s = win.openChat(`Started ${win.open.size + 1}`, { account, cwd, brain: win.startedBrain }); s.resumedFrom = resumeId || null; if (win.startedOptions) { s.options = JSON.parse(JSON.stringify(win.startedOptions)); } return s; },
     // An agent's web pages (agentbrowser.js): `win.browse(session, op, args)` answers in the tests that set it.
     browse: async (session, op, args) => (win.browse ? win.browse(session, op, args) : { ok: false, error: 'no browser in this test window' }),
     // faustian reveal and faustian close (test/cli-audit.test.js): the tab brought forward, or closed.

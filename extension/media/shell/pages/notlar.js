@@ -295,7 +295,7 @@
       const e = f.editedBy;
       const a = el('div', 'av sm', initials(e.name));
       a.style.setProperty('--c', e.color);
-      const t = el('span', 'tool'); t.append(logo(e.tool)); a.append(t);
+      const t = el('span', 'tool'); t.append(logo(e.logo || e.tool)); a.append(t);
       const g = el('div', 'grow');
       const who = el('button', 'm-who', e.name);
       who.type = 'button';

@@ -39,6 +39,10 @@ const KEEP_REPLY = 60 * 60 * 1000;
 const KEEP_PENDING = 6 * 60 * 60 * 1000;
 /** How long the user has to answer "X wants to message Y. Allow?". */
 const REACH_ASK = 120 * 1000;
+/** How much longer a start with a model, effort or mode may take: the agent opens and takes them first. */
+const START_OPTIONS_WAIT = 90 * 1000;
+/** The model, effort and mode of a start or of set_chat_option, as given. */
+const startOptions = (args) => Object.fromEntries(['model', 'effort', 'mode'].filter((k) => typeof args[k] === 'string' && args[k].trim()).map((k) => [k, args[k].trim()]));
 const NOT_CONNECTED = 'not connected: run Faustian: Connect An MCP Client in Faustian and set the token it gives';
 
 const hashOf = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
@@ -443,21 +447,36 @@ function create(hub) {
     const msg = args.prompt ? { id: newId(), from: w.id, fromKey: w.kind === 'chat' ? w.key : null, to: '', toWin: win.id, toName: '', text: args.prompt, created: Date.now(), done: false, waiters: new Set(), awaited: !!args.wait } : null;
     if (msg) { messages.set(msg.id, msg); }
     const answer = await ask(win, {
-      kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null,
+      kind: 'startAgent', account: args.account, folder: args.folder, prompt: args.prompt || '', messageId: msg ? msg.id : null, ...startOptions(args),
       from: fromOf(w), ...(w.kind === 'chat' ? { pending: pendingOf(w), pendingAges: pendingAges(w), workFolders: workFoldersOf(w), ...(group ? { group: { key: group.key, startAges: group.startAges, running: group.running } } : {}) } : {}),
       ...(w.kind === 'terminal' && args.sessionId ? { sessionId: args.sessionId } : {}),
       // An agent past its usual amounts waits for the user's "Allow?" (two questions at most).
-    }, w.kind === 'chat' ? REACH_ASK + 15000 : 30000);
+    }, (w.kind === 'chat' ? REACH_ASK + 15000 : 30000) + (Object.keys(startOptions(args)).length ? START_OPTIONS_WAIT : 0));
     if (!answer.ok) { if (msg) { messages.delete(msg.id); } return refuse(w, 'agent.start', answer.error); }
     const key = `${win.id}:${answer.data.chat}`;
     if (group) { starts.push({ folder: answer.data.folder, project: group.project, at: Date.now() }); }
     log('agent started', { by: w.kind === 'client' ? w.record.name : w.label, chat: key, folder: answer.data.folder });
-    const result = { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder };
+    const result = { chat: key, nickname: answer.data.nickname, account: answer.data.account, folder: answer.data.folder, ...(answer.data.options ? { options: answer.data.options } : {}) };
     if (!msg) { return { ok: true, data: result }; }
     msg.to = key;
     msg.toName = answer.data.nickname;
     if (!args.wait) { return { ok: true, data: { ...result, messageId: msg.id, status: 'queued' } }; }
     return { ok: true, data: { ...result, messageId: msg.id, ...(await waitFor(msg, w, client, args.timeoutSeconds || 45)) } };
+  }
+
+  /**
+   * A chat's model, effort or mode set by an agent or an outside client (set_chat_option): only for
+   * a chat the caller may reach, as for stop; the window checks the values and refuses automatic modes.
+   */
+  async function setOption(w, args) {
+    const target = findChat(args.chat);
+    if (target.error) { return { ok: false, error: target.error }; }
+    const no = await reach(w, target, 'control');
+    if (no) { return refuse(w, 'chat.setOption', no); }
+    const answer = await ask(target.win, { kind: 'setOption', chat: target.chat, ...startOptions(args), from: fromOf(w), autoChats: w.kind !== 'client' || w.grants.has('autoChats') }, 30000);
+    if (!answer.ok) { return refuse(w, 'chat.setOption', answer.error); }
+    log('chat changed', { by: w.label, chat: `${target.win.id}:${target.chat}`, what: 'options', ...answer.data.applied });
+    return { ok: true, data: { chat: `${target.win.id}:${target.chat}`, ...answer.data } };
   }
 
   /**
@@ -498,6 +517,7 @@ function create(hub) {
       case 'permission.answer': return decide(w, args);
       case 'agent.start': return start(w, client, args);
       case 'chat.option': return control(w, 'option', args);
+      case 'chat.setOption': return setOption(w, args);
       case 'chat.autoApprove': return control(w, 'autoApprove', args);
       case 'chat.reveal': return tabAction(w, 'reveal', name, args);
       case 'chat.close': return tabAction(w, 'close', name, args);

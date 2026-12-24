@@ -189,7 +189,7 @@
     if (withTool) {
       const acc = accountOf(chat.account);
       const live = liveOf(chat);
-      const tool = (live && live.tool) || (acc && acc.tool);
+      const tool = (live && (live.logo || live.tool)) || (acc && acc.tool);
       if (tool) { const t = s('tool'); t.append(logo(tool)); e.append(t); }
     }
     return e;

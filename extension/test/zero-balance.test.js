@@ -107,8 +107,8 @@ function fakeFetch(status, body) {
   await s.start();
   const model = () => (s.options.find((o) => o.category === 'model') || {}).current;
   check('a new DeepSeek chat with a zero balance opens, not refused', s.state === 'idle', s.state);
-  check('...on OpenCode Zen\'s free model', model() === 'opencode/big-pickle', model());
-  check('...and says so in the user\'s words', notices(s).some((n) => n === 'Bakiye 0,00 USD: bu sohbet ücretsiz model OpenCode Zen/Big Pickle ile başlıyor. Başka bir model ayarlardan seçilebilir.'), notices(s));
+  check('...on OpenCode Zen\'s free DeepSeek model (never another vendor\'s)', model() === 'opencode/deepseek-v4.1-flash-free', model());
+  check('...and says so in the user\'s words', notices(s).some((n) => n === 'Bakiye 0,00 USD: bu sohbet ücretsiz model OpenCode Zen/DeepSeek V4.1 Flash Free ile başlıyor. Başka bir model ayarlardan seçilebilir.'), notices(s));
   s.send('Fatura özetini çıkar');
   check('the turn works on the free model', await until(() => s.items.some((i) => i.kind === 'agent' && /Özet hazır/.test(i.text))), s.items.map((i) => i.kind));
   stop(s);
@@ -128,13 +128,13 @@ function fakeFetch(status, body) {
   s.send('Fatura özetini çıkar');
   check('the provider\'s balance error becomes a balance card', await until(() => s.items.some((i) => i.kind === 'balance')), s.items.map((i) => i.kind));
   let cardItem = s.items.find((i) => i.kind === 'balance');
-  check('the card says it in Turkish and offers the free model', cardItem.state === 'ask' && cardItem.free && cardItem.free.value === 'opencode/big-pickle' && /bakiyesi ya da kredisi kalmadı/.test(cardItem.text), cardItem);
+  check('the card says it in Turkish and offers the free model', cardItem.state === 'ask' && cardItem.free && cardItem.free.value === 'opencode/deepseek-v4.1-flash-free' && /bakiyesi ya da kredisi kalmadı/.test(cardItem.text), cardItem);
   check('the provider\'s own words are kept under it', cardItem.reason === 'Insufficient Balance', cardItem.reason);
   check('no raw "Hata:" notice is shown instead', !notices(s).some((n) => /^Hata:/.test(n)), notices(s));
   check('the chat is told (projects and jobs hear of it this way)', seen.length === 1 && seen[0] === cardItem);
   check('the chat stays usable', s.state === 'idle', s.state);
   const ok = await s.continueFree(cardItem.id);
-  check('"Ücretsiz modelle devam et" switches to the free model', ok && model() === 'opencode/big-pickle' && cardItem.state === 'free', { ok, model: model(), state: cardItem.state });
+  check('"Ücretsiz modelle devam et" switches to the free model', ok && model() === 'opencode/deepseek-v4.1-flash-free' && cardItem.state === 'free', { ok, model: model(), state: cardItem.state });
   check('...and sends the message again, which now works', await until(() => s.items.some((i) => i.kind === 'agent' && /Özet hazır/.test(i.text))), s.items.map((i) => i.kind));
   check('a card answered once is not answered again', (await s.continueFree(cardItem.id)) === false);
   stop(s);
