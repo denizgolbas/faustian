@@ -21,6 +21,7 @@ allow = [
     "CC0-1.0",
     "Unlicense",
     "MPL-2.0",
+    "0BSD", # plan/13: allowed, no obligations, not copyleft
 ]
 # The allow-list is the policy, not the current inventory, so unused entries are fine.
 unused-allowed-license = "allow"
