@@ -1,13 +1,14 @@
 // The clipboard for the sandboxed frames of a page: the chats (Ajanlar's, Kod's dock) and the
 // documents Ajanlar's review shows.
 //
-// The editor does copy, cut, paste and select all of a webview (⌘C ⌘X ⌘V ⌘A on macOS, which go
-// through its Edit menu, and its right-click menu everywhere) on the webview's own page: this one. A
-// frame is a page of its own, so they did nothing there. Here they are passed on to the frame that
-// has the focus, as { faustianClip }, and it does them itself (a chat: shell/chat-skin.js); a frame
-// that cannot reach the editor answers a copy with { faustianClip: { op: 'copied', text } }. A frame
-// asks for the editor's right-click menu the same way: it is opened from this page, where the editor
-// looks for it.
+// The editor does copy, cut, paste and select all of a webview (its Edit menu, its right-click menu)
+// on the webview's own page: this one. A frame is a page of its own, so they did nothing there. Here
+// they are passed on to the frame that has the focus, as { faustianClip }, and it does them itself (a
+// chat: shell/chat-clip.js); a frame that cannot reach the editor answers a copy with
+// { faustianClip: { op: 'copied', text } }. Keys pressed in a frame never reach the editor at all:
+// the frame does them on the key, and asks this page for the one it cannot do, the paste
+// ({ op: 'pasteKey' }). A frame asks for the editor's right-click menu the same way: it is opened
+// from this page, where the editor looks for it.
 (function () {
   'use strict';
   /**
@@ -48,6 +49,9 @@
       const frame = served().find((f) => f.contentWindow === e.source);
       if (!frame) { return; }
       if (c.op === 'copied') { if (copied && typeof c.text === 'string' && c.text) { copied(c.text); } return; }
+      // ⌘V (Ctrl+V) pressed in a frame, which may not read the clipboard: pasted here, in this page,
+      // whose paste (above) hands the clipboard's text and files to the frame with the focus.
+      if (c.op === 'pasteKey') { if (focused() === frame) { document.execCommand('paste'); } return; }
       // A right click in a frame: the editor's menu (cut, copy, paste) opens where it was, over the frame.
       if (c.op !== 'menu') { return; }
       const x = Number(c.x);

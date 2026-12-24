@@ -394,10 +394,13 @@ pre{background:${v('--bg1')};border:1px solid ${v('--line')};border-radius:10px;
 ul,ol{padding-left:20px;margin:0 0 10px}blockquote{margin:0 0 10px;padding:2px 12px;border-left:2px solid ${v('--ember')};color:${v('--tx2')}}hr{border:0;border-top:1px solid ${v('--line')}}`;
   }
 
-  /** The review's document frame: its selection for the editor's copy and select all, and the right-click menu (shell/clip.js). */
-  const DOC_CLIP = `addEventListener('message', (e) => { const c = e.data && e.data.faustianClip; if (e.source !== parent || !c) { return; }
-  if (c.op === 'copy' || c.op === 'cut') { const text = String(getSelection()); if (text) { parent.postMessage({ faustianClip: { op: 'copied', text } }, '*'); } }
-  else if (c.op === 'selectAll') { getSelection().selectAllChildren(document.body); } });
+  /** The review's document frame: its selection for the editor's copy and select all, the same on its keys (they never reach the editor), and the right-click menu (shell/clip.js). */
+  const DOC_CLIP = `const doClip = (op) => { if (op === 'copy' || op === 'cut') { const text = String(getSelection()); if (text) { parent.postMessage({ faustianClip: { op: 'copied', text } }, '*'); return true; } }
+  else if (op === 'selectAll') { getSelection().selectAllChildren(document.body); return true; } return false; };
+addEventListener('message', (e) => { const c = e.data && e.data.faustianClip; if (e.source === parent && c) { doClip(c.op); } });
+addEventListener('keydown', (e) => { const k = String(e.key || '').toLowerCase(); const mod = ${MAC ? 'e.metaKey && !e.ctrlKey' : 'e.ctrlKey && !e.metaKey'};
+  const op = ${MAC ? '' : "e.ctrlKey && !e.shiftKey && k === 'insert' ? 'copy' : "}mod && !e.altKey && !e.shiftKey ? ({ c: 'copy', x: 'cut', a: 'selectAll' })[k] : '';
+  if (op && doClip(op)) { e.preventDefault(); } });
 addEventListener('contextmenu', (e) => { e.preventDefault(); parent.postMessage({ faustianClip: { op: 'menu', x: e.clientX, y: e.clientY } }, '*'); });`;
 
   function previewBody(chatId, f) {
