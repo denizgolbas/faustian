@@ -1,0 +1,39 @@
+[package]
+name = "kod_bench"
+version = "0.0.0"
+description = "S4 spike: measurement kit for the plan/04 round-1 §8 list: criterion wall clock + instruction counts (ED-S4-11)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kod_diff = { path = "../kod_diff" }
+kod_rope = { path = "../kod_rope" }
+kod_select = { path = "../kod_select" }
+kod_syntax = { path = "../kod_syntax" }
+kod_text = { path = "../kod_text" }
+memchr = "2.8"
+rayon = "1.12"
+tree-sitter = "0.27"
+
+[dev-dependencies]
+# Wall clock. No plots, no rayon inside criterion: only the cargo-bench harness.
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+
+# Memory probe (macOS phys_footprint). Linux reads /proc, Windows uses kernel32.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.192"
+
+# Every scenario of the kit, wall clock. Run: cargo bench -p kod_bench --bench s4
+[[bench]]
+name = "s4"
+harness = false
+
+# The instruction counter's driver: one scenario, N units, no timing (scripts/instr-kit.sh).
+[[bin]]
+name = "kod_bench_instr"
+path = "src/bin/kod_bench_instr.rs"
