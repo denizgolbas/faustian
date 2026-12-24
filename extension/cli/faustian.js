@@ -53,7 +53,7 @@ const COMMANDS = {
   projects: { op: 'projects.list', args: '', pos: [0, 0], about: 'The known project folders, as the folder picker has them (work-item projects: faustian project list).', run: cmdProjects },
   send: { op: 'chat.send', args: '<chat> <text>|- [--stdin] [--attach FILE] [--queue] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [1, Infinity], about: 'Send a message to a chat; with --wait, print the reply.', flags: { stdin: 'bool', attach: 'list', queue: 'bool', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdSend },
   stop: { op: 'chat.stop', args: '<chat>', pos: [1, 1], about: 'Stop the running turn of a chat.', run: cmdStop },
-  start: { op: 'agent.start', args: '--account A [--folder F] [--prompt T] [--continue SESSION] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [0, 0], about: 'Start an agent with an account in a folder (the current one by default).', flags: { account: 'string', folder: 'string', prompt: 'string', continue: 'string', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdStart },
+  start: { op: 'agent.start', args: '--account A [--folder F] [--prompt T] [--model M] [--effort E] [--mode M] [--continue SESSION] [--wait] [--timeout S] [--on-permission fail|ask|wait]', pos: [0, 0], about: 'Start an agent with an account in a folder (the current one by default), on a model, effort and mode if given.', flags: { account: 'string', folder: 'string', prompt: 'string', model: 'string', effort: 'string', mode: 'string', continue: 'string', wait: 'bool', timeout: 'int', 'on-permission': 'string' }, run: cmdStart },
   close: { op: 'chat.close', args: '<chat>', pos: [1, 1], about: 'Close a chat, as its tab\'s close button does: the agent ends; faustian start --continue SESSION brings it back.', run: (ctx) => cmdTab(ctx, 'close') },
   reveal: { op: 'chat.reveal', args: '<chat>', pos: [1, 1], about: 'Bring a chat\'s tab forward in its window.', run: (ctx) => cmdTab(ctx, 'reveal') },
   allow: { op: 'permission.answer', args: '<chat> [--card ID] [--always]', pos: [1, 1], about: 'Allow the open permission card (once, or always).', flags: { card: 'string', always: 'bool' }, run: (ctx) => cmdAnswer(ctx, 'allow') },
@@ -107,6 +107,9 @@ const FLAG_HELP = {
   account: 'an account: its id, label, or tool/label (claude/work)',
   prompt: 'the first message',
   continue: 'an earlier chat\'s session id to continue',
+  model: 'the model to start on: a value faustian model <chat> lists for the same tool',
+  effort: 'the reasoning effort to start on',
+  mode: 'the mode to start in (not one that acts without asking)',
   card: 'a permission card\'s id (faustian permissions)',
   option: 'an option\'s id of the card',
   always: 'allow always, not just once',
@@ -894,7 +897,9 @@ async function cmdStart(ctx) {
   const args = { account: account.id, ...(folder ? { folder } : {}) };
   if (ctx.flags.prompt) { args.prompt = ctx.flags.prompt; }
   if (ctx.flags.continue) { args.sessionId = ctx.flags.continue; }
-  const started = await call(ctx, 'agent.start', args, { timeout: 120000 });
+  // Set before the first message goes; a value the tool does not offer is refused with the valid ones.
+  for (const k of ['model', 'effort', 'mode']) { if (ctx.flags[k]) { args[k] = ctx.flags[k]; } }
+  const started = await call(ctx, 'agent.start', args, { timeout: args.model || args.effort || args.mode ? 210000 : 120000 });
   const key = started.key || (String(started.chat || '').includes(':') ? started.chat : '');
   const chat = { key, nickname: started.nickname || key };
   if (!ctx.flags.wait || !key) {

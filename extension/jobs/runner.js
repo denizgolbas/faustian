@@ -175,7 +175,7 @@ async function reply(m) {
       return { ok: true, data: { state: 'ended' } };
     }
     case 'reach': return no(i18n.t('jobNoQuestions'));
-    case 'control': case 'startAgent': return no(i18n.t('jobFixed'));
+    case 'control': case 'startAgent': case 'setOption': return no(i18n.t('jobFixed'));
     default: return no('not for a job\'s chat');
   }
 }

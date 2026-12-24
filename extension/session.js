@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { ACPConnection } = require('./acp');
 const { t } = require('./i18n');
 const balance = require('./balance');
+const modes = require('./link/modes');
 
 // Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
 const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
@@ -210,13 +211,65 @@ class AgentSession {
       this.onSessionId(this.sessionId);
       this.options = parseOptions(session.configOptions);
       // A new chat of an account whose balance is used up starts on a free model, when the agent has one.
-      if (!resumeId || !this.sessionId || this.sessionId !== resumeId) { await this.freeModelForBalance(); }
+      const fresh = !resumeId || !this.sessionId || this.sessionId !== resumeId;
+      if (fresh) { await this.freeModelForBalance(); }
+      // The model, effort and mode asked for at the start (start_agent), else the account's default
+      // model: set before the chat takes any message, so the first turn already runs on them.
+      await this.applyStartOptions(fresh);
       this.setState('idle');
       if (prompt) { this.send(prompt); } else { this.sendNextQueued(); }
     } catch (err) {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
+      this.startOptionsDone({ ok: false, error: `the agent did not start: ${err.message}` });
     }
+  }
+
+  /**
+   * Sets what the chat was asked to start with (`startOptions`: `{model, effort, mode}`, set by
+   * whoever starts the chat before it opens), else, for a new chat, the account's default model and
+   * effort (accounts.json `defaultModel`, `defaultEffort`). What was asked is checked against the
+   * agent's own choices; the answer goes to `startOptionsResult`. A default the agent does not offer
+   * is said in the chat and left.
+   */
+  async applyStartOptions(fresh) {
+    const asked = this.startOptions;
+    const own = fresh && this.account ? { model: this.account.defaultModel || undefined, effort: this.account.defaultEffort || undefined } : {};
+    const set = (id, value) => this.setOption(id, value);
+    const options = () => this.options;
+    if (asked) {
+      // The account's defaults for what was not asked go first, as best they can: one the tool no
+      // longer offers is said in the chat and never fails what was asked for.
+      const rest = { model: asked.model ? undefined : own.model, effort: asked.effort ? undefined : own.effort };
+      if (rest.model || rest.effort) {
+        const own2 = await modes.applyChoices(rest, { options, set, automatic: false });
+        if (!own2.ok) { this.append({ kind: 'notice', text: t('defaultModelMissing', own2.error) }); }
+      }
+      const result = await modes.applyChoices(asked, { options, set, automatic: !!asked.automatic });
+      if (result.ok && Object.keys(result.applied).length) { AgentSession.log('start options set', { chat: this.nickname, ...result.applied }); }
+      this.startOptionsDone(result);
+      return;
+    }
+    if (!own.model && !own.effort) { return; }
+    const result = await modes.applyChoices(own, { options, set, automatic: false });
+    if (!result.ok) { this.append({ kind: 'notice', text: t('defaultModelMissing', result.error) }); }
+    this.startOptionsDone(result);
+  }
+
+  /** The answer to `startOptions` (see applyStartOptions), once; resolves `startOptionsResult`. */
+  startOptionsDone(result) {
+    if (this.startOptionsResolve) { const done = this.startOptionsResolve; this.startOptionsResolve = null; done(result); }
+  }
+
+  /**
+   * Asks the chat, before it opens, to start on these options; resolves with `{ok, error, applied}`
+   * once they are set (or refused), before the chat takes its first message.
+   * @param {{model?: string, effort?: string, mode?: string}} wanted
+   */
+  startWith(wanted) {
+    this.startOptions = wanted;
+    this.startOptionsResult = new Promise((resolve) => { this.startOptionsResolve = resolve; });
+    return this.startOptionsResult;
   }
 
   /**
@@ -227,17 +280,28 @@ class AgentSession {
   async freeModelForBalance() {
     let st = null;
     try { st = AgentSession.balanceOf(this.account); } catch { st = null; }
-    if (!balance.isEmpty(st)) { return; }
+    // A DeepSeek card without its key (the tool starts it on DeepSeek's paid API) runs on the free model too.
+    const deepseek = !!this.account && this.account.tool === 'deepseek';
+    const noKey = deepseek && !!st && st.note === 'signInMissing';
+    // A DeepSeek chat always runs a DeepSeek model: OpenCode falls back to a model of its own (Big
+    // Pickle) when the DeepSeek one it is told to start on cannot run (no key, or no balance yet read).
+    const model = (this.options.find((o) => o.category === 'model') || {}).current || '';
+    const offVendor = deepseek && !!model && !/deepseek/i.test(model);
+    if (!balance.isEmpty(st) && !noKey && !offVendor) { return; }
+    // The account's own default model, or the one asked for at the start, is set after this and wins.
+    if ((this.startOptions && this.startOptions.model) || (this.account && this.account.defaultModel)) { return; }
     const amount = balance.amountText(st);
-    const free = balance.freeModel(this.options);
-    if (!free) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); return; }
+    const said = (picked) => (noKey ? t('dsNoKeyFree', picked) : balance.isEmpty(st) ? t('balanceFreePicked', amount, picked) : t('dsFreePicked', picked));
+    let free = balance.freeModel(this.options, this.account && this.account.tool);
+    if (deepseek && free && !/deepseek/i.test(free.value)) { free = null; }
+    if (!free) { if (!noKey && !offVendor) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
     if (!free.current) {
       await this.setOption(free.id, free.value);
       const now = this.options.find((o) => o.id === free.id);
-      if (!now || now.current !== free.value) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); return; }
+      if (!now || now.current !== free.value) { if (!noKey && !offVendor) { this.append({ kind: 'notice', text: t('balanceNoFree', amount) }); } return; }
     }
-    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value });
-    this.append({ kind: 'notice', text: t('balanceFreePicked', amount, free.name) });
+    AgentSession.log('free model for a zero balance', { chat: this.nickname, model: free.value, noKey, offVendor });
+    this.append({ kind: 'notice', text: said(free.name) });
   }
 
   /**
@@ -247,7 +311,7 @@ class AgentSession {
    */
   balanceFailed(reason, retry, opts = {}) {
     // An agent that has exited takes no model change: only another account is offered then.
-    const free = opts.exited ? null : balance.freeModel(this.options);
+    const free = opts.exited ? null : balance.freeModel(this.options, this.account && this.account.tool);
     const offer = free && !free.current ? { id: free.id, value: free.value, name: free.name } : null;
     const item = this.append({
       kind: 'balance', state: 'ask', reason: balance.shortError(reason, 300), retry: typeof retry === 'string' ? retry : '', free: offer,
@@ -307,6 +371,7 @@ class AgentSession {
     } catch (err) {
       this.setState('failed');
       this.append({ kind: 'notice', text: t('startFailed', err.message) });
+      this.startOptionsDone({ ok: false, error: `the agent did not start: ${err.message}` });
       return;
     }
     await this.open(prompt, resumeId);
@@ -388,7 +453,10 @@ class AgentSession {
         // Out of balance or credit: a card with the way on instead of the provider's raw words.
         if (!err || err.code !== 'AGENT_EXITED') {
           const why = err && (err.message || (err.data && JSON.stringify(err.data)));
-          if (balance.isBalanceError(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`)) { this.balanceFailed(why, text); } else { this.append({ kind: 'notice', text: t('error', err && err.message) }); }
+          if (balance.isBalanceError(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`)) { this.balanceFailed(why, text); } else {
+            this.append({ kind: 'notice', text: t('error', err && err.message) });
+            this.credentialRejected(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`);
+          }
         }
         this.lastStop = { reason: 'error', at: Date.now(), why: `${(err && err.message) || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`.slice(0, 300) };
         used(null, 'error');
@@ -777,6 +845,27 @@ class AgentSession {
     if (!this.waiters.size && this.state === 'permission') { this.setState('running'); }
   }
 
+  /**
+   * A turn of an OpenCode-based card failed because a provider refused the saved key ("Invalid
+   * credential"): the chat says what to do, and the card's status is read again, so it shows as not
+   * signed in. A key saved for OpenCode Zen is used even for its free models.
+   */
+  credentialRejected(text) {
+    if (!['opencode', 'deepseek'].includes(this.account.tool) || !/invalid credential|authentication_error|invalid api key|\b401\b|unauthori[sz]ed/i.test(String(text || ''))) { return false; }
+    const model = (this.options.find((o) => o.category === 'model') || {}).current || '';
+    const zen = /^opencode\//i.test(model) || (this.account.tool === 'opencode' && !model);
+    this.append({ kind: 'notice', text: t(zen ? 'ocKeyRejected' : this.account.tool === 'deepseek' ? 'dsKeyInvalid' : 'signInExpired') });
+    AgentSession.log('credential refused', { chat: this.nickname, account: this.account.id, zen });
+    try { AgentSession.onCredentialRejected(this.account); } catch { /* only a refresh */ }
+    return true;
+  }
+
+  /** The logo the chat shows: its tool's, or for a router tool (OpenCode) its model's vendor's. */
+  logo() {
+    const model = (this.options.find((o) => o.category === 'model') || {}).current || '';
+    return require('./vendors').logoFor(this.account.tool, model);
+  }
+
   /** Changes one of the agent's settings (model, effort, mode). */
   async setOption(configId, value) {
     if (this.sleeping && !(await this.wake())) { return; }
@@ -1123,7 +1212,8 @@ class AgentSession {
     return {
       meta: {
         nickname: this.nickname,
-        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null, logoSvg: this.account.logoSvg || null },
+        // `logo`: the model's vendor for a router tool's chat (vendors.js), so it follows a change of model.
+        account: { id: this.account.id, tool: this.account.tool, label: this.account.label, color: this.account.color || null, logo: this.logo(), logoSvg: AgentSession.logoSvg(this.logo()) || this.account.logoSvg || null },
         sessionId: this.sessionId,
         cwd: this.cwd,
         // The project's name; empty in the free area (the home folder).
@@ -1225,6 +1315,12 @@ AgentSession.balanceOf = () => null;
 
 /** What Faustian adds to an agent's instructions when a chat opens (given the session); set by the extension. */
 AgentSession.systemNote = () => '';
+
+/** A logo's SVG by its name (media/tools); set by the extension. @type {(name: string) => string} */
+AgentSession.logoSvg = () => '';
+
+/** A provider refused an account's saved key (see credentialRejected); the extension reads its status again. */
+AgentSession.onCredentialRejected = () => {};
 
 /** Writes to the extension's log; set by the extension. */
 AgentSession.log = () => {};

@@ -176,7 +176,8 @@ async function main() {
   const list = (await agent.request('tools/list', {})).result.tools;
   const props = (name) => Object.keys((list.find((x) => x.name === name) || { inputSchema: { properties: {} } }).inputSchema.properties);
   check('the terminal\'s arguments are not MCP tool arguments', !props('send_message').includes('queue') && !props('start_agent').includes('sessionId') && props('send_message').includes('text'), [props('send_message'), props('start_agent')]);
-  check('chat.option and chat.autoApprove are no MCP tools', !list.some((x) => /option|auto/i.test(x.name)));
+  // set_chat_option is the agents' own (model, effort, mode; never an automatic mode or approval).
+  check('chat.option and chat.autoApprove are no MCP tools', !list.some((x) => /auto/i.test(x.name)) && list.filter((x) => /option/i.test(x.name)).map((x) => x.name).join() === 'set_chat_option' && !Object.keys(list.find((x) => x.name === 'set_chat_option').inputSchema.properties).some((k) => /confirm|auto/i.test(k)));
   const sneaky = await agent.call('send_message', { chat: 'Temel', text: 'x', queue: true });
   check('...and one given anyway is dropped, not used', sneaky.ok, sneaky.text);
 

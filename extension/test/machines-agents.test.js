@@ -170,6 +170,20 @@ async function main() {
   check('an agent starts on the desktop with its account in its project, and the first reply comes back', started.ok && child && child.cwd === shop && started.data.status === 'replied' && /hi from the desktop/.test(started.data.reply) && started.data.machine.name === 'Desktop', started);
   check('...with a notice of who started it, from where, and with which account', child && child.items.some((i) => i.kind === 'notice' && i.text === 'Started by Deli Recep (Laptop) with Claude Code · Work.'), child && child.items.filter((i) => i.kind === 'notice').map((i) => i.text));
   check('...its turns are counted with the laptop\'s name (the token log\'s by)', child && child.remoteBy && child.remoteBy.name === 'Laptop');
+  // The model, effort and mode go to the other computer and are set there before the first message.
+  wb.startedOptions = [{ id: 'model', category: 'model', current: 'sonnet', choices: [{ value: 'sonnet', name: 'Sonnet' }, { value: 'opus', name: 'Opus' }] }];
+  recep.autoRelays = 0; wa.agentLink.userWrote(recep);
+  const onModel = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: shop, model: 'opus' });
+  const onModelChat = onModel.ok && [...wb.open.values()].find((s) => s.nickname === onModel.data.nickname);
+  check('start_agent with a model on the other computer: set there, said back, no warning', onModel.ok && onModelChat && onModelChat.options[0].current === 'opus' && onModel.data.options.model === 'opus' && !onModel.data.warning, onModel);
+  // An older Faustian there takes no options and says nothing of them: the caller is warned.
+  const answer = wb.agentLink.answer;
+  wb.agentLink.answer = async (m) => { const r = await answer(m); if (m.kind === 'startAgent' && r.ok) { delete r.data.options; } return r; };
+  recep.autoRelays = 0; wa.agentLink.userWrote(recep);
+  const older = await a.call('start_agent', { machine: 'Desktop', account: 'Work', folder: shop, model: 'opus' });
+  wb.agentLink.answer = answer;
+  check('...on an older Faustian there: started, with a warning that the model was not applied', older.ok && /older Faustian that did not apply model/.test(older.data.warning || ''), older);
+  delete wb.startedOptions;
   // Account groups hold across computers: the laptop's agent says its account's group.
   wa.accounts.find((x) => x.id === recep.account.id).group = 'İş';
   wb.accounts.find((x) => x.label === 'Work').group = 'Şahsi';

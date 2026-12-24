@@ -14,6 +14,7 @@
   const GROUP_TONES = ['--a-blue', '--a-pink', '--a-teal', '--a-violet', '--a-amber', '--a-lime'];
 
   const when = (ms, now) => { const d = new Date(ms); return d.toDateString() === new Date(now).toDateString() ? S.hhmm(ms) : `${DAYS[d.getDay()]} ${S.hhmm(ms)}`; };
+  const whenLong = (ms, now) => { const d = new Date(ms); return d.toDateString() === new Date(now).toDateString() ? `bugün ${S.hhmm(ms)}` : `${DAYS_LONG[d.getDay()]} ${S.hhmm(ms)}`; };
   const left = (ms, now) => { const m = Math.max(0, Math.round((ms - now) / 60000)); return m < 60 ? `${m} dk` : m < 1440 ? `${Math.floor(m / 60)} sa ${m % 60} dk` : null; };
   const btn = (text, cls, fn) => { const b = el('button', `btn sm ${cls || ''}`.trim(), text); b.type = 'button'; b.addEventListener('click', fn); return b; };
 
@@ -86,7 +87,11 @@
     const card = el('div', `a-ac${a.full ? ' full' : ''}${a.signedIn ? '' : ' out'}`);
     if (a.color) { card.style.setProperty('--c', a.color); }
     const lg = el('div', 'a-lg2');
-    lg.append(S.logo(a.tool));
+    // A router tool (OpenCode) with a default model shows that model's vendor, with the tool's small mark.
+    if (a.logo && a.logo !== a.tool) {
+      const mark = S.logo(a.tool); mark.classList.add('a-via'); mark.title = a.toolName;
+      lg.append(S.logo(a.logo), mark);
+    } else { lg.append(S.logo(a.tool)); }
     const mid = el('div', 'a-mid');
     const n = el('div', 'n', `${a.toolName} · ${a.label}`);
     if (a.full) { n.append(el('span', 'tag a-err', 'LİMİTTE')); }
@@ -102,22 +107,26 @@
     else if (!a.windows.length) { part(document.createTextNode('kullanımı okunamıyor')); }
     mid.append(n, plan);
     // Usage that cannot be read still has its row, with "—" where the percentage would be.
-    if (a.signedIn && !a.windows.length && !a.noCredit) {
+    // Each limit: its name, percentage and reset on a line of their own, the bar full width below;
+    // a long name wraps instead of being cut ("Haftalık · Fable — %9 · yenilenme Cumartesi 16:00").
+    const limit = (name, value, full, bar) => {
       const row = el('div', 'a-win');
-      row.append(el('span', 'l', 'Kullanım'), el('span', 'bar none'), el('span', 'r none', '—'));
-      mid.append(row);
-    }
+      const head = el('div', 'a-wh');
+      head.append(el('span', 'l', name), el('span', `r${full ? ' full' : ''}`, value));
+      row.append(head, bar);
+      return row;
+    };
+    if (a.signedIn && !a.windows.length && !a.noCredit) { mid.append(limit('Kullanım', '—', false, el('span', 'bar none'))); }
     for (const w of a.windows) {
-      const row = el('div', 'a-win');
       const bar = el('span', 'bar');
       const i = el('i');
       i.style.width = `${w.percent}%`;
       i.style.background = w.percent >= 100 ? 'var(--err)' : (a.color || 'var(--a-violet)');
       bar.append(i);
-      const soon = w.resetsAt ? (w.percent >= 100 || /saat/.test(w.name) ? left(w.resetsAt, now) || when(w.resetsAt, now) : when(w.resetsAt, now)) : '';
-      row.append(el('span', 'l', w.name), bar, el('span', `r${w.percent >= 100 ? ' full' : ''}`, soon ? `%${w.percent} · ${soon}` : `%${w.percent}`));
-      mid.append(row);
+      const soon = !w.resetsAt ? '' : (w.percent >= 100 || /saat/.test(w.name)) && left(w.resetsAt, now) ? `${left(w.resetsAt, now)} sonra yenilenir` : `yenilenme ${whenLong(w.resetsAt, now)}`;
+      mid.append(limit(w.name, soon ? `%${w.percent} · ${soon}` : `%${w.percent}`, w.percent >= 100, bar));
     }
+    if (a.defaultModel) { mid.append(el('div', 'a-dm', `Yeni sohbetler: ${a.defaultModel}`)); }
     const ags = el('div', 'a-ags');
     if (a.agents.length) {
       for (const g of a.agents.slice(0, 5)) { const x = el('div', 'av xs', S.initials(g.name)); if (a.color) { x.style.setProperty('--c', a.color); } x.title = g.name; ags.append(x); }
@@ -143,7 +152,10 @@
     rename.title = `${a.toolName} · ${a.label} hesabının adını değiştir`;
     const remove = btn('Kaldır', 'ghost', () => post({ op: 'remove', id: a.id }));
     remove.title = `${a.toolName} · ${a.label} hesabını listeden kaldır`;
-    more.append(rename, remove);
+    // The model its new chats start on (accounts.json defaultModel); an agent's start_agent may still pick another.
+    const model = btn('Varsayılan model', 'ghost', () => post({ op: 'defaultModel', id: a.id }));
+    model.title = `${a.toolName} · ${a.label} hesabının yeni sohbetlerinin başlayacağı model`;
+    more.append(model, rename, remove);
     side.append(more);
     card.append(lg, mid, side);
     return card;

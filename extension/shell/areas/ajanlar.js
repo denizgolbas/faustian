@@ -480,7 +480,7 @@ class Ajanlar {
       const crit = b && Array.isArray(b.it.criteria) ? b.it.criteria : [];
       const last = ss.items.length ? ss.items[ss.items.length - 1].time || 0 : 0;
       return {
-        id: ss.id, name: ss.nickname, tool: ss.account.tool, color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
+        id: ss.id, name: ss.nickname, tool: ss.account.tool, logo: require('../../vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
         title: String(b ? `${b.it.number ? `${b.it.number} ` : ''}${b.it.title}` : this.deps.topicOf(ss)).slice(0, 120),
         files: changes.length, last, project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
         criteria: crit.length ? { done: crit.filter((c) => c.done).length, total: crit.length } : null,
@@ -516,7 +516,7 @@ class Ajanlar {
     });
     const cost = ss.cost && Number.isFinite(ss.cost.amount) ? ss.cost : null;
     return {
-      id: ss.id, name: ss.nickname, tool: ss.account.tool, color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
+      id: ss.id, name: ss.nickname, tool: ss.account.tool, logo: require('../../vendors').logoFor(ss.account.tool, ((ss.options || []).find((o) => o.category === 'model') || {}).current || ''), color: HEX.test(ss.account.color || '') ? ss.account.color : this.deps.toolColor(ss.account.tool),
       account: this.deps.accountName(ss.account), model: ss.modelName ? String(ss.modelName() || '').slice(0, 30) : '',
       title: String(this.deps.topicOf(ss)).slice(0, 160), project: ss.cwd && ss.cwd !== HOME ? path.basename(ss.cwd) : '',
       branch: ss.cwd && ss.cwd !== HOME ? branchOf(ss.cwd) || '' : '', state: ss.state,
@@ -712,7 +712,7 @@ class Ajanlar {
       const clip = (c) => ({ value: String(c.value).slice(0, 60), name: String(c.name || c.value).slice(0, 40) });
       const choices = seen && seen.model ? seen.model.choices.filter((c) => modelOfTool(a.tool, c.name)).map(clip) : [];
       // A zero balance: the free model the tool offers is what the dialog starts it on (balance.js).
-      const free = u.noCredit ? balance.freeModel([{ id: 'model', category: 'model', current: '', choices }]) : null;
+      const free = u.noCredit ? balance.freeModel([{ id: 'model', category: 'model', current: '', choices }], a.tool) : null;
       return {
         id: a.id, tool: a.tool, label: this.deps.accountName(a).slice(0, 40), plan: u.plan, h5: u.h5, week: u.week, windows: (u.windows || []).slice(0, 2),
         opens: u.opens, full: !!u.full, signedIn: u.signedIn, read: u.read !== false, expired: !!u.expired,

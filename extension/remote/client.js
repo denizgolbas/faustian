@@ -276,7 +276,9 @@ async function answer(m) {
           const st = host.statusOf ? host.statusOf(a.id) : null;
           // A zero balance is said in words too (list_accounts): the account stays usable on free models.
           const line = balance.line(st, { lang: 'en', tool: a.tool });
-          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}) };
+          // Not signed in: why, and what to do, in words an agent can pass on (list_accounts).
+          const why = st && st.auth !== 'ok' && st.note ? (require('../i18n').tables().en || {})[st.note] : '';
+          return { id: a.id, tool: a.tool, toolName: host.toolName(a.tool), label: a.label, color: a.color || '', group: a.group || '', ...shownStatus(st), ...(line ? { balanceNote: line, usable: true } : {}), ...(why ? { signInNote: why } : {}), defaultModel: a.defaultModel || '' };
         }) };
       case 'folders': return { ok: true, data: folders(m.path) };
       // A phone's previews: read only, by the path rules of remote/files.js.
@@ -295,7 +297,7 @@ async function answer(m) {
         return { ok: true, data: transcript(session, m) };
       }
       // Messages between agents and from MCP clients (mcp-server/window.js).
-      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
+      case 'message': case 'outgoing': case 'reach': case 'stop': case 'decide': case 'startAgent': case 'setOption': case 'deliver': case 'control': case 'moreItems': case 'browser': case 'reveal': case 'close':
         return await host.agentLink.answer(m);
       case 'itemChat': return projects ? projects.openChat(m.start) : { ok: false, error: 'work items are not ready' };
       case 'itemDeliver': return projects ? projects.deliver(m.deliver) : { ok: false, error: 'work items are not ready' };
@@ -379,6 +381,8 @@ function sendChats() {
       sessionId: s.sessionId || s.reopening || '',
       nickname: s.nickname,
       tool: s.account.tool,
+      // The logo of the model's vendor for a router tool's chat (vendors.js); the tool's own otherwise.
+      logo: require('../vendors').logoFor(s.account.tool, ((s.options || []).find((o) => o.category === 'model') || {}).current || ''),
       toolName: host.toolName(s.account.tool),
       accountLabel: s.account.label,
       color: s.account.color || '',
