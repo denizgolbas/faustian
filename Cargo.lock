@@ -5148,6 +5148,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "t02-headless"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "gpui",
+ "gpui_platform",
+ "gpui_renderer_wgpu",
+ "image",
+ "wgpu",
+]
+
+[[package]]
 name = "taffy"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
