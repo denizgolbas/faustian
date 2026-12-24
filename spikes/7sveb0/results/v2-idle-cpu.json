@@ -1,0 +1,72 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "idle-cpu",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798126736,
+  "metrics": [
+    {
+      "id": "cpu_pct",
+      "budget": "B16",
+      "unit": "% of one core",
+      "n": 1,
+      "p50": 2.4002185762157477,
+      "p95": 2.4002185762157477,
+      "max": 2.4002185762157477,
+      "samples": [
+        2.4
+      ],
+      "gate": 0.5,
+      "pass": false
+    },
+    {
+      "id": "wakeups_per_s",
+      "budget": "B16",
+      "unit": "1/s",
+      "n": 1,
+      "p50": 38.24059727383631,
+      "p95": 38.24059727383631,
+      "max": 38.24059727383631,
+      "samples": [
+        38.241
+      ],
+      "gate": 10,
+      "pass": false
+    },
+    {
+      "id": "tree_cpu_pct",
+      "budget": "",
+      "unit": "% of one core",
+      "n": 1,
+      "p50": 2.4372486361405628,
+      "p95": 2.4372486361405628,
+      "max": 2.4372486361405628,
+      "samples": [
+        2.437
+      ]
+    },
+    {
+      "id": "tree_wakeups_per_s",
+      "budget": "",
+      "unit": "1/s",
+      "n": 1,
+      "p50": 39.24035145093006,
+      "p95": 39.24035145093006,
+      "max": 39.24035145093006,
+      "samples": [
+        39.24
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "5 idle stand-in chats; window hidden (LSUIElement copy, never shown); editor-owned processes; macOS package-idle + interrupt wakeups"
+  ]
+}

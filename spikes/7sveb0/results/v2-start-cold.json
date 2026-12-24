@@ -1,0 +1,116 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "start-cold",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798126929,
+  "metrics": [
+    {
+      "id": "renderer_ms",
+      "budget": "",
+      "unit": "ms",
+      "n": 5,
+      "p50": 1001.66015625,
+      "p95": 1834.76513671875,
+      "max": 1834.76513671875,
+      "samples": [
+        1834.765,
+        1001.66,
+        961.642,
+        915.279,
+        1070.424
+      ]
+    },
+    {
+      "id": "workbench_ms",
+      "budget": "B1",
+      "unit": "ms",
+      "n": 5,
+      "p50": 1645.5419921875,
+      "p95": 2481.76513671875,
+      "max": 2481.76513671875,
+      "samples": [
+        2481.765,
+        1552.96,
+        1645.542,
+        1466.579,
+        1725.224
+      ],
+      "gate": 300,
+      "pass": false
+    },
+    {
+      "id": "agent_ui_ms",
+      "budget": "B1",
+      "unit": "ms",
+      "n": 5,
+      "p50": 9112.0419921875,
+      "p95": 12985.360107421875,
+      "max": 12985.360107421875,
+      "samples": [
+        12514.665,
+        12985.36,
+        9112.042,
+        8902.279,
+        8056.224
+      ],
+      "gate": 300,
+      "pass": false
+    },
+    {
+      "id": "agent_ui_from_open_ms",
+      "budget": "",
+      "unit": "ms",
+      "n": 5,
+      "p50": 9362,
+      "p95": 13290,
+      "max": 13290,
+      "samples": [
+        12634,
+        13290,
+        9362,
+        9138,
+        8698
+      ]
+    },
+    {
+      "id": "idle_mem_mb",
+      "budget": "B13",
+      "unit": "MB",
+      "n": 1,
+      "p50": 907.7008209228516,
+      "p95": 907.7008209228516,
+      "max": 907.7008209228516,
+      "samples": [
+        907.701
+      ],
+      "gate": 150,
+      "pass": false
+    },
+    {
+      "id": "idle_procs",
+      "budget": "",
+      "unit": "count",
+      "n": 1,
+      "p50": 10,
+      "p95": 10,
+      "max": 10,
+      "samples": [
+        10
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "times from the main process start time (kernel), to the workbench mark and to the Faustian shell page drawn with text (the welcome or the last area)",
+    "warm disk cache; restored profile; shell on (default)",
+    "idle memory: phys_footprint summed over the process tree, 15 s after start, no chats"
+  ]
+}
