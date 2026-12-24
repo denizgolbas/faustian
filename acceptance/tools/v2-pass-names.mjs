@@ -96,7 +96,10 @@ function git(repo, ...a) {
 async function runV2(repo, ref) {
   const commit = git(repo, 'rev-parse', `${ref}^{commit}`);
   const describe = spawnSync('git', ['-C', repo, 'describe', '--tags', '--always', commit], { encoding: 'utf8' }).stdout.trim();
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'v2-pass-names-'));
+  // A short root: v2's hub tests put a Unix socket under HOME and TMPDIR, and macOS refuses socket
+  // paths over 104 bytes (EINVAL). Under /var/folders/…/T the paths are too long and the hub tests fail.
+  const base = process.platform === 'win32' ? os.tmpdir() : '/tmp';
+  const scratch = fs.mkdtempSync(path.join(base, 'v2p-'));
   const tree = path.join(scratch, 'v2');
   const home = path.join(scratch, 'home');
   fs.mkdirSync(tree);
@@ -114,7 +117,7 @@ async function runV2(repo, ref) {
     let text = '';
     const child = spawn(process.execPath, ['test/run.js'], {
       cwd: ext,
-      env: { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: path.join(scratch, 'tmp') },
+      env: { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: path.join(scratch, 'tmp'), TMP: path.join(scratch, 'tmp'), TEMP: path.join(scratch, 'tmp') },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     child.stdout.on('data', (d) => { text += d; });

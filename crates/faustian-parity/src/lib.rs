@@ -561,8 +561,19 @@ pub fn expand(parity: &Parity, pass: &PassNames) -> String {
             s,
             "Çoğu v2'nin sonraki sürümünde ya da açık PR'larda (`v2_kaynak`); v2 P2'de dondurulunca betik yeniden koşulur.\n"
         );
+        let live: Vec<&str> = pass
+            .kaynak
+            .get("kosulmayan_canli_testler")
+            .and_then(serde_json::Value::as_array)
+            .map(|a| a.iter().filter_map(serde_json::Value::as_str).collect())
+            .unwrap_or_default();
         for (r, f) in &c.unknown {
-            let _ = writeln!(s, "- {r}: `{f}`");
+            let note = if live.contains(&f.as_str()) {
+                " (canlı test; run.js koşmaz, gerçek simülatör ya da Docker ister)"
+            } else {
+                ""
+            };
+            let _ = writeln!(s, "- {r}: `{f}`{note}");
         }
         let _ = writeln!(s);
     }
