@@ -347,8 +347,31 @@ pub(crate) fn split_with_max(text: &str, max: usize) -> impl Iterator<Item = &st
         while !rest.is_char_boundary(cut) {
             cut -= 1;
         }
+        if cut == 0 {
+            // The first char straddles the cut (only possible for tiny `max`): take it whole.
+            // It fits, since `max >= 4`.
+            cut = rest.chars().next().map_or(rest.len(), char::len_utf8);
+        }
         let (piece, tail) = rest.split_at(cut);
         rest = tail;
         Some(piece)
     })
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_with_max;
+
+    #[test]
+    fn never_yields_empty_pieces() {
+        // max 4, "😀a": the even cut (3) backs up to 0; the first char must still be taken.
+        let pieces: Vec<&str> = split_with_max("😀a", 4).collect();
+        assert_eq!(pieces, ["😀", "a"]);
+        for max in 4..=32 {
+            let text = "😀€éa\n".repeat(50);
+            let pieces: Vec<&str> = split_with_max(&text, max).collect();
+            assert!(pieces.iter().all(|p| !p.is_empty() && p.len() <= max));
+            assert_eq!(pieces.concat(), text);
+        }
+    }
 }
