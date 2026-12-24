@@ -71,7 +71,9 @@ jobs:
         run: |
           cargo fmt --all --check
           for manifest in crates/*/Cargo.toml; do
-            grep -q '^\[workspace\]' "$manifest" && cargo fmt --manifest-path "$manifest" --check
+            if grep -q '^\[workspace\]' "$manifest"; then
+              cargo fmt --manifest-path "$manifest" --check
+            fi
           done
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
