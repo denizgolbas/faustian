@@ -19,7 +19,7 @@ import path from 'path';
 const here = path.dirname(new URL(import.meta.url).pathname);
 const APP = process.env.V2_APP || '/tmp/s12/v2/Faustian.app';
 const ROOT = process.env.V2_ROOT || '/tmp/s12/v2/run';
-const PROBE = process.env.FBENCH_PROBE || path.join(here, '../../crates/faustian-bench/target/release/fbench-probe');
+const PROBE = process.env.FBENCH_PROBE || path.join(here, '../../target/release/fbench-probe');
 const BIG_LOG = process.env.BIG_LOG || '/tmp/s12/data/log-1073741824.log';
 const NEEDLE = 'NEEDLE-S12-END';
 const PORT = 9341;

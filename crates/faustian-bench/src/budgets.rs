@@ -1,4 +1,4 @@
-//! R-mac gate values from plan/09 §3 (the G2 gates), keyed by budget row and metric id.
+//! Gate values from plan/09 §3 (the G2 gates, Mac column), keyed by budget row and metric id.
 //! A metric passes when its p95 is at or under the gate. Rows with several numbers
 //! (B7, B10, B16) are split by metric id.
 

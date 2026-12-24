@@ -20,7 +20,7 @@ pub struct Metric {
     pub max: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub samples: Vec<f64>,
-    /// The R-mac gate value and whether this run met it (`p95` against the gate; lower is better).
+    /// The plan/09 gate value and whether this run met it (`p95` against the gate; lower is better).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,7 +65,7 @@ pub struct Machine {
     pub arch: String,
     pub cpu: String,
     pub mem_gb: f64,
-    /// `R-mac`, `R-win`, `R-linux` when the runner says so (FAUSTIAN_REF_MACHINE), else empty.
+    /// A free-form machine label from FAUSTIAN_REF_MACHINE (e.g. `owner-mac`), else empty.
     #[serde(default)]
     pub reference: String,
 }

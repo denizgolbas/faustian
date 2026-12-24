@@ -1,9 +1,9 @@
 [package]
 name = "faustian-bench"
 version = "0.1.0"
-edition = "2024"
-license = "MIT"
-publish = false
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
 description = "S12 bench harness: `faustian --bench <scenario>` and an outside process probe"
 
 [dependencies]

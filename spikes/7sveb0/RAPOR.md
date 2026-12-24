@@ -1,12 +1,12 @@
-# S12 · Ölçüm düzeneği, v2 temel ölçümü ve referans makineler (7sveb0)
+# S12 · Ölçüm düzeneği ve v2 temel ölçümü (7sveb0)
 
 ## Kısaca
 
 - **Düzenek kuruldu ve çalışıyor.** `faustian --bench <senaryo>` altı senaryoyu koşuyor: start-cold, type-200, scroll-100k, open-1gb, chats-5, idle-cpu. Sahte ajanlarla çalışıyor, belleği ve CPU'yu dışarıdan, işletim sisteminin kendi sayacıyla okuyor. Sonucu `faustian-bench/1` biçiminde JSON'a yazıyor ve bütçeyle karşılaştırıyor. Hedef henüz GPUI penceresi değil, başsız bir yedek.
 - **v2 sürücüsü yazıldı ve sekiz senaryonun hepsi v2'ye karşı koştu:** yukarıdaki altısı ile first-launch ve scroll-chat-5000. Ölçülmemiş dört bütçe (B6, B8, B10, B16) dahil.
-- **Ama bugünkü v2 sayıları GEÇERSİZ.** Makine ağır yük altındaydı: takas ~22 / 23,5 GB, yük ~300. Ölçümler ayrıca bir derlemeyle çakıştı. Sayılar yalnız düzeneğin çalıştığını gösteriyor. Gerçek temel ölçüm sakin bir makinede, mümkünse referans makinede alınmalı.
+- **Ama bugünkü v2 sayıları GEÇERSİZ.** Makine ağır yük altındaydı: takas ~22 / 23,5 GB, yük ~300. Ölçümler ayrıca bir derlemeyle çakıştı. Sayılar yalnız düzeneğin çalıştığını gösteriyor. Gerçek temel ölçüm, sahibin Mac'i sakinken elle bir kez alınacak.
 - **Kural ihlali oldu.** v2'nin test kopyası ~6 sn en öne geldi. Nedeni ve düzeltmesi aşağıda (§4). Bundan sonra kopya hiç başlatılmadı.
-- **Referans makineler bağlı değil.** Donanım yok. CI tanımı (`bench-nightly.yml`, yalnız main ve etiketler için) ve kurulum adımları hazır. Makineleri sahibin alıp bağlaması gerekiyor.
+- **Ölçüm küçük kalıyor (sahip kararı, 24.12.2026).** Ayrı ölçüm makinesi ve gece ölçüm hattı yok. Ölçümler sahibin Mac'inde, makine sakinken elle koşuyor. Windows ve Linux yalnız ücretsiz CI'da, elle başlatılan duman koşusuyla deneniyor.
 
 ## 1. Ne kuruldu
 
@@ -15,11 +15,11 @@
 | `faustian --bench` | `crates/faustian-bench/src/bin/faustian.rs` | `--bench-out`, `--runs`, `--quick`, `--data-dir`; çıkış kodu 0/1/2 |
 | Senaryolar | `src/scenarios.rs` | aynı adlar ve ölçü kimlikleri v2 sürücüsünde de var |
 | `Target` | `src/target.rs` | ürün penceresi bunu uygulayacak: giriş zamanı işletim sisteminin olayından (`NSEvent.timestamp`, `GetMessageTime`, Wayland), çizim zamanı birleştiriciden (`CAMetalDrawable` presented, DXGI, `wp_presentation`). Şimdilik `Headless`. |
-| Dışarıdan ölçüm | `src/sample.rs`, `fbench-probe` | macOS `phys_footprint`, CPU ve uyanma (`proc_pid_rusage`), süreç başlangıcı (`proc_pidinfo`); Linux PSS (`smaps_rollup`) ve bağlam geçişleri; Windows private bytes (derleniyor, R-win'de koşmadı) |
+| Dışarıdan ölçüm | `src/sample.rs`, `fbench-probe` | macOS `phys_footprint`, CPU ve uyanma (`proc_pid_rusage`), süreç başlangıcı (`proc_pidinfo`); Linux PSS (`smaps_rollup`) ve bağlam geçişleri; Windows private bytes (yalnız ücretsiz CI duman koşusu için; henüz koşmadı) |
 | 1 GB günlük görüntüleyici çekirdeği | `src/viewer.rs` | `pread`, seyrek satır dizini (her 1024 satırda bir konum), blok blok arama; mmap yok |
-| Sahte ajan | `bench/stub-agent/stub-agent.js` | v2 `extension/test/stub-agent.js` (MIT); plan/00 C14'e göre önce Node |
+| Sahte ajan | `testing/stub-agent/stub-agent.js` | T-0.5 sahte ajanı (v2 sahte ajanının aynısı); plan/00 C14: önce Node |
 | v2 sürücüsü | `bench/v2/bench.mjs`, `prepare.sh`, `cdp.mjs` | CDP; aynı JSON biçimi |
-| CI | `.github/workflows/bench-smoke.yml`, `bench-nightly.yml` | T1 duman (barındırılan makineler); T2 gece (kendi makinelerimiz, yalnız main ve etiketler) |
+| CI | `.github/workflows/bench-smoke.yml` | ücretsiz barındırılan makinelerde (macOS, Linux, Windows) duman koşusu; yalnız elle (`workflow_dispatch`) |
 | Belge | `bench/README.md` | çalıştırma, sonuç biçimi, ölçüm yöntemi, güvenlik, makine kurulumu |
 
 Denetimler (macOS, yerel): `cargo fmt --check`, `cargo clippy --all-targets -D warnings` ve 10 test geçti. Windows ve Linux için çapraz `clippy` yük yüzünden yarıda bırakıldı; o kod yolları derlenmiş olarak doğrulanmadı. GitHub Actions faturalama yüzünden kapalı, CI'da kırmızı görünmesi kod hatası değil.
@@ -37,7 +37,7 @@ Dosyalar: `results/v3-headless-*.json`.
 ## 3. v2 temel ölçümü: GEÇERSİZ (yük altında)
 
 Ölçüm koşulları:
-- Faustian 2.0.0-beta.21'in gizli kopyası; Apple M5, 32 GB. Referans makine değil, sahibin kendi çalışma makinesi.
+- Faustian 2.0.0-beta.21'in gizli kopyası; sahibin Mac'i (Apple M5, 32 GB).
 - Takas dolu, yük ~300. start-cold ve type-200'ün ilk koşusu bir derlemeyle çakıştı. Aşağıdaki değerler ikinci koşudan, ama makine yine yüklüydü.
 
 | # | Ölçü | v2 p50 / p95 | n | 23 Aralık (plan/09 §2.1) |
@@ -61,7 +61,7 @@ Dosyalar: `results/v3-headless-*.json`.
 
 Okurken dikkat:
 - **Bütün satırlar geçersiz.** 23 Aralık sayılarının 1,5–5 katı; aradaki fark büyük ölçüde makinenin yükü.
-- **Kareler.** Kopyanın penceresi hiç öne gelmediği için macOS kareleri ~75 Hz'de (13,3 ms) veriyor. 120 Hz'e göre "düşen kare" anlamsız olurdu. Düşen kare görülen hıza göre sayıldı, kare işi ayrıca ölçüldü. Gerçek 120 Hz B7/B8 için öndeki pencere ya da T3 (kamera) gerekiyor. Bu, sahibin "öne gelmesin" kuralıyla çelişiyor; referans makinede o makinenin kendi kuralı olur.
+- **Kareler.** Kopyanın penceresi hiç öne gelmediği için macOS kareleri ~75 Hz'de (13,3 ms) veriyor. 120 Hz'e göre "düşen kare" anlamsız olurdu. Düşen kare görülen hıza göre sayıldı, kare işi ayrıca ölçüldü. Gerçek 120 Hz B7/B8 için öndeki pencere gerekir; bu, "öne gelmesin" kuralıyla çelişiyor, bu yüzden B7/B8 kare işi ve görülen hıza göre düşen kareyle izleniyor.
 - **B14/B15 sahte ajanla.** Gerçek `claude` CLI ve bağdaştırıcı yok. Ayrıca `STUB_AGENT_MCP=1` ile sahte ajanın `faustian-mcp` başlatıp başlatmadığı (B14'ün bir parçası) bu koşuda doğrulanmadı.
 - **İki senaryo artık farklı yoldan.** type-200'ün sohbet kısmı ve scroll-chat-5000 `faustian reveal` ile, open-1gb `cli.js --reuse-window` ile ölçüldü. Bunlar öne gelmenin nedeni (§4). Sürücü artık başka yol kullanıyor ve yeni yol henüz denenmedi.
 
@@ -85,28 +85,23 @@ Düzeltme (`bench/v2/bench.mjs`):
 
 Yeni yollar olaydan sonra denenmedi; koordinatör başlatmayı durdurdu.
 
-## 5. Referans makineler
+## 5. Ölçüm nerede koşuyor
 
-Bağlı değil, bağlanamazdı: R-mac (M1, 8 GB), R-win ve R-linux donanımı yok. Hazır olanlar:
-- `bench-nightly.yml`: `runs-on: [self-hosted, r-mac | r-win | r-linux]`; tetikleyiciler yalnız gece zamanlaması, elle başlatma ve `v*` etiketleri; ek olarak `if: main || tags`. Fork PR'ları bu makinelere hiç ulaşamaz.
-- `bench/README.md` "Reference machines": donanım, ayrı kullanıcı, uyku/indeksleme/güncelleme kapalı, Rust + Node + (R-mac) v2 kurulumu, runner etiketi, dış katkıcı onayı.
-- 7 günlük kayan ortalama ve +%10 denetimi henüz yok. Birkaç gecelik geçmiş birikince yazılmalı.
-
-Sahibe sorular:
-- Donanım alınacak mı (plan/09 §7 soru 2, ~2.000–3.000 USD)? Ücret yalnız donanım; plan/13'teki "yalnız ücretsiz" kuralı ses ve bağlantı içindi, yine de onay gerekli.
-- Bu arada bir R-mac yedeği olarak ikinci, boş bir Mac kullanılabilir mi?
+Sahip kararı (24.12.2026, plan/13): ayrı ölçüm makinesi yok, ölçüm küçük kalıyor.
+- **Gerçek sayılar:** sahibin Mac'inde, makine sakinken (ağır derleme yok, takas dolu değil) elle koşuluyor. `faustian --bench all` ve `node bench/v2/bench.mjs all` çalıştırılıyor, JSON dosyaları `spikes/<iş>/results` altına konuyor.
+- **Windows ve Linux:** yalnız ücretsiz GitHub barındırılan makinelerinde, `bench-smoke.yml` elle başlatılarak. Bu koşu senaryoların orada çalıştığını gösterir, zaman ölçüsü değildir.
+- Gece ölçüm hattı ve kendi CI makinesi tanımı kaldırıldı.
 
 ## 6. Kalan iş
 
-1. **Sakin makinede v2 temel ölçümü:** `bench/v2/prepare.sh`, sonra `node bench/v2/bench.mjs all`. Yeni sohbet açma ve Quick Open yolları önce ayrı ayrı denenmeli, gözcü açıkken.
-2. **Referans makinelerin alınıp runner olarak bağlanması**, sonra aynı ölçüm üç makinede.
-3. GPUI penceresinin `Target`'ı uygulaması, OS zaman damgalarıyla (j42x8a yazma gecikmesi sondası ve S1 ile birlikte).
-4. v3 tarafında first-launch, start-restore, scroll-chat-5000 ve open-50mb; T2'de 7 günlük kayan karşılaştırma; UI iş parçacığı gözcüsü (B17).
-5. Windows/Linux kod yollarının kendi makinelerinde derlenip koşması.
+1. **Sahibin Mac'i sakinken bir kez v2 temel ölçümü (T-0.6):** `bench/v2/prepare.sh`, sonra `node bench/v2/bench.mjs all`. Yeni sohbet açma ve Quick Open yolları önce ayrı ayrı denenmeli, gözcü açıkken.
+2. GPUI penceresinin `Target`'ı uygulaması, OS zaman damgalarıyla (j42x8a yazma gecikmesi sondası ve S1 ile birlikte).
+3. v3 tarafında first-launch, start-restore, scroll-chat-5000 ve open-50mb; UI iş parçacığı gözcüsü (B17).
+4. Windows/Linux kod yollarının ücretsiz CI duman koşusunda derlenip koşması (Actions açılınca).
 
 ## Kabul maddeleri
 
 - [x] start-cold, type-200, scroll-100k, open-1gb, chats-5, idle-cpu senaryoları çalışıyor. Düzenek tarafında başsız hedefle çalışıyor, v2 tarafında da. Ürün penceresi henüz yok.
-- [ ] v2 temel sayıları referans makinelerde aynı senaryolarla ölçüldü. Referans makine yok; bugünkü M5 sayıları yük altında, geçersiz.
-- [ ] Üç referans makine yalnız main ve etiketler için CI makinesi olarak bağlı. Tanım hazır, donanım yok.
-- [ ] T-0.6: B6, B8, B10 ve B16 dahil bütün B bütçelerinin v2 temel ölçümü alındı. Hepsi ölçüldü ama geçersiz; yeniden alınmalı.
+- [ ] ~~v2 temel sayıları referans makinelerde aynı senaryolarla ölçüldü~~: sahip kararı 2026-12-24: referans makine alınmayacak.
+- [ ] ~~Üç referans makine yalnız main ve etiketler için CI makinesi olarak bağlı~~: sahip kararı 2026-12-24: referans makine alınmayacak.
+- [ ] T-0.6: B6, B8, B10 ve B16 dahil bütün B bütçelerinin v2 temel ölçümü alındı. Hepsi ölçüldü ama geçersiz; sahibin Mac'i sakinken bir kez yeniden alınacak.

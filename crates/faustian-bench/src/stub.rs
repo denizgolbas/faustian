@@ -1,5 +1,5 @@
-//! Stand-in agents for `chats-5` and `idle-cpu`: v2's Node stub agent (bench/stub-agent/stub-agent.js,
-//! copied from v2 `extension/test/stub-agent.js`, MIT), spoken to over ACP on stdio. Plan/00 C14:
+//! Stand-in agents for `chats-5` and `idle-cpu`: the Node stub agent of T-0.5
+//! (testing/stub-agent/stub-agent.js, spec in SPEC.md there), spoken to over ACP on stdio. Plan/00 C14:
 //! the Node stub first; a Rust port only if the harness must avoid Node's start cost.
 
 use serde_json::{Value, json};
@@ -24,7 +24,7 @@ pub fn script() -> PathBuf {
     std::env::var_os("FAUSTIAN_STUB_AGENT")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bench/stub-agent/stub-agent.js")
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testing/stub-agent/stub-agent.js")
         })
 }
 

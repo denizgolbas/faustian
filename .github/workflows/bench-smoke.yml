@@ -1,13 +1,10 @@
-# T1 smoke (plan/09 §4): the bench harness on GitHub-hosted runners for every PR that touches it.
-# Hosted runners are too noisy for fine checks, so this proves the scenarios run and the result
-# files are well formed; it gates nothing on time yet (the headless target checks no gate).
+# Bench smoke on free GitHub-hosted runners (macOS, Linux, Windows), started by hand only.
+# Hosted runners are too noisy for timing, so this proves the scenarios run and the result files
+# are well formed on all three systems; it gates nothing on time (the headless target checks no gate).
+# Real measurements are run by hand on the owner's Mac when it is quiet (bench/README.md).
 name: bench-smoke
 on:
-  pull_request:
-    paths: ["crates/faustian-bench/**", "bench/**", ".github/workflows/bench-*.yml"]
-  push:
-    branches: [main]
-    paths: ["crates/faustian-bench/**", "bench/**", ".github/workflows/bench-*.yml"]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -17,22 +14,19 @@ jobs:
       matrix:
         os: [macos-14, ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: crates/faustian-bench
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      - run: cargo build --release
+      - run: cargo fmt --check -p faustian-bench
+      - run: cargo clippy -p faustian-bench --all-targets -- -D warnings
+      - run: cargo test -p faustian-bench
+      - run: cargo build --release -p faustian-bench
       - name: all scenarios, quick, 100 MB log
         shell: bash
         run: ./target/release/faustian --bench all --quick --big-log-bytes 100000000 --data-dir "$RUNNER_TEMP/fb" --bench-out bench-smoke.json
       - uses: actions/upload-artifact@v4
         with:
           name: bench-smoke-${{ matrix.os }}
-          path: crates/faustian-bench/bench-smoke.json
+          path: bench-smoke.json

@@ -10,14 +10,14 @@ is `spikes/7sveb0/RAPOR.md`.
 | Scenarios, `Target` trait, headless stand-in | `crates/faustian-bench/src/{scenarios,target}.rs` |
 | Outside measurement: process tree, memory, CPU, wakeups, start time | `crates/faustian-bench/src/sample.rs`, CLI `fbench-probe` |
 | 1 GB log viewer core (`pread`, sparse line index) | `crates/faustian-bench/src/viewer.rs` |
-| Stand-in agent (v2's `extension/test/stub-agent.js`, MIT) | `bench/stub-agent/stub-agent.js` |
+| Stand-in agent (T-0.5) | `testing/stub-agent/stub-agent.js` |
 | v2 driver over CDP | `bench/v2/bench.mjs`, `bench/v2/prepare.sh`, `bench/v2/cdp.mjs` |
-| CI: T1 smoke (hosted), T2 nightly (reference machines) | `.github/workflows/bench-smoke.yml`, `bench-nightly.yml` |
+| CI smoke on free hosted runners, manual only | `.github/workflows/bench-smoke.yml` |
 
 ## Running
 
 ```sh
-cd crates/faustian-bench && cargo build --release
+cargo build --release -p faustian-bench        # from the repo root (workspace)
 ./target/release/faustian --bench all --bench-out v3.json            # or one scenario; --quick for a short run
 ./target/release/faustian --bench open-1gb --data-dir /tmp/s12/data   # writes the 1 GiB log once
 
@@ -35,7 +35,7 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
 
 ```json
 { "schema": "faustian-bench/1", "scenario": "open-1gb", "target": "v2 | v3 | v3-headless", "version": "…",
-  "machine": { "os": "macos", "arch": "aarch64", "cpu": "…", "mem_gb": 32, "reference": "r-mac | ''" },
+  "machine": { "os": "macos", "arch": "aarch64", "cpu": "…", "mem_gb": 32, "reference": "owner-mac | ''" },
   "started": 1798000000,
   "metrics": [ { "id": "first_screen_ms", "budget": "B9", "unit": "ms", "n": 3, "p50": 0, "p95": 0, "max": 0,
                  "samples": [], "gate": 500, "pass": true } ],
@@ -43,7 +43,7 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
 ```
 
 - Percentiles are nearest rank (index ⌊n·p⌋), the same in Rust and JS.
-- `gate` is the R-mac value from plan/09 §3; `pass` compares p95 with it.
+- `gate` is the plan/09 §3 gate value (Mac column); `pass` compares p95 with it.
 - `v3-headless` results carry no `pass`: there is no window yet, so their UI numbers are only the
   harness's CPU floor.
 
@@ -88,24 +88,13 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
 - Run it only on a quiet machine. The numbers in `spikes/7sveb0/results` were taken under heavy
   load and are marked invalid.
 
-## Reference machines (T2)
+## Where measurements run
 
-`bench-nightly.yml` runs on self-hosted runners labelled `r-mac`, `r-win` and `r-linux`. It runs
-for `main` (schedule, manual dispatch) and tags only, never for pull requests. To attach a
-machine:
-
-1. Hardware per plan/09 §3: **R-mac** MacBook Air M1, 8 GB, current macOS, plus a 120 Hz
-   external screen. **R-win** 4-core x64 laptop (about i5-1235U), 16 GB, Windows 11.
-   **R-linux** the same class with Ubuntu LTS, Intel iGPU, Wayland.
-2. A dedicated user, auto-login, no other apps. Sleep, Spotlight indexing, automatic updates and
-   Time Machine / Windows Update active hours off. Plugged in, fixed power mode.
-3. Install Rust stable, Node 22 and (R-mac) Faustian v2 in /Applications, for the v2 lane.
-4. Register the runner: repo Settings → Actions → Runners → New self-hosted runner. Add the
-   label (`r-mac` / `r-win` / `r-linux`) and run it as a service.
-5. In repo settings, keep "Require approval for all outside collaborators" on. Never add these
-   labels to a workflow that runs on `pull_request`.
-6. Record the machine's model, OS build and display in the runner description. Results carry
-   `machine.reference` from `FAUSTIAN_REF_MACHINE`.
-
-The 7-day rolling baseline and the +10% check (plan/09 §4) need a few nights of history first.
-They will read the uploaded `bench-*.json` artifacts; not built yet.
+- **Real numbers:** by hand on the owner's Mac, only when it is quiet (no heavy builds, swap
+  not full). Run `faustian --bench all` and `node bench/v2/bench.mjs all`, then keep the JSON
+  files under `spikes/<item>/results`. Set `FAUSTIAN_REF_MACHINE=owner-mac` to label them.
+- **Windows and Linux:** only on free GitHub-hosted runners through `bench-smoke.yml`, started
+  by hand (`workflow_dispatch`). Those runs prove the scenarios work there. They are not timing
+  references.
+- There are no dedicated measurement machines and no nightly measurement lane (owner decision,
+  plan/13).
