@@ -386,6 +386,105 @@ fn set_mode(_at: &Path, _mode: u32) -> std::io::Result<()> {
 /// copies `migrate/v2-fixtures/home`, makes the links, sets the modes and the repository's `.git`.
 /// Returns every file, link and `.git` entry created, as paths relative to `dest` with `/`.
 pub fn generate(root: &Path, dest: &Path) -> Result<Vec<String>, String> {
+    let home = real_home().ok_or("generate: cannot tell the home folder (HOME / USERPROFILE), so it cannot tell that the target is safe")?;
+    generate_checked(root, dest, &home)
+}
+
+/// The real home folder, from the environment.
+pub fn real_home() -> Option<PathBuf> {
+    ["HOME", "USERPROFILE"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .find(|p| !p.as_os_str().is_empty())
+}
+
+/// What a generated home must never touch, under the home folder `home`: Faustian's data folders and the
+/// user's LaunchAgents.
+pub fn protected_dirs(home: &Path) -> Vec<PathBuf> {
+    [".faustian", ".faustian-preview", "Library/LaunchAgents"]
+        .iter()
+        .map(|d| home.join(d))
+        .collect()
+}
+
+/// A path with every symbolic link resolved, also when the end of it does not exist yet: the deepest
+/// part that exists is resolved, and the rest is put back on. A link that does not resolve is an error.
+fn resolve(path: &Path) -> Result<PathBuf, String> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(path)
+    };
+    let mut rest = Vec::new();
+    let mut at = absolute.as_path();
+    loop {
+        match fs::symlink_metadata(at) {
+            Ok(m) if m.file_type().is_symlink() => {
+                let mut done = fs::canonicalize(at).map_err(|e| {
+                    format!("{} is a link that does not resolve: {e}", at.display())
+                })?;
+                done.extend(rest.iter().rev());
+                return Ok(done);
+            }
+            Ok(_) => {
+                let mut done =
+                    fs::canonicalize(at).map_err(|e| format!("{}: {e}", at.display()))?;
+                done.extend(rest.iter().rev());
+                return Ok(done);
+            }
+            Err(_) => {
+                let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+                    return Ok(absolute);
+                };
+                rest.push(name.to_os_string());
+                at = parent;
+            }
+        }
+    }
+}
+
+/// Whether `dest` may be built into: it refuses a target that is, is inside, or contains one of
+/// `protected` (links resolved first), and a target that is not an empty folder or not there. There is
+/// no way around it: a generated home is for a temporary folder.
+pub fn check_target(dest: &Path, protected: &[PathBuf]) -> Result<(), String> {
+    let target = resolve(dest)?;
+    for p in protected {
+        let guarded = resolve(p)?;
+        if target.starts_with(&guarded) || guarded.starts_with(&target) {
+            return Err(format!(
+                "refusing {}: it is, is inside or contains {} (a real Faustian data folder or the LaunchAgents); generate builds a fixture home in a temporary folder",
+                dest.display(),
+                guarded.display()
+            ));
+        }
+    }
+    match fs::symlink_metadata(&target) {
+        Err(_) => Ok(()),
+        Ok(m) if m.is_dir() => {
+            let mut entries =
+                fs::read_dir(&target).map_err(|e| format!("{}: {e}", dest.display()))?;
+            if entries.next().is_some() {
+                Err(format!(
+                    "refusing {}: the folder is not empty (generate only builds into an empty or new folder)",
+                    dest.display()
+                ))
+            } else {
+                Ok(())
+            }
+        }
+        Ok(_) => Err(format!(
+            "refusing {}: it exists and is not a folder",
+            dest.display()
+        )),
+    }
+}
+
+/// `generate` with the home folder to protect given (tests use a stand-in home; `generate` the real one).
+pub fn generate_checked(root: &Path, dest: &Path, home: &Path) -> Result<Vec<String>, String> {
+    check_target(dest, &protected_dirs(home))?;
     let fixtures = read_fixtures(root)?;
     fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     let mut created = Vec::new();
