@@ -31,6 +31,8 @@ function register(shell, deps) {
   const mutedUntil = () => { const m = store ? store.get(MUTED, 0) : 0; return m > Date.now() ? m : 0; };
   /** The buttons of the last data, by ref: only these can be pressed from the page. */
   let acts = new Map();
+  /** The refs of the actions at work now. */
+  const running = new Set();
   let nextRef = 0;
   /** A full account's notice id → when it was first seen full. */
   const fullSince = new Map();
@@ -250,15 +252,19 @@ function register(shell, deps) {
     const last = seen();
     acts = new Map();
     menus = new Map();
+    // Refs come from the item's own id, so they stay the same from one list to the next: a click on
+    // a row drawn from the list before this one still finds its action, and an open row menu stays open.
+    const used = new Set();
+    const stable = (base) => { let ref = base; while (used.has(ref)) { ref = `${base}~${nextRef++}`; } used.add(ref); return ref; };
     const shown = all.map((it) => {
-      const mref = `m${nextRef++}`;
+      const mref = stable(`m:${it.id}`);
       menus.set(mref, { chat: it.chat || '', project: it.project || '' });
       return {
         ...it,
         chat: undefined,
         menu: mref,
         unread: (it.time || 0) > last,
-        acts: (it.acts || []).slice(0, 4).map((a) => { const ref = `a${nextRef++}`; acts.set(ref, a.run); return { label: a.label, primary: !!a.primary, ghost: !!a.ghost, ref }; }),
+        acts: (it.acts || []).slice(0, 4).map((a, i) => { const ref = stable(`a:${it.id}:${i}`); acts.set(ref, a.run); return { label: a.label, primary: !!a.primary, ghost: !!a.ghost, ref }; }),
       };
     });
     const rules = [];
@@ -276,7 +282,17 @@ function register(shell, deps) {
     badge() { if (mutedUntil()) { return 0; } readJobs(); const last = seen(); return visible(items(false)).shown.filter((x) => x.group !== 'done' && (x.time || 0) > last).length; },
     onMessage(m) {
       if (!m || typeof m !== 'object') { return; }
-      if (m.op === 'act' && typeof m.ref === 'string' && acts.has(m.ref)) { const run = acts.get(m.ref); acts.delete(m.ref); Promise.resolve(run()).catch((err) => deps.log('shell bell action failed', { error: String(err && err.message || err) })).finally(() => shell.refresh()); return; }
+      if (m.op === 'act' && typeof m.ref === 'string') {
+        // An action that is no longer there (its row went away) still answers with a fresh list, so
+        // the page never keeps a pressed button; one already at work is not started twice.
+        if (!acts.has(m.ref) || running.has(m.ref)) { shell.refresh(); return; }
+        const run = acts.get(m.ref);
+        // Used up until the next list offers it again (a decided permission never comes back).
+        acts.delete(m.ref);
+        running.add(m.ref);
+        Promise.resolve().then(run).catch((err) => deps.log('shell bell action failed', { error: String(err && err.message || err) })).finally(() => { running.delete(m.ref); shell.refresh(); });
+        return;
+      }
       if (m.op === 'read') { if (store) { store.update(SEEN, Date.now()).then(() => shell.refresh()); } return; }
       if (m.op === 'mute' && [0, 60, 'tomorrow'].includes(m.for)) {
         let until = 0;

@@ -95,3 +95,18 @@
 .layer-bell .n-quiet svg { width: 14px; height: 14px; color: var(--tx3); flex: none; }
 .layer-bell .n-ft .s-tg { margin-right: 2px; }
 .layer-bell .n-ft .grow { cursor: default; }
+
+/* a press shows at once, and a clicked action stays busy until the list answers */
+.layer-bell .btn:hover:not(:disabled) { background: var(--bg4); }
+.layer-bell .btn.ghost:hover:not(:disabled) { background: var(--bg3); color: var(--tx); }
+.layer-bell .btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, var(--ember2), var(--ember)); filter: brightness(1.08); }
+.layer-bell .btn:active:not(:disabled), .layer-bell .n-mute:active, .layer-bell .n-dots:active { transform: translateY(1px) scale(.97); filter: brightness(.9); }
+.layer-bell .n-tab:active, .layer-bell .n-pf:active:not(:disabled), .layer-bell .n-mi:active, .layer-bell .n-more:active, .layer-bell .n-link:active { background: var(--bg4); color: var(--tx); }
+.layer-bell .n-tab:hover:not(.on), .layer-bell .n-more:hover, .layer-bell .n-mute:hover { background: var(--bg3); color: var(--tx); }
+.layer-bell .n-srow.go:active { background: var(--bg4); }
+.layer-bell .btn, .layer-bell .n-srow, .layer-bell .n-tab, .layer-bell .n-mi { transition: background .08s, transform .06s, filter .08s, opacity .12s; }
+.layer-bell .btn.busy { opacity: .6; position: relative; padding-left: 26px; }
+.layer-bell .btn.busy::before { content: ""; position: absolute; left: 9px; top: 50%; width: 10px; height: 10px; margin-top: -6px; border-radius: 50%; border: 1.5px solid currentColor; border-top-color: transparent; animation: n-spin .7s linear infinite; }
+.layer-bell .n-srow.busy { opacity: .55; background: var(--bg3); }
+@keyframes n-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .layer-bell .btn.busy::before { animation: none; } .layer-bell .btn, .layer-bell .n-srow { transition: none; } }

@@ -296,6 +296,25 @@ async function main() {
     check('ISO times become numbers', q && r && typeof r.time === 'number' && Math.abs(r.time - Date.parse(at)) < 5 && q.time === r.time, [q && q.time, r && r.time]);
   }
 
+  // ---- the bell: a click on a row drawn from the list before this one still finds its action
+  {
+    let provider = null;
+    let opened = 0;
+    let refreshed = 0;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => { refreshed++; }, openLayer: () => { opened++; }, setArea: () => {} };
+    const at = new Date(Date.now() - 60000).toISOString();
+    const items = [{ id: 'i1', title: 'Para birimi filtresi', status: 'toReview', updated: at }];
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], workProjects: () => [{ id: 'p1', title: 'shop', items }] }));
+    const first = provider.data().items.find((x) => x.kind === 'review');
+    const second = provider.data().items.find((x) => x.kind === 'review');
+    check('a row keeps its refs from one list to the next', first && second && first.acts[0].ref === second.acts[0].ref && first.menu === second.menu, [first && first.acts, second && second.acts]);
+    const all = provider.data().items.flatMap((x) => [x.menu, ...x.acts.map((a) => a.ref)]);
+    check('refs are unique in a list', new Set(all).size === all.length, all);
+    refreshed = 0;
+    provider.onMessage({ op: 'act', ref: 'a:gone:0' });
+    check('an action that is gone answers with a fresh list', refreshed === 1, refreshed);
+  }
+
   // ---- the bell: a chat an agent started (folded in Ajanlar) still asks there, saying who started it
   {
     let provider = null;
