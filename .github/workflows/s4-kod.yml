@@ -68,3 +68,23 @@ jobs:
           tool: cargo-deny
       - name: cargo deny (licences, bans, sources, advisories incl. yanked)
         run: cargo deny --locked check licenses bans sources advisories
+
+  rope-bench:
+    # ED-S4-02: kod_rope conversion cost at 1, 10 and 100 MB (O(log n) check). Printed into the
+    # job summary; not a pass/fail gate.
+    name: kod_rope bench ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: bench (1, 10, 100 MB)
+        run: cargo bench --locked -p kod_rope --bench conversions | tee -a "$GITHUB_STEP_SUMMARY"

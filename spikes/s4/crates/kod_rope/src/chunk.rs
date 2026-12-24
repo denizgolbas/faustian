@@ -1,0 +1,354 @@
+//! A rope leaf: up to `CHUNK_MAX` bytes of UTF-8 inline, plus bitmaps that answer
+//! in-chunk conversions with popcounts instead of a scan.
+
+use std::cmp::min;
+
+use kod_sum_tree::{Bias, Item};
+
+use crate::summary::{OffsetUtf16, Point, PointUtf16, TextSummary};
+
+/// The rope tries to keep chunks at least this full (except at the edges of the text).
+pub const CHUNK_MIN: usize = 128;
+/// No chunk holds more bytes than this. A chunk never splits a char.
+pub const CHUNK_MAX: usize = 256;
+
+const WORDS: usize = CHUNK_MAX / 64;
+const _: () = assert!(CHUNK_MAX.is_multiple_of(64) && CHUNK_MAX <= u16::MAX as usize);
+
+/// One bit per byte of a chunk.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Bits([u64; WORDS]);
+
+impl Bits {
+    fn set(&mut self, i: usize) {
+        self.0[i / 64] |= 1 << (i % 64);
+    }
+
+    fn get(&self, i: usize) -> bool {
+        (self.0[i / 64] >> (i % 64)) & 1 == 1
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0 == [0; WORDS]
+    }
+
+    /// Number of set bits strictly below `i` (`i <= CHUNK_MAX`).
+    fn rank(&self, i: usize) -> usize {
+        let (w, b) = (i / 64, i % 64);
+        let mut n: u32 = self.0[..w].iter().map(|x| x.count_ones()).sum();
+        if b > 0 {
+            n += (self.0[w] & ((1u64 << b) - 1)).count_ones();
+        }
+        n as usize
+    }
+
+    /// Position of the `n`-th set bit, counting from 0.
+    fn select(&self, mut n: usize) -> Option<usize> {
+        for (k, &word) in self.0.iter().enumerate() {
+            let ones = word.count_ones() as usize;
+            if n < ones {
+                let mut w = word;
+                for _ in 0..n {
+                    w &= w - 1;
+                }
+                return Some(k * 64 + w.trailing_zeros() as usize);
+            }
+            n -= ones;
+        }
+        None
+    }
+
+    /// Highest set bit strictly below `i`.
+    fn prev(&self, i: usize) -> Option<usize> {
+        let (mut w, b) = (i / 64, i % 64);
+        if b > 0 {
+            let m = self.0[w] & ((1u64 << b) - 1);
+            if m != 0 {
+                return Some(w * 64 + 63 - m.leading_zeros() as usize);
+            }
+        }
+        while w > 0 {
+            w -= 1;
+            if self.0[w] != 0 {
+                return Some(w * 64 + 63 - self.0[w].leading_zeros() as usize);
+            }
+        }
+        None
+    }
+
+    /// Lowest set bit at or above `i`.
+    fn next(&self, i: usize) -> Option<usize> {
+        if i >= CHUNK_MAX {
+            return None;
+        }
+        let w = i / 64;
+        let m = self.0[w] & (!0u64 << (i % 64));
+        if m != 0 {
+            return Some(w * 64 + m.trailing_zeros() as usize);
+        }
+        (w + 1..WORDS)
+            .find(|&k| self.0[k] != 0)
+            .map(|k| k * 64 + self.0[k].trailing_zeros() as usize)
+    }
+}
+
+/// A leaf of the rope. All offsets in its methods are local to the chunk (`0..=len`).
+#[derive(Clone)]
+pub struct Chunk {
+    bytes: [u8; CHUNK_MAX],
+    len: u16,
+    /// Bit i: byte i starts a char.
+    chars: Bits,
+    /// Bit i: byte i is `\n`.
+    newlines: Bits,
+    /// Bit i: byte i starts a 4-byte char (two UTF-16 code units).
+    wide: Bits,
+}
+
+impl std::fmt::Debug for Chunk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Chunk").field(&self.as_str()).finish()
+    }
+}
+
+impl Chunk {
+    pub(crate) fn new(text: &str) -> Self {
+        assert!(
+            text.len() <= CHUNK_MAX,
+            "chunk overflow: {} bytes",
+            text.len()
+        );
+        let mut chunk = Chunk {
+            bytes: [0; CHUNK_MAX],
+            len: text.len() as u16,
+            chars: Bits::default(),
+            newlines: Bits::default(),
+            wide: Bits::default(),
+        };
+        chunk.bytes[..text.len()].copy_from_slice(text.as_bytes());
+        for (i, &b) in text.as_bytes().iter().enumerate() {
+            // UTF-8 continuation bytes are 0b10xx_xxxx; everything else starts a char.
+            if (b as i8) >= -0x40 {
+                chunk.chars.set(i);
+            }
+            if b == b'\n' {
+                chunk.newlines.set(i);
+            }
+            if b >= 0xF0 {
+                chunk.wide.set(i);
+            }
+        }
+        chunk
+    }
+
+    pub fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn as_str(&self) -> &str {
+        // SAFETY: `bytes[..len]` is copied from a `&str` in `Chunk::new` and never mutated after.
+        unsafe { std::str::from_utf8_unchecked(&self.bytes[..self.len()]) }
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes[..self.len()]
+    }
+
+    pub(crate) fn is_char_boundary(&self, o: usize) -> bool {
+        o == self.len() || (o < self.len() && self.chars.get(o))
+    }
+
+    pub(crate) fn clip(&self, o: usize, bias: Bias) -> usize {
+        let o = min(o, self.len());
+        if self.is_char_boundary(o) {
+            return o;
+        }
+        match bias {
+            Bias::Left => self.chars.prev(o).unwrap_or(0),
+            Bias::Right => self.chars.next(o).unwrap_or(self.len()),
+        }
+    }
+
+    /// UTF-16 code units in `a..b`; both are char boundaries.
+    fn utf16_between(&self, a: usize, b: usize) -> usize {
+        (self.chars.rank(b) - self.chars.rank(a)) + (self.wide.rank(b) - self.wide.rank(a))
+    }
+
+    /// Start of local row `row`, or `None` if the chunk has fewer rows.
+    fn row_start(&self, row: u32) -> Option<usize> {
+        if row == 0 {
+            Some(0)
+        } else {
+            self.newlines.select(row as usize - 1).map(|nl| nl + 1)
+        }
+    }
+
+    /// End of the row that starts at `start` (the `\n`, or the chunk end).
+    fn row_end(&self, start: usize) -> usize {
+        self.newlines.next(start).unwrap_or(self.len())
+    }
+
+    fn row_start_of(&self, o: usize) -> usize {
+        self.newlines.prev(o).map_or(0, |nl| nl + 1)
+    }
+
+    pub(crate) fn offset_to_point(&self, o: usize) -> Point {
+        let o = min(o, self.len());
+        Point::new(
+            self.newlines.rank(o) as u32,
+            (o - self.row_start_of(o)) as u32,
+        )
+    }
+
+    /// Clamps the column to the row end; past the last row gives the chunk end.
+    pub(crate) fn point_to_offset(&self, p: Point) -> usize {
+        match self.row_start(p.row) {
+            Some(start) => min(start + p.column as usize, self.row_end(start)),
+            None => self.len(),
+        }
+    }
+
+    /// A mid-char offset counts as the start of its char.
+    pub(crate) fn offset_to_point_utf16(&self, o: usize) -> PointUtf16 {
+        let o = self.clip(o, Bias::Left);
+        let start = self.row_start_of(o);
+        PointUtf16::new(
+            self.newlines.rank(o) as u32,
+            self.utf16_between(start, o) as u32,
+        )
+    }
+
+    /// Clamps to the row end; a column inside a surrogate pair gives the start of that char.
+    pub(crate) fn point_utf16_to_offset(&self, p: PointUtf16) -> usize {
+        let Some(start) = self.row_start(p.row) else {
+            return self.len();
+        };
+        let end = self.row_end(start);
+        let column = p.column as usize;
+        if self.wide.is_empty() {
+            // No surrogate pairs: UTF-16 units are chars.
+            let target = self.chars.rank(start) + column;
+            if target >= self.chars.rank(end) {
+                end
+            } else {
+                self.chars.select(target).unwrap_or(end)
+            }
+        } else {
+            let mut offset = start;
+            let mut units = 0;
+            for ch in self.as_str()[start..end].chars() {
+                units += ch.len_utf16();
+                if units > column {
+                    break;
+                }
+                offset += ch.len_utf8();
+            }
+            offset
+        }
+    }
+
+    pub(crate) fn offset_to_offset_utf16(&self, o: usize) -> OffsetUtf16 {
+        let o = self.clip(o, Bias::Left);
+        OffsetUtf16(self.chars.rank(o) + self.wide.rank(o))
+    }
+
+    /// A target inside a surrogate pair gives the start of that char.
+    pub(crate) fn offset_utf16_to_offset(&self, target: OffsetUtf16) -> usize {
+        if self.wide.is_empty() {
+            return self.chars_to_offset(target.0);
+        }
+        let mut offset = 0;
+        let mut units = 0;
+        for ch in self.as_str().chars() {
+            units += ch.len_utf16();
+            if units > target.0 {
+                break;
+            }
+            offset += ch.len_utf8();
+        }
+        offset
+    }
+
+    /// Chars before `o`; a mid-char offset counts as the start of its char.
+    pub(crate) fn offset_to_chars(&self, o: usize) -> usize {
+        self.chars.rank(self.clip(o, Bias::Left))
+    }
+
+    pub(crate) fn chars_to_offset(&self, n: usize) -> usize {
+        self.chars.select(n).unwrap_or(self.len())
+    }
+
+    pub(crate) fn compute_summary(&self) -> TextSummary {
+        let len = self.len();
+        let chars = self.chars.rank(len);
+        let first_end = self.row_end(0);
+        let last_start = self.row_start_of(len);
+        let mut s = TextSummary {
+            len,
+            chars,
+            len_utf16: OffsetUtf16(chars + self.wide.rank(len)),
+            lines: self.offset_to_point(len),
+            first_line_chars: self.chars.rank(first_end) as u32,
+            last_line_chars: (chars - self.chars.rank(last_start)) as u32,
+            last_line_len_utf16: self.utf16_between(last_start, len) as u32,
+            longest_row: 0,
+            longest_row_chars: 0,
+        };
+        let mut start = 0;
+        let mut row = 0;
+        loop {
+            let end = self.row_end(start);
+            let row_chars = (self.chars.rank(end) - self.chars.rank(start)) as u32;
+            if row_chars > s.longest_row_chars {
+                s.longest_row = row;
+                s.longest_row_chars = row_chars;
+            }
+            if end >= len {
+                break;
+            }
+            start = end + 1;
+            row += 1;
+        }
+        s
+    }
+}
+
+impl Item for Chunk {
+    type Summary = TextSummary;
+
+    fn summary(&self, _: ()) -> TextSummary {
+        self.compute_summary()
+    }
+}
+
+/// Splits `text` into pieces of at most `CHUNK_MAX` bytes at char boundaries, as even as possible,
+/// so that every piece of a long text is at least about `CHUNK_MAX / 2` bytes.
+pub(crate) fn split_into_chunks(text: &str) -> impl Iterator<Item = &str> {
+    split_with_max(text, CHUNK_MAX)
+}
+
+pub(crate) fn split_with_max(text: &str, max: usize) -> impl Iterator<Item = &str> {
+    debug_assert!((4..=CHUNK_MAX).contains(&max));
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let mut cut = if rest.len() <= max {
+            rest.len()
+        } else {
+            let pieces = rest.len().div_ceil(max);
+            rest.len().div_ceil(pieces)
+        };
+        while !rest.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let (piece, tail) = rest.split_at(cut);
+        rest = tail;
+        Some(piece)
+    })
+}
