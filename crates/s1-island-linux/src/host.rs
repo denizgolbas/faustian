@@ -9,8 +9,9 @@
 use std::{
     borrow::Cow,
     cell::RefCell,
-    sync::mpsc,
+    sync::mpsc::{self, RecvTimeoutError},
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use gtk::glib;
@@ -43,8 +44,13 @@ impl HasWindowHandle for Parent {
     }
 }
 
+/// How long `close` waits for the island thread before giving up on it.
+pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+
 pub struct IslandHost {
     thread: Option<JoinHandle<()>>,
+    /// Disconnects when the island thread ends, however it ends.
+    exited: mpsc::Receiver<()>,
 }
 
 impl IslandHost {
@@ -56,23 +62,28 @@ impl IslandHost {
         on_message: impl Fn(String) + Send + 'static,
     ) -> Result<Self, String> {
         let (ready_tx, ready_rx) = mpsc::channel();
+        let (exited_tx, exited) = mpsc::channel::<()>();
         let thread = thread::Builder::new()
             .name("island-gtk".into())
-            .spawn(move || match build(parent_xid, rect, on_message) {
-                Ok(view) => {
-                    VIEW.with(|v| *v.borrow_mut() = Some(view));
-                    let _ = ready_tx.send(Ok(()));
-                    gtk::main();
-                    VIEW.with(|v| v.borrow_mut().take());
-                }
-                Err(e) => {
-                    let _ = ready_tx.send(Err(e));
+            .spawn(move || {
+                let _exited_tx = exited_tx;
+                match build(parent_xid, rect, on_message) {
+                    Ok(view) => {
+                        VIEW.with(|v| *v.borrow_mut() = Some(view));
+                        let _ = ready_tx.send(Ok(()));
+                        gtk::main();
+                        VIEW.with(|v| v.borrow_mut().take());
+                    }
+                    Err(e) => {
+                        let _ = ready_tx.send(Err(e));
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self {
                 thread: Some(thread),
+                exited,
             }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("the island thread died while starting".into()),
@@ -106,19 +117,28 @@ impl IslandHost {
 
     /// Destroys the island and waits for its thread. Must run before the parent window is
     /// destroyed: GTK aborts the process on an X error for a window that vanished under it.
-    pub fn close(mut self) {
-        self.shut_down();
+    ///
+    /// Returns false if the island thread did not finish within [`CLOSE_TIMEOUT`]. The caller
+    /// is the UI thread, so it must not wait forever; the thread is then left behind.
+    pub fn close(mut self) -> bool {
+        self.shut_down()
     }
 
-    fn shut_down(&mut self) {
+    fn shut_down(&mut self) -> bool {
         let Some(thread) = self.thread.take() else {
-            return;
+            return true;
         };
         queue(|| {
             VIEW.with(|v| v.borrow_mut().take());
             gtk::main_quit();
         });
-        let _ = thread.join();
+        match self.exited.recv_timeout(CLOSE_TIMEOUT) {
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => {
+                let _ = thread.join();
+                true
+            }
+            Err(RecvTimeoutError::Timeout) => false,
+        }
     }
 }
 

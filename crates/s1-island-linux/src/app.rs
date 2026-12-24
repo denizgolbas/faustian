@@ -167,10 +167,9 @@ impl IslandView {
 
     /// The island goes first, then the window (see `IslandHost::close`).
     fn quit(&mut self, cx: &mut App) {
-        if let Some(host) = self.host.take() {
-            host.close();
-        }
-        self.shared.report("quit", json!({}));
+        let island_closed = self.host.take().is_none_or(IslandHost::close);
+        self.shared
+            .report("quit", json!({ "island_closed": island_closed }));
         cx.quit();
     }
 }

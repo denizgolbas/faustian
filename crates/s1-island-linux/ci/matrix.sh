@@ -91,8 +91,15 @@ if [ "${1:-}" = "--inner" ]; then
   diag "before input"
   check "island is a 900x560 child at +0+40" grep -Eq '900x560\+0\+40' "$out/xtree.txt"
 
-  sleep 1
-  shot "$out/shot-1.png"
+  # The first paint of the island can come after "ready"; retry for up to 8 s and record how
+  # long it took. No input and no resize happens before this, so a black island here is real.
+  painted=never
+  for i in $(seq 1 16); do
+    sleep 0.5
+    shot "$out/shot-1.png"
+    if px "$out/shot-1.png" 600 400 48 164 108; then painted="$((i * 500)) ms"; break; fi
+  done
+  echo "  island painted after: $painted" >>"$res"
   check "shot 1: native top bar is blue" px "$out/shot-1.png" 600 20 62 99 221
   check "shot 1: island is green"        px "$out/shot-1.png" 600 400 48 164 108
   check "shot 1: island corner is red"   px "$out/shot-1.png" 890 590 229 72 77
@@ -109,6 +116,7 @@ if [ "${1:-}" = "--inner" ]; then
   xdotool mousemove --window "$wid" 68 20 click 1
   check "native button still works after island focus" wait_count '"event":"native_click"' 2 5
   diag "after input"
+  shot "$out/shot-input.png"
 
   # Resize: the island must follow the window. Each step waits for the page to report the new size.
   n=$(count '"event":"resize_lag"')
@@ -140,10 +148,15 @@ if [ "${1:-}" = "--inner" ]; then
     if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; code=$?; break; fi
     sleep 0.1
   done
-  [ "$code" = timeout ] && kill -9 "$pid" 2>/dev/null
+  if [ "$code" = timeout ]; then
+    # Where is it stuck? Only when gdb happens to be installed.
+    command -v gdb >/dev/null && gdb -p "$pid" -batch -ex "thread apply all bt 25" >"$out/hang-bt.txt" 2>&1
+    kill -9 "$pid" 2>/dev/null
+  fi
   echo "  exit code: $code" >>"$res"
   check "clean quit (exit 0)"         [ "$code" = 0 ]
   check "quit event logged"           grep -q '"event":"quit"' "$log"
+  check "island thread closed in time" grep -q '"island_closed":true' "$log"
   check "no X or GTK error on stderr" no_errors
 
   # Numbers for the report.
@@ -154,6 +167,7 @@ if [ "${1:-}" = "--inner" ]; then
     echo "island_create_ms: $(grep '"event":"island_create"' "$log" | grep -o '"ms":[0-9]*' | cut -d: -f2)"
     echo "ready_t_us: $(grep '"t":"ready"' "$log" | grep -o '"t_us":[0-9]*' | cut -d: -f2)"
     echo "raf_frames_per_s: $(grep '"t":"raf"' "$log" | grep -o '"frames":[0-9]*' | cut -d: -f2 | tr '\n' ' ')"
+    echo "first_paint: $painted"
     echo "dpr: $(grep '"t":"ready"' "$log" | grep -o '"dpr":[0-9.]*' | cut -d: -f2)"
   } >"$out/numbers.txt"
   echo "$fails" >"$out/done"
@@ -172,6 +186,8 @@ fi
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$(mktemp -d)}"
 chmod 700 "$XDG_RUNTIME_DIR"
 export NO_AT_BRIDGE=1
+# kwin_wayland refuses to start Xwayland without the socket directory.
+[ -d /tmp/.X11-unix ] || { mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix; }
 unset WAYLAND_DISPLAY DISPLAY
 
 start_xvfb() {
@@ -202,7 +218,9 @@ for session in "$@"; do
         -- "${inner[@]}" >"$dir/wm.txt" 2>&1 &
       pids="$pids $!" ;;
     wayland-kwin)
-      kwin_wayland --virtual --width 1280 --height 800 --xwayland --no-lockscreen --no-global-shortcuts \
+      # The virtual backend has no DRM device, and Xwayland 23.2.6 with glamor segfaults on
+      # that. A real KDE session has a DRM device; this only applies to the headless run.
+      XWAYLAND_NO_GLAMOR=1 kwin_wayland --virtual --width 1280 --height 800 --xwayland --no-lockscreen --no-global-shortcuts \
         --socket "wl-$session" --exit-with-session "$(printf '%q ' "${inner[@]}")" >"$dir/wm.txt" 2>&1 &
       pids="$pids $!" ;;
     *) echo "unknown session: $session"; exit 2 ;;
