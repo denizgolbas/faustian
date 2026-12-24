@@ -636,3 +636,27 @@ fn parallel_load_inside_a_pool_does_not_hang() {
         assert_eq!(rope.to_string(), text);
     }
 }
+
+/// A task that panics must not take its block token with it: the reader would wait forever and the
+/// panic would never reach the caller (review of PR #134). Every task panics here, so with lost
+/// tokens the reader stops after `threads + 2` blocks.
+#[test]
+fn parallel_load_surfaces_a_task_panic() {
+    let text = "abc\n".repeat(100);
+    for threads in [1, 2, 0] {
+        let text = text.clone();
+        let result = within(120, move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let shared = crate::load::Shared::panicking_from(0);
+                let cancel = crate::CancelFlag::default();
+                Rope::load_blocks(text.as_bytes(), threads, &cancel, 8, shared)
+            }))
+        });
+        let panic = result.expect_err("the task's panic reaches the caller");
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .unwrap_or_default();
+        assert!(message.contains("task for block"), "{message}");
+    }
+}

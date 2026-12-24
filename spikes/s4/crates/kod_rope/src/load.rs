@@ -41,13 +41,22 @@ impl Rope {
     /// put many block seams into a short text.
     #[doc(hidden)]
     pub fn from_reader_parallel_with_block(
-        mut r: impl Read,
+        r: impl Read,
         threads: usize,
         cancel: &CancelFlag,
         block: usize,
     ) -> io::Result<Self> {
+        Self::load_blocks(r, threads, cancel, block, Shared::default())
+    }
+
+    pub(crate) fn load_blocks(
+        mut r: impl Read,
+        threads: usize,
+        cancel: &CancelFlag,
+        block: usize,
+        shared: Shared,
+    ) -> io::Result<Self> {
         assert!(block >= 4, "a block must hold a whole char");
-        let shared = Shared::default();
         let read = if threads == 0 {
             let in_flight = rayon::current_num_threads() + 2;
             // The caller may be a worker of this pool: while it waits for a token it must run the
@@ -92,16 +101,28 @@ impl Rope {
 
 /// What the tasks hand back.
 #[derive(Default)]
-struct Shared {
+pub(crate) struct Shared {
     /// (block index, sub-tree), in completion order.
     trees: Mutex<Vec<(usize, SumTree<Chunk>)>>,
     /// Smallest byte offset of a UTF-8 error.
     bad_utf8: Mutex<Option<usize>>,
     /// Set on a UTF-8 error, so the reader and the other tasks stop early.
     failed: AtomicBool,
+    /// Tests only: tasks for blocks from this index on panic.
+    #[cfg(test)]
+    panic_from_block: Option<usize>,
 }
 
 impl Shared {
+    /// Tests only: every task for block `from` or later panics.
+    #[cfg(test)]
+    pub(crate) fn panicking_from(from: usize) -> Self {
+        Shared {
+            panic_from_block: Some(from),
+            ..Shared::default()
+        }
+    }
+
     fn stopped(&self, cancel: &CancelFlag) -> bool {
         cancel.is_cancelled() || self.failed.load(Ordering::Relaxed)
     }
@@ -181,13 +202,16 @@ fn read_blocks<'scope>(
         if buf.is_empty() {
             give_back.send(()).expect("receiver alive");
         } else {
-            let give_back = give_back.clone();
+            let token = Token {
+                give_back: give_back.clone(),
+                shared,
+            };
             let start = offset;
             s.spawn(move |_| {
                 build_block(&buf, start, index, cancel, shared);
+                // Free the block before its token lets the reader take another one.
                 drop(buf);
-                // The reader may have returned already (error or cancel); then nobody listens.
-                let _ = give_back.send(());
+                drop(token);
             });
             offset += cut;
             index += 1;
@@ -198,9 +222,32 @@ fn read_blocks<'scope>(
     }
 }
 
+/// A task's claim on one in-flight block. It goes back to the reader when the task ends, also when
+/// the task panics: a lost token would leave the reader waiting forever, and the scope would never
+/// get to re-raise the panic.
+struct Token<'a> {
+    give_back: mpsc::Sender<()>,
+    shared: &'a Shared,
+}
+
+impl Drop for Token<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            // Stop reading; the scope re-raises the panic once the running tasks are done.
+            self.shared.failed.store(true, Ordering::Relaxed);
+        }
+        // The reader may have returned already (error or cancel); then nobody listens.
+        let _ = self.give_back.send(());
+    }
+}
+
 fn build_block(buf: &[u8], start: usize, index: usize, cancel: &CancelFlag, shared: &Shared) {
     if cancel.is_cancelled() {
         return;
+    }
+    #[cfg(test)]
+    if shared.panic_from_block.is_some_and(|from| index >= from) {
+        panic!("test: task for block {index} panics");
     }
     // Validate even after another block failed: an earlier block may hold an earlier error.
     match std::str::from_utf8(buf) {
