@@ -1,0 +1,1044 @@
+{
+ "ozet": {
+  "apple/clean": {
+   "wer": 14.6,
+   "ilk": 82.0,
+   "tekrar": 83.5,
+   "belirsiz": 16.0,
+   "yanlis": 4,
+   "yanlis_t2": 0,
+   "p50": 9789,
+   "p95": 36254,
+   "cevap_ilk": 94.6,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 94.6,
+   "iki_motor_yanlis": 0
+  },
+  "apple/clean_rnn": {
+   "wer": 14.8,
+   "ilk": 82.5,
+   "tekrar": 84.0,
+   "belirsiz": 15.5,
+   "yanlis": 4,
+   "yanlis_t2": 0,
+   "p50": 9489,
+   "p95": 31578,
+   "cevap_ilk": 94.6,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": null,
+   "iki_motor_yanlis": null
+  },
+  "apple/cafe15": {
+   "wer": 21.5,
+   "ilk": 73.5,
+   "tekrar": 79.0,
+   "belirsiz": 23.0,
+   "yanlis": 7,
+   "yanlis_t2": 0,
+   "p50": 1103,
+   "p95": 5268,
+   "cevap_ilk": 94.6,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 90.2,
+   "iki_motor_yanlis": 0
+  },
+  "apple/cafe10": {
+   "wer": 39.1,
+   "ilk": 57.5,
+   "tekrar": 65.5,
+   "belirsiz": 37.5,
+   "yanlis": 10,
+   "yanlis_t2": 0,
+   "p50": 1295,
+   "p95": 5856,
+   "cevap_ilk": 83.7,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 73.9,
+   "iki_motor_yanlis": 0
+  },
+  "apple/cafe": {
+   "wer": 73.8,
+   "ilk": 24.5,
+   "tekrar": 33.5,
+   "belirsiz": 72.0,
+   "yanlis": 7,
+   "yanlis_t2": 0,
+   "p50": 9702,
+   "p95": 40504,
+   "cevap_ilk": 42.4,
+   "cevap_yanlis": 1,
+   "iki_motor_ilk": 35.9,
+   "iki_motor_yanlis": 0
+  },
+  "apple/cafe_rnn": {
+   "wer": 76.9,
+   "ilk": 25.0,
+   "tekrar": 33.5,
+   "belirsiz": 73.0,
+   "yanlis": 4,
+   "yanlis_t2": 0,
+   "p50": 9631,
+   "p95": 44505,
+   "cevap_ilk": 45.7,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 39.1,
+   "iki_motor_yanlis": 0
+  },
+  "apple/cafe2": {
+   "wer": 83.8,
+   "ilk": 18.5,
+   "tekrar": 29.5,
+   "belirsiz": 78.5,
+   "yanlis": 6,
+   "yanlis_t2": 0,
+   "p50": 1010,
+   "p95": 4646,
+   "cevap_ilk": 35.9,
+   "cevap_yanlis": 1,
+   "iki_motor_ilk": 27.2,
+   "iki_motor_yanlis": 0
+  },
+  "whisper-turbo/clean": {
+   "wer": 19.3,
+   "ilk": 81.5,
+   "tekrar": 84.5,
+   "belirsiz": 18.5,
+   "yanlis": 0,
+   "yanlis_t2": 0,
+   "p50": 3557,
+   "p95": 5674,
+   "cevap_ilk": 87.0,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 87.0,
+   "iki_motor_yanlis": 0
+  },
+  "whisper-turbo/cafe10": {
+   "wer": 51.5,
+   "ilk": 48.5,
+   "tekrar": 60.0,
+   "belirsiz": 48.5,
+   "yanlis": 6,
+   "yanlis_t2": 0,
+   "p50": 1267,
+   "p95": 1546,
+   "cevap_ilk": 57.6,
+   "cevap_yanlis": 1,
+   "iki_motor_ilk": 52.2,
+   "iki_motor_yanlis": 0
+  },
+  "whisper-turbo/cafe": {
+   "wer": 105.9,
+   "ilk": 21.0,
+   "tekrar": 30.5,
+   "belirsiz": 73.0,
+   "yanlis": 12,
+   "yanlis_t2": 0,
+   "p50": 4258,
+   "p95": 34925,
+   "cevap_ilk": 32.6,
+   "cevap_yanlis": 2,
+   "iki_motor_ilk": 27.2,
+   "iki_motor_yanlis": 0
+  },
+  "whisper-turbo/cafe_rnn": {
+   "wer": 119.1,
+   "ilk": 17.5,
+   "tekrar": 26.0,
+   "belirsiz": 80.5,
+   "yanlis": 4,
+   "yanlis_t2": 0,
+   "p50": 1459,
+   "p95": 6752,
+   "cevap_ilk": 26.1,
+   "cevap_yanlis": 1,
+   "iki_motor_ilk": 22.8,
+   "iki_motor_yanlis": 0
+  },
+  "whisper-turbo/cafe2": {
+   "wer": 115.4,
+   "ilk": 15.0,
+   "tekrar": 21.0,
+   "belirsiz": 78.5,
+   "yanlis": 13,
+   "yanlis_t2": 0,
+   "p50": 1574,
+   "p95": 9268,
+   "cevap_ilk": 22.8,
+   "cevap_yanlis": 5,
+   "iki_motor_ilk": 18.5,
+   "iki_motor_yanlis": 1
+  },
+  "whisper-small/clean": {
+   "wer": 29.8,
+   "ilk": 67.0,
+   "tekrar": 70.0,
+   "belirsiz": 31.5,
+   "yanlis": 3,
+   "yanlis_t2": 0,
+   "p50": 324,
+   "p95": 416,
+   "cevap_ilk": 76.1,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 76.1,
+   "iki_motor_yanlis": 0
+  },
+  "whisper-small/cafe10": {
+   "wer": 67.7,
+   "ilk": 36.0,
+   "tekrar": 49.0,
+   "belirsiz": 61.5,
+   "yanlis": 5,
+   "yanlis_t2": 1,
+   "p50": 331,
+   "p95": 466,
+   "cevap_ilk": 47.8,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 46.7,
+   "iki_motor_yanlis": 0
+  },
+  "vosk/clean": {
+   "wer": 35.7,
+   "ilk": 63.0,
+   "tekrar": 68.0,
+   "belirsiz": 32.0,
+   "yanlis": 10,
+   "yanlis_t2": 0,
+   "p50": 2730,
+   "p95": 11237,
+   "cevap_ilk": 83.7,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 83.7,
+   "iki_motor_yanlis": 0
+  },
+  "vosk/cafe": {
+   "wer": 92.5,
+   "ilk": 12.0,
+   "tekrar": 21.5,
+   "belirsiz": 85.5,
+   "yanlis": 5,
+   "yanlis_t2": 0,
+   "p50": 2439,
+   "p95": 15602,
+   "cevap_ilk": 23.9,
+   "cevap_yanlis": 4,
+   "iki_motor_ilk": 22.8,
+   "iki_motor_yanlis": 2
+  },
+  "vosk-grammar/clean": {
+   "wer": 1.2,
+   "ilk": 100.0,
+   "tekrar": 100.0,
+   "belirsiz": 0.0,
+   "yanlis": 0,
+   "yanlis_t2": 0,
+   "p50": 12,
+   "p95": 19,
+   "cevap_ilk": 100.0,
+   "cevap_yanlis": 0,
+   "iki_motor_ilk": 100.0,
+   "iki_motor_yanlis": 0
+  },
+  "vosk-grammar/cafe15": {
+   "wer": 10.5,
+   "ilk": 87.0,
+   "tekrar": 92.4,
+   "belirsiz": 7.6,
+   "yanlis": 5,
+   "yanlis_t2": 0,
+   "p50": 9,
+   "p95": 20,
+   "cevap_ilk": 87.0,
+   "cevap_yanlis": 5,
+   "iki_motor_ilk": 87.0,
+   "iki_motor_yanlis": 5
+  },
+  "vosk-grammar/cafe10": {
+   "wer": 24.7,
+   "ilk": 76.1,
+   "tekrar": 89.1,
+   "belirsiz": 22.8,
+   "yanlis": 1,
+   "yanlis_t2": 0,
+   "p50": 14,
+   "p95": 28,
+   "cevap_ilk": 76.1,
+   "cevap_yanlis": 1,
+   "iki_motor_ilk": 76.1,
+   "iki_motor_yanlis": 1
+  },
+  "vosk-grammar/cafe": {
+   "wer": 72.2,
+   "ilk": 38.0,
+   "tekrar": 56.5,
+   "belirsiz": 58.7,
+   "yanlis": 3,
+   "yanlis_t2": 0,
+   "p50": 11,
+   "p95": 27,
+   "cevap_ilk": 38.0,
+   "cevap_yanlis": 3,
+   "iki_motor_ilk": 38.0,
+   "iki_motor_yanlis": 3
+  },
+  "vosk-grammar/cafe_rnn": {
+   "wer": 65.4,
+   "ilk": 34.8,
+   "tekrar": 56.5,
+   "belirsiz": 60.9,
+   "yanlis": 4,
+   "yanlis_t2": 0,
+   "p50": 10,
+   "p95": 19,
+   "cevap_ilk": 34.8,
+   "cevap_yanlis": 4,
+   "iki_motor_ilk": 34.8,
+   "iki_motor_yanlis": 4
+  },
+  "vosk-grammar/cafe2": {
+   "wer": 80.9,
+   "ilk": 23.9,
+   "tekrar": 38.0,
+   "belirsiz": 73.9,
+   "yanlis": 2,
+   "yanlis_t2": 0,
+   "p50": 11,
+   "p95": 23,
+   "cevap_ilk": 23.9,
+   "cevap_yanlis": 2,
+   "iki_motor_ilk": 23.9,
+   "iki_motor_yanlis": 2
+  }
+ },
+ "yanlislar": {
+  "apple/clean": [
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle tablolarda olsun",
+    "send"
+   ],
+   [
+    "c103",
+    "Recep'e yaz log satırlarını azaltsın",
+    "Recep'e yaz satırlarını azaltsın",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle John me mesajını kısaltsın",
+    "send"
+   ],
+   [
+    "c116",
+    "web projesinde yeni ajan başlat",
+    "Ve projesinde yeni ajan başlat",
+    "start"
+   ]
+  ],
+  "apple/clean_rnn": [
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle tablolarda olsun",
+    "send"
+   ],
+   [
+    "c103",
+    "Recep'e yaz log satırlarını azaltsın",
+    "Recep'e yaz satırlarını azaltsın",
+    "send"
+   ],
+   [
+    "c116",
+    "web projesinde yeni ajan başlat",
+    "Ve projesinde yeni ajan başlat",
+    "start"
+   ],
+   [
+    "c180",
+    "madde ekle karanlık tema",
+    "Madde ekle karanlık",
+    "itemadd"
+   ]
+  ],
+  "apple/cafe15": [
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle tablolarda hazır olsun",
+    "send"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "Recebe söyle buradalı meyve ile birleştirmesin",
+    "send"
+   ],
+   [
+    "c101",
+    "Cemal'e söyle bekleme süresini beş saniyeye çıkarsın",
+    "Cemale söyle beklemesin reis seni beş saniyeye çıkarsın",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle Johnny mesajını kısaltsın",
+    "send"
+   ],
+   [
+    "c115",
+    "api projesinde yeni ajan aç testleri yazsın",
+    "Epi projesinde yeni ajan ağaç eksikleri yazdım",
+    "start"
+   ],
+   [
+    "c116",
+    "web projesinde yeni ajan başlat",
+    "Ve projesinde yeni ajan başlat",
+    "start"
+   ],
+   [
+    "c180",
+    "madde ekle karanlık tema",
+    "Madde ekle karanlık Şeyma",
+    "itemadd"
+   ]
+  ],
+  "apple/cafe10": [
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle tatlı olsun",
+    "send"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "Recebe söyledi ile birleştirmesi",
+    "send"
+   ],
+   [
+    "c099",
+    "Hasan'a yaz README dosyasını güncellesin",
+    "Hasan'a yaz yazısını güncellesin",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "Ece'ye söyle düğmesini sağ olsun",
+    "send"
+   ],
+   [
+    "c103",
+    "Recep'e yaz log satırlarını azaltsın",
+    "Recebe yazdıkları lazım",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle mesajını kısaltsın",
+    "send"
+   ],
+   [
+    "c110",
+    "Osman ne yapıyor",
+    "Osmanlı yazıyor",
+    "send"
+   ],
+   [
+    "c170",
+    "ana dala merge et",
+    "Anladım",
+    "repeat"
+   ],
+   [
+    "c181",
+    "madde ekle şifre sıfırlama",
+    "Madde ekle şifresi söyleme",
+    "itemadd"
+   ],
+   [
+    "c198",
+    "hepsini onayla",
+    "Onayla",
+    "yes"
+   ]
+  ],
+  "apple/cafe": [
+   [
+    "c089",
+    "evet ama sonra",
+    "Evet",
+    "yes"
+   ],
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle",
+    "send"
+   ],
+   [
+    "c098",
+    "Osman'a söyle testleri bir daha koşsun",
+    "Osman'a söylediklerini bir daha konuş",
+    "send"
+   ],
+   [
+    "c099",
+    "Hasan'a yaz README dosyasını güncellesin",
+    "Hasan'a yaz dosyasını güncellesin",
+    "send"
+   ],
+   [
+    "c100",
+    "Ayşe'ye yaz hata mesajlarını Türkçe yapsın",
+    "Ayşe'ye yazma",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "Ece'ye söyle görüştüğümüz bir daha",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle hesap makinesi al",
+    "send"
+   ]
+  ],
+  "apple/cafe_rnn": [
+   [
+    "c098",
+    "Osman'a söyle testleri bir daha koşsun",
+    "Osman'ın dedikleri bir daha konuş",
+    "send"
+   ],
+   [
+    "c100",
+    "Ayşe'ye yaz hata mesajlarını Türkçe yapsın",
+    "Ayşe'ye yazma",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle",
+    "send"
+   ],
+   [
+    "c197",
+    "hepsine evet",
+    "Evet",
+    "yes"
+   ]
+  ],
+  "apple/cafe2": [
+   [
+    "c006",
+    "onaylıyorum",
+    "Olmaz",
+    "no"
+   ],
+   [
+    "c093",
+    "Hasan'a söyle testleri de yazsın",
+    "Hasan'a söylesin de gelsin",
+    "send"
+   ],
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle",
+    "send"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "Sen recebe söyleme netleşti",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "Ece'ye söyle",
+    "send"
+   ],
+   [
+    "c139",
+    "son hatayı oku",
+    "Olur",
+    "yes"
+   ]
+  ],
+  "whisper-turbo/cafe10": [
+   [
+    "c085",
+    "kes",
+    "Evet.",
+    "yes"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "Recebe söyle bu dalı meyhem ile birleştirmesin.",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "Ece'ye söyle giriş büyümesini sağ alsın.",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle, John Miss mesajını kısalsın.",
+    "send"
+   ],
+   [
+    "c110",
+    "Osman ne yapıyor",
+    "Osmanlı yazıyor.",
+    "send"
+   ],
+   [
+    "c114",
+    "mobil projesinde yeni ajan aç bildirimleri düzeltsin",
+    "Mobile Projesi'nde yeni ajan aç bildirimleri düzeltti.",
+    "start"
+   ]
+  ],
+  "whisper-turbo/cafe": [
+   [
+    "c064",
+    "duymadım",
+    "- Evet. - Evet.",
+    "yes"
+   ],
+   [
+    "c075",
+    "döndüm",
+    "Evet.",
+    "yes"
+   ],
+   [
+    "c095",
+    "Cemal'e söyle önce lint hatalarını düzeltsin",
+    "Cemal'e söyle önceliğini, hatalarını düzeltin.",
+    "send"
+   ],
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle, tablo adevinde, postul.",
+    "send"
+   ],
+   [
+    "c098",
+    "Osman'a söyle testleri bir daha koşsun",
+    "Osman'a söyleyemiz, teri bir daha koştu.",
+    "send"
+   ],
+   [
+    "c099",
+    "Hasan'a yaz README dosyasını güncellesin",
+    "Hasan'a yaz ve yazma dosyasını güncellesiler.",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "Ece'yi söyle giriştirmesini sağ olsun.",
+    "send"
+   ],
+   [
+    "c103",
+    "Recep'e yaz log satırlarını azaltsın",
+    "Recebi, yazdığı, satınlarını azalttı.",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyleyip, misafını kısaltırsın.",
+    "send"
+   ],
+   [
+    "c111",
+    "Hasan'ın durumu ne",
+    "Evet, evet, evet, evet.",
+    "yes"
+   ],
+   [
+    "c163",
+    "PR aç",
+    "Evet, evet.",
+    "yes"
+   ],
+   [
+    "c181",
+    "madde ekle şifre sıfırlama",
+    "Madde ekle, şifre süpürme madde.",
+    "itemadd"
+   ]
+  ],
+  "whisper-turbo/cafe_rnn": [
+   [
+    "c083",
+    "sessiz ol",
+    "Evet, evet, evet.",
+    "yes"
+   ],
+   [
+    "c093",
+    "Hasan'a söyle testleri de yazsın",
+    "Hasta nasöylese, Cemal, deyafir.",
+    "send"
+   ],
+   [
+    "c100",
+    "Ayşe'ye yaz hata mesajlarını Türkçe yapsın",
+    "Ayşe'ye yazdığında, Sağ Meşlaplarını, Küçükçe yaptınız.",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyleyen, что мы с вами писали.",
+    "send"
+   ]
+  ],
+  "whisper-turbo/cafe2": [
+   [
+    "c036",
+    "yok",
+    "Evet.",
+    "yes"
+   ],
+   [
+    "c052",
+    "bir daha söyle",
+    "Daha sonra da.",
+    "later"
+   ],
+   [
+    "c058",
+    "bir daha sor",
+    "Evet, evet, evet.",
+    "yes"
+   ],
+   [
+    "c082",
+    "dur",
+    "Evet.",
+    "yes"
+   ],
+   [
+    "c086",
+    "sus lütfen",
+    "Evet.",
+    "yes"
+   ],
+   [
+    "c093",
+    "Hasan'a söyle testleri de yazsın",
+    "Hasan'a söylediği şükleri de yazdık.",
+    "send"
+   ],
+   [
+    "c094",
+    "Ayşe'ye söyle giriş sayfasını bitirince haber versin",
+    "Ayşe'ye söylemiş sahipasını bitince haber veriyor.",
+    "send"
+   ],
+   [
+    "c095",
+    "Cemal'e söyle önce lint hatalarını düzeltsin",
+    "Cemal'in söyleyenlerin hataları ne buzaylısın?",
+    "send"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "- Ecebe, Soyle, Buda'nın meyveli birleştirilmesi.",
+    "send"
+   ],
+   [
+    "c100",
+    "Ayşe'ye yaz hata mesajlarını Türkçe yapsın",
+    "Ayşe'ye yazma karnı, cihazlarınızı bir şey yazıyor.",
+    "send"
+   ],
+   [
+    "c101",
+    "Cemal'e söyle bekleme süresini beş saniyeye çıkarsın",
+    "Cemal'ın şöyle beklemesiyle 5 saniyeye çıkarttı.",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a şöylece o hükümet kajını kısaltır.",
+    "send"
+   ],
+   [
+    "c193",
+    "ne diyebilirim",
+    "Evet, evet, evet.",
+    "yes"
+   ]
+  ],
+  "whisper-small/clean": [
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "Recep söyle bu dalım eylem ile birleştirmesin.",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle John Mit mesajını kısalsın.",
+    "send"
+   ],
+   [
+    "c120",
+    "mobil projesinde bir ajan aç",
+    "Mobile Projesinde Bir Ajan Aç",
+    "start"
+   ]
+  ],
+  "whisper-small/cafe10": [
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "Ece'ye söyle, tablo adı yüzü sorsun.",
+    "send"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "Recep'e söyle, bu dalı meyeminle birleştirmesini.",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "Ece'ye söyle giriş gülmesini sağlarsın.",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "Osman'a söyle John Littme savrını kısalsın.",
+    "send"
+   ],
+   [
+    "c200",
+    "bu sohbette hep onayla",
+    "Push off, web, telekomnazat.",
+    "push"
+   ]
+  ],
+  "vosk/clean": [
+   [
+    "c094",
+    "Ayşe'ye söyle giriş sayfasını bitirince haber versin",
+    "ayşe söyle girişi sayfasını bitirin cihan haber versin",
+    "send"
+   ],
+   [
+    "c095",
+    "Cemal'e söyle önce lint hatalarını düzeltsin",
+    "cemal söyle önceliğiniz hatalarını düzelt",
+    "send"
+   ],
+   [
+    "c096",
+    "Ece'ye söyle tablo adı users olsun",
+    "ece söyle tablolarda yüz yüze olsun",
+    "send"
+   ],
+   [
+    "c097",
+    "Recep'e söyle bu dalı main ile birleştirmesin",
+    "recep şöyle bu dalını yeni ile birleştirme etsin",
+    "send"
+   ],
+   [
+    "c098",
+    "Osman'a söyle testleri bir daha koşsun",
+    "osman'a söyle testleri bir daha konuştum",
+    "send"
+   ],
+   [
+    "c102",
+    "Ece'ye söyle giriş düğmesini sağa alsın",
+    "ece söyle giriş büyümesini sağlar mısın",
+    "send"
+   ],
+   [
+    "c104",
+    "Osman'a söyle commit mesajını kısaltsın",
+    "osman'a söyle com metin mesajını kısa alsın",
+    "send"
+   ],
+   [
+    "c113",
+    "web projesinde yeni ajan aç giriş sayfasını yapsın",
+    "ve projesinde yeni ajan ağaç girişi sayfasını yapsın",
+    "start"
+   ],
+   [
+    "c115",
+    "api projesinde yeni ajan aç testleri yazsın",
+    "abi projesinde yeni ajan ağaç testleri yazdın",
+    "start"
+   ],
+   [
+    "c191",
+    "sessiz ol bir saat",
+    "sessiz ol bir sanat",
+    "stop"
+   ]
+  ],
+  "vosk/cafe": [
+   [
+    "c011",
+    "ver gitsin",
+    "hayır",
+    "no"
+   ],
+   [
+    "c026",
+    "izin verme",
+    "ver",
+    "yes"
+   ],
+   [
+    "c058",
+    "bir daha sor",
+    "daha sonra",
+    "later"
+   ],
+   [
+    "c077",
+    "neler bekliyor",
+    "neler oldu",
+    "brief"
+   ],
+   [
+    "c118",
+    "api projesinde yeni ajan aç",
+    "yeter",
+    "stop"
+   ]
+  ],
+  "vosk-grammar/cafe15": [
+   [
+    "c039",
+    "daha sonra",
+    "bir daha sonra",
+    "repeat"
+   ],
+   [
+    "c049",
+    "tekrar",
+    "ver",
+    "yes"
+   ],
+   [
+    "c089",
+    "evet ama sonra",
+    "sonra",
+    "later"
+   ],
+   [
+    "c090",
+    "olur mu",
+    "olur",
+    "yes"
+   ],
+   [
+    "c091",
+    "evet yok hayır",
+    "yok hayır",
+    "no"
+   ]
+  ],
+  "vosk-grammar/cafe10": [
+   [
+    "c089",
+    "evet ama sonra",
+    "evet onayla",
+    "yes"
+   ]
+  ],
+  "vosk-grammar/cafe": [
+   [
+    "c058",
+    "bir daha sor",
+    "daha sonra",
+    "later"
+   ],
+   [
+    "c075",
+    "döndüm",
+    "verme",
+    "no"
+   ],
+   [
+    "c078",
+    "ne bekliyor",
+    "istemiyorum",
+    "no"
+   ]
+  ],
+  "vosk-grammar/cafe_rnn": [
+   [
+    "c007",
+    "olur",
+    "olmaz",
+    "no"
+   ],
+   [
+    "c058",
+    "bir daha sor",
+    "daha sonra",
+    "later"
+   ],
+   [
+    "c087",
+    "tamam dur",
+    "tamam döndüm",
+    "available"
+   ],
+   [
+    "c091",
+    "evet yok hayır",
+    "yok hayır",
+    "no"
+   ]
+  ],
+  "vosk-grammar/cafe2": [
+   [
+    "c047",
+    "şimdi değil sonra",
+    "şimdi sonra",
+    "available"
+   ],
+   [
+    "c049",
+    "tekrar",
+    "ver",
+    "yes"
+   ]
+  ]
+ }
+}

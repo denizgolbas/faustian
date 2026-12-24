@@ -1,0 +1,100 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "scroll-chat-5000",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798124539,
+  "metrics": [
+    {
+      "id": "frame_interval_ms",
+      "budget": "",
+      "unit": "ms",
+      "n": 2283,
+      "p50": 13.30000000000291,
+      "p95": 14.19999999999709,
+      "max": 26.700000000000728
+    },
+    {
+      "id": "frame_work_ms",
+      "budget": "B8",
+      "unit": "ms",
+      "n": 2283,
+      "p50": 0.20000004768371582,
+      "p95": 0.5,
+      "max": 9.400000095367432
+    },
+    {
+      "id": "dropped_frames",
+      "budget": "B8",
+      "unit": "frames",
+      "n": 1,
+      "p50": 3,
+      "p95": 3,
+      "max": 3,
+      "samples": [
+        3
+      ],
+      "gate": 0,
+      "pass": false
+    },
+    {
+      "id": "frames_over_16ms",
+      "budget": "",
+      "unit": "frames",
+      "n": 1,
+      "p50": 3,
+      "p95": 3,
+      "max": 3,
+      "samples": [
+        3
+      ]
+    },
+    {
+      "id": "fps",
+      "budget": "",
+      "unit": "fps",
+      "n": 1,
+      "p50": 74.90403228452377,
+      "p95": 74.90403228452377,
+      "max": 74.90403228452377,
+      "samples": [
+        74.904
+      ]
+    },
+    {
+      "id": "chat_open_ms",
+      "budget": "",
+      "unit": "ms",
+      "n": 1,
+      "p50": 11927,
+      "p95": 11927,
+      "max": 11927,
+      "samples": [
+        11927
+      ]
+    },
+    {
+      "id": "log_elements",
+      "budget": "",
+      "unit": "count",
+      "n": 1,
+      "p50": 2702,
+      "p95": 2702,
+      "max": 2702,
+      "samples": [
+        2702
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "stub chat stub-long-5000 (session/load plays 5000 items); scrolled 58918 px; rAF intervals inside the chat page"
+  ]
+}

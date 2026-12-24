@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>S11 typing trial (web island)</title>
+<style>
+ body{font:16px system-ui,sans-serif;margin:24px;max-width:760px}
+ #prompt{font-size:22px;margin:12px 0}
+ textarea{width:100%;font-size:20px;height:2.2em}
+ pre{background:#f4f4f6;padding:8px}
+</style>
+<h1>S11 typing trial (web island)</h1>
+<p>Same 20 sentences as <code>faustian-ime-trial</code>. Pick a language, type each sentence
+with the system's own input method, press Return when no composition is open. The page
+counts edit-distance errors (NFC) and shows one JSON line at the end. Open it in the
+island's WebView, or in a normal browser to compare. <b>Needs a person at the keyboard.</b></p>
+<label>Language
+ <select id="lang"><option value="tr">Turkish</option><option value="ja">Japanese</option><option value="zh">Chinese</option></select>
+</label>
+<label>OS / IME label <input id="label" placeholder="macos / Kotoeri"></label>
+<button id="start">Start</button>
+<div id="status"></div>
+<div id="prompt"></div>
+<textarea id="box" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
+<pre id="out"></pre>
+<script>
+const SENTENCES = {
+ "tr": [
+  "İstanbul'da hava çok güzel.",
+  "Işık ışığı, Iğdır'a gidiyor.",
+  "Çocuklar bahçede şarkı söylüyor.",
+  "Öğretmen öğrencilere ödev verdi.",
+  "Yağmur yağarken şemsiyemi unuttum.",
+  "Ağrı Dağı Türkiye'nin en yüksek dağıdır.",
+  "Güneşli bir gün, çayımı içtim.",
+  "Düşünceli bir yüzle pencereye baktı.",
+  "Kütüphanede kitap okuyorum.",
+  "ÇAĞRI MERKEZİ SAAT 09.00'DA AÇILIR.",
+  "Iğdır ile İzmir arasında kaç kilometre var?",
+  "Şimdi yeni bir yazılım geliştiriyoruz.",
+  "Büyük ölçüde başarılı oldu.",
+  "Çarşambayı perşembeye bağlayan gece.",
+  "Hoş geldiniz, buyurun oturun.",
+  "Dünyanın en güzel şehri İstanbul'dur.",
+  "Ürünlerimizi çok seviyorsunuz, teşekkürler.",
+  "Sığınak ışığı söndürdü.",
+  "İyi akşamlar, görüşmek üzere!",
+  "Gözlüklerini kırdığı için üzüldü."
+ ],
+ "ja": [
+  "今日はいい天気ですね。",
+  "私は東京に住んでいます。",
+  "吉野家で牛丼を食べました。",
+  "新幹線はとても速いです。",
+  "お茶を一杯ください。",
+  "「ありがとう」と言いました。",
+  "ソフトウェアを開発しています。",
+  "彼は𠮷野さんです。",
+  "図書館で本を借りた。",
+  "明日の会議は午後三時です。",
+  "猫が窓の外を見ている。",
+  "日本語を勉強中です。",
+  "コーヒーとケーキを注文した。",
+  "雨が降っているので傘を持っていく。",
+  "駅まで歩いて十分かかる。",
+  "この問題は難しい。",
+  "ＡＩの時代が来た。",
+  "桜の花が咲いた。",
+  "学校へ行きます。",
+  "おはようございます、田中さん。"
+ ],
+ "zh": [
+  "你好，世界。",
+  "今天天气很好。",
+  "我喜欢吃北京烤鸭。",
+  "谢谢你的帮助。",
+  "请问洗手间在哪里？",
+  "他在图书馆看书。",
+  "我们明天去上海。",
+  "软件开发需要耐心。",
+  "这个问题很难。",
+  "学习汉语很有趣。",
+  "妈妈做的饺子最好吃。",
+  "火车九点到站。",
+  "繁體字和简体字不同。",
+  "孩子们在公园玩。",
+  "请给我一杯茶。",
+  "他说“你好”。",
+  "北京是中国的首都。",
+  "我爱你。",
+  "电脑坏了，明天修。",
+  "今年冬天很冷。"
+ ]
+};
+function distance(a, b) {
+  a = Array.from(a.normalize('NFC')); b = Array.from(b.normalize('NFC'));
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 0; i < a.length; i++) {
+    const cur = [i + 1];
+    for (let j = 0; j < b.length; j++) {
+      cur.push(Math.min(prev[j] + (a[i] === b[j] ? 0 : 1), prev[j + 1] + 1, cur[j] + 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+const $ = id => document.getElementById(id);
+let list = [], index = 0, errors = 0, wrong = 0, notExact = 0, composing = false;
+$('box').addEventListener('compositionstart', () => composing = true);
+$('box').addEventListener('compositionend', () => composing = false);
+function show() {
+  $('status').textContent = `${index + 1}/${list.length}  errors so far: ${errors}`;
+  $('prompt').textContent = list[index];
+  $('box').value = ''; $('box').focus();
+}
+$('start').onclick = () => {
+  list = SENTENCES[$('lang').value]; index = 0; errors = wrong = notExact = 0;
+  $('box').disabled = false; $('out').textContent = ''; show();
+};
+$('box').addEventListener('keydown', e => {
+  // isComposing / keyCode 229: Return that confirms a preedit must not submit.
+  if (e.key !== 'Enter' || e.isComposing || composing || e.keyCode === 229) return;
+  e.preventDefault();
+  const typed = $('box').value, want = list[index], d = distance(want, typed);
+  errors += d; wrong += d > 0 ? 1 : 0; notExact += typed === want ? 0 : 1;
+  if (++index === list.length) {
+    $('box').disabled = true;
+    $('out').textContent = JSON.stringify({lang: $('lang').value, label: $('label').value,
+      engine: navigator.userAgent, sentences: list.length, errors, wrong_sentences: wrong, not_exact: notExact});
+    $('status').textContent = 'done';
+  } else show();
+});
+</script>
+</html>

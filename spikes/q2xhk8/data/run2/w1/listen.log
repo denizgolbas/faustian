@@ -1,0 +1,60 @@
+net: {"udp_v4":true,"udp_v6":false,"mapping_varies_v4":false,"mapping_varies_v6":null,"preferred_relay":"https://usw1-1.relay.n0.iroh.link./","captive_portal":null,"direct_addrs":3}
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from 90eeae0394, path Some(Relay)
+conn from dc8ad7c647, path Some(Relay)
+90eeae0394: selected DirectV4
+dc8ad7c647: selected DirectV4
+conn from 8d884e07dd, path Some(Relay)
+8d884e07dd: selected DirectV4
+conn from 616dff2205, path Some(Relay)
+616dff2205: selected DirectV4
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from 90eeae0394 closed
+conn from dc8ad7c647 closed
+conn from 8d884e07dd closed
+conn from 616dff2205 closed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from a7c35db2c0, path Some(Relay)
+a7c35db2c0: selected DirectV4
+conn from a7c35db2c0 closed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from ae4383dd2c, path Some(Relay)
+ae4383dd2c: selected DirectV4
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+ae4383dd2c: selected Relay
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+conn from ae4383dd2c closed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed
+accept failed: detected an error with protocol compliance that was not covered by more specific error codes: authentication failed

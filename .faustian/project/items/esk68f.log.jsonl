@@ -3,3 +3,4 @@
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at":"2026-12-24T16:08:58Z","by":"agent esk68f","kind":"status","from":"todo","to":"running","note":"worktree .worktrees/esk68f, dal item/esk68f"}
 {"at":"2026-12-24T16:35:46Z","by":"agent esk68f","kind":"status","from":"running","to":"toReview","note":"v3 duraklatıldı; taslak PR #126 (base v3); kabul açık: görünür gecikme ölçülmedi"}
+{"at":"2026-12-24T18:18:49Z","by":"agent esk68f","kind":"edit","fields":["status","description"],"note":"v3 sürdü: release ölçümü + ekran gecikmesi önerisi eklendi; PR #126 taslaktan çıktı; CI 8/10, macOS arm kuyrukta"}

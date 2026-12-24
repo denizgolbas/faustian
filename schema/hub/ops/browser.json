@@ -1,0 +1,286 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "browser",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "browser.open",
+      "grant": "browser",
+      "tool": "open_browser_page",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Opens a web page in your chat's preview, in a browser card of its own that the user sees. Only http and https addresses (localhost and this computer's dev servers work). Your pages use a browser session of their own, for your chat only and kept in memory: the user's sign-ins and cookies are never there. Returns the page id for the other browser tools, and the page's outline (its accessibility snapshot, with refs for click_element and type_in_page). A page of yours already showing the address is used again, unless newPage. The user may take a page back from you at any time.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The address: http or https.",
+            "maxLength": 4096
+          },
+          "newPage": {
+            "type": "boolean",
+            "description": "Open a new card even when one of yours shows this address (false by default)."
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.list",
+      "grant": "browser",
+      "tool": "list_browser_pages",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Your pages in your chat's preview: id, address, title, and whether you still control each.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.navigate",
+      "grant": "browser",
+      "tool": "navigate_page",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Goes to an address in one of your pages, or back, forward, or reloads it; returns the page's outline after.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page: its id from open_browser_page or list_browser_pages.",
+            "maxLength": 64
+          },
+          "type": {
+            "type": "string",
+            "description": "url (by default; needs url), back, forward or reload.",
+            "maxLength": 10000
+          },
+          "url": {
+            "type": "string",
+            "description": "The address (http or https), for type url.",
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.read",
+      "grant": "browser",
+      "tool": "read_page",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Reads one of your pages: its outline (the accessibility snapshot, with refs for click_element and type_in_page; better than a screenshot), or its visible text.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page: its id from open_browser_page or list_browser_pages.",
+            "maxLength": 64
+          },
+          "mode": {
+            "type": "string",
+            "description": "outline (by default) or text.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.screenshot",
+      "grant": "browser",
+      "tool": "screenshot_page",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "readOnly": true,
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "A picture of one of your pages (JPEG), as the page shows now. To act on the page, use read_page for refs.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page: its id from open_browser_page or list_browser_pages.",
+            "maxLength": 64
+          },
+          "fullPage": {
+            "type": "boolean",
+            "description": "The whole page instead of what fits in its area (false by default)."
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.click",
+      "grant": "browser",
+      "tool": "click_element",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Clicks an element of one of your pages; returns the page's outline after.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page: its id from open_browser_page or list_browser_pages.",
+            "maxLength": 64
+          },
+          "ref": {
+            "type": "string",
+            "description": "The element's ref, from the page's outline (read_page).",
+            "maxLength": 200
+          },
+          "selector": {
+            "type": "string",
+            "description": "A Playwright selector for the element, when it has no ref.",
+            "maxLength": 2000
+          },
+          "element": {
+            "type": "string",
+            "description": "What the element is, in a few words (\"search box\", \"Sign in button\").",
+            "maxLength": 300
+          },
+          "dblClick": {
+            "type": "boolean",
+            "description": "A double click (false by default)."
+          },
+          "button": {
+            "type": "string",
+            "description": "left (by default), right or middle.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.type",
+      "grant": "browser",
+      "tool": "type_in_page",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Types text into one of your pages (into an element by ref or selector, or where the focus is), or presses a key (\"Enter\", \"Tab\", \"Control+a\"); returns the page's outline after.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page: its id from open_browser_page or list_browser_pages.",
+            "maxLength": 64
+          },
+          "ref": {
+            "type": "string",
+            "description": "The element's ref, from the page's outline (read_page).",
+            "maxLength": 200
+          },
+          "selector": {
+            "type": "string",
+            "description": "A Playwright selector for the element, when it has no ref.",
+            "maxLength": 2000
+          },
+          "element": {
+            "type": "string",
+            "description": "What the element is, in a few words (\"search box\", \"Sign in button\").",
+            "maxLength": 300
+          },
+          "text": {
+            "type": "string",
+            "description": "The text to type; one of text or key is needed.",
+            "maxLength": 100000
+          },
+          "key": {
+            "type": "string",
+            "description": "A key or key combination to press instead.",
+            "maxLength": 100
+          },
+          "submit": {
+            "type": "boolean",
+            "description": "Press Enter after the text (false by default)."
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser.close",
+      "grant": "browser",
+      "tool": "close_browser_page",
+      "agents": true,
+      "agentsIf": "mayBrowse",
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Closes one of your pages and its card.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page: its id from open_browser_page or list_browser_pages.",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

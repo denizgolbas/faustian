@@ -2,3 +2,5 @@
 {"at":"2026-12-24T07:54:00Z","by":"agent Planlayıcı","kind":"edit","fields":["description","flags"]}
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","description"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
+{"at": "2026-12-24T17:32:53Z", "by": "agent Telsiz Rıfkı", "kind": "status", "note": "başladı: CLI denemeleri, worktree item/nf7db4", "to": "running"}
+{"at": "2026-12-24T19:14:19Z", "by": "agent Telsiz Rıfkı", "kind": "status", "note": "toReview: PR #133; CLI-0.1/0.3/0.4/0.5 kontrol edildi (Windows'ta Node hub, cerez icin Node ornek hub; RAPOR.md)", "to": "toReview"}

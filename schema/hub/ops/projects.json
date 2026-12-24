@@ -1,0 +1,1145 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "projects",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "ops": [
+    {
+      "name": "projects.list",
+      "grant": "read",
+      "tool": "list_projects",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "projects"
+        ]
+      },
+      "description": "The known projects, and the folders of open chats.",
+      "args": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project.list",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "project",
+          "list"
+        ]
+      },
+      "description": "The work-item projects on this computer, with the progress of each.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "folders": {
+            "type": "array",
+            "description": "Folders to look in as well (paths).",
+            "maxItems": 50,
+            "x-maxJson": 200000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project.overview",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "items"
+        ]
+      },
+      "description": "A project's tree of work items: ids, outline numbers, titles, statuses, flags, progress (\"3/5\").",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project: its id, folder or title.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "Only the subtree under this item.",
+            "maxLength": 10000
+          },
+          "depth": {
+            "type": "integer",
+            "description": "Levels below the item (10 by default; 0: the item only).",
+            "minimum": 0,
+            "maximum": 20
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.get",
+      "grant": "read",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "show"
+        ]
+      },
+      "description": "One work item: description, acceptance criteria, results of its dependencies and done siblings, its log.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item (your own by default).",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "items.create",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "add"
+        ]
+      },
+      "description": "Create work items, nested, under an item (a planner's are drafts). Past 50 in one call or 200 in a chat the user is asked whether to allow it.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "parent": {
+            "type": "string",
+            "description": "The item to create them under (your own by default; the goal for the user).",
+            "maxLength": 10000
+          },
+          "items": {
+            "type": "array",
+            "description": "Items: { title, description?, criteria?: [text], size?: S|M|L, flags?: [word], after?: [title or id], children?: [items] }.",
+            "x-maxJson": 200000
+          },
+          "draft": {
+            "type": "boolean",
+            "description": "Create them as drafts (always so for a planner)."
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "items.update",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Change items: a planner its drafts; a worker may only add to its own item's description, and propose criteria.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "items": {
+            "type": "array",
+            "description": "Changes: { item, title?, description?, appendDescription?, criteria?: [text], size?: S|M|L, flags?: [word] }.",
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.claim",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Take an unblocked todo item and bind this chat to it (only with faustian.projects.agentsMayClaim).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.setStatus",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Set an item's status: todo, running, done, toReview, accepted, reopened or dropped, as the caller may. An agent never accepts.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item (your own by default).",
+            "maxLength": 10000
+          },
+          "status": {
+            "type": "string",
+            "description": "The new status.",
+            "maxLength": 10000
+          },
+          "summary": {
+            "type": "string",
+            "description": "What was done (needed for done).",
+            "maxLength": 10000
+          },
+          "criteria": {
+            "type": "array",
+            "description": "Per acceptance criterion, in order: { met: boolean, evidence: one line }.",
+            "maxItems": 50,
+            "x-maxJson": 200000
+          },
+          "comment": {
+            "type": "string",
+            "description": "Why (needed for reopened).",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.flags",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Add or remove an item's flags (free words such as risky or needs-design).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item (your own by default).",
+            "maxLength": 10000
+          },
+          "add": {
+            "type": "array",
+            "description": "Flags to add.",
+            "maxItems": 20,
+            "x-maxJson": 200000
+          },
+          "remove": {
+            "type": "array",
+            "description": "Flags to remove.",
+            "maxItems": 20,
+            "x-maxJson": 200000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.attach",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Attach results to your item: a summary, a pull request link, notes, paths of produced files.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item (your own by default).",
+            "maxLength": 10000
+          },
+          "summary": {
+            "type": "string",
+            "description": "The result, shown under ## Result.",
+            "maxLength": 10000
+          },
+          "pr": {
+            "type": "string",
+            "description": "The pull request link.",
+            "maxLength": 10000
+          },
+          "notes": {
+            "type": "string",
+            "description": "Notes for the reviewer.",
+            "maxLength": 10000
+          },
+          "files": {
+            "type": "array",
+            "description": "Paths of files produced.",
+            "maxItems": 200,
+            "x-maxJson": 200000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.requestReview",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Ask for a review of your item: it goes to the review queue.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item (your own by default).",
+            "maxLength": 10000
+          },
+          "note": {
+            "type": "string",
+            "description": "A note for the reviewer.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.ask",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Ask the user a question about your item: it shows \"needs you\" with the question; the answer comes back as a message.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item (your own by default).",
+            "maxLength": 10000
+          },
+          "question": {
+            "type": "string",
+            "description": "The question.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "review.submit",
+      "grant": "items",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "A reviewer's findings and verdict on the item it reviews. The verdict is applied only when the user let this reviewer accept or reopen.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item reviewed (your own by default).",
+            "maxLength": 10000
+          },
+          "findings": {
+            "type": "array",
+            "description": "Findings: { severity: high, medium or low, file, line, text }.",
+            "maxItems": 100,
+            "x-maxJson": 200000
+          },
+          "criteria": {
+            "type": "array",
+            "description": "Per acceptance criterion, in order: { met: boolean, evidence }.",
+            "maxItems": 50,
+            "x-maxJson": 200000
+          },
+          "verdict": {
+            "type": "string",
+            "description": "accept or reopen.",
+            "maxLength": 10000
+          },
+          "comment": {
+            "type": "string",
+            "description": "For the worker: what must change.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.start",
+      "grant": "start",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "start"
+        ]
+      },
+      "description": "Start an item: a worktree and branch of its own, and an agent chat there with the item's context. An agent may start only its own children.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "account": {
+            "type": "string",
+            "description": "The account (by default the one the item last used).",
+            "maxLength": 10000
+          },
+          "folder": {
+            "type": "string",
+            "description": "\"main\" to start in the main checkout instead of a worktree.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.continue",
+      "grant": "start",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "continue"
+        ]
+      },
+      "description": "Continue an item: its last worker chat, resumed in its worktree.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.answer",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "answer"
+        ]
+      },
+      "description": "Answer the question an item's agent asked; the answer goes to its chat.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "answer": {
+            "type": "string",
+            "description": "The answer.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item",
+          "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project.create",
+      "grant": "projects",
+      "tool": "create_project",
+      "agents": true,
+      "agentsIf": "mayCreateProjects",
+      "agentGrant": "items",
+      "since": "v2",
+      "cli": {
+        "path": [
+          "project",
+          "new"
+        ]
+      },
+      "description": "Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian's Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects); the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "The project's folder (normally a git repository); it must exist.",
+            "maxLength": 10000
+          },
+          "title": {
+            "type": "string",
+            "description": "The title.",
+            "maxLength": 10000
+          },
+          "goal": {
+            "type": "string",
+            "description": "The goal, in a few lines.",
+            "maxLength": 10000
+          },
+          "baseBranch": {
+            "type": "string",
+            "description": "The branch items start from (main by default).",
+            "maxLength": 10000
+          },
+          "personal": {
+            "type": "boolean",
+            "description": "Keep the files in ~/.faustian/projects instead of the repository (false by default)."
+          }
+        },
+        "required": [
+          "folder",
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.edit",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Edit an item: title, description, acceptance criteria, result, dependencies, flags, PR link. With expectRev, a stale edit is refused.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "title": {
+            "type": "string",
+            "description": "The title.",
+            "maxLength": 10000
+          },
+          "description": {
+            "type": "string",
+            "description": "The description.",
+            "maxLength": 10000
+          },
+          "criteria": {
+            "type": "array",
+            "description": "The acceptance criteria: text, or { text, done }.",
+            "maxItems": 50,
+            "x-maxJson": 200000
+          },
+          "result": {
+            "type": "string",
+            "description": "The result.",
+            "maxLength": 10000
+          },
+          "blockedBy": {
+            "type": "array",
+            "description": "Items that must be satisfied first.",
+            "maxItems": 50,
+            "x-maxJson": 200000
+          },
+          "flags": {
+            "type": "array",
+            "description": "The flags.",
+            "maxItems": 20,
+            "x-maxJson": 200000
+          },
+          "pr": {
+            "type": "string",
+            "description": "The pull request link.",
+            "maxLength": 10000
+          },
+          "size": {
+            "type": "string",
+            "description": "The size: S, M or L (empty to clear).",
+            "maxLength": 10000
+          },
+          "expectRev": {
+            "type": "integer",
+            "description": "The revision the edit was made from.",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.move",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Move an item under another parent, or reorder it among its siblings.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "parent": {
+            "type": "string",
+            "description": "The new parent (the same by default).",
+            "maxLength": 10000
+          },
+          "before": {
+            "type": "string",
+            "description": "Put it before this sibling.",
+            "maxLength": 10000
+          },
+          "after": {
+            "type": "string",
+            "description": "Put it after this sibling.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.delete",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Delete an item (and, with withChildren, everything under it).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "withChildren": {
+            "type": "boolean",
+            "description": "Delete the items under it too."
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.accept",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "accept"
+        ]
+      },
+      "description": "Accept an item (the user, or a reviewer the user let accept).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "comment": {
+            "type": "string",
+            "description": "A comment for the log.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.reopen",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "reopen"
+        ]
+      },
+      "description": "Send an item back with a comment; the comment goes to its agent's chat.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "comment": {
+            "type": "string",
+            "description": "What must change.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item",
+          "comment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "item.drop",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "item",
+          "drop"
+        ]
+      },
+      "description": "Drop an item: it will not be done and leaves progress. An agent only proposes it.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "comment": {
+            "type": "string",
+            "description": "Why.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "plan.start",
+      "grant": "start",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Start a planner chat that breaks an item (or the goal) down into draft items.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item to plan.",
+            "maxLength": 10000
+          },
+          "account": {
+            "type": "string",
+            "description": "The account.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item",
+          "account"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "plan.accept",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Turn every draft under an item into todo.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "plan.discard",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Remove every draft under an item.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "plan.versions",
+      "grant": "projects",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "The draft under an item as it was after each planner turn (kept on this computer).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The planned item.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "plan.saveVersion",
+      "grant": "projects",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Keep the draft under an item as a new version, unless it is the same as the last.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The planned item.",
+            "maxLength": 10000
+          },
+          "items": {
+            "type": "array",
+            "description": "The draft: { key, title, description?, size?, criteria?: [text], after?: [title], children? }.",
+            "maxItems": 200,
+            "x-maxJson": 200000
+          }
+        },
+        "required": [
+          "item",
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "plan.dropVersion",
+      "grant": "projects",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Forget the last draft version of an item (after going back to the one before).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The planned item.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "review.start",
+      "grant": "start",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "none": "agents' work-item tools and the app in v2"
+      },
+      "description": "Start a reviewer chat on a done item, in its worktree; with mayAccept, its verdict is applied.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The item.",
+            "maxLength": 10000
+          },
+          "account": {
+            "type": "string",
+            "description": "The reviewer's account.",
+            "maxLength": 10000
+          },
+          "mayAccept": {
+            "type": "boolean",
+            "description": "Let this reviewer accept or reopen."
+          }
+        },
+        "required": [
+          "item",
+          "account"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project.commit",
+      "grant": "projects",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

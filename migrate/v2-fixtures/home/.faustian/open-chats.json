@@ -1,0 +1,12 @@
+[
+  {
+    "accountId": "claude-work",
+    "sessionId": "s1",
+    "cwd": "~/work/demo-repo",
+    "nickname": "Fixture",
+    "queued": [],
+    "links": [],
+    "autoApprove": false,
+    "draft": "half a message"
+  }
+]

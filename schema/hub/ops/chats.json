@@ -1,0 +1,1039 @@
+{
+  "$schema": "../../meta/ops.schema.json",
+  "area": "chats",
+  "x-source": "v2 extension/link/ops.js @ 824d0c7 (schema/tools/export-v2-ops.js)",
+  "$defs": {
+    "ChatSummary": {
+      "description": "One chat in chats.list (v2 allChats()). Readers ignore fields they do not know.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "window:chat"
+        },
+        "window": {
+          "type": "string"
+        },
+        "windowLabel": {
+          "type": "string"
+        },
+        "nickname": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "toolName": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "description": "starting, idle, running, permission, failed or ended."
+        },
+        "waitingPermission": {
+          "type": "boolean"
+        },
+        "autoApprove": {
+          "type": "boolean"
+        },
+        "sleeping": {
+          "type": "boolean"
+        },
+        "lastActivity": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array"
+        },
+        "startedBy": {
+          "type": "object"
+        },
+        "you": {
+          "type": "boolean"
+        },
+        "canMessage": {},
+        "starred": {
+          "type": "boolean"
+        },
+        "important": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "key",
+        "nickname",
+        "state"
+      ]
+    },
+    "CompactItem": {
+      "description": "A chat item in short text (v2 link/transcript.js compact()).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "toolKind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "../../chat-items.json#/$defs/DiffStat"
+          }
+        },
+        "input": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "options": {
+          "type": "array"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "kind"
+      ]
+    }
+  },
+  "ops": [
+    {
+      "name": "chats.list",
+      "grant": "read",
+      "tool": "list_chats",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "chats"
+        ]
+      },
+      "description": "The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat's key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died, Faustian quit), limit (the account's usage limit; resetsAt), done, ready; working and waiting while a turn runs.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "type": "string",
+            "description": "Only the chats of this window.",
+            "maxLength": 10000
+          },
+          "state": {
+            "type": "string",
+            "description": "Only chats in this state: starting, idle, running, permission, failed or ended.",
+            "maxLength": 10000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/ChatSummary"
+        }
+      }
+    },
+    {
+      "name": "chat.read",
+      "grant": "read",
+      "tool": "read_chat",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "show"
+        ]
+      },
+      "description": "A page of a chat's transcript, newest last, in short text.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key (window:chat) or its nickname.",
+            "maxLength": 10000
+          },
+          "before": {
+            "type": "integer",
+            "description": "Only items before this position (from an earlier page's nextBefore).",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many items (20 by default).",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "maxChars": {
+            "type": "integer",
+            "description": "Longest text kept per item (2000 by default).",
+            "minimum": 100,
+            "maximum": 20000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/CompactItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "nextBefore": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "null (absent) at the chat's start."
+          },
+          "permission": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      }
+    },
+    {
+      "name": "chat.send",
+      "grant": "message",
+      "tool": "send_message",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "send"
+        ]
+      },
+      "description": "Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its nickname (or the last word of it) or its key (window:chat).",
+            "maxLength": 10000
+          },
+          "text": {
+            "type": "string",
+            "description": "The message.",
+            "maxLength": 100000
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Wait for the reply (false by default)."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "How long to wait for the reply (45 by default).",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "queue": {
+            "type": "boolean",
+            "description": "Wait for the running turn to end instead of joining it.",
+            "x-cli": true
+          }
+        },
+        "required": [
+          "chat",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "nickname": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "queued": {
+            "type": "boolean"
+          },
+          "reply": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "reply.wait",
+      "grant": "message",
+      "tool": "wait_reply",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "send"
+        ]
+      },
+      "description": "Waits for the reply to a message sent earlier with send_message or start_agent.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "description": "The messageId send_message or start_agent gave.",
+            "maxLength": 10000
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "How long to wait (45 by default).",
+            "minimum": 1,
+            "maximum": 600
+          }
+        },
+        "required": [
+          "messageId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.stop",
+      "grant": "message",
+      "tool": "stop",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "stop"
+        ]
+      },
+      "description": "Stops the turn a chat is running.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its nickname or its key.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
+        ]
+      }
+    },
+    {
+      "name": "permission.answer",
+      "grant": "permissions",
+      "tool": "answer_permission",
+      "agents": false,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "allow"
+        ]
+      },
+      "description": "Answers a chat's open permission question: allow it once, or reject it. Read the chat first for the question's item and option ids.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its nickname or its key.",
+            "maxLength": 10000
+          },
+          "item": {
+            "type": "string",
+            "description": "The permission question's id (read_chat gives it).",
+            "maxLength": 10000
+          },
+          "option": {
+            "type": "string",
+            "description": "The id of an \"allow once\" or \"reject\" option of that question.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat",
+          "item",
+          "option"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "decidedBy": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chat"
+        ]
+      }
+    },
+    {
+      "name": "agent.start",
+      "grant": "start",
+      "tool": "start_agent",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "start"
+        ]
+      },
+      "description": "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account's id or label (from list_accounts).",
+            "maxLength": 10000
+          },
+          "folder": {
+            "type": "string",
+            "description": "The folder the agent works in.",
+            "maxLength": 10000
+          },
+          "prompt": {
+            "type": "string",
+            "description": "The first message.",
+            "maxLength": 100000
+          },
+          "model": {
+            "type": "string",
+            "description": "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).",
+            "maxLength": 200
+          },
+          "effort": {
+            "type": "string",
+            "description": "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option.",
+            "maxLength": 100
+          },
+          "mode": {
+            "type": "string",
+            "description": "The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking.",
+            "maxLength": 100
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Wait for the reply to the first message (false by default)."
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "How long to wait (45 by default).",
+            "minimum": 1,
+            "maximum": 600
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "Continue this earlier chat of the account instead of starting a new one.",
+            "maxLength": 200,
+            "x-cli": true
+          }
+        },
+        "required": [
+          "account",
+          "folder"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.setOption",
+      "grant": "message",
+      "tool": "set_chat_option",
+      "agents": true,
+      "since": "v2",
+      "cli": {
+        "none": "MCP tool only in v2"
+      },
+      "description": "Changes a chat's model, reasoning effort or mode, for its next turns: your own chat, or one you may message (as for stop). Give a choice value from the chat's options in list_chats (options[].choices[].value); a value it does not offer is refused with the valid ones. A mode that lets the agent act without asking is the user's choice only.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its nickname or its key.",
+            "maxLength": 10000
+          },
+          "model": {
+            "type": "string",
+            "description": "The model.",
+            "maxLength": 200
+          },
+          "effort": {
+            "type": "string",
+            "description": "The reasoning effort (thought level).",
+            "maxLength": 100
+          },
+          "mode": {
+            "type": "string",
+            "description": "The mode (such as plan or default).",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.option",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "mode"
+        ]
+      },
+      "description": "Sets a chat option (mode, model, effort) to one of its choices.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "option": {
+            "type": "string",
+            "description": "The option's id (chats.list gives them).",
+            "maxLength": 10000
+          },
+          "value": {
+            "type": "string",
+            "description": "The choice's value.",
+            "maxLength": 10000
+          },
+          "confirmed": {
+            "type": "string",
+            "description": "For an automatic mode: typed or yes.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat",
+          "option",
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.autoApprove",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "auto-approve"
+        ]
+      },
+      "description": "Turns a chat's automatic approval of permission questions on or off.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          },
+          "on": {
+            "type": "boolean",
+            "description": "On or off."
+          },
+          "confirmed": {
+            "type": "string",
+            "description": "For on: typed or yes, as for chat.option.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat",
+          "on"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.follow",
+      "grant": "read",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "follow"
+        ]
+      },
+      "description": "Follow a chat: an event for each round of its changes, until chat.unfollow or the chat closes.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key (window:chat) or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.unfollow",
+      "grant": "read",
+      "agents": true,
+      "routable": true,
+      "since": "v2",
+      "cli": {
+        "none": "no v2 command"
+      },
+      "description": "Stop following a chat.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat, as given to chat.follow.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.subscribe",
+      "grant": "read",
+      "agents": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "page",
+      "cli": {
+        "path": [
+          "chat",
+          "follow"
+        ]
+      },
+      "description": "Open a chat: its last items (light by default) and a subscription; changes then come as chat.delta events with the subscription's seq. With since, a reconnect resumes: the result has no items and the missed deltas follow, or a fresh tail with reset when they are gone (plan/05-deep §3.7).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key (window:chat) or its nickname.",
+            "maxLength": 512
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200,
+            "description": "How many of the last items (50 by default)."
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "light",
+              "full"
+            ],
+            "maxLength": 10,
+            "description": "light (default) or full."
+          },
+          "since": {
+            "type": "object",
+            "properties": {
+              "epoch": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "epoch",
+              "seq"
+            ],
+            "description": "Resume from this point."
+          },
+          "window": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1024,
+            "description": "Deltas in flight before an ack (credits)."
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "$ref": "../../chat-items.json#/$defs/ChatPage"
+      },
+      "events": [
+        "chat.delta"
+      ]
+    },
+    {
+      "name": "chat.unsubscribe",
+      "grant": "read",
+      "agents": true,
+      "since": "v3",
+      "feature": "page",
+      "cli": {
+        "none": "ends with the command (chat follow)"
+      },
+      "description": "Close a subscription from chat.subscribe.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The subscription."
+          }
+        },
+        "required": [
+          "sub"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub"
+        ]
+      }
+    },
+    {
+      "name": "chat.page",
+      "grant": "read",
+      "agents": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "page",
+      "cli": {
+        "path": [
+          "chat",
+          "show"
+        ]
+      },
+      "description": "A page of a chat's items: before n (scrolling up), after n, or around n. Idempotent.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat.",
+            "maxLength": 512
+          },
+          "before": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "after": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "around": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "100 by default."
+          },
+          "form": {
+            "type": "string",
+            "enum": [
+              "light",
+              "full"
+            ],
+            "maxLength": 10
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "$ref": "../../chat-items.json#/$defs/ChatPage"
+      }
+    },
+    {
+      "name": "chat.body",
+      "grant": "read",
+      "agents": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "page",
+      "cli": {
+        "path": [
+          "chat",
+          "body"
+        ]
+      },
+      "description": "The whole of a field a light item leaves out: a tool's output, one of its diffs, its input, or a long text; optionally a range (UTF-16 units).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat.",
+            "maxLength": 512
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The item."
+          },
+          "part": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "output, diff:<i>, input, text, or tools (a subagent's tool calls, light, as JSON)."
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          }
+        },
+        "required": [
+          "chat",
+          "n",
+          "part"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "oldText": {
+            "type": "string",
+            "description": "diff:<i> only."
+          },
+          "newText": {
+            "type": "string",
+            "description": "diff:<i> only."
+          },
+          "path": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "total"
+        ]
+      }
+    },
+    {
+      "name": "chat.reveal",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "reveal"
+        ]
+      },
+      "description": "Brings a chat's tab forward in its window.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "chat.close",
+      "grant": "control",
+      "agents": false,
+      "since": "v2",
+      "cli": {
+        "path": [
+          "close"
+        ]
+      },
+      "description": "Closes a chat as its tab's close button does: its agent ends. It stays in the Chats list, and agent.start with its sessionId continues it.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat: its key or its nickname.",
+            "maxLength": 10000
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

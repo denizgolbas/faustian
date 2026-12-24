@@ -1,0 +1,150 @@
+name: s8-claim-test
+
+# S8 spike (y92dkr), REL-0.1's claim test: three "pools" try to claim the same draft release in
+# the same second, ten times; exactly one may win each time. Then a stale claim is recovered.
+# The claim is plain GitHub API, the same from any OS, so the three pools are cheap Linux jobs
+# here; the real Mac legs use the same ci/claim.sh.
+on:
+  push:
+    tags: ["s8-claim-*"]
+
+# No third-party code runs in this workflow: only this repository's scripts and the GitHub API.
+# The jobs need a write token because the claim is an upload to a (draft) release.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/y92dkr
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the claim is an upload to a draft release
+    outputs:
+      ids: ${{ steps.s.outputs.ids }}
+      go: ${{ steps.s.outputs.go }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: s
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ids=""
+          for i in $(seq 1 10); do ids="$ids $(ci/release.sh ensure "s8-claimtest-$GITHUB_RUN_ID-$i")"; done
+          echo "ids=$ids" >>"$GITHUB_OUTPUT"
+          # Round 1 starts 150 s from now: time for all three jobs to get a runner.
+          echo "go=$(( $(date +%s) + 150 ))" >>"$GITHUB_OUTPUT"
+
+  race:
+    name: pool ${{ matrix.pool }}
+    needs: setup
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the claim is an upload to a draft release
+    strategy:
+      fail-fast: false
+      matrix:
+        pool: [arm64, intel, self]
+    env:
+      POOL: ${{ matrix.pool }}
+      IDS: ${{ needs.setup.outputs.ids }}
+      GO: ${{ needs.setup.outputs.go }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Ten simultaneous claims
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          i=0
+          for id in $IDS; do
+            at=$(( $GO + i * 20 )); i=$(( i + 1 ))
+            late=$(python3 -c 'import sys,time; d=float(sys.argv[1])-time.time(); time.sleep(max(0,d)); print(f"{max(0,-d):.3f}")' "$at")
+            t=$(python3 -c 'import time; print(f"{time.time():.3f}")')
+            result=$(ci/claim.sh try "$id" "$POOL" 2>>claim.err) || result=error
+            echo "$i $id $POOL $result fired=$t late=$late" | tee -a "race-$POOL.txt"
+          done
+          cat claim.err || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: race-${{ matrix.pool }}
+          path: spikes/y92dkr/race-*.txt
+
+  verify:
+    needs: [setup, race]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the claim is an upload to a draft release
+    env:
+      IDS: ${{ needs.setup.outputs.ids }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: race-*
+          merge-multiple: true
+          path: spikes/y92dkr/race
+      - name: Exactly one winner per round
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat race/*.txt | sort -n >all.txt
+          fail=0
+          {
+            echo "### Claim race: 3 pools x 10 rounds"
+            echo "| round | winner | losers | errors | mac.claim assets | spread of the three attempts (ms) |"
+            echo "|---:|---|---:|---:|---:|---:|"
+          } >table.md
+          i=0
+          for id in $IDS; do
+            i=$(( i + 1 ))
+            won=$(awk -v r="$i" '$1==r && $4=="won"' all.txt | wc -l | tr -d ' ')
+            lost=$(awk -v r="$i" '$1==r && $4=="lost"' all.txt | wc -l | tr -d ' ')
+            err=$(awk -v r="$i" '$1==r && $4=="error"' all.txt | wc -l | tr -d ' ')
+            who=$(awk -v r="$i" '$1==r && $4=="won" {print $3}' all.txt | tr '\n' ' ')
+            assets=$(ci/release.sh assets "$id" | grep -c "^mac.claim" || true)
+            spread=$(awk -v r="$i" '$1==r {sub("fired=","",$5); print $5}' all.txt | sort -n | awk 'NR==1{a=$1} {b=$1} END{printf "%d", (b-a)*1000}')
+            echo "| $i | $who | $lost | $err | $assets | $spread |" >>table.md
+            if [ "$won" != 1 ] || [ "$lost" != 2 ] || [ "$assets" != 1 ]; then fail=1; fi
+          done
+          cat table.md | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$fail" = 0 ] || { echo "FAIL: a round did not have exactly one winner"; exit 1; }
+          echo "PASS: exactly one winner in each of the 10 rounds"
+
+      - name: A stale claim is recovered
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -- $IDS; id="$1"
+          step() { echo "$1 -> $2 (want $3)"; echo "- $1: \`$2\`" >>"$GITHUB_STEP_SUMMARY"; [ "$2" = "$3" ] || exit 1; }
+          echo "### Stale claim recovery (round 1's winner never finished)" >>"$GITHUB_STEP_SUMMARY"
+          step "recover with a 45 min limit, claim is young" "$(ci/claim.sh recover "$id" 2700)" fresh
+          step "a new leg tries while the claim is held" "$(ci/claim.sh try "$id" late)" lost
+          sleep 20
+          step "recover with a 10 s limit, claim is now stale" "$(ci/claim.sh recover "$id" 10)" recovered
+          step "a re-dispatched leg claims again" "$(ci/claim.sh try "$id" self)" won
+          echo payload >payload.bin
+          ci/claim.sh done "$id" self payload.bin
+          step "recover after mac.done" "$(ci/claim.sh recover "$id" 10)" done
+          step "a late leg after mac.done" "$(ci/claim.sh try "$id" intel)" lost
+
+      - name: Delete the test drafts
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for id in $IDS; do gh api --method DELETE "repos/$GH_REPO/releases/$id" || true; done

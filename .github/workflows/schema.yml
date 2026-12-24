@@ -1,0 +1,83 @@
+name: schema
+
+# HUB-06 / CLI-0.2 (vs799w): schema/ is the one source of the hub protocol (plan/12 §6).
+# - `cargo xtask schema --check`: the generated Rust, JS, TS, ops.json and docs match schema/;
+#   a deliberate edit to a schema file must make it fail (checked here too).
+# - The op table still says what v2's link/ops.js says (ops-parity.test.js), against v2 at the
+#   commit the table was exported from (main of this repository).
+# - The golden cases: v2's check() for args, the generated JS, the generated TS (Node type
+#   stripping, then tsc --strict) and the Rust crate all give the same answers.
+# - The paging prototype's store (spikes/vs799w) keeps the first page within H-B1.
+# fmt and clippy for xtask and faustian-proto run in crates.yml.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "schema/**"
+      - "xtask/**"
+      - "crates/faustian-proto/**"
+      - "spikes/vs799w/**"
+      - ".cargo/config.toml"
+      - "Cargo.lock"
+      - ".github/workflows/schema.yml"
+  pull_request:
+    paths:
+      - "schema/**"
+      - "xtask/**"
+      - "crates/faustian-proto/**"
+      - "spikes/vs799w/**"
+      - ".cargo/config.toml"
+      - "Cargo.lock"
+      - ".github/workflows/schema.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # v2 (main of this repository) at the commit schema/hub/ops/*.json was exported from (x-source).
+  V2_COMMIT: 824d0c72e2be5b9f705423630369596fed6bf4ba
+
+jobs:
+  schema:
+    name: drift, v2 parity, golden cases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: v2 at the exported commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.V2_COMMIT }}
+          path: v2
+          sparse-checkout: extension
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: schema
+      - name: generated files match schema/ (cargo xtask schema --check)
+        run: cargo xtask schema --check
+      - name: an edit to schema/ without regenerating is caught
+        run: |
+          sed -i 's/"description": "A page of a chat/"description": "Drift: a page of a chat/' schema/hub/ops/chats.json
+          if cargo xtask schema --check; then echo "drift was not caught"; exit 1; fi
+          git checkout -- schema/hub/ops/chats.json
+          cargo xtask schema --check
+      - name: the op table is v2's (CLI-0.2)
+        run: FAUSTIAN_V2="$PWD/v2/extension" node --test schema/tools/ops-parity.test.js
+      - name: golden cases match v2 check() and are up to date
+        run: node schema/tools/golden.js --check v2/extension
+      - name: golden cases, generated JS and TS
+        run: node --test schema/tools/golden-ts.test.mjs
+      - name: golden cases, Rust (faustian-proto)
+        run: cargo test --locked -p faustian-proto
+      - name: paging prototype store on a chat of the real one's shape (HUB-04, H-B1)
+        run: node --test spikes/vs799w/paging/store.test.js
+      - name: the generated TS type-checks (tsc --strict)
+        run: npx -y -p typescript@5.9.3 tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler schema/gen/protocol.ts

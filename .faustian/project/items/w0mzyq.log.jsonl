@@ -1,2 +1,4 @@
 {"at":"2026-12-24T11:49:04Z","by":"agent Planlayıcı","kind":"created","draft":true}
 {"at":"2026-12-24T17:09:36Z","by":"agent Sinsi Tahsin","kind":"status","to":"running","note":"Kayıkçı Nuri başlattı; worktree .worktrees/w0mzyq"}
+{"at":"2026-12-24T17:51:09Z","by":"agent Sinsi Tahsin","kind":"progress","note":"PR #132 açıldı. Kâhin kümesi betikle çıkarıldı: 29 dosya. --hub=node yerelde macOS 29/29 (1171 kontrol), CI Linux 29/29 (1169); macOS/Windows CI kuyrukta. Kutu 2, 4, 5 işaretlendi. Kutu 3 kısmi: yalnız kripto vektörleri."}
+{"at":"2026-12-24T19:02:36Z","by":"agent Sinsi Tahsin","kind":"status","to":"toReview","note":"PR #132. --hub=node CI: Windows 29/29 (1165 kontrol), Linux 29/29 (1169); macOS CI runner kuyruğunda, yerel macOS 29/29 (1171). Kutu 1, macOS CI yeşil olunca işaretlenecek. Kutu 3 kısmi: kripto vektörleri iki tarafta (Rust 6 test, Node 291/291); kalan 28 birim test units.json listesinde, 2mwct1 ile."}

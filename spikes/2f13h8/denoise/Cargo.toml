@@ -1,0 +1,13 @@
+[package]
+name = "s16-denoise"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "S16 spike: RNNoise (nnnoiseless) on 16 kHz WAV files, with timing"
+
+[dependencies]
+nnnoiseless = { version = "0.5", default-features = false }
+hound = "3.5"
+
+[workspace]

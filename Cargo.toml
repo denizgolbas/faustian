@@ -1,8 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "xtask"]
 # Stand-alone on purpose: hub/item-run/differ.js runs its example from the crate's own target/.
-exclude = ["crates/faustian-item-run"]
+# Spike crate (S17): own lock file and profiles; production faustian-net (BAG-22) joins the workspace.
+exclude = ["crates/faustian-item-run", "crates/faustian-net"]
 
 [workspace.package]
 edition = "2024"

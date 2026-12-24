@@ -3,14 +3,15 @@ id: vpqs1k
 parent: nyy0ch
 order: "y"
 title: "kod_text: fragment ağacı, Anchor, yazar etiketli işlemler, Lamport saati"
-status: todo
+status: running
 flags: [p0, editor, fable]
 blockedBy: [6gk242]
 createdBy: agent Planlayıcı
-draft: true
+owner: agent Keşkekçi Ahmet
+pr: https://github.com/denizgolbas/faustian/pull/138
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T18:34:04Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto

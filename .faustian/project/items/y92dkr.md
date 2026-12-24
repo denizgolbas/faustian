@@ -3,15 +3,15 @@ id: y92dkr
 parent: 37fmyg
 order: qq
 title: "Deneme S8: imzalı yayın hattı"
-status: reopened
+status: done
 pr: https://github.com/denizgolbas/faustian/pull/118
-owner: agent y92dkr-s8
+owner: agent Sonnet 5.5 (devralan)
 flags: [p0, release, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T17:16:51Z
-rev: 11
-account: claude-ravenboard
+updated: 2026-12-24T17:39:04Z
+rev: 14
+account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
 model: opus
@@ -45,7 +45,7 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [x] Altı yapıt temiz makinelerde kuruluyor ve açılıyor
+- [ ] Altı yapıt temiz makinelerde kuruluyor ve açılıyor (kanıt depoda yok: eski özel depodaki koşu numaralarına dayanıyor; RAPOR §3.1/§7)
 - [x] MSIX WACK testini geçti
 - [x] Sürüm derleme süresi ölçüldü
 - [x] T-0.7: her paket için kurulum duman testi betiği ve WACK çalıştırması var

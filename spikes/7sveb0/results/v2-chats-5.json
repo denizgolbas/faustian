@@ -1,0 +1,85 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "chats-5",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798126594,
+  "metrics": [
+    {
+      "id": "editor_mem_mb",
+      "budget": "B14",
+      "unit": "MB",
+      "n": 1,
+      "p50": 702.405158996582,
+      "p95": 702.405158996582,
+      "max": 702.405158996582,
+      "samples": [
+        702.405
+      ],
+      "gate": 400,
+      "pass": false
+    },
+    {
+      "id": "tree_mem_mb",
+      "budget": "B15",
+      "unit": "MB",
+      "n": 1,
+      "p50": 829.1813125610352,
+      "p95": 829.1813125610352,
+      "max": 829.1813125610352,
+      "samples": [
+        829.181
+      ],
+      "gate": 2300,
+      "pass": true
+    },
+    {
+      "id": "agents_mem_mb",
+      "budget": "",
+      "unit": "MB",
+      "n": 1,
+      "p50": 126.77615356445312,
+      "p95": 126.77615356445312,
+      "max": 126.77615356445312,
+      "samples": [
+        126.776
+      ]
+    },
+    {
+      "id": "procs",
+      "budget": "",
+      "unit": "count",
+      "n": 1,
+      "p50": 21,
+      "p95": 21,
+      "max": 21,
+      "samples": [
+        21
+      ]
+    },
+    {
+      "id": "chats_open",
+      "budget": "",
+      "unit": "count",
+      "n": 1,
+      "p50": 5,
+      "p95": 5,
+      "max": 5,
+      "samples": [
+        5
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "5 chats on the stand-in agent with STUB_AGENT_MCP=1 (each starts its MCP servers, as Claude Code does); 30 s after the last start",
+    "editor-owned = the whole tree minus the stub agent processes; B15 here counts stub agents (Node), not real claude CLI + adapter (~5 × 0.36 GB more)"
+  ]
+}
