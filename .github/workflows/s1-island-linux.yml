@@ -4,7 +4,7 @@ name: s1-island-linux
 # XWayland, under GNOME's and KDE's window managers and compositors (all headless).
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", ".github/workflows/s1-island-linux.yml"]
   pull_request:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-island-linux/**", ".github/workflows/s1-island-linux.yml"]
