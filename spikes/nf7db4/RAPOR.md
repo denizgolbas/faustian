@@ -80,14 +80,33 @@ Gerçek GitHub koşucularında (x64: `windows-2025`; arm64: `windows-11-arm`):
 - `test.js`: 18 denetim (Windows'ta 17: kip denetimleri yerine `icacls`): çerez boyu ve kipi, doğru MAC kabul, yanlış çerez, eksik çerez, `auth`'tan önce `call`, başka istemci adına bağlı MAC, tekrar oynatılan MAC, her seferinde yeni nonce, çerez yenilenmesi, denetim kaydında sır yok. macOS, Linux, Windows x64, Windows arm64: hepsi geçti. Windows'ta `icacls local.cookie` yalnızca koşucu kullanıcısını (F) gösteriyor.
 - **Boru kapma:** CLI-0.4'teki `wrong-owner` testi.
 
+## Şemada gerekenler (needed in schema)
+
+Rust istemci çıkış kodlarını, hata sözcüklerini ve op adlarını `faustian-proto`'dan (#140) alıyor; `schema/` bu PR'da değiştirilmedi. Şemada olmayan, istemcide `cli/src/codes.rs` içinde adlı duran şeyler:
+
+- **`welcome.nonce` ve `auth{mac}` iletileri** (CLI-0.5) ve `bye{code:"unauthenticated"}`; `bye` için kod değerleri.
+- **`not-running`, çıkış 3:** hub yokken istemcinin kendi durumu; şemada bir `ErrorCode` değil (`DRAINING` de 3 verir ama başka anlamda). `status` bu durumda hata değil `{"v":1,"running":false}` ve çıkış 3 yazıyor.
+- **`not-allowed` sözcüğü:** v2'nin REFUSED karşılığı `not-allowed`; şemadaki sözcük `refused`. Çıkış aynı (5). v2 uyumluluğu mu, şemadaki ad mı kalacak, karar gerekir. Derlemin ve parite denetiminin dayandığı v2 çıktısı `not-allowed`.
+- **`wrong-owner` (çıkış 5):** istemcinin başkasının borusunu reddetmesi; istemci içi, `REFUSED`'ın çıkışını kullanıyor.
+- İletişim kuralı sürümü (`protocol`) şemada 4, `MIN_PROTOCOL` 3; istemci `welcome.protocol`'ü şimdilik denetlemiyor.
+
 ## Kapsam dışı / yapılmadı
 
 - Gerçek v2 hub'ına yama yapılmadı; `link-auth.js`'in girmesi gereken yer `remote/hub.js` içindeki `join()` (≈ satır 1060). Üretim hub'ında entegrasyon bir sonraki iş.
 - Windows'ta hub'ın boru DACL'ini kendisinin kurması (yalnızca sahibi bağlanabilsin) bu işte yok; hub Node olduğu için yalnızca çerez ACL'i denendi, boru sahipliğini istemci denetliyor.
-- Unix'te eş kimliği denetimi (`SO_PEERCRED` / `getpeereid`) yok. Çerez ve 0700 klasör o işi görüyor; denetim ayrı bir iş olabilir.
+- Unix'te eş kimliği denetimi (`SO_PEERCRED` / `getpeereid`) yok. Yolu koruyan şey 0700 `~/.faustian` klasörü ve çerez; ama MAC hub'ı doğrulamıyor.
 - Rust CLI yalnızca `status`, `chats`, `--version`; `follow`, `send --wait` vb. ve `--machine` yok.
 - Windows'ta Node SEA hub'ı denenmedi (Node hub kullanıldı); SEA macOS ve Linux'ta denendi.
 - Süre ölçümü macOS için yerel, makine yüklüyken değişken; kayıtlı olan sakin koşu. Windows ve Linux sayıları paylaşımlı koşucudan.
+
+## Üretim için gerekenler (for production)
+
+1. Hub'a `link-auth.js`'in girmesi (`remote/hub.js` `join()`) ve çerezin her başlangıçta yenilenmesi.
+2. **Unix eş kimliği denetimi** (`getpeereid` / `SO_PEERCRED`): hub, bağlananın aynı kullanıcı olduğunu soketten doğrulamalı; istemci de karşıdaki hub'ın aynı kullanıcıya ait olduğunu doğrulamalı.
+3. **İstemcinin hub'ı doğrulaması:** MAC yalnızca istemciyi kanıtlar. Soket adını önceden yaratabilen bir süreç gerçek hub'ın nonce'unu iletebilir. Windows'ta boru sahibi denetimi bunu kapatıyor; Unix'te karşılığı eş kimliği denetimi (yukarıdaki madde) ve hub'ın kendini tanıtması.
+4. Hub'ın Windows boru DACL'ini kendisinin kurması.
+5. Test kancaları (`FAUSTIAN_TEST_*`) yalnızca `--features test-hooks` derlemesinde var; üretim derlemesi onları hiç içermiyor (cookie testi bunu denetliyor).
+6. Windows CI adımları `continue-on-error`; ürün CI'ında en azından parite ve çerez adımları işi kırmalı.
 
 ## Başka işlere not
 
