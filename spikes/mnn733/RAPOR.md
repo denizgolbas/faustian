@@ -12,8 +12,8 @@ ve `spikes/s4/fuzz`. İki PR hâlinde teslim edilir; bu dosya ikisini de kapsar.
 
 | Ölçüt | Sonuç |
 |---|---|
-| ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Yerelde yeşil** (macOS arm64, sürüm derlemesi, özellik başına 10.000 durum). CI sonucu §6'da |
-| ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | Model testi ve hedef var. **10 dakika yerelde koşuldu, çökme yok** (macOS arm64, 445.559 koşu). Corpus depoda (88 girdi). PR hattı ve CI'daki 10 dakika §6'da |
+| ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI işi kuyrukta kaldı (§6) |
+| ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Karşılandı.** Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (51.332 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
 | ED-S4-06, ED-S4-12 | İkinci PR |
 
 T-0.3'ün ikinci yarısı ("04 §8 listesinin sayıları") bu maddenin işi değil: ED-S4-11 (jb9f44).
@@ -227,4 +227,25 @@ işletim sisteminde koşar.
 
 ## 6. CI ve yerel koşular
 
-(PR açılınca doldurulacak.)
+Hepsi GitHub'ın ücretsiz barındırdığı koşucular; referans makine yok. Commit `050111e`, PR #146 (PR koşuları bu
+commit'in `v3` ile birleşimini, elle başlatılan koşu commit'in kendisini dener).
+
+| Koşu | Ne | Ubuntu 24.04 (x86_64) | Windows 2025 (x86_64) | macOS 15 (arm64) |
+|---|---|---|---|---|
+| [51666555565](https://github.com/denizgolbas/faustian/actions/runs/51666555565) (`s4-kod-undo`, PR) | Geri alma testleri, sürüm, özellik başına 10.000 durum (27 test) | yeşil, 28,8 sn | yeşil, 36,6 sn | **koşmadı** (iş kuyrukta kaldı) |
+| aynı | Corpus (88 girdi) + 75.000 uydurma girdi, kararlı Rust | yeşil | yeşil | koşmadı |
+| aynı | Fuzz 60 sn (PR hattı), nightly | **çökme yok**, 8.049 koşu, 1.087 yeni girdi | — (hedef yalnız Linux'ta koşar) | — |
+| [51667734822](https://github.com/denizgolbas/faustian/actions/runs/51667734822) (`s4-kod-undo`, elle, `seconds=600`) | Fuzz 10 dakika, nightly | **çökme yok**, 51.332 koşu, 1.814 yeni girdi | — | — |
+| [51666555607](https://github.com/denizgolbas/faustian/actions/runs/51666555607) (`s4-kod`) | Derleme, hata ayıklama testleri (corpus dahil), fmt, clippy, cargo-deny | yeşil | yeşil | koşmadı |
+| [51666555513](https://github.com/denizgolbas/faustian/actions/runs/51666555513) (`s4-kod-text`) | Bütün `kod_text` testleri sürümde ×20 | yeşil | yeşil | koşmadı |
+
+Ham özetler: `logs/ci-51666555565-050111e/`, `logs/ci-51667734822-050111e/`.
+
+- macOS için tek kanıt yerel koşulardır (Apple M5, macOS arm64): geri alma testleri 10.000 durumla yeşil
+  (`logs/local-undo-release.txt`), fuzz 10 dakika çökmesiz (`logs/local-fuzz-10min.txt`). macOS CI işleri bu raporun
+  yazıldığı anda hâlâ kuyruktaydı; yeşil diye yazılmadı.
+- İlk PR koşusunda fuzz işi 25 saniyede **kırmızıydı**: hazır `cargo-fuzz` ikilisi musl için derlenmiş, varsayılan
+  hedefi de musl alıyor, sanitizer orada bağlanmıyor. İş artık `--target x86_64-unknown-linux-gnu` veriyor
+  (commit `050111e`). Nightly ve `cargo-fuzz` ücretsiz koşucuda çalışıyor.
+- CI'daki fuzz hızı yerelden düşük (85 koşu/sn'ye karşı 741): koşucu 4 çekirdekli ve hedef her girdide tamponun bütün
+  değişmezlerini denetliyor. Çökme aramak için yeterli; hız ölçütü değil.
