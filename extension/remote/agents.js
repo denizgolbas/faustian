@@ -561,7 +561,10 @@ function create(hub) {
         // so a call already on its way is answered "not connected", not "Faustian is not running".
         for (const c of [...clients]) {
           if (!c.token || hashOf(c.token) !== record.hash) { continue; }
-          try { c.conn.end(JSON.stringify({ t: 'bye', code: 'NOT_CONNECTED', error: NOT_CONNECTED }) + '\n'); } catch { /* gone */ }
+          const bye = () => { try { c.conn.end(JSON.stringify({ t: 'bye', code: 'NOT_CONNECTED', error: NOT_CONNECTED }) + '\n'); } catch { /* gone */ } };
+          // An MCP session the hub runs for it (hub.js mcpServe): its calls end as they would on the
+          // closed connection, and their answers go out before the bye.
+          if (c.mcp) { c.mcp.abort('NOT_CONNECTED', NOT_CONNECTED); setImmediate(bye); } else { bye(); }
           setTimeout(() => c.conn.destroy(), 1000).unref();
         }
         log('mcp client removed', { client: record.id, name: record.name });

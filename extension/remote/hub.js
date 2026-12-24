@@ -21,6 +21,8 @@ const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
+// The MCP protocol run for the chats' thin servers (mcpServe), loaded with the hub, never at a call.
+const mcpProtocol = require('../mcp-server/protocol');
 const platform = require('../platform');
 const agents = require('./agents');
 const { compact } = require('../link/transcript');
@@ -50,7 +52,7 @@ const PROTOCOL = 3;
  * The services this hub runs, told to every window: a window replaces a hub that lacks one it
  * needs, so a feature can be added without raising the protocol (see remote/client.js).
  */
-const FEATURES = ['mcp', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
+const FEATURES = ['mcp', 'mcpServe', 'projects', 'devices', 'docker', 'previews', 'jobs', 'machines'];
 /**
  * When this hub's code was written to disk, told to every window. The hub outlives the windows, so
  * after the app is updated it still runs the code it was started with; a window from a newer build
@@ -868,7 +870,7 @@ function join(conn, m) {
   if (m.role === 'client') {
     // The token (a chat's, or an outside client's) is kept in memory only and never logged. `chat`
     // is the chat a process runs in (FAUSTIAN_CHAT, set for agents): it gets no more than that chat.
-    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [], follows: new Set(), token: typeof m.token === 'string' ? m.token.slice(0, 200) : '', chatMark: typeof m.chat === 'string' ? m.chat.slice(0, 200) : '' };
+    const client = { conn, id: crypto.randomBytes(4).toString('hex'), name: String((m.client && m.client.name) || 'client').slice(0, 60), calls: [], follows: new Set(), token: typeof m.token === 'string' ? m.token.slice(0, 200) : '', chatMark: typeof m.chat === 'string' ? m.chat.slice(0, 200) : '', mcpHello: m.mcp && typeof m.mcp === 'object' ? m.mcp : null };
     clients.add(client);
     clearTimeout(idleTimer);
     log('client connected', { client: client.id, name: client.name });
@@ -890,28 +892,41 @@ function toClient(client, msg) { try { client.conn.write(JSON.stringify(msg) + '
 /** What the caller may do: an agent's, an outside client's or the user's terminal's grants (see remote/agents.js). */
 function grantsOf(client) { return mcpHub.who(client).grants; }
 
+/** A client's message that threw: logged, and a request with an id is answered, so nothing waits on it. */
+function clientMessageFailed(client, m, err) {
+  log('client message failed', { client: client.id, t: String(m && m.t).slice(0, 20), error: String(err && err.message).slice(0, 200) });
+  if (m && m.t === 'call') { toClient(client, { t: 'result', id: m.id, ok: false, error: `failed: ${err && err.message}` }); return; }
+  const id = m && m.t === 'mcp' && m.m && typeof m.m === 'object' ? m.m.id : undefined;
+  if (id !== undefined && id !== null) { toClient(client, { t: 'mcp', m: { jsonrpc: '2.0', id, error: { code: -32603, message: String(err && err.message) } } }); }
+}
+
 async function onClientMessage(client, m) {
+  if (m.t === 'mcp') { mcpServe(client, m.m); return; }
   if (m.t !== 'call') { return; }
-  const result = (data) => toClient(client, { ...data, t: 'result', id: m.id });
-  const op = ops.byName[m.op];
-  if (!op) { result({ ok: false, error: `unknown operation: ${m.op}` }); return; }
+  toClient(client, { ...await callFor(client, m.op, m.args), t: 'result', id: m.id });
+}
+
+/** A Link call of a client, through every rule a call on its socket goes through: the answer `{ok, data, error, code}`. */
+async function callFor(client, name, rawArgs) {
+  const op = ops.byName[name];
+  if (!op) { return { ok: false, error: `unknown operation: ${name}` }; }
   const caller = mcpHub.who(client);
   const no = mcpHub.refusal(caller, op);
-  if (no) { log('refused', { caller: caller.kind === 'client' ? caller.record.name : caller.label, op: op.name, why: no.slice(0, 80) }); result({ ok: false, error: no, code: caller.kind === 'unknown' ? 'NOT_CONNECTED' : 'REFUSED' }); return; }
+  if (no) { log('refused', { caller: caller.kind === 'client' ? caller.record.name : caller.label, op: op.name, why: no.slice(0, 80) }); return { ok: false, error: no, code: caller.kind === 'unknown' ? 'NOT_CONNECTED' : 'REFUSED' }; }
   mcpHub.seen(caller);
   // At most 30 calls in 10 seconds from one client, as for phones; 120 from the user's own
   // terminal (the faustian command), whose scripts read many chats at once (docs/plans/faustian-cli.md).
   const now = Date.now();
   client.calls = client.calls.filter((x) => now - x < 10000);
-  if (client.calls.length >= (caller.kind === 'terminal' ? 120 : 30)) { result({ ok: false, error: 'too many requests' }); return; }
+  if (client.calls.length >= (caller.kind === 'terminal' ? 120 : 30)) { return { ok: false, error: 'too many requests' }; }
   client.calls.push(now);
-  const args = m.args && typeof m.args === 'object' ? m.args : {};
+  const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
   // For another computer (`machine`, or a chat handle with a computer's prefix): its hub answers.
   const routed = peers.route(client, caller, op.name, args);
-  if (routed) { const answer = await routed.catch((err) => ({ ok: false, error: err.message })); result(answer); return; }
+  if (routed) { return routed.catch((err) => ({ ok: false, error: err.message })); }
   delete args.machine;
   const problem = ops.check(op, args);
-  if (problem) { result({ ok: false, error: problem }); return; }
+  if (problem) { return { ok: false, error: problem }; }
   let answer;
   try {
     answer = await runOp(client, op.name, args, caller);
@@ -920,7 +935,38 @@ async function onClientMessage(client, m) {
   }
   // Every call of an agent or an outside client: who, what, which chat, how it went; never the text.
   if (caller.kind !== 'local' && op.name !== 'whoami') { log('call', { caller: caller.kind === 'client' ? caller.record.name : caller.label, op: op.name, ...(args.chat ? { chat: String(args.chat).slice(0, 60) } : {}), ok: !!answer.ok }); }
-  result(answer);
+  return answer;
+}
+
+/**
+ * The MCP protocol for the thin stdio server each agent starts (mcp-server/server.js): one session
+ * per connection, run here so the ops table is loaded once for every chat. Its tool calls are this
+ * connection's Link calls (callFor), so the hub sees the same caller, token and limits as when the
+ * server called over its own connection; its answers are used as they are and written once.
+ */
+function mcpServe(client, msg) {
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { return; }
+  if (!client.mcp) {
+    const hello = client.mcpHello || {};
+    const agent = !!hello.agent;
+    client.mcp = mcpProtocol.session({
+      agent,
+      hasToken: !!client.token,
+      ...(typeof hello.version === 'string' && hello.version ? { version: hello.version.slice(0, 40) } : {}),
+      named: (name) => { if (!agent) { client.name = `faustian-mcp (${name})`; } },
+      call: (op, args, { timeout } = {}) => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Object.assign(new Error(`${op}: no answer in time`), { code: 'TIMEOUT' })), timeout || 60000);
+        // A shallow copy: callFor takes `machine` out of the arguments, and nothing else changes them.
+        // The answer is used as it is (a chat read can be megabytes; the hub is shared by every chat).
+        callFor(client, op, { ...(args || {}) }).then((answer) => {
+          clearTimeout(timer);
+          if (answer.ok) { resolve(answer.data); } else { reject(Object.assign(new Error(answer.error || 'failed'), { code: answer.code || 'REFUSED' })); }
+        }, (err) => { clearTimeout(timer); reject(err); });
+      }),
+    });
+    if (hello.init && typeof hello.init === 'object') { client.mcp.restore(hello.init); }
+  }
+  client.mcp.handle(msg).then((answer) => { if (answer) { toClient(client, { t: 'mcp', m: answer }); } });
 }
 
 /** Runs a Link operation for a caller; windows answer what only they know. */
@@ -1132,7 +1178,7 @@ function startSocket() {
       try {
         if (!peer) { peer = join(conn, m); }
         if (peer && peer.kind === 'window') { onWindowMessage(peer.win, m); }
-        if (peer && peer.kind === 'client') { onClientMessage(peer.client, m); }
+        if (peer && peer.kind === 'client') { const client = peer.client; onClientMessage(client, m).catch((err) => clientMessageFailed(client, m, err)); }
       } catch (err) { log('socket message failed', { error: err.message }); }
     }, 64 * 1024 * 1024);
     conn.on('data', (chunk) => { if (!read(chunk)) { conn.destroy(); } });

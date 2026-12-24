@@ -25,7 +25,7 @@
 // With STUB_AGENT_RESUME=1 it can also continue a chat (session/resume, and session/load, which
 // plays back a few messages; a chat id `stub-long-N` plays back N items of a long chat), as
 // Claude Code does when a sleeping chat wakes. With STUB_AGENT_MCP=1 it starts the stdio MCP servers
-// it is given, as a child process each, as Claude Code does.
+// it is given, as a child process each, and initializes each and lists its tools, as Claude Code does, then calls list_chats once.
 // With STUB_AGENT_FAIL_FILE set, session/resume and session/load fail while that file exists (a
 // chat that cannot be woken); STUB_AGENT_RESUME_DELAY delays their answer by that many ms.
 // It logs what it saw (its pid, the system note, prompts, permission answers) as JSON lines to
@@ -178,10 +178,32 @@ function startServers(list) {
     if (!srv.command) { continue; }
     const env = { ...process.env };
     for (const e of srv.env || []) { env[e.name] = e.value; }
-    const child = spawn(srv.command, srv.args || [], { env, stdio: ['pipe', 'ignore', 'ignore'] });
+    const child = spawn(srv.command, srv.args || [], { env, stdio: ['pipe', 'pipe', 'ignore'] });
     child.on('error', () => {});
     children.push(child);
     log('mcp started', { name: srv.name, child: child.pid });
+    // As Claude Code does: initialize, then list the tools; the names go to the log, and list_chats
+    // tells which chat the server takes this agent for.
+    let buffer = '';
+    child.stdout.on('data', (d) => {
+      buffer += d;
+      let at;
+      while ((at = buffer.indexOf('\n')) >= 0) {
+        let m;
+        try { m = JSON.parse(buffer.slice(0, at)); } catch { m = null; }
+        buffer = buffer.slice(at + 1);
+        if (m && m.id === 2 && m.result) {
+          log('mcp tools', { name: srv.name, child: child.pid, tools: (m.result.tools || []).map((t) => t.name) });
+          if (m.result.tools.some((t) => t.name === 'list_chats')) { send({ id: 3, method: 'tools/call', params: { name: 'list_chats', arguments: {} } }); }
+        }
+        // Which chat the server says this agent is (`you`), so a test sees each chat call as itself.
+        if (m && m.id === 3 && m.result) { const chats = (m.result.structuredContent || {}).chats || []; log('mcp you', { name: srv.name, child: child.pid, you: (chats.find((c) => c.you) || {}).nickname || '', error: m.result.isError ? m.result.content[0].text : '' }); }
+      }
+    });
+    const send = (m) => { try { child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n'); } catch { /* gone */ } };
+    send({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'stub-agent', version: '1' } } });
+    send({ method: 'notifications/initialized' });
+    send({ id: 2, method: 'tools/list', params: {} });
   }
 }
 
