@@ -5,12 +5,12 @@ order: xw
 owner: agent Fable (kvwprf)
 pr: https://github.com/denizgolbas/faustian-v3/pull/7
 title: "Test T-0.5: sahte ajanın senaryo dili"
-status: toReview
+status: accepted
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T15:01:37Z
-rev: 9
+updated: 2026-12-24T15:49:00Z
+rev: 10
 account: claude-ravenboard
 effort: medium
 mode: auto
