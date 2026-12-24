@@ -111,6 +111,7 @@ class DockerService extends EventEmitter {
 
   readState() { try { return JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) || {}; } catch { return {}; } }
   writeState(value) {
+    if (!require('../ownerguard').allow('docker')) { return; }
     fs.mkdirSync(path.dirname(this.stateFile), { recursive: true, mode: 0o700 });
     fs.writeFileSync(this.stateFile, JSON.stringify(value, null, 2), { mode: 0o600 });
   }

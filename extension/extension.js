@@ -40,6 +40,10 @@ const agentmarks = require('./agentmarks');
 const updates = require('./updates');
 const names = require('./names');
 const platform = require('./platform');
+const accountRoots = require('./accountroots');
+const ownerGuard = require('./ownerguard');
+const notices = require('./notices');
+const exporter = require('./exporter');
 const workitems = require('./workitems/window');
 const balance = require('./balance');
 const procs = require('./resources/procs');
@@ -89,6 +93,7 @@ function hiddenDefaults() {
 }
 
 function setHidden(tool, hidden) {
+  if (!ownerGuard.allow('accounts')) { return; }
   const list = hiddenDefaults().filter((x) => x !== tool);
   if (hidden) { list.push(tool); }
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
@@ -156,7 +161,7 @@ function loadAccounts() {
   try { accounts = JSON.parse(fs.readFileSync(ACCOUNTS_FILE, 'utf8')); } catch { /* no accounts file yet */ }
   let added = false;
   for (const account of accounts) {
-    if (moveToOwnFolder(account)) { movedCards.push(account); added = true; }
+    if (!ownerGuard.blocked()) { if (moveToOwnFolder(account)) { movedCards.push(account); added = true; } }
   }
   const hidden = hiddenDefaults();
   for (const [id, tool] of Object.entries(TOOLS)) {
@@ -173,11 +178,12 @@ function loadAccounts() {
     account.color = !taken.has(TOOL_COLORS[account.tool]) ? TOOL_COLORS[account.tool] : ACCOUNT_COLORS.find((c) => !taken.has(c)) || TOOL_COLORS[account.tool];
     added = true;
   }
-  if (added) { saveAccounts(accounts); }
+  if (added) { saveAccounts(accounts, { quiet: true }); }
   return accounts;
 }
 
-function saveAccounts(accounts) {
+function saveAccounts(accounts, how) {
+  if (!ownerGuard.allow('accounts', how)) { return; }
   fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(accounts, null, 2), { mode: 0o600 });
 }
@@ -193,6 +199,7 @@ function slug(text) {
  * the tool's sign-in command in the editor's terminal (the sign-in itself happens in the browser).
  */
 async function addAccount(preset) {
+  if (!ownerGuard.allow('accounts', { always: true })) { return; }
   // The shell's Accounts page names the tool (its "Hesap ekle" tiles); the list asks otherwise.
   const tool = typeof preset === 'string' && TOOLS[preset] ? { label: TOOLS[preset].name, id: preset } : await vscode.window.showQuickPick(Object.entries(TOOLS).map(([id, def]) => ({ label: def.name, id, ...(def.via ? { description: t('viaTool', TOOLS[def.via].name) } : {}) })), { placeHolder: t('pickTool') });
   if (!tool) { return; }
@@ -1493,6 +1500,29 @@ async function exportReport(m) {
 /** Today as YYYY-MM-DD, for file names. */
 const today = () => report.dayKey(new Date());
 
+/**
+ * "Try Faustian 3": writes a snapshot of Faustian's own files into ~/.faustian/export/<time>/ for
+ * the importer of Faustian 3 (exporter.js). The open chats are written first. The tunnel token and mcp.json (which can
+ * carry keys) are included only when the user says yes here, in a window of this editor, whoever asked.
+ * @returns {Promise<{dir: string, files: number, bytes: number, secrets: string}>}
+ */
+async function exportForV3(context) {
+  const done = await exporter.make({
+    dataDir: DATA_DIR,
+    version: context.extension.packageJSON.version,
+    flush: () => { clearTimeout(openSaveTimer); openSaveTimer = null; if (chatsBack) { writeOpenChats(); } },
+    token: () => remote.namedToken(),
+    consent: async (what) => {
+      const yes = t('exportSecretsYes');
+      const named = [what.token ? t('exportSecretsToken') : '', what.mcp ? t('exportSecretsMcp') : ''].filter(Boolean).join(' · ');
+      return (await vscode.window.showWarningMessage(t('exportSecretsAsk', named), { modal: true, detail: t('exportSecretsDetail') }, yes)) === yes;
+    },
+  });
+  log('export for Faustian 3', { dir: done.dir, files: done.files, bytes: done.bytes, secrets: done.secrets });
+  vscode.window.showInformationMessage(t('exportDone', done.files, done.dir), t('rpReveal')).then((pick) => { if (pick === t('rpReveal')) { vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(done.dir)); } }, () => {});
+  return { dir: done.dir, files: done.files, bytes: done.bytes, secrets: done.secrets };
+}
+
 /** Saves a backup of Faustian's data (token log, chat topics, account cards, logos) where the user chooses. */
 async function backupData(context) {
   const downloads = path.join(HOME, 'Downloads');
@@ -1517,6 +1547,7 @@ async function backupData(context) {
  * data is backed up first, into ~/.faustian/backups.
  */
 async function restoreData(context) {
+  if (!ownerGuard.allow('restore', { always: true })) { return; }
   const picked = await vscode.window.showOpenDialog({ canSelectMany: false, filters: { [t('bkFilter')]: ['zip'] }, openLabel: t('bkRestoreDo') });
   if (!picked || !picked[0]) { return; }
   let bytes, preview;
@@ -1546,6 +1577,17 @@ async function restoreData(context) {
   } catch (err) {
     vscode.window.showErrorMessage(t('bkFailed', err.message));
   }
+}
+
+/** Shows what the runners left in notices.js, once: the results of job runs that were not recorded. */
+function showNotices() {
+  let found = [];
+  try { found = notices.take(DATA_DIR); } catch { return; }
+  const runs = found.filter((n) => n.kind === 'jobRunNotRecorded');
+  if (!runs.length) { return; }
+  const names = [...new Set(runs.map((n) => `${n.name || n.job} (${n.outcome || '?'})`))].join(', ');
+  log('job runs not recorded', { count: runs.length });
+  vscode.window.showWarningMessage(t('noticeRunsNotRecorded', runs.length, names));
 }
 
 /** A day heading for a moment: today, yesterday, this week or earlier. */
@@ -1679,6 +1721,7 @@ async function setAccountGroup(account) {
  * when it lives inside Faustian's data directory) is moved to the trash, so it can be restored.
  */
 async function removeAccount(account) {
+  if (!ownerGuard.allow('accounts', { always: true })) { return; }
   if ([...open.values()].some((o) => o.session.account.id === account.id)) {
     vscode.window.showWarningMessage(t('removeBusy'));
     return;
@@ -1690,8 +1733,7 @@ async function removeAccount(account) {
   if (account.isDefault) { setHidden(account.tool, true); }
   saveAccounts(loadAccounts().filter((a) => a.id !== account.id));
   statuses.delete(account.id);
-  const own = path.join(DATA_DIR, 'accounts') + path.sep;
-  if (!account.isDefault && account.directory.startsWith(own) && fs.existsSync(account.directory)) {
+  if (!account.isDefault && accountRoots.inRoots(account.directory, HOME) && fs.existsSync(account.directory)) {
     try { await vscode.workspace.fs.delete(vscode.Uri.file(account.directory), { recursive: true, useTrash: true }); } catch { /* the entry is gone from the list either way */ }
   }
   if (panels) { panels.accounts.refresh(); }
@@ -1704,6 +1746,7 @@ async function removeAccount(account) {
  * signed in would otherwise approve with whatever account it has open.
  */
 async function signIn(account) {
+  if (!ownerGuard.allow('signIn', { always: true })) { return; }
   // The sign-in page opens in the account's own browser profile (see browser.js), never in the
   // everyday browser, which would approve with whatever account is open there.
   const BROWSER = browser.opener(account.id);
@@ -1716,8 +1759,7 @@ async function signIn(account) {
     return;
   }
   // Faustian signs in only in a card's own folder, never in a tool's usual one.
-  const own = path.join(DATA_DIR, 'accounts') + path.sep;
-  if (account.isDefault || !account.directory.startsWith(own)) {
+  if (account.isDefault || !accountRoots.inRoots(account.directory, HOME)) {
     vscode.window.showWarningMessage(t('defaultSignIn', TOOLS[account.tool].name));
     return;
   }
@@ -1853,6 +1895,7 @@ async function guardDefault(account, status) {
   try { seen = JSON.parse(fs.readFileSync(DEFAULTS_FILE, 'utf8')); } catch { /* nothing remembered yet */ }
   const before = seen[account.tool];
   const remember = () => {
+    if (!ownerGuard.allow('defaults', { quiet: true })) { return; }
     seen[account.tool] = { identity: status.identity, email: status.email };
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
     fs.writeFileSync(DEFAULTS_FILE, JSON.stringify(seen, null, 2), { mode: 0o600 });
@@ -2229,26 +2272,30 @@ let openSaveTimer = null;
 /** Writes the open chats a moment after a change; a tab closed by shutting down is not counted. */
 function saveOpenChats() {
   if (shuttingDown || !chatsBack || openSaveTimer) { return; }
-  openSaveTimer = setTimeout(() => {
-    openSaveTimer = null;
-    if (shuttingDown) { return; }
-    // A chat still connecting has no id yet; the one it is reopening counts.
-    const list = [...open.values()].map((o) => o.session).filter((x) => x.sessionId || x.reopening).map((x) => ({
-      accountId: x.account.id, sessionId: x.sessionId || x.reopening, cwd: x.cwd, nickname: x.nickname,
-      // A message from another agent waits for its answer to go back; that cannot outlive Faustian.
-      queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
-      links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
-      autoApprove: !!x.autoApprove,
-      // Its turn was open: brought back after a quit or a crash, it says the work stopped half way.
-      ...(['running', 'permission'].includes(x.state) || (x.state === 'starting' && x.turnWasOpen) ? { turnOpen: true } : {}),
-      ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
-    }));
-    try {
-      const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
-      fs.renameSync(tmp, OPEN_FILE);
-    } catch { /* the list must never get in the way */ }
-  }, 1500);
+  openSaveTimer = setTimeout(() => { openSaveTimer = null; writeOpenChats(); }, 1500);
+}
+
+/** Writes the open chats into OPEN_FILE now (saveOpenChats does it a moment after a change; the export does not wait). */
+function writeOpenChats() {
+  if (shuttingDown) { return; }
+  // Faustian 3 converts this file: drafts typed here are not kept, and the user is told.
+  if (!ownerGuard.allow('openChats')) { return; }
+  // A chat still connecting has no id yet; the one it is reopening counts.
+  const list = [...open.values()].map((o) => o.session).filter((x) => x.sessionId || x.reopening).map((x) => ({
+    accountId: x.account.id, sessionId: x.sessionId || x.reopening, cwd: x.cwd, nickname: x.nickname,
+    // A message from another agent waits for its answer to go back; that cannot outlive Faustian.
+    queued: x.queued.filter((q) => !q.onDone).map((q) => ({ text: q.text, label: q.label || null })),
+    links: linkedTo(x).map((peer) => peer.sessionId).filter(Boolean),
+    autoApprove: !!x.autoApprove,
+    // Its turn was open: brought back after a quit or a crash, it says the work stopped half way.
+    ...(['running', 'permission'].includes(x.state) || (x.state === 'starting' && x.turnWasOpen) ? { turnOpen: true } : {}),
+    ...((open.get(x.id) || {}).view && open.get(x.id).view.draft ? { draft: open.get(x.id).view.draft } : {}),
+  }));
+  try {
+    const tmp = `${OPEN_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(list, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, OPEN_FILE);
+  } catch { /* the list must never get in the way */ }
 }
 
 /**
@@ -2257,6 +2304,7 @@ function saveOpenChats() {
  */
 function flushDrafts() {
   if (!chatsBack || shuttingDown) { return; }
+  if (!ownerGuard.allow('openChats')) { return; }
   try {
     const list = mergeDrafts(JSON.parse(fs.readFileSync(OPEN_FILE, 'utf8')), (id) => {
       const o = [...open.values()].find((x) => (x.session.sessionId || x.session.reopening) === id);
@@ -3264,6 +3312,7 @@ function activate(context) {
     vscode.commands.registerCommand('faustian.openMcp', () => { panels.mcp.openTab(t('mcpTabTitle')); }),
     vscode.commands.registerCommand('faustian.searchChats', () => searchChats(context)),
     vscode.commands.registerCommand('faustian.backup', () => backupData(context)),
+    vscode.commands.registerCommand('faustian.exportForV3', () => exportForV3(context).catch((err) => { log('export for Faustian 3 failed', { error: err.message }); vscode.window.showErrorMessage(t('exportFailed', err.message)); })),
     vscode.commands.registerCommand('faustian.restore', () => restoreData(context)),
     vscode.commands.registerCommand('faustian.refreshChats', () => refreshChats(true)),
     vscode.commands.registerCommand('faustian.newChat', () => (ajanlar && shell.panel && shell.panel.active && ajanlar.openNew()) || newChat(context)),
@@ -3345,6 +3394,7 @@ function activate(context) {
     titleOf,
     projects: () => projects.list(),
     docker: (op, args, grants) => dockerui.linkCall(op, args, grants),
+    exportForV3: () => exportForV3(context),
     startChat: (account, cwd) => { projects.remember(cwd); return startChat(context, account, cwd); },
     // The phone's previews (remote/phonefiles.js): what the preview panel lists for a chat.
     chatFiles: (id) => open.get(id)?.files || [],
@@ -3402,6 +3452,19 @@ function activate(context) {
     }),
     { dispose: () => voice.dispose() },
   );
+  // What a process without a window left to say (notices.js: a job run whose result was not recorded):
+  // shown at start and whenever this window gets focus, once, then gone.
+  showNotices();
+  context.subscriptions.push(vscode.window.onDidChangeWindowState((e) => { if (e.focused) { showNotices(); } }));
+  // Faustian 3 owns the data folder: what this window would have written is refused (ownerguard.js), and said.
+  context.subscriptions.push({
+    dispose: ownerGuard.onRefuse(({ kind, state }) => {
+      const key = `managedK_${kind}`;
+      const what = t(key) === key ? t('managedK_other') : t(key);
+      log(state === 'unknown' ? 'write refused: owner.json cannot be read' : 'write refused: the data folder is managed by Faustian 3', { kind, owner: state });
+      vscode.window.showWarningMessage(t(state === 'unknown' ? 'managedRefusedUnreadable' : 'managedRefused', what));
+    }),
+  });
   // Projects: work items kept by the hub, started and continued in chats here.
   workitems.init({
     context,

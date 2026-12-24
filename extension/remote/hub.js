@@ -32,6 +32,7 @@ const jobsService = require('../jobs/service');
 const peersModule = require('./peers');
 const phoneHistory = require('./phonehistory');
 const netwatch = require('./netwatch');
+const ownerFile = require('./owner');
 
 const DIR = path.join(os.homedir(), '.faustian', 'remote');
 const SOCK = platform.hubSocket();
@@ -1177,6 +1178,12 @@ async function runOp(client, name, args, caller = mcpHub.who(client)) {
     }
     // What each account spent per day, as the phone's Geçmiş screen has it; no window is needed.
     case 'usage.history': return { ok: true, data: phoneHistory.history(path.join(os.homedir(), '.faustian', 'usage'), args.days) };
+    // The importer of Faustian 3 asks a window for a snapshot of Faustian's files; the window asks the user (the token), so it may take a while.
+    case 'v2.export': {
+      const win = firstWindow();
+      if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
+      return ask(win, { kind: 'v2export' }, 10 * 60 * 1000);
+    }
     case 'accounts.list': case 'projects.list': {
       const win = firstWindow();
       if (!win) { return { ok: false, error: 'no Faustian window is open' }; }
@@ -1399,5 +1406,12 @@ netwatch.watch({
     peers.netChanged();
   },
 });
-startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
+// Faustian 3 owns this folder (owner.json): its hub is the one to run, so this one never starts.
+const dataOwner = ownerFile.read(path.join(os.homedir(), '.faustian'));
+if (ownerFile.standsDown(dataOwner)) {
+  log(dataOwner.state === 'unknown' ? 'owner.json cannot be read: this hub does not start' : 'the data folder is managed by Faustian 3: this hub does not start', { owner: dataOwner.state, why: dataOwner.why });
+  process.exit(0);
+} else {
+  startLocal(() => { startSocket(); syncMethods(false); idleCheck(); });
+}
 

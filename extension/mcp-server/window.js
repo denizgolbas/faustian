@@ -307,6 +307,8 @@ function alwaysFolders() {
 }
 
 function rememberFolder(folder) {
+  // A carried row of Faustian 3's inventory: not written while Faustian 3 owns the folder (and said so).
+  if (!require('../ownerguard').allow('mcpAlways')) { return; }
   const list = alwaysFolders();
   if (list.some((f) => require('../platform').samePath(f, folder))) { return; }
   try {

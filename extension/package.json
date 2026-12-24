@@ -131,6 +131,11 @@
         "category": "Faustian"
       },
       {
+        "command": "faustian.exportForV3",
+        "title": "%cmd.exportForV3%",
+        "category": "Faustian"
+      },
+      {
         "command": "faustian.restore",
         "title": "%cmd.restore%",
         "category": "Faustian"

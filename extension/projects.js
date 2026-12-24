@@ -13,6 +13,8 @@ function load() {
 }
 
 function save(projects) {
+  // Faustian 3 merges this list at its takeover: a folder opened here afterwards is not kept, and the user is told.
+  if (!require('./ownerguard').allow('projects')) { return; }
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(projects, null, 2), { mode: 0o600 });
 }

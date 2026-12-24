@@ -43,6 +43,7 @@ function load() {
 }
 
 function save(data) {
+  if (!require('./ownerguard').allow('mcp', { always: true })) { return; }
   fs.mkdirSync(path.dirname(FILE), { recursive: true, mode: 0o700 });
   const tmp = `${FILE}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });

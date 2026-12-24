@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { fetchAsset, Cancelled } = require('./download');
+const gate = require('./releasegate');
 
 const run = (file, args, timeout = 10 * 60 * 1000) => new Promise((resolve, reject) => {
   execFile(file, args, { timeout, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => (error ? reject(new Error(String(stderr || error.message).trim().split('\n').pop())) : resolve(`${stdout}${stderr}`)));
@@ -131,6 +132,8 @@ async function stage({ zip, app, work, check = verify, opener, logFile = path.jo
  * @returns {Promise<{asset: string}>}
  */
 async function prepare(release, appRoot, log, options = {}) {
+  // A second check behind the offer: a release of another major version is never installed here.
+  gate.assertAllowed(release, gate.installedVersion(appRoot));
   const app = bundleOf(appRoot);
   if (!app) { throw new Error('this Faustian is not an app bundle'); }
   const asset = assetFor(release);

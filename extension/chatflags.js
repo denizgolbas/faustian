@@ -50,6 +50,8 @@ function load() {
 /** Writes the marks: to a file beside it first, then moved over it, so a reader never sees half of it. */
 function save() {
   if (unreadable) { return false; }
+  // A carried row of Faustian 3's inventory: while Faustian 3 owns the folder this window does not write it, and says so.
+  if (!require('./ownerguard').allow('chatFlags')) { return false; }
   const tmp = `${file()}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });

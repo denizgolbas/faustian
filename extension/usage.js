@@ -56,6 +56,7 @@ function cachedUsage(key) {
 
 function storeUsage(key, entry) {
   usageCache[key] = { ...(usageCache[key] || {}), ...entry };
+  if (!require('./ownerguard').allow('usageCache', { quiet: true })) { return; }
   try {
     fs.mkdirSync(path.dirname(USAGE_CACHE), { recursive: true });
     fs.writeFileSync(USAGE_CACHE, JSON.stringify(usageCache), { mode: 0o600 });

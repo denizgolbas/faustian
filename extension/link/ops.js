@@ -206,6 +206,13 @@ const OPS = [
   // The faustian command's own (`faustian reveal`, `faustian close`, `faustian usage`): no MCP
   // tool. Revealing and closing are the user's terminal's only (`control`), never an agent's.
   {
+    name: 'v2.export',
+    grant: 'control',
+    agents: false,
+    description: 'Writes a snapshot of Faustian\'s own files into ~/.faustian/export/<time>/ for Faustian 3 to import (the open chats are saved first). The window asks the user before the tunnel token is included.',
+    args: {},
+  },
+  {
     name: 'chat.reveal',
     grant: 'control',
     agents: false,
