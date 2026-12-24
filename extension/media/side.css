@@ -69,6 +69,10 @@ img.logo { background: none; }
 .crow .cbar { grid-row: 1 / span 3; background: var(--c); border-radius: 0 2px 2px 0; }
 .crow .t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .crow .tm { font-size: 11px; color: var(--muted); white-space: nowrap; }
+/* The chats an agent started, under the chat that started it (chattree.js). */
+.ckids { margin-left: 14px; border-left: 1px solid var(--vscode-widget-border, var(--soft)); padding-left: 4px; }
+.crow .badge.kids { margin-left: 6px; }
+.crow .by { margin-left: 6px; font-size: 11px; color: var(--muted); }
 .crow .m { grid-column: 2 / span 2; font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; min-width: 0; }
 .crow .m .proj { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mlogo, .mlogo svg { width: 12px; height: 12px; flex: none; display: block; }

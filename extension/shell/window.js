@@ -172,7 +172,7 @@ class Shell {
     context.subscriptions.push(
       vscode.commands.registerCommand('faustian.shell.open', () => this.open()),
       vscode.commands.registerCommand('faustian.shell.area', (area) => this.setArea(area)),
-      vscode.commands.registerCommand('faustian.shell.commandBar', () => this.commandBar()),
+      vscode.commands.registerCommand('faustian.shell.commandBar', (mode) => this.commandBar(mode === 'commands' ? 'commands' : undefined)),
       vscode.commands.registerCommand('faustian.shell.page', (name) => this.openPage(name)),
       vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, { deserializeWebviewPanel: async (panel) => { if (this.enabled()) { this.attach(panel); } else { panel.dispose(); } } }),
       vscode.window.tabGroups.onDidChangeTabs(() => this.followTabs()),
@@ -297,7 +297,7 @@ class Shell {
       this.setArea(m.area);
       return;
     }
-    if (m.type === 'commandBar') { this.commandBar(); return; }
+    if (m.type === 'commandBar') { this.commandBar(m.mode === 'commands' ? 'commands' : undefined); return; }
     // A toast the frame hid in a drawn area (shell/notices.js checks it).
     if (m.type === 'toast') { if (this.onToast) { try { this.onToast(m); } catch { /* the bell's own problem */ } } return; }
     if (m.type === 'panelMsg' && typeof m.panel === 'string' && this.panels.has(m.panel) && this.layer === m.panel) {
@@ -445,10 +445,15 @@ class Shell {
     return null;
   }
 
-  async commandBar() {
-    this.deps.log('shell command bar', { area: this.area });
+  /**
+   * ⌘K, and ⌘⇧P or F1 (`mode` 'commands': the bar opens on its commands, as the editor's palette
+   * would) outside Kod's editor and terminal; there the editor keeps its own palette.
+   */
+  async commandBar(mode) {
+    this.deps.log('shell command bar', { area: this.area, ...(mode ? { mode } : {}) });
     // The drawn command bar (14-komut) when it is there; ⌘K again closes it.
-    if (this.panels.has('command')) { if (this.layer === 'command') { this.closeLayer(); } else { await this.openLayer('command'); } return; }
+    if (this.panels.has('command')) { if (this.layer === 'command') { this.closeLayer(); } else { await this.openLayer('command', mode); } return; }
+    if (mode === 'commands') { await vscode.commands.executeCommand('workbench.action.showCommands'); return; }
     const pages = [...this.pages.entries()].filter(([, p]) => p.label).map(([page, p]) => ({ label: p.label, page }));
     const pick = await vscode.window.showQuickPick([...['Pano', 'Ajanlar', 'Projeler', 'İşler', 'Kod'].map((label, i) => ({ label, area: AREAS[i] })), ...pages], { placeHolder: 'Faustian ⌘K: bir alan seç' });
     if (pick && pick.page) { this.openPage(pick.page); } else if (pick) { this.setArea(pick.area); }

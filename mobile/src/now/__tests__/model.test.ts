@@ -16,6 +16,25 @@ test('Şimdi puts waiting, failed, working and the rest apart, the latest first'
   expect(g.rest.map((c) => c.key)).toEqual(['f', 'a']);
 });
 
+test('an agent\'s chats at work fold into the chat that started them while it works too', () => {
+  const g = nowGroups([
+    chat('mine', 'running', 5),
+    chat('kid', 'running', 9, { startedByAgent: true, parentKey: 'mine' }),
+    chat('grandkid', 'starting', 8, { startedByAgent: true, parentKey: 'kid' }),
+    chat('asks', 'permission', 7, { startedByAgent: true, parentKey: 'mine' }),
+    chat('idleTop', 'idle', 1),
+    chat('alone', 'running', 3, { startedByAgent: true, parentKey: 'idleTop' }),
+    chat('lost', 'running', 2, { startedByAgent: true }),
+  ]);
+  expect(g.running.map((c) => c.key)).toEqual(['mine', 'alone', 'lost']);
+  expect(g.helpers.map((c) => c.key).sort()).toEqual(['grandkid', 'kid']);
+  expect(g.waiting.map((c) => c.key)).toEqual(['asks']);
+  // The user wants them flat (faustian.chats.flatList): none is folded.
+  const flat = nowGroups([chat('mine', 'running', 5), chat('kid', 'running', 9, { startedByAgent: true, parentKey: 'mine', listFlat: true })]);
+  expect(flat.running.map((c) => c.key)).toEqual(['kid', 'mine']);
+  expect(flat.helpers).toEqual([]);
+});
+
 test('an account that is signed out or at 100% gets a card; the others count as room', () => {
   const accounts = [account('full', [40, 100]), account('ok', [41]), account('out', [10], { signedIn: false }), account('expired', [5], { note: 'signInExpired' }), account('low', [10])];
   expect(accountCards(accounts).map((c) => [c.kind, c.account.id])).toEqual([['out', 'out'], ['out', 'expired'], ['full', 'full']]);

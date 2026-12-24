@@ -191,6 +191,7 @@
       row('Ajanın yazdığı dosyaları yanda göster', null, seg('preview'), true),
       row('Ajanlar birbirine ulaşsın', 'Listeler, sohbet okur, mesaj atar (faustian MCP)', toggle('reach', 'Ajanlar birbirine ulaşsın')),
       row('Ajanlar ajan başlatabilsin', 'Kendi klasörlerinde ya da bilinen bir projede', toggle('mayStart', 'Ajanlar ajan başlatabilsin')),
+      row('Ajanların açtığı sohbetleri de ayrı listele', 'Kapalıyken başlatan sohbetin altında katlı durur', toggle('flatChats', 'Ajanların açtığı sohbetleri de ayrı listele')),
     );
     return c;
   }

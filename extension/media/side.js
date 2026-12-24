@@ -95,7 +95,7 @@
   const groupOf = (ms) => { const n = dayDiff(ms); return n <= 0 ? T('chToday') : n === 1 ? T('chYesterday') : n < 7 ? T('chThisWeek') : T('chEarlier'); };
   const folder = (c) => (c.home ? T('freeArea') : c.cwd.split(/[\\/]/).filter(Boolean).pop() || c.cwd);
 
-  function chatRow(c, acc) {
+  function chatRow(c, acc, kids) {
     const sel = view.sel === c.sessionId;
     const first = view.firsts.get(c.sessionId);
     const detail = sel ? `<div class="hov">
@@ -106,10 +106,14 @@
         <span>${esc(T('chLast'))}</span><span>${esc(longWhen(c.updatedAt))}</span></div>
         <div class="btns"><button class="pri" data-act="resume" data-id="${esc(c.sessionId)}">${esc(T(c.open ? 'chFocus' : 'chResume'))}</button>${state.accounts.length > 1 ? `<button data-act="resumeOther" data-id="${esc(c.sessionId)}">${esc(T('chResumeOther'))}</button>` : ''}</div>
       </div>` : '';
+    // The chats its agent started (chattree.js): counted here, listed under it while it or one of them is picked.
+    const kidRows = kids && kids.length && (sel || kids.some((k) => view.sel === k.c.sessionId)) ? `<div class="ckids">${kids.map((k) => chatRow(k.c, k.acc)).join('')}</div>` : '';
+    const kidMark = kids && kids.length ? `<span class="badge kids">${esc(T('chKids', kids.length))}</span>` : '';
+    const byMark = c.starter && c.parentShown ? `<span class="by">${esc(T('chKid', c.starter))}</span>` : '';
     return `<div class="crow${sel ? ' sel' : ''}" data-row="${esc(c.sessionId)}" style="--c:${esc(acc.color)}">
       <i class="cbar"></i><span class="t">${esc(c.title || T('untitledChat'))}</span><span class="tm">${esc(shortWhen(c.updatedAt))}</span>
-      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge${c.sleeping ? '' : ' run'}" title="${c.sleeping ? esc(T('sleepingTip')) : ''}">${esc(T(c.sleeping ? 'sleepingMark' : 'chOpen'))}</span>` : ''}</span>
-      ${detail}</div>`;
+      <span class="m">${acc.logoSvg ? `<span class="mlogo">${acc.logoSvg}</span>` : `<i class="dot" style="background:${esc(acc.color)}"></i>`}<span class="proj">${esc(folder(c))}</span>${here ? ` ${mchip(here, true)}` : ''}${c.open ? `<span class="badge${c.sleeping ? '' : ' run'}" title="${c.sleeping ? esc(T('sleepingTip')) : ''}">${esc(T(c.sleeping ? 'sleepingMark' : 'chOpen'))}</span>` : ''}${kidMark}${byMark}</span>
+      ${detail}</div>${kidRows}`;
   }
 
   // ---- other computers' chats (Faustian across computers, machinesui.js)
@@ -166,17 +170,30 @@
       && (!q || `${c.title} ${c.cwdShown} ${accs.get(c.account).name}`.toLocaleLowerCase(locale).includes(q)));
     const present = s.accounts.filter((a) => s.chats.some((c) => c.account === a.id));
     const chips = present.length > 1 ? `<div class="chips"><button class="chip${view.accs.size ? '' : ' on'}" data-chip="">${esc(T('chAll'))}</button>${present.map((a) => `<button class="chip${view.accs.has(a.id) ? ' on' : ''}" data-chip="${esc(a.id)}" style="--c:${esc(a.color)}"><i class="dot" style="background:${esc(a.color)}"></i>${esc(a.short)}</button>`).join('')}</div>` : '';
+    // A chat an agent started folds under the chat that started it, when that one is listed (not
+    // while searching, nor with faustian.chats.flatList); the top of a chain of starts holds them all.
+    const bySid = new Map(list.map((c) => [c.sessionId, c]));
+    const topOf = (c) => { const seen = new Set(); let at = c; while (at.parent && bySid.has(at.parent) && !seen.has(at.sessionId)) { seen.add(at.sessionId); at = bySid.get(at.parent); } return at; };
+    const fold = !s.flat && !q;
+    const kidsOf = new Map();
+    const tops = [];
+    for (const c of list) {
+      const top = fold ? topOf(c) : c;
+      if (top === c) { tops.push(c); continue; }
+      if (!kidsOf.has(top.sessionId)) { kidsOf.set(top.sessionId, []); }
+      kidsOf.get(top.sessionId).push({ c: { ...c, parentShown: true }, acc: accs.get(c.account) });
+    }
     let group = '';
-    const rows = list.slice(0, view.limit).map((c) => {
+    const rows = tops.slice(0, view.limit).map((c) => {
       const g = groupOf(c.updatedAt);
       const head = g !== group ? `<div class="day">${esc(g)}</div>` : '';
       group = g;
-      return head + chatRow(c, accs.get(c.account));
+      return head + chatRow({ ...c, parentShown: !!(c.parent && bySid.has(c.parent)) }, accs.get(c.account), kidsOf.get(c.sessionId));
     }).join('');
     const empty = !s.chats.length ? (s.loading ? '' : `<div class="empty">${esc(T('chEmpty'))}</div>`) : !list.length ? `<div class="empty">${esc(T('chNone'))}</div>` : '';
     return `${chips}
       ${s.loading ? `<small class="loading">${esc(T('chLoading'))}</small>` : ''}${rows}${empty}
-      ${list.length > view.limit ? `<button class="link more" data-more="1">${esc(T('chMore'))}</button>` : ''}`;
+      ${tops.length > view.limit ? `<button class="link more" data-more="1">${esc(T('chMore'))}</button>` : ''}`;
   }
 
   function previews(state) {

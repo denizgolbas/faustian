@@ -102,13 +102,20 @@ function questionOf(reply) {
 
 /**
  * The sentence said when an agent finished a turn. `stop` is the turn's end ('end_turn', 'error',
- * 'cancelled', …), `state` the chat's state after it ('failed' when its agent exited).
+ * 'cancelled', …), `state` the chat's state after it ('failed' when its agent exited), `outcome`
+ * where its work stands (chatoutcome.js outcomeOf: interrupted or limit are said as such).
  * Returns null when nothing is said (the owner stopped it), else
  * { text, core, kind: 'done'|'question'|'error', question }: a 'question' waits for an answer.
  */
-function done({ nickname, message, reply, stop, state }) {
+function done({ nickname, message, reply, stop, state, outcome }) {
   const name = nameOf(nickname);
   if (stop === 'cancelled') { return null; }
+  // Never "bitirdi" for work that did not finish (chatoutcome.js): cut off half way, or on the limit.
+  if (outcome && outcome.key === 'limit') {
+    const at = outcome.resetsAt ? require('../chatoutcome').opensAt(outcome.resetsAt) : '';
+    return { kind: 'error', text: fixSuffix(at ? `${name}'in limiti doldu, ${at}'de açılır.` : `${name}'in limiti doldu.`), core: fixSuffix(`${name}'in limiti doldu.`), question: null };
+  }
+  if (outcome && outcome.key === 'interrupted') { return { kind: 'error', text: `${name} yarım kaldı.`, core: `${name} yarım kaldı.`, question: null }; }
   if (state === 'failed' || stop === 'error' || stop === 'refusal') {
     const text = state === 'failed' ? `${name}'in oturumu düştü.` : `${name} hata ile durdu.`;
     return { kind: 'error', text: fixSuffix(text), core: fixSuffix(`${name}: hata.`), question: null };

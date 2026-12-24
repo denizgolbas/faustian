@@ -344,6 +344,9 @@ class AgentSession {
     }
     const start = this.items.length;
     this.mcpItem = null;
+    // How the last turn ended (chatoutcome.js): none while this one runs.
+    this.lastStop = null;
+    this.turnWasOpen = false;
     this.append({ kind: 'user', text, label: opts.label || null });
     this.setState('running');
     // Each turn has a number, so the answer of a turn given up on (see cancel) cannot end a later one.
@@ -370,6 +373,7 @@ class AgentSession {
         const reason = result.stopReason || 'end_turn';
         used(result, reason);
         if (turn !== this.turn) { return; }
+        this.lastStop = { reason, at: Date.now() };
         if (reason !== 'end_turn') { this.append({ kind: 'notice', text: STOP_TEXTS[reason] ? t(STOP_TEXTS[reason]) : t('stopOther', reason) }); }
         if (this.state !== 'ended') { this.setState('idle'); }
         finish(reason);
@@ -379,13 +383,14 @@ class AgentSession {
         if (this.state === 'ended' || turn !== this.turn) { return; }
         // The agent died under the turn: the chat already says so and is `failed` (exited), which
         // must stay, so "Start again" shows and nothing goes to the dead connection.
-        if (this.state === 'failed') { used(null, 'error'); finish('error'); return; }
+        if (this.state === 'failed') { if (!this.lastStop) { this.lastStop = { reason: 'exited', at: Date.now(), why: String((err && err.message) || '').slice(0, 300) }; } used(null, 'error'); finish('error'); return; }
         // The process's end is told by exited(), in the user's language; its raw error is not shown too.
         // Out of balance or credit: a card with the way on instead of the provider's raw words.
         if (!err || err.code !== 'AGENT_EXITED') {
           const why = err && (err.message || (err.data && JSON.stringify(err.data)));
           if (balance.isBalanceError(`${why || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`)) { this.balanceFailed(why, text); } else { this.append({ kind: 'notice', text: t('error', err && err.message) }); }
         }
+        this.lastStop = { reason: 'error', at: Date.now(), why: `${(err && err.message) || ''} ${err && err.data ? JSON.stringify(err.data) : ''}`.slice(0, 300) };
         used(null, 'error');
         // A turn cut short because the agent's process exited stays failed (exited() set it).
         this.setState(this.state === 'failed' ? 'failed' : 'idle');
@@ -472,13 +477,24 @@ class AgentSession {
     // next queued message goes.
     const turn = this.turn;
     if (['running', 'permission'].includes(this.state)) {
+      // Its tool calls stop with it: none is left "running" under a stopped turn (chatoutcome.js).
+      this.endTools('cancelled');
       setTimeout(() => {
         if (turn !== this.turn || !['running', 'permission'].includes(this.state)) { return; }
         this.turn += 1;
+        this.lastStop = { reason: 'cancelled', at: Date.now() };
+        this.endTools('cancelled');
         this.append({ kind: 'notice', text: t('stopForced') });
         this.setState('idle');
         this.sendNextQueued();
       }, 5000);
+    }
+  }
+
+  /** Tool calls still pending or in progress are over (a stopped turn, a dead agent). */
+  endTools(why) {
+    for (const i of this.items) {
+      if (i.kind === 'tool' && (i.status === 'pending' || i.status === 'in_progress')) { i.status = 'failed'; i.stopReason = why; this.touch(i); }
     }
   }
 
@@ -1064,9 +1080,12 @@ class AgentSession {
     for (const sub of this.items) {
       if (sub.kind === 'subagent' && sub.state === 'running') { sub.state = 'failed'; sub.stopReason = 'exited'; this.touch(sub); }
     }
+    this.endTools('exited');
     // An agent that quit for want of balance or credit: the same card, so the way on is offered.
     const lastUser = [...this.items].reverse().find((i) => i.kind === 'user');
     if (balance.isBalanceError(stderr)) { this.balanceFailed(reason || stderr, lastUser ? lastUser.text : '', { exited: true }); }
+    // Mid-turn, the turn ended with the agent (chatoutcome.js: interrupted, or the limit in its last words).
+    if (['running', 'permission', 'starting'].includes(this.state)) { this.lastStop = { reason: 'exited', at: Date.now(), why: reason.slice(-300) }; }
     this.setState('failed');
     // What waited for this agent will not go: handed back, never kept in silence.
     this.unsent(this.queued.splice(0), t('notSentChat'));

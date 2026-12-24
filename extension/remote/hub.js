@@ -756,7 +756,8 @@ function stringsFor(lang) {
 
 /** The chats of every window, each with its window, for the phone's list. */
 function allChats() {
-  return [...windows.values()].flatMap((win) => win.chats.map((chat) => ({ ...chat, key: `${win.id}:${chat.id}`, window: win.id, windowLabel: win.label })));
+  // `parentKey`: the chat that started it (an agent's start), for the lists to nest it under (chattree.js).
+  return [...windows.values()].flatMap((win) => win.chats.map((chat) => ({ ...chat, key: `${win.id}:${chat.id}`, window: win.id, windowLabel: win.label, ...(chat.startedBy && typeof chat.startedBy === 'string' ? { parentKey: `${win.id}:${chat.startedBy}` } : {}) })));
 }
 
 let chatsTimer = null;
@@ -1226,7 +1227,10 @@ async function runWatch(win, chatKey, on) {
 
 /** What Link callers see of a chat in a list. */
 function chatSummary(x) {
-  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, ...(x.sleeping ? { sleeping: true } : {}), waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0 };
+  // `startedBy`: the agent that started it (its chat's key when it is open, and its name), so agents
+  // see the tree the user sees; no chat is left out for being started by an agent.
+  const by = x.startedByAgent ? { startedBy: { ...(x.parentKey ? { key: x.parentKey } : {}), nickname: String(x.startedByName || (allChats().find((y) => y.key === x.parentKey) || {}).nickname || '') } } : {};
+  return { key: x.key, window: x.window, windowLabel: x.windowLabel, nickname: x.nickname, tool: x.tool, toolName: x.toolName, account: x.accountLabel, folder: x.cwd, project: x.project, title: x.title, state: x.state, ...(x.sleeping ? { sleeping: true } : {}), waitingPermission: x.state === 'permission', autoApprove: !!x.autoApprove, automatic: !!x.automatic, options: x.options || [], lastActivity: x.lastActivity || 0, ...(x.outcome ? { outcome: x.outcome } : {}), ...(x.childrenRunning ? { childrenRunning: x.childrenRunning } : {}), ...(x.resetsAt ? { resetsAt: x.resetsAt } : {}), ...by };
 }
 
 /**
