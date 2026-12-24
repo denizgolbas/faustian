@@ -3,12 +3,12 @@ id: sf8c2j
 parent: 37fmyg
 order: ou
 title: "Deneme S7: CDP ile ajan tarayıcısı"
-status: toReview
+status: running
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T15:38:58Z
-rev: 7
+updated: 2026-12-24T15:54:09Z
+rev: 8
 pr: https://github.com/denizgolbas/faustian-v3/pull/10
 owner: agent Patlak Hakkı
 account: claude-altay-ea-claude
