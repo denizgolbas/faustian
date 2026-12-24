@@ -1,0 +1,4313 @@
+{
+ "version": "0.1.79",
+ "machineArg": {
+  "type": "string",
+  "description": "Another computer linked to this Faustian (its name, see list_machines); this computer when left out."
+ },
+ "ops": [
+  {
+   "name": "whoami",
+   "tool": null,
+   "description": "Who is calling, and what it may do.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "chats.list",
+   "tool": "list_chats",
+   "description": "The chats open in every Faustian window, with their state.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "window",
+     "type": "string",
+     "description": "Only the chats of this window.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "state",
+     "type": "string",
+     "description": "Only chats in this state: starting, idle, running, permission, failed or ended.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "chat.read",
+   "tool": "read_chat",
+   "description": "A page of a chat's transcript, newest last, in short text.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its key (window:chat) or its nickname.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "before",
+     "type": "integer",
+     "description": "Only items before this position (from an earlier page's nextBefore).",
+     "min": 0,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "limit",
+     "type": "integer",
+     "description": "How many items (20 by default).",
+     "min": 1,
+     "max": 100,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "maxChars",
+     "type": "integer",
+     "description": "Longest text kept per item (2000 by default).",
+     "min": 100,
+     "max": 20000,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "accounts.list",
+   "tool": "list_accounts",
+   "description": "The agent accounts set up in Faustian, with each one's group, plan and usage limits (percent used, when the limit resets) where its tool reports them. An agent starts agents only with accounts of its own account's group. An account with a zero balance (balanceEmpty, balanceNote) is still usable: it runs free models; prefer one with credit for paid models.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": []
+  },
+  {
+   "name": "projects.list",
+   "tool": "list_projects",
+   "description": "The known projects, and the folders of open chats.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": []
+  },
+  {
+   "name": "chat.send",
+   "tool": "send_message",
+   "description": "Sends a message to a chat. With wait, waits for the reply (at most timeoutSeconds) and returns it; when it is not ready in time the answer is pending with a messageId for wait_reply. An agent inside Faustian that does not wait gets the reply in its own chat as a new message.",
+   "grant": "message",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its nickname (or the last word of it) or its key (window:chat).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "text",
+     "type": "string",
+     "description": "The message.",
+     "min": null,
+     "max": null,
+     "maxLength": 100000,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "wait",
+     "type": "boolean",
+     "description": "Wait for the reply (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "timeoutSeconds",
+     "type": "integer",
+     "description": "How long to wait for the reply (45 by default).",
+     "min": 1,
+     "max": 600,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "queue",
+     "type": "boolean",
+     "description": "Wait for the running turn to end instead of joining it.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": true
+    }
+   ]
+  },
+  {
+   "name": "reply.wait",
+   "tool": "wait_reply",
+   "description": "Waits for the reply to a message sent earlier with send_message or start_agent.",
+   "grant": "message",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "messageId",
+     "type": "string",
+     "description": "The messageId send_message or start_agent gave.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "timeoutSeconds",
+     "type": "integer",
+     "description": "How long to wait (45 by default).",
+     "min": 1,
+     "max": 600,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "chat.stop",
+   "tool": "stop",
+   "description": "Stops the turn a chat is running.",
+   "grant": "message",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its nickname or its key.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "permission.answer",
+   "tool": "answer_permission",
+   "description": "Answers a chat's open permission question: allow it once, or reject it. Read the chat first for the question's item and option ids.",
+   "grant": "permissions",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its nickname or its key.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The permission question's id (read_chat gives it).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "option",
+     "type": "string",
+     "description": "The id of an \"allow once\" or \"reject\" option of that question.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "agent.start",
+   "tool": "start_agent",
+   "description": "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other.",
+   "grant": "start",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "account",
+     "type": "string",
+     "description": "The account's id or label (from list_accounts).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "The folder the agent works in.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "prompt",
+     "type": "string",
+     "description": "The first message.",
+     "min": null,
+     "max": null,
+     "maxLength": 100000,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "wait",
+     "type": "boolean",
+     "description": "Wait for the reply to the first message (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "timeoutSeconds",
+     "type": "integer",
+     "description": "How long to wait (45 by default).",
+     "min": 1,
+     "max": 600,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "sessionId",
+     "type": "string",
+     "description": "Continue this earlier chat of the account instead of starting a new one.",
+     "min": null,
+     "max": null,
+     "maxLength": 200,
+     "required": false,
+     "cli": true
+    }
+   ]
+  },
+  {
+   "name": "chat.option",
+   "tool": null,
+   "description": "Sets a chat option (mode, model, effort) to one of its choices.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its key or its nickname.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "option",
+     "type": "string",
+     "description": "The option's id (chats.list gives them).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "value",
+     "type": "string",
+     "description": "The choice's value.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "confirmed",
+     "type": "string",
+     "description": "For an automatic mode: typed or yes.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "chat.autoApprove",
+   "tool": null,
+   "description": "Turns a chat's automatic approval of permission questions on or off.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its key or its nickname.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "on",
+     "type": "boolean",
+     "description": "On or off.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "confirmed",
+     "type": "string",
+     "description": "For on: typed or yes, as for chat.option.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "hub.status",
+   "tool": null,
+   "description": "Whether Faustian runs: its windows, and whether phone access is on.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": []
+  },
+  {
+   "name": "chat.follow",
+   "tool": null,
+   "description": "Follow a chat: an event for each round of its changes, until chat.unfollow or the chat closes.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its key (window:chat) or its nickname.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "chat.unfollow",
+   "tool": null,
+   "description": "Stop following a chat.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat, as given to chat.follow.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "chat.reveal",
+   "tool": null,
+   "description": "Brings a chat's tab forward in its window.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its key or its nickname.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "chat.close",
+   "tool": null,
+   "description": "Closes a chat as its tab's close button does: its agent ends. It stays in the Chats list, and agent.start with its sessionId continues it.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its key or its nickname.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "usage.history",
+   "tool": null,
+   "description": "What each account spent per day over the last 1, 7 or 30 days, from the token log: turns, tokens and cost in dollars. Sums only: no prompt, title, folder or email.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "days",
+     "type": "integer",
+     "description": "1, 7 (the default) or 30.",
+     "min": 1,
+     "max": 30,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "project.list",
+   "tool": null,
+   "description": "The work-item projects on this computer, with the progress of each.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "folders",
+     "type": "array",
+     "description": "Folders to look in as well (paths).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "project.overview",
+   "tool": null,
+   "description": "A project's tree of work items: ids, outline numbers, titles, statuses, flags, progress (\"3/5\").",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project: its id, folder or title.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "Only the subtree under this item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "depth",
+     "type": "integer",
+     "description": "Levels below the item (10 by default; 0: the item only).",
+     "min": 0,
+     "max": 20,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.get",
+   "tool": null,
+   "description": "One work item: description, acceptance criteria, results of its dependencies and done siblings, its log.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "items.create",
+   "tool": null,
+   "description": "Create work items, nested, under an item (a planner's are drafts). Past 50 in one call or 200 in a chat the user is asked whether to allow it.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "parent",
+     "type": "string",
+     "description": "The item to create them under (your own by default; the goal for the user).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "items",
+     "type": "array",
+     "description": "Items: { title, description?, criteria?: [text], size?: S|M|L, flags?: [word], after?: [title or id], children?: [items] }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "draft",
+     "type": "boolean",
+     "description": "Create them as drafts (always so for a planner).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "items.update",
+   "tool": null,
+   "description": "Change items: a planner its drafts; a worker may only add to its own item's description, and propose criteria.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "items",
+     "type": "array",
+     "description": "Changes: { item, title?, description?, appendDescription?, criteria?: [text], size?: S|M|L, flags?: [word] }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.claim",
+   "tool": null,
+   "description": "Take an unblocked todo item and bind this chat to it (only with faustian.projects.agentsMayClaim).",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.setStatus",
+   "tool": null,
+   "description": "Set an item's status: todo, running, done, toReview, accepted, reopened or dropped, as the caller may. An agent never accepts.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "status",
+     "type": "string",
+     "description": "The new status.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "summary",
+     "type": "string",
+     "description": "What was done (needed for done).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "criteria",
+     "type": "array",
+     "description": "Per acceptance criterion, in order: { met: boolean, evidence: one line }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "comment",
+     "type": "string",
+     "description": "Why (needed for reopened).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.flags",
+   "tool": null,
+   "description": "Add or remove an item's flags (free words such as risky or needs-design).",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "add",
+     "type": "array",
+     "description": "Flags to add.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "remove",
+     "type": "array",
+     "description": "Flags to remove.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.attach",
+   "tool": null,
+   "description": "Attach results to your item: a summary, a pull request link, notes, paths of produced files.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "summary",
+     "type": "string",
+     "description": "The result, shown under ## Result.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "pr",
+     "type": "string",
+     "description": "The pull request link.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "notes",
+     "type": "string",
+     "description": "Notes for the reviewer.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "files",
+     "type": "array",
+     "description": "Paths of files produced.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.requestReview",
+   "tool": null,
+   "description": "Ask for a review of your item: it goes to the review queue.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "note",
+     "type": "string",
+     "description": "A note for the reviewer.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.ask",
+   "tool": null,
+   "description": "Ask the user a question about your item: it shows \"needs you\" with the question; the answer comes back as a message.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "question",
+     "type": "string",
+     "description": "The question.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "review.submit",
+   "tool": null,
+   "description": "A reviewer's findings and verdict on the item it reviews. The verdict is applied only when the user let this reviewer accept or reopen.",
+   "grant": "items",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item reviewed (your own by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "findings",
+     "type": "array",
+     "description": "Findings: { severity: high, medium or low, file, line, text }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "criteria",
+     "type": "array",
+     "description": "Per acceptance criterion, in order: { met: boolean, evidence }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "verdict",
+     "type": "string",
+     "description": "accept or reopen.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "comment",
+     "type": "string",
+     "description": "For the worker: what must change.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.start",
+   "tool": null,
+   "description": "Start an item: a worktree and branch of its own, and an agent chat there with the item's context. An agent may start only its own children.",
+   "grant": "start",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "account",
+     "type": "string",
+     "description": "The account (by default the one the item last used).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "\"main\" to start in the main checkout instead of a worktree.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.continue",
+   "tool": null,
+   "description": "Continue an item: its last worker chat, resumed in its worktree.",
+   "grant": "start",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.answer",
+   "tool": null,
+   "description": "Answer the question an item's agent asked; the answer goes to its chat.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "answer",
+     "type": "string",
+     "description": "The answer.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "project.create",
+   "tool": "create_project",
+   "description": "Create a work-item project in a folder that exists, with a title and its goal as the root item; it shows in Faustian's Projects sidebar. One project per folder. An agent may create one only in its own folder or a folder inside it, or a folder open in Faustian (list_projects); the user is told and may delete it. Its items are then planned by the user or a planner; an agent never accepts them.",
+   "grant": "projects",
+   "agentGrant": "items",
+   "agents": true,
+   "agentsIf": "mayCreateProjects",
+   "routable": false,
+   "args": [
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "The project's folder (normally a git repository); it must exist.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "title",
+     "type": "string",
+     "description": "The title.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "goal",
+     "type": "string",
+     "description": "The goal, in a few lines.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "baseBranch",
+     "type": "string",
+     "description": "The branch items start from (main by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "personal",
+     "type": "boolean",
+     "description": "Keep the files in ~/.faustian/projects instead of the repository (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.edit",
+   "tool": null,
+   "description": "Edit an item: title, description, acceptance criteria, result, dependencies, flags, PR link. With expectRev, a stale edit is refused.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "title",
+     "type": "string",
+     "description": "The title.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "description",
+     "type": "string",
+     "description": "The description.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "criteria",
+     "type": "array",
+     "description": "The acceptance criteria: text, or { text, done }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "result",
+     "type": "string",
+     "description": "The result.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "blockedBy",
+     "type": "array",
+     "description": "Items that must be satisfied first.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "flags",
+     "type": "array",
+     "description": "The flags.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "pr",
+     "type": "string",
+     "description": "The pull request link.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "size",
+     "type": "string",
+     "description": "The size: S, M or L (empty to clear).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "expectRev",
+     "type": "integer",
+     "description": "The revision the edit was made from.",
+     "min": 0,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.move",
+   "tool": null,
+   "description": "Move an item under another parent, or reorder it among its siblings.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "parent",
+     "type": "string",
+     "description": "The new parent (the same by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "before",
+     "type": "string",
+     "description": "Put it before this sibling.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "after",
+     "type": "string",
+     "description": "Put it after this sibling.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.delete",
+   "tool": null,
+   "description": "Delete an item (and, with withChildren, everything under it).",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "withChildren",
+     "type": "boolean",
+     "description": "Delete the items under it too.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.accept",
+   "tool": null,
+   "description": "Accept an item (the user, or a reviewer the user let accept).",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "comment",
+     "type": "string",
+     "description": "A comment for the log.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.reopen",
+   "tool": null,
+   "description": "Send an item back with a comment; the comment goes to its agent's chat.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "comment",
+     "type": "string",
+     "description": "What must change.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "item.drop",
+   "tool": null,
+   "description": "Drop an item: it will not be done and leaves progress. An agent only proposes it.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "comment",
+     "type": "string",
+     "description": "Why.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "plan.start",
+   "tool": null,
+   "description": "Start a planner chat that breaks an item (or the goal) down into draft items.",
+   "grant": "start",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item to plan.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "account",
+     "type": "string",
+     "description": "The account.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "plan.accept",
+   "tool": null,
+   "description": "Turn every draft under an item into todo.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "plan.discard",
+   "tool": null,
+   "description": "Remove every draft under an item.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "plan.versions",
+   "tool": null,
+   "description": "The draft under an item as it was after each planner turn (kept on this computer).",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The planned item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "plan.saveVersion",
+   "tool": null,
+   "description": "Keep the draft under an item as a new version, unless it is the same as the last.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The planned item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "items",
+     "type": "array",
+     "description": "The draft: { key, title, description?, size?, criteria?: [text], after?: [title], children? }.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "plan.dropVersion",
+   "tool": null,
+   "description": "Forget the last draft version of an item (after going back to the one before).",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The planned item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "review.start",
+   "tool": null,
+   "description": "Start a reviewer chat on a done item, in its worktree; with mayAccept, its verdict is applied.",
+   "grant": "start",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "item",
+     "type": "string",
+     "description": "The item.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "account",
+     "type": "string",
+     "description": "The reviewer's account.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "mayAccept",
+     "type": "boolean",
+     "description": "Let this reviewer accept or reopen.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "project.commit",
+   "tool": null,
+   "description": "Commit only the project's files (.faustian/project/) in its folder, with a message listing what changed. Faustian never commits by itself.",
+   "grant": "projects",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "devices.list",
+   "tool": null,
+   "description": "Simulators and emulators with their state, runtime, and whether Faustian booted them.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "platform",
+     "type": "string",
+     "description": "ios or android.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "state",
+     "type": "string",
+     "description": "booted or shutdown.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "memory",
+     "type": "boolean",
+     "description": "Also measure the memory each running device uses.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "runtimes.list",
+   "tool": null,
+   "description": "The installed simulator runtimes and the device types each supports.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "device.boot",
+   "tool": null,
+   "description": "Boots a device and waits until it is usable. Fails with over-budget and the running devices when memory is short.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.shutdown",
+   "tool": null,
+   "description": "Shuts a device down.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.create",
+   "tool": null,
+   "description": "Makes a simulator from a device type and runtime, or clones a shut-down one.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "name",
+     "type": "string",
+     "description": "The new device's name.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "deviceType",
+     "type": "string",
+     "description": "A device type name or identifier, e.g. \"iPhone 17\".",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "runtime",
+     "type": "string",
+     "description": "A runtime name or identifier, e.g. \"iOS 26.5\"; the newest when left out.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "from",
+     "type": "string",
+     "description": "A shut-down device to clone instead, with its apps and settings.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "platform",
+     "type": "string",
+     "description": "ios (default) or android.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.erase",
+   "tool": null,
+   "description": "Erases a device's contents and settings. Always asks the user first.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.delete",
+   "tool": null,
+   "description": "Deletes a device. Asks the user first, except for devices Faustian made.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.screenshot",
+   "tool": null,
+   "description": "A picture of the screen, saved as a JPEG file.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "inline",
+     "type": "boolean",
+     "description": "Also return the picture as base64.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.input",
+   "tool": null,
+   "description": "A touch, swipe, typing, a key or the home button. Points are fractions (0 to 1) of the screen.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "action",
+     "type": "string",
+     "description": "tap, swipe, text, key or home.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "x",
+     "type": "number",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "y",
+     "type": "number",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "x2",
+     "type": "number",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "y2",
+     "type": "number",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "text",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "key",
+     "type": "string",
+     "description": "return, delete, escape or tab.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.openUrl",
+   "tool": null,
+   "description": "Opens a link (a deep link or a web address) on the device.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "url",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.push",
+   "tool": null,
+   "description": "Sends a push notification to an app (a JSON payload with aps, or plain text).",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "bundle",
+     "type": "string",
+     "description": "The app's bundle identifier (iOS) or application id (Android).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "payload",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.location",
+   "tool": null,
+   "description": "Sets the simulated location, or clears it.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "lat",
+     "type": "number",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "lon",
+     "type": "number",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "clear",
+     "type": "boolean",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.appearance",
+   "tool": null,
+   "description": "Light or dark appearance.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "mode",
+     "type": "string",
+     "description": "light or dark.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.statusBar",
+   "tool": null,
+   "description": "A clean status bar for screenshots (9:41, full battery), or the real one back.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "clear",
+     "type": "boolean",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.privacy",
+   "tool": null,
+   "description": "Grants or revokes a privacy permission of an app.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "bundle",
+     "type": "string",
+     "description": "The app's bundle identifier (iOS) or application id (Android).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "action",
+     "type": "string",
+     "description": "grant or revoke.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "service",
+     "type": "string",
+     "description": "photos, location, contacts, microphone, calendar, …",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.record",
+   "tool": null,
+   "description": "Starts or stops recording the screen to a video file (ten minutes at most).",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "action",
+     "type": "string",
+     "description": "start or stop.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.apps",
+   "tool": null,
+   "description": "The apps installed on a device.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "runs.configs",
+   "tool": null,
+   "description": "The run configurations of a project folder: saved in .faustian/runs.json, and found (Xcode, Expo, React Native, Gradle).",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "runs.list",
+   "tool": null,
+   "description": "The runs, and the Metro servers with their ports.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "run.start",
+   "tool": null,
+   "description": "Builds, installs and launches a configuration on a device (booting it). Expo rebuilds only when native code changed.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "The project folder.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "config",
+     "type": "string",
+     "description": "The configuration's name; the first found one when left out.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device; the last one used for the folder when left out.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "platform",
+     "type": "string",
+     "description": "ios or android, to pick a found configuration.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "run.status",
+   "tool": null,
+   "description": "A run's state, step and build errors.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "The run; the newest when left out.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "run.stop",
+   "tool": null,
+   "description": "Stops a run and its app.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "run.reload",
+   "tool": null,
+   "description": "Reloads the app: through Metro for JavaScript apps, a new launch otherwise.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "app.logs",
+   "tool": null,
+   "description": "A run's log lines (build, Metro and the app's own), since a mark.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "since",
+     "type": "integer",
+     "description": "Only lines after this one (from an earlier answer's next).",
+     "min": 0,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "filter",
+     "type": "string",
+     "description": "Only lines with this text.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "maxLines",
+     "type": "integer",
+     "description": "At most this many lines (200 by default).",
+     "min": 1,
+     "max": 1000,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "app.install",
+   "tool": null,
+   "description": "Installs an app (.app on iOS, .apk on Android) from a path.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "path",
+     "type": "string",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "app.launch",
+   "tool": null,
+   "description": "Launches an installed app.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "bundle",
+     "type": "string",
+     "description": "The app's bundle identifier (iOS) or application id (Android).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "app.terminate",
+   "tool": null,
+   "description": "Ends a running app.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "bundle",
+     "type": "string",
+     "description": "The app's bundle identifier (iOS) or application id (Android).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "app.uninstall",
+   "tool": null,
+   "description": "Removes an app.",
+   "grant": "devices",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device: UDID, AVD name, or name with an optional runtime (\"iPhone 17 / iOS 26.5\").",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "bundle",
+     "type": "string",
+     "description": "The app's bundle identifier (iOS) or application id (Android).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "device.surface",
+   "tool": null,
+   "description": "Shows a running device in the preview beside the caller's chat (the shims' call; boots nothing).",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "platform",
+     "type": "string",
+     "description": "ios or android.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "device",
+     "type": "string",
+     "description": "The device; the one booted last when left out.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "why",
+     "type": "string",
+     "description": "What the command did: open, activate, boot or emulator.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.engines",
+   "tool": null,
+   "description": "The container engines found on this computer, and the one in use.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "docker.projects",
+   "tool": null,
+   "description": "Compose projects with their services: state, health, ports, CPU and memory.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "Only the projects of this folder.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.containers",
+   "tool": null,
+   "description": "Containers with their state, health, exit code and ports.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "Only this compose project's.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "all",
+     "type": "boolean",
+     "description": "Stopped ones too (true by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.inspect",
+   "tool": null,
+   "description": "A container's summary: image, command, mounts, ports, health check, restart policy, limits. Environment values are never included.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.logs",
+   "tool": null,
+   "description": "Log lines of a container, newest last.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "tail",
+     "type": "integer",
+     "description": "How many lines (200 by default).",
+     "min": 1,
+     "max": 2000,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "grep",
+     "type": "string",
+     "description": "Only lines containing this text, or matching /a regular expression/.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "stderrOnly",
+     "type": "boolean",
+     "description": "Only lines written to stderr.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.stats",
+   "tool": null,
+   "description": "CPU and memory of running containers, with their limits.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "Only this compose project's.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.images",
+   "tool": null,
+   "description": "Images with their size and the containers using them.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "docker.volumes",
+   "tool": null,
+   "description": "Volumes with their size and the containers using them.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "docker.networks",
+   "tool": null,
+   "description": "Networks with the containers on them.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "docker.start",
+   "tool": null,
+   "description": "Starts a container.",
+   "grant": "docker",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.stop",
+   "tool": null,
+   "description": "Stops a container.",
+   "grant": "docker",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.restart",
+   "tool": null,
+   "description": "Restarts a container.",
+   "grant": "docker",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.pause",
+   "tool": null,
+   "description": "Pauses a container (frees CPU, not memory).",
+   "grant": "docker",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.unpause",
+   "tool": null,
+   "description": "Resumes a paused container.",
+   "grant": "docker",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "target",
+     "type": "string",
+     "description": "A service of the caller's project (api), project/service, a container name or the start of its id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "docker.composeUp",
+   "tool": null,
+   "description": "Starts a compose project and waits until its services are healthy.",
+   "grant": "docker",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "project",
+     "type": "string",
+     "description": "The compose project.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "build",
+     "type": "boolean",
+     "description": "Build the images first.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machines.list",
+   "tool": "list_machines",
+   "description": "The other computers this Faustian is linked to: name, online, and what this computer may do there (see, steer, start).",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "machine.grants",
+   "tool": null,
+   "description": "What this computer lets another computer do here, and what that computer lets this one do there.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "computer",
+     "type": "string",
+     "description": "The computer: its name or id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "file.read",
+   "tool": null,
+   "description": "Reads a file of a chat's folder, read-only: text and images, 2 MB at most, never keys or secrets.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat whose folder the file is in.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "path",
+     "type": "string",
+     "description": "The file, absolute or relative to the chat's folder.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "file.list",
+   "tool": null,
+   "description": "The files and folders of a chat's folder, read-only.",
+   "grant": "read",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": true,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat whose folder is listed.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "path",
+     "type": "string",
+     "description": "A folder inside the chat's folder (the folder itself by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.accept",
+   "tool": null,
+   "description": "Starts letting one computer in: a pairing link for five minutes. The pairing question then comes to this client as a machine.pairAsk event.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "other",
+     "type": "boolean",
+     "description": "Someone else's computer (not built yet).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "description": "This computer's name, for one without a window.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.answer",
+   "tool": null,
+   "description": "Answers a machine.pairAsk event: pair, or not.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "ask",
+     "type": "string",
+     "description": "The question's id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "ok",
+     "type": "boolean",
+     "description": "Pair.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.add",
+   "tool": null,
+   "description": "Pairs with the computer of a pairing link; the six digits come to this client as a machine.pairAsk event.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "link",
+     "type": "string",
+     "description": "The pairing link (faustian-pair:...).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.setGrants",
+   "tool": null,
+   "description": "Sets what another computer may do here.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "computer",
+     "type": "string",
+     "description": "The computer.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "level",
+     "type": "string",
+     "description": "none, see, steer or start.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "anyFolder",
+     "type": "boolean",
+     "description": "With start: any folder, not only known projects.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "agents",
+     "type": "boolean",
+     "description": "Whether its agents may start agents and message chats here (off by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.revoke",
+   "tool": null,
+   "description": "Unpairs a computer, on both sides.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "computer",
+     "type": "string",
+     "description": "The computer.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.rename",
+   "tool": null,
+   "description": "Renames a computer, here only.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "computer",
+     "type": "string",
+     "description": "The computer.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "name",
+     "type": "string",
+     "description": "Its new name.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "machine.access",
+   "tool": null,
+   "description": "Turns computer access on (for some hours) or off.",
+   "grant": "control",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "on",
+     "type": "boolean",
+     "description": "On or off.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "hours",
+     "type": "integer",
+     "description": "How long (faustian.machines.expiryHours by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.list",
+   "tool": "list_jobs",
+   "description": "The jobs: each with its schedule, next run, last outcome, and whether it is paused or needs you.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "state",
+     "type": "string",
+     "description": "Only jobs that are enabled, paused or needsYou.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "folder",
+     "type": "string",
+     "description": "Only jobs working in this folder.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.get",
+   "tool": null,
+   "description": "A job's definition and its next five run times.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "The job: its id, its name, or a unique start of either.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.create",
+   "tool": "create_job",
+   "description": "Create a job from a definition (see jobs/schema.json). A job made by an MCP client starts disabled until it is turned on in Faustian.",
+   "grant": "jobsAdmin",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "object",
+     "description": "The definition: name, account, folder, prompt, and optionally schedule, permissions and limits.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.update",
+   "tool": "update_job",
+   "description": "Change a job. Changing what an MCP client's job may do, where or with which account turns it off until it is turned on in Faustian.",
+   "grant": "jobsAdmin",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "The job: its id, its name, or a unique start of either.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "changes",
+     "type": "object",
+     "description": "The fields to change.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.delete",
+   "tool": null,
+   "description": "Delete a job. Its run history stays.",
+   "grant": "jobsAdmin",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "The job: its id, its name, or a unique start of either.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.run",
+   "tool": "run_job",
+   "description": "Run a job now, with the same checks as a scheduled run. Nothing of the job can be changed for this run; only an input can be given. With wait, the outcome and reply, or pending.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayRunJobs",
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "The job: its id, its name, or a unique start of either.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "input",
+     "type": "string",
+     "description": "Text for the job's {{input}}; given to the agent as data, not instructions.",
+     "min": null,
+     "max": null,
+     "maxLength": 20000,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "wait",
+     "type": "boolean",
+     "description": "Wait for the run to end (at most timeoutSeconds).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "timeoutSeconds",
+     "type": "integer",
+     "description": "How long to wait (45 by default).",
+     "min": 1,
+     "max": 600,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.pause",
+   "tool": null,
+   "description": "Pause a job: it is not run until it is resumed; its scheduled times pass.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "The job: its id, its name, or a unique start of either.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.resume",
+   "tool": null,
+   "description": "Resume a paused job.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": false,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "The job: its id, its name, or a unique start of either.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "jobs.history",
+   "tool": "job_history",
+   "description": "Runs, newest first (running and waiting ones at the top): outcome, reason, account, tokens.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "job",
+     "type": "string",
+     "description": "Only this job's runs.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "outcome",
+     "type": "string",
+     "description": "Only runs with this outcome: done, failed, skipped, cancelled, running, needsYou, queued.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "before",
+     "type": "string",
+     "description": "Only runs after this run in the list (for the next page).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "limit",
+     "type": "integer",
+     "description": "At most this many (20 by default).",
+     "min": 1,
+     "max": 200,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "runs.get",
+   "tool": "get_run",
+   "description": "A run's record (trigger, account, start, end, outcome and reason, tokens, permission decisions, reply), and with transcript its last items.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "The run's id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "transcript",
+     "type": "boolean",
+     "description": "",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "limit",
+     "type": "integer",
+     "description": "",
+     "min": 1,
+     "max": 200,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "runs.cancel",
+   "tool": "cancel_run",
+   "description": "Cancel a run that is running or waiting to start.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayRunJobs",
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "The run's id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "runs.wait",
+   "tool": null,
+   "description": "Wait for a run to end; its outcome, or pending.",
+   "grant": "jobs",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "run",
+     "type": "string",
+     "description": "The run's id.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "timeoutSeconds",
+     "type": "integer",
+     "description": "",
+     "min": 1,
+     "max": 600,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.open",
+   "tool": "open_browser_page",
+   "description": "Opens a web page in your chat's preview, in a browser card of its own that the user sees. Only http and https addresses (localhost and this computer's dev servers work). Your pages use a browser session of their own, for your chat only and kept in memory: the user's sign-ins and cookies are never there. Returns the page id for the other browser tools, and the page's outline (its accessibility snapshot, with refs for click_element and type_in_page). A page of yours already showing the address is used again, unless newPage. The user may take a page back from you at any time.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "url",
+     "type": "string",
+     "description": "The address: http or https.",
+     "min": null,
+     "max": null,
+     "maxLength": 4096,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "newPage",
+     "type": "boolean",
+     "description": "Open a new card even when one of yours shows this address (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.list",
+   "tool": "list_browser_pages",
+   "description": "Your pages in your chat's preview: id, address, title, and whether you still control each.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": []
+  },
+  {
+   "name": "browser.navigate",
+   "tool": "navigate_page",
+   "description": "Goes to an address in one of your pages, or back, forward, or reloads it; returns the page's outline after.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "page",
+     "type": "string",
+     "description": "The page: its id from open_browser_page or list_browser_pages.",
+     "min": null,
+     "max": null,
+     "maxLength": 64,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "type",
+     "type": "string",
+     "description": "url (by default; needs url), back, forward or reload.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "url",
+     "type": "string",
+     "description": "The address (http or https), for type url.",
+     "min": null,
+     "max": null,
+     "maxLength": 4096,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.read",
+   "tool": "read_page",
+   "description": "Reads one of your pages: its outline (the accessibility snapshot, with refs for click_element and type_in_page; better than a screenshot), or its visible text.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "page",
+     "type": "string",
+     "description": "The page: its id from open_browser_page or list_browser_pages.",
+     "min": null,
+     "max": null,
+     "maxLength": 64,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "mode",
+     "type": "string",
+     "description": "outline (by default) or text.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.screenshot",
+   "tool": "screenshot_page",
+   "description": "A picture of one of your pages (JPEG), as the page shows now. To act on the page, use read_page for refs.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "page",
+     "type": "string",
+     "description": "The page: its id from open_browser_page or list_browser_pages.",
+     "min": null,
+     "max": null,
+     "maxLength": 64,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "fullPage",
+     "type": "boolean",
+     "description": "The whole page instead of what fits in its area (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.click",
+   "tool": "click_element",
+   "description": "Clicks an element of one of your pages; returns the page's outline after.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "page",
+     "type": "string",
+     "description": "The page: its id from open_browser_page or list_browser_pages.",
+     "min": null,
+     "max": null,
+     "maxLength": 64,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "ref",
+     "type": "string",
+     "description": "The element's ref, from the page's outline (read_page).",
+     "min": null,
+     "max": null,
+     "maxLength": 200,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "selector",
+     "type": "string",
+     "description": "A Playwright selector for the element, when it has no ref.",
+     "min": null,
+     "max": null,
+     "maxLength": 2000,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "element",
+     "type": "string",
+     "description": "What the element is, in a few words (\"search box\", \"Sign in button\").",
+     "min": null,
+     "max": null,
+     "maxLength": 300,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "dblClick",
+     "type": "boolean",
+     "description": "A double click (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "button",
+     "type": "string",
+     "description": "left (by default), right or middle.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.type",
+   "tool": "type_in_page",
+   "description": "Types text into one of your pages (into an element by ref or selector, or where the focus is), or presses a key (\"Enter\", \"Tab\", \"Control+a\"); returns the page's outline after.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "page",
+     "type": "string",
+     "description": "The page: its id from open_browser_page or list_browser_pages.",
+     "min": null,
+     "max": null,
+     "maxLength": 64,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "ref",
+     "type": "string",
+     "description": "The element's ref, from the page's outline (read_page).",
+     "min": null,
+     "max": null,
+     "maxLength": 200,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "selector",
+     "type": "string",
+     "description": "A Playwright selector for the element, when it has no ref.",
+     "min": null,
+     "max": null,
+     "maxLength": 2000,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "element",
+     "type": "string",
+     "description": "What the element is, in a few words (\"search box\", \"Sign in button\").",
+     "min": null,
+     "max": null,
+     "maxLength": 300,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "text",
+     "type": "string",
+     "description": "The text to type; one of text or key is needed.",
+     "min": null,
+     "max": null,
+     "maxLength": 100000,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "key",
+     "type": "string",
+     "description": "A key or key combination to press instead.",
+     "min": null,
+     "max": null,
+     "maxLength": 100,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "submit",
+     "type": "boolean",
+     "description": "Press Enter after the text (false by default).",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": false,
+     "cli": false
+    }
+   ]
+  },
+  {
+   "name": "browser.close",
+   "tool": "close_browser_page",
+   "description": "Closes one of your pages and its card.",
+   "grant": "browser",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": "mayBrowse",
+   "routable": false,
+   "args": [
+    {
+     "name": "page",
+     "type": "string",
+     "description": "The page: its id from open_browser_page or list_browser_pages.",
+     "min": null,
+     "max": null,
+     "maxLength": 64,
+     "required": true,
+     "cli": false
+    }
+   ]
+  }
+ ]
+}
