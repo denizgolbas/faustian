@@ -1,0 +1,5 @@
+runner: windows-2025 (Windows X64)
+commit: 569bef06fe0d3be5c30e759f32b31d8eab14e9da
+rustc 1.100.1 (20ddd0171 2026-11-25)
+AMD EPYC 7763 64-Core Processor                
+4
