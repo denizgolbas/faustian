@@ -1,0 +1,4 @@
+# The v2 fixtures (MIG-0.1) are byte-exact copies of what Faustian 2 writes: no end-of-line conversion on
+# any checkout (a Windows checkout with core.autocrlf would otherwise turn their LF into CRLF and the
+# front-matter and JSON-lines checks, and the importer's byte-exact tests, would see other bytes).
+migrate/v2-fixtures/** -text

@@ -403,6 +403,48 @@ fn fixture_files_are_what_their_row_says() {
     assert!(checked >= 30, "only {checked} files were checked");
 }
 
+/// The fixtures are the bytes Faustian 2 writes (LF). A checkout that converts line endings (Windows with
+/// core.autocrlf) would hand every test CRLF; the root `.gitattributes` says `-text` for them, and this
+/// fails with that cause instead of a front-matter panic if it ever stops holding. The generator copies
+/// bytes (`fs::copy`) and writes `.git/HEAD` as bytes, so what is generated is what is checked in.
+#[test]
+fn generated_files_are_the_checked_in_bytes_with_no_line_ending_conversion() {
+    let attributes = fs::read_to_string(root().join(".gitattributes")).unwrap_or_default();
+    assert!(
+        attributes.lines().any(
+            |l| l.split_whitespace().collect::<Vec<_>>() == ["migrate/v2-fixtures/**", "-text"]
+        ),
+        ".gitattributes must say `migrate/v2-fixtures/** -text`"
+    );
+    let (dir, created) = home();
+    let fixtures = faustian_v2home::fixture_home(&root());
+    let mut compared = 0;
+    for rel in &created {
+        let from = fixtures.join(rel);
+        let to = dir.path().join(rel);
+        if !from.is_file() || fs::symlink_metadata(&to).unwrap().file_type().is_symlink() {
+            continue; // made by the generator (links, .git)
+        }
+        let bytes = fs::read(&to).unwrap();
+        assert_eq!(
+            bytes,
+            fs::read(&from).unwrap(),
+            "{rel} is copied byte for byte"
+        );
+        assert!(
+            !bytes.contains(&b'\r'),
+            "{rel} holds a carriage return: the checkout converted its line endings (see .gitattributes)"
+        );
+        compared += 1;
+    }
+    assert!(compared >= 60, "only {compared} files compared");
+    let head = fs::read(dir.path().join("work/demo-repo/.git/HEAD")).unwrap();
+    assert_eq!(
+        head, b"ref: refs/heads/main\n",
+        "the generated .git/HEAD is exact"
+    );
+}
+
 #[test]
 fn fixtures_hold_no_secret_and_no_real_path() {
     let (dir, created) = home();
