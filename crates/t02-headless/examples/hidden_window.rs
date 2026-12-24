@@ -66,8 +66,9 @@ fn main() {
                         "window_open",
                         &format!(",\"ms\":{}", started.elapsed().as_millis()),
                     );
-                    handle
-                        .update(cx, |_, window, cx| capture(window, cx, &out))
+                    // `update_window`, not `handle.update`: the latter leases the root view,
+                    // and `draw` renders that same view again (double-lease panic).
+                    cx.update_window(handle.into(), |_, window, cx| capture(window, cx, &out))
                         .map_err(|e| format!("{e:#}"))
                         .and_then(|r| r)
                 }

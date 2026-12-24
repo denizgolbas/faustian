@@ -118,8 +118,12 @@ jobs:
           gh release download "$MESA_WIN" -R pal1000/mesa-dist-win -p "mesa3d-$MESA_WIN-release-msvc.7z" -D "$RUNNER_TEMP"
           7z x -y -o"$RUNNER_TEMP/mesa" "$RUNNER_TEMP/mesa3d-$MESA_WIN-release-msvc.7z" >/dev/null
           ls "$RUNNER_TEMP/mesa/x64"
-          deps=target/debug/deps
           # Per-app deployment: Mesa's opengl32.dll next to the test binary wins over System32's.
+          # cargo 1.100 keeps test binaries under target/debug/build/…, so ask cargo where.
+          exe=$(cargo test --locked -p t02-headless --test render_image --no-run --message-format=json \
+            | grep -o '"executable":"[^"]*render_image[^"]*"' | tail -1 | cut -d'"' -f4 | sed 's|\\\\|/|g')
+          echo "test binary: $exe"
+          deps=$(dirname "$exe")
           cp "$RUNNER_TEMP"/mesa/x64/*.dll "$deps"/
           export GALLIUM_DRIVER=llvmpipe
           export VK_DRIVER_FILES="$(cygpath -w "$RUNNER_TEMP/mesa/x64/lvp_icd.x86_64.json")"
