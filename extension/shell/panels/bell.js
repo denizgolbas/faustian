@@ -77,7 +77,9 @@ function register(shell, deps) {
     const sessions = deps.sessions ? deps.sessions() : [];
     const toolName = (t) => (deps.toolName ? deps.toolName(t) : t) || t;
     const av = (s) => ({ name: c.str(s.nickname, 40), tool: c.toolOf(s.account && s.account.tool), color: c.HEX.test((s.account && s.account.color) || '') ? s.account.color : (deps.toolColor && deps.toolColor(s.account && s.account.tool)) || '' });
-    const who = (s) => [`${toolName(s.account && s.account.tool)} · ${c.str(s.account && s.account.label, 30)}`, c.folderName(s.cwd, HOME)].filter(Boolean).join(' · ');
+    // An agent's chat (chattree.js) says who started it: it is folded in Ajanlar's list.
+    const startedBy = (s) => { const by = deps.starterOf ? deps.starterOf(s) : null; return by && by.agent && by.name ? `↳ ${c.str(by.name, 40)} başlattı` : ''; };
+    const who = (s) => [startedBy(s), `${toolName(s.account && s.account.tool)} · ${c.str(s.account && s.account.label, 30)}`, c.folderName(s.cwd, HOME)].filter(Boolean).join(' · ');
     const lastTime = (s) => { const it = (s.items || [])[(s.items || []).length - 1]; return (it && it.time) || 0; };
     const proj = (cwd) => c.folderName(cwd, HOME);
     for (const s of sessions) {

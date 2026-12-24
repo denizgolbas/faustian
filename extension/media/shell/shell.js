@@ -155,7 +155,7 @@
     const card = el('div', `card ag${c.state === 'ended' ? ' done' : ''}`);
     const hd = el('div', 'hd');
     const g = el('div', 'grow');
-    g.append(el('div', 'nm', c.name), el('div', 'sub', [c.model, c.account].filter(Boolean).join(' · ')));
+    g.append(el('div', 'nm', c.name), el('div', 'sub', [(c.under || c.orphan) && c.starter ? `↳ ${c.starter}` : '', c.model, c.account].filter(Boolean).join(' · ')));
     const [tone, text] = c.asking && c.state !== 'permission' ? ['wait', 'SORUYOR'] : c.done ? ['idle', 'BİTTİ'] : STATE_TAG[c.state] || ['idle', String(c.state).toLocaleUpperCase('tr')];
     hd.append(av(c), g, el('span', `tag ${tone}`, text));
     const t = c.title ? el('div', 't', c.title) : S.none('Henüz mesaj yok', 'div');
@@ -182,6 +182,7 @@
     } else {
       if (c.project) { const ch = el('span', 'chip'); ch.append(svg('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }, [svg('line', { x1: 6, y1: 3, x2: 6, y2: 15 }), svg('circle', { cx: 18, cy: 6, r: 3 }), svg('circle', { cx: 6, cy: 18, r: 3 }), svg('path', { d: 'M18 9a9 9 0 0 1-9 9' })]), document.createTextNode(c.branch ? `${c.project} · ${c.branch}` : c.project)); ft.append(ch); }
       if (c.subagents) { ft.append(el('span', 'chip', `${c.subagents} alt ajan`)); }
+      if (c.helpers) { ft.append(el('span', 'chip', `${c.helpers} ajan açtı`)); }
       ft.append(el('span', 'grow'), el('span', 'faint', since(c.since)));
     }
     card.append(ft);
@@ -362,8 +363,15 @@
     const now = new Date();
     // At work: running, asking for a permission or an answer, or done with a turn of work in the last half hour.
     for (const c of s.chats) { c.done = c.state === 'idle' && !c.asking && c.trail.length > 0 && c.last && Date.now() - c.last < 30 * 60000 && archived[c.id] !== c.last; }
-    const busy = s.chats.filter((c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done);
-    const working = busy.filter((c) => !c.done);
+    // An agent's chat (chattree.js) folds into the card of the owner's chat that started it while
+    // that one is on the board too; otherwise it has its own card, saying who started it.
+    const isBusy = (c) => c.state === 'running' || c.state === 'permission' || c.asking || c.done;
+    const byId = new Map(s.chats.map((c) => [c.id, c]));
+    const folded = (c) => !!(c.under && byId.has(c.under) && isBusy(byId.get(c.under)));
+    const busy = s.chats.filter((c) => isBusy(c) && !folded(c));
+    for (const c of busy) { c.helpers = s.chats.filter((k) => k.under === c.id && isBusy(k) && !k.done).length; }
+    // Every agent at work counts, folded ones too.
+    const working = s.chats.filter((c) => isBusy(c) && !c.done);
     const waiting = s.chats.filter((c) => c.ask);
     const questions = s.questions || [];
     const projects = [...new Set(s.chats.map((c) => c.project).filter(Boolean))];
@@ -420,7 +428,8 @@
     for (const c of shown) { grid.append(agentCard(c)); }
     r.append(grid);
     left.append(r);
-    const idle = s.chats.filter((c) => !busy.includes(c) && inProject(c));
+    // The agents' idle chats stay under their starter, in Ajanlar.
+    const idle = s.chats.filter((c) => !busy.includes(c) && !isBusy(c) && !c.under && !c.orphan && inProject(c));
     if (idle.length) {
       const box = el('div', `idle-group${idleOpen ? ' open' : ''}`);
       const head = el('button', 'idle-head');

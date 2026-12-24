@@ -295,6 +295,22 @@ async function main() {
     check('ISO times become numbers', q && r && typeof r.time === 'number' && Math.abs(r.time - Date.parse(at)) < 5 && q.time === r.time, [q && q.time, r && r.time]);
   }
 
+  // ---- the bell: a chat an agent started (folded in Ajanlar) still asks there, saying who started it
+  {
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: () => {} };
+    const ask = { kind: 'permission', id: 'p1', title: 'npm test çalıştırmak istiyor', time: Date.now(), options: [{ kind: 'allow_once' }] };
+    const kid = { id: 'k1', nickname: 'Deli Dursun', cwd: '/tmp/x', state: 'permission', items: [ask], account: DEMO[0], startedBy: { chat: 's0', name: 'Ada' } };
+    const failedKid = { id: 'k2', nickname: 'Uzun Temel', cwd: '/tmp/x', state: 'failed', items: [], account: DEMO[0], startedBy: { chat: 's0', name: 'Ada' } };
+    const starterOf = (s) => (s.startedBy ? { agent: true, parent: 's0', name: s.startedBy.name } : { agent: false, parent: '', name: '' });
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], starterOf, sessions: () => [{ id: 's0', nickname: 'Ada', cwd: '/tmp/x', state: 'idle', items: [], account: DEMO[0] }, kid, failedKid] }));
+    const d = provider.data();
+    const perm = d.items.find((x) => x.kind === 'perm');
+    const err = d.items.find((x) => x.kind === 'error');
+    check('a permission of an agent\'s chat is in the bell, with who started it', perm && perm.title === 'Deli Dursun' && /^↳ Ada başlattı · /.test(perm.meta), perm && perm.meta);
+    check('an agent\'s chat that failed is in the bell too', err && err.title === 'Uzun Temel' && /↳ Ada başlattı/.test(err.meta), err);
+  }
+
   // ---- the bell: actions by one-shot refs, read and mute
   {
     let provider = null;
