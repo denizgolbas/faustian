@@ -1,0 +1,497 @@
+- link "Jump to content" [ref=e12562]
+- banner [ref=e12565]
+  - navigation "Site" [ref=e12567]
+    - button "Main menu" [ref=e12153]
+  - link "Wikipedia The Free Encyclopedia" [ref=e12623]
+    - image "Wikipedia" [ref=e12626]
+    - image "The Free Encyclopedia" [ref=e12627]
+  - search [ref=e12192]
+    - form [ref=e12151]
+      - searchbox "Search Wikipedia" [ref=e12152]
+      - button "Search" [ref=e12639]
+  - navigation "Personal tools" [ref=e12641]
+    - list [ref=e12655]
+      - listitem [ref=e12205]
+        - link "Donate" [ref=e12656]
+      - listitem [ref=e12206]
+        - link "Create account" [ref=e12659]
+      - listitem [ref=e12207]
+        - link "Log in" [ref=e12662]
+- navigation "Contents" [ref=e12218]
+  - heading "Contents" [level=2] [ref=e12690]
+  - button "Hide Contents" [ref=e12694]
+    - text: "hide"
+  - list [ref=e12221]
+    - listitem [ref=e12222]
+      - link "(Top)" [ref=e12696]
+    - listitem [ref=e12223]
+      - link "See also" [ref=e12699]
+      - list [ref=e12224]
+    - listitem [ref=e12225]
+      - link "References" [ref=e12705]
+      - list [ref=e12226]
+    - listitem [ref=e12227]
+      - link "External links" [ref=e12711]
+      - list [ref=e12228]
+- main [ref=e12229]
+  - sectionheader [ref=e12718]
+    - heading "Blink (browser engine)" [level=1] [ref=e12233]
+    - button "26 languages" [ref=e12157]
+  - navigation "Namespaces" [ref=e12844]
+    - list [ref=e12846]
+      - listitem [ref=e12238]
+        - link "Article" [ref=e12847]
+      - listitem [ref=e12239]
+        - link "Talk" [ref=e12851]
+  - navigation "Views" [ref=e12860]
+    - list [ref=e12862]
+      - listitem [ref=e12245]
+        - link "Read" [ref=e12863]
+      - listitem [ref=e12246]
+        - link "Edit" [ref=e12171]
+      - listitem [ref=e12247]
+        - link "View history" [ref=e12870]
+      - listitem [ref=e12248]
+        - link "Save" [ref=e12249]
+  - navigation "Page tools" [ref=e12877]
+    - button "Tools" [ref=e12159]
+  - navigation "Appearance" [ref=e12957]
+    - button "Hide Appearance" [ref=e12963]
+      - text: "hide"
+    - text: "Text"
+    - list [ref=e17985]
+      - listitem [ref=e17986]
+        - form [ref=e17988]
+          - radio "Small" [ref=e17956]
+          - LabelText [ref=e17991]
+            - text: "Small"
+          - radio "Standard" [checked] [ref=e17957]
+          - LabelText [ref=e17996]
+            - text: "Standard"
+          - radio "Large" [ref=e17958]
+          - LabelText [ref=e18001]
+            - text: "Large"
+    - text: "Width"
+    - list [ref=e18009]
+      - listitem [ref=e18010]
+        - form [ref=e18012]
+          - radio "Standard" [checked] [ref=e17960]
+          - LabelText [ref=e18015]
+            - text: "Standard"
+          - radio "Wide" [ref=e17961]
+          - LabelText [ref=e18020]
+            - text: "Wide"
+    - text: "Color"
+    - list [ref=e18030]
+      - listitem [ref=e18031]
+        - form [ref=e18033]
+          - radio "Automatic" [ref=e17963]
+          - LabelText [ref=e18036]
+            - text: "Automatic"
+          - radio "Light" [checked] [ref=e17964]
+          - LabelText [ref=e18041]
+            - text: "Light"
+          - radio "Dark" [ref=e17965]
+          - LabelText [ref=e18046]
+            - text: "Dark"
+  - generic "Blink (browser engine)" [ref=e12276]
+    - text: "From Wikipedia, the free encyclopedia"
+    - table [ref=e12287]
+      - row [ref=e12974]
+        - columnheader "Blink" [ref=e12975]
+      - row [ref=e12977]
+        - cell [ref=e12978]
+          - link [ref=e12980]
+            - image [ref=e12981]
+      - row [ref=e12982]
+        - rowheader "Developer" [ref=e12983]
+          - link "Developer" [ref=e12984]
+        - cell "The Chromium Project" [ref=e12986]
+          - link "Chromium" [ref=e12988]
+      - row [ref=e12991]
+        - rowheader "Release" [ref=e12992]
+        - cell "3 April 2013; 13 years ago[1]" [ref=e12994]
+          - superscript [ref=e12288]
+            - link "[1]" [ref=e12289]
+      - row [ref=e13015]
+        - rowheader "Written in" [ref=e13016]
+        - cell "C++" [ref=e13021]
+          - link "C++" [ref=e13022]
+      - row [ref=e13024]
+        - rowheader "Type" [ref=e13025]
+          - link "Type" [ref=e13026]
+        - cell "Browser engine" [ref=e13028]
+          - link "Browser engine" [ref=e13029]
+      - row [ref=e13031]
+        - rowheader "License" [ref=e13032]
+          - link "License" [ref=e13033]
+        - cell "BSD and LGPLv2.1" [ref=e13035]
+          - link "BSD" [ref=e13036]
+          - link "LGPLv2.1" [ref=e13039]
+      - row [ref=e13041]
+        - rowheader "Website" [ref=e13042]
+        - cell "www .chromium .org /blink /" [ref=e13044]
+          - link "www .chromium .org /blink /" [ref=e13046]
+      - row [ref=e13056]
+        - rowheader "Repository" [ref=e13057]
+          - link "Repository" [ref=e13058]
+        - cell "chromium .googlesource .com /chromium /src /+ /master /third _party /blink / Edit this at Wikidata" [ref=e13060]
+          - list [ref=e13062]
+            - listitem [ref=e13063]
+              - link "chromium .googlesource .com /chromium /src /+ /master /third _party /blink /" [ref=e13065]
+              - link "Edit this at Wikidata" [ref=e13089]
+                - image "Edit this at Wikidata" [ref=e13090]
+    - paragraph [ref=e12293]
+      - text: "Blink"
+      - text: "is a"
+      - link "browser engine" [ref=e12295]
+      - text: "developed as part of the"
+      - link "free and open-source" [ref=e12296]
+      - link "Chromium" [ref=e12297]
+      - text: "project. Blink is by far the most-used browser engine, due to the"
+      - link "market share" [ref=e12298]
+      - text: "dominance of"
+      - link "Google Chrome" [ref=e12299]
+      - text: "and the fact that"
+      - link "many other" [ref=e12300]
+      - text: "browsers are based on the Chromium"
+      - link "code" [ref=e12301]
+      - text: "."
+    - paragraph [ref=e12302]
+      - text: "To create Chrome,"
+      - link "Google" [ref=e12303]
+      - text: "initially chose to use"
+      - link "Apple" [ref=e12304]
+      - text: "'s"
+      - link "WebKit" [ref=e12305]
+      - text: "engine."
+      - superscript [ref=e12306]
+        - link "[2]" [ref=e12307]
+      - text: "However, Google needed to make substantial changes to its code to support Chrome's novel multi-"
+      - link "process" [ref=e12311]
+      - text: "browser architecture."
+      - superscript [ref=e12312]
+        - link "[1]" [ref=e12313]
+      - superscript [ref=e12317]
+        - link "[3]" [ref=e12318]
+      - text: "Over the course of several years, the divergence from Apple's version increased, so Google decided to officially"
+      - link "fork" [ref=e12322]
+      - text: "its version as Blink in 2013."
+      - superscript [ref=e12323]
+        - link "[1]" [ref=e12324]
+      - superscript [ref=e12328]
+        - link "[3]" [ref=e12329]
+    - paragraph [ref=e12333]
+      - text: "Blink's name was influenced by two factors: the implication of speed, and a reference to the non-standard"
+      - link "blink HTML element" [ref=e12334]
+      - text: ","
+      - superscript [ref=e12335]
+        - link "[4]" [ref=e12336]
+      - superscript [ref=e12340]
+        - link "[5]" [ref=e12341]
+      - text: "popularised by Netscape Navigator, but which was never actually implemented within Blink."
+      - superscript [ref=e12345]
+        - link "[6]" [ref=e12346]
+    - paragraph [ref=e12350]
+      - text: "By commit count, Google was the largest contributor to the WebKit project from late 2009 until the fork in 2013."
+      - superscript [ref=e12351]
+        - link "[7]" [ref=e12352]
+      - text: "One of the first changes of the new fork was to deprecate"
+      - link "CSS" [ref=e12356]
+      - text: "vendor prefixes, including WebKit's; experimental Blink functionality is instead enabled on an opt-in basis."
+      - superscript [ref=e12357]
+        - link "[8]" [ref=e12358]
+    - region "See also" [ref=e12362]
+      - heading "See also" [level=2] [ref=e12363]
+      - link "edit" [ref=e13163]
+      - navigation "Portals" [ref=e12365]
+        - link "Free and open-source software portal" [ref=e13174]
+      - list [ref=e12366]
+        - listitem [ref=e12367]
+          - ListMarker "•" [ref=e13176]
+          - link "Comparison of browser engines" [ref=e12368]
+        - listitem [ref=e12369]
+          - ListMarker "•" [ref=e13178]
+          - link "V8" [ref=e12370]
+          - text: ", the Chromium JavaScript engine"
+        - listitem [ref=e12371]
+          - ListMarker "•" [ref=e13181]
+          - link "Chromium (web browser) § Use in app frameworks" [ref=e12168]
+          - text: ", software frameworks that use Blink by way of Chromium"
+    - region "References" [ref=e12372]
+      - heading "References" [level=2] [ref=e12373]
+      - link "edit" [ref=e13192]
+      - list [ref=e12377]
+        - listitem [ref=e12378]
+          - ListMarker "1." [ref=e13197]
+          - text: "^"
+          - link "Jump up to:" [ref=e12380]
+            - text: "a"
+          - link [ref=e12382]
+            - text: "b"
+          - link [ref=e12384]
+            - text: "c"
+          - text: "Barth, Adam (3 April 2013)."
+          - link "\"Blink: A rendering engine for the Chromium project\"" [ref=e12389]
+          - text: "."
+          - text: "blog.chromium.org"
+          - text: "."
+          - link "Archived" [ref=e12391]
+          - text: "from the original on 11 May 2019"
+          - text: ". Retrieved"
+          - text: "12 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e12395]
+          - ListMarker "2." [ref=e13220]
+          - link "Jump up" [ref=e12397]
+            - text: "^"
+          - text: "Fisher, Darin (5 September 2008)."
+          - link "\"Chrome <3s WebKit\"" [ref=e12402]
+          - text: "."
+          - text: "blog.chromium.org"
+          - text: "."
+          - link "Archived" [ref=e12404]
+          - text: "from the original on 12 March 2024"
+          - text: ". Retrieved"
+          - text: "12 March"
+          - text: "2024"
+          - text: "."
+        - listitem [ref=e12408]
+          - ListMarker "3." [ref=e13235]
+          - text: "^"
+          - link "Jump up to:" [ref=e12172]
+            - text: "a"
+          - link [ref=e12411]
+            - text: "b"
+          - text: "Bright, Peter (3 April 2013)."
+          - link "\"Google going its own way, forking WebKit rendering engine\"" [ref=e12416]
+          - text: "."
+          - link "Ars Technica" [ref=e12418]
+          - text: "."
+          - link "Conde Nast" [ref=e12419]
+          - text: "."
+          - link "Archived" [ref=e12420]
+          - text: "from the original on 21 December 2020"
+          - text: ". Retrieved"
+          - text: "9 March"
+          - text: "2017"
+          - text: "."
+        - listitem [ref=e12424]
+          - ListMarker "4." [ref=e13257]
+          - link "Jump up" [ref=e12426]
+            - text: "^"
+          - text: "Lardinois, Frederic (3 April 2013)."
+          - link "\"Google Forks WebKit And Launches Blink, A New Rendering Engine That Will Soon Power Chrome And Chrome OS\"" [ref=e12431]
+          - text: "."
+          - link "TechCrunch" [ref=e12432]
+          - text: "."
+          - link "Archived" [ref=e12433]
+          - text: "from the original on 25 November 2013"
+          - text: ". Retrieved"
+          - text: "25 November"
+          - text: "2013"
+          - text: "."
+        - listitem [ref=e12437]
+          - ListMarker "5." [ref=e13272]
+          - link "Jump up" [ref=e12439]
+            - text: "^"
+          - text: "Shankland, Stephen (3 April 2013)."
+          - link "\"Google parts ways with Apple over WebKit, launches Blink\"" [ref=e12444]
+          - text: "."
+          - link "CNet" [ref=e12445]
+          - text: ". Retrieved"
+          - text: "25 November"
+          - text: "2013"
+          - text: "."
+        - listitem [ref=e12449]
+          - ListMarker "6." [ref=e13284]
+          - link "Jump up" [ref=e12451]
+            - text: "^"
+          - text: "Kobie, Nicole (7 August 2013)."
+          - link "\"Firefox 23 finally kills \"blink\" tag\"" [ref=e12456]
+          - text: "."
+          - link "PC Pro" [ref=e12457]
+          - text: ". Archived from"
+          - link "the original" [ref=e12458]
+          - text: "on 2 December 2013"
+          - text: ". Retrieved"
+          - text: "25 November"
+          - text: "2013"
+          - text: "."
+        - listitem [ref=e12462]
+          - ListMarker "7." [ref=e13299]
+          - link "Jump up" [ref=e12464]
+            - text: "^"
+          - text: "Siracusa, John (12 April 2013)."
+          - link "\"Hypercritical: Code Hard or Go Home\"" [ref=e12469]
+          - text: ". Hypercritical.co."
+          - link "Archived" [ref=e12470]
+          - text: "from the original on 1 May 2013"
+          - text: ". Retrieved"
+          - text: "15 June"
+          - text: "2013"
+          - text: "."
+        - listitem [ref=e12474]
+          - ListMarker "8." [ref=e13312]
+          - link "Jump up" [ref=e12476]
+            - text: "^"
+          - link "\"Blink Developer FAQ\"" [ref=e12481]
+          - text: "."
+          - text: "The Chromium Projects"
+          - text: ". Retrieved"
+          - text: "22 October"
+          - text: "2014"
+          - text: "."
+    - region "External links" [ref=e12486]
+      - heading "External links" [level=2] [ref=e12487]
+      - link "edit" [ref=e13328]
+      - list [ref=e12488]
+        - listitem [ref=e12489]
+          - ListMarker "•" [ref=e13333]
+          - link "Official website" [ref=e13335]
+          - link "Edit this at Wikidata" [ref=e13340]
+            - image "Edit this at Wikidata" [ref=e13341]
+      - navigation "Browser engines (comparison)" [ref=e12492]
+        - table [ref=e13342]
+          - row [ref=e13344]
+            - columnheader "[show] v · t · e Browser engines (comparison)" [ref=e13345]
+              - button "[show]" [ref=e17967]
+              - list [ref=e13349]
+                - listitem [ref=e13350]
+                  - link "v" [ref=e13351]
+                    - Abbr "View this template" [ref=e13352]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e13355]
+                  - link "t" [ref=e13356]
+                    - Abbr "Discuss this template" [ref=e13357]
+                  - text: "·"
+                - listitem [ref=e13360]
+                  - link "e" [ref=e13361]
+                    - Abbr "Edit this template" [ref=e13362]
+              - link "Browser engines" [ref=e13364]
+              - link "comparison" [ref=e13367]
+          - row [ref=e13370]
+          - row [ref=e13390]
+          - row [ref=e13407]
+      - navigation "Web browsers" [ref=e12495]
+        - table [ref=e13445]
+          - row [ref=e13447]
+            - columnheader "[show] v · t · e Web browsers" [ref=e13448]
+              - button "[show]" [ref=e17972]
+              - list [ref=e13453]
+                - listitem [ref=e13454]
+                  - link "v" [ref=e13455]
+                    - Abbr "View this template" [ref=e13456]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e13459]
+                  - link "t" [ref=e13460]
+                    - Abbr "Discuss this template" [ref=e13461]
+                  - text: "·"
+                - listitem [ref=e13464]
+                  - link "e" [ref=e13465]
+                    - Abbr "Edit this template" [ref=e13466]
+              - link "Web browsers" [ref=e13468]
+          - row [ref=e13470]
+          - row [ref=e13569]
+          - row [ref=e13832]
+          - row [ref=e14153]
+      - navigation "Google" [ref=e12501]
+        - table [ref=e14172]
+          - row [ref=e14174]
+            - columnheader "[show] v · t · e Google" [ref=e14175]
+              - button "[show]" [ref=e17977]
+              - list [ref=e14180]
+                - listitem [ref=e14181]
+                  - link "v" [ref=e14182]
+                    - Abbr "View this template" [ref=e14183]
+                      - text: "v"
+                  - text: "·"
+                - listitem [ref=e14186]
+                  - link "t" [ref=e14187]
+                    - Abbr "Discuss this template" [ref=e14188]
+                  - text: "·"
+                - listitem [ref=e14191]
+                  - link "e" [ref=e14192]
+                    - Abbr "Edit this template" [ref=e14193]
+              - link "Google" [ref=e14195]
+          - row [ref=e14197]
+          - row [ref=e14203]
+          - row [ref=e15110]
+          - row [ref=e16004]
+          - row [ref=e16854]
+          - row [ref=e17161]
+          - row [ref=e17361]
+          - row [ref=e17763]
+    - link "Categories" [ref=e17792]
+    - text: ":"
+    - list [ref=e17795]
+      - listitem [ref=e17796]
+        - link "2013 software" [ref=e17797]
+      - listitem [ref=e17799]
+        - link "Free layout engines" [ref=e17800]
+      - listitem [ref=e17802]
+        - link "Free software programmed in C++" [ref=e17803]
+      - listitem [ref=e17805]
+        - link "Google Chrome" [ref=e17806]
+      - listitem [ref=e17808]
+        - link "Software based on WebKit" [ref=e17809]
+      - listitem [ref=e17811]
+        - link "Software using the BSD license" [ref=e17812]
+      - listitem [ref=e17814]
+        - link "Software using the GNU Lesser General Public License" [ref=e17815]
+      - listitem [ref=e17817]
+        - link "Software forks" [ref=e17818]
+      - listitem [ref=e17820]
+        - link "Browser engines" [ref=e17821]
+- contentinfo [ref=e12523]
+  - list [ref=e12524]
+    - listitem [ref=e12525]
+      - text: "This page was last edited on 28 November 2026, at 21:31"
+      - text: "(UTC)"
+      - text: "."
+    - listitem [ref=e12526]
+      - text: "Page was rendered with"
+      - link "Parsoid" [ref=e17840]
+      - text: "."
+    - listitem [ref=e12527]
+      - text: "Text is available under the"
+      - link "Creative Commons Attribution-ShareAlike 4.0 License" [ref=e17844]
+      - text: "; additional terms may apply. By using this site, you agree to the"
+      - link "Terms of Use" [ref=e17847]
+      - text: "and"
+      - link "Privacy Policy" [ref=e17850]
+      - text: ". Wikipedia® is a registered trademark of the"
+      - link "Wikimedia Foundation, Inc." [ref=e17853]
+      - text: ", a non-profit organization."
+  - list [ref=e12528]
+    - listitem [ref=e12529]
+      - link "Privacy policy" [ref=e17856]
+    - listitem [ref=e12530]
+      - link "About Wikipedia" [ref=e17858]
+    - listitem [ref=e12531]
+      - link "Disclaimers" [ref=e17860]
+    - listitem [ref=e12532]
+      - link "Contact Wikipedia" [ref=e17862]
+    - listitem [ref=e12533]
+      - link "Legal & safety contacts" [ref=e17864]
+    - listitem [ref=e12534]
+      - link "Code of Conduct" [ref=e17866]
+    - listitem [ref=e12535]
+      - link "Developers" [ref=e17868]
+    - listitem [ref=e12536]
+      - link "Statistics" [ref=e17870]
+    - listitem [ref=e12537]
+      - link "Cookie statement" [ref=e17872]
+    - listitem [ref=e12538]
+      - link "Mobile view" [ref=e17874]
+  - list [ref=e12539]
+    - listitem [ref=e12540]
+      - link "Wikimedia Foundation" [ref=e17876]
+        - image "Wikimedia Foundation" [ref=e17879]
+    - listitem [ref=e12541]
+      - link "Powered by MediaWiki" [ref=e17880]
+        - image "Powered by MediaWiki" [ref=e17883]
+- list [ref=e17936]

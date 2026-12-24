@@ -1,0 +1,18 @@
+# Deneme S7 (CDP ile ajan tarayıcısı) için ayrı, geçici çalışma alanı.
+# plan/05-agents-terminal-hub.md §5: hub bir Chromium başlatır, araçlar CDP'ye eşlenir.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

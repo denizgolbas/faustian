@@ -1,0 +1,44 @@
+{
+  "chrome": "Chrome/159.0.8154.113",
+  "clicked": {
+    "line": "- link \"Learn more\" [ref=e23]",
+    "ref": "e23",
+    "x": 640.0,
+    "y": 667.28125
+  },
+  "load_avg": "{ 109.94 124.07 150.70 }",
+  "ms": {
+    "click_call": 1216.5,
+    "click_released_to_first_frame": 117.3,
+    "click_to_next_load": 4334.3,
+    "launch_to_first_reply": 10067.1,
+    "navigate_to_load": 3331.3,
+    "new_context_page": 5003.1,
+    "read_page_1": 1374.5,
+    "read_page_2": 343.6
+  },
+  "outline_1": {
+    "ax_nodes": 38,
+    "bytes": 1511,
+    "lines": 13,
+    "refs": 7
+  },
+  "outline_2": {
+    "ax_nodes": 209,
+    "bytes": 3965,
+    "lines": 102,
+    "refs": 88
+  },
+  "rss_mib": {
+    "before_click": 1073,
+    "end": 1224
+  },
+  "screencast": {
+    "avg_frame_bytes": 50062,
+    "frames": 9,
+    "jpeg_bytes": 450562,
+    "span_ms": 10803.7
+  },
+  "url": "https://example.com/",
+  "url_after": "https://www.iana.org/help/example-domains"
+}
