@@ -75,6 +75,8 @@ pub struct RunOpts {
     pub node: String,
     pub jobs: usize,
     pub log_dir: PathBuf,
+    /// Scratch homes go here, one per file (crate::sandbox).
+    pub sandbox_base: PathBuf,
 }
 
 /// One summary line of v2's test/run.js:
@@ -238,6 +240,24 @@ fn base(file: &str) -> &str {
 /// Runs one file; `log` is the preload log just for it.
 fn run_one(o: &RunOpts, file: &str) -> FileResult {
     let name = base(file).to_string();
+    let tag: String = name.trim_end_matches(".test.js").chars().take(16).collect();
+    let sandbox = match crate::sandbox::Sandbox::new(&o.sandbox_base, &tag) {
+        Ok(s) => s,
+        Err(e) => {
+            return FileResult {
+                file: name,
+                status: Status::Red,
+                passed: 0,
+                failed: 0,
+                exit: None,
+                seconds: 0,
+                hub_spawns: 0,
+                evidence: Evidence::default(),
+                failures: Vec::new(),
+                note: Some(e),
+            };
+        }
+    };
     let log = o.log_dir.join(format!("{name}.spawns"));
     let _ = std::fs::remove_file(&log);
     let preload = o.preload.to_string_lossy().replace('\\', "/");
@@ -252,6 +272,7 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         .env_remove("FAUSTIAN_ORACLE_TEST")
         .env_remove("HUB_NODE")
         .stdin(Stdio::null());
+    sandbox.apply(&mut cmd);
     match (&o.hub_bin, o.hub) {
         (Some(bin), Hub::Node | Hub::Rust) => {
             cmd.env("FAUSTIAN_ORACLE_HUB", bin);
@@ -278,6 +299,7 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         ),
     };
     let _ = std::fs::write(o.log_dir.join(format!("{name}.txt")), &out);
+    sandbox.remove();
     let ev = evidence(&std::fs::read_to_string(&log).unwrap_or_default());
     let spawns = ev.spawns();
     let (passed, failed, exit) = parse_summary(&out, &name).unwrap_or((0, 0, None));
@@ -351,6 +373,7 @@ pub fn run_files(o: &RunOpts, files: &[String]) -> Vec<FileResult> {
             });
         }
     });
+    let _ = std::fs::remove_dir_all(&o.sandbox_base);
     let mut v = Arc::try_unwrap(results).unwrap().into_inner().unwrap();
     v.sort_by_key(|(i, _)| *i);
     v.into_iter().map(|(_, r)| r).collect()

@@ -1,7 +1,7 @@
 {
   "oracle": 1,
   "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
-  "discovered_by": "oracle discover on macos-aarch64 (every v2 *.test.js but -live, nothing redirected; a file is a hub test when it starts remote/hub.js)",
+  "discovered_by": "oracle discover on macos-aarch64 (every v2 *.test.js but -live, nothing redirected; a file is a hub test when it starts remote/hub.js); ../build/frame/faustian-browser.js added as a helper by hand (agent-browser.test.js loads it)",
   "files": [
     {
       "path": "test/agent-browser.test.js",
@@ -172,6 +172,11 @@
       "path": "test/fixtures/clock-behind.js",
       "role": "helper",
       "sha256": "5eaf042216b23df5e629d33bb67dc2e0817c5fd5bc8e7a1b179d7335a0352e08"
+    },
+    {
+      "path": "../build/frame/faustian-browser.js",
+      "role": "helper",
+      "sha256": "f30ffcb211e0fdee3fd19810d05440edc10b9c210d51eb6f49b95d65106c7b7e"
     },
     {
       "path": "test/remote-vectors.json",

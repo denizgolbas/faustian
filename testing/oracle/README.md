@@ -40,6 +40,21 @@ target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi
 | 2 | Kullanım ya da kurulum hatası. |
 | 3 | Değişmezlik bozuk. |
 
+## Geçici HOME (sert kural)
+
+`run` ve `discover` her test dosyasını kendi geçici evinde koşar (`crates/faustian-oracle/src/sandbox.rs`). Geçici ev Unix'te `/tmp/fo-<pid>/<dosya>` altındadır; macOS'ta soket yolları 104 baytı aşmasın diye kısa tutulur. Ayarlananlar:
+- `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP` ve `TMP`;
+- `XDG_*` klasörleri, `APPDATA` ve `LOCALAPPDATA`;
+- `FAUSTIAN_LAUNCH=''`; `FAUSTIAN_LAUNCH_COMMAND` ve `XDG_RUNTIME_DIR` kaldırılır.
+
+Geçici ev gerçek evin kendisi, ya da gerçek evi içeren bir klasör olursa kâhin o dosyayı koşmayı reddeder. `tests/scratch_home.rs`, düzeltme yokken kırmızı veren testtir.
+
+`discover`, `testing/oracle/discover-exclude.json` başlatma korumasını yüklemeden çalışmaz:
+- Uygulamayı ya da bir pencereyi açabilen üç dosya hiç koşulmaz: `cli.test.js`, `device-shims.test.js`, `mac-update.test.js`. Liste ve gerekçeler `acceptance/tools/v2-pass-names.mjs` ile aynı.
+- Hub'ı başlattığı okunarak bilinen `cli.test.js` kümeye koşulmadan girer.
+- Liste boşsa, bir girdinin gerekçesi yoksa ya da girdi v2 ağacında olmayan bir dosyayı anıyorsa `discover` reddeder.
+- Bir dosya hub'ını başlatamadan düşerse `manifest.json` değişmez; sonuç `manifest.json.new` dosyasına yazılır.
+
 ## Kümenin nasıl çıkarıldığı (`oracle discover`)
 
 v2'nin varsayılan olarak koşturduğu her `*.test.js` dosyası (`-live` dosyaları hariç) v2'nin kendi `test/run.js` dosyasıyla koşar. Hiçbir şey yönlendirilmez. Preload, `remote/hub.js` dosyasını başlatan test dosyalarını yazar. Hub'ı başlatmadan düşen dosya da ayrıca bildirilir, çünkü o durumda küme eksik çıkabilir. 824d0c7 commit'inde sonuç **29 dosya**:

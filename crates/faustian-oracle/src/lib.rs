@@ -3,10 +3,12 @@
 //! Node SEA hub (`--hub=node`, must be green) and the Rust hub (`--hub=rust`, failures are listed
 //! as "in transit"). See `testing/oracle/README.md`.
 
+pub mod exclude;
 pub mod manifest;
 pub mod parity;
 pub mod report;
 pub mod run;
+pub mod sandbox;
 
 use std::path::PathBuf;
 

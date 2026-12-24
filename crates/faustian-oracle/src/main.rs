@@ -107,6 +107,7 @@ fn opts(a: &Args, hub: Hub, hub_bin: Option<PathBuf>, ext: PathBuf) -> RunOpts {
         node: a.get("node").unwrap_or("node").to_string(),
         jobs: a.jobs(),
         log_dir,
+        sandbox_base: faustian_oracle::sandbox::base(),
     }
 }
 
@@ -154,15 +155,42 @@ fn discover(a: &Args) -> ExitCode {
         Ok(v) => v,
         Err(e) => return fail(2, e),
     };
+    // The launch guard: files that launch or open Faustian or a window are never run here.
+    let guard = match faustian_oracle::exclude::load(
+        &a.path(
+            "exclude",
+            repo_root()
+                .join("testing")
+                .join("oracle")
+                .join("discover-exclude.json"),
+        ),
+    ) {
+        Ok(g) => g,
+        Err(e) => return fail(2, e),
+    };
+    let to_run = match faustian_oracle::exclude::plan(&all, &guard) {
+        Ok(r) => r,
+        Err(e) => return fail(2, e),
+    };
+    for (f, e) in &guard.excluded {
+        eprintln!("oracle: not run (launch guard): {f}: {}", e.why);
+    }
     eprintln!(
-        "oracle: discovering among {} v2 test files (nothing redirected)",
-        all.len()
+        "oracle: discovering among {} v2 test files (nothing redirected, each in a scratch home)",
+        to_run.len()
     );
-    let results = run::run_files(&opts(a, Hub::V2, None, ext.clone()), &all);
+    let results = run::run_files(&opts(a, Hub::V2, None, ext.clone()), &to_run);
     let mut hub_files: Vec<String> = results
         .iter()
         .filter(|r| r.hub_spawns > 0)
         .map(|r| format!("test/{}", r.file))
+        .chain(
+            guard
+                .excluded
+                .iter()
+                .filter(|(_, e)| e.hub)
+                .map(|(f, _)| format!("test/{f}")),
+        )
         .collect();
     hub_files.sort();
     // A file that failed may have stopped before it started its hub: the set would be short.
@@ -187,6 +215,8 @@ fn discover(a: &Args) -> ExitCode {
         "test/fakes.js",
         "test/machines-fakes.js",
         "test/stub-agent.js",
+        // Loaded by agent-browser.test.js from outside test/.
+        "../build/frame/faustian-browser.js",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -232,14 +262,21 @@ fn discover(a: &Args) -> ExitCode {
         registered: old.map(|o| o.registered).unwrap_or_default(),
     };
     let n = m.hub_tests().count();
-    if let Err(e) = m.save(&path) {
+    // A file that broke before it could start its hub makes the set uncertain: the committed
+    // manifest is left alone and the result goes next to it for a person to look at.
+    let target = if broken.is_empty() {
+        path.clone()
+    } else {
+        path.with_extension("json.new")
+    };
+    if let Err(e) = m.save(&target) {
         return fail(2, e);
     }
-    eprintln!("oracle: {n} hub tests → {}", path.display());
+    eprintln!("oracle: {n} hub tests → {}", target.display());
     if broken.is_empty() {
         ExitCode::SUCCESS
     } else {
-        ExitCode::from(1)
+        fail(1, "some files broke: manifest.json was not changed")
     }
 }
 
