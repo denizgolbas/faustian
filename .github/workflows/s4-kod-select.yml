@@ -4,7 +4,7 @@ name: s4-kod-select
 #   - the proptest model test in release with 20 times the default case count (Linux, Windows)
 #   - the wall-clock bench per keystroke at 1/10/100/1000 cursors (Linux, Windows)
 #   - instructions per keystroke under valgrind (Linux)
-#   - the fuzz target for 60 s (Linux, nightly)
+#   - the fuzz target for 60 s and cargo-deny on the fuzz workspace (Linux, dated nightly)
 # Every result goes to the job summary and an artifact. macOS is left out on purpose: the free
 # macOS queue is too slow to wait for; s4-kod.yml still builds and tests the crate there.
 on:
@@ -120,7 +120,7 @@ jobs:
           if-no-files-found: error
 
   fuzz:
-    name: fuzz 60 s
+    name: fuzz 60 s + cargo-deny (fuzz workspace)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -130,7 +130,20 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: nightly and cargo-fuzz
-        run: rustup toolchain install nightly --profile minimal && cargo +nightly install cargo-fuzz --locked --version 0.13.2
+      - name: dated nightly (from fuzz/rust-toolchain.toml) and cargo-fuzz
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo install cargo-fuzz --locked --version 0.13.2
+      - name: Cargo.lock is up to date
+        # cargo-fuzz 0.13.2 has no --locked; this fails if the lock file would change.
+        run: cargo metadata --locked --format-version 1 > /dev/null
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (fuzz workspace's own deny.toml; plan/13 NCSA decision)
+        run: cargo deny --locked check licenses bans sources advisories
       - name: fuzz
-        run: cargo +nightly fuzz run multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+        run: cargo fuzz run multi_cursor -- -max_total_time=60 2>&1 | tail -5 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cargo.lock still unchanged
+        run: git diff --exit-code Cargo.lock

@@ -122,6 +122,7 @@ name = "kod_rope"
 version = "0.0.0"
 dependencies = [
  "kod_sum_tree",
+ "rayon",
 ]
 
 [[package]]
