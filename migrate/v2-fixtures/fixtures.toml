@@ -1,0 +1,34 @@
+# What a git checkout cannot hold: links and modes. The generator (crates/faustian-v2home) applies them
+# after copying the fixture tree. Paths are relative to the generated home.
+
+# The scaffold: files the generator creates that are not Faustian's (a repository to hold the in-repo
+# files). The test allows them, and checks that none of them is under a .faustian folder.
+scaffold = ["work/demo-repo/README.md", "work/demo-repo/.git/**"]
+
+[[symlink]]
+path = ".local/bin/faustian"
+target = "../share/faustian/faustian"
+
+[[symlink]]
+path = "work/demo-repo/CLAUDE.md"
+target = "AGENTS.md"
+
+# Modes (Unix): what v2 writes owner-only, and what a user runs.
+[[mode]]
+path = ".faustian/mcp.json"
+mode = 0o600
+[[mode]]
+path = ".faustian/remote/key.json"
+mode = 0o600
+[[mode]]
+path = ".faustian/bin/faustian-mcp"
+mode = 0o755
+[[mode]]
+path = ".faustian/bin/faustian-jobs"
+mode = 0o755
+[[mode]]
+path = ".faustian/bin/cloudflared"
+mode = 0o755
+[[mode]]
+path = ".local/share/faustian/faustian"
+mode = 0o755
