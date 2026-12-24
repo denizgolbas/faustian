@@ -126,7 +126,7 @@ Kapsanan seçiciler:
 | Bildirim kanalları | — | ftzhrg, c61vse |
 | Ajanın çalıştığı yer: Bu bilgisayarda / Konteynerde (yalıtılmış) | Sohbet başına; yeni ajan penceresi, `faustian start --in`, start_agent, telefon | 6mzdqh |
 | Docker motoru: Docker Desktop, OrbStack, Colima, Podman, uzak (Bilgisayarlar altındaki sunucu) | Bilgisayar başına; Ayarlar, `faustian docker engine`, MCP, telefon | e6tthf |
-| Worktree başlangıçta: Aynı klasör / Yeni worktree (yeni dal) / Var olan worktree | Sohbet başına; yeni ajan penceresi, `faustian start --worktree`, start_agent, telefon | tn8v3t |
+| Worktree başlangıçta: Otomatik (varsayılan; gerekirse kendisi açar) / Aynı klasör / Yeni worktree (yeni dal) / Var olan worktree | Sohbet başına; yeni ajan penceresi, `faustian start --worktree`, start_agent, telefon | tn8v3t |
 | Worktree sohbet kapanınca ya da devredilince: Sor / Tut / Temizle (varsayılan Sor) | Proje ve sohbet başına; Ayarlar, CLI, MCP, telefon | frab1w |
 
 Cloudflare tüneli kalır (yukarıdaki ek karar). Bütün seçicilerin listesi ve yüzeyleri `selectors.yaml` tablo testiyle denetlenir (0tp3s2).
@@ -201,3 +201,8 @@ Sahip: "v3'te docker yönetimine de önem ver", "ve git", "worktree ayrıca". Ü
 - Sol listede ve Pano'da sohbetin worktree/branch rozeti.
 - CLI ve MCP: `faustian worktree list/new/merge/pr/rm`.
 - **Docker eklentisi yerine yerleşik (24 Aralık 2026).** Sahip: "yerleşik olsun." v2'nin "Docker eklentilerini kur" komutu v3'te yok. VS Code Docker eklentisinin işlevleri yerleşik Docker sayfasında (by65mt) ve `faustian docker` komutunda. Eşitlik satırı DGW-03.
+- **Worktree kendiliğinden açılır (24 Aralık 2026).** Sahip: "worktree yeni olacaksa yeni worktree açsın", "seçecek worktree yoksa bizi uğraştırma açtırmak için." Başlangıç seçicisine dördüncü ve varsayılan seçenek eklenir: **Otomatik**.
+  - Klasörde başka çalışan ajan yoksa ve iş ayrı dal istemiyorsa aynı klasörde çalışır.
+  - Başka bir ajan aynı klasördeyse ya da iş ayrı dal istiyorsa (proje maddesi, PR işi), Faustian yeni worktree'yi ve yeni dalı soru sormadan kendisi açar. Açtığı yeri sohbette ve rozette söyler.
+  - Seçilecek uygun bir worktree yoksa kullanıcıya "worktree aç" diye iş düşmez. Bu durumda Faustian onu kendisi açar.
+  - Elle seçim (Aynı klasör / Yeni / Var olan) her zaman durur. Zorlanan seçim başarısız olursa sessizce başka bir şeye geçilmez (seçici ilkesi).
