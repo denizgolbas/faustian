@@ -96,7 +96,11 @@ Dosyalar: `small` ~100 KB, `large` ~4 MB (~100 bin satır, kod benzeri, %5 çok 
 taşı). İmleçler satır sonlarına eşit aralıkla. 200 tuş yazma, sonra 200 geri silme; her tuş ayrı ölçüldü.
 Bütçe (plan/04 §5.1): ≤ 2 ms + imleç başına 10 µs (100 imleç: 2,99 ms; 1.000 imleç: 11,99 ms).
 
-Beş CI koşusu; tabloların hepsi `spikes/c82jnn/logs/` altındaki dosyalardan. Release, tek iş parçacığı,
+Beş CI koşusu; tabloların hepsi `spikes/c82jnn/logs/` altındaki dosyalardan. Sayılan koşular yalnız aşağıdaki
+beş koşu (1–5). Raporu değiştiren her commit CI'da yeni bir ölçüm koşusu başlattığı için rapor kendi başının koşusunu
+içeremez: koşu 5'i ekleyen `a17a066`'nın koşusu (51668866579, "koşu 6") bu tablolarda ve sayımlarda **yok**. O koşu
+raporun bütün aralıklarının içinde kaldı (100 imleç 1,44–4,46 ms; komut sayıları koşu 2–4 ile aynı); 100 imleçte bir
+yazma ve iki geri silme ölçümü bütçenin üstündeydi. Release, tek iş parçacığı,
 4 çekirdekli koşucular. Commit sütunu PR dalındaki commit; CI'ın `GITHUB_SHA`'sı (makine dosyalarındaki `commit:`)
 GitHub'ın PR için kurduğu birleştirme (merge) commit'i, dalda yok.
 
