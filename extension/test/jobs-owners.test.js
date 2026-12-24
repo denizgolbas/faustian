@@ -225,6 +225,28 @@ const PREVIEW = 'faustian-preview';
   fs.rmSync(OWNERS, { force: true });
   svc.stop();
 
+  // ---- a holder that was paused past the 30 s and finds its lock taken over must not delete the new holder's lock
+  fs.rmSync(LOCK, { force: true });
+  const slow = owners.acquire(JOBS);
+  check('lock: taken when free', slow.ok === true && fs.existsSync(LOCK));
+  const own = JSON.parse(fs.readFileSync(LOCK, 'utf8'));
+  check('lock: it says whose it is', typeof own.id === 'string' && own.id.length >= 8 && own.pid === process.pid, own);
+  const aged = realNow() / 1000 - 31;
+  fs.utimesSync(LOCK, aged, aged);
+  const quick = owners.acquire(JOBS);
+  check('lock: a lock older than 30 s is taken over by the next', quick.ok === true && JSON.parse(fs.readFileSync(LOCK, 'utf8')).id !== own.id);
+  slow.release();
+  check('lock: the paused holder\'s release leaves the new holder\'s lock alone', fs.existsSync(LOCK) && owners.acquire(JOBS).ok === false);
+  quick.release();
+  check('lock: the holder\'s own release removes it', !fs.existsSync(LOCK) && fs.readdirSync(JOBS).filter((n) => n.startsWith('owners.lock')).length === 0, fs.readdirSync(JOBS));
+  const twice = owners.acquire(JOBS); twice.release(); twice.release();
+  check('lock: releasing twice, or after it is gone, is harmless', owners.acquire(JOBS).ok === true);
+  fs.rmSync(LOCK, { force: true });
+  fs.writeFileSync(LOCK, JSON.stringify({ pid: 1 })); fs.utimesSync(LOCK, aged, aged);
+  const legacy = owners.acquire(JOBS);
+  check('lock: a stale lock without an id (an older build\'s) is taken over and released as before', legacy.ok === true); legacy.release();
+  check('lock: ...and nothing is left behind', fs.readdirSync(JOBS).filter((n) => n.startsWith('owners.lock')).length === 0);
+
   // ---- an owners.json that cannot be read: v2 runs nothing (above), and says so, once
   const sent = [];
   const windows = new Map([['w1', { id: 'w1' }], ['r1', { id: 'r1', runner: true }]]);

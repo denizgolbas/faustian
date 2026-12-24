@@ -53,6 +53,20 @@ function ownerOf(found, id) {
 const mine = (found, id) => ownerOf(found, id) === V2;
 
 /**
+ * Lets go of the lock if it is still ours: it is moved aside (one step, so nobody else's new lock is
+ * unlinked by a look that came too early), read, and deleted when it carries our id; otherwise it is
+ * put back for its holder. A lock without an id (made by an older build) is deleted, as before.
+ */
+function release(lock, id) {
+  const aside = `${lock}.release-${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
+  try { fs.renameSync(lock, aside); } catch { return; } // already gone: taken over and released by someone else
+  let ours = true;
+  try { const held = JSON.parse(fs.readFileSync(aside, 'utf8')); ours = !held || typeof held !== 'object' || held.id === undefined || held.id === id; } catch { ours = true; }
+  if (!ours) { try { fs.linkSync(aside, lock); } catch { /* someone made a lock meanwhile: known, see the pull request */ } }
+  try { fs.unlinkSync(aside); } catch { /* ignore */ }
+}
+
+/**
  * Takes the lock. Returns `{ok: true, release}`; or `{ok: false, reason}` where `busy` is a lock
  * that someone holds (less than 30 s old) and `error` is anything else (a folder that cannot be
  * written): in both cases the caller does nothing.
@@ -62,9 +76,12 @@ const mine = (found, id) => ownerOf(found, id) === V2;
 function acquire(dir, { now = wall } = {}) {
   const lock = path.join(dir, LOCK);
   const make = () => {
+    // The lock says whose it is, so that a holder that was paused past the 30 s (a laptop asleep in the
+    // middle of a decision) and finds its lock taken over does not delete the new holder's lock.
+    const id = crypto.randomBytes(8).toString('hex');
     const fd = fs.openSync(lock, 'wx', 0o600);
-    try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date(now()).toISOString() })); } finally { fs.closeSync(fd); }
-    return { ok: true, release: () => { try { fs.unlinkSync(lock); } catch { /* already gone */ } } };
+    try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, id, at: new Date(now()).toISOString() })); } finally { fs.closeSync(fd); }
+    return { ok: true, release: () => release(lock, id) };
   };
   for (let attempt = 0; attempt < 2; attempt++) {
     try { return make(); } catch (error) {
