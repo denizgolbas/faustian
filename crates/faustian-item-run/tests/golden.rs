@@ -9,7 +9,7 @@ const GOLDEN: &str = include_str!("../../../schema/hub/item-run.cases.json");
 fn same_results_as_the_js_hub() {
     let golden: Value = serde_json::from_str(GOLDEN).expect("golden parses");
     let cases = golden["cases"].as_array().expect("cases");
-    assert!(cases.len() >= 20, "the golden file lost its cases");
+    assert!(cases.len() >= 70, "the golden file lost its cases");
     let mut failed = vec![];
     for c in cases {
         let kind = Kind::parse(c["kind"].as_str().unwrap()).expect("kind");

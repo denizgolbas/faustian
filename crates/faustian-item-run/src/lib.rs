@@ -1,9 +1,9 @@
 //! Item runner contract (7yk7kf): a project item's agent starts with the tool, model, effort,
 //! mode and account written on the item itself.
 //!
-//! The values allowed come from `schema/hub/item-run.json`, which the JS hub (`hub/item-run`)
-//! reads too. `schema/hub/item-run.cases.json` is the golden file both must reproduce; the Rust
-//! side serves `faustian item start` and the Rust hub port.
+//! The values allowed, and the rules for odd input, come from `schema/hub/item-run.json`, which
+//! the JS hub (`hub/item-run`) reads too. `schema/hub/item-run.cases.json` is the golden file
+//! both must reproduce; the Rust side serves `faustian item start` and the Rust hub port.
 //!
 //! Rules, the same as the JS hub:
 //! - An explicit `account` from the caller wins, then the item's field, then the account the
@@ -54,19 +54,44 @@ pub struct ToolRules {
     pub modes: Vec<String>,
 }
 
-/// The parsed contract.
-pub fn schema() -> &'static Schema {
-    static S: OnceLock<Schema> = OnceLock::new();
-    S.get_or_init(|| serde_json::from_str(SCHEMA_JSON).expect("schema/hub/item-run.json parses"))
+struct Compiled {
+    schema: Schema,
+    /// Tool names in the order the file lists them (as JS `Object.keys` gives them).
+    tool_names: Vec<String>,
+    patterns: BTreeMap<String, Regex>,
 }
 
-/// The tool names in the order the contract file lists them (as JS `Object.keys` does).
-fn tool_names() -> Vec<String> {
-    let v: Value = serde_json::from_str(SCHEMA_JSON).expect("schema parses");
-    v["tools"]
-        .as_object()
-        .map(|m| m.keys().cloned().collect())
-        .unwrap_or_default()
+fn compiled() -> &'static Compiled {
+    static C: OnceLock<Compiled> = OnceLock::new();
+    C.get_or_init(|| {
+        let schema: Schema =
+            serde_json::from_str(SCHEMA_JSON).expect("schema/hub/item-run.json parses");
+        let raw: Value = serde_json::from_str(SCHEMA_JSON).expect("schema parses");
+        let tool_names = raw["tools"]
+            .as_object()
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
+        let patterns = schema
+            .tools
+            .iter()
+            .map(|(k, t)| {
+                (
+                    k.clone(),
+                    Regex::new(&t.model_pattern).expect("model pattern compiles"),
+                )
+            })
+            .collect();
+        Compiled {
+            schema,
+            tool_names,
+            patterns,
+        }
+    })
+}
+
+/// The parsed contract.
+pub fn schema() -> &'static Schema {
+    &compiled().schema
 }
 
 /// Start the item's worker, or its reviewer.
@@ -86,123 +111,202 @@ impl Kind {
     }
 }
 
-/// Lower case as `toLocaleLowerCase('tr-TR')`: dotted and dotless I keep their dots.
-fn tr_lower(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'I' => "ı".to_string(),
-            'İ' => "i".to_string(),
-            c => c.to_lowercase().collect(),
-        })
-        .collect()
+// ------------------------------------------------------------------ text rules (schema "rules")
+
+/// Exactly the space characters of schema rules.space (the same set as the JS hub).
+fn is_space(c: char) -> bool {
+    matches!(c,
+        '\u{0009}'..='\u{000D}' | '\u{0020}' | '\u{0085}' | '\u{00A0}' | '\u{1680}'
+        | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}'
+        | '\u{3000}' | '\u{FEFF}')
 }
 
-fn group_key(g: &str) -> String {
-    tr_lower(&g.split_whitespace().collect::<Vec<_>>().join(" "))
+fn trim(s: &str) -> &str {
+    s.trim_matches(is_space)
 }
 
-fn s(v: &Value) -> String {
+/// Group names and labels compare by this (schema rules.fold).
+pub fn fold(s: &str) -> String {
+    let collapsed = trim(s)
+        .split(is_space)
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut out = String::new();
+    for c in collapsed.chars() {
+        match c {
+            'I' | 'İ' | 'ı' => out.push('i'),
+            '\u{0307}' => {}
+            c => out.extend(c.to_lowercase()),
+        }
+    }
+    out.replace('ς', "σ")
+}
+
+/// A value that is not the item's own: a string, trimmed; anything else counts as absent.
+fn txt(v: Option<&Value>) -> String {
     match v {
-        Value::Null => String::new(),
-        Value::String(x) => x.clone(),
-        other => other.to_string(),
+        Some(Value::String(s)) => trim(s).to_string(),
+        _ => String::new(),
     }
 }
 
-/// A field as written: on the item itself, or (v2 keeps unknown front matter there) in `extra`.
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Array(_) => "a list",
+        Value::Number(_) => "a number",
+        Value::Bool(_) => "true/false",
+        _ => "an object",
+    }
+}
+
+fn obj(v: Option<&Value>) -> Option<&Map<String, Value>> {
+    v.and_then(Value::as_object)
+}
+
+/// A value the caller gave for `name`: text, absent, or refused naming the field.
+fn given(raw: Option<&Value>, name: &str) -> Result<String, Value> {
+    match raw {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(s)) => Ok(trim(s).to_string()),
+        Some(other) => Err(
+            json!({ "field": name, "value": "", "allowed": [], "message": format!("{name} must be text, not {}", kind_of(other)) }),
+        ),
+    }
+}
+
+/// A field as written on the item, or (v2 keeps unknown front matter there) in `extra`.
+fn item_field(item: Option<&Map<String, Value>>, name: &str) -> Result<String, Value> {
+    let mut raw = item.and_then(|i| i.get(name));
+    if matches!(raw, None | Some(Value::Null)) {
+        raw = obj(item.and_then(|i| i.get("extra"))).and_then(|e| e.get(name));
+    }
+    given(raw, name)
+}
+
+/// Just the value written on the item (empty when absent or not text).
 pub fn field(item: &Value, name: &str) -> String {
-    let raw = match item.get(name) {
-        Some(v) => v,
-        None => item
-            .get("extra")
-            .and_then(|e| e.get(name))
-            .unwrap_or(&Value::Null),
-    };
-    s(raw).trim().to_string()
+    item_field(item.as_object(), name).unwrap_or_default()
 }
 
-fn text(v: Option<&Value>) -> String {
-    v.map(s).unwrap_or_default()
+// ------------------------------------------------------------------ accounts
+
+type Account = Map<String, Value>;
+
+fn is_full(a: &Account) -> bool {
+    !matches!(
+        a.get("limitFull"),
+        None | Some(Value::Null) | Some(Value::Bool(false))
+    )
 }
 
-/// `a || b || c` over strings, as the JS does.
-fn first(xs: &[String]) -> String {
-    xs.iter()
-        .find(|x| !x.is_empty())
-        .cloned()
-        .unwrap_or_default()
+enum Found<'a> {
+    One(&'a Account),
+    None,
+    Ambiguous,
 }
 
-fn find_account<'a>(accounts: &'a [Value], wanted: &str) -> Option<&'a Value> {
-    let w = wanted.trim();
-    accounts
+fn find_account<'a>(accounts: &[&'a Account], wanted: &str) -> Found<'a> {
+    let w = trim(wanted);
+    if w.is_empty() {
+        return Found::None;
+    }
+    if let Some(a) = accounts.iter().find(|a| txt(a.get("id")) == w) {
+        return Found::One(a);
+    }
+    let f = fold(w);
+    let by_label: Vec<&&Account> = accounts
         .iter()
-        .find(|a| text(a.get("id")) == w)
-        .or_else(|| {
-            accounts.iter().find(|a| {
-                let l = text(a.get("label"));
-                !l.is_empty() && tr_lower(&l) == tr_lower(w)
-            })
+        .filter(|a| {
+            let l = txt(a.get("label"));
+            !l.is_empty() && fold(&l) == f
         })
+        .collect();
+    match by_label.len() {
+        0 => Found::None,
+        1 => Found::One(by_label[0]),
+        _ => Found::Ambiguous,
+    }
 }
 
 fn problem(field: &str, value: &str, allowed: &[String], message: String) -> Value {
     json!({ "field": field, "value": value, "allowed": allowed, "message": message })
 }
 
-fn check_account(input: &Value, tool: &str, wanted: &str, f: &str) -> Result<Value, Value> {
-    let empty = vec![];
-    let accounts = input
-        .get("accounts")
-        .and_then(Value::as_array)
-        .unwrap_or(&empty);
-    let project_group = text(input.get("project").and_then(|p| p.get("group")));
-    let in_group = |a: &Value| {
-        text(a.get("tool")) == tool && group_key(&text(a.get("group"))) == group_key(&project_group)
-    };
+const NO_ACCOUNT: &str = "no account of this tool is in the project's group";
+
+fn check_account<'a>(
+    accounts: &[&'a Account],
+    project: Option<&Map<String, Value>>,
+    tool: &str,
+    wanted: &str,
+    f: &str,
+) -> Result<&'a Account, Value> {
+    let project_group = txt(project.and_then(|p| p.get("group")));
+    let pg = fold(&project_group);
+    let in_group = |a: &Account| txt(a.get("tool")) == tool && fold(&txt(a.get("group"))) == pg;
     let usable: Vec<String> = accounts
         .iter()
         .filter(|a| in_group(a))
-        .map(|a| text(a.get("id")))
+        .map(|a| txt(a.get("id")))
         .collect();
-    let err = |value: &str, message: String, allowed: &[String]| {
+    let err = |value: &str, message: String, allowed: &[String], none: &str| {
         let tail = if allowed.is_empty() {
-            "; no account of this tool is in the project's group".to_string()
+            none.to_string()
         } else {
-            format!("; accounts allowed: {}", allowed.join(", "))
+            format!("accounts allowed: {}", allowed.join(", "))
         };
-        problem(f, value, allowed, format!("{message}{tail}"))
+        problem(f, value, allowed, format!("{message}; {tail}"))
     };
     if wanted.is_empty() {
         return Err(err(
             "",
             format!("{f} is missing: which account? give {f} on the item or account when starting"),
             &usable,
+            NO_ACCOUNT,
         ));
     }
-    let Some(a) = find_account(accounts, wanted) else {
-        return Err(err(
-            wanted,
-            format!("{f} \"{wanted}\" is not an account set up in Faustian"),
-            &usable,
-        ));
+    let a = match find_account(accounts, wanted) {
+        Found::One(a) => a,
+        Found::Ambiguous => {
+            return Err(err(
+                wanted,
+                format!("{f} \"{wanted}\" is the label of more than one account; give its id"),
+                &usable,
+                NO_ACCOUNT,
+            ))
+        }
+        Found::None => {
+            return Err(err(
+                wanted,
+                format!("{f} \"{wanted}\" is not an account set up in Faustian"),
+                &usable,
+                NO_ACCOUNT,
+            ))
+        }
     };
-    let id = text(a.get("id"));
-    let a_tool = text(a.get("tool"));
+    let id = txt(a.get("id"));
+    let a_tool = txt(a.get("tool"));
     if a_tool != tool {
+        let what = if a_tool.is_empty() {
+            "an account with no tool".to_string()
+        } else {
+            format!("a {a_tool} account")
+        };
         return Err(err(
             &id,
-            format!("{f} \"{id}\" is a {a_tool} account, the tool is {tool}"),
+            format!("{f} \"{id}\" is {what}, the tool is {tool}"),
             &usable,
+            NO_ACCOUNT,
         ));
     }
-    let a_group = text(a.get("group"));
-    if group_key(&a_group) != group_key(&project_group) {
+    let a_group = txt(a.get("group"));
+    if fold(&a_group) != pg {
         let said = |g: &str| {
-            if g.trim().is_empty() {
+            if g.is_empty() {
                 "no group".to_string()
             } else {
-                format!("the group \"{}\"", g.trim())
+                format!("the group \"{g}\"")
             }
         };
         return Err(err(
@@ -213,147 +317,173 @@ fn check_account(input: &Value, tool: &str, wanted: &str, f: &str) -> Result<Val
                 said(&project_group)
             ),
             &usable,
+            NO_ACCOUNT,
         ));
     }
-    if a.get("limitFull").and_then(Value::as_bool).unwrap_or(false) {
+    if is_full(a) {
         let others: Vec<String> = accounts
             .iter()
-            .filter(|x| {
-                text(x.get("id")) != id
-                    && in_group(x)
-                    && !x.get("limitFull").and_then(Value::as_bool).unwrap_or(false)
-            })
-            .map(|x| text(x.get("id")))
+            .filter(|x| txt(x.get("id")) != id && in_group(x) && !is_full(x))
+            .map(|x| txt(x.get("id")))
             .collect();
-        let resets = text(a.get("resetsAt"));
+        let resets = txt(a.get("resetsAt"));
         let until = if resets.is_empty() {
             String::new()
         } else {
             format!(" until {resets}")
         };
-        return Err(err(&id, format!("{f} \"{id}\" has reached its usage limit{until}; Faustian does not move to another account by itself, give another account to start now"), &others));
+        return Err(err(
+            &id,
+            format!("{f} \"{id}\" has reached its usage limit{until}; Faustian does not move to another account by itself, give another account to start now"),
+            &others,
+            "no other account of this tool in the project's group is free",
+        ));
     }
-    Ok(a.clone())
+    Ok(a)
 }
 
 fn fail(errors: Vec<Value>) -> Value {
     let message = errors
         .iter()
-        .map(|e| text(e.get("message")))
+        .map(|e| e["message"].as_str().unwrap_or_default().to_string())
         .collect::<Vec<_>>()
         .join(". ");
     json!({ "ok": false, "errors": errors, "message": message })
 }
+
+// ------------------------------------------------------------------ resolve
 
 /// Resolve the options an item's agent starts with. `input` is
 /// `{ item, project?: {group?, defaults?}, accounts?, args?: {account?}, lastAccount? }`;
 /// the answer is `{ok: true, options, warnings}` or `{ok: false, errors, message}`,
 /// exactly as `hub/item-run` gives it.
 pub fn resolve(kind: Kind, input: &Value) -> Value {
-    let sc = schema();
-    let null = Value::Null;
-    let item = input.get("item").unwrap_or(&null);
-    let defaults = input
-        .get("project")
-        .and_then(|p| p.get("defaults"))
-        .unwrap_or(&null);
-    let def = |k: &str| text(defaults.get(k));
-    let arg_account = text(input.get("args").and_then(|a| a.get("account")));
-    let empty = vec![];
-    let accounts = input
-        .get("accounts")
+    let c = compiled();
+    let sc = &c.schema;
+    let inp = input.as_object();
+    let get = |k: &str| inp.and_then(|i| i.get(k));
+    let item = obj(get("item"));
+    let project = obj(get("project"));
+    let defaults = obj(project.and_then(|p| p.get("defaults")));
+    let args = obj(get("args"));
+    let accounts: Vec<&Account> = get("accounts")
         .and_then(Value::as_array)
-        .unwrap_or(&empty);
+        .map(|xs| {
+            xs.iter()
+                .filter_map(Value::as_object)
+                .filter(|a| !txt(a.get("id")).is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let def = |k: &str| txt(defaults.and_then(|d| d.get(k)));
+    let review = kind == Kind::Review;
 
     let mut errors: Vec<Value> = vec![];
     let mut warnings: Vec<Value> = vec![];
     let mut options = Map::new();
+    // Type errors are kept per field and listed in the fixed order tool, model, effort, mode, account.
+    let mut type_err: BTreeMap<String, Value> = BTreeMap::new();
+    let mut keep = |r: Result<String, Value>, key: &str| match r {
+        Ok(v) => v,
+        Err(e) => {
+            type_err.entry(key.to_string()).or_insert(e);
+            String::new()
+        }
+    };
 
-    let mut tool = first(&[
-        field(item, "tool"),
-        def("tool"),
-        sc.project_defaults.tool.clone(),
-    ]);
-    if kind == Kind::Review {
-        let wanted = first(&[
+    let account_field = if review { "reviewAccount" } else { "account" };
+    let model_field = if review { "reviewModel" } else { "model" };
+    let arg_account = keep(
+        given(args.and_then(|a| a.get("account")), account_field),
+        account_field,
+    );
+    let item_account = keep(item_field(item, account_field), account_field);
+    let tool_value = keep(item_field(item, "tool"), "tool");
+    let model = keep(item_field(item, model_field), model_field);
+    let effort = if review {
+        String::new()
+    } else {
+        keep(item_field(item, "effort"), "effort")
+    };
+    let mode = if review {
+        String::new()
+    } else {
+        keep(item_field(item, "mode"), "mode")
+    };
+    let mut typed = |key: &str, errors: &mut Vec<Value>| match type_err.remove(key) {
+        Some(e) => {
+            errors.push(e);
+            true
+        }
+        None => false,
+    };
+
+    if typed("tool", &mut errors) {
+        return fail(errors);
+    }
+
+    let or = |xs: &[String]| {
+        xs.iter()
+            .find(|x| !x.is_empty())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let mut tool = or(&[tool_value, def("tool"), sc.project_defaults.tool.clone()]);
+    if review {
+        let wanted = or(&[
             arg_account.clone(),
-            field(item, "reviewAccount"),
+            item_account.clone(),
             def("reviewAccount"),
         ]);
-        if let Some(ra) = find_account(accounts, &wanted) {
-            let t = text(ra.get("tool"));
+        if let Found::One(ra) = find_account(&accounts, &wanted) {
+            let t = txt(ra.get("tool"));
             if sc.tools.contains_key(&t) {
                 tool = t;
             }
         }
     }
     let Some(t) = sc.tools.get(&tool) else {
-        let allowed = tool_names();
-        errors.push(problem(
-            "tool",
-            &tool,
-            &allowed,
-            format!("tool \"{tool}\" is not known: use {}", allowed.join(", ")),
-        ));
+        let allowed = c.tool_names.clone();
+        let message = format!("tool \"{tool}\" is not known: use {}", allowed.join(", "));
+        errors.push(problem("tool", &tool, &allowed, message));
         return fail(errors);
     };
     options.insert("tool".into(), json!(tool));
 
-    let model_field = if kind == Kind::Review {
-        "reviewModel"
-    } else {
-        "model"
-    };
-    let model = first(&[
-        field(item, model_field),
-        def(if kind == Kind::Review {
-            "reviewModel"
-        } else {
-            "model"
-        }),
-    ]);
-    if !model.is_empty() {
-        let re = Regex::new(&t.model_pattern).expect("model pattern compiles");
-        if t.models.contains(&model) || re.is_match(&model) {
+    let model = or(&[model, def(model_field)]);
+    if !typed(model_field, &mut errors) && !model.is_empty() {
+        if t.models.contains(&model) || c.patterns[&tool].is_match(&model) {
             options.insert("model".into(), json!(model));
         } else {
-            errors.push(problem(
-                model_field,
-                &model,
-                &t.models,
-                format!(
-                    "{model_field} \"{model}\" does not fit the tool {tool}: use {}, or {}",
-                    t.models.join(", "),
-                    t.model_pattern_hint
-                ),
-            ));
+            let message = format!(
+                "{model_field} \"{model}\" does not fit the tool {tool}: use {}, or {}",
+                t.models.join(", "),
+                t.model_pattern_hint
+            );
+            errors.push(problem(model_field, &model, &t.models, message));
         }
     }
 
-    if kind == Kind::Start {
-        let effort = first(&[field(item, "effort"), def("effort")]);
-        if !effort.is_empty() {
+    if !review {
+        let effort = or(&[effort, def("effort")]);
+        if !typed("effort", &mut errors) && !effort.is_empty() {
             if t.efforts.contains(&effort) {
                 options.insert("effort".into(), json!(effort));
             } else {
-                errors.push(problem(
-                    "effort",
-                    &effort,
-                    &t.efforts,
-                    format!(
-                        "effort \"{effort}\" does not fit the tool {tool}: use {}",
-                        t.efforts.join(", ")
-                    ),
-                ));
+                let message = format!(
+                    "effort \"{effort}\" does not fit the tool {tool}: use {}",
+                    t.efforts.join(", ")
+                );
+                errors.push(problem("effort", &effort, &t.efforts, message));
             }
         }
     }
 
     let never = &sc.never_from_item.mode;
     let dmode = def("mode");
-    let fallback_mode = if !dmode.is_empty() && t.modes.contains(&dmode) && !never.contains(&dmode)
-    {
-        dmode
+    let dmode_ok = !dmode.is_empty() && t.modes.contains(&dmode) && !never.contains(&dmode);
+    let fallback_mode = if dmode_ok {
+        dmode.clone()
     } else {
         sc.project_defaults
             .mode
@@ -361,14 +491,23 @@ pub fn resolve(kind: Kind, input: &Value) -> Value {
             .cloned()
             .unwrap_or_default()
     };
-    let mode = if kind == Kind::Start {
-        field(item, "mode")
-    } else {
-        String::new()
+    let use_fallback = |warnings: &mut Vec<Value>| {
+        if !dmode.is_empty() && !dmode_ok {
+            let why = if never.contains(&dmode) {
+                "is never used".to_string()
+            } else {
+                format!("does not fit the tool {tool}")
+            };
+            warnings.push(json!({ "field": "mode", "value": dmode, "message": format!("the project's default mode \"{dmode}\" {why}; started in {fallback_mode} mode") }));
+        }
+        fallback_mode.clone()
     };
-    if !mode.is_empty() && never.contains(&mode) {
-        options.insert("mode".into(), json!(fallback_mode));
+    if typed("mode", &mut errors) {
+        // listed
+    } else if !mode.is_empty() && never.contains(&mode) {
         warnings.push(json!({ "field": "mode", "value": mode, "message": format!("mode \"{mode}\" is never taken from an item; started in {fallback_mode} mode") }));
+        let m = use_fallback(&mut warnings);
+        options.insert("mode".into(), json!(m));
     } else if !mode.is_empty() && !t.modes.contains(&mode) {
         let allowed: Vec<String> = t
             .modes
@@ -382,48 +521,40 @@ pub fn resolve(kind: Kind, input: &Value) -> Value {
         );
         errors.push(problem("mode", &mode, &allowed, message));
     } else {
-        let m = if mode.is_empty() { fallback_mode } else { mode };
+        let m = if mode.is_empty() {
+            use_fallback(&mut warnings)
+        } else {
+            mode
+        };
         options.insert("mode".into(), json!(m));
     }
 
-    let account_field = if kind == Kind::Review {
-        "reviewAccount"
-    } else {
-        "account"
-    };
-    let wanted = first(&[
-        arg_account,
-        field(item, account_field),
-        if kind == Kind::Start {
-            text(input.get("lastAccount"))
-        } else {
+    if !typed(account_field, &mut errors) {
+        let last = if review {
             String::new()
-        },
-        def(if kind == Kind::Review {
-            "reviewAccount"
         } else {
-            "account"
-        }),
-    ])
-    .trim()
-    .to_string();
-    match check_account(input, &tool, &wanted, account_field) {
-        Ok(a) => {
-            options.insert("account".into(), json!(text(a.get("id"))));
+            txt(get("lastAccount"))
+        };
+        let wanted = or(&[arg_account, item_account, last, def(account_field)]);
+        match check_account(&accounts, project, &tool, &wanted, account_field) {
+            Ok(a) => {
+                options.insert("account".into(), json!(txt(a.get("id"))));
+            }
+            Err(e) => errors.push(e),
         }
-        Err(e) => errors.push(e),
     }
 
     if !errors.is_empty() {
         return fail(errors);
     }
-    if kind == Kind::Review {
-        let wa = field(item, "account");
-        let wm = field(item, "model");
-        let acc = text(options.get("account"));
-        let om = text(options.get("model"));
-        if !wa.is_empty() && wa == acc && wm == om {
-            warnings.push(json!({ "field": "reviewAccount", "value": acc, "message": "the reviewer runs with the same model and account as the writer" }));
+    if review {
+        let acc = txt(options.get("account"));
+        let writer_account = item_field(item, "account").unwrap_or_default();
+        let writer_model = item_field(item, "model").unwrap_or_default();
+        if let Found::One(w) = find_account(&accounts, &writer_account) {
+            if txt(w.get("id")) == acc && writer_model == txt(options.get("model")) {
+                warnings.push(json!({ "field": "reviewAccount", "value": acc, "message": "the reviewer runs with the same model and account as the writer" }));
+            }
         }
     }
     json!({ "ok": true, "options": Value::Object(options), "warnings": warnings })
@@ -435,14 +566,16 @@ mod tests {
 
     #[test]
     fn schema_loads() {
-        assert_eq!(schema().version, 1);
-        assert_eq!(tool_names(), vec!["claude", "deepseek"]);
+        assert_eq!(schema().version, 2);
+        assert_eq!(compiled().tool_names, vec!["claude", "deepseek"]);
         assert!(schema().fields.iter().any(|f| f == "reviewAccount"));
     }
 
     #[test]
-    fn turkish_lower() {
-        assert_eq!(group_key("  İş  Yeri "), "iş yeri");
-        assert_eq!(group_key("ISI"), "ısı");
+    fn folding() {
+        assert_eq!(fold("  İş \u{00A0} Yeri "), "iş yeri");
+        assert_eq!(fold("\u{FEFF}FAUSTIAN"), "faustian");
+        assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
+        assert_eq!(fold("fi\u{0307}kri"), "fikri");
     }
 }

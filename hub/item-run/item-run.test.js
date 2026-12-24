@@ -1,5 +1,5 @@
 'use strict';
-// node --test hub/item-run   (UPDATE_GOLDEN=1 rewrites schema/hub/item-run.cases.json)
+// node --test hub/item-run/item-run.test.js   (UPDATE_GOLDEN=1 in front rewrites schema/hub/item-run.cases.json)
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -58,20 +58,24 @@ test('RUN-3: bypassPermissions starts in default mode and warns', () => {
 
 /** A fake agent CLI: the choices its chat offers (as list_chats shows them), its limits, what it ran. */
 class FakeTool {
-  constructor({ full = [] } = {}) { this.full = new Set(full); this.started = []; }
-  async start({ tool, account }) {
+  constructor({ full = [], noGo = false } = {}) { this.full = new Set(full); this.noGo = noGo; this.started = []; this.events = []; }
+  async start({ tool, account, cwd, prompt }) {
+    this.events.push(`start ${account}${prompt !== undefined ? ' +prompt' : ''}`);
     if (this.full.has(account)) { throw new Error(`usage limit reached for ${account}`); }
     const choices = {
       claude: { model: ['default', 'opus', 'fable', 'sonnet', 'haiku', 'claude-opus-5-5'], effort: ['default', 'low', 'medium', 'high', 'xhigh', 'max'], mode: ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'] },
       deepseek: { model: ['opencode/deepseek-v4.1-flash-free', 'deepseek/deepseek-v4-pro'], effort: ['low', 'high', 'max', 'default'], mode: ['build', 'plan'] },
     }[tool];
     const s = { tool, account, current: { model: 'default', effort: 'default', mode: tool === 'deepseek' ? 'build' : 'default' }, firstTurn: null };
+    s.stopped = false;
     s.setOption = async (id, value) => {
+      this.events.push(`set ${id}=${value}`);
       if (s.firstTurn) { throw new Error('option set after the first turn'); }
       if (!choices[id].includes(value)) { throw new Error(`${id}: no choice ${value}`); }
       s.current[id] = value;
     };
-    s.go = async () => { s.firstTurn = { ...s.current }; };
+    if (!this.noGo) { s.go = async (p) => { this.events.push(`go ${p}`); s.firstTurn = { ...s.current }; }; }
+    s.stop = async () => { this.events.push('stop'); s.stopped = true; };
     this.started.push(s);
     return s;
   }
@@ -128,4 +132,41 @@ test('fake tool: the reviewer runs with reviewModel on reviewAccount', async () 
   await run('review', { project, accounts, item: { id: 'f7', model: 'sonnet', account: 'claude-altay-ea-claude', reviewModel: 'opus', reviewAccount: 'claude-ravenbord' } }, { driver: tool, log: () => {} });
   assert.equal(tool.started[0].account, 'claude-ravenbord');
   assert.equal(tool.started[0].firstTurn.model, 'opus');
+});
+
+test('fake tool: the prompt goes only after model, effort and mode are set', async () => {
+  const tool = new FakeTool();
+  await run('start', { project, accounts, item: { id: 'f8', account: 'claude-ravenbord', model: 'opus', effort: 'high', mode: 'auto' } }, { driver: tool, prompt: 'do it' });
+  assert.deepEqual(tool.events, ['start claude-ravenbord', 'set model=opus', 'set effort=high', 'set mode=auto', 'go do it']);
+});
+
+test('fake tool: a driver that cannot hold the first turn (no go) is refused and its session stopped', async () => {
+  const tool = new FakeTool({ noGo: true });
+  const log = [];
+  const r = await run('start', { project, accounts, item: { id: 'f9', account: 'claude-ravenbord', model: 'opus' } }, { driver: tool, log: (e) => log.push(e), prompt: 'do it' });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /cannot hold the first turn/);
+  assert.equal(tool.started[0].stopped, true);
+  assert.ok(!tool.events.some((e) => e.startsWith('set')));
+  assert.equal(log[0].kind, 'refused');
+});
+
+test('fake tool: an option the tool does not offer stops the session and is logged with its field', async () => {
+  const tool = new FakeTool();
+  const log = [];
+  const r = await run('start', { project, accounts, item: { id: 'f10', account: 'claude-ravenbord', model: 'claude-nonexistent-9' } }, { driver: tool, log: (e) => log.push(e), prompt: 'do it' });
+  assert.equal(r.ok, false);
+  assert.equal(r.errors[0].field, 'model');
+  assert.equal(tool.started.length, 1);
+  assert.equal(tool.started[0].stopped, true);
+  assert.equal(tool.started[0].firstTurn, null);
+  assert.ok(!tool.events.some((e) => e.startsWith('go')));
+  assert.equal(log[0].kind, 'refused');
+  assert.equal(log[0].errors[0].field, 'model');
+});
+
+test('fake tool: run works without a log function', async () => {
+  const tool = new FakeTool();
+  const r = await run('start', { project, accounts, item: { id: 'f11', mode: 'bypassPermissions' } }, { driver: tool });
+  assert.equal(r.ok, true);
 });
