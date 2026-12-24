@@ -106,6 +106,28 @@ const by = (rows) => new Map(rows.map((r) => [r.id, r]));
   check('the owner on another computer starts as a person', /who\.via === 'chat' \|\| who\.via === 'client' \? \{\} : \{ person: true \}/.test(peers));
 }
 
+// ---- the lists that draw it
+{
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const aj = read('media/shell/areas/ajanlar.js');
+  check('Ajanlar: an agent\'s chat stands in the list only while it waits, is shown, or a search finds it', /const shownHere = \(c\) => !placed\(c\) \|\| needsOwner\(c\) \|\| c\.id === data\.chat \|\| !!q;/.test(aj));
+  check('Ajanlar: the owner\'s chat gets the folded "N alt ajan" row, with how many wait and work', /foldRow\(c\.id, `\$\{c\.kids\} alt ajan`, '', c\.kidsWaiting, c\.kidsRunning\)/.test(aj) && /`\$\{waiting\} seni bekliyor`/.test(aj));
+  check('Ajanlar: those whose starter is gone go in one folded row', /foldRow\('\*', 'Ajanların açtığı sohbetler'/.test(aj) && /const unfolded = new Set\(\);/.test(aj));
+  check('Ajanlar: a waiting one says who started it', /`↳ \$\{c\.starter\} başlattı`/.test(aj));
+  const pano = read('media/shell/shell.js');
+  check('Pano: an agent\'s chat folds into its starter\'s card while that one is on the board', /const folded = \(c\) => !!\(c\.under && byId\.has\(c\.under\) && isBusy\(byId\.get\(c\.under\)\)\);/.test(pano) && /`\$\{c\.helpers\} ajan açtı`/.test(pano));
+  check('Pano: the idle list has the owner\'s chats only', /!c\.under && !c\.orphan && inProject\(c\)/.test(pano));
+  const ext = read('extension.js');
+  check('the shell\'s summary places the chats, flat on request', /chattree\.place\(chatsNow, \{ flat: flatChats\(\) \}\)/.test(ext) && /get\('flatList', false\) === true/.test(ext));
+  const pkg = JSON.parse(read('package.json'));
+  check('faustian.chats.flatList is off by default', pkg.contributes.configuration.properties['faustian.chats.flatList'].default === false);
+  check('Ayarlar has the switch', /flatChats: \{ key: 'faustian\.chats\.flatList', kind: 'toggle' \}/.test(read('shell/panels/settings.js')));
+  const side = read('media/side.js');
+  check('the classic Chats panel folds them too, not while searching nor flat', /const fold = !s\.flat && !q;/.test(side));
+  const app = read('media/remote/app.js');
+  check('the phone page folds them, keeps the waiting ones, and groups the lost ones', /if \(waits\(c\)\) \{ tops\.push\(c\); \}/.test(app) && /W\.agentsChats/.test(app) && /list\.some\(\(c\) => c\.listFlat\)/.test(app));
+}
+
 fs.rmSync(HOME, { recursive: true, force: true });
 console.log(`\nchat tree: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
