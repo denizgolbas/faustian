@@ -250,7 +250,17 @@ $allPass = $true
 foreach ($t in $checks.Keys) { foreach ($c in $checks[$t].Keys) { if (-not $checks[$t][$c].pass) { $allPass = $false } } }
 $updatePass = [bool]($update.ran -and $update.aliveAfterUpdate.cmd)
 
+# Who ran this: the user, whether the token is an administrator's, and its integrity level.
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+$integrity = ((whoami /groups) | Select-String 'Mandatory Label\\(\w+) Mandatory Level' | ForEach-Object { $_.Matches[0].Groups[1].Value }) -join ','
+$runner = [ordered]@{
+  user      = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+  admin     = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  integrity = $integrity
+}
+
 $result = [ordered]@{
+  runner        = $runner
   arch          = $Arch
   os            = (Get-CimInstance Win32_OperatingSystem | ForEach-Object { "$($_.Caption) $($_.Version)" })
   packageFamily = $pfn
@@ -265,7 +275,7 @@ $result = [ordered]@{
 }
 [System.IO.File]::WriteAllText((Join-Path $Out 'results.json'), ($result | ConvertTo-Json -Depth 8))
 
-$md = @("## S9 breakaway checks: $Arch", '', "- OS: $($result.os)", "- Package: ``$($pkg.PackageFullName)``", "- WACK: $wack", '')
+$md = @("## S9 breakaway checks: $Arch", '', "- OS: $($result.os)", "- Package: ``$($pkg.PackageFullName)``", "- WACK: $wack", "- Ran as: $($runner.user), administrator: $($runner.admin), integrity: $($runner.integrity)", '')
 $md += '| transport | check | ENABLE on the hub: real | no flag: real | control (kept inside): real | pass |'
 $md += '|---|---|---|---|---|---|'
 foreach ($t in $checks.Keys) { foreach ($c in $checks[$t].Keys) { $v = $checks[$t][$c]; $md += "| $t | $c | $($v.enableReal) | $($v.defaultReal) | $($v.controlReal) | $($v.pass) |" } }

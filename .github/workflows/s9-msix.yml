@@ -5,7 +5,7 @@ name: s9-msix
 # certificate and runs spikes/2n1p85/scripts/checks.ps1 on Windows 11 x64 and arm64.
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
   pull_request:
     paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
@@ -129,6 +129,60 @@ jobs:
           & spikes/2n1p85/scripts/checks.ps1 -Out out/checks -UpdateMsix (Get-ChildItem dist -Filter '*-0.0.2.0-*.msix').FullName `
             -WackReport out/wack-report.xml -PackageName $name -Arch ${{ matrix.arch }} `
             -OutsideExe "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe"
+
+      # The same checks as a standard (non-administrator) user: a new local account, logged on by a
+      # scheduled task (batch logon, limited token), installs the package for itself and runs checks.ps1.
+      - name: Breakaway checks as a standard user
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          $u = 's9user'
+          $pw = 'S9a!' + [guid]::NewGuid().ToString('N').Substring(0, 24)
+          New-LocalUser -Name $u -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          # Standard users may not log on as a batch job by default: grant that one right.
+          $inf = Join-Path $env:RUNNER_TEMP 'rights.inf'
+          secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
+          $lines = @(Get-Content $inf)
+          if ($lines -match '^SeBatchLogonRight') { $lines = $lines -replace '^(SeBatchLogonRight\s*=.*)$', "`$1,$u" } else { $lines = $lines -replace '^\[Privilege Rights\]$', "[Privilege Rights]`r`nSeBatchLogonRight = $u" }
+          Set-Content -Path $inf -Value $lines -Encoding Unicode
+          secedit /configure /db (Join-Path $env:RUNNER_TEMP 'rights.sdb') /cfg $inf /areas USER_RIGHTS | Out-Null
+
+          $dir = 'C:\s9user'
+          New-Item -ItemType Directory -Force "$dir\out" | Out-Null
+          Copy-Item (Get-ChildItem dist -Filter '*.msix').FullName $dir
+          Copy-Item "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe" "$dir\s9.exe"
+          Copy-Item spikes/2n1p85/scripts/checks.ps1 "$dir\checks.ps1"
+          icacls $dir /grant "${u}:(OI)(CI)F" | Out-Null
+          $name = if ($env:MSIX_PREVIEW_IDENTITY_NAME) { $env:MSIX_PREVIEW_IDENTITY_NAME } else { 'Faustian.Preview.Local' }
+          $v1 = (Get-ChildItem $dir -Filter '*-0.0.1.0-*.msix').FullName
+          $v2 = (Get-ChildItem $dir -Filter '*-0.0.2.0-*.msix').FullName
+          @"
+          `$ErrorActionPreference = 'Continue'
+          Start-Transcript -Path '$dir\out\transcript.txt' | Out-Null
+          `$env:Path = '$($env:Path -replace "'", "''")'
+          whoami /all | Out-File '$dir\out\whoami.txt'
+          try {
+            Add-AppxPackage -Path '$v1' -ErrorAction Stop
+            & '$dir\checks.ps1' -Out '$dir\out\checks' -UpdateMsix '$v2' -OutsideExe '$dir\s9.exe' -PackageName '$name' -Arch '${{ matrix.arch }}'
+          } catch { "FAILED: `$(`$_ | Out-String)" | Out-File '$dir\out\error.txt' }
+          Get-AppxPackage -Name '$name' | Remove-AppxPackage -ErrorAction SilentlyContinue
+          Stop-Transcript | Out-Null
+          'done' | Out-File '$dir\done.txt'
+          "@ | Set-Content -Encoding UTF8 "$dir\run.ps1"
+
+          $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $dir\run.ps1"
+          Register-ScheduledTask -TaskName 'S9StandardUser' -Action $action -User $u -Password $pw -RunLevel Limited | Out-Null
+          Start-ScheduledTask -TaskName 'S9StandardUser'
+          foreach ($i in 1..450) { if (Test-Path "$dir\done.txt") { break }; Start-Sleep -Seconds 5 }
+          $info = Get-ScheduledTaskInfo -TaskName 'S9StandardUser'
+          Write-Host "task: last result $($info.LastTaskResult), done: $(Test-Path "$dir\done.txt")"
+          Get-Content "$dir\out\transcript.txt" -ErrorAction SilentlyContinue | Write-Host
+          Get-Content "$dir\out\error.txt" -ErrorAction SilentlyContinue | Write-Host
+          New-Item -ItemType Directory -Force out/user | Out-Null
+          Copy-Item -Recurse "$dir\out\*" out/user/
+          if (Test-Path "$dir\out\checks\summary.md") { Get-Content "$dir\out\checks\summary.md" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          Unregister-ScheduledTask -TaskName 'S9StandardUser' -Confirm:$false
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 's9.exe' -or $_.Name -eq 's9-outside.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
       - name: Remove the package
         if: always()
