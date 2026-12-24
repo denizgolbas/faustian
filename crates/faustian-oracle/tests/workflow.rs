@@ -3,8 +3,22 @@
 //! ran. The Rust lane is a job on push / pull_request to v3, skipped (not green) without a hub.
 
 fn workflow() -> String {
-    std::fs::read_to_string(faustian_oracle::repo_root().join(".github/workflows/oracle.yml"))
-        .unwrap()
+    lf(
+        &std::fs::read_to_string(faustian_oracle::repo_root().join(".github/workflows/oracle.yml"))
+            .unwrap(),
+    )
+}
+
+/// A Windows checkout (core.autocrlf) has CRLF; the checks below read LF.
+fn lf(text: &str) -> String {
+    text.replace("\r\n", "\n")
+}
+
+#[test]
+fn a_crlf_checkout_reads_the_same() {
+    let w = workflow();
+    let crlf = w.replace('\n', "\r\n");
+    assert_eq!(triggers(&lf(&crlf)), triggers(&w));
 }
 
 /// The top-level `on:` block.
