@@ -105,6 +105,8 @@ jobs:
           if [ "${{ steps.sccache.outcome }}" = success ] && sccache --version; then
             echo "RUSTC_WRAPPER=sccache" >>"$GITHUB_ENV"
             echo "SCCACHE_GHA_ENABLED=true" >>"$GITHUB_ENV"
+            # A tag ending in -cold gets a cache namespace of its own (see s8-target.yml).
+            case "$TAG" in *-cold) echo "SCCACHE_GHA_VERSION=cold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ matrix.pool }}" >>"$GITHUB_ENV" ;; esac
           fi
 
       - name: Release build, both arches

@@ -1,5 +1,10 @@
 # Classic snap of the hello-world, built from the Linux tarball (unpacked into ./payload).
 # CI builds and installs it; nothing publishes it before P4 (plan/12 §5).
+#
+# A classic snap sees the host's files, but must not count on the host's libraries: the first
+# run of this spike failed on a runner without libxkbcommon-x11. So the libraries are staged
+# into the snap, and enable-patchelf points the binaries' interpreter and rpath at core24 and
+# at the staged copies.
 name: s8-hello
 base: core24
 version: "@VERSION@"
@@ -16,3 +21,15 @@ parts:
   payload:
     plugin: dump
     source: payload
+    build-attributes:
+      - enable-patchelf
+    stage-packages:
+      - libfontconfig1
+      - libfreetype6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb1
+      - libx11-xcb1
+      - libwayland-client0
+      - libvulkan1
+      - fonts-dejavu-core

@@ -60,6 +60,9 @@ jobs:
           if [ "${{ steps.sccache.outcome }}" = success ] && sccache --version; then
             echo "RUSTC_WRAPPER=sccache" >>"$GITHUB_ENV"
             echo "SCCACHE_GHA_ENABLED=true" >>"$GITHUB_ENV"
+            # sccache's GitHub cache is shared by every workflow of the repository, so a first
+            # run is not cold. A tag ending in -cold gets a cache namespace of its own.
+            case "${{ inputs.tag }}" in *-cold) echo "SCCACHE_GHA_VERSION=cold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >>"$GITHUB_ENV" ;; esac
           else
             echo "::warning::no sccache on ${{ inputs.build_runner }}: every build of this target is cold"
           fi
@@ -219,7 +222,8 @@ jobs:
           S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
         run: |
           chmod +x tool/s8-rel
-          file=$(ls out/pkg/*.tar.gz out/pkg/*.zip 2>/dev/null | head -n 1)
+          file=$(find out/pkg -name '*.tar.gz' -o -name '*.zip' | head -n 1)
+          [ -n "$file" ] || { echo "no payload in out/pkg"; exit 1; }
           ci/feed-publish.sh "$PWD/tool/s8-rel" "${{ inputs.target }}" "${{ inputs.version }}" "${{ inputs.tag }}" "$file"
           live=$(( $(date +%s) - ${{ inputs.t0 }} ))
           echo "### ${{ inputs.target }} live in the test feed **${live} s** after the tag's run started" >>"$GITHUB_STEP_SUMMARY"
