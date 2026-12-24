@@ -8,7 +8,7 @@ Deneme S4'ün üçüncü alt işi. Plan: plan/04-editor-core-deep.md §2.1 (`fro
 | Ölçüt | Sonuç |
 |---|---|
 | CHUNK_MAX 64/128/256/512'de açılış süresi ve bellek raporu | **Var** (§3, §4). 1024 de ölçüldü. |
-| 100 MB ≤ 1 sn'de açılır ("R-mac") | **Evet, geniş payla.** R-mac yok (sahip kararı, plan/13): sahibin Mac'inde (Apple M5, 10 çekirdek), **yük ortalaması ~22–28 altında** paralel açılış ortancası 58–255 ms; varsayılan 256'da **64 ms**. Tek iş parçacığıyla bile 316–485 ms. Ubuntu CI (4 iş parçacığı): 156–278 ms (§5). |
+| 100 MB ≤ 1 sn'de açılır ("R-mac") | **Evet, geniş payla.** R-mac yok (sahip kararı, plan/13): sahibin Mac'inde (Apple M5, 10 çekirdek), **yük ortalaması ~22–28 altında** paralel açılış ortancası 58–255 ms; varsayılan 256'da **64 ms**. Tek iş parçacığıyla bile 314–485 ms. Ubuntu CI (4 iş parçacığı): 156–278 ms (§5). |
 | Seçilen boyda rope belleği ≤ 1,5× dosya | **Bugünkü tasarımla macOS'ta hiçbir boyda değil** (64→2,93×, 128→2,19×, 256/512/1024→1,82×; Linux'ta 1,59–2,76×). **1024 + `no-wide-bits` deneme düzeniyle iki sistemde de evet: macOS 1,455× (sıralı) / 1,463× (paralel), Linux 1,449×**, pay dar. Seçim önerisi §6'da; karar z68jk3'ün (S4 raporu). |
 
 Kabul kutusu bu yüzden **işaretlenmedi**: üç koşuldan ikisi varsayılan kodla tutuyor, bellek koşulu yalnız
@@ -29,6 +29,12 @@ varsayılanı değiştiren bir düzenle tutuyor. Hangisinin seçileceği z68jk3'
     baytın yeri; sonraki bloklar bozuk bulsa bile önceki bloklar yine denetlenir); `cancel` kurulursa
     `Interrupted`. İptal her blok başında bakılır; gecikme en çok bir bloğun kurulma süresi (256'da 1 MiB'lık blok, ~3 ms).
   - Satır sonları olduğu gibi kalır (rope yalnız `\n` sayar). Kodlama algılama ve CRLF bu işin dışında.
+  - İnceleme düzeltmeleri (PR #134): `threads = 0` bir havuz iş parçacığından çağrılınca okuyucu jeton
+    beklerken havuzun görevlerini kendisi çalıştırır (`rayon::yield_now`); önce tek iş parçacıklı havuzda
+    sonsuza dek bekliyordu. Paniğe düşen görev jetonunu geri verir ve okumayı durdurur; panik çağırana
+    ulaşır. İkisinin de testi bekçi süreyle çalışır (asılırsa 120 sn'de düşer).
+  - Ağaç yapısı `from_str`'den biraz farklı: her blok bir kısa parçayla biter, bu parça `CHUNK_MIN`'in
+    altında kalabilir. Metin ve özet aynıdır; `CHUNK_MIN`'i değişmez sayacak kod bunu bilmeli.
 - **`CHUNK_MAX` derleme anında ayarlanır:** `KOD_ROPE_CHUNK_MAX=512 cargo …` (64'ün katı, 64..=4096;
   varsayılan 256). `CHUNK_MIN = CHUNK_MAX / 2`. Cargo değişken değişince yeniden derler.
 - **İki deneme düzeni (özellik bayrağı, varsayılan kapalı):**
@@ -68,7 +74,7 @@ varsayılanı değiştiren bir düzenle tutuyor. Hangisinin seçileceği z68jk3'
 
 ## 3. Açılış süresi (yerel, 100 MB, ms)
 
-Ortanca (en küçük). `seq` = tek iş parçacığı, `par` = `from_reader_parallel`. `read` her satırda 8–11 ms.
+Ortanca (en küçük). `seq` = tek iş parçacığı, `par` = `from_reader_parallel`. `read` (100 MB) 8,6–13,9 ms.
 
 | CHUNK_MAX | inline seq | inline par | boxed par | inline, no-wide par | boxed, no-wide par |
 |---:|---:|---:|---:|---:|---:|
@@ -78,13 +84,13 @@ Ortanca (en küçük). `seq` = tek iş parçacığı, `par` = `from_reader_paral
 | 512 | 317 | 58 (50) | 109 (88) | 68 (55) | 99 (89) |
 | 1024 | 365 | 65 (46) | 75 (60) | **67 (57)** | 80 (64) |
 
-1 MB: bütün düzenlerde 1,5–5 ms (≥ 256'da tek blok, yani `par` ≈ `seq`).
+1 MB: bütün düzenlerde 1,5–5,9 ms (≥ 256'da tek blok, yani `par` ≈ `seq`).
 
 Okuma:
 - **100 MB her düzende 1 sn'nin çok altında.** Paralel kurulum ~10 iş parçacığıyla yükte 5–6× hızlandırır.
 - `boxed` her parça için ayrı `malloc` yaptığından iki kat yavaş.
 - 64 baytlık parçada parça sayısı 1,6 milyon; süre en uzun, bellek en kötü.
-- Yük 20'nin üstündeyken sapma büyük (tur başına 55–160 ms aralığı görüldü); ortanca ve en küçük ikisi de
+- Yük 20'nin üstündeyken sapma büyük (tek tek `par` turları 256 inline'da 54,8–186,8 ms, bütün düzenlerde 46–400 ms arasında); ortanca ve en küçük ikisi de
   verildi.
 
 ## 4. Bellek (yerel macOS, 100 MB, dosyanın katı)
@@ -118,7 +124,8 @@ Bir yaprak düğümü en çok 12 parça tutar (sum-tree `TREE_BASE = 6`). Yaprak
 
 Model: `oran ≈ sınıf(düğüm + 16) / (12 × CHUNK_MAX) × 12/11`. 256 inline: 5.120 / 3.072 × 1,091 =
 **1,818** (ölçülen 1,819). 1024 inline no-wide: 16.384 / 12.288 × 1,091 = **1,455** (ölçülen 1,455).
-`boxed` için `sınıf(ChunkData) + sınıf(864)/11`: 1024'te (1.536 + 81) / 1.024 = **1,58** (ölçülen 1,580).
+`boxed` için `sınıf(ChunkData) + sınıf(864)/11`: 1024'te (1.536 + 864/11) / 1.024 = **1,577** (ölçülen 1,580). Model inline örneklerde üçüncü ondalıkta,
+`boxed` örnekte ikinci ondalıkta tutuyor; 64 ve 128 modelle ayrıca karşılaştırılmadı.
 
 Sonuçlar:
 - 64 baytlık parçada 2,93×, Zed'in 64 baytlık parçasıyla 138 MB dosyada gördüğü ~2,9×'le aynı
@@ -129,6 +136,9 @@ Sonuçlar:
 ## 5. CI (GitHub Actions, ücretsiz koşucular)
 
 [Koşu 51638390305](https://github.com/denizgolbas/faustian/actions/runs/51638390305), commit `d5df380`.
+Sonraki `37a2f0f` yalnız `spikes/zw4cd2/`'ye dokunur (rapor ve ham sonuçlar); onun koşusu 51643549375 aynı
+bellek oranlarını ve aynı banttaki `par` sürelerini verdi. İnceleme düzeltmeleri (§1) ölçülen yolu
+değiştirmez: bench `threads = 0` ile havuz dışından çağırır, orada jeton beklemesi eskisi gibi düz `recv`.
 Ham sonuçlar iş artefaktlarından indirildi: `sonuclar/ci-ubuntu-24.04/` (20 dosya, her birinde koşu öncesi
 ve sonrası yük ortalaması).
 
@@ -158,7 +168,7 @@ gecikmiş, iptal olmuştu). macOS sayıları için yerel ölçüm (§3, §4) esa
 
 | Seçenek | Bellek (macOS) | 100 MB par | 1 baytlık `replace` (1 / 10 MB) | UTF-16 dönüşümleri |
 |---|---:|---:|---:|---|
-| Bugünkü varsayılan: 256 inline | 1,82× | 64 ms | 9,6 / 12,6 µs | 90–520 ns |
+| Bugünkü varsayılan: 256 inline | 1,82× | 64 ms | 9,6 / 12,6 µs | 88–520 ns |
 | 1024 inline | 1,82× | 65 ms | 18,3 / 23,3 µs | 56–918 ns |
 | **1024 inline, no-wide** | **1,46×** | 67 ms | 17,2 / 23,9 µs | 146–1.448 ns |
 
@@ -184,7 +194,7 @@ kat yavaş).
 
 ## 7. Kalanlar ve başka işlere notlar
 
-- Soğuk önbellekle açılış ölçülmedi (sudo ister). Okuma sıcak önbellekte 100 MB için 8–11 ms.
+- Soğuk önbellekle açılış ölçülmedi (sudo ister). Okuma sıcak önbellekte 100 MB için 8,6–13,9 ms.
 - macOS CI işleri kuyrukta kaldı (§5).
 - Windows CI matrise konmadı (ölçüm küçük tutuldu). Windows'ta ayırıcının gerçek boyu sayılmıyor, yalnız
   istenen boy sayılıyor.
