@@ -19,7 +19,7 @@
   {
    "name": "chats.list",
    "tool": "list_chats",
-   "description": "The chats open in every Faustian window, with their state.",
+   "description": "The chats open in every Faustian window, with their state. A chat an agent started has startedBy: the starting chat's key (while it is open) and nickname. outcome says where its work stands once its turn is over: children (its turn ended but chats it started or its own background work still run; childrenRunning counts them), interrupted (the turn ended before it finished: cancelled, an error, the agent died, Faustian quit), limit (the account's usage limit; resetsAt), done, ready; working and waiting while a turn runs.",
    "grant": "read",
    "agentGrant": null,
    "agents": true,
@@ -283,7 +283,7 @@
   {
    "name": "agent.start",
    "tool": "start_agent",
-   "description": "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other.",
+   "description": "Starts a new agent with one of the accounts (see list_accounts) in a folder, with a first message if given. An agent inside Faustian may start agents only in its own folder or a known project (see list_projects), and only with an account of its own account's group (`group` in list_accounts; the user keeps groups apart, messaging across them is fine); the new agent and its starter can message each other. model, effort and mode pick the new agent's settings before its first message, so the first turn already runs on them: give a value of that option's choices as list_chats shows them for a chat of the same tool (options[].choices[].value, e.g. opencode/deepseek-v4.1-flash-free); a value the tool does not offer is refused with the valid ones, and the chat is closed. Without model, the account's default model (defaultModel in list_accounts) or the tool's own is used. A mode that lets the agent act without asking is the user's choice only.",
    "grant": "start",
    "agentGrant": null,
    "agents": true,
@@ -321,6 +321,36 @@
      "cli": false
     },
     {
+     "name": "model",
+     "type": "string",
+     "description": "The model to start on: a choice value of the tool's model option (list_chats options[].choices[].value).",
+     "min": null,
+     "max": null,
+     "maxLength": 200,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "effort",
+     "type": "string",
+     "description": "The reasoning effort (thought level) to start on, where the tool has one: a choice value of its effort option.",
+     "min": null,
+     "max": null,
+     "maxLength": 100,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "mode",
+     "type": "string",
+     "description": "The mode to start in (such as plan): a choice value of its mode option; not one that acts without asking.",
+     "min": null,
+     "max": null,
+     "maxLength": 100,
+     "required": false,
+     "cli": false
+    },
+    {
      "name": "wait",
      "type": "boolean",
      "description": "Wait for the reply to the first message (false by default).",
@@ -349,6 +379,58 @@
      "maxLength": 200,
      "required": false,
      "cli": true
+    }
+   ]
+  },
+  {
+   "name": "chat.setOption",
+   "tool": "set_chat_option",
+   "description": "Changes a chat's model, reasoning effort or mode, for its next turns: your own chat, or one you may message (as for stop). Give a choice value from the chat's options in list_chats (options[].choices[].value); a value it does not offer is refused with the valid ones. A mode that lets the agent act without asking is the user's choice only.",
+   "grant": "message",
+   "agentGrant": null,
+   "agents": true,
+   "agentsIf": null,
+   "routable": false,
+   "args": [
+    {
+     "name": "chat",
+     "type": "string",
+     "description": "The chat: its nickname or its key.",
+     "min": null,
+     "max": null,
+     "maxLength": null,
+     "required": true,
+     "cli": false
+    },
+    {
+     "name": "model",
+     "type": "string",
+     "description": "The model.",
+     "min": null,
+     "max": null,
+     "maxLength": 200,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "effort",
+     "type": "string",
+     "description": "The reasoning effort (thought level).",
+     "min": null,
+     "max": null,
+     "maxLength": 100,
+     "required": false,
+     "cli": false
+    },
+    {
+     "name": "mode",
+     "type": "string",
+     "description": "The mode (such as plan or default).",
+     "min": null,
+     "max": null,
+     "maxLength": 100,
+     "required": false,
+     "cli": false
     }
    ]
   },

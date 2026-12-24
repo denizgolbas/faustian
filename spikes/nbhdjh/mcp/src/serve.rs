@@ -43,12 +43,33 @@ pub struct ServeOpts {
     pub idle_ms: u64,
 }
 
+/// An HTTP session (`Mcp-Session-Id`): kept only for a token the hub accepted, dropped after
+/// `HTTP_IDLE` without a request (an agent that dies sends no DELETE), at most `HTTP_CAP` of them.
+struct HttpSession {
+    session: Arc<Session>,
+    last: Instant,
+}
+
+const HTTP_CAP: usize = 256;
+
+fn http_idle() -> Duration {
+    Duration::from_millis(
+        std::env::var("FAUSTIAN_MCP_HTTP_IDLE_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(600_000),
+    )
+}
+
 struct Shared {
     ctx: Arc<Ctx>,
+    port: u16,
     active: AtomicUsize,
     last_change: Mutex<Instant>,
-    http: Mutex<HashMap<String, Arc<Session>>>,
+    http: Mutex<HashMap<String, HttpSession>>,
     sessions_total: AtomicUsize,
+    /// Requests or sessions by transport, for the oracle's log: [stdio relay, HTTP, ACP].
+    by_transport: [AtomicUsize; 3],
 }
 
 /// Counts a live session; the idle clock restarts when the count changes.
@@ -113,10 +134,16 @@ pub async fn serve(opts: ServeOpts, ops: crate::tools::Ops) -> std::io::Result<(
             ops,
             pool: HubPool::new(hub_sock, version),
         }),
+        port,
         active: AtomicUsize::new(0),
         last_change: Mutex::new(Instant::now()),
         http: Mutex::new(HashMap::new()),
         sessions_total: AtomicUsize::new(0),
+        by_transport: [
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+        ],
     });
 
     let info = dir.join("mcp.json");
@@ -162,6 +189,15 @@ pub async fn serve(opts: ServeOpts, ops: crate::tools::Ops) -> std::io::Result<(
             _ = term.recv() => break,
             _ = tokio::signal::ctrl_c() => break,
             _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                let idle = http_idle();
+                {
+                    let mut map = shared.http.lock().unwrap();
+                    let before = map.len();
+                    map.retain(|_, s| s.last.elapsed() < idle);
+                    if map.len() != before {
+                        *shared.last_change.lock().unwrap() = Instant::now();
+                    }
+                }
                 if opts.idle_ms > 0
                     && shared.active.load(Ordering::SeqCst) == 0
                     && shared.http.lock().unwrap().is_empty()
@@ -173,10 +209,13 @@ pub async fn serve(opts: ServeOpts, ops: crate::tools::Ops) -> std::io::Result<(
         }
     }
     trace(&format!(
-        "serve-exit {} {} sessions={}",
+        "serve-exit {} {} sessions={} stdio={} http={} acp={}",
         std::process::id(),
         opts.root.display(),
-        shared.sessions_total.load(Ordering::SeqCst)
+        shared.sessions_total.load(Ordering::SeqCst),
+        shared.by_transport[0].load(Ordering::SeqCst),
+        shared.by_transport[1].load(Ordering::SeqCst),
+        shared.by_transport[2].load(Ordering::SeqCst)
     ));
     // Leave nothing behind that points at this process.
     let mine = std::fs::read_to_string(&info)
@@ -205,6 +244,7 @@ async fn on_sock(stream: UnixStream, shared: Arc<Shared>) {
         Some("stdio") => {
             let _a = Active::new(&shared);
             shared.sessions_total.fetch_add(1, Ordering::SeqCst);
+            shared.by_transport[0].fetch_add(1, Ordering::SeqCst);
             let session = Arc::new(Session::new(
                 shared.ctx.clone(),
                 &tok("chatToken"),
@@ -295,6 +335,7 @@ async fn acp_relay(
                 chats.remove(&key);
             }
             Some("acp") => {
+                shared.by_transport[2].fetch_add(1, Ordering::SeqCst);
                 let session = chats
                     .entry(key.clone())
                     .or_insert_with(|| {
@@ -374,24 +415,38 @@ fn json_response(status: StatusCode, body: &Value) -> Response {
     r
 }
 
-/// Who calls, from the headers: (chat token, client token), or the refusal.
-fn http_caller(h: &HeaderMap) -> Result<(String, String), Response> {
-    // DNS-rebinding guard: a browser page always sends Origin; agents do not.
+/// Who calls, from the headers: (chat token, client token), or the refusal. No bearer is no
+/// token, as a stdio relay without one: the server answers and every tool says to connect.
+fn http_caller(h: &HeaderMap, port: u16) -> Result<(String, String), Response> {
+    // DNS-rebinding guards: a browser page always sends Origin, and a rebound name shows in Host.
     if h.contains_key("origin") {
         return Err(json_response(
             StatusCode::FORBIDDEN,
             &error_null(-32600, "Origin not allowed"),
         ));
     }
-    let Some(token) = header(h, "authorization")
-        .and_then(|a| a.strip_prefix("Bearer "))
-        .filter(|t| !t.is_empty())
-    else {
+    let host_ok = header(h, "host").is_some_and(|v| {
+        [
+            format!("127.0.0.1:{port}"),
+            format!("localhost:{port}"),
+            format!("[::1]:{port}"),
+        ]
+        .iter()
+        .any(|ok| v.eq_ignore_ascii_case(ok))
+    });
+    if !host_ok {
         return Err(json_response(
-            StatusCode::UNAUTHORIZED,
-            &error_null(-32600, "missing bearer token"),
+            StatusCode::FORBIDDEN,
+            &error_null(-32600, "Host not allowed"),
         ));
-    };
+    }
+    let token = header(h, "authorization")
+        .and_then(|a| {
+            let (scheme, rest) = a.split_once(' ')?;
+            scheme.eq_ignore_ascii_case("bearer").then(|| rest.trim())
+        })
+        .unwrap_or("");
+    // Spike only: the caller names the token's kind; the v3 hub must decide it (RAPOR §5).
     Ok(if header(h, "faustian-token-kind") == Some("client") {
         (String::new(), token.to_string())
     } else {
@@ -399,20 +454,17 @@ fn http_caller(h: &HeaderMap) -> Result<(String, String), Response> {
     })
 }
 
-fn new_session_id() -> String {
+/// 128 random bits, or None: never a guessable fallback.
+fn new_session_id() -> Option<String> {
     let mut b = [0u8; 16];
-    if std::fs::File::open("/dev/urandom")
+    std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut b))
-        .is_err()
-    {
-        let t = Instant::now().elapsed().as_nanos() ^ u128::from(std::process::id());
-        b.copy_from_slice(&t.to_le_bytes());
-    }
-    b.iter().map(|x| format!("{x:02x}")).collect()
+        .ok()?;
+    Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
 async fn http_post(State(shared): State<Arc<Shared>>, h: HeaderMap, body: Bytes) -> Response {
-    let (chat, client) = match http_caller(&h) {
+    let (chat, client) = match http_caller(&h, shared.port) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -429,43 +481,69 @@ async fn http_post(State(shared): State<Arc<Shared>>, h: HeaderMap, body: Bytes)
         }
     };
     let _busy = Active::new(&shared);
+    shared.by_transport[1].fetch_add(1, Ordering::SeqCst);
     let sid = header(&h, "mcp-session-id").map(str::to_string);
-    let mut new_sid = None;
     let session = match &sid {
-        Some(id) => match shared.http.lock().unwrap().get(id) {
-            Some(s) if s.owned_by(&chat, &client) => s.clone(),
-            Some(_) => {
-                return json_response(
-                    StatusCode::UNAUTHORIZED,
-                    &error_null(-32600, "not this session's token"),
-                )
+        Some(id) => {
+            let mut map = shared.http.lock().unwrap();
+            match map.get_mut(id) {
+                Some(s) if s.session.owned_by(&chat, &client) => {
+                    s.last = Instant::now();
+                    s.session.clone()
+                }
+                Some(_) => {
+                    return json_response(
+                        StatusCode::UNAUTHORIZED,
+                        &error_null(-32600, "not this session's token"),
+                    )
+                }
+                None => {
+                    return json_response(
+                        StatusCode::NOT_FOUND,
+                        &error_null(-32600, "unknown session"),
+                    )
+                }
             }
-            None => {
-                return json_response(
-                    StatusCode::NOT_FOUND,
-                    &error_null(-32600, "unknown session"),
-                )
-            }
-        },
+        }
         None => {
             shared.sessions_total.fetch_add(1, Ordering::SeqCst);
-            let s = Arc::new(Session::new(shared.ctx.clone(), &chat, &client));
-            if msg["method"] == "initialize" {
-                let id = new_session_id();
-                shared.http.lock().unwrap().insert(id.clone(), s.clone());
-                *shared.last_change.lock().unwrap() = Instant::now();
-                new_sid = Some(id);
-            }
-            s
+            Arc::new(Session::new(shared.ctx.clone(), &chat, &client))
         }
     };
-    // A stateless request names its version in the header (MCP 2025-06-18+).
-    let proto = if sid.is_none() && new_sid.is_none() {
+    // A request outside a session names its version in the header (MCP 2025-06-18+).
+    let proto = if sid.is_none() && msg["method"] != "initialize" {
         header(&h, "mcp-protocol-version")
     } else {
         None
     };
-    let mut r = match session.handle(&msg, proto).await {
+    let out = session.handle(&msg, proto).await;
+    // A session is kept only for a token the hub has accepted; otherwise every request stays
+    // stateless (and costs nothing after it is answered).
+    let mut new_sid = None;
+    if sid.is_none() && msg["method"] == "initialize" && session.accepted().await {
+        if let Some(id) = new_session_id() {
+            let mut map = shared.http.lock().unwrap();
+            if map.len() >= HTTP_CAP {
+                if let Some(oldest) = map
+                    .iter()
+                    .min_by_key(|(_, s)| s.last)
+                    .map(|(k, _)| k.clone())
+                {
+                    map.remove(&oldest);
+                }
+            }
+            map.insert(
+                id.clone(),
+                HttpSession {
+                    session: session.clone(),
+                    last: Instant::now(),
+                },
+            );
+            *shared.last_change.lock().unwrap() = Instant::now();
+            new_sid = Some(id);
+        }
+    }
+    let mut r = match out {
         None => StatusCode::ACCEPTED.into_response(),
         Some(out) => json_response(StatusCode::OK, &out),
     };
@@ -477,7 +555,7 @@ async fn http_post(State(shared): State<Arc<Shared>>, h: HeaderMap, body: Bytes)
 }
 
 async fn http_delete(State(shared): State<Arc<Shared>>, h: HeaderMap) -> Response {
-    let (chat, client) = match http_caller(&h) {
+    let (chat, client) = match http_caller(&h, shared.port) {
         Ok(c) => c,
         Err(r) => return r,
     };
@@ -486,7 +564,7 @@ async fn http_delete(State(shared): State<Arc<Shared>>, h: HeaderMap) -> Respons
     };
     let mut map = shared.http.lock().unwrap();
     match map.get(id) {
-        Some(s) if s.owned_by(&chat, &client) => {
+        Some(s) if s.session.owned_by(&chat, &client) => {
             map.remove(id);
             *shared.last_change.lock().unwrap() = Instant::now();
             StatusCode::OK.into_response()

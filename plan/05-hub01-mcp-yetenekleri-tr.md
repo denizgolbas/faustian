@@ -14,11 +14,12 @@ Her araç v2'nin başlattığı gibi ACP kipinde başlatıldı (`extension/core/
 | DeepSeek (on OpenCode) | 1.19.6 ¹ | native `acp` + DeepSeek model | 1 | OpenCode 1.19.6 | ✓ | ✓ | ✗ | ✓ | 92958 ms; mcpCapabilities = `{"http":true,"sse":true}` |
 | Antigravity | (not run) | native `acp` | — | — | — | — | — | — | not started: owner rule (never use the Antigravity account; its sign-in is in the system keyring, which an empty HOME does not hide) |
 
-¹ `--version` bu koşuda yük yüzünden 20 sn'de yanıt vermedi; sürüm aynı gün ayrı bir `--version` çağrısından ve `initialize` yanıtındaki `agentInfo`'dan.
+¹ `--version` bu koşuda yük yüzünden 20 sn'de yanıt vermedi; bu iki sürüm elle yazıldı: aynı gün ayrı bir `--version` çağrısından ve `initialize` yanıtındaki `agentInfo`'dan.
 
 Okuma:
 - `acp: true`: Claude (claude-agent-acp) ve **Codex (codex-acp)**. MCP-over-ACP ile sohbet başına ek süreç yok. Plan (05-deep §1) codex-acp'yi "bilinmiyor" diye bırakmıştı; o boşluk kapandı.
 - `http: true`, `acp` yok: Gemini CLI, Grok, OpenCode, DeepSeek. Streamable HTTP ile yine sohbet başına ek süreç yok.
 - Yalnız stdio isteyen araç yok. `faustian-mcp stdio` rölesi bugün yalnız dış istemciler için gerekli.
 - Seçim kuralı (05-deep §5.1) değişmeden geçerli: önce `acp`, sonra `http`, sonra `stdio`.
+- **Codex bir kez başlatıldı:** `codex-acp` üstünden, boş `CODEX_HOME` ve boş HOME ile, yalnız `initialize`; oturum açılmadı, hesap kullanılmadı. Sahibin kuralı Codex'i hiç kullanmamak olduğu için betik artık Codex'i atlıyor; tablodaki Codex satırı bu tek koşudan.
 - Antigravity başlatılmadı: oturumu sistem anahtar zincirinde (boş HOME gizlemez) ve sahibin kuralı ajanların Antigravity hesabını kullanmaması. Sahip kendi makinesinde betikte `skip`'i kaldırıp bir kez koşabilir.

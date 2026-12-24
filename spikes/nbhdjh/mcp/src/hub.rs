@@ -192,7 +192,7 @@ impl HubConn {
 
 /// Connects to a Unix socket at any path length. Node (libuv) on macOS binds and connects paths
 /// longer than `sun_path` (104 bytes) by passing a longer sockaddr with `sun_len`, which the
-/// kernel accepts up to 253 bytes; Rust's std refuses them. v2's tests (long temp HOMEs) hit
+/// kernel accepts up to 252 path bytes; Rust's std refuses them. v2's tests (long temp HOMEs) hit
 /// this, so a Rust client of a Node hub must do the same.
 pub async fn connect_unix(p: &Path) -> std::io::Result<UnixStream> {
     use std::os::unix::ffi::OsStrExt;
@@ -200,13 +200,32 @@ pub async fn connect_unix(p: &Path) -> std::io::Result<UnixStream> {
     if b.len() < 104 || !cfg!(target_os = "macos") {
         return UnixStream::connect(p).await;
     }
-    if b.len() > 253 {
+    // sun_len is one byte and counts itself, the family byte and the NUL: 2 + 252 + 1 = 255.
+    if b.len() > 252 {
         return Err(std::io::Error::other("socket path too long"));
     }
-    // SAFETY: a plain socket(2)/connect(2) on a buffer laid out as sockaddr_un with a longer path.
+    let b = b.to_vec();
+    // connect(2) on a local socket is quick, but it blocks: keep it off the runtime's workers.
+    let std_stream = tokio::task::spawn_blocking(move || connect_long(&b))
+        .await
+        .map_err(std::io::Error::other)??;
+    std_stream.set_nonblocking(true)?;
+    UnixStream::from_std(std_stream)
+}
+
+fn connect_long(b: &[u8]) -> std::io::Result<std::os::unix::net::UnixStream> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: socket(2)/fcntl(2)/connect(2) on an fd we own and a buffer laid out as sockaddr_un
+    // with a longer path (b.len() <= 252, so 2 + len + 1 <= 255 fits the 256-byte buffer and the
+    // one-byte sun_len).
     unsafe {
         let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0);
         if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // Wrap at once so every error path closes it.
+        let stream = std::os::unix::net::UnixStream::from_raw_fd(fd);
+        if libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) != 0 {
             return Err(std::io::Error::last_os_error());
         }
         let mut addr = [0u8; 256];
@@ -220,14 +239,9 @@ pub async fn connect_unix(p: &Path) -> std::io::Result<UnixStream> {
             len as libc::socklen_t,
         ) != 0
         {
-            let e = std::io::Error::last_os_error();
-            libc::close(fd);
-            return Err(e);
+            return Err(std::io::Error::last_os_error());
         }
-        use std::os::fd::FromRawFd;
-        let std_stream = std::os::unix::net::UnixStream::from_raw_fd(fd);
-        std_stream.set_nonblocking(true)?;
-        UnixStream::from_std(std_stream)
+        Ok(stream)
     }
 }
 
@@ -243,7 +257,6 @@ pub struct HubPool {
     sock: PathBuf,
     version: String,
     conns: Mutex<HashMap<String, Weak<HubConn>>>,
-    connecting: tokio::sync::Mutex<()>,
 }
 
 impl HubPool {
@@ -252,7 +265,6 @@ impl HubPool {
             sock,
             version,
             conns: Mutex::new(HashMap::new()),
-            connecting: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -261,15 +273,18 @@ impl HubPool {
         if let Some(c) = self.live(token) {
             return Ok(c);
         }
-        let _one = self.connecting.lock().await;
-        if let Some(c) = self.live(token) {
-            return Ok(c);
-        }
+        // No lock is held while connecting: two first calls with one token may both connect; the
+        // second to finish keeps the first's connection and drops its own.
         let c = HubConn::connect(&self.sock, name, &self.version, token).await?;
-        self.conns
-            .lock()
-            .unwrap()
-            .insert(token.to_string(), Arc::downgrade(&c));
+        let mut conns = self.conns.lock().unwrap();
+        if let Some(existing) = conns
+            .get(token)
+            .and_then(|w| w.upgrade())
+            .filter(|e| !e.is_dead())
+        {
+            return Ok(existing);
+        }
+        conns.insert(token.to_string(), Arc::downgrade(&c));
         Ok(c)
     }
 

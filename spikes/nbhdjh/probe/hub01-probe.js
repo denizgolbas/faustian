@@ -5,14 +5,14 @@
 // Safe by construction: every agent runs with a fresh, empty HOME and an empty account folder
 // (CLAUDE_CONFIG_DIR, CODEX_HOME, GEMINI_CLI_HOME, GROK_HOME, XDG_*), only `initialize` is sent
 // (no session, no prompt, no sign-in), and the process is killed right after.
-// Antigravity is not started: its one sign-in lives in the system keyring (not in a folder we can
+// Codex and Antigravity are not started (owner's rules). Antigravity: its one sign-in lives in the system keyring (not in a folder we can
 // swap), and the owner's rule is that agents never use the Antigravity account.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
-const opt = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? 'true']; }));
+const opt = Object.fromEntries(process.argv.slice(2).map((a) => { const b = a.replace(/^--/, ''); const at = b.indexOf('='); return at < 0 ? [b, 'true'] : [b.slice(0, at), b.slice(at + 1)]; }));
 const ADAPTERS = path.resolve(opt.adapters || '/tmp/nbhdjh-adapters');
 const which = (b) => { try { return execFileSync('/bin/sh', ['-c', `command -v ${b}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 const version = (b, args = ['--version']) => { try { return execFileSync(which(b), args, { encoding: 'utf8', timeout: 20000, env: process.env }).trim().split('\n')[0]; } catch (e) { return `? (${e.code || 'error'})`; } };
@@ -22,7 +22,8 @@ const adapterVersion = (name) => { try { return require(path.join(adapter(name),
 // v2 extension/core/agents.js TOOLS, and commandFor(): how each tool is started in ACP mode.
 const TOOLS = [
   { id: 'claude', name: 'Claude Code', cli: 'claude', via: `claude-agent-acp ${adapterVersion('claude-agent-acp')}`, cmd: () => [which('node'), [path.join(adapter('claude-agent-acp'), 'dist/index.js')]], env: (d) => ({ CLAUDE_CONFIG_DIR: d, CLAUDE_CODE_EXECUTABLE: which('claude') }) },
-  { id: 'codex', name: 'Codex', cli: 'codex', via: `codex-acp ${adapterVersion('codex-acp')}`, cmd: () => [which('node'), [path.join(adapter('codex-acp'), 'dist/index.js')]], env: (d) => ({ CODEX_HOME: d, CODEX_PATH: which('codex') }) },
+  // Not started again: the owner's rule is never to use Codex (one unsigned-in `initialize` was run on 2026-12-24; RAPOR §6).
+  { id: 'codex', name: 'Codex', cli: 'codex', via: `codex-acp ${adapterVersion('codex-acp')}`, skip: 'not started: owner rule (never use Codex); the 2026-12-24 table row came from one unsigned-in initialize', cmd: () => [which('node'), [path.join(adapter('codex-acp'), 'dist/index.js')]], env: (d) => ({ CODEX_HOME: d, CODEX_PATH: which('codex') }) },
   { id: 'gemini', name: 'Gemini CLI', cli: 'gemini', via: 'native `--acp`', cmd: () => [which('gemini'), ['--acp']], env: (d) => ({ GEMINI_CLI_HOME: d }) },
   { id: 'grok', name: 'Grok', cli: 'grok', via: 'native `agent stdio`', cmd: () => [which('grok'), ['agent', 'stdio']], env: (d) => ({ GROK_HOME: d }) },
   { id: 'opencode', name: 'OpenCode', cli: 'opencode', via: 'native `acp`', cmd: () => [which('opencode'), ['acp']], env: (d) => ({ XDG_DATA_HOME: d }) },

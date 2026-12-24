@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 
-const opt = Object.fromEntries(process.argv.slice(2).map((a) => { const [k, v] = a.replace(/^--/, '').split('='); return [k, v ?? 'true']; }));
+const opt = Object.fromEntries(process.argv.slice(2).map((a) => { const b = a.replace(/^--/, ''); const at = b.indexOf('='); return at < 0 ? [b, 'true'] : [b.slice(0, at), b.slice(at + 1)]; }));
 const V2 = path.resolve(opt.v2 || path.join(os.homedir(), 'Projects/faustian/extension'));
 const MCP = path.join(__dirname, '..', 'mcp/target/release/faustian-mcp');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'nbhdjh-rss-'));

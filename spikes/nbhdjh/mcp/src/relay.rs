@@ -265,7 +265,9 @@ async fn relay_http(root: &Path) -> std::io::Result<()> {
         ]
     };
     let base = Arc::new(base);
-    let session: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    // The session serve gave at initialize (only for a token the hub accepted), and the version
+    // initialize settled on, sent on every request made outside a session.
+    let state: Arc<Mutex<(Option<String>, Option<String>)>> = Arc::new(Mutex::new((None, None)));
     let (out, writer) = stdout_writer();
     let mut stdin = BufReader::new(tokio::io::stdin());
     let mut line = String::new();
@@ -279,28 +281,44 @@ async fn relay_http(root: &Path) -> std::io::Result<()> {
         if text.is_empty() {
             continue;
         }
-        let (base, session, out) = (base.clone(), session.clone(), out.clone());
-        let init = text.contains("\"initialize\"");
+        let (base, state, out) = (base.clone(), state.clone(), out.clone());
+        let init = serde_json::from_str::<Value>(&text)
+            .map(|m| m["method"] == "initialize")
+            .unwrap_or(false);
         let req = async move {
-            let mut h: Vec<(&str, String)> = base.to_vec();
-            if let Some(id) = session.lock().unwrap().clone() {
-                h.push(("Mcp-Session-Id", id));
-            }
-            match http(port, "POST", &h, &text).await {
-                Ok((_, sid, body)) => {
-                    if init {
-                        if let Some(id) = sid {
-                            *session.lock().unwrap() = Some(id);
+            for attempt in 0..2 {
+                let mut h: Vec<(&str, String)> = base.to_vec();
+                let (sid, proto) = state.lock().unwrap().clone();
+                match (&sid, &proto) {
+                    (Some(id), _) => h.push(("Mcp-Session-Id", id.clone())),
+                    (None, Some(v)) => h.push(("MCP-Protocol-Version", v.clone())),
+                    _ => {}
+                }
+                match http(port, "POST", &h, &text).await {
+                    // serve dropped an idle session: go on without it
+                    Ok((404, _, _)) if sid.is_some() && attempt == 0 => {
+                        state.lock().unwrap().0 = None;
+                        continue;
+                    }
+                    Ok((_, new_sid, body)) => {
+                        if init {
+                            let v = serde_json::from_str::<Value>(&body).ok();
+                            let mut st = state.lock().unwrap();
+                            st.0 = new_sid;
+                            st.1 = v.and_then(|v| {
+                                v["result"]["protocolVersion"].as_str().map(str::to_string)
+                            });
+                        }
+                        if !body.trim().is_empty() {
+                            let _ = out.send(format!("{}\n", body.trim()));
                         }
                     }
-                    if !body.trim().is_empty() {
-                        let _ = out.send(format!("{}\n", body.trim()));
-                    }
+                    Err(e) => eprintln!("faustian-mcp stdio: {e}"),
                 }
-                Err(e) => eprintln!("faustian-mcp stdio: {e}"),
+                break;
             }
         };
-        // initialize first and alone, so the calls after it carry its session
+        // initialize first and alone, so the calls after it carry its session or version
         if init {
             req.await;
         } else {
@@ -309,7 +327,7 @@ async fn relay_http(root: &Path) -> std::io::Result<()> {
         while inflight.try_join_next().is_some() {}
     }
     inflight.abort_all();
-    let sid = session.lock().unwrap().clone();
+    let sid = state.lock().unwrap().0.clone();
     if let Some(id) = sid {
         let mut h: Vec<(&str, String)> = base.to_vec();
         h.push(("Mcp-Session-Id", id));

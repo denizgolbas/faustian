@@ -215,6 +215,11 @@ impl Session {
         self.connection().await?.call(op, args, timeout).await
     }
 
+    /// Whether the hub knows this session's token (an HTTP session is kept only then).
+    pub async fn accepted(&self) -> bool {
+        self.whoami().await.is_some()
+    }
+
     async fn whoami(&self) -> Option<Value> {
         if self.token.is_empty() {
             return None;
