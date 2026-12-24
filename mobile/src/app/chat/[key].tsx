@@ -29,6 +29,7 @@ import { usageLine } from '../../jobs/words';
 import { ago } from '../../now/model';
 import { useLastSeen } from '../../now/hooks';
 import { useLink } from '../../state';
+import { newCid } from '../../link/connection';
 
 const WORDS = wordsFor(/^tr\b/i.test(LOCALE) ? 'tr' : 'en');
 /** The page's limit for a photo sent to a chat (media/remote/app.js). */
@@ -98,7 +99,8 @@ export default function Chat() {
   /** Sends a chat action through the hub; says so when it did not go. */
   const post = useCallback(async (msg: Record<string, unknown>, to = chatKey) => {
     if (!conn) { Alert.alert(W.notSent); return false; }
-    const r = await conn.request({ t: 'post', chat: to, msg }, 15000);
+    // Done once, and sent again over the next connection when this one is lost before the answer.
+    const r = await conn.requestOnce({ t: 'post', chat: to, msg }, 15000);
     if (!r.ok) { Alert.alert(W.notSent, r.error && r.error !== 'timeout' ? r.error : undefined); }
     return r.ok;
   }, [conn, chatKey]);
@@ -158,10 +160,19 @@ export default function Chat() {
       Haptics.selectionAsync();
       return;
     }
+    if (!conn || !link.current) { Alert.alert(W.notSent); return; }
     setSending(true);
-    const ok = await post({ type: 'send', text: body });
+    // With an id of its own: when the connection goes before the answer comes, the message waits in
+    // the outbox under the same id, and the computer takes it once whether it got it the first time or not.
+    const cid = newCid();
+    const r = await conn.request({ t: 'post', cid, chat: chatKey, msg: { type: 'send', text: body } }, 15000);
     setSending(false);
-    if (ok) { setText(''); Haptics.selectionAsync(); }
+    if (!r.ok && (r.error === 'offline' || r.error === 'timeout')) {
+      const listed = link.chats.find((c) => c.key === chatKey);
+      outbox.add(link.current.fp, chatKey, body, typeof listed?.sessionId === 'string' ? listed.sessionId : '', cid);
+    } else if (!r.ok) { Alert.alert(W.notSent, r.error); return; }
+    setText('');
+    Haptics.selectionAsync();
   };
 
   /** A choice of model, effort or mode; one that lets the agent act without asking asks first. */

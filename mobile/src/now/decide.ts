@@ -17,7 +17,7 @@ const changed = () => { for (const fn of listeners) { fn(); } };
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 const get = () => pending;
 
-type Poster = { request(m: { t: string; [k: string]: unknown }, timeout?: number): Promise<{ ok: boolean; error?: string }> } | null;
+type Poster = { requestOnce(m: { t: string; [k: string]: unknown }, timeout?: number): Promise<{ ok: boolean; error?: string }> } | null;
 
 /** Sends a permission answer to the computer; says so when it did not get there. */
 export function postDecision(conn: Poster, chat: string, item: string, option: string): Promise<boolean> {
@@ -26,7 +26,7 @@ export function postDecision(conn: Poster, chat: string, item: string, option: s
 
 /** Sends a chat a message (an answer, a restart); says so when it did not get there. */
 export async function post(conn: Poster, chat: string, msg: Record<string, unknown>): Promise<boolean> {
-  const r = conn ? await conn.request({ t: 'post', chat, msg }, 15000) : null;
+  const r = conn ? await conn.requestOnce({ t: 'post', chat, msg }, 15000) : null;
   if (!r || !r.ok) {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     Alert.alert(B.now.notSent, r?.error && r.error !== 'timeout' ? r.error : undefined);
