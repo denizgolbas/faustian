@@ -45,7 +45,7 @@ Get-Content (Join-Path $Out 'bench.txt') | Write-Host
 }
 if ($Part -eq 'corpus') {
 # ------------------------------------------------------------------ CLI-0.3: the corpus, Rust subset
-$env:CORPUS_TMP = 'C:\nf7c'
+Remove-Item Env:\CORPUS_TMP -ErrorAction SilentlyContinue   # run-case.js makes its own mkdtemp directory
 Push-Location "$Repo\spikes\nf7db4\corpus"
 npm ci --silent 2>&1 | Out-Null
 $replay = & $node verify.js --v2 $V2 --cli $Exe --groups status,chats,chats-empty,version 2>&1

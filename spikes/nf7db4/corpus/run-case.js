@@ -6,7 +6,13 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { startFakeHub } = require('./fake-hub');
 
-const BASE = process.env.CORPUS_TMP || '/tmp/nf7c';
+// One fresh mkdtemp directory per process (or the caller's CORPUS_TMP, which must be under the system temp dir).
+const os = require('os');
+const { assertScratchHome } = require('../auth/scratch-home');
+const BASE = process.env.CORPUS_TMP
+  ? assertScratchHome(process.env.CORPUS_TMP)
+  : fs.mkdtempSync(path.join(process.platform === 'win32' ? fs.realpathSync.native(os.tmpdir()) : '/tmp', 'nf7c-')); // /tmp: a Unix socket path must stay short
+process.on('exit', () => { try { fs.rmSync(BASE, { recursive: true, force: true }); } catch { /* best effort */ } });
 
 function cleanEnv(home) {
   const env = { ...process.env };
