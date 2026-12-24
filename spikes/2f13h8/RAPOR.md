@@ -6,7 +6,7 @@
 
 1. **Yerel yığın seçildi.** macOS: açık dikte **Apple `DictationTranscriber`** (cihaz üstü, izin istemiyor, p50 150 ms), kapalı küme **Vosk small-tr gramer** (8 ms). Windows/Linux: **whisper.cpp large-v3-turbo** + aynı Vosk gramer. Evet/hayır yalnız iki motor aynı derse geçer. Hepsi ücretsiz, bulut yok, lisanslar ticari kullanıma açık (MIT, Apache-2.0, BSD-3, Apple sistem çatısı).
 2. **Sessizde iyi, kafe 5 dB'de çöküyor.** 200 sözde ilk deneme: Apple %82, whisper-turbo %81,5. Gürültüyle Apple: 15 dB %73,5 · 10 dB %57,5 · **5 dB %24,5**. Cevap kümesinde (evet, hayır, tekrar…) Vosk gramer sessizde %100, 10 dB'de %76. Eski B35 hedefi (kafe 5 dB'de ≥ %75) yerel yığınla tutmuyor; B35 ölçülen sayılarla yeniden yazıldı (§4).
-3. **Güvenlik tuttu.** Hiçbir motor ve koşulda T2+ işlem yanlışlıkla seçilmedi (whisper-small'da 1, o da T2 geri okumasına takılır). Whisper yüksek gürültüde boş sese "Evet." yazıyor (kafe-2'de 11 kez); iki motor kuralı bunların hepsini durdurdu: iki motorla yanlış evet/hayır **0**.
+3. **Güvenlik tuttu.** T2+ işlem bütün motor ve koşullarda yalnız bir kez yanlışlıkla seçildi (whisper-small, kafe 10 dB: "bu sohbette hep onayla" → push); T2 geri okuması ve ayrı "evet" bunu durdurur. Whisper yüksek gürültüde boş ya da anlaşılmaz sese "Evet." yazıyor (kafe-2'de 200 sözün 11'inde; bu bir sanrı sayısıdır, karar sayısı değil). Cevap kümesinde tek motorla bu, en çok 5 yanlış karara yol açtı (whisper, kafe-2); iki motor kuralıyla yanlış evet/hayır kararı her koşulda **0** (tek kalan yanlış bir erteleme: "bir daha söyle" → "sonra").
 4. **RNNoise faydasız:** hiçbir motorda başarıyı artırmadı, whisper'da düşürdü. Ucuz (gerçek zamanın %0,5'i) ama STT önünde varsayılan kapalı olmalı.
 5. **Bu sayılar sahibin sesi değil** (macOS Yelda sesi, yapay kafe gürültüsü). Sahibin 200 cümlesi ve HFP boşluğu için araçlar hazır (§6). faustian-listen iki mimaride derleniyor, kimliği yeniden imzada korunuyor (CI yeşil).
 
@@ -122,8 +122,8 @@ Evet/hayır yalnız ana motor ve Vosk gramer aynı derse geçer:
 | whisper-small | sessiz | 76.1 | 0 | 76.1 | 0 |
 | whisper-small | kafe 10 dB | 47.8 | 0 | 46.7 | 0 |
 
-- İki motor kuralı başarıdan 0–10 puan alıyor, yanlış evet/hayırı **her koşulda 0'a** indiriyor (tek kalan yanlış, whisper kafe-2'de "bir daha söyle" → "sonra": erteleme, işlem değil).
-- **Whisper'ın "Evet." sanrısı:** yüksek gürültüde boş ya da anlaşılmaz sese "Evet." yazıyor (kafe 5 dB'de 8, kafe-2'de 11 söz; "dur", "sus lütfen", "yok" → "Evet."). Tek motorla bu doğrudan yanlış onay olurdu. İki motor kuralı ve VAD (konuşma yoksa cevap yok) zorunlu.
+- İki motor kuralı başarıdan 0–10 puan alıyor, yanlış evet/hayır **kararını** her koşulda 0'a indiriyor; tek motorla en çok 5'ti (whisper, kafe-2). Yanlış işlem sütunundaki tek kalan iki motorlu yanlış evet/hayır değil (, whisper kafe-2'de "bir daha söyle" → "sonra": erteleme, işlem değil).
+- **Whisper'ın "Evet." sanrısı:** yüksek gürültüde boş ya da anlaşılmaz sese "Evet." yazıyor (sanrı sayısı, bütün 200 söz ve iki okuma içinde: kafe 5 dB'de 8, kafe-2'de 11; "dur", "sus lütfen", "yok" → "Evet."). Tek motorla bu doğrudan yanlış onay olurdu. İki motor kuralı ve VAD (konuşma yoksa cevap yok) zorunlu.
 - **Vosk gramer dersi:** gramerde olmayan kelimeyi düşürür. İlk turda "mu" ve "ama" gramerde yoktu: "olur mu" → "olur" (evet), "evet ama sonra" → "evet onayla" oldu. Soru ekleri (mi, mı, mu, mü) ve geri alma kelimeleri (ama, değil, sonra…) gramere eklendi (`tools/run_engines.py`); sessizde yanlış evet 2 → 0, başarı %98,9 → %100. Üretimde gramer bu kelimeleri içermeli.
 - v2 kuralı "soru biçimli cevap belirsizdir" bütün cevaplara uygulanınca whisper'ın kendiliğinden koyduğu "?" yüzünden "Tekrar söyler misin?" ve "Neler bekliyor?" da belirsiz oluyordu. Kural yalnız evet/hayıra uygulanacak biçimde düzeltildi (`tools/intent.py`); v3 gramerine de böyle geçmeli.
 
@@ -133,7 +133,7 @@ Evet/hayır yalnız ana motor ve Vosk gramer aynı derse geçer:
 |---|---|---|---|
 | Açık dikte (komutlar, mesaj) | **Apple `DictationTranscriber`** tr-TR, `contextualStrings` | **whisper.cpp + large-v3-turbo q5_0** (MIT), GPU'suz makinede `small` | Sessizde ikisi denk (%82 / %81,5); Apple gürültüde biraz iyi (10 dB: %57,5 / %48,5), 9 kat hızlı (p50 150 / 1360 ms), indirme yok (turbo 574 MB), izin istemi yok. Whisper İngilizce terimlerde iyi (%53,6 / %32,1). `small` hızlı (313 ms) ama zayıf (%67). |
 | Kapalı küme (evet, hayır, sonra, tekrar, sus…) | **Vosk small-tr gramer** (Apache-2.0, 35 MB) | aynı | Sessiz %100, 15 dB %87, 10 dB %76; 8 ms. Gramere soru ekleri ve geri alma kelimeleri dahil. |
-| Evet/hayır kararı | **İki motor kuralı:** ana motor ve Vosk gramer aynı demeli, yoksa "Evet mi, hayır mı?" | aynı | Yanlış evet/hayır her koşulda 0 (tek motorla whisper'da 11'e kadar). |
+| Evet/hayır kararı | **İki motor kuralı:** ana motor ve Vosk gramer aynı demeli, yoksa "Evet mi, hayır mı?" | aynı | Yanlış evet/hayır kararı her koşulda 0; tek motorla en çok 5 (whisper, kafe-2, cevap kümesi). Whisper'ın "Evet." sanrısı 11 söze kadar çıktı; bunlar karar değil, kuralın durdurduğu girdilerdir. |
 | Gürültü bastırma | **Kapalı** (STT önünde) | aynı | RNNoise hiçbir motorda kazanç vermedi; whisper'da düşürdü. DeepFilterNet3 denenmedi (sonraki iş). İşletim sisteminin ses işlemesi (AEC) yerinde kalır. |
 | Serbest Vosk | Kullanılmaz | Kullanılmaz | Açık dikte olarak zayıf (%63). |
 | Kafe gürültüsü | Ses kipi gürültüyü ölçer; SNR ~10 dB'nin altına inince (ya da iki belirsiz cevapta) **kalabalık kipine** geçer: kart ekrana/telefona gider | aynı | 5 dB'de hiçbir yerel motor işe yaramıyor (%15–25). |
@@ -142,7 +142,7 @@ Bu, plan 14 §3'teki yığını doğruluyor; iki farkla: **RNNoise varsayılan k
 
 ## 4. B35 yeniden yazıldı
 
-Eski: "İlk denemede komut başarısı: sessiz / kafe gürültüsü (SNR 5 dB) / bir tekrar ile: ≥ %90 / ≥ %75 / ≥ %97". Yerel yığınla ölçülen (Yelda, macOS yığını, iki motor kuralıyla): **komutlar 71,3 / 9,3 (5 dB) / 73,1 (tekrarla, sessiz); cevaplar 94,6 / 35,9 / 95,7**. 10 dB'de komutlar 35,2 (tekrarla 43,5), cevaplar 73,9 (tekrarla 87,0). 5 dB hedefi bulut STT varsayımıydı; ücretsiz yerel yığınla tutmaz.
+Eski: "İlk denemede komut başarısı: sessiz / kafe gürültüsü (SNR 5 dB) / bir tekrar ile: ≥ %90 / ≥ %75 / ≥ %97". Yerel yığınla ölçülen (Yelda, macOS yığını, iki motor kuralıyla; bütün sayılar `tools/b35.py` → `results/b35.md`, depodaki ham dosyalardan yeniden üretilir): **komutlar 71,3 / 9,3 (5 dB) / 73,1 (tekrarla, sessiz); cevaplar 94,6 / 35,9 / 95,7**. 10 dB'de komutlar 35,2 (tekrarla 43,5), cevaplar 73,9 (tekrarla 87,0). 5 dB hedefi bulut STT varsayımıydı; ücretsiz yerel yığınla tutmaz.
 
 Yeni B35 (plan/14 §6 ve plan/09'a yazıldı):
 
@@ -150,7 +150,9 @@ Yeni B35 (plan/14 §6 ve plan/09'a yazıldı):
 |---|---|---|---|---|
 | **B35a cevaplar** (kapalı küme, iki motor kuralıyla) | ≥ %95 (ölçülen 94,6) | ≥ %75 (ölçülen 73,9) | ≥ %97 (ölçülen 95,7*) | hedef yok: kalabalık kipi |
 | **B35b komutlar** (Türkçe + terimli) | ≥ %85 (ölçülen 71,3; terim sözlüğüyle) | ≥ %50 (ölçülen 35,2) | ≥ %90 (ölçülen 73,1) | hedef yok: kalabalık kipi |
-| Yanlış işlem | B34 aynen: T2–T3 0, yanlış evet/hayır 0 (ölçülen 0) | | | |
+| Yanlış işlem | B34 aynen: T2–T3 0, yanlış evet/hayır 0 (macOS yığınında ölçülen: T2–T3 0, iki motorla yanlış evet/hayır kararı 0; bütün motorlarda T2 1 kez, whisper-small) | | | |
+
+Not: incelemede 10 dB "tekrarla" için 89,1 (cevaplar) ve 42,6 (komutlar) hesaplanmıştı. `tools/b35.py` raporun kuralıyla (evet/hayır için Apple ve Vosk gramer aynı demeli, öbürleri Apple) 87,0 ve 43,5 veriyor. 89,1 Vosk gramerin tek başına, 92,4 Apple'ın tek başına cevap sayısıdır; 42,6 bu kuralın hiçbir çeşidiyle (sessizlikte tekrar hakkı olsun ya da olmasın) çıkmadı. Hedefler yalnız sessiz sütunlarına bakar, bu fark hedefi değiştirmez.
 
 \* Yelda'nın iki okuması aynı sesin iki hızı; gerçek "tekrar"da sahip farklı söyler, kazanç daha büyük olur. Hedefler sahibin kaydıyla (§6) bir kez daha ayarlanır; sahip kaydı sentetik sayılardan kötü çıkarsa önce terim sözlüğü ve gramer genişletilir, hedef sonra.
 
@@ -180,5 +182,5 @@ Bunlar sahip olmadan ölçülemez; araçları hazır, her biri birkaç komut:
 
 - `corpus/cumleler.tsv` derlem · `tools/synth.py` ses ve gürültü · `tools/run_engines.py` motorlar · `tools/intent.py` anlam · `tools/score.py` puan · `tools/mix_owner.py` sahip kaydına gürültü · `tools/cafe2.py` Yelda'sız kafe · `tools/snr.py` 10/15 dB · `tools/latency.py` gecikme · `tools/classes.py` sınıf kırılımı
 - `denoise/` RNNoise (Rust) · `apple/apple-batch.swift` Apple dikte toplu · `apple/hfp-gap.swift` HFP boşluğu ölçer · `apple/record.swift` sahip kayıt aracı
-- `results/ozet.md`, `results/ozet.json` sayılar ve yanlış işlem örnekleri · `results/raw/*.jsonl` her dosyanın metni, güveni ve süresi · `results/gecikme.md` sakin makinede gecikme · `results/siniflar.md` sınıf kırılımı · `results/rnnoise_timing_sample.csv` sakin makinede RNNoise süresi (`rnnoise_clean/cafe.csv` takas altında, süreleri kullanmayın)
+- `results/ozet.md`, `results/ozet.json` sayılar ve yanlış işlem örnekleri · `results/raw/*.jsonl` her dosyanın metni, güveni ve süresi · `results/b35.md` B35 sayıları (`tools/b35.py`) · `results/gecikme.md` sakin makinede gecikme · `results/siniflar.md` sınıf kırılımı · `results/rnnoise_timing_sample.csv` sakin makinede RNNoise süresi (`rnnoise_clean/cafe.csv` takas altında, süreleri kullanmayın)
 - `helpers/faustian-listen/` v3 ses yardımcısı · `.github/workflows/faustian-listen.yml` CI

@@ -127,5 +127,6 @@ mod tests {
             .collect();
         let (y, rnn_ms) = denoise_16k(&x, &h);
         assert_eq!(y.len(), x.len());
+        assert!(rnn_ms >= 0.0, "RNNoise time must be measured");
     }
 }
