@@ -21,25 +21,47 @@ const file = () => path.join(os.homedir(), '.faustian', 'chatflags.json');
 let store = null;
 let readAt = -1;
 
+/** Set when the file is there but could not be read: it is left as it is and nothing is written over it. */
+let unreadable = '';
+
 /** The kept marks, read again when the file changed since (another window wrote it). */
 function load() {
   let mtime = 0;
   try { mtime = fs.statSync(file()).mtimeMs; } catch { mtime = 0; }
   if (!store || mtime !== readAt) {
     let read = null;
-    try { read = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { read = null; }
-    store = read && read.chats && typeof read.chats === 'object' && !Array.isArray(read.chats) ? read : { chats: {} };
+    unreadable = '';
+    if (mtime) {
+      try {
+        read = JSON.parse(fs.readFileSync(file(), 'utf8'));
+        if (!(read && read.chats && typeof read.chats === 'object' && !Array.isArray(read.chats))) { throw new Error('no chats in it'); }
+      } catch (err) {
+        read = null;
+        unreadable = String((err && err.message) || err);
+        console.warn(`[faustian] chat marks: ${file()} cannot be read (${unreadable}); left as it is, marks are not saved until it is fixed or removed`);
+      }
+    }
+    store = read || { chats: {} };
     readAt = mtime;
   }
   return store;
 }
 
+/** Writes the marks: to a file beside it first, then moved over it, so a reader never sees half of it. */
 function save() {
+  if (unreadable) { return false; }
+  const tmp = `${file()}.${process.pid}.${Date.now()}.tmp`;
   try {
     fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(file(), JSON.stringify(store), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify(store), { mode: 0o600 });
+    fs.renameSync(tmp, file());
     try { readAt = fs.statSync(file()).mtimeMs; } catch { readAt = -1; }
-  } catch { /* the marks are a convenience: failing to keep them must not break anything */ }
+    return true;
+  } catch {
+    // The marks are a convenience: failing to keep them must not break anything.
+    try { fs.unlinkSync(tmp); } catch { /* not there */ }
+    return false;
+  }
 }
 
 /** The id a chat's marks are kept by: its agent's session id (or the one it is being reopened with). */
@@ -84,6 +106,25 @@ function set(session, flag, on) {
   return next;
 }
 
+/**
+ * Gives a chat's marks to the chat that goes on from it: a handover's new chat, or a chat reopened
+ * as a new one when its agent could not load the old one. The new chat may have no id yet.
+ * @param {object|string} from the old chat (or its id)
+ * @param {object} to the new chat
+ * @param {{move?: boolean}} [opts] move: the old id's marks are dropped (that id is gone)
+ */
+function carry(from, to, opts = {}) {
+  const fromKey = typeof from === 'string' ? from : keyOf(from);
+  const rec = fromKey ? load().chats[fromKey] : from && from.flagsPending;
+  if (!rec || !(rec.starred || rec.important) || !to) { return false; }
+  const marks = { starred: !!rec.starred, important: !!rec.important };
+  const toKey = keyOf(to);
+  if (toKey === fromKey) { return false; }
+  if (opts.move && fromKey) { delete load().chats[fromKey]; }
+  if (toKey) { write(toKey, marks); } else { to.flagsPending = marks; if (opts.move && fromKey) { save(); } }
+  return true;
+}
+
 /** A mark's name as callers may give it: star/starred/follow, flag/important. */
 function flagNamed(word) {
   const w = String(word || '').toLowerCase();
@@ -92,4 +133,4 @@ function flagNamed(word) {
   return '';
 }
 
-module.exports = { FLAGS, of, set, keyOf, flagNamed, file };
+module.exports = { FLAGS, of, set, carry, keyOf, flagNamed, file };

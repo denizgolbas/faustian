@@ -2016,6 +2016,8 @@ const handovers = handover.create({
 /** A handover's new chat opened: it links to the old one at its top, and the old one is to close. */
 function handedOver(old, next) {
   handovers.handedOver(old, next);
+  // The new chat is the same work: it keeps the old one's follow and important marks.
+  chatflags.carry(old, next);
   const from = next.handedFrom;
   next.append({ kind: 'notice', text: t('handedFrom', from.name, from.title || '—'), handedFrom: { name: from.name, title: from.title } });
 }

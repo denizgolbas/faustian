@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { ACPConnection } = require('./acp');
 const { t } = require('./i18n');
 const balance = require('./balance');
+const chatflags = require('./chatflags');
 
 // Agents name their tool inputs differently (`file_path`, `Path`, `CommandLine`…); the first that is present wins.
 const INPUT_KEYS = ['command', 'Command', 'CommandLine', 'file_path', 'filePath', 'path', 'Path', 'AbsolutePath', 'TargetFile', 'pattern', 'Pattern', 'query', 'Query', 'url', 'Url', 'prompt', 'Prompt'];
@@ -206,6 +207,8 @@ class AgentSession {
       if (!session) {
         session = await this.requestWithNote('session/new', { cwd: this.cwd, mcpServers: this.mcpServers() });
         this.sessionId = session.sessionId || '';
+        // The chat could not be reopened and goes on as a new one: its marks go with it.
+        if (resumeId && this.sessionId && this.sessionId !== resumeId) { chatflags.carry(resumeId, this, { move: true }); }
       }
       this.onSessionId(this.sessionId);
       this.options = parseOptions(session.configOptions);
