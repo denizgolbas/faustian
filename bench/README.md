@@ -22,8 +22,12 @@ cargo build --release -p faustian-bench        # from the repo root (workspace)
 ./target/release/faustian --bench open-1gb --data-dir /tmp/s12/data   # writes the 1 GiB log once
 
 bench/v2/prepare.sh                         # hidden copy of /Applications/Faustian.app in /tmp/s12/v2
-node bench/v2/bench.mjs all --out /tmp/s12/out
+node bench/v2/bench.mjs all --out /tmp/s12/out   # refuses to run for now: see "Safety" below
 ```
+
+**The v2 driver is documentation, not a tool, for now.** It exits with code 4 unless
+`FAUSTIAN_BENCH_FOCUS_TESTED=1` is set. Set that variable only after the isolated focus test
+(below) has been done with the owner at the machine.
 
 Exit code: 0 all gates met (or none checked), 1 a gate missed, 2 the scenario could not run.
 
@@ -61,6 +65,8 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
   macOS package-idle + interrupt wakeups. Linux has no such counter, so context switches stand in.
 - **v2 typing** runs from the keydown event's timestamp to the task after the next
   `requestAnimationFrame`. That is the frame produced, not presented.
+- **v3 headless memory (B11):** the peak footprint while viewing (sampled every 2 ms) minus
+  the footprint before. Headless results check no gate, including open-1gb.
 - **v2 frames.** The copy's window is never in front, so macOS paces it at about 75 Hz, not the
   panel's 120 Hz. Dropped frames are counted against the pace actually seen: an interval of k
   paces drops k−1 frames. `frame_work_ms` (rAF callback → next task) is the main-thread work per
@@ -77,16 +83,44 @@ drivers; v2 also has `first-launch` and `scroll-chat-5000`. Waiting for the prod
   real app.
 - Every chat runs the stand-in agent (`FAUSTIAN_TEST_AGENT`), so there are no accounts, no
   network and no model.
-- **LSUIElement alone is not enough.** On 24 Dec 2026 the copy became the frontmost app for about
-  6 s. Two calls ask VS Code to focus its window, and macOS then activates even an LSUIElement
-  app: `faustian reveal` (a webview reveal without preserveFocus) and opening a file through
-  `out/cli.js --reuse-window`. The driver no longer uses either. A chat is opened by clicking its
-  row in the shell's DOM, and the 1 GB log through Quick Open typed over CDP (neither tested
-  yet). A guard checks `lsappinfo front` every 100 ms. If the copy is in front, the guard kills it
-  and stops the run with exit code 3.
-- Also passed: `--disable-crash-reporter`, `window.restoreWindows: none`, workspace trust off.
+- **LSUIElement alone is not enough, and the cause is NOT confirmed.** On 24 Dec 2026 the copy
+  became the frontmost app for about 6 s. v2 reveals its panels with `preserveFocus: false`:
+  the shell when it opens (`extension/shell/window.js:254`) and every area switch
+  (`window.js:357`, `setArea('ajanlar')`). Several paths reach those lines: `faustian start`,
+  `faustian reveal`, and a click on a chat row in the shell (`{op:'show'}`). The CLI file open
+  (`out/cli.js --reuse-window`) focuses the window too. The driver dropped `reveal` and the CLI
+  file open, but `faustian start` and the row click remain. So either that reveal is the cause
+  and most scenarios can still raise the copy, or the cause is something else.
+- **Isolated focus test (before `FAUSTIAN_BENCH_FOCUS_TESTED=1`).** Do it with the owner at the
+  machine and nothing else running. Launch the copy alone, then make each call (`faustian
+  start`, a row click, Quick Open) once by hand. Each time, check `lsappinfo front` and watch the
+  screen. Write down which call raises it. Only if none does may the variable be set.
+- **Guard.** `guard.mjs` runs as its own process, started before the copy and stopped after it.
+  Every 100 ms it reads `lsappinfo front`. If the copy is in front, the guard kills it
+  (`pkill -9 -f <copy>/Contents/`), writes `guard-abort` and the driver stops with exit code 3.
+  It also kills the copy when the driver dies. The driver handles SIGINT, SIGTERM and SIGHUP the
+  same way: kill the copy, stop the guard.
+- **Only the prepared copy.** `V2_APP` must be the copy from `prepare.sh`: bundle id
+  `dev.faustian.s12bench` with `LSUIElement` set, and nothing under /Applications. The driver
+  refuses anything else, because its kill pattern is that path.
+- Also passed: `--disable-crash-reporter`, `-ApplePersistenceIgnoreState YES`,
+  `window.restoreWindows: none`, `window.dialogStyle: custom`, workspace trust off.
+- **Leftovers in the real ~/Library.** macOS writes by bundle id whatever HOME the app has. After
+  the 24 Dec runs, `~/Library/Preferences/dev.faustian.s12bench.plist` exists. `prepare.sh` and
+  the driver's teardown delete these names only: Preferences plist, Saved Application State,
+  Caches, HTTPStorages and WebKit for `dev.faustian.s12bench`.
 - Run it only on a quiet machine. The numbers in `spikes/7sveb0/results` were taken under heavy
   load and are marked invalid.
+
+## Known flaws (not fixed yet)
+
+- `open-1gb` on v2: the first-screen timer includes the Quick Open wait and a fixed
+  `sleep(500)` before Enter.
+- Idle and memory baselines (B13, B14, B16) run with `--disable-renderer-backgrounding` and
+  `--disable-background-timer-throttling`, so v2 is not throttled as a hidden window normally
+  is. Its idle CPU and wakeups may read high.
+- The JS and Rust gate tables differ. JS gates `frame_work_ms` and has `B7:frame_ms` 8.33;
+  Rust gates `frame_cpu_ms` at 4.0. One table should be generated from the other.
 
 ## Where measurements run
 

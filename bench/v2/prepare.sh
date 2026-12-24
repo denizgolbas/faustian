@@ -6,12 +6,20 @@ set -eu
 SRC=${1:-/Applications/Faustian.app}
 DIR=${2:-/tmp/s12/v2}
 APP="$DIR/Faustian.app"
+BUNDLE=dev.faustian.s12bench
+case "$DIR" in /Applications*|/System/*|"$HOME"/Applications*) echo "prepare.sh: refused: $DIR is not a scratch folder" >&2; exit 2;; esac
+# What an earlier copy left under the real ~/Library for its bundle id (macOS writes these by bundle
+# id, whatever HOME the app was given). Only these exact names are removed.
+for p in "Preferences/$BUNDLE.plist" "Saved Application State/$BUNDLE.savedState" "Caches/$BUNDLE" \
+  "HTTPStorages/$BUNDLE" "HTTPStorages/$BUNDLE.binarycookies" "WebKit/$BUNDLE"; do
+  rm -rf "$HOME/Library/$p"
+done
 mkdir -p "$DIR/run"
 rm -rf "$APP"
 cp -c -R "$SRC" "$APP" 2>/dev/null || cp -R "$SRC" "$APP"
 /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$APP/Contents/Info.plist" 2>/dev/null ||
   /usr/libexec/PlistBuddy -c "Set :LSUIElement true" "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier dev.faustian.s12bench" "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $BUNDLE" "$APP/Contents/Info.plist"
 codesign --force --deep -s - "$APP" >/dev/null 2>&1
 mkdir -p "$DIR/run/ws"
 printf 'let x = 1;\n' > "$DIR/run/ws/type.ts"

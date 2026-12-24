@@ -10,14 +10,42 @@
 // - it gets a clean environment (`env -i`) and its own HOME, --user-data-dir and --extensions-dir,
 //   so it never sees the real ~/.faustian or a parent Faustian's VSCODE_* / ELECTRON_RUN_AS_NODE;
 // - every chat runs v2's stand-in agent (FAUSTIAN_TEST_AGENT): no account, no network, no model.
+//
+// NOT A TOOL YET. On 24 Dec 2026 the copy became the frontmost app for about 6 s, and the cause is
+// NOT confirmed: v2 reveals its shell and chat panels with preserveFocus=false (shell/window.js
+// 254, 357), and `faustian start`, a click on a chat row and `faustian reveal` all reach that code.
+// The driver refuses to run unless FAUSTIAN_BENCH_FOCUS_TESTED=1, which may be set only after an
+// isolated focus test done with the owner at the machine (bench/README.md).
 import { targets, connect } from './cdp.mjs';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+if (process.env.FAUSTIAN_BENCH_FOCUS_TESTED !== '1') {
+  console.error('bench.mjs: refused. The v2 copy came to the front once and the cause is not confirmed.\n' +
+    'Set FAUSTIAN_BENCH_FOCUS_TESTED=1 only after the isolated focus test with the owner at the machine (bench/README.md).');
+  process.exit(4);
+}
+
 const here = path.dirname(new URL(import.meta.url).pathname);
 const APP = process.env.V2_APP || '/tmp/s12/v2/Faustian.app';
+const BUNDLE = 'dev.faustian.s12bench';
+// Only the copy prepare.sh made may run or be killed: never anything under /Applications, never a
+// bundle without the bench id and LSUIElement (pkill -f below uses this path as its pattern).
+(() => {
+  const plist = (k) => { try { return execFileSync('/usr/libexec/PlistBuddy', ['-c', `Print :${k}`, path.join(APP, 'Contents/Info.plist')]).toString().trim(); } catch { return ''; } };
+  let real = '';
+  try { real = fs.realpathSync(APP); } catch { /* missing */ }
+  const why = !real ? 'it does not exist'
+    : /^\/(System\/)?Applications\//.test(real) || real.startsWith(path.join(os.homedir(), 'Applications')) ? 'it is an installed app'
+      : plist('CFBundleIdentifier') !== BUNDLE ? `its bundle id is not ${BUNDLE}`
+        : plist('LSUIElement') !== 'true' ? 'LSUIElement is not set' : '';
+  if (why) { console.error(`bench.mjs: refused V2_APP=${APP}: ${why}. Make the copy with bench/v2/prepare.sh.`); process.exit(4); }
+})();
+const APP_REAL = fs.realpathSync(APP);
+// The pattern every kill uses: the copy's own executables, nothing else.
+const KILL_PATTERN = `${APP_REAL}/Contents/`;
 const ROOT = process.env.V2_ROOT || '/tmp/s12/v2/run';
 const PROBE = process.env.FBENCH_PROBE || path.join(here, '../../target/release/fbench-probe');
 const BIG_LOG = process.env.BIG_LOG || '/tmp/s12/data/log-1073741824.log';
@@ -62,25 +90,36 @@ function result(scenario, metrics, notes = []) {
   return r;
 }
 
-// ---------- front-app guard ----------
-// LSUIElement keeps the copy out of the Dock, but macOS still activates it when the app itself asks
-// (VS Code focusing its window after a CLI file open or a webview reveal did exactly that on
-// 24 Dec 2026). Every 100 ms: if the copy is the frontmost app, kill it at once and stop the run.
-const BUNDLE = 'dev.faustian.s12bench';
+// ---------- front-app guard (a separate process: guard.mjs) ----------
+// It runs outside this event loop, so it keeps watching while the driver blocks in execFileSync
+// (cli start, the idle probe, wc on the big log). It kills the copy when it is frontmost, when this
+// driver dies, or when told to stop; an abort leaves ABORT_FILE behind and the driver stops.
+const ABORT_FILE = path.join(ROOT, 'guard-abort');
 let guard = null;
 function startGuard() {
   if (guard) { return; }
-  guard = setInterval(() => {
-    let front = '';
-    try { front = execFileSync('/usr/bin/lsappinfo', ['info', '-only', 'bundleID', execFileSync('/usr/bin/lsappinfo', ['front']).toString().trim()]).toString(); } catch { return; }
-    if (front.includes(BUNDLE)) {
-      try { execFileSync('/usr/bin/pkill', ['-9', '-f', APP]); } catch { /* gone */ }
-      console.error('[v2] ABORT: the test copy became the frontmost app; killed it. Fix the cause before any further run.');
-      process.exit(3);
-    }
-  }, 100);
-  guard.unref();
+  fs.mkdirSync(ROOT, { recursive: true });
+  fs.rmSync(ABORT_FILE, { force: true });
+  guard = spawn(process.execPath, [path.join(here, 'guard.mjs'), BUNDLE, KILL_PATTERN, String(process.pid), ABORT_FILE], { stdio: ['ignore', 'inherit', 'inherit'] });
 }
+function stopGuard() {
+  if (guard) { try { guard.kill('SIGTERM'); } catch { /* gone */ } guard = null; }
+}
+function checkAbort() {
+  if (fs.existsSync(ABORT_FILE)) { console.error('[v2] ABORT: the guard saw the copy in front and killed it.'); teardown(); process.exit(3); }
+}
+function killCopy() { try { execFileSync('/usr/bin/pkill', ['-9', '-f', KILL_PATTERN]); } catch { /* none */ } }
+/** Kills the copy and the guard, and removes what the copy wrote under the real ~/Library for its bundle id. */
+function teardown() {
+  killCopy();
+  stopGuard();
+  const lib = path.join(os.homedir(), 'Library');
+  for (const p of [`Preferences/${BUNDLE}.plist`, `Saved Application State/${BUNDLE}.savedState`, `Caches/${BUNDLE}`, `HTTPStorages/${BUNDLE}`, `HTTPStorages/${BUNDLE}.binarycookies`, `WebKit/${BUNDLE}`]) {
+    fs.rmSync(path.join(lib, p), { recursive: true, force: true });
+  }
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) { process.on(sig, () => { console.error(`[v2] ${sig}: killing the copy and the guard`); teardown(); process.exit(130); }); }
+process.on('exit', () => { killCopy(); stopGuard(); });
 
 // ---------- processes ----------
 const probe = (...a) => JSON.parse(execFileSync(PROBE, a.map(String)).toString());
@@ -88,8 +127,8 @@ const psRows = () => execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,command=']).to
 const mainPid = (ud) => psRows().find((r) => r.cmd.startsWith(fs.realpathSync(BIN)) && r.cmd.includes(`--user-data-dir=${ud}`) && !r.cmd.includes('--type='))?.pid;
 const stubPids = () => psRows().filter((r) => r.cmd.includes(STUB) || r.cmd.includes('stub-agent.js')).map((r) => r.pid);
 async function killAll() {
-  try { execFileSync('/usr/bin/pkill', ['-9', '-f', APP]); } catch { /* none */ }
-  for (let i = 0; i < 50; i++) { if (!psRows().some((r) => r.cmd.includes(fs.realpathSync(APP)))) { return; } await sleep(100); }
+  killCopy();
+  for (let i = 0; i < 50; i++) { if (!psRows().some((r) => r.cmd.includes(KILL_PATTERN))) { return; } await sleep(100); }
 }
 
 function settings(ud, extra = {}) {
@@ -97,7 +136,7 @@ function settings(ud, extra = {}) {
   fs.writeFileSync(path.join(ud, 'User/settings.json'), JSON.stringify({
     'workbench.editorLargeFileConfirmation': 4096, 'workbench.startupEditor': 'none', 'update.mode': 'none', 'telemetry.telemetryLevel': 'off',
     'extensions.autoCheckUpdates': false, 'extensions.autoUpdate': false, 'faustian.checkForUpdates': false,
-    'window.restoreWindows': 'none', 'workbench.enableExperiments': false, 'security.workspace.trust.enabled': false, ...extra,
+    'window.restoreWindows': 'none', 'window.dialogStyle': 'custom', 'workbench.enableExperiments': false, 'security.workspace.trust.enabled': false, ...extra,
   }, null, 1));
 }
 
@@ -116,7 +155,7 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
   const envs = Object.entries({ HOME, FAUSTIAN_TEST_AGENT: STUB, ...env }).flatMap(([k, v]) => ['--env', `${k}=${v}`]);
   const t0 = Date.now();
   execFileSync('/usr/bin/open', ['-g', '-j', '-n', '-a', APP, ...envs, '--args', `--user-data-dir=${ud}`, `--extensions-dir=${path.join(ROOT, 'ext')}`, `--remote-debugging-port=${PORT}`,
-    '--use-mock-keychain', '--disable-crash-reporter', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', ...files], { env: clean() });
+    '--use-mock-keychain', '--disable-crash-reporter', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--skip-release-notes', '--skip-welcome', '--disable-workspace-trust', '-ApplePersistenceIgnoreState', 'YES', ...files], { env: clean() });
   let pid;
   for (let i = 0; i < 200 && !pid; i++) { pid = mainPid(ud); if (!pid) { await sleep(20); } }
   if (!pid) { throw new Error('v2 did not start'); }
@@ -129,7 +168,7 @@ async function launch({ home = 'home', ud = path.join(ROOT, 'ud'), shell = true,
 }
 async function poll(fn, timeout = 120000, every = 5) {
   const s = Date.now();
-  for (;;) { let v = null; try { v = await Promise.race([fn(), sleep(3000).then(() => null)]); } catch { /* not yet */ } if (v) { return v; } if (Date.now() - s > timeout) { return null; } await sleep(every); }
+  for (;;) { checkAbort(); let v = null; try { v = await Promise.race([fn(), sleep(3000).then(() => null)]); } catch { /* not yet */ } if (v) { return v; } if (Date.now() - s > timeout) { return null; } await sleep(every); }
 }
 const cli = (...a) => { const out = execFileSync(BIN, [path.join(EXT, 'cli/faustian.js'), ...a, '--json'], { env: { ...clean(), ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60000 }); try { return JSON.parse(out.trim().split('\n').pop()); } catch { return out; } };
 
@@ -430,21 +469,13 @@ S['idle-cpu'] = async () => {
   ], ['5 idle stand-in chats; window hidden (LSUIElement copy, never shown); editor-owned processes; macOS package-idle + interrupt wakeups']);
 };
 
-// Debug aid: a hidden copy with one stand-in chat, left running for N seconds (not in `all`).
-S.hold = async () => {
-  const L = await launch({ shell: true, chats: true, ud: path.join(ROOT, 'ud-chat'), env: { STUB_AGENT_RESUME: 'load' } });
-  await sleep(3000);
-  log(JSON.stringify(cli('start', '--account', 'claude-bench', '--folder', path.join(ROOT, 'ws'), '--prompt', 'REPLY: hazır')));
-  await sleep(Number(opt('--secs', 120)) * 1000);
-  L.c.close();
-};
-
 const ORDER = ['start-cold', 'first-launch', 'type-200', 'scroll-100k', 'scroll-chat-5000', 'open-1gb', 'chats-5', 'idle-cpu'];
 const want = args[0] === 'all' ? ORDER : [args[0]];
 if (!want[0] || !want.every((w) => S[w])) { console.error(`usage: node bench.mjs <${ORDER.join('|')}|all> [--out DIR] [--runs N] [--quick]`); process.exit(2); }
 let failed = false;
 for (const w of want) {
   try { await S[w](); } catch (e) { failed = true; log(w, 'FAILED', e.stack || e); await killAll(); }
+  checkAbort();
 }
-await killAll();
+teardown();
 process.exit(failed ? 1 : 0);

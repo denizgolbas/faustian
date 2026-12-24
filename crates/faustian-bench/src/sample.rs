@@ -258,7 +258,8 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    //! For Windows; checked only on free hosted CI (bench-smoke), not yet run (see spikes/7sveb0/RAPOR.md).
+    //! For Windows. Never compiled or run so far (no Windows toolchain run; bench-smoke on free hosted
+    //! CI will be its first build). See spikes/7sveb0/RAPOR.md.
     use super::{Proc, Usage};
     use std::mem::{size_of, zeroed};
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};

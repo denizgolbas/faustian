@@ -211,6 +211,22 @@ fn open_1gb(o: &Opts) -> std::io::Result<BenchResult> {
     let size = viewer::ensure_log(&path, o.big_log_bytes)?;
     let me = std::process::id();
     let before = sample::usage(me).map(|u| u.mem).unwrap_or(0);
+    // B11 is the memory added *while viewing*: a sampler thread keeps the peak, because the
+    // viewer's read buffers are freed by the time the scenario ends.
+    let peak = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(before));
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let sampler = {
+        let (peak, done) = (peak.clone(), done.clone());
+        std::thread::spawn(move || {
+            use std::sync::atomic::Ordering::Relaxed;
+            while !done.load(Relaxed) {
+                if let Some(u) = sample::usage(me) {
+                    peak.fetch_max(u.mem, Relaxed);
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        })
+    };
     let t0 = Instant::now();
     let v = Viewer::open(&path)?;
     let first = v.first_screen(crate::target::ROWS)?;
@@ -225,7 +241,9 @@ fn open_1gb(o: &Opts) -> std::io::Result<BenchResult> {
     let t3 = Instant::now();
     let hit = v.search(viewer::NEEDLE.as_bytes())?;
     let search_ms = t3.elapsed().as_secs_f64() * 1e3;
-    let after = sample::usage(me).map(|u| u.mem).unwrap_or(0);
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let _ = sampler.join();
+    let after = peak.load(std::sync::atomic::Ordering::Relaxed);
     if first.is_empty() || last.is_empty() || hit.is_none() {
         return Err(std::io::Error::other("viewer read nothing"));
     }
@@ -250,9 +268,12 @@ fn open_1gb(o: &Opts) -> std::io::Result<BenchResult> {
         idx.bytes() as f64 / 1024.0,
     ));
     r.notes.push(format!(
-        "{} bytes, {} lines; page cache warm (the file was written or read before); viewer core only, no text drawing",
+        "{} bytes, {} lines; page cache warm (the file was written or read before); viewer core only, no text drawing; \
+         mem_added_mb is the peak footprint while viewing (2 ms sampler) minus the footprint before",
         size, idx.lines
     ));
+    // No window draws the text, so B9–B11 are not checked against their gates here either.
+    note_headless(&mut r);
     Ok(r)
 }
 
@@ -340,11 +361,52 @@ fn chats(o: &Opts, idle: bool) -> std::io::Result<BenchResult> {
             agents.iter().map(|a| a.updates as f64).sum(),
         ));
     }
+    // The file name only: an absolute path would carry the machine's user name into results.
+    let script = crate::stub::script();
+    let script = script
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     r.notes.push(format!(
-        "5 Node stub agents ({}); editor-owned = the harness process only until the app and hub exist; \
-         B15 here counts stub agents, not real Claude CLIs",
-        crate::stub::script().display()
+        "5 Node stub agents ({script}); editor-owned = the harness process only until the app and hub exist; \
+         B15 here counts stub agents, not real Claude CLIs"
     ));
     note_headless(&mut r);
     Ok(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The headless target checks no gate, and its results carry no absolute paths.
+    #[test]
+    fn headless_results_claim_no_pass() {
+        let dir = std::env::temp_dir().join(format!("faustian-bench-scen-{}", std::process::id()));
+        let o = Opts {
+            runs: 2,
+            quick: true,
+            data_dir: dir.clone(),
+            big_log_bytes: 2_000_000,
+        };
+        // Not start-cold: it spawns current_exe, which is the test runner here.
+        for name in ["open-1gb", "scroll-100k", "type-200"] {
+            let r = run(name, &o).unwrap();
+            assert!(
+                r.metrics.iter().all(|m| m.pass.is_none()),
+                "{name} claims a pass"
+            );
+            let json = serde_json::to_string(&r).unwrap();
+            assert!(
+                !json.contains(&dir.display().to_string())
+                    && !json.contains("/Users/")
+                    && !json.contains("/home/"),
+                "{name}: path in result"
+            );
+        }
+        let r = run("open-1gb", &o).unwrap();
+        let mem = r.metrics.iter().find(|m| m.id == "mem_added_mb").unwrap();
+        assert!(mem.p50 >= 0.0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }
