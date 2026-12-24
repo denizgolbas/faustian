@@ -30,12 +30,20 @@ import { ago } from '../../now/model';
 import { useLastSeen } from '../../now/hooks';
 import { useLink } from '../../state';
 import { newCid } from '../../link/connection';
+import { canMark, isImportant, isStarred, setMark, type Mark } from '../../now/follow';
+import { F } from '../../now/followWords';
 
 const WORDS = wordsFor(/^tr\b/i.test(LOCALE) ? 'tr' : 'en');
 /** The page's limit for a photo sent to a chat (media/remote/app.js). */
 const MAX_PHOTO = 20 * 1024 * 1024;
 
 type SheetName = null | 'menu' | 'attach' | 'handover';
+
+/** Sets or clears one of the owner's marks of the chat on the computer (now/follow.ts). */
+async function markChat(conn: Parameters<typeof setMark>[0], chat: string, flag: Mark, on: boolean) {
+  const r = await setMark(conn, chat, flag, on);
+  if (r.ok) { Haptics.selectionAsync(); } else { Alert.alert(F.notSet, r.error && r.error !== 'timeout' ? r.error : undefined); }
+}
 
 export default function Chat() {
   const { key, title } = useLocalSearchParams<{ key: string; title?: string }>();
@@ -229,6 +237,13 @@ export default function Chat() {
     ]);
   };
 
+  /** The owner's marks (now/follow.ts): followed and important, kept by the computer. */
+  const marked = { starred: isStarred(summary), important: isImportant(summary) };
+  const marks = canMark(status === 'online' ? conn : null) ? [
+    { label: marked.starred ? F.unfollow : F.follow, testID: 'chat-follow', checked: marked.starred, pick: () => markChat(conn, chatKey, 'starred', !marked.starred) },
+    { label: F.markImportant, testID: 'chat-important', checked: marked.important, pick: () => markChat(conn, chatKey, 'important', !marked.important) },
+  ] : [];
+
   const settings = settingOptions(meta);
   const model = settings.find((o) => o.category === 'model') || settings[0];
   const mode = modeOption(meta);
@@ -244,6 +259,7 @@ export default function Chat() {
       { label: CW.handOver, hint: targets.length ? CW.handOverHint : CW.handOverNone, pick: () => { if (targets.length) { setTimeout(() => setSheet('handover'), 350); } } },
       ...(meta.restartable ? [{ label: CW.startAgain, pick: () => post({ type: 'restart' }) }] : []),
     ] },
+    ...(marks.length ? [{ choices: marks }] : []),
   ];
   const sheets: Record<'menu' | 'attach' | 'handover', Section[]> = {
     menu,
@@ -264,7 +280,11 @@ export default function Chat() {
           <Pressable testID="chat-menu" accessibilityRole="button" accessibilityLabel={`${name}, ${where}. ${CW.menu}`} onPress={() => setSheet('menu')} style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <Avatar name={name} color={meta.account.color || summary?.color} tool={meta.account.tool} size="s" />
             <View style={{ flexShrink: 1 }}>
-              <Txt v="hl" numberOfLines={1} style={{ lineHeight: 21 }}>{name}</Txt>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Txt v="hl" numberOfLines={1} style={{ lineHeight: 21, flexShrink: 1 }}>{name}</Txt>
+                {marked.important ? <Icon name="flag-on" size={14} color={p.err} /> : null}
+                {marked.starred ? <Icon name="star-on" size={14} color={p.emberTx} /> : null}
+              </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                 <Text style={{ color: p.tx2, fontSize: 13, lineHeight: 18 }} numberOfLines={1}>{where}</Text>
                 <Icon name="chev-d" size={12} color={p.tx2} />

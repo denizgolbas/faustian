@@ -62,6 +62,10 @@ const P = {
   retry: '<path d="M4.5 12a7.5 7.5 0 0112.8-5.3L19.5 9M19.5 4.5V9H15M19.5 12a7.5 7.5 0 01-12.8 5.3L4.5 15M4.5 19.5V15H9"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>',
   send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+  star: '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>',
+  'star-on': '<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.8l-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="currentColor"/>',
+  flag: '<path d="M6 21V4M6 4.5h11.5l-2.2 4 2.2 4H6"/>',
+  'flag-on': '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.2 4 2.2 4H6z" fill="currentColor"/>',
 } as const;
 
 export type IconName = keyof typeof P;
