@@ -46,6 +46,7 @@ pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub struct IslandHost {
     closed: bool,
+    close_stall: Option<Duration>,
 }
 
 impl IslandHost {
@@ -72,7 +73,10 @@ impl IslandHost {
             })
             .map_err(|e| e.to_string())?;
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(Self { closed: false }),
+            Ok(Ok(())) => Ok(Self {
+                closed: false,
+                close_stall: None,
+            }),
             Ok(Err(e)) => Err(e),
             Err(_) => Err("the island thread died while starting".into()),
         }
@@ -103,9 +107,24 @@ impl IslandHost {
         });
     }
 
-    /// Destroys the island's web view and X window, and waits until that is done. Must run
-    /// before the parent window is destroyed: GTK aborts the process on an X error for a
-    /// window that vanished under it.
+    /// Test only: after acknowledging `close`, the island thread sleeps this long before it
+    /// goes back to its loop. That holds the island thread back while the caller goes on to
+    /// destroy the parent window, which is the order that once made quit fail (see `close`).
+    pub fn set_close_stall(&mut self, stall: Option<Duration>) {
+        self.close_stall = stall;
+    }
+
+    /// Destroys the island's web view and X window, and waits until the X server has done
+    /// it. Must run before the parent window is destroyed: GTK ends the process (`_exit(1)`)
+    /// on an X error for a window that vanished under it.
+    ///
+    /// "Done" means processed by the server, not just queued. Destroying the web view only
+    /// queues its X requests (unmap, destroy) in the island connection's output buffer. When
+    /// the caller then destroyed the GPUI window before the island thread's loop flushed that
+    /// buffer, the server had already removed the island's windows along with their parent,
+    /// and the queued unmap failed with `BadWindow`. Seen once on the arm64 runner under
+    /// kwin_wayland; forced every time by stalling the island thread 2 to 30 ms after the
+    /// acknowledgement (spikes/a155pd/RAPOR.md). So the display is synced first.
     ///
     /// Returns false if the island thread did not answer within [`CLOSE_TIMEOUT`]. The caller
     /// is the UI thread, so it must not wait forever.
@@ -119,9 +138,16 @@ impl IslandHost {
         }
         self.closed = true;
         let (done_tx, done_rx) = mpsc::channel();
+        let stall = self.close_stall;
         queue(move || {
             VIEW.with(|v| v.borrow_mut().take());
+            if let Some(display) = gtk::gdk::Display::default() {
+                display.sync();
+            }
             let _ = done_tx.send(());
+            if let Some(stall) = stall {
+                thread::sleep(stall);
+            }
         });
         done_rx.recv_timeout(CLOSE_TIMEOUT).is_ok()
     }

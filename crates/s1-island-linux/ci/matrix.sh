@@ -3,6 +3,9 @@
 #
 #   matrix.sh <binary> <out-dir> [session ...]
 #
+# ISLAND_ARGS, if set, is added to the app's command line (word-split), for example
+# ISLAND_ARGS="--close-stall-ms 10" for the quit race check.
+#
 # <out-dir> should be new or empty. Sessions (default: all five):
 #   x11-bare        Xvfb, no window manager
 #   x11-mutter      Xvfb + mutter --x11            (GNOME's window manager on X11)
@@ -67,7 +70,8 @@ if [ "${1:-}" = "--inner" ]; then
     xdpyinfo 2>/dev/null | grep -E "vendor string|vendor release|dimensions" || echo "xdpyinfo failed"
   } >"$out/session.txt"
 
-  "$bin" --exit-after-ms 90000 >"$log" 2>"$out/stderr.txt" &
+  # shellcheck disable=SC2086
+  "$bin" --exit-after-ms 90000 ${ISLAND_ARGS:-} >"$log" 2>"$out/stderr.txt" &
   pid=$!
 
   check "page reported ready" wait_count '"t":"ready"' 1 40

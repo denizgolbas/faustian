@@ -3,7 +3,7 @@
 
 use std::{
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use futures::{StreamExt as _, channel::mpsc};
@@ -82,6 +82,8 @@ struct IslandView {
     to_view: mpsc::UnboundedSender<String>,
     host: Option<IslandHost>,
     host_failed: bool,
+    /// Test only, `--close-stall-ms` (see `IslandHost::set_close_stall`).
+    close_stall: Option<Duration>,
     last_rect: Option<PhysRect>,
     seq: u64,
     native_clicks: u32,
@@ -135,7 +137,8 @@ impl IslandView {
             let _ = to_view.unbounded_send(body);
         });
         match spawned {
-            Ok(host) => {
+            Ok(mut host) => {
+                host.set_close_stall(self.close_stall);
                 self.host = Some(host);
                 let mut fields = fields;
                 fields["xid"] = xid.into();
@@ -301,6 +304,7 @@ pub fn main() {
         };
         let (to_view, mut from_island) = mpsc::unbounded::<String>();
         let view_shared = shared.clone();
+        let close_stall = args.close_stall;
         let opened = cx.open_window(options, move |window: &mut Window, cx: &mut App| {
             view_shared.report("window_open", json!({}));
             let frame_shared = view_shared.clone();
@@ -323,6 +327,7 @@ pub fn main() {
                     to_view,
                     host: None,
                     host_failed: false,
+                    close_stall,
                     last_rect: None,
                     seq: 0,
                     native_clicks: 0,
