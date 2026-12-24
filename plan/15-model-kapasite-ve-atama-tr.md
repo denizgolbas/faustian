@@ -492,3 +492,18 @@ Kökün altına yeni kapsayıcı **vrgd9z** açıldı ve altına 11 taslak madde
 | G4 | 157 gün | 169 gün |
 
 - Toplam ajan-saati: iyimser 2.762, **olası 7.686**, kötümser 19.022.
+
+**Tur 4g (hub dili kararı)**
+- Hakem kararı uygulandı: alfa Node SEA hub ile çıkar, Rust hub paralel yazılır, geçiş tek seferdir.
+- Yeni maddeler:
+
+| Id | Madde | Faz | Model · kip | Hesap → gözden geçiren | Bekledikleri | Bekleyenler |
+|---|---|---|---|---|---|---|
+| `w0mzyq` | Kâhin düzeneği | P0 | Opus · auto | altay-ea → Fable @ ravenbord | nbhdjh | G0 ve j66e58 |
+| `2mwct1` | Rust hub iskeleti ve paralel port | P1 | Opus · auto | altay-ea → Fable @ Altay Gmail | — | hx3jx4 |
+| `hx3jx4` | Gölge çalışma | P2 | Opus | altay-ea → Fable @ Altay Gmail | 2mwct1 | prjv9c |
+| `prjv9c` | Kapı H: hub geçişi | — | Fable · plan | altay-ea → Opus @ ravenbord | hx3jx4 | 638v8a |
+
+- 2mwct1 ve hx3jx4 kritik yol dışında kalır ve hiçbir faz kapısını bekletmez. Gözden geçirenleri editör akışının gözden geçiren hesabı değildir.
+- `638v8a` artık "geçişin yayını ve Node hub'ın kaldırılması" maddesidir ve prjv9c'yi bekler.
+- Kritik yol değişmedi.

@@ -9,8 +9,8 @@ blockedBy: [gehhva, k3mpm5, 2n1p85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:39:44Z
-rev: 5
+updated: 2026-12-24T11:49:04Z
+rev: 6
 account: claude-ravenboard
 effort: medium
 mode: auto
@@ -37,7 +37,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — güncelleyici zinciri
 - Önce bitmesi gerekenler: Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5); Deneme S9: MSIX breakaway (2n1p85)
-- Bunu bekleyenler: Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q); Rust hub gölge çalışma: sahibin günlük kullanı… (hx3jx4)
 - Dalga: 17 (P1) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~43 saat** (aralık 16–107 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

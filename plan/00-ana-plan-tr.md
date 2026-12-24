@@ -7,7 +7,7 @@
 1. **Karar:** v3, **Rust** ile yazılmış ve **GPUI** (Zed'in Apache-2.0 lisanslı arayüz kütüphanesi) ile çizilen yerel bir uygulama olacak. Web yalnız **adalarda** kalır: önizleme tarayıcısı ve ilk sürümde bugünkü kabuk ekranları ile sohbetler (neredeyse olduğu gibi).
 2. **Çatallamak mı, yapmak mı:** **hiçbir editörü çatallamıyoruz; serbest lisanslı parçalarla kendimiz yapıyoruz.** Zed'in editör parçaları GPL-3.0; kullanırsak Faustian'ın MIT lisansı biter. GPUI, tree-sitter, terminal ve ACP gibi Apache/MIT parçaları alıyoruz; editörü, ajan incelemesini, kabuğu ve hub köprüsünü biz yazıyoruz.
 3. **Eklentiler:** v3.0'da dışarıdan eklenti sistemi yok; VS Code eklentilerini çalıştıran bir katman **hiç** olmayacak. Dil desteği içeride (tree-sitter + LSP). Ajanlar MCP ile genişler. VS Code temaları, ayarları ve tuşları veri olarak içe aktarılır. WASM eklenti sistemi v3.1'de.
-4. **Süreçler:** hub (`faustiand`) tek uzun ömürlü süreç olur. Bütün ajan oturumları, terminaller, sohbet kayıtları ve ajanların değişiklikleri onda durur. Uygulama, telefon gibi bir istemcidir. **`faustian` komutu da (CLI) birinci sınıf bir istemcidir:** her özellik pencere açmadan, JSON ile ve sabit çıkış kodlarıyla komut satırından çalışır (§11). v3.0'da hub, uygulamayla gelen sabit bir Node üzerinde kalır; sonra modül modül Rust'a taşınır.
+4. **Süreçler:** hub (`faustiand`) tek uzun ömürlü süreç olur. Bütün ajan oturumları, terminaller, sohbet kayıtları ve ajanların değişiklikleri onda durur. Uygulama, telefon gibi bir istemcidir. **`faustian` komutu da (CLI) birinci sınıf bir istemcidir:** her özellik pencere açmadan, JSON ile ve sabit çıkış kodlarıyla komut satırından çalışır (§11). Alfa ve v3.0 hub'ı kanıtlanmış Node hub'dır (Node SEA, uygulamayla gelen sabit Node). **Rust hub ilk günden paralel yazılır**; kâhin testleri %100 yeşil olunca hub tek seferde Rust'a geçer. Karışık (Rust + Node çocuk) hub hiçbir zaman çıkmaz (plan/13 'Karar: hub dili').
 5. **Yol:** altı aşama (P0 denemeler → P1 iskelet → P2 Kod ve kapalı beta → P3 açık beta → P4 3.0'a geçiş → P5 v2'nin emekliliği). Her aşamanın sonunda yazılı bir "geç / geçme" kapısı var. v3 önce v2'nin yanında **"Faustian Preview"** adıyla çıkar; v2'nin yerini yalnız geçişte alır. Emek (09'un tahmini, 2. turun iş listeleriyle güncellendi, plan/12 §8): **ajanlarla yaklaşık 65 kişi-ay (50–80 arası); 3 mühendisle 21–22 ay, 4 mühendisle yaklaşık 17 ay.** *Tur 3b (plan/15 §11), v2'de ölçülmüş ajan hızıyla: ~6.700 ajan-saati (2.400–16.500). 8 paralel ajanla iç kullanım (G1) olası ~57 gün (19–143), herkese 3.0 (G4) olası ~150 gün, ~5 ay (58–335). Bunun ~75 günü sahibin kapı ölçütlerindeki bekleme süreleridir (2 hafta kullanım, betalar, kademeli dağıtım). Tur 4 (plan/17, v2 eşitlik denetimi): 142 v2 özelliğinden 77'si eksik ya da kısmiydi; 11 yeni madde açıldı, 20 maddeye ölçüt eklendi. Yeni toplam ~7.700 ajan-saati (seçiciler, limit kaydı, editörsüz CLI ve Docker · Git · Worktree dahil); G1 ~59 gün, G4 ~157 gün (60–357). Kişi-ay sayıları insan ölçeğidir; takvim için §11'deki ajan ölçeği geçerlidir.* Buna ek olarak v2'nin bakımı paralel yürür (5–8 kişi-ay). **v3, v2'nin yerini ancak "her v2 özelliği hâlâ çalışıyor" listesi (`acceptance/v2-parity.yaml`) yeşilken alabilir** (10).
 
 **2. tur.** Beş konu derinleştirildi: [11-cli-deep.md](11-cli-deep.md) (yeni), [04-editor-core-deep.md](04-editor-core-deep.md), [05-agents-terminal-hub-deep.md](05-agents-terminal-hub-deep.md), [03-ui-stack-deep.md](03-ui-stack-deep.md), [08-platforms-release-deep.md](08-platforms-release-deep.md). Aralarındaki çelişkiler **[12-round2-decisions.md](12-round2-decisions.md)** dosyasında çözüldü; bu plan o kararları içeriyor. Ana değişiklikler:
@@ -27,11 +27,11 @@
 
 | Soru | Karar | Yedek seçenek | Kaynak |
 |---|---|---|---|
-| Dil | **Rust**: uygulama, editör, terminal, güncelleyici ve her yeni yerel parça. TypeScript yalnız web adalarında, telefon uygulamasında ve v3.0 hub'ında kalır. | C# + Avalonia (GPUI denemeleri başarısız olursa) | 02 |
+| Dil | **Rust**: uygulama, editör, terminal, güncelleyici ve her yeni yerel parça. TypeScript yalnız web adalarında, telefon uygulamasında ve geçişe kadar Node SEA hub'ında kalır; Rust hub paralel yazılır, kâhin %100 olunca tek seferde geçilir. | C# + Avalonia (GPUI denemeleri başarısız olursa) | 02 |
 | Arayüz | **GPUI**: pencere, üst çubuk, sekmeler, editör, terminal, simülatör kareleri. **Sistem web görünümü** (WKWebView, WebView2, WebKitGTK): kabuk ekranları, sohbetler (**görünen her sohbet paneline bir web görünümü, en çok 6 canlı**, 03-deep), kullanıcının önizlemesi. | **Tauri v2**, en son Electron + Rust | 03 |
 | Çatal / göm / yap | **Yap**, Apache/MIT parçalarla. Zed'i yalnız tasarım için oku, GPL kodu asla kopyalama. | Sahip GPL'i kabul ederse Zed çatalı | 07 |
 | Editör çekirdeği | `gpui_sum_tree` üstünde kendi rope'umuz, çapalar (anchor), **her düzenlemenin yazarı** (kullanıcı / hangi ajan / LSP / disk), parça parça kabul · ret · sor. Ajanların değişiklikleri **hub'daki inceleme defterinde** durur (P1'de ilk sürüm); uygulama kapalıyken de incelenebilir. 50 MB'tan büyük dosyalar mmap ile değil **`pread`** ile okunur. | Ropey (deneme yavaş kalırsa) | 04, 04-deep |
-| Ajanlar ve hub | Oturumlar, **sayfa sayfa yüklenen sohbet kayıtları**, **terminaller (`faustian-term`)** ve inceleme defteri hub'da; **tek ortak `faustian-mcp`**; uygulama `ui` rolüyle bağlanır; ACP tek ajan yolu; telefon ve bilgisayar protokolleri **değişmez** | Hub'ı baştan Rust'ta yazmak (+3–4 ay) | 05, 05-deep |
+| Ajanlar ve hub | Oturumlar, **sayfa sayfa yüklenen sohbet kayıtları**, **terminaller (`faustian-term`)** ve inceleme defteri hub'da; **tek ortak `faustian-mcp`**; uygulama `ui` rolüyle bağlanır; ACP tek ajan yolu; telefon ve bilgisayar protokolleri **değişmez** | Hub'ı baştan Rust'ta yazmak (paralel kolda yürür; geçiş kâhin ölçütüyle) | 05, 05-deep |
 | CLI | **Birinci sınıf istemci** (Rust, tek dosya; aynı dosya `faustian-mcp` olarak da çalışır). Her işlemin bir komutu var, CI denetler; her v2 komutu çalışmaya devam eder; `faustiand` sunucuda ve CI'da pencere olmadan çalışır; tek çıkış kodu tablosu (11 §4.4) | — | 11-deep, plan/12 |
 | Ajan tarayıcısı | Hub'ın başlattığı bir Chromium, CDP ile; sohbet başına bellekte profil. Kullanıcının önizlemesi sistem web görünümü; ajanlar onu sürmez. | Önizleme için gömülü CEF (+100 MB) | 05, 03 |
 | Eklentiler | v3.0'da yok; v3.1'de WASM; VS Code eklenti katmanı asla | — | 06 |
@@ -57,7 +57,7 @@
  diğer bilgisayarlar ── WIRE 1 ──┤
  faustian komutu, MCP ───────────┤
  ┌───────────────────────────────┴───────────────────────────────────────────────────┐
- │ faustiand (hub; v3.0'da Node, sonra modül modül Rust)                             │
+ │ faustiand (hub; alfa Node SEA · Rust hub paralel, kâhin)                           │
  │ ajan oturumları · izin kartları · sohbet kayıtları · inceleme defteri · işler    │
  │ docker · cihazlar · kullanım · telefon                                            │
  └──────┬──────────────────┬────────────────────┬────────────────────┬──────────────┘
@@ -145,7 +145,7 @@ Yalnız atılacak deneme kodu, ayrı bir depoda:
 - **S2** GPUI ile ekran okuyucu (VoiceOver, Narrator/NVDA, Orca)
 - **S3** Bugünkü kabuk ve altı sohbet, **görünen her panele bir web görünümü** (gerçek bir sohbet adası R-mac'te ≤ 35 MB, yoksa yerel sohbet listesi; B14; ilk çizim)
 - **S4** Editör çekirdeği (100 MB dosya, 10 imleç, tree-sitter, seçerek geri alma, defteri yeniden oynatma, **`pread` ile 1 GB görüntüleyici**, **120 ve 60 Hz'de yazma ölçümü B4a–B4c**)
-- **S5** Uygulama paketinde Node hub (tek kopya kilidi) ve **tek ortak Rust `faustian-mcp`** (ACP, HTTP ve stdio röle)
+- **S5** Uygulama paketinde Node SEA hub (tek kopya kilidi), **tek ortak Rust `faustian-mcp`** (ACP, HTTP ve stdio röle) ve **kâhin düzeneği**: v2'nin hub'a soketten bağlanan kara kutu testleri değiştirilmeden `--hub=node|rust` ile koşar
 - **S6** **`faustian-term`** içinde PTY ile giriş kartı; PTY, sahibi yeniden başlayınca da yaşar
 - **S7** CDP ile ajan tarayıcısı
 - **S8** İmzalı yayın hattı (6 hedef, **her platform ayrı yayınlanır**, üç Mac havuzu ve Linux'ta imza yedeği, MSIX WACK, snap yalnız CI'da derlenir, güncelleyici)
@@ -159,7 +159,7 @@ Yalnız atılacak deneme kodu, ayrı bir depoda:
 
 **v2 tarafında, paralel (G0'ı beklemez):** **V2G koruma sürümü** (ana sürüm atlamaz, `owner.json`'a uyar, dışa aktarma kancası, işlerin sahipliği, **v2 güncelleyicisinde ilerleme ve kaldığı yerden devam**) ve taşıma için v2 dosya listesi. Herkese açık ilk v3'ten önce yayında olmalı; G1'e kadar planlanır.
 
-**P0'daki testler (10 §8):** sürücü denemesi (yalnız test derlemesinde açılan otomasyon soketi), GPUI'nin başsız çizim yanıtı, S4 ile özellik testi ve fuzz hedefi, Node SEA hub'a karşı v2 hub testleri (S5), sahte ajanın senaryo dili, ölçüm düzeneği ve v2 temel ölçümü (S12), kurulum duman betikleri ile WACK ve breakaway denetimleri (S8, S9), erişilebilirlik ağacı yoklaması (S2) ve `acceptance/v2-parity.yaml` iskeleti.
+**P0'daki testler (10 §8):** sürücü denemesi (yalnız test derlemesinde açılan otomasyon soketi), GPUI'nin başsız çizim yanıtı, S4 ile özellik testi ve fuzz hedefi, kâhin düzeneği `--hub=node|rust` (S5), sahte ajanın senaryo dili, ölçüm düzeneği ve v2 temel ölçümü (S12), kurulum duman betikleri ile WACK ve breakaway denetimleri (S8, S9), erişilebilirlik ağacı yoklaması (S2) ve `acceptance/v2-parity.yaml` iskeleti.
 
 **Kapı G0:** S1, S4, S5, S8, S12, S13 ve S14 bütün hedeflerde geçti; S3 B14'ün altında ya da yakınında (gerçek bir sohbet adası R-mac'te ≤ 35 MB ya da yedek seçildi); S4 raporu her bütçe için (B4a/B4b dahil) geç/geçme diyor; S2 için sahibin kabul ettiği yazılı yanıt var; MSIX WACK testini geçti; breakaway yanıtı belli; her Mac havuzunda derleme süresi ölçüldü; §7'deki ve plan/12 §10'daki ★ sorular yanıtlandı. **Geçmezse:** GPUI kötü kalırsa Tauri v2'ye geçilir; sahip GPL isterse Zed çatalı yeniden düşünülür.
 
@@ -177,7 +177,7 @@ Yalnız atılacak deneme kodu, ayrı bir depoda:
 9. **V2G koruma sürümü** (P0'da başlar, **G1'den önce yayında olmalı**): güncelleyici ana sürüm atlamaz, `owner.json`'a uyar, dışa aktarma kancası, işlerin sahipliği, v2 güncelleyicisinde ilerleme.
 9a. **Taşıma şartnamesi:** v2 dosyalarına yalnız ekleme kuralı, hesap klasörleri yerinde kullanılır, `faustian migrate plan|import|status`, VS Code durumunun içe aktarılması, işlerin bir kez çalışacak şekilde taşınması, prova iskeleti.
 10. **Performans CI katmanları T1 ve T2** ve debug derlemelerde arayüz bekçisi.
-11. **Test sistemi (10 §8, T-1.x):** CI şeritleri (PR hızlı ≤ 8 dk, PR tam ≤ 25 dk, gece ≤ 3 sa); ilk ürün commit'inden ajan test kuralları, sleep yasağı, "testsiz birleştirme yok" ve karantina; v2 hub ve oturum testleri `faustiand`'a; JS, Rust ve TypeScript'te şema altın testi; E2E Harness, sahneler ve ilk işlevsel senaryolar; görünüm anlık görüntüleri ve ada sayfaları için Playwright; içe aktarma, güncelleyici, çökme raporu ve PTY testleri.
+11. **Test sistemi (10 §8, T-1.x):** CI şeritleri (PR hızlı ≤ 8 dk, PR tam ≤ 25 dk, gece ≤ 3 sa); ilk ürün commit'inden ajan test kuralları, sleep yasağı, "testsiz birleştirme yok" ve karantina; kâhin kümesi (v2 kara kutu hub testleri `--hub=node|rust`, ekransız uçtan uca hat, `v2-parity.yaml` CLI sütunu) Node hub'da yeşil, Rust hub'da her gece koşar; JS, Rust ve TypeScript'te şema altın testi; E2E Harness, sahneler ve ilk işlevsel senaryolar; görünüm anlık görüntüleri ve ada sayfaları için Playwright; içe aktarma, güncelleyici, çökme raporu ve PTY testleri.
 
 **Kapı G1:** sahip Preview'ı 2 hafta her gün kullandı; içe aktarma v2 dosyalarını değiştirmedi; çökme raporu uçtan uca çalışıyor; güncelleme 3 sürümde çalıştı, kesintiden sonra kaldığı yerden devam etti; B1, B3 ve B13 R-mac'te tutuyor; T3 gecikme raporu yazıldı; P1 test şeritleri yeşil ve ilk işlevsel senaryolar üç sistemde geçiyor; **v2'nin `cli.test.js` ve `machines-cli.test.js` testleri Rust CLI'a karşı üç sistemde geçiyor, pencere olmadan CLI şeridi ve `ops_coverage` yeşil**; bir terminal uygulama çökmesinden ve hub güncellemesinden sağ çıkıyor; telefon 1.800 öğelik sohbeti yerel ağda ≤ 1 sn'de açıyor; **V2G yayında**.
 
@@ -214,7 +214,7 @@ v3, v2'nin kimliklerini devralır (paket kimliği, Store ürünü, snap `faustia
 
 ### P5 · 3.0 sonrası
 
-v2'ye 3 ay güvenlik düzeltmesi; editör M2–M3 (çoklu LSP, 3 yollu birleştirme, vim kipi…; kalıcı değişiklik kümeleri artık P1'de hub defterinde, büyük dosyalar `pread` ile); hub'ın modül modül Rust'a taşınması; v3.1'de WASM eklentileri; sohbetlerin ve diğer ekranların yavaş yavaş yerelleşmesi.
+v2'ye 3 ay güvenlik düzeltmesi; editör M2–M3 (çoklu LSP, 3 yollu birleştirme, vim kipi…; kalıcı değişiklik kümeleri artık P1'de hub defterinde, büyük dosyalar `pread` ile); hub'ın Rust'a geçişi bir P5 işi değildir: Rust hub P0'dan beri paralel yürür ve geçiş kriteri (kâhin %100, iletim tablosu boş, H-B5 ve bellek bütçeleri, 3 Preview sürümü gölgede sıfır gerileme) tutunca tek seferde yapılır; v3.1'de WASM eklentileri; sohbetlerin ve diğer ekranların yavaş yavaş yerelleşmesi.
 
 ### Emek özeti
 
@@ -281,8 +281,8 @@ Aralığın çoğu editörün kapsamından (R1) ve web adalarının belleğinden
 12. **Eklenti panelleri v2'nin webview mesaj protokolünü kullansın mı?** → **Evet**, v3.2'de.
 
 **Dil ve arayüz**
-13. ★ **"En hızlı" kullanıcının gördüğü uygulama mı, ilk günden bütün ürün mü?** → **Kullanıcının gördüğü uygulama.** Hub Rust'a sonra taşınır.
-14. ★ **v3.0 sabit bir Node ile gelsin mi?** → **Evet** (~39 MB sıkıştırılmış). Kullanıcının Node kurması gerekmez.
+13. ★ **"En hızlı" kullanıcının gördüğü uygulama mı, ilk günden bütün ürün mü?** → **Kullanıcının gördüğü uygulama; ama "her şey çalışsın" için alfa kanıtlanmış Node SEA hub ile çıkar.** Rust hub ilk günden paralel yazılır ve kâhin %100 yeşil olunca tek seferde geçilir; kriter alfadan önce tutarsa alfa Rust ile çıkar (plan/13 'Karar: hub dili').
+14. ★ **v3.0 sabit bir Node ile gelsin mi?** → **Evet** (~39 MB sıkıştırılmış). Kullanıcının Node kurması gerekmez. Ekransız kurulumda alfa "tek komut, iki dosya"dır: statik Rust `faustian` ve imzası denetlenen `faustiand` SEA; adaptörler aynı Node'u paylaşır. Geçişten sonra hub da statik Rust olur.
 15. ★ **Rust kodunu kim gözden geçirecek?** → **P1'den önce deneyimli bir Rust gözden geçireni işe al ya da anlaş.**
 16. ★ **GPUI (1.0 öncesi, Zed yönetiyor) kabul mü?** → **Evet, sürümü sabitlenmiş**; yedek Tauri.
 17. ★ **İlk sürümde yerel parçalarda ekran okuyucu?** → **Geçişe kadar temel (odak ve metin), tam destek 3.0 sonrası**; S2 ucuz gösterirse daha erken.
@@ -356,7 +356,7 @@ Aralığın çoğu editörün kapsamından (R1) ve web adalarının belleğinden
 
 *10-testing.md dosyasından.*
 
-**Piramit.** Binlerce Rust birim testi (`cargo nextest`); tampon, fark, ayrıştırıcılar ve güncelleyici için **özellik testleri ve fuzzing**. Entegrasyon testleri: **v2'nin 59 hub test dosyası Node'da kalır ve `faustiand`'a karşı koşar**; Rust `faustian-mcp` ve CLI için kara kutu sözleşme testleri; gerçek LSP sunucuları, PTY, ajan tarayıcısı, güncelleyici ve içe aktarma. GPUI'nin belirlenimci test yürütücüsünde yüzlerce **görünüm testi**: PR kapısı çizilen karenin metin anlık görüntüsü, piksel karşılaştırması yalnız geceleri referans makinelerde. Gerçek uygulamayı ve gerçek hub'ı sahte ajanlarla başlatan yaklaşık **40 uçtan uca işlevsel senaryo**. Her paket için bir kurulum duman testi.
+**Piramit.** Binlerce Rust birim testi (`cargo nextest`); tampon, fark, ayrıştırıcılar ve güncelleyici için **özellik testleri ve fuzzing**. Entegrasyon testleri: **kâhin kümesi**: v2'nin hub'a soketten bağlanan bütün kara kutu testleri (en az 29 dosya) değiştirilmeden `--hub=node|rust` ile koşar; kalan ~30 birim test Rust testine ya da altın dosyaya çevrilir; Rust `faustian-mcp` ve CLI için kara kutu sözleşme testleri; gerçek LSP sunucuları, PTY, ajan tarayıcısı, güncelleyici ve içe aktarma. GPUI'nin belirlenimci test yürütücüsünde yüzlerce **görünüm testi**: PR kapısı çizilen karenin metin anlık görüntüsü, piksel karşılaştırması yalnız geceleri referans makinelerde. Gerçek uygulamayı ve gerçek hub'ı sahte ajanlarla başlatan yaklaşık **40 uçtan uca işlevsel senaryo**. Her paket için bir kurulum duman testi.
 
 **Uygulama nasıl sürülür.** Yalnız test derlemesinde açılan bir **otomasyon soketi** (`faustian-driver`; dağıtılan sürümde asla yok, CI bunu denetler): yerel öğeleri `test_id` ile bulur, girdiyi GPUI'nin olay yolundan gönderir, yoklama yerine uygulama olayını bekler, web adalarına `postMessage` köprüsünden ulaşır. Yalnız işletim sisteminin kanıtlayabildikleri için iki küçük paket daha: erişilebilirlik ağacı paketi (S2 geçerse) ve IME, ölü tuşlar, yerel ↔ web odak, pencereler, bildirimler, sürükle-bırak için girdi paketi.
 

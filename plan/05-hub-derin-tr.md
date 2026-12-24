@@ -3,11 +3,11 @@
 Bu, `05-agents-terminal-hub-deep.md` belgesinin kısa özetidir. Yalnız plan; henüz hiçbir şey yazılmadı.
 
 ### Beş satırda
-1. **`faustiand`** her kullanıcı için tek kopya çalışan arka plan servisidir. Gerekince kendisi açılır. İçinde Node hub (Node SEA) ve iki Rust yardımcısı var: **`faustian-mcp`** (bütün sohbetler için tek MCP sunucusu) ve **`faustian-term`** (bütün terminaller).
+1. **`faustiand`** her kullanıcı için tek kopya çalışan arka plan servisidir. Gerekince kendisi açılır. Alfada içinde Node hub (Node SEA) ve iki Rust yardımcısı var; **Rust hub ilk günden paralel yazılır** ve kâhin %100 yeşil olunca tek seferde yerini alır (karışık hub çıkmaz): **`faustian-mcp`** (bütün sohbetler için tek MCP sunucusu) ve **`faustian-term`** (bütün terminaller).
 2. **Herkes için tek protokol (protokol 4).** Uygulama, CLI, MCP, telefon ve öteki bilgisayarlar aynı `call` / `result` / `event` mesajlarını kullanır. Eski v2 CLI'leri ve MCP istemcileri çalışmaya devam eder.
 3. **Sayfalama ilk günden var.** Sohbeti açan istemci yalnız **son 50 öğeyi hafif biçimde** alır (yaklaşık 9 KB). Yukarı kaydırınca `chat.page`, bir diff açınca `chat.body` çağrılır. Sonra yalnız değişenler gelir. Telefonda 1.800 öğelik bir sohbet bugün 15–20 sn'de açılıyor ve 7–8 MB veri gidiyor. Sayfalamayla bu yaklaşık 1.000 kat küçülür.
 4. **Oturumlar ve CLI.** Her oturumun açık durumları var. Bunlardan biri yeni: **blocked** (hesap limiti dolmuş). İzin kartına ilk cevap veren kazanır. Kuyruk hub yeniden başlasa da kaybolmaz. Hesap değiştirme `chat.handover` ile yapılır. Her işlem `faustian` CLI'den çalıştırılabilir (`--json`, sabit çıkış kodları, `faustian call <op>`).
-5. **Öneri:** P0'da 6 işle başla (4 deneme, Node SEA kilidi, şema hattı). Sonra 31 P1 işi şu sırayla yap: protokol → yaşam döngüsü → tel katmanı → oturumlar → transkript ve sayfalama → MCP, terminal, CLI.
+5. **Öneri:** P0'da 7 işle başla (4 deneme, Node SEA kilidi, şema hattı, **kâhin düzeneği**). Rust hub kolu (iskelet ve gölge çalışma) P1'de kritik yol dışında paralel yürür; geçiş kapısı ölçütle açılır. Sonra 31 P1 işi şu sırayla yap: protokol → yaşam döngüsü → tel katmanı → oturumlar → transkript ve sayfalama → MCP, terminal, CLI.
 
 ### Bu turun kararları
 | # | Karar | Neden |
@@ -18,7 +18,7 @@ Bu, `05-agents-terminal-hub-deep.md` belgesinin kısa özetidir. Yalnız plan; h
 | D4 | UI, CLI, MCP, telefon ve eşler için **tek mesaj biçimi**. Bugünkü Link biçimiyle bire bir uyumlu. | CLI her şeyi bedavaya kapsar. |
 | D5 | Yerel sokette uzunluk önekli çerçeveler, ikili veri desteği. İlk bayt `{` ise eski NDJSON kullanılır. | Terminal baytları ikili veri ister. Eski istemciler bozulmasın. |
 | D6 | v2 ile ayrı yaşam: Preview kendi klasörünü ve soketini kullanır. | İki hub aynı soket için kavga etmesin. |
-| D7 | Güncelleme = **boşalt → uyut → kaydet → devret**. Ajan süreçleri yeniden başlamada ölür, terminaller yaşar. | Ajanın borularını hub tutuyor. Boruları devretmek ileride, Rust hub'da (P5). |
+| D7 | Güncelleme = **boşalt → uyut → kaydet → devret**. Ajan süreçleri yeniden başlamada ölür, terminaller yaşar. | Ajanın borularını hub tutuyor. Boruları devretmek Rust hub geçişinde gelir; alfada v2 ile eşit (ajan güncellemede yeniden başlar ve devam eder). |
 
 ### Bugünkü sorun (ölçüldü)
 - Telefonda sohbet açmak: 53–97 öğe 9–90 ms sürüyor. 1.787 öğe **8,21 MB** ve **19,8 sn**.
@@ -127,6 +127,10 @@ Boyut: S ≤ 2 gün, M 3–4 gün, L 5 gün. P0 = deneme, P1 = iskelet.
 | HUB-38 | Uyumluluk paketi (v2 CLI, telefon, eş) | M | P1 |
 | HUB-39 | Gözlem: hub.metrics, hub doctor | S | P1 |
 | HUB-40 | Ölçümü bench düzeneğine ekle (phone-open-1800) | S | P1 |
+| HUB-41 | Kâhin düzeneği: v2 kara kutu hub testleri değiştirilmeden `--hub=node|rust` | M | P0 |
+| HUB-42 | Rust hub iskeleti (`hub-*` crate'leri) ve paralel port | L | P1 (kritik yol dışı) |
+| HUB-43 | Rust hub gölge çalışma: sahibin günlük kullanımında bayrakla, fark kaydı | M | P1→P3 |
+| HUB-44 | Hub geçiş kapısı: kâhin %100, iletim tablosu boş, H-B5 ve bellek, 3 Preview gölgede sıfır gerileme | S | kapı |
 
 ### Sahibe sorular (önerilen yanıtla)
 1. **Çalışan tur varken güncelleme:** turların bitmesini bekleyelim mi? → Evet, kullanıcıya "Şimdi güncelle" seçeneği de verilsin.

@@ -136,14 +136,14 @@ Agents do **not** need a PTY: ACP uses pipes. A PTY is needed only for:
 
 | Part | v3.0 | Later | Why |
 |---|---|---|---|
-| Hub core (`hub.js`, `ws.js`, `crypto.js`, `handshake.js`, `peers.js`, `mdns.js`, `lan.js`, `cloudflare.js`, `qr.js`) | **Keep as Node**, add the `ui` role, sessions move in | Port to Rust (tokio, tokio-tungstenite, RustCrypto `x25519-dalek`, `hkdf`, `chacha20poly1305`) | Protocol-critical and already tested against vectors. A port is about 6k lines and needs a full compatibility suite first. |
-| `session.js`, `acp.js`, `core/agents.js` | **Keep, move into the hub** | Port to Rust on `agent-client-protocol` | The transcript shape is what phones and the UI draw. Port it only together with a schema (§6.3). |
+| Hub core (`hub.js`, `ws.js`, `crypto.js`, `handshake.js`, `peers.js`, `mdns.js`, `lan.js`, `cloudflare.js`, `qr.js`) | **Keep as Node**, add the `ui` role, sessions move in | **Parallel port from day one, proven by the oracle** (`--hub=node|rust`); one switch, no mixed hub (plan/13 "Karar: hub dili") | Protocol-critical and already tested against vectors. A port is about 6k lines and needs a full compatibility suite first. |
+| `session.js`, `acp.js`, `core/agents.js` | **Keep, move into the hub** | **Parallel port from day one, proven by the oracle** (`--hub=node|rust`); one switch, no mixed hub (plan/13 "Karar: hub dili") | The transcript shape is what phones and the UI draw. Port it only together with a schema (§6.3). |
 | `faustian-mcp` stdio server (`mcp-server/server.js`) | **Rewrite in Rust now.** A tiny static binary: stdio JSON-RPC ↔ `hub.sock`, tools from `ops.js`'s table exported as JSON | — | One process per chat. It is about 50 MB on Electron's Node today, and a ~300 ms Node start per chat (`node -e ''` took 0.29–0.35 s here). Small, stateless and easy to test. Could use `rmcp`, the official Rust MCP SDK ([docs.rs/rmcp](https://docs.rs/crate/rmcp/3.12.1)), or keep it hand-written. |
 | CLI (`cli/faustian.js`) | Same as above: a Rust binary that calls Link ops | — | It is on users' PATH, and a native start is instant. |
 | Link ops table (`link/ops.js`) | **Becomes the single source:** a JSON or TOML schema checked into the repo, generated into the JS hub, the Rust MCP helper, the CLI and the phone types | — | Today the MCP server and the CLI build from the JS table, and a Rust helper needs the same table. |
-| Jobs (`jobs/*` minus `window.js`) | Keep in the hub. Rewrite only the Jobs UI | Port with the hub | — |
-| Docker (`docker/*` minus `dockerui.js`) | Keep. Rewrite the UI. Container shell → app PTY | Port (`bollard` crate or the same hand-made API client) | — |
-| Devices (`devices/*`) | Keep. Frames go to the app over the socket as JPEG bytes, not base64 `data:` URLs | Port | The shims and `simctl` / `idb` / `adb` stay external tools. |
+| Jobs (`jobs/*` minus `window.js`) | Keep in the hub. Rewrite only the Jobs UI | **Parallel port from day one, proven by the oracle** (`--hub=node|rust`); one switch, no mixed hub (plan/13 "Karar: hub dili") | — |
+| Docker (`docker/*` minus `dockerui.js`) | Keep. Rewrite the UI. Container shell → app PTY | **Parallel port from day one, proven by the oracle** (`--hub=node|rust`); one switch, no mixed hub (plan/13 "Karar: hub dili") | — |
+| Devices (`devices/*`) | Keep. Frames go to the app over the socket as JPEG bytes, not base64 `data:` URLs | **Parallel port from day one, proven by the oracle** (`--hub=node|rust`); one switch, no mixed hub (plan/13 "Karar: hub dili") | The shims and `simctl` / `idb` / `adb` stay external tools. |
 | Agent browser | **Rebuild** (§5) | — | Its engine is a VS Code workbench patch. |
 | Phone web page (`media/remote/*`, served by the hub) | Keep serving it, or retire it once the app covers everyone (open question) | — | It reuses the editor's `media/chat.js`. v3 has no such file unless the hub ships its own copy. |
 
@@ -153,7 +153,7 @@ Agents do **not** need a PTY: ACP uses pipes. A PTY is needed only for:
 
 That Node is also what runs `claude-agent-acp` and `codex-acp`, which today need the user's own `node` on PATH (`core/agents.js:96`). In v3 the user no longer needs Node installed at all. **Cost:** installer size; the Node binary here is 233 MB on disk. Measure official arm64 and x64 SEA builds in M0. Topic 08 owns the size budget.
 
-**When to port the hub to Rust (an exit criterion, not a date):** any one of these is enough.
+**Superseded by the hub verdict (plan/tartisma/hub-hakem-karari.md, owner-approved 24 Dec 2026):** the Rust hub is written in parallel from day one and replaces the Node hub in one switch when **all** of these hold: the oracle suite 100% green on three OSes and headless Linux, the forwarding table empty, H-B5 and memory budgets met, and 3 consecutive Preview releases in shadow on the owner's daily use with zero regressions. No mixed or strangler hub ships. The older list below is kept for the record:
 - (a) Node's size or signing becomes the main packaging pain (MSIX, snap);
 - (b) terminals must reach phones;
 - (c) the transcript schema (§6.3) is stable and a JS ⇄ Rust golden suite passes;

@@ -163,7 +163,7 @@ Sahip: "cliye çok önem ver, faustian tek başına editörsüz cli üstünden d
 - **Görsel istisnalar.** Önizleme gibi görsel özellikler CLI'de dosya/yol çıktısı ya da `faustian ui <panel>` ile tarayıcıda açılarak karşılanır. İstisnaların listesi yazılıdır, sessiz eksik yoktur.
 - **Kapı.** G4 eşitlik kapısı (`acceptance/v2-parity.yaml`) her satır için bir "CLI" sütunu taşır. Editörsüz uçtan uca hat (yalnız `faustiand` + `faustian`, pencere yok) her PR'da üç işletim sisteminde koşar.
 - **Sunucuya yalnız CLI kurmak yeter.** Sahip: "bir servere faustian cli kurmam yeterli olabilsin." Ekranı olmayan bir Linux sunucusunda tam Faustian şunlarla kurulur:
-  - **Kurulum.** Tek komutla kurulur: `curl … | sh` ya da paket (deb/rpm/brew), ve tek statik ikili gelir.
+  - **Kurulum.** Tek komutla kurulur: `curl … | sh` ya da paket (deb/rpm/brew). Alfada "tek komut, iki dosya" gelir: statik Rust `faustian` ve imzası denetlenen tek dosya `faustiand` (Node SEA); adaptörler (`faustian tools install`) aynı Node'u paylaşır; Alpine musl derlemesi CI'da. Rust hub'a geçişten sonra hub da statik Rust olur ve kurulum tek ikiliye iner (bkz. 'Karar: hub dili').
   - **Servis.** `faustian service install` komutu `faustiand`'ı sistem servisi yapar (systemd/launchd/Windows hizmeti). Servis yeniden başlatmada açılır, kendini günceller ve günlüğü `faustian logs` ile okunur.
   - **Ajan CLI hesapları.** Ajan CLI'larının hesapları ekransız eklenir: cihaz kodu ya da bağlantı ile giriş (`faustian account add <araç>`). Gerekirse ajan CLI'larını da kurar: `faustian tools install`.
   - **Telefon.** Terminalde QR gösterilerek doğrudan sunucuya eşlenir.
@@ -206,3 +206,40 @@ Sahip: "v3'te docker yönetimine de önem ver", "ve git", "worktree ayrıca". Ü
   - Başka bir ajan aynı klasördeyse ya da iş ayrı dal istiyorsa (proje maddesi, PR işi), Faustian yeni worktree'yi ve yeni dalı soru sormadan kendisi açar. Açtığı yeri sohbette ve rozette söyler.
   - Seçilecek uygun bir worktree yoksa kullanıcıya "worktree aç" diye iş düşmez. Bu durumda Faustian onu kendisi açar.
   - Elle seçim (Aynı klasör / Yeni / Var olan) her zaman durur. Zorlanan seçim başarısız olursa sessizce başka bir şeye geçilmez (seçici ilkesi).
+
+## Karar: hub dili (24 Aralık 2026)
+
+Sahip, hakem kararını (`plan/tartisma/hub-hakem-karari.md`) onayladı: **"tamamdır en iyisini seç".** Sahibin ölçütü: "v3de tam anlamıyla herşeyi çalışır bir alfa sürüm bekliyorum."
+
+1. **Alfa:** `faustiand` = Node SEA, yani kanıtlanmış Node hub. HUB-14 oturumları JS'ten JS'e taşır.
+2. **İlk günden Rust.** Şunlar baştan Rust yazılır:
+   - `faustian` CLI, `faustian-mcp`, `faustian-term`;
+   - `faustian-net` (iroh, alt süreç);
+   - `faustian-proto` ve `faustian-link`;
+   - şema üretimi (JS + Rust);
+   - kâhin düzeneği;
+   - Rust hub iskeleti (`hub-*` crate'leri).
+
+   Rust hub, editör gözden geçireninden pay almaz.
+3. **Kâhin testleri:**
+   - v2'nin hub'a soketten bağlanan bütün kara kutu testleri değiştirilmeden `--hub=node|rust` ile koşar.
+   - Kalan ~30 birim test Rust testine ya da altın dosyaya çevrilir (kripto: `remote-vectors.json`).
+   - Ekransız uçtan uca hat ve `v2-parity.yaml`'ın CLI sütunu da kâhinin parçasıdır.
+4. **Geçiş kriteri.** Hepsi birden tutmalı:
+   - kâhin %100 yeşil, üç işletim sisteminde ve ekransız Linux'ta;
+   - iletim tablosu boş;
+   - H-B5 ve bellek bütçeleri tutuyor;
+   - Rust hub, sahibin günlük kullanımında en az 3 ardışık Preview sürümü boyunca gölgede ve sıfır gerilemeyle çalıştı.
+
+   O zamana kadar Rust hub yalnız CI'da ve bayrakla açılır. Kriter alfadan önce tutarsa alfa Rust ile çıkar.
+5. **Boru devri (D7)** Rust hub ile gelir. Alfada v2 ile eşit kalır: ajan güncellemede yeniden başlar ve devam eder.
+
+- **Karışık hub yok.** Alfa ve sonraki sürümler hiçbir zaman karışık (Rust + Node çocuk) ya da boğma düzenli hub ile çıkmaz. Geçiş tek seferdir.
+- **Ekransız kurulum.** Geçişe kadar "tek komut, iki dosya"dır.
+- **Maddeler:**
+  - kâhin düzeneği: `w0mzyq` (P0, G0'ı bekletir);
+  - Rust hub iskeleti ve paralel port: `2mwct1` (P1, kritik yol dışı);
+  - gölge çalışma: `hx3jx4`;
+  - hub geçiş kapısı: `prjv9c` (Kapı H);
+  - geçişin yayını ve Node hub'ın kaldırılması: `638v8a` (eski 'modül modül' maddesi yeniden tanımlandı).
+

@@ -4,7 +4,7 @@
 
 ## Summary (5 lines)
 
-1. **`faustiand`** is a single-instance, start-on-demand daemon per OS user. It is the Node hub (shipped as a pinned Node SEA) plus two Rust sidecars that it supervises: **`faustian-mcp`** (one shared MCP server for every chat) and **`faustian-term`** (every PTY). It upgrades in place by draining, putting chats to sleep and handing over, and it recovers from a crash by bringing back every chat as "asleep, resumes on the next message".
+1. **`faustiand`** is a single-instance, start-on-demand daemon per OS user. In the alpha it is the Node hub (shipped as a pinned Node SEA) plus two Rust sidecars; **a Rust hub is written in parallel from day one** and replaces it in one switch when the oracle suite is 100% green (no mixed hub ever ships). The alpha hub supervises its two sidecars: **`faustian-mcp`** (one shared MCP server for every chat) and **`faustian-term`** (every PTY). It upgrades in place by draining, putting chats to sleep and handing over, and it recovers from a crash by bringing back every chat as "asleep, resumes on the next message".
 2. **One protocol for every client (UI protocol 4).** The app, the CLI, MCP, runners, phones and other computers all use the same `call` / `result` / `event` envelope and the same op table. Today's Link uses this envelope too, so v2 CLIs and MCP clients keep working. There is one JSON Schema source for ops, events and chat items, with code generated for Rust, TypeScript and JS. The protocol has feature flags, credit-based back-pressure and priority lanes.
 3. **Paging from day one.** The hub keeps every chat's transcript in its own store: light items in memory, large bodies on disk. A client subscribes to the **last 50 items in light form** (about 9 KB compressed), scrolls up with `chat.page`, fetches a diff or a long output only when it is opened (`chat.body`), and then gets **only deltas**: changed items, and only the new text of a streaming answer. The phone's 15–20 s open of an 1,800-item chat is measured: v2 builds and sends 7–8 MB, and a quadratic line reader plus a synchronous deflate block the hub for seconds. Paging makes the open about 1,000× smaller.
 4. **Sessions and the CLI.** Each session is an explicit state machine with these states: starting, idle, running, permission, cancelling, sleeping, waking, **blocked** (account limit or balance, with a reset time), failed and closed. Permission cards are data: the first answer wins, from any client. The queue survives a hub restart. Account switch is a first-class `chat.handover`. Every op can be run from the `faustian` CLI with `--json`, fixed exit codes and `faustian call <op>`. That includes terminals (`faustian term`), the hub's own life cycle (`faustian hub`) and MCP (`faustian mcp`).
@@ -22,7 +22,7 @@
 | D4 | **One envelope** (`call`/`result`/`event`) for UI, CLI, MCP, runners, phones and peers. Today's Link envelope is kept byte-compatible. | The CLI then covers everything for free: every op a UI uses can be called with `faustian call`. | Refines round 1 §6.2.4. |
 | D5 | The local socket gets **length-prefixed frames with binary payloads**. A first byte of `{` still selects today's NDJSON. | Terminal bytes and device frames need binary payloads. Old Link clients and quick scripts must keep working. | New. |
 | D6 | **v2 coexistence by separation (00 C5).** Preview uses its own root and socket. At cutover, v3 refuses `role:'window'` and ignores `quit`/`off` from clients older than protocol 4. | Two hubs must never fight over one socket. | Confirms 00 C5. |
-| D7 | Upgrade = **drain → sleep → journal → hand over**. Agent processes do not survive a hub restart in v3.0. Terminals do, because the sidecar keeps them. | Agent stdio pipes belong to the hub. Passing fds across processes is a later goal for the Rust hub. | New. |
+| D7 | Upgrade = **drain → sleep → journal → hand over**. Agent processes do not survive a hub restart in v3.0. Terminals do, because the sidecar keeps them. | Agent stdio pipes belong to the hub. Passing fds across processes comes with the Rust hub switch; until then it matches v2 (the agent restarts on upgrade and resumes). | New. |
 
 ---
 
@@ -205,7 +205,7 @@ Rules:
 - **Phones** see the WebSocket close with code 1012 ("service restart"). They redial with their usual backoff, and the new hub knows them (same `key.json`).
 - **Peers:** `peers.js` already redials. `event{seq}` replay covers the gap.
 - **Jobs:** a running job's runner is its own process (`jobs/runner.js`). The upgrade waits for it, or the runner re-joins the new hub (it already redials, `jobs/runner.js:120-131`).
-- **Later (Rust hub, P5):** hand the agents' stdio pipes to the new process (`SCM_RIGHTS` over a Unix socket, `DuplicateHandle` on Windows), so even running turns survive. Not in v3.0.
+- **At the Rust hub switch:** hand the agents' stdio pipes to the new process (`SCM_RIGHTS` over a Unix socket, `DuplicateHandle` on Windows), so even running turns survive. Not in v3.0.
 
 ### 2.5 Crash recovery
 
@@ -1132,7 +1132,7 @@ New in v3:
 | `remote/hub.js` phones (`onPhone`, `handshake`, `sendPhone`, previews, sims) | `faustiand/src/phone/*` (legacy path §3.7.6; async deflate) |
 | `remote/client.js` (window side: start hub, `answer` kinds, pairing UI, status bar) | start: `faustian-hub-client::ensure_running`; `answer` kinds → hub ops (sessions now in the hub); pairing and status UI → app (topic 03) using `phone.*` ops |
 | `remote/agents.js` (tokens, grants, reach, replies) | `faustiand/src/mcp/tokens.js` + `ops/grants.js` (unchanged rules) |
-| `remote/peers.js`, `handshake.js`, `crypto.js`, `ws.js`, `mdns.js`, `methods/*`, `qr.js` | `faustiand/src/peers/*`, unchanged (Rust port P5) |
+| `remote/peers.js`, `handshake.js`, `crypto.js`, `ws.js`, `mdns.js`, `methods/*`, `qr.js` | `faustiand/src/peers/*`, unchanged (Rust port runs in parallel, proven by the oracle; one switch) |
 | `remote/projects.js`, `files.js`, `phonefiles.js`, `phonehistory.js` | `faustiand/src/{projects, phone}/*`; file reads no longer ask a window |
 | `remote/machines-window.js` | app UI (03) over `machines.*` ops |
 | `session.js` | `faustiand/src/sessions/session.js` + `transcript.js` + `journal.js` + `limits.js` |
@@ -1253,3 +1253,7 @@ Sizes: S ≤ 2 days, M 3–4 days, L 5 days. Bigger work is split. Phase P0 = sp
 | HUB-38 | Uyumluluk paketi: v2 Link istemcileri, telefon v1 vektörleri, WIRE 1 eşi | M | P1 | HUB-15 | The v2 CLI, a v2 phone (fake phone) and a v2 hub as peer all pass against faustiand in CI |
 | HUB-39 | Gözlem: hub.metrics, faustian hub doctor, yapılandırılmış log | S | P1 | HUB-12 | `hub doctor` finds a stale lock, wrong schema hash, missing sidecar, running v2 hub; metrics list per-client queue bytes |
 | HUB-40 | Sayfalama ölçümünü bench düzeneğine ekle (phone-open-1800) | S | P1 | HUB-17 | The scenario runs in 09's harness against v2 and v3 and records H-B1…H-B5 |
+| HUB-41 | Kâhin düzeneği `--hub=node|rust` | M | P0 | HUB-05 | Every v2 black-box hub test (≥ 29 files) runs unchanged against either hub; ~30 unit tests become Rust tests or golden files (crypto: `remote-vectors.json`); headless E2E and the CLI column join the suite |
+| HUB-42 | Rust hub iskeleti ve paralel port | L | P1 (off the critical path) | HUB-41, HUB-10 | `hub-*` crates start, take the lock and pass a growing share of the oracle; a forwarding table lists every op not yet in Rust; never shipped outside CI and a flag |
+| HUB-43 | Rust hub gölge çalışma | M | P1→P3 | HUB-42 | Behind a flag on the owner's machine the Rust hub mirrors the Node hub's inputs; every divergence is logged and turns into an oracle test |
+| HUB-44 | Hub geçiş kapısı | S | gate | HUB-43 | Oracle 100% on 3 OSes and headless Linux, empty forwarding table, H-B5 and memory budgets, 3 consecutive Preview releases in shadow with zero regressions → one switch |
