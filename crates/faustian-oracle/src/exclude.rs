@@ -1,6 +1,7 @@
-//! The precaution list of `oracle discover` (testing/oracle/discover-exclude.json): v2 test files
+//! The launch guard of `oracle discover` (testing/oracle/discover-exclude.json): v2 test files
 //! that touch an app-launching path are never run by discovery. It is not verified that they start
-//! the real app, nor fully verified that they don't; the real safety is the scratch HOME (sandbox.rs). Discovery refuses to start
+//! the real app, nor fully verified that they don't. A scratch HOME does not stop a launch (macOS
+//! `open` ignores HOME); it protects data only. For `oracle run` the guard is the launch stub. Discovery refuses to start
 //! unless that list is loaded, every entry has a reason and names a file in the v2 tree.
 
 use serde::Deserialize;

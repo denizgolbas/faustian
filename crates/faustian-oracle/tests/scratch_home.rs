@@ -14,7 +14,7 @@ const realTmp = process.env.ORACLE_TEST_REAL_TMP;
 const home = os.homedir();
 const ok = home !== realHome && !realHome.startsWith(home + '/') && os.tmpdir() !== realTmp && process.env.USERPROFILE === home;
 console.log(ok ? 'PASS a scratch home' : `FAIL the real home: ${home} ${os.tmpdir()}`);
-console.log(process.env.FAUSTIAN_LAUNCH === '' && !process.env.FAUSTIAN_LAUNCH_COMMAND ? 'PASS launching is off' : 'FAIL launching is on');
+console.log(process.env.FAUSTIAN_LAUNCH === '' && (process.env.FAUSTIAN_LAUNCH_COMMAND || '').includes('launch-stub.js') && !process.env.FAUSTIAN_EDITOR ? 'PASS launching goes to the stub' : 'FAIL launching can reach the app');
 "#;
 
 #[test]
@@ -37,7 +37,8 @@ fn a_test_never_sees_the_real_home() {
         &[
             ("ORACLE_TEST_REAL_HOME", real_home.as_str()),
             ("ORACLE_TEST_REAL_TMP", real_tmp.as_str()),
-            ("FAUSTIAN_LAUNCH_COMMAND", "should-be-removed"),
+            ("FAUSTIAN_LAUNCH_COMMAND", "should-be-replaced"),
+            ("FAUSTIAN_EDITOR", "should-be-removed"),
         ],
     );
     let f = &r.files[0];

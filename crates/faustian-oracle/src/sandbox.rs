@@ -1,6 +1,12 @@
 //! Every v2 test file runs in its own scratch home: `HOME`, `USERPROFILE`, the temp folder and the
-//! per-user config folders all point into a fresh folder, never at the user's real ones. The
-//! oracle refuses to run a file when that would not hold.
+//! per-user config folders all point into a fresh folder. The oracle refuses to run a file when
+//! that would not hold. The scratch home protects data (the real `~/.faustian`), not the screen:
+//! macOS `open -b …` ignores `HOME`. What keeps the app from opening is the launch stub below
+//! (for `run`) and discover's exclusion list (testing/oracle/discover-exclude.json).
+//!
+//! Known exception, read only: v2's `devices/env.js` `realHome()` reads the account database
+//! (`os.userInfo().homedir`) for the Android SDK and `~/.expo`, and `shellEnv()` runs the login
+//! shell. No path to the real `~/.faustian` was found.
 //!
 //! The base is short on Unix (`/tmp/fo-<pid>`): v2's tests put Unix sockets under the temp folder
 //! and macOS allows 104 bytes for a socket path.
@@ -71,9 +77,12 @@ impl Sandbox {
         Ok(Sandbox { root, home, tmp })
     }
 
-    /// Points the command's home, temp and per-user folders into the sandbox, and switches off
-    /// launching Faustian (as acceptance/tools/v2-pass-names.mjs does).
-    pub fn apply(&self, cmd: &mut Command) {
+    /// Points the command's home, temp and per-user folders into the sandbox, and makes launching
+    /// Faustian fail loudly: `FAUSTIAN_LAUNCH_COMMAND` is set to `launch_command` (the oracle stub,
+    /// see `launch_command`), which v2's CLI runs instead of `open -b …` or the editor. A test that
+    /// sets its own `FAUSTIAN_LAUNCH_COMMAND` for its child overrides it. `FAUSTIAN_EDITOR` (the
+    /// Linux launcher) is removed.
+    pub fn apply(&self, cmd: &mut Command, launch_command: &str) {
         let h = &self.home;
         cmd.env("HOME", h)
             .env("USERPROFILE", h)
@@ -87,13 +96,26 @@ impl Sandbox {
             .env("APPDATA", h.join("AppData").join("Roaming"))
             .env("LOCALAPPDATA", h.join("AppData").join("Local"))
             .env("FAUSTIAN_LAUNCH", "")
-            .env_remove("FAUSTIAN_LAUNCH_COMMAND")
+            .env("FAUSTIAN_LAUNCH_COMMAND", launch_command)
+            .env_remove("FAUSTIAN_EDITOR")
             .env_remove("XDG_RUNTIME_DIR");
     }
 
     pub fn remove(&self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// The shell command line of the launch stub: `"<node>" "<stub>" "<log>"`. v2's CLI runs it with
+/// `/bin/sh -c` (Unix) or `cmd /d /s /c` (Windows) and appends its own arguments.
+pub fn launch_command(node: &str, stub: &Path, log: &Path) -> String {
+    let fwd = |p: &Path| {
+        std::path::absolute(p)
+            .unwrap_or_else(|_| p.to_path_buf())
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    format!("\"{}\" \"{}\" \"{}\"", node, fwd(stub), fwd(log))
 }
 
 #[cfg(test)]

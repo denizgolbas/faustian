@@ -155,8 +155,9 @@ fn discover(a: &Args) -> ExitCode {
         Ok(v) => v,
         Err(e) => return fail(2, e),
     };
-    // The precaution list: files that touch an app-launching path are never run here (not
-    // verified that they start the real app, nor fully that they don't). Safety is the scratch HOME.
+    // The launch guard: files that touch an app-launching path are never run here (not verified
+    // that they start the real app, nor fully that they don't). The scratch HOME protects data,
+    // not the screen; the launch stub (sandbox.rs) also applies.
     let guard = match faustian_oracle::exclude::load(
         &a.path(
             "exclude",

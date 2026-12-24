@@ -140,6 +140,9 @@ pub struct Evidence {
     /// What a test asked of its hub that this hub cannot do (a `--require` for a non-Node hub).
     #[serde(default)]
     pub not_equivalent: Vec<String>,
+    /// Calls of the oracle's launch stub: the test tried to start Faustian (red in every lane).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launched: Vec<String>,
 }
 
 impl Evidence {
@@ -156,6 +159,9 @@ impl Evidence {
     /// Every start must be redirected, at least one start made, and every answer (at least one)
     /// must name the chosen hub. A start that got no answer is no proof either way and is red too.
     pub fn verdict(&self, expect_build: &str) -> Option<String> {
+        if let Some(l) = self.launch_verdict() {
+            return Some(l);
+        }
         if !self.unredirected.is_empty() {
             return Some(format!(
                 "hub started without the oracle: {}",
@@ -216,6 +222,18 @@ impl Evidence {
     }
 }
 
+impl Evidence {
+    /// Red in every lane (v2 and discover too): the test ran the launch command.
+    pub fn launch_verdict(&self) -> Option<String> {
+        (!self.launched.is_empty()).then(|| {
+            format!(
+                "tried to launch the app: {} (the oracle stub ran instead)",
+                self.launched.join(", ")
+            )
+        })
+    }
+}
+
 /// Reads the preload log (all lines belong to the file being run).
 pub fn evidence(log: &str) -> Evidence {
     let mut e = Evidence::default();
@@ -234,6 +252,10 @@ pub fn evidence(log: &str) -> Evidence {
             Some("noanswer") => e.noanswer += 1,
             Some("notequivalent") => {
                 e.not_equivalent
+                    .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
+            }
+            Some("launch") => {
+                e.launched
                     .push([a, b].into_iter().flatten().collect::<Vec<_>>().join(" "));
             }
             Some("unredirected") => {
@@ -285,7 +307,11 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         .env_remove("FAUSTIAN_ORACLE_TEST")
         .env_remove("HUB_NODE")
         .stdin(Stdio::null());
-    sandbox.apply(&mut cmd);
+    let stub = o.preload.with_file_name("launch-stub.js");
+    sandbox.apply(
+        &mut cmd,
+        &crate::sandbox::launch_command(&o.node, &stub, &log),
+    );
     match (&o.hub_bin, o.hub) {
         (Some(bin), Hub::Node | Hub::Rust) => {
             cmd.env("FAUSTIAN_ORACLE_HUB", bin)
@@ -323,11 +349,12 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         note = Some("no summary line from test/run.js".into());
     }
     let proof = if o.hub == Hub::V2 {
-        None
+        ev.launch_verdict()
     } else {
         ev.verdict(&o.expect_build)
     };
     let redirected = proof.is_none();
+    let launched = !ev.launched.is_empty();
     if let Some(p) = proof {
         note = Some(match note {
             Some(n) => format!("{n}; {p}"),
@@ -335,6 +362,7 @@ fn run_one(o: &RunOpts, file: &str) -> FileResult {
         });
     }
     let status = match (ok && redirected, o.hub) {
+        _ if launched => Status::Red,
         (true, _) => Status::Green,
         (false, Hub::Rust) => Status::Transit,
         (false, _) => Status::Red,

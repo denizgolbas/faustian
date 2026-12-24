@@ -46,12 +46,19 @@ target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi
 `run` ve `discover` her test dosyasını kendi geçici evinde koşar (`crates/faustian-oracle/src/sandbox.rs`). Geçici ev Unix'te `/tmp/fo-<pid>/<dosya>` altındadır; macOS'ta soket yolları 104 baytı aşmasın diye kısa tutulur. Ayarlananlar:
 - `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP` ve `TMP`;
 - `XDG_*` klasörleri, `APPDATA` ve `LOCALAPPDATA`;
-- `FAUSTIAN_LAUNCH=''`; `FAUSTIAN_LAUNCH_COMMAND` ve `XDG_RUNTIME_DIR` kaldırılır.
+- `FAUSTIAN_LAUNCH=''`; `FAUSTIAN_EDITOR` ve `XDG_RUNTIME_DIR` kaldırılır;
+- `FAUSTIAN_LAUNCH_COMMAND` kâhinin başlatma taklidine (`testing/oracle/launch-stub.js`) ayarlanır.
 
 Geçici ev gerçek evin kendisi, ya da gerçek evi içeren bir klasör olursa kâhin o dosyayı koşmayı reddeder. `tests/scratch_home.rs`, düzeltme yokken kırmızı veren testtir.
 
+**Geçici ev veriyi korur, ekranı değil.** macOS'ta v2 uygulamayı `open -b dev.faustian.editor` ya da `/usr/bin/open` ile açar; ikisi de `HOME`'a bakmaz. Ekranı koruyan şunlardır:
+- `run` için başlatma taklidi: v2'nin CLI'ı `--launch` istendiğinde `FAUSTIAN_LAUNCH_COMMAND`'ı çalıştırır. Kâhin bunu, hiçbir şey başlatmayan, çağrıyı günlüğe yazan ve 97 ile çıkan taklide ayarlar. Dosya "tried to launch the app" notuyla kırmızı olur (her şeritte, v2 dahil). Kendi başlatma komutunu veren test (`cli.test.js:249`) bunu kendi çocuğu için ezer. `tests/launch_stub.rs` sahte bir çocukla sınar; gerçek komut hiç çalışmaz.
+- `discover` için aşağıdaki dışlama listesi.
+
+Bilinen istisna (yalnız okuma): v2'nin `devices/env.js` `realHome()` işlevi Android SDK ve `~/.expo` için hesap veritabanındaki evi (`os.userInfo().homedir`) okur; `shellEnv()` giriş kabuğunu çalıştırır. Gerçek `~/.faustian`'a giden bir yol bulunmadı.
+
 `discover`, `testing/oracle/discover-exclude.json` başlatma korumasını yüklemeden çalışmaz:
-- Asıl güvence geçici HOME ve gerçek evi reddetmektir (yukarıda). Ek olarak ihtiyaten üç dosya hiç koşulmaz: `cli.test.js`, `device-shims.test.js`, `mac-update.test.js`. Gerekçe: uygulama başlatan bir yola dokunuyorlar; gerçek uygulamayı başlattıkları doğrulanmadı, başlatmadıkları da tam doğrulanmadı.
+- Bu liste `discover`'ın uygulamayı ya da pencereyi açmaya karşı korumasıdır; geçici HOME bunu durdurmaz. Üç dosya hiç koşulmaz: `cli.test.js`, `device-shims.test.js`, `mac-update.test.js`. Gerekçe: uygulama başlatan bir yola dokunuyorlar; gerçek uygulamayı başlattıkları doğrulanmadı, başlatmadıkları da tam doğrulanmadı.
 - Hub'ı başlattığı okunarak bilinen `cli.test.js` kümeye koşulmadan girer.
 - Liste boşsa, bir girdinin gerekçesi yoksa ya da girdi v2 ağacında olmayan bir dosyayı anıyorsa `discover` reddeder.
 - Bir dosya hub'ını başlatamadan düşerse `manifest.json` değişmez; sonuç `manifest.json.new` dosyasına yazılır.
