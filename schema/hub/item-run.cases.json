@@ -1,0 +1,1723 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "RUN-1 item fields go to start_agent",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "t1",
+          "model": "opus",
+          "effort": "high",
+          "mode": "auto",
+          "account": "claude-ravenbord"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "opus",
+          "effort": "high",
+          "mode": "auto",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 v2 keeps the fields in extra",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "t2",
+          "extra": {
+            "model": "opus",
+            "effort": "high",
+            "mode": "auto",
+            "account": "claude-ravenbord"
+          }
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "opus",
+          "effort": "high",
+          "mode": "auto",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 no fields: project default",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "t3"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "mode": "default",
+          "account": "claude-altay-ea-claude"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 no fields, no project account: refused",
+      "kind": "start",
+      "input": {
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "project": {
+          "group": "Faustian"
+        },
+        "item": {
+          "id": "t4"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "",
+            "allowed": [
+              "claude-altay-ea-claude",
+              "claude-ravenbord",
+              "claude-full"
+            ],
+            "message": "account is missing: which account? give account on the item or account when starting; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+          }
+        ],
+        "message": "account is missing: which account? give account on the item or account when starting; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+      }
+    },
+    {
+      "name": "RUN-1 the account the item last used",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "lastAccount": "claude-ravenbord",
+        "item": {
+          "id": "t5"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "mode": "default",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 an explicit account wins over the item",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "args": {
+          "account": "claude-altay-ea-claude"
+        },
+        "item": {
+          "id": "t6",
+          "account": "claude-ravenbord",
+          "model": "sonnet"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "sonnet",
+          "mode": "default",
+          "account": "claude-altay-ea-claude"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 account by label",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "t7",
+          "account": "ravenbord"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "mode": "default",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 full Claude model id",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "t8",
+          "model": "claude-opus-5-5",
+          "effort": "max"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "claude-opus-5-5",
+          "effort": "max",
+          "mode": "default",
+          "account": "claude-altay-ea-claude"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-1 DeepSeek item",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "t9",
+          "tool": "deepseek",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "effort": "default",
+          "mode": "plan",
+          "account": "deepseek-retrocket"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "deepseek",
+          "model": "opencode/deepseek-v4.1-flash-free",
+          "effort": "default",
+          "mode": "plan",
+          "account": "deepseek-retrocket"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-2 review uses reviewModel and reviewAccount",
+      "kind": "review",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "r1",
+          "model": "sonnet",
+          "account": "claude-altay-ea-claude",
+          "effort": "high",
+          "mode": "auto",
+          "reviewModel": "opus",
+          "reviewAccount": "claude-ravenbord"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "opus",
+          "mode": "default",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-2 review of a DeepSeek item by a Claude account",
+      "kind": "review",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "r2",
+          "tool": "deepseek",
+          "account": "deepseek-retrocket",
+          "reviewModel": "opus",
+          "reviewAccount": "claude-ravenbord"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "opus",
+          "mode": "default",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "RUN-2 review without reviewAccount: refused",
+      "kind": "review",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "r3",
+          "reviewModel": "opus"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "reviewAccount",
+            "value": "",
+            "allowed": [
+              "claude-altay-ea-claude",
+              "claude-ravenbord",
+              "claude-full"
+            ],
+            "message": "reviewAccount is missing: which account? give reviewAccount on the item or account when starting; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+          }
+        ],
+        "message": "reviewAccount is missing: which account? give reviewAccount on the item or account when starting; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+      }
+    },
+    {
+      "name": "RUN-2 reviewer same as writer: warned",
+      "kind": "review",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "r4",
+          "model": "opus",
+          "account": "claude-ravenbord",
+          "reviewModel": "opus",
+          "reviewAccount": "claude-ravenbord"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "opus",
+          "mode": "default",
+          "account": "claude-ravenbord"
+        },
+        "warnings": [
+          {
+            "field": "reviewAccount",
+            "value": "claude-ravenbord",
+            "message": "the reviewer runs with the same model and account as the writer"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RUN-3 DeepSeek item with model opus and effort xhigh",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d1",
+          "tool": "deepseek",
+          "model": "opus",
+          "effort": "xhigh",
+          "account": "deepseek-retrocket"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "model",
+            "value": "opus",
+            "allowed": [
+              "opencode/deepseek-v4.1-flash-free"
+            ],
+            "message": "model \"opus\" does not fit the tool deepseek: use opencode/deepseek-v4.1-flash-free, or another opencode/… or deepseek/… model id"
+          },
+          {
+            "field": "effort",
+            "value": "xhigh",
+            "allowed": [
+              "low",
+              "high",
+              "max",
+              "default"
+            ],
+            "message": "effort \"xhigh\" does not fit the tool deepseek: use low, high, max, default"
+          }
+        ],
+        "message": "model \"opus\" does not fit the tool deepseek: use opencode/deepseek-v4.1-flash-free, or another opencode/… or deepseek/… model id. effort \"xhigh\" does not fit the tool deepseek: use low, high, max, default"
+      }
+    },
+    {
+      "name": "RUN-3 account of the Orbitmice group",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d2",
+          "account": "claude-orbitmice"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "claude-orbitmice",
+            "allowed": [
+              "claude-altay-ea-claude",
+              "claude-ravenbord",
+              "claude-full"
+            ],
+            "message": "account \"claude-orbitmice\" is in the group \"Orbitmice\", the project is in the group \"Faustian\"; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+          }
+        ],
+        "message": "account \"claude-orbitmice\" is in the group \"Orbitmice\", the project is in the group \"Faustian\"; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+      }
+    },
+    {
+      "name": "RUN-3 all at once: DeepSeek, opus, xhigh, Orbitmice",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d3",
+          "tool": "deepseek",
+          "model": "opus",
+          "effort": "xhigh",
+          "account": "deepseek-orbitmice"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "model",
+            "value": "opus",
+            "allowed": [
+              "opencode/deepseek-v4.1-flash-free"
+            ],
+            "message": "model \"opus\" does not fit the tool deepseek: use opencode/deepseek-v4.1-flash-free, or another opencode/… or deepseek/… model id"
+          },
+          {
+            "field": "effort",
+            "value": "xhigh",
+            "allowed": [
+              "low",
+              "high",
+              "max",
+              "default"
+            ],
+            "message": "effort \"xhigh\" does not fit the tool deepseek: use low, high, max, default"
+          },
+          {
+            "field": "account",
+            "value": "deepseek-orbitmice",
+            "allowed": [
+              "deepseek-retrocket"
+            ],
+            "message": "account \"deepseek-orbitmice\" is in the group \"Orbitmice\", the project is in the group \"Faustian\"; accounts allowed: deepseek-retrocket"
+          }
+        ],
+        "message": "model \"opus\" does not fit the tool deepseek: use opencode/deepseek-v4.1-flash-free, or another opencode/… or deepseek/… model id. effort \"xhigh\" does not fit the tool deepseek: use low, high, max, default. account \"deepseek-orbitmice\" is in the group \"Orbitmice\", the project is in the group \"Faustian\"; accounts allowed: deepseek-retrocket"
+      }
+    },
+    {
+      "name": "RUN-3 Claude account for a DeepSeek item",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d4",
+          "tool": "deepseek",
+          "account": "claude-ravenbord"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "claude-ravenbord",
+            "allowed": [
+              "deepseek-retrocket"
+            ],
+            "message": "account \"claude-ravenbord\" is a claude account, the tool is deepseek; accounts allowed: deepseek-retrocket"
+          }
+        ],
+        "message": "account \"claude-ravenbord\" is a claude account, the tool is deepseek; accounts allowed: deepseek-retrocket"
+      }
+    },
+    {
+      "name": "RUN-3 mode that does not fit the tool",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d5",
+          "tool": "deepseek",
+          "mode": "auto",
+          "account": "deepseek-retrocket"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "mode",
+            "value": "auto",
+            "allowed": [
+              "build",
+              "plan"
+            ],
+            "message": "mode \"auto\" does not fit the tool deepseek: use build, plan"
+          }
+        ],
+        "message": "mode \"auto\" does not fit the tool deepseek: use build, plan"
+      }
+    },
+    {
+      "name": "RUN-3 unknown tool",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d6",
+          "tool": "codex"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "tool",
+            "value": "codex",
+            "allowed": [
+              "claude",
+              "deepseek"
+            ],
+            "message": "tool \"codex\" is not known: use claude, deepseek"
+          }
+        ],
+        "message": "tool \"codex\" is not known: use claude, deepseek"
+      }
+    },
+    {
+      "name": "RUN-3 unknown account",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "d7",
+          "account": "nobody"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "nobody",
+            "allowed": [
+              "claude-altay-ea-claude",
+              "claude-ravenbord",
+              "claude-full"
+            ],
+            "message": "account \"nobody\" is not an account set up in Faustian; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+          }
+        ],
+        "message": "account \"nobody\" is not an account set up in Faustian; accounts allowed: claude-altay-ea-claude, claude-ravenbord, claude-full"
+      }
+    },
+    {
+      "name": "RUN-3 bypassPermissions: default mode and a warning",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "b1",
+          "model": "opus",
+          "mode": "bypassPermissions"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "model": "opus",
+          "mode": "default",
+          "account": "claude-altay-ea-claude"
+        },
+        "warnings": [
+          {
+            "field": "mode",
+            "value": "bypassPermissions",
+            "message": "mode \"bypassPermissions\" is never taken from an item; started in default mode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RUN-3 bypassPermissions on DeepSeek: build",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "b2",
+          "tool": "deepseek",
+          "mode": "bypassPermissions",
+          "account": "deepseek-retrocket"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "deepseek",
+          "mode": "build",
+          "account": "deepseek-retrocket"
+        },
+        "warnings": [
+          {
+            "field": "mode",
+            "value": "bypassPermissions",
+            "message": "mode \"bypassPermissions\" is never taken from an item; started in build mode"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RUN-3 bypassPermissions as project default is not used",
+      "kind": "start",
+      "input": {
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-ravenbord",
+            "mode": "bypassPermissions"
+          }
+        },
+        "item": {
+          "id": "b3"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "mode": "default",
+          "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "Limit full: refused, no other account",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "Faustian",
+          "defaults": {
+            "account": "claude-altay-ea-claude"
+          }
+        },
+        "accounts": [
+          {
+            "id": "claude-altay-ea-claude",
+            "label": "Altay EA Claude",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-ravenbord",
+            "label": "ravenbord",
+            "tool": "claude",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-full",
+            "label": "Full Claude",
+            "tool": "claude",
+            "group": "Faustian",
+            "limitFull": true,
+            "resetsAt": "2026-12-24T18:00:00Z"
+          },
+          {
+            "id": "deepseek-retrocket",
+            "label": "retrocket",
+            "tool": "deepseek",
+            "group": "Faustian"
+          },
+          {
+            "id": "claude-orbitmice",
+            "label": "Orbitmice Claude",
+            "tool": "claude",
+            "group": "Orbitmice"
+          },
+          {
+            "id": "deepseek-orbitmice",
+            "label": "Orbitmice DeepSeek",
+            "tool": "deepseek",
+            "group": "Orbitmice"
+          }
+        ],
+        "item": {
+          "id": "l1",
+          "account": "claude-full",
+          "model": "opus"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "claude-full",
+            "allowed": [
+              "claude-altay-ea-claude",
+              "claude-ravenbord"
+            ],
+            "message": "account \"claude-full\" has reached its usage limit until 2026-12-24T18:00:00Z; Faustian does not move to another account by itself, give another account to start now; accounts allowed: claude-altay-ea-claude, claude-ravenbord"
+          }
+        ],
+        "message": "account \"claude-full\" has reached its usage limit until 2026-12-24T18:00:00Z; Faustian does not move to another account by itself, give another account to start now; accounts allowed: claude-altay-ea-claude, claude-ravenbord"
+      }
+    }
+  ]
+}

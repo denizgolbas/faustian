@@ -1,0 +1,23 @@
+{
+  "$comment": "Item runner contract (7yk7kf). The single source of the values an item may carry to start its agent. The JS hub (hub/item-run) and the Rust crate (crates/faustian-item-run) both read this file; schema/hub/item-run.cases.json is the golden file both must reproduce.",
+  "version": 1,
+  "fields": ["tool", "model", "effort", "mode", "account", "reviewModel", "reviewAccount"],
+  "neverFromItem": { "mode": ["bypassPermissions"] },
+  "projectDefaults": { "tool": "claude", "mode": { "claude": "default", "deepseek": "build" } },
+  "tools": {
+    "claude": {
+      "models": ["fable", "opus", "sonnet", "haiku"],
+      "modelPattern": "^claude-[a-z0-9][a-z0-9.-]*$",
+      "modelPatternHint": "a full id such as claude-opus-5-5",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "modes": ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
+    },
+    "deepseek": {
+      "models": ["opencode/deepseek-v4.1-flash-free"],
+      "modelPattern": "^(opencode|deepseek)/[a-z0-9][a-z0-9.-]*$",
+      "modelPatternHint": "another opencode/… or deepseek/… model id",
+      "efforts": ["low", "high", "max", "default"],
+      "modes": ["build", "plan"]
+    }
+  }
+}
