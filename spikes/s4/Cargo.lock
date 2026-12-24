@@ -414,6 +414,7 @@ name = "kod_select"
 version = "0.0.0"
 dependencies = [
  "kod_text",
+ "proptest",
 ]
 
 [[package]]
