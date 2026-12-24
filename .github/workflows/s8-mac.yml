@@ -1,0 +1,160 @@
+name: s8-mac
+
+# S8 spike (y92dkr): the macOS half (08-deep §3.4, §3.5).
+# Every pool builds BOTH Mac targets, signs, (notarizes when the owner's key is there), smoke
+# tests, then tries to claim the upload. Exactly one pool wins; the others end green as
+# "superseded". A second lane proves the Linux fallback: the unsigned .app is signed with
+# rcodesign on ubuntu-latest and checked back on a Mac.
+#
+# Token scope: read-only by default; only each pool's `claim` job may write (s8-mac-pool.yml).
+# Secrets are NOT passed in from here and are not repository secrets: they are environment
+# secrets of the GitHub environment `release`, read only by the jobs that declare
+# `environment: release` (the pool's `sign` and `claim`, and `rcodesign` below). All are
+# optional; without the Apple ones the run uses ad hoc / self-signed material and says so:
+#   S8_TEST_FEED_KEY                               throwaway test feed key
+#   MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD         Developer ID Application certificate
+#   APPLE_API_KEY_P8_BASE64, APPLE_API_KEY_ID, APPLE_API_ISSUER   App Store Connect API key
+# These names are deliberately NOT the ones the product's release workflow uses, so the spike
+# cannot pick up real signing material by accident.
+# Variable S8_SELF_POOL=1 adds the self-hosted pool ([self-hosted, macOS, ARM64, release]).
+on:
+  push:
+    tags: ["s8-v*"]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "tag of an open draft release", required: true }
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/y92dkr
+
+jobs:
+  arm64:
+    permissions:
+      contents: write   # the ceiling for the pool; only its `claim` job takes it
+    uses: ./.github/workflows/s8-mac-pool.yml
+    with:
+      pool: arm64
+      runner: '"macos-15"'
+      tag: ${{ inputs.tag || github.ref_name }}
+
+  intel:
+    permissions:
+      contents: write
+    uses: ./.github/workflows/s8-mac-pool.yml
+    with:
+      pool: intel
+      runner: '"macos-15-intel"'
+      tag: ${{ inputs.tag || github.ref_name }}
+
+  self:
+    if: vars.S8_SELF_POOL == '1'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/s8-mac-pool.yml
+    with:
+      pool: self
+      runner: '["self-hosted", "macOS", "ARM64", "release"]'
+      tag: ${{ inputs.tag || github.ref_name }}
+
+  # REL-0.2: sign (and notarize, when the key is there) on Linux with rcodesign.
+  rcodesign:
+    name: rcodesign on Linux
+    needs: [arm64, intel]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Signing material lives only in the `release` environment (required reviewers, tag rule).
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      can_notarize: ${{ steps.keys.outputs.can_notarize }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: s8-mac-unsigned-*
+          path: spikes/y92dkr/in
+      - name: rcodesign 0.29.0 (pinned by sha256)
+        run: |
+          v=0.29.0; f="apple-codesign-$v-x86_64-unknown-linux-musl.tar.gz"
+          curl -sSfL -o "$f" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$v/$f"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  $f" | sha256sum -c -
+          tar -xzf "$f" --strip-components 1 -C "$RUNNER_TEMP" "apple-codesign-$v-x86_64-unknown-linux-musl/rcodesign"
+          "$RUNNER_TEMP/rcodesign" --version
+      - name: Sign, notarize and staple on Linux
+        id: keys
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          src=$(ls in/*/mac-unsigned.tgz | head -n 1)
+          [ -n "$src" ] || { echo "no unsigned app from any Mac pool"; exit 1; }
+          echo "unsigned app from: $src"
+          mkdir -p work && tar -C work -xzf "$src"
+          ci/rcodesign.sh "$RUNNER_TEMP/rcodesign" work
+          tar -C work -czf mac-rcodesign.tgz .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: s8-mac-rcodesign
+          path: spikes/y92dkr/mac-rcodesign.tgz
+
+  rcodesign-verify:
+    name: check the Linux-signed app on a Mac
+    needs: rcodesign
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      S8_EXPECT_GATEKEEPER: ${{ needs.rcodesign.outputs.can_notarize }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: s8-mac-rcodesign
+          path: spikes/y92dkr/in
+      - run: |
+          mkdir work && tar -C work -xzf in/mac-rcodesign.tgz
+          for arch in arm64 x64; do
+            app="work/darwin-$arch/S8Hello.app"
+            echo "::group::codesign -dvvv darwin-$arch"
+            codesign -dvvv --entitlements - "$app" 2>&1 || true
+            echo "::endgroup::"
+            ditto -c -k --keepParent "$app" "work/s8-$arch.zip"
+            ci/smoke/mac.sh "work/s8-$arch.zip" "${TAG#s8-v}" | tee -a work/result.txt
+          done
+          { echo "### rcodesign (signed on Linux), checked on macOS"; echo '```'; grep -E "^(gatekeeper|PASS|FAIL|SKIP)" work/result.txt; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+
+  times:
+    if: always()
+    needs: [arm64, intel, rcodesign-verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          { echo "### Queue and run time per job"; ci/times.sh "$GITHUB_RUN_ID"; } >>"$GITHUB_STEP_SUMMARY"

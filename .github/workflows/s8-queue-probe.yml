@@ -1,0 +1,23 @@
+name: s8-queue-probe
+
+# S8 spike (y92dkr), REL-0.7: how long does each runner pool make a release wait? Every job
+# only says hello; ci/times.sh reads created_at/started_at of the jobs afterwards. One tag
+# `s8-q-<n>` is one sample per pool, without paying for a build.
+on:
+  push:
+    tags: ["s8-q-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+    steps:
+      - run: echo "runner up"
