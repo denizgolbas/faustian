@@ -137,3 +137,7 @@ Sahip: "Her limit kullanıcı tarafından her yerde ayarlanabilir ve MCP'den Fau
   - Güvenlik limitlerinde (eşleme, süre dolması, otomatik onay, dosya erişimi, çökme raporu gönderimi) her zaman kart gerekir.
 - **Geri alınabilir.** Her değişiklik limit geçmişine yazılır ve geri alınabilir.
 - **Madde:** `0zx3k0`.
+
+## G0 kararı: başla (24 Aralık 2026)
+
+Sahip, v3'ün bugün, Faustian v2 beta.22 yayınlandıktan hemen sonra başlamasına karar verdi. P0 maddeleri o anda taslaktan çıkarılıp ajanlara verilir (plan/15'teki atamalarla). Takvim, ilk günün ölçülen ajan hızıyla yeniden hesaplanır.
