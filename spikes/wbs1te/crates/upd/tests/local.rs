@@ -211,7 +211,7 @@ async fn plain_download() {
     let want = srv.data.lock().unwrap().clone();
     let d = dest("plain");
     let r = run(&url, sha(&want), d.clone(), opts()).await;
-    assert_eq!(std::fs::read(r.result.unwrap()).unwrap(), want);
+    assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
     assert_eq!(r.last().phase, Phase::Staged);
     assert_eq!(r.last().received, SIZE as u64);
     assert!(!d.with_extension("bin.part").exists() && !d.with_extension("bin.part.json").exists());
@@ -234,7 +234,7 @@ async fn cut_connection_resumes_inside_the_chunk() {
     .await;
     let want = srv.data.lock().unwrap().clone();
     let r = run(&url, sha(&want), dest("cut"), opts()).await;
-    assert_eq!(std::fs::read(r.result.unwrap()).unwrap(), want);
+    assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
     assert!(!r.retries().is_empty());
     // Lost bytes: what was received beyond the file's size. The bound is one chunk.
     let lost = r.last().received - SIZE as u64;
@@ -252,7 +252,7 @@ async fn stall_triggers_a_retry() {
     let want = srv.data.lock().unwrap().clone();
     let t = std::time::Instant::now();
     let r = run(&url, sha(&want), dest("stall"), opts()).await;
-    assert_eq!(std::fs::read(r.result.unwrap()).unwrap(), want);
+    assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
     assert!(r.retries().iter().any(|x| x.starts_with("stall")), "{:?}", r.retries());
     // The retry came from the 300 ms stall timer, not from waiting out the 5 s pause.
     assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
@@ -325,7 +325,7 @@ async fn killed_run_resumes_from_the_journal() {
             None
         }
     });
-    assert_eq!(std::fs::read(r.result.unwrap()).unwrap(), want);
+    assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
     let resumed = resumed.unwrap();
     assert!(resumed >= SIZE as u64 / 2 - 2 * CHUNK, "resumed {resumed}");
     // Across both runs, at most the chunks in flight were fetched twice.
@@ -342,7 +342,7 @@ async fn changed_etag_restarts_the_file() {
     .await;
     let want = noise(SIZE, 99); // the content after the swap
     let r = run(&url, sha(&want), dest("etag"), opts()).await;
-    assert_eq!(std::fs::read(r.result.unwrap()).unwrap(), want);
+    assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
     assert!(r.events.iter().any(|e| matches!(e, Event::Restart { .. })));
     assert_eq!(*srv.etag.lock().unwrap(), "\"v2\"");
 }
@@ -356,7 +356,7 @@ async fn server_without_range_falls_back_to_one_stream() {
     .await;
     let want = srv.data.lock().unwrap().clone();
     let r = run(&url, sha(&want), dest("norange"), opts()).await;
-    assert_eq!(std::fs::read(r.result.unwrap()).unwrap(), want);
+    assert_eq!(std::fs::read(r.result.as_ref().unwrap()).unwrap(), want);
     assert!(r.events.iter().any(|e| matches!(e, Event::SingleStream)));
 }
 

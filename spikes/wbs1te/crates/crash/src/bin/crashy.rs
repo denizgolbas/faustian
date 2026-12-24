@@ -41,8 +41,10 @@ fn main() -> anyhow::Result<()> {
         version: "3.0.0-spike".into(),
         ..Default::default()
     };
-    meta.probes.insert("crash_site".into(), crash_site as usize as u64);
-    meta.probes.insert("hang_site".into(), hang_site as usize as u64);
+    meta.probes
+        .insert("crash_site".into(), crash_site as *const () as usize as u64);
+    meta.probes
+        .insert("hang_site".into(), hang_site as *const () as usize as u64);
     let capture = Arc::new(wbs_crash::install(&dir, meta)?);
 
     // Something home-shaped on the stack of the crashing thread, as a real app would have.

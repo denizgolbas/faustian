@@ -118,7 +118,7 @@ fn scrub_user_dirs(s: &str) -> String {
 }
 
 fn is_word_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '=' | '.')
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '.')
 }
 
 fn is_token(word: &str) -> bool {

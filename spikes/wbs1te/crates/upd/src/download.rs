@@ -416,6 +416,11 @@ fn backoff(opts: &Options, attempt: u32) -> Duration {
 }
 
 /// rustls needs one process-wide crypto provider; this picks `ring`. Safe to call many times.
+///
+/// rustls 0.23.49 marks the `ring` provider deprecated (no post-quantum key exchange). Its
+/// replacement, `aws-lc-rs`, brings the OpenSSL licence, which is not on the allow-list
+/// (`deny.toml`), so the spike stays on `ring` and the report lists this as an open decision.
+#[allow(deprecated)]
 pub fn init_tls() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
