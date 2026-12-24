@@ -16,7 +16,12 @@ rc=0
 dbus-run-session -- bash -s "$bin" "$out" "$here" <<'INNER' || rc=$?
 set -euo pipefail
 bin="$1"; out="$2"; here="$3"
-launcher=$(ls /usr/libexec/at-spi-bus-launcher /usr/lib/at-spi2-core/at-spi-bus-launcher 2>/dev/null | head -1)
+launcher=""
+for c in /usr/libexec/at-spi-bus-launcher /usr/lib/at-spi2-core/at-spi-bus-launcher; do
+  [ -x "$c" ] && { launcher="$c"; break; }
+done
+[ -n "$launcher" ] || { echo "no at-spi-bus-launcher" >&2; exit 1; }
+echo "at-spi bus launcher: $launcher"
 "$launcher" --launch-immediately >"$out/at-spi-bus.log" 2>&1 &
 for _ in $(seq 1 50); do
   gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
@@ -29,6 +34,7 @@ gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
 gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
   --method org.freedesktop.DBus.Properties.Get org.a11y.Status IsEnabled | tee "$out/is-enabled.txt"
 
+echo "starting probe window"
 "$bin" --exit-after-ms 90000 --dump-tree "$out/gpui-tree.json" >"$out/app.jsonl" 2>"$out/app-stderr.txt" &
 app=$!
 rc=0

@@ -54,10 +54,13 @@ fn role(n: &Value) -> &str {
     n["aria"]["role"].as_str().unwrap_or("")
 }
 
-fn label_starting(tree: &Value, prefix: &str) -> String {
+/// Static text (role Label) carries its text as the AccessKit value: that is where the Windows
+/// and Linux adapters read a Label's name from (`label_comes_from_value`).
+fn text_starting(tree: &Value, prefix: &str) -> String {
     nodes(tree)
         .into_iter()
-        .filter_map(|n| n["aria"]["label"].as_str())
+        .filter(|n| role(n) == "Label")
+        .filter_map(|n| n["aria"]["value"].as_str())
         .find(|l| l.starts_with(prefix))
         .unwrap_or_default()
         .to_string()
@@ -130,7 +133,7 @@ fn typed_text_reaches_the_field_node(cx: &mut TestAppContext) {
 
     cx.simulate_keystrokes("enter");
     let t = tree(cx);
-    assert!(by_label(&t, "Gönderildi: selam ğ").is_some());
+    assert_eq!(text_starting(&t, "Gönderildi"), "Gönderildi: selam ğ");
 }
 
 #[gpui::test]
@@ -140,11 +143,11 @@ fn caret_moves_update_the_editor(cx: &mut TestAppContext) {
         let f = view.read(cx).editor_focus.clone();
         window.focus(&f, cx);
     });
-    assert!(label_starting(&tree(cx), "Satır ").starts_with("Satır 1, sütun 1: fn main()"));
+    assert!(text_starting(&tree(cx), "Satır ").starts_with("Satır 1, sütun 1: fn main()"));
     cx.simulate_keystrokes("down down right right");
     let t = tree(cx);
     assert_eq!(
-        label_starting(&t, "Satır "),
+        text_starting(&t, "Satır "),
         "Satır 3, sütun 3: println!(\"merhaba {ad}\");"
     );
     assert_eq!(view.read_with(cx, |v, _| v.editor.caret()), (2, 2));

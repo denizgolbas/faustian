@@ -16,7 +16,7 @@ fn main() {
         Err(e) => {
             eprintln!("faustian-a11y-probe: {e}");
             eprintln!(
-                "usage: faustian-a11y-probe [--hidden] [--exit-after-ms N] [--dump-tree out.json] [--self-probe]"
+                "usage: faustian-a11y-probe [--hidden] [--exit-after-ms N] [--dump-tree out.json] [--self-probe] [--measure]"
             );
             std::process::exit(2);
         }
@@ -60,6 +60,7 @@ fn main() {
         let dump = args.dump_tree.clone();
         let self_probe = args.self_probe;
         let hidden = args.hidden;
+        let args_measure = args.measure;
         cx.spawn(async move |cx| {
             let window = match window.await {
                 Ok(w) => w,
@@ -76,30 +77,53 @@ fn main() {
             if self_probe {
                 cx.update(|cx| s2_a11y::macos_probe::spawn(window.into(), cx));
             }
+            #[cfg(target_os = "macos")]
+            if args_measure {
+                cx.update(|cx| s2_a11y::macos_probe::spawn_measure(window.into(), cx));
+            }
             #[cfg(not(target_os = "macos"))]
-            if self_probe {
+            if self_probe || args_measure {
                 report("self_probe", ",\"ok\":false,\"msg\":\"macOS only\"");
             }
             // Watch for assistive technology connecting, and keep GPUI's own dump of the tree
             // fresh so a CI run can compare it with what the OS API returned.
             let mut was_active = false;
             let mut last = String::new();
+            let mut draws = [(0u128, 0u128); 2];
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(150))
                     .await;
                 let any: gpui::AnyWindowHandle = window.into();
-                let Ok((active, json)) = any.update(cx, |_, window, cx| {
+                let Ok((active, json, drew)) = any.update(cx, |_, window, cx| {
                     // A window that is never shown gets no frames from the platform (no display
                     // link), so the tree GPUI builds at the end of each frame would never be
                     // sent. Hidden mode draws the frame itself.
-                    if hidden {
+                    let drew = hidden.then(|| {
+                        let t = Instant::now();
                         window.draw(cx).clear(cx);
-                    }
-                    (window.is_a11y_active(), window.debug_a11y_tree_json())
+                        t.elapsed()
+                    });
+                    (window.is_a11y_active(), window.debug_a11y_tree_json(), drew)
                 }) else {
                     break;
                 };
+                // Full-frame draw time with the tree off and on: the cost of building it.
+                if let Some(d) = drew {
+                    let s = &mut draws[active as usize];
+                    s.0 += 1;
+                    s.1 += d.as_micros();
+                    if s.0 % 20 == 0 {
+                        report(
+                            "draw_stats",
+                            &format!(
+                                ",\"a11y_active\":{active},\"frames\":{},\"mean_us\":{}",
+                                s.0,
+                                s.1 / s.0
+                            ),
+                        );
+                    }
+                }
                 if active != was_active {
                     was_active = active;
                     report(

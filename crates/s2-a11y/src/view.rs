@@ -310,7 +310,7 @@ impl Render for ProbeView {
         let status = div()
             .id(ids::STATUS)
             .role(accesskit::Role::Label)
-            .aria_label(status.clone())
+            .aria_value(status.clone())
             .accessibility_id(ids::STATUS)
             .a11y_synthetic_children(|b| b.parent_node().set_live(accesskit::Live::Polite))
             .text_sm()
@@ -351,7 +351,7 @@ impl Render for ProbeView {
         let caret = div()
             .id(ids::CARET)
             .role(accesskit::Role::Label)
-            .aria_label(caret.clone())
+            .aria_value(caret.clone())
             .accessibility_id(ids::CARET)
             .text_sm()
             .child(caret);

@@ -153,8 +153,13 @@ fn find(nodes: &[(Obj, AxNode)], id: &str) -> Option<Obj> {
         .map(|(o, _)| *o)
 }
 
+/// What VoiceOver speaks as the element's text: AXTitle, AXLabel, or (static text) AXValue.
 fn name_of(n: &AxNode) -> Option<&str> {
-    n.title.as_deref().or(n.label.as_deref())
+    n.title
+        .as_deref()
+        .or(n.label.as_deref())
+        .or(n.value.as_deref())
+        .filter(|s| !s.is_empty())
 }
 
 fn check(name: &str, ok: bool, detail: &str) {
@@ -294,6 +299,19 @@ pub fn spawn(window: AnyWindowHandle, cx: &mut App) {
             );
         });
         report("self_probe_done", "");
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
+}
+
+/// Activation only, for the draw-cost measurement (see `Args::measure`).
+pub fn spawn_measure(window: AnyWindowHandle, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        wait(cx, 4000).await;
+        let n = with_tree(window, cx, |_, nodes| nodes.len()).unwrap_or(0);
+        report("ax_touch", &format!(",\"nodes_before_activation\":{n}"));
+        wait(cx, 4000).await;
+        report("measure_done", "");
         cx.update(|cx| cx.quit());
     })
     .detach();

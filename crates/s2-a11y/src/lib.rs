@@ -24,6 +24,9 @@ pub struct Args {
     pub dump_tree: Option<PathBuf>,
     /// macOS: read the tree back through NSAccessibility inside the process, then quit.
     pub self_probe: bool,
+    /// macOS: draw ~4 s with the tree off, activate it through NSAccessibility, draw ~4 s with
+    /// it on, quit. The `draw_stats` lines give the cost of building the tree.
+    pub measure: bool,
 }
 
 /// A hidden window can't be closed by hand, so it always gets an exit timer.
@@ -43,6 +46,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Args, String
         match arg.as_str() {
             "--hidden" => out.hidden = true,
             "--self-probe" => out.self_probe = true,
+            "--measure" => out.measure = true,
             "--exit-after-ms" => {
                 let ms = it.next().ok_or("--exit-after-ms needs a number")?;
                 let ms: u64 = ms
