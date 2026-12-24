@@ -102,12 +102,13 @@ On start it connects through Link. When the hub is not there (Faustian is not ru
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `list_chats` | `window?`, `state?` | per chat: `id`, `nickname`, tool and account, folder, title, `state`, `waitingPermission`, `autoApprove`, last activity, `you` (the caller's own chat), `canMessage` |
+| `list_chats` | `window?`, `state?` | per chat: `id`, `nickname`, tool and account, folder, title, `state`, `waitingPermission`, `autoApprove`, last activity, `you` (the caller's own chat), `canMessage`, the owner's marks `starred` and `important` |
 | `read_chat` | `chat`, `before?`, `limit?` (20, at most 100), `maxChars?` (per item, 2000) | `items` (oldest first), `nextBefore` for the page before, `state`, the open permission card if any |
 | `send_message` | `chat`, `text`, `wait?` (false), `timeoutSeconds?` (45, at most 600) | `messageId`; `delivered` or `queued`; with `wait`, the `reply`, or `status: pending` when it is not ready in time |
 | `wait_reply` | `messageId`, `timeoutSeconds?` | the reply, or `pending` again |
 | `start_agent` | `account`, `folder`, `prompt?`, `wait?`, `timeoutSeconds?` | the new chat's `id` and `nickname`; with `wait` and a prompt, its first reply |
 | `stop` | `chat` | the state after stopping |
+| `set_chat_flag` | `chat`, `flag` (`starred` or `important`), `on` | the chat's marks after it; an agent only for a chat it may reach, as for `stop` (`list_chats` gives `starred` and `important`) |
 | `answer_permission` | `chat`, `item`, `option` | the decision as shown in the chat |
 | `list_accounts` | none | `id`, tool, label, colour, whether it is signed in; never directories or keys |
 | `list_projects` | none | the known projects and the folders of open chats |
@@ -214,7 +215,7 @@ What the rules can and cannot do: the socket is owner-only, so every process of 
 | Grant | Tools | Default |
 | --- | --- | --- |
 | `read` | `list_chats`, `read_chat`, `list_accounts`, `list_projects` | on |
-| `message` | `send_message`, `wait_reply`, `stop` | on |
+| `message` | `send_message`, `wait_reply`, `stop`, `set_chat_flag` | on |
 | `autoChats` | messaging a chat that runs without permission cards (automatic approval or an automatic mode) | off |
 | `start` | `start_agent` | off |
 | `permissions` | `answer_permission` | off |

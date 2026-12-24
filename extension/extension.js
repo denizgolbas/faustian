@@ -2494,15 +2494,14 @@ function html(webview, root) {
 
 /**
  * Sets or clears a chat's mark (chatflags.js): followed ("Takip et") or important ("Önemli"), from
- * Ajanlar's list and head, the command bar, a phone, an agent or the terminal. Every list that shows
- * the chat is drawn again. Gives the chat's marks after it.
+ * Ajanlar's list and head, the command bar, a phone, an agent or the terminal. The shell and the
+ * phones' list are drawn again. Gives the chat's marks after it.
  */
 function setChatFlag(session, flag, on) {
   const marks = chatflags.set(session, flag, on);
   log('chat flag', { chat: session.nickname, flag, on: !!on });
   if (shell) { shell.refresh(); }
   if (remote && remote.chatsChanged) { remote.chatsChanged(); }
-  refreshChatViews();
   return marks;
 }
 
