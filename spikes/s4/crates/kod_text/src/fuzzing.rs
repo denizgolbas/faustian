@@ -9,8 +9,9 @@
 //! - a bare [`Rope`], next to a `String` that gets the same edits (the rope's `replace`, `slice`
 //!   and `append`, and its conversions, against `str`);
 //! - a [`Buffer`]: edits with several ranges by four authors, transactions, selective undo in
-//!   every [`RejectMode`], redo, the user's undo and redo, and operations *made up from the
-//!   input* that are given to [`Buffer::apply`] as if they came from a log on disk.
+//!   every [`RejectMode`], redo, the user's undo and redo, [`Buffer::apply_at`] against a kept
+//!   snapshot with either policy, and operations *made up from the input* that are given to
+//!   [`Buffer::apply`] as if they came from a log on disk.
 //!
 //! Nothing may panic. After every command the buffer's text must be what a `String` says it is
 //! (for edits) or what the returned patch says changed (for undo), and the buffer's own
@@ -22,9 +23,11 @@
 
 use std::ops::Range;
 
+use std::sync::Arc;
+
 use crate::{
-    AgentRef, Author, AuthorId, Bias, Buffer, BufferId, Cause, ChatId, FullOffset, OpId, Operation,
-    Patch, RejectMode, ReplicaId, Rope, Version,
+    AgentRef, Author, AuthorId, Bias, Buffer, BufferId, BufferSnapshot, Cause, ChatId, FullOffset,
+    OpId, Operation, OverlapPolicy, Patch, RejectMode, ReplicaId, Rope, Version,
 };
 
 /// Bytes are mapped to this alphabet: ASCII, a newline, and chars of 2, 3 and 4 bytes.
@@ -175,6 +178,8 @@ pub fn run(data: &[u8]) {
     let mut twin = base.clone();
     // Every edit operation of the buffer, for picking undo targets.
     let mut edits: Vec<OpId> = Vec::new();
+    // An earlier state of the buffer, as the "last synced" snapshot of `apply_at`.
+    let mut kept: Option<BufferSnapshot> = None;
     let pick = |input: &mut Input, edits: &[OpId]| -> Vec<OpId> {
         let count = 1 + input.number() % 3;
         (0..count)
@@ -197,8 +202,62 @@ pub fn run(data: &[u8]) {
             break;
         }
         match command % 16 {
+            // Edits written against an earlier snapshot.
+            4 => {
+                if input.number() % 4 == 0 {
+                    kept = Some(buffer.snapshot());
+                    continue;
+                }
+                let base = kept.clone().unwrap_or_else(|| buffer.snapshot());
+                let author = ids[input.number() % ids.len()];
+                let mut list = ranges(&mut input, base.rope());
+                // Sometimes a range that may be past the end, inside a char or out of order.
+                if input.number() % 8 == 0 {
+                    let bump = input.number() % 4;
+                    if let Some((range, _)) = list.last_mut() {
+                        range.end += bump;
+                    }
+                    if bump == 0 {
+                        list.reverse();
+                    }
+                }
+                let policy = if input.number() % 2 == 0 {
+                    OverlapPolicy::HoldOverlapping
+                } else {
+                    OverlapPolicy::Apply
+                };
+                let clean = base.version() == buffer.version();
+                let version = buffer.version();
+                let incoming = list
+                    .iter()
+                    .map(|(range, text)| (range.clone(), Arc::from(text.as_str())))
+                    .collect();
+                match buffer.apply_at(&base, incoming, author, Cause::DiskReload, policy) {
+                    Ok(outcome) => {
+                        let new = buffer.text();
+                        assert_eq!(outcome.ops.len(), list.len());
+                        if policy == OverlapPolicy::Apply || clean {
+                            assert!(outcome.held.is_empty());
+                        }
+                        // Nothing changed since the base: the result is the base with the edits.
+                        if clean {
+                            assert_eq!(new, edited(&expected, &list));
+                        }
+                        for held in &outcome.held {
+                            assert!(outcome.ops[held.index].is_none() && !held.overlaps.is_empty());
+                            assert!(
+                                buffer.resolve(&held.range.start)
+                                    <= buffer.resolve(&held.range.end)
+                            );
+                        }
+                        edits.extend(outcome.ops.iter().flatten());
+                        expected = new;
+                    }
+                    Err(_) => assert_eq!(buffer.version(), version),
+                }
+            }
             // An edit by one of the authors.
-            0..=4 => {
+            0..=3 => {
                 let author = ids[input.number() % ids.len()];
                 if buffer
                     .open_transaction()

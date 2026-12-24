@@ -5,3 +5,6 @@ migrate/v2-fixtures/** -text
 
 # The fuzz corpus (ED-S4-10) is raw bytes: no end-of-line conversion on any checkout.
 spikes/s4/fuzz/corpus/** -text
+
+# The review ledger fixture (ED-S4-12) is compared byte for byte, and hunk hashes depend on its bytes.
+spikes/s4/crates/kod_review/tests/fixtures/review/** -text

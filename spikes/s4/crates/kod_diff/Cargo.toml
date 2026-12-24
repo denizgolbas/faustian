@@ -1,0 +1,18 @@
+[package]
+name = "kod_diff"
+version = "0.0.0"
+description = "S4 spike: deterministic line diff of two texts for apply_at and ledger replay (ED-S4-06, -12)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Apache-2.0. Line tokens, histogram algorithm: the diff plan/04 §2.8 names for production.
+imara-diff = { version = "0.2.0", default-features = false }
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }

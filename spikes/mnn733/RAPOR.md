@@ -1,12 +1,13 @@
 # mnn733 · Deneme S4-b · seçmeli geri alma, `apply_at`, defter yeniden oynatma, fuzz
 
-Tasarım: plan/04-editor-core-deep.md §2.2, §3.3–3.6. Kod: `spikes/s4/crates/kod_text` (vpqs1k'nin `kod_text`'i üstüne)
-ve `spikes/s4/fuzz`. İki PR hâlinde teslim edilir; bu dosya ikisini de kapsar.
+Tasarım: plan/04-editor-core-deep.md §2.2, §3.3–3.6, §4. Kod: `spikes/s4/crates/kod_text` (vpqs1k'nin `kod_text`'i
+üstüne), yeni `kod_diff` ve `kod_review` paketleri, `spikes/s4/fuzz`. İki PR hâlinde teslim edilir; bu dosya ikisini
+de kapsar.
 
 | PR | Alt işler | Durum |
 |---|---|---|
-| 1/2 | ED-S4-05 (transaction, seçmeli geri alma, `RejectMode`), ED-S4-10 (model testi, fuzz hedefi), vpqs1k incelemesinden taşınan bulgular | bu rapor |
-| 2/2 | ED-S4-06 (`apply_at`), ED-S4-12 (defter yeniden oynatma) | henüz yok; bölümleri ikinci PR'da eklenecek |
+| 1/2 (#146) | ED-S4-05 (transaction, seçmeli geri alma, `RejectMode`), ED-S4-10 (model testi, fuzz hedefi), vpqs1k incelemesinden taşınan bulgular | §1–§6 |
+| 2/2 (#147) | ED-S4-06 (`apply_at`), ED-S4-12 (defter yeniden oynatma) | §7–§10 |
 
 ## Kabul
 
@@ -14,7 +15,8 @@ ve `spikes/s4/fuzz`. İki PR hâlinde teslim edilir; bu dosya ikisini de kapsar.
 |---|---|
 | ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI'da hiç koşmadı (§6) |
 | ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Bu maddeye düşen kısmı karşılandı; kutu işaretlenmedi.** T-0.3'ün "04 §8 listesinin sayıları" yarısı ED-S4-11'in (jb9f44) işi ve yok. Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (son baş `6b90d72`'de 51.973 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
-| ED-S4-06, ED-S4-12 | İkinci PR |
+| ED-S4-06: K1 (birleşti) ve K2 (tutuldu, `HeldEdit` olarak bildirildi) birim testleri. proptest: temiz tamponda `apply_at(S, diff(S, D))` tam D'yi verir | SONUC06 |
+| ED-S4-12: Yeniden oynatma disk metnine eşit. 3. değişiklik setinin 2. hunk'ını reddetmek beklenen baytları verir. Hunk kimlikleri macOS, Windows ve Linux'ta altın dosyayla aynı | SONUC12 |
 
 T-0.3'ün ikinci yarısı ("04 §8 listesinin sayıları") bu maddenin işi değil: ED-S4-11 (jb9f44).
 
@@ -298,3 +300,144 @@ Ham özetler: `logs/ci-51671134343-6b90d72/`, `logs/ci-51671925477-6b90d72/`, `l
 - CI'daki fuzz hızı yerelden düşük (86 koşu/sn'ye karşı 741): koşucu 4 çekirdekli ve hedef her girdide tamponun bütün
   değişmezlerini denetliyor. Çökme aramak için yeterli; hız ölçütü değil.
 
+## 7. `apply_at` (ED-S4-06, PR 2)
+
+`kod_text/src/merge.rs`. Ajan dosyayı yazar ya da dosya diskte değişir; tamponda kaydedilmemiş düzenleme vardır. Yeni
+dosya içeriği tamponla değil, diske eşit olan son anlık görüntüyle (`S`) farklanır; düzenlemeler `S`'nin
+koordinatlarında gelir.
+
+```rust
+buffer.apply_at(&S, edits, author, cause, OverlapPolicy::HoldOverlapping) -> Result<MergeOutcome, MergeError>
+```
+
+- Her aralık `S`'de çapalara bağlanır, şimdiki tamponda çözülür ve orada uygulanır.
+- Uygulananlar **tek transaction**, **düzenleme başına bir işlem**: inceleme tek hunk'ı ötekilere dokunmadan
+  reddedebilsin diye (`MergeOutcome::ops`, düzenleme sırasıyla).
+- Çakışan düzenleme `HoldOverlapping` ile uygulanmaz; `HeldEdit { index, range, new_text, overlaps }` olarak döner
+  (`overlaps`: aralığa dokunan işlemler). `Apply` ile her şey uygulanır (K2'deki "ajanınkini al").
+- `S`'den beri hiçbir şey değişmediyse hiçbir şey çakışamaz; sonuç `S` + düzenlemelerdir.
+- Yabancı ya da daha yeni anlık görüntü, bozuk aralık, açık transaction: `MergeError`, tampon değişmez.
+
+### 7.1 "Çakışma" tam olarak ne
+
+Plan §3.3: aralığa, `S`'den beri **başka yazarın** yaptığı görünür bir işlem dokunuyorsa. "Dokunmak"ı şöyle kesinleştirdim:
+
+1. aralığın metnini sildi (ya da bir geri alma gizledi);
+2. aralığın iki karakteri arasına metin koydu;
+3. aralığın tam kenarına, **aralığın satırlarından birine** metin koydu: ilk karakterin önüne ve satır sonuyla
+   bitmeden, ya da son karakterin arkasına ve o son karakter satır sonu değilken;
+4. düz ekleme (boş aralık) için: tam o noktaya satır sonuyla bitmeyen metin koydu, ya da noktanın **iki yanındaki
+   karakterler de gitti** (nokta yeniden yazılmış bir bölgenin içinde kaldı).
+
+Sonuçları, testlerdeki hâliyle:
+
+| Durum | Sonuç |
+|---|---|
+| K1: ajan 40–52. satırları yazar, kullanıcı 200. satırda | Birleşir. Tampon = yeni disk metni + kullanıcının düzenlemesi; kullanıcı geri alırsa tampon diske eşit |
+| K2: ajan 40–52'yi yazar, kullanıcı 45. satırda | Tutulur; `overlaps` kullanıcının işlemini sayar; tampon ve günlük değişmez |
+| Kullanıcı aralığın hemen önüne/arkasına **bütün bir satır** eklemiş | Birleşir (başka satır) |
+| Kullanıcı aralığın ilk satırının başına satır sonu olmadan yazmış | Tutulur |
+| İkisi de aynı noktaya satır eklemiş | Birleşir; önce kullanıcınınki, sonra gelen |
+| Kullanıcı ekleme noktasının iki yanındaki satırları da yeniden yazmış | Tutulur |
+| `S`'den beri yazılıp silinmiş ya da yazılıp geri alınmış metin | Dokunmaz |
+| Gelen yazarın `S`'den beri kendi düzenlemesi | Dokunmaz (ajanın ikinci yazması ilkinin üstüne oturur) |
+| `S`'den beri yapılan bir ret/geri alma (ör. kullanıcı tamponda hunk'ı reddetmiş, disk hâlâ eski) | Dokunur; kaydedilmemiş her değişiklik gibi |
+
+**Karar bekleyen yorum:** 3. ve 4. maddedeki satır kuralı planın "aynı satırda kenara ekleme" sözünün benim
+okumamdır. 4. maddenin ikinci yarısı planda yok, ben ekledim: onsuz, kullanıcının sildiği iki satırın arasına gelen
+ajan satırı sessizce kullanıcının yeni metninin yanına düşüyordu.
+
+### 7.2 Testler
+
+`merge_tests.rs`, fark için yeni `kod_diff::diff_texts` (imara-diff 0.2 histogram, satır belirteçleri, girinti
+sezgili kaydırma; zamana ve iş parçacığına bağlı hiçbir şey yok).
+
+| Test | Varsayılan | Sürüm ×25 | Ne |
+|---|---:|---:|---|
+| `on_a_clean_buffer_the_diff_gives_the_new_text_exactly` | 400 | 10.000 | Tampon taze değil: önce üç yazardan düzenleme ve geri alma geçmişi alır (çok parça, çok mezar taşı), sonra `S` alınır ve hiçbir şey değişmez. D bir kez `S`'nin araç usulü yeniden yazımı, bir kez ilgisiz bir metin. Sonuç bayt bayt D; tutulan yok; yazmanın tamamını reddetmek eski metni geri verir |
+| `edits_are_held_exactly_when_they_overlap_the_users_unsaved_text` | 1.000 | 25.000 | Kullanıcının kaydedilmemiş düzenlemeleri (3 aralığa kadar) + ajanın yazması (4 aralığa kadar). Hangi düzenlemenin tutulacağı ve sonuç metni, taban metnin **konumları** üstünde ayrıca hesaplanır (`overlaps`, `merged`: fragment yok, çapa yok) ve tamponla karşılaştırılır. Ajanın yazmasını reddetmek tam kullanıcının metnini bırakır |
+| 8 birim test | — | — | K1, K2, tek yazmada hunk hunk karar, kenar kuralı (10 durum), düz ekleme (8 durum), "hâlâ orada olan" kuralı, `S`'den beri geri alma, bozuk çağrılar |
+
+`kod_diff`: 3 test (2.000 durumluk proptest: hunk'lar yeni metni kurar, satır sınırındadır, sıralı ve ayrıktır).
+
+Elle mutasyon (11 bozma `merge.rs`'te, 1 `kod_diff`'te): **12'si de yakalandı** (kenar metni hiç/her zaman çakışsın,
+satır sonundan sonra da çakışsın, aralığın içi sayılmasın, silinen karakter sayılmasın, yeniden yazılmış bölge
+sayılmasın, gelen yazar muaf olmasın, geri alma değişiklik sayılmasın, dış çapalara uygulansın, düz ekleme yazılanın
+önüne girsin, yabancı taban kabul edilsin, fark son hunk'ı düşürsün).
+
+Fuzz gövdesine `apply_at` eklendi (saklanan anlık görüntüye karşı, iki politikayla, ara sıra bozuk aralıkla); 5
+dakikalık yerel koşu çökmesiz (140.317 koşu). Corpus yeniden hesaplandı: 101 girdi, 27.378 bayt.
+
+## 8. Defter yeniden oynatma (ED-S4-12, PR 2)
+
+Yeni paket `kod_review` (deneme alt kümesi) ve başsız ikili `replay`. Defter biçimi plan §4'teki v1'dir: satır başına
+bir JSON kaydı (`cs.open`, `file.observed`, `hunk.decided`), içerik adresli blob'lar (`blobs/ab/cdef…`).
+
+Bir dosyanın zinciri tampona şöyle oynatılır:
+
+1. tampon ilk gözlemin `before` metniyle başlar (`Author::Replay`);
+2. her `file.observed`, o değişiklik setinin ajanı adına tek transaction: `apply_at(diff_texts(before, after))`, hunk
+   başına bir işlem;
+3. her `hunk.decided` defterde durduğu yerde uygulanır: ret = `undo_ops`;
+4. sonuç diskteki metinle karşılaştırılır; fark varsa `Disk` yazarıyla uygulanır ve dokunduğu bekleyen hunk'lar
+   `disk-diverged` olur (K11), onlar için karar reddedilir.
+
+Hunk kimliği `(değişiklik seti, dosya sırası, diff_texts içindeki sıra)`, metin hâli `cs:dosya:sıra`.
+
+**Plandan sapma:** §3.5 önce bütün bağlantıları, sonra bütün kararları uygulatır. Ben kayıtları **defter sırasıyla**
+uyguluyorum. Bir ret dosyayı yeniden yazdıktan sonra gelen gözlemin `before`'u reddedilmiş hâldir; "önce hepsi" sırası
+o reddi sonraki değişiklik setine yazardı. Araya karar girmeyen zincirde iki sıra aynı sonucu verir.
+
+### 8.1 Senaryo ve sonuçlar
+
+`crates/kod_review/tests/fixtures/review/`: tek dosya (`src/config.rs`), üç değişiklik seti, 7 hunk. Beklenen dosyalar
+yanındaki `make_fixture.py` ile **düz metin değiştirmeyle** kuruldu, denenen kodla değil.
+
+| Ölçüt | Sonuç |
+|---|---|
+| Yeniden oynatma disk metnine eşit | `replay … text` = `disk/src/config.rs`, bayt bayt; disk verilince fark boş, 7 hunk bekliyor |
+| 3. setin 2. hunk'ını reddet | = `golden/reject-cs3-hunk2.rs`. Bu hunk 1. setin eklediği satırı yeniden yazmıştı; ret 1. setin satırını geri getirir (K5 yığını: "üsttekini reddet, alttaki geri gelir"). Dönen `hunk.decided` kaydı deftere eklenip dosya yazılınca taze bir yeniden oynatma aynı baytlara varır, fark boş |
+| Hunk kimlikleri altın dosyayla aynı | `golden/hunks.txt` (kimlik, durum, önce/sonra satır aralıkları, içerik hash'i). Bir kez `replay … list` ile basıldı, gözle okundu, donduruldu |
+| K5, defter üzerinden | 1. setin 2. hunk'ı: `Refuse` → çıkış 11, bağımlı `…03:0:1`; `Cascade` → `golden/reject-cs1-hunk2-cascade.rs`, iki kayıt, ikisi de yeniden oynar; `KeepLater` → metin değişmez |
+| Bir setin her hunk'ını reddet | 3. set → `golden/after2.rs`; hepsi → `golden/base.rs` |
+| K11: uygulama kapalıyken biri aynı satırı değiştirmiş | hunk `disk-diverged`, ret reddedilir (çıkış 9), hiçbir şey yazılmaz; uzaktaki hunk'lar hâlâ kararlanır |
+| Bozuk defter | Yırtık son satır yok sayılır; ortadaki bozuk satır, daha yeni `v`, hash'i tutmayan karar (K17), hash olmayan blob adı (dizin dışına çıkamaz), kopuk zincir: hata |
+
+`replay` ikilisi (uygulama yok, hub yok): `replay <defter dizini> <yol> list | text | reject <hunk> [--mode …]
+[--disk dosya] [--out dosya]`. Çıkış kodları: 0, 2 (kullanım), 9 (karar verilemez), 11 (çakışma), 1 (öteki).
+Hiçbir şey yazmaz (`--out` dışında); deftere eklenecek kaydı stderr'e basar, çünkü defterin tek yazarı hub'dır.
+
+Testler: `tests/replay.rs`, 9 test; biri ikiliyi alt süreç olarak koşar; biri 500 durumluk proptest (rastgele üç
+yazmalık zincir: yeniden oynatma son metne varır; son setin her hunk'ını reddetmek bir önceki metni, hepsini
+zincirleme reddetmek tabanı verir; kararlar deftere eklenince aynı sona yeniden oynar). Elle mutasyon (4 bozma):
+**4'ü de yakalandı** (kararlar yok sayılsın, diske bakılmasın, hunk sırası 1'den başlasın, hash yeni metni saymasın).
+
+### 8.2 Prototipin sınırları
+
+- Yalnız `\n` satır sonlu metin dosyaları; `deleted`, `binary`, `too-large` gözlemleri, `path.moved`, katlanmış zincir
+  ve `before: unknown` reddedilir.
+- Blob'lar ham okunur: adları içerikle doğrulanmaz, sıkıştırılmış blob okunmaz (gerçek okuyucu ED-M1-29).
+- İçerik hash'i FNV-1a (plan xxh3 der); yalnız kararlı olması gerekiyordu, bağımlılık eklememek için.
+- `Superseded` durumu yok: bağımlılık tampondan sorulur, hunk durumuna yazılmaz (ED-M1-34).
+- Tek dosya zinciri; `ReviewStore`, kira (lease) ve hub'a yazma yok.
+
+### 8.3 Yeni bağımlılıklar
+
+| Paket | Sürüm | Lisans | Nerede |
+|---|---|---|---|
+| `imara-diff` | 0.2.0 | Apache-2.0 | `kod_diff` (plan §2.8'in adını koyduğu fark) |
+| `hashbrown` | 0.15.5 | MIT OR Apache-2.0 | imara-diff üzerinden |
+| `foldhash` | 0.1.5 | Zlib | hashbrown üzerinden |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | `kod_review` (defter kayıtları) |
+| `itoa`, `zmij` | 1.0.19, 1.0.23 | MIT OR Apache-2.0, MIT | serde_json üzerinden |
+
+`cargo deny check licenses bans sources advisories` yeşil; `check-no-gpui.sh` 8 çekirdek pakette yeşil.
+
+## 9. PR 2'de var olan açık tiplere dokunuşlar
+
+Yok. `kod_text`'e yalnız eklendi: `Buffer::apply_at`, `OverlapPolicy`, `MergeOutcome`, `HeldEdit`, `MergeError`.
+`kod_rope`'a dokunulmadı.
+
+## 10. PR 2 koşuları
+
+(PR açılınca doldurulacak.)

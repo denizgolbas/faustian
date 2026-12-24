@@ -12,7 +12,9 @@ Komutları bu dizinde çalıştırın.
 |---|---|---|
 | `kod_sum_tree` | `gpui_sum_tree` 0.3.0'ın (Apache-2.0) değiştirilmeden içe alınmış hâli + ince yeniden dışa aktarım; `NOTICE` burada | ED-S4-01 (bu iş) |
 | `kod_rope` | parçalı rope, `TextSummary`, dönüşümler | ED-S4-02 |
-| `kod_text` | fragment ağacı, `Anchor`, yazarlı işlemler; transaction ve seçmeli geri alma | ED-S4-04, ED-S4-05 |
+| `kod_text` | fragment ağacı, `Anchor`, yazarlı işlemler; transaction ve seçmeli geri alma; `apply_at` | ED-S4-04, ED-S4-05, ED-S4-06 |
+| `kod_diff` | iki metnin belirlenimli satır farkı (`diff_texts`, imara-diff histogram) | ED-S4-06, ED-S4-12 |
+| `kod_review` | inceleme defterini yeniden oynatma ve başsız hunk reddi (`replay` ikilisi) | ED-S4-12 |
 | `kod_select` | çoklu imleç | ED-S4-07 |
 | `kod_bigfile` | büyük dosya görüntüleyici çekirdeği (`pread`) | ED-S4-09 |
 
