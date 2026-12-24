@@ -311,6 +311,30 @@ async function main() {
     check('an agent\'s chat that failed is in the bell too', err && err.title === 'Uzun Temel' && /↳ Ada başlattı/.test(err.meta), err);
   }
 
+  // ---- the bell: work that did not finish is said as such, never as done (chatoutcome.js)
+  {
+    let provider = null;
+    const fake = { registerPanel: (n, p) => { provider = p; }, closeLayer: () => {}, refresh: () => {}, openLayer: () => {}, setArea: () => {} };
+    const at = new Date(); at.setHours(at.getHours() + 2, 0, 0, 0);
+    const hm = `${String(at.getHours()).padStart(2, '0')}:00`;
+    const cut = { id: 'c1', nickname: 'Ada', cwd: '/tmp/x', state: 'idle', items: [{ kind: 'user', text: 'x', time: Date.now() }], account: DEMO[0] };
+    const lim = { id: 'c2', nickname: 'Hasan', cwd: '/tmp/x', state: 'idle', items: [{ kind: 'user', text: 'x', time: Date.now() }], account: DEMO[0] };
+    const outcomes = { c1: { key: 'interrupted' }, c2: { key: 'limit', resetsAt: at.getTime() } };
+    let continued = null;
+    const today = new Date().toISOString();
+    bell.register(fake, baseDeps({ context: { globalState: memento() }, accounts: () => [], sessions: () => [cut, lim], outcomeOf: (s) => outcomes[s.id], continueChat: (s) => { continued = s.id; }, pickHandOver: () => {},
+      tokens: () => [{ at: today, chat: 'done-1', nickname: 'Bitiren', stop: 'end_turn' }, { at: today, chat: 'cut-1', nickname: 'Kesilen', stop: 'cancelled' }] }));
+    const d = provider.data();
+    const a = d.items.find((x) => x.id.startsWith('cut:'));
+    const b = d.items.find((x) => x.id.startsWith('lim-chat:'));
+    check('a chat cut off half way: "X yarım kaldı", with Devam et', a && a.what === 'Ada yarım kaldı' && a.tag === 'YARIM KALDI' && a.acts[0].label === 'Devam et', a);
+    check('a chat on the limit: "X\'in limiti doldu, HH:00\'de açılır", with another account', b && b.what === `Hasan'ın limiti doldu, ${hm}'de açılır` && b.acts[0].label === 'Başka hesapla devam et', b && b.what);
+    check('today\'s finished turns leave out the cancelled one', d.items.some((x) => x.kind === 'done' && x.title === 'Bitiren') && !d.items.some((x) => x.kind === 'done' && x.title === 'Kesilen'));
+    provider.onMessage({ op: 'act', ref: a.acts[0].ref });
+    await sleep(10);
+    check('Devam et goes on in the chat', continued === 'c1');
+  }
+
   // ---- the bell: actions by one-shot refs, read and mute
   {
     let provider = null;

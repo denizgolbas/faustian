@@ -3034,7 +3034,8 @@ function activate(context) {
   require('./shell/panels').register(shell, {
     context, log, t, home: HOME,
     accounts: () => accountsState().accounts, loadAccounts, toolName: (tool) => (TOOLS[tool] || {}).name || tool, toolColor: (tool) => TOOL_COLORS[tool] || '',
-    sessions: () => [...open.values()].map((o) => o.session), titleOf, nextName: nextNickname, summary: () => shellSummary(), starterOf,
+    sessions: () => [...open.values()].map((o) => o.session), titleOf, nextName: nextNickname, summary: () => shellSummary(), starterOf, outcomeOf: outcomeHere, continueChat: (session) => continueChat(context, session),
+    pickHandOver: (session) => shellAjanlarDeps(context).pickHandOver(session),
     earlierChats: () => chats.all(loadAccounts().map((a) => a.id)), folders: () => projects.list(), workProjects: () => [...workitems.projects.values()],
     frontFolder: () => frontChat()?.session.cwd || workspacePaths()[0] || '',
     jobs: async () => { const r = await jobsWindow.request('jobs.list', {}, 5000); return r && r.ok && Array.isArray(r.data) ? r.data : []; },

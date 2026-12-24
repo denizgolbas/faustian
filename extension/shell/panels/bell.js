@@ -9,6 +9,8 @@ const c = require('./common');
 const { itemTitle } = require('../notices');
 const groups = require('../groups');
 const types = require('./notifytypes');
+const outcome = require('../../chatoutcome');
+const { fixSuffix } = require('../../voice/phrases');
 const update = require('../../updateprogress');
 
 const HOME = os.homedir();
@@ -92,8 +94,17 @@ function register(shell, deps) {
         btns.push({ label: 'Sohbete git', ghost: true, run: () => { shell.closeLayer(); deps.openChat(s.id); } });
         out.push({ id: `perm:${s.id}:${ask.id}`, chat: s.sessionId || s.id, project: proj(s.cwd), group: 'wait', kind: 'perm', time: ask.time || lastTime(s), av: av(s), title: c.str(s.nickname, 40), tag: 'İZİN', meta: who(s), what: c.str(ask.title || 'İzin istiyor', 160), box: c.str(ask.detail, 200), acts: btns });
       }
-      if (s.state === 'failed') {
-        out.push({ id: `err:${s.id}:${lastTime(s)}`, chat: s.sessionId || s.id, project: proj(s.cwd), group: 'problem', kind: 'error', time: lastTime(s), av: av(s), title: c.str(s.nickname, 40), tag: 'HATA', meta: who(s), what: 'Oturum düştü; sohbet yeniden başlatılabilir', acts: [{ label: 'Sohbete git', run: () => { shell.closeLayer(); deps.openChat(s.id); } }] });
+      // Work that did not finish (chatoutcome.js): "X yarım kaldı", "X'in limiti doldu, 07:00'de açılır".
+      const o = deps.outcomeOf ? deps.outcomeOf(s) : null;
+      const go = { label: 'Sohbete git', run: () => { shell.closeLayer(); deps.openChat(s.id); } };
+      if (o && o.key === 'limit') {
+        const at = o.resetsAt ? outcome.opensAt(o.resetsAt) : '';
+        const what = fixSuffix(at ? `${c.str(s.nickname, 40)}'in limiti doldu, ${at}'de açılır` : `${c.str(s.nickname, 40)}'in limiti doldu`);
+        out.push({ id: `lim-chat:${s.id}:${lastTime(s)}`, chat: s.sessionId || s.id, project: proj(s.cwd), group: 'problem', kind: 'error', time: lastTime(s), av: av(s), title: c.str(s.nickname, 40), tag: 'LİMİT', meta: who(s), what, acts: [...(deps.pickHandOver ? [{ label: 'Başka hesapla devam et', primary: true, run: () => { shell.closeLayer(); deps.pickHandOver(s); } }] : []), go] });
+      } else if (o && o.key === 'interrupted') {
+        out.push({ id: `cut:${s.id}:${lastTime(s)}`, chat: s.sessionId || s.id, project: proj(s.cwd), group: 'problem', kind: 'error', time: lastTime(s), av: av(s), title: c.str(s.nickname, 40), tag: 'YARIM KALDI', meta: who(s), what: `${c.str(s.nickname, 40)} yarım kaldı${s.state === 'failed' ? '; sohbet yeniden başlatılabilir' : ''}`, acts: [...(deps.continueChat ? [{ label: 'Devam et', primary: true, run: () => deps.continueChat(s) }] : []), go] });
+      } else if (s.state === 'failed') {
+        out.push({ id: `err:${s.id}:${lastTime(s)}`, chat: s.sessionId || s.id, project: proj(s.cwd), group: 'problem', kind: 'error', time: lastTime(s), av: av(s), title: c.str(s.nickname, 40), tag: 'HATA', meta: who(s), what: 'Oturum düştü; sohbet yeniden başlatılabilir', acts: [go] });
       }
     }
     for (const p of deps.workProjects ? deps.workProjects() : []) {
@@ -180,6 +191,8 @@ function register(shell, deps) {
     for (const r of rows) {
       const at = Date.parse(r.at);
       if (!(at >= dayStart.getTime())) { continue; }
+      // Only turns that finished: a cancelled or cut-off one is not "done" (chatoutcome.js).
+      if (r.stop && outcome.stopKind({ reason: r.stop }) !== 'done') { continue; }
       const key = r.chat || r.tab || r.nickname || '';
       const e = byChat.get(key) || { nickname: r.nickname || '', turns: 0, last: 0, account: r.account, cwd: r.cwd, chat: r.chat || key };
       e.turns += 1;
