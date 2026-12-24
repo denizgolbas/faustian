@@ -8,8 +8,11 @@ const rulesOf = require('../groups');
 
 const DAY = 86400000;
 const WEEK = 7 * DAY;
-/** The tools an account can be added for (core/agents.js TOOLS), in the drawing's order. */
-const ADDABLE = ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'grok'];
+/**
+ * The tools an account can be added for (core/agents.js TOOLS), in the drawing's order. DeepSeek is
+ * its own card (an OpenCode data folder signed in to DeepSeek's API), never "OpenCode" instead.
+ */
+const ADDABLE = ['claude', 'codex', 'gemini', 'antigravity', 'opencode', 'deepseek', 'grok'];
 
 /**
  * The weekly window of an account as a line: from the window's start (0 %) to now, then on at the

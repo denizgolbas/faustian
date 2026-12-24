@@ -124,6 +124,11 @@ function card(id, key) {
   check('the editor gives it a colour', /deepseek: '#[0-9a-f]{6}'/.test(read('extension.js')));
   check('the phone gives it a colour and its notes', /deepseek: '#[0-9a-f]{6}'/.test(read('media/remote/app.js')) && (read('media/remote/app.js').match(/dsKeyInvalid:/g) || []).length === 2);
   check('DeepSeek chats do not sleep, like OpenCode\'s', sleep.toolSleeps('deepseek') === false);
+  // Hesaplar's "Hesap ekle" tiles left DeepSeek out, so a new DeepSeek card could only be made as an OpenCode one.
+  const addable = require('../shell/panels/accounts').ADDABLE;
+  check('Hesaplar offers DeepSeek as its own tool to add, next to OpenCode', addable.includes('deepseek') && addable.includes('opencode'), addable);
+  const unaddable = Object.keys(agents.TOOLS).filter((tool) => !addable.includes(tool));
+  check('every tool Faustian runs can be added on Hesaplar', unaddable.length === 0, unaddable);
   const noLogo = Object.keys(require('../core/agents').TOOLS).filter((tool) => { try { return !/^<svg[^>]*viewBox/.test(fs.readFileSync(path.join(__dirname, '..', 'media', 'tools', `${tool}.svg`), 'utf8')); } catch { return true; } });
   check('every tool has its logo, DeepSeek too', noLogo.length === 0, noLogo.join());
   const tables = i18n.tables();
