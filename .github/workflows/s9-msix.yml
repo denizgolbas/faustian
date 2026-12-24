@@ -1,0 +1,210 @@
+name: s9-msix
+
+# S9 (2n1p85): MSIX breakaway spike. Builds the spike exe, packs it with the outcome-A manifest
+# (runFullTrust only), runs the Windows App Certification Kit, installs it with a throwaway
+# certificate and runs spikes/2n1p85/scripts/checks.ps1 on Windows 11 x64 and arm64.
+on:
+  push:
+    branches: [v3]
+    paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
+  pull_request:
+    paths: ["spikes/2n1p85/**", ".github/workflows/s9-msix.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s9-msix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  breakaway:
+    name: breakaway ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, arch: x64, target: x86_64-pc-windows-msvc }
+          - { os: windows-11-arm, arch: arm64, target: aarch64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: powershell
+    env:
+      # Set once the "Faustian Preview" name is reserved in Partner Center (REL-0.8). Placeholders otherwise.
+      MSIX_PREVIEW_IDENTITY_NAME: ${{ vars.MSIX_PREVIEW_IDENTITY_NAME }}
+      MSIX_PREVIEW_PUBLISHER: ${{ vars.MSIX_PREVIEW_PUBLISHER }}
+      MSIX_PREVIEW_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PREVIEW_PUBLISHER_DISPLAY_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build, lint and test the spike exe
+        working-directory: spikes/2n1p85
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+          cargo fmt --check
+          if ($LASTEXITCODE -ne 0) { throw 'cargo fmt' }
+          cargo clippy --target ${{ matrix.target }} --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw 'cargo clippy' }
+          cargo test --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { throw 'cargo test' }
+          cargo build --release --target ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { throw 'cargo build' }
+
+      - name: Pack and sign with a throwaway certificate, trusted on this runner only
+        run: |
+          $publisher = if ($env:MSIX_PREVIEW_PUBLISHER) { $env:MSIX_PREVIEW_PUBLISHER } else { 'CN=Faustian Local Build' }
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature -FriendlyName 'Faustian S9 CI test' `
+            -CertStoreLocation 'Cert:\CurrentUser\My' -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $password = [guid]::NewGuid().ToString('N')
+          $pfx = Join-Path $env:RUNNER_TEMP 's9-test.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 's9-test.cer'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+          $exe = "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe"
+          & spikes/2n1p85/scripts/pack.ps1 -Exe $exe -Arch ${{ matrix.arch }} -Version 0.0.1.0 -Out dist -Pfx $pfx -PfxPassword $password
+          & spikes/2n1p85/scripts/pack.ps1 -Exe $exe -Arch ${{ matrix.arch }} -Version 0.0.2.0 -Out dist -Pfx $pfx -PfxPassword $password
+          Remove-Item $pfx
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item spikes/2n1p85/msix/AppxManifest.xml out/AppxManifest.template.xml
+          Copy-Item dist/stage-0.0.1.0/AppxManifest.xml out/AppxManifest.xml
+
+      # The hosted arm64 image has no App Certification Kit (and no winget). The x64 job cross-builds
+      # the arm64 package and runs the kit on it instead.
+      - name: WACK on the arm64 package, cross-built here (x64 only)
+        if: matrix.arch == 'x64'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          rustup target add aarch64-pc-windows-msvc
+          Push-Location spikes/2n1p85
+          cargo build --release --target aarch64-pc-windows-msvc
+          $built = $LASTEXITCODE
+          Pop-Location
+          if ($built -ne 0) { throw 'arm64 cross-build failed' }
+          & spikes/2n1p85/scripts/pack.ps1 -Exe spikes/2n1p85/target/aarch64-pc-windows-msvc/release/s9.exe -Arch arm64 -Version 0.0.1.0 -Out dist-arm64
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          $report = Join-Path (Resolve-Path out).Path 'wack-report-arm64.xml'
+          & $appcert reset
+          & $appcert test -appxpackagepath (Get-ChildItem dist-arm64 -Filter '*.msix').FullName -reportoutputpath $report
+          if (-not (Test-Path $report)) { throw "WACK wrote no report (exit $LASTEXITCODE)" }
+          [xml]$r = Get-Content $report
+          Write-Host "WACK (arm64 package) overall: $($r.REPORT.OVERALL_RESULT)"
+          foreach ($t in $r.SelectNodes('//TEST')) { $res = $t.RESULT.InnerText; if (-not $res) { $res = $t.RESULT }; Write-Host ("  {0,-8} {1}" -f $res, $t.NAME) }
+
+      - name: Windows App Certification Kit (check 8)
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          $appcert = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"
+          if (-not (Test-Path $appcert)) { Write-Host 'WACK: appcert.exe is not on this runner'; 'appcert.exe is not on this runner' | Set-Content out/wack-missing.txt; exit 0 }
+          $msix = (Get-ChildItem dist -Filter '*-0.0.1.0-*.msix').FullName
+          $report = Join-Path (Resolve-Path out).Path 'wack-report.xml'
+          & $appcert reset
+          & $appcert test -appxpackagepath $msix -reportoutputpath $report
+          if (-not (Test-Path $report)) { throw "WACK wrote no report (exit $LASTEXITCODE)" }
+          [xml]$r = Get-Content $report
+          Write-Host "WACK overall: $($r.REPORT.OVERALL_RESULT)"
+          foreach ($t in $r.SelectNodes('//TEST')) {
+            $res = $t.RESULT.InnerText; if (-not $res) { $res = $t.RESULT }
+            Write-Host ("  {0,-8} {1}" -f $res, $t.NAME)
+            if ($res -ne 'PASS') { $t.SelectNodes('.//MESSAGE') | Select-Object -First 8 | ForEach-Object { Write-Host "           $($_.Text)" } }
+          }
+
+      - name: Install
+        run: |
+          Add-AppxPackage -Path (Get-ChildItem dist -Filter '*-0.0.1.0-*.msix').FullName
+          Get-AppxPackage -Name 'Faustian.Preview*' | Format-List Name, PackageFullName, PackageFamilyName, InstallLocation
+          & "$env:LOCALAPPDATA\Microsoft\WindowsApps\faustian-s9.exe" version
+
+      - uses: actions/setup-python@v5
+        if: matrix.arch == 'arm64'
+        continue-on-error: true
+        with:
+          python-version: "3.13"
+
+      - name: Tools the checks use
+        continue-on-error: true
+        run: |
+          node --version; npm --version; python --version; gh --version
+          npm config get prefix
+
+      - name: Breakaway checks (1-7)
+        run: |
+          $name = if ($env:MSIX_PREVIEW_IDENTITY_NAME) { $env:MSIX_PREVIEW_IDENTITY_NAME } else { 'Faustian.Preview.Local' }
+          & spikes/2n1p85/scripts/checks.ps1 -Out out/checks -UpdateMsix (Get-ChildItem dist -Filter '*-0.0.2.0-*.msix').FullName `
+            -WackReport out/wack-report.xml -PackageName $name -Arch ${{ matrix.arch }} `
+            -OutsideExe "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe"
+
+      # The same checks as a standard (non-administrator) user: a new local account, logged on by a
+      # scheduled task (batch logon, limited token), installs the package for itself and runs checks.ps1.
+      - name: Breakaway checks as a standard user
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          $u = 's9user'
+          $pw = 'S9a!' + [guid]::NewGuid().ToString('N').Substring(0, 24)
+          New-LocalUser -Name $u -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires | Out-Null
+          # Standard users may not log on as a batch job by default: grant that one right.
+          $inf = Join-Path $env:RUNNER_TEMP 'rights.inf'
+          secedit /export /cfg $inf /areas USER_RIGHTS | Out-Null
+          $lines = @(Get-Content $inf)
+          if ($lines -match '^SeBatchLogonRight') { $lines = $lines -replace '^(SeBatchLogonRight\s*=.*)$', "`$1,$u" } else { $lines = $lines -replace '^\[Privilege Rights\]$', "[Privilege Rights]`r`nSeBatchLogonRight = $u" }
+          Set-Content -Path $inf -Value $lines -Encoding Unicode
+          secedit /configure /db (Join-Path $env:RUNNER_TEMP 'rights.sdb') /cfg $inf /areas USER_RIGHTS | Out-Null
+
+          $dir = 'C:\s9user'
+          New-Item -ItemType Directory -Force "$dir\out" | Out-Null
+          Copy-Item (Get-ChildItem dist -Filter '*.msix').FullName $dir
+          Copy-Item "spikes/2n1p85/target/${{ matrix.target }}/release/s9.exe" "$dir\s9.exe"
+          Copy-Item spikes/2n1p85/scripts/checks.ps1 "$dir\checks.ps1"
+          icacls $dir /grant "${u}:(OI)(CI)F" | Out-Null
+          $name = if ($env:MSIX_PREVIEW_IDENTITY_NAME) { $env:MSIX_PREVIEW_IDENTITY_NAME } else { 'Faustian.Preview.Local' }
+          $v1 = (Get-ChildItem $dir -Filter '*-0.0.1.0-*.msix').FullName
+          $v2 = (Get-ChildItem $dir -Filter '*-0.0.2.0-*.msix').FullName
+          @"
+          `$ErrorActionPreference = 'Continue'
+          Start-Transcript -Path '$dir\out\transcript.txt' | Out-Null
+          `$env:Path = '$($env:Path -replace "'", "''")'
+          whoami /all | Out-File '$dir\out\whoami.txt'
+          try {
+            Add-AppxPackage -Path '$v1' -ErrorAction Stop
+            & '$dir\checks.ps1' -Out '$dir\out\checks' -UpdateMsix '$v2' -OutsideExe '$dir\s9.exe' -PackageName '$name' -Arch '${{ matrix.arch }}'
+          } catch { "FAILED: `$(`$_ | Out-String)" | Out-File '$dir\out\error.txt' }
+          Get-AppxPackage -Name '$name' | Remove-AppxPackage -ErrorAction SilentlyContinue
+          Stop-Transcript | Out-Null
+          'done' | Out-File '$dir\done.txt'
+          "@ | Set-Content -Encoding UTF8 "$dir\run.ps1"
+
+          $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $dir\run.ps1"
+          Register-ScheduledTask -TaskName 'S9StandardUser' -Action $action -User $u -Password $pw -RunLevel Limited | Out-Null
+          Start-ScheduledTask -TaskName 'S9StandardUser'
+          foreach ($i in 1..450) { if (Test-Path "$dir\done.txt") { break }; Start-Sleep -Seconds 5 }
+          $info = Get-ScheduledTaskInfo -TaskName 'S9StandardUser'
+          Write-Host "task: last result $($info.LastTaskResult), done: $(Test-Path "$dir\done.txt")"
+          Get-Content "$dir\out\transcript.txt" -ErrorAction SilentlyContinue | Write-Host
+          Get-Content "$dir\out\error.txt" -ErrorAction SilentlyContinue | Write-Host
+          New-Item -ItemType Directory -Force out/user | Out-Null
+          Copy-Item -Recurse "$dir\out\*" out/user/
+          if (Test-Path "$dir\out\checks\summary.md") { Get-Content "$dir\out\checks\summary.md" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+          Unregister-ScheduledTask -TaskName 'S9StandardUser' -Confirm:$false
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 's9.exe' -or $_.Name -eq 's9-outside.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+      - name: Remove the package
+        if: always()
+        continue-on-error: true
+        run: Get-AppxPackage -Name 'Faustian.Preview*' | Remove-AppxPackage
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s9-${{ matrix.arch }}
+          path: |
+            out/**
+            dist/*.msix
+          retention-days: 30
