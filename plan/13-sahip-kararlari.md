@@ -347,4 +347,5 @@ Sahibin talimatı (koordinatör sohbeti, 25 Aralık): "diğer kısımlarda da ba
 
 - Bir P1 maddesi G0 kapısından önce ancak şu üç koşulla başlar: (1) `blockedBy` listesindeki her madde bitmiş, (2) arayüz yığını (S1–S3) ve editör çekirdeği (S4) denemelerinin henüz verilmemiş kararına dayanmıyor, (3) hesaplarda boş kapasite var. P0 işleri her zaman önce gelir.
 - İlk başlatılan: **s0dggk** (`faustian-proto` crate'i; hub/CLI tarafı, engeli vs799w kabul edildi).
-- Sıradaki adaylar (aynı ölçüte uyan hub/CLI işleri): vymb19, vmsjzd, kzejng. GPUI penceresi, web adası ve editör görünümü isteyen P1/P2 işleri G0'ı bekler.
+- Aynı gün başlatılanlar: **vymb19** (faustiand yaşam döngüsü) ve, sahip D işini sorunca, **k4asqg** (Tasarım: bütün ana ekran ve durumlar; madde 'bağımsız' türünde). Kapı D-G (yz9pm4) yine sahibin onayını bekler.
+- Sıradaki adaylar: vmsjzd (s0dggk bitince; aynı crate), kzejng, 0mf43w (k4asqg ilk ekranları verince). GPUI penceresi, web adası ve editör görünümü isteyen P1/P2 işleri G0'ı bekler.

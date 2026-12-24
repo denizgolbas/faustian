@@ -3,13 +3,14 @@ id: s0dggk
 parent: vbcdsh
 order: "n"
 title: "faustian-proto crate'i: zarf, hata kodları, NDJSON ve çerçeveli codec"
-status: todo
+status: running
+owner: agent Uşak 65
 flags: [p1, hub, cli, opus]
 blockedBy: [vs799w]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:33:32Z
-rev: 6
+updated: 2026-12-24T22:36:15Z
+rev: 7
 account: claude-altay-ea-claude
 effort: high
 mode: auto

@@ -7,10 +7,9 @@ status: todo
 flags: [p1, hub, cli, opus]
 blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
-draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:24:03Z
-rev: 3
+updated: 2026-12-24T22:46:38Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto

@@ -6,10 +6,9 @@ title: "Tasarım: bütün ana ekran ve durumlar, sıfırdan"
 status: todo
 flags: [opus]
 createdBy: agent
-draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:59:21Z
-rev: 5
+updated: 2026-12-24T22:46:38Z
+rev: 6
 account: claude-ravenbord
 effort: high
 mode: acceptEdits
