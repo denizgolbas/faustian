@@ -1,0 +1,23 @@
+# Deneme S4 (editör çekirdeği) için ayrı, geçici çalışma alanı.
+# plan/04-editor-core-deep.md §1: kod_* paketleri, çekirdekte GPUI yok.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+publish = false
+rust-version = "1.100"
+
+[workspace.dependencies]
+# Vendored gpui_sum_tree 0.3.0 (Apache-2.0), unchanged. Use it only through kod_sum_tree.
+gpui_sum_tree = { path = "crates/kod_sum_tree/vendor/gpui_sum_tree", version = "=0.3.0" }
+kod_sum_tree = { path = "crates/kod_sum_tree" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

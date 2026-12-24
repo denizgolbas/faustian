@@ -1,0 +1,17 @@
+[package]
+name = "kod_sum_tree"
+version = "0.0.0"
+description = "Thin re-export of the vendored gpui_sum_tree 0.3.0 (Apache-2.0) for the kod_* crates"
+edition.workspace = true
+license = "MIT AND Apache-2.0"
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+test-support = ["gpui_sum_tree/test-support"]
+
+[dependencies]
+gpui_sum_tree.workspace = true

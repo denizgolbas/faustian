@@ -1,0 +1,25 @@
+kod_sum_tree (Faustian v3, S4 editor-core spike)
+
+This crate redistributes third-party code:
+
+  gpui_sum_tree 0.3.0
+  Copyright 2022 - 2025 Zed Industries, Inc.
+  Licensed under the Apache License, Version 2.0.
+  Source:  https://crates.io/crates/gpui_sum_tree/0.3.0
+           https://github.com/zed-industries/gpui (commit 531fd5df2f7fb9c6f8406f885c5254dfa5755ba9,
+           path crates/sum_tree)
+  Package: gpui_sum_tree-0.3.0.crate,
+           sha256 5cdf681a11f7069d6824434fc2a8e58fb24b3f65e69a1ffdc74142536e70d986
+  Location in this repository: vendor/gpui_sum_tree/
+  Full licence text: vendor/gpui_sum_tree/LICENSE-APACHE
+
+The vendored files are the published crate, unchanged. Only the `.cargo-ok`
+marker that cargo writes when it unpacks a crate was left out.
+scripts/verify-vendor.sh checks this byte for byte against crates.io.
+
+Upstream ships no NOTICE file of its own. If we ever change a vendored file,
+Apache-2.0 §4(b) requires a prominent "changed by Faustian" note in that file,
+and the change must be listed here.
+
+The rest of kod_sum_tree (src/lib.rs, a re-export plus tests) is Faustian's own
+code under the MIT licence.

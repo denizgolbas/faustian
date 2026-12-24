@@ -1,0 +1,70 @@
+name: s4-kod
+
+# ED-S4-01: the S4 editor-core spike workspace (spikes/s4) must build on macOS, Windows and Linux,
+# pass cargo-deny's licence allow-list, keep gpui out of every core crate, and keep the vendored
+# gpui_sum_tree identical to crates.io.
+on:
+  push:
+    branches: [main]
+    paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]
+  pull_request:
+    paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  build:
+    name: build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: build
+        run: cargo build --locked --workspace --all-targets
+      - name: test
+        run: cargo test --locked --workspace
+      - name: no gpui in core crates
+        run: scripts/check-no-gpui.sh
+
+  lint:
+    name: fmt, clippy, cargo-deny, vendor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: fmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: vendored gpui_sum_tree is unchanged
+        run: scripts/verify-vendor.sh
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: cargo deny (licences, bans, sources, advisories incl. yanked)
+        run: cargo deny --locked check licenses bans sources advisories
