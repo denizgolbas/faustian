@@ -8,6 +8,12 @@
 # usage: set-scale.ps1 -Percent 150      (-Percent 0 restores the recommended scale)
 param([Parameter(Mandatory)][int]$Percent)
 $ErrorActionPreference = 'Stop'
+# CI only: this changes the display scale (and measure.ps1 captures the whole screen).
+# It must never run on a person's own PC, where it would change their screen.
+if ($env:GITHUB_ACTIONS -ne 'true') {
+    Write-Error 'refusing to run outside GitHub Actions: this script changes the display scale'
+    exit 2
+}
 
 Add-Type -TypeDefinition @"
 using System;

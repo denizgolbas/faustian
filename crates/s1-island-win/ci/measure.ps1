@@ -16,6 +16,12 @@ param(
     [int[]]$Extra = @(175)
 )
 $ErrorActionPreference = 'Stop'
+# CI only: this changes the display scale (and measure.ps1 captures the whole screen).
+# It must never run on a person's own PC, where it would change their screen.
+if ($env:GITHUB_ACTIONS -ne 'true') {
+    Write-Error 'refusing to run outside GitHub Actions: this script changes the display scale'
+    exit 2
+}
 $Exe = (Resolve-Path $Exe).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
