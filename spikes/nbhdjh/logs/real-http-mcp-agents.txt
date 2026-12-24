@@ -1,0 +1,92 @@
+oracle: hub=node mcp=~/Projects/faustian-v3/.worktrees/nbhdjh/spikes/nbhdjh/mcp/target/debug/faustian-mcp args="stdio --via=http" (1 files)
+
+=== mcp-agents.test.js
+PASS send_message with wait returns the reply in the same call 
+PASS the message shows in the target with the sender label 
+PASS the hop counter goes with the message 
+PASS a reply waited for is not sent to the sender's chat as well 
+PASS the same across two windows 
+PASS the label in the other window 
+PASS a reply not ready in time: pending with a messageId 
+PASS wait_reply brings the reply 
+PASS a reply stays for a later wait_reply 
+PASS another chat cannot wait for someone else's message 
+PASS without wait: accepted at once 
+PASS without wait, the reply arrives in the sender's chat, labelled 
+PASS ...with the question and the reply 
+PASS stop ends the turn and gives the state after it 
+PASS a stopped turn still answers the waiting message 
+PASS the counter is shared: 3 more messages after 5 relays, then the user is asked; no answer refuses 
+PASS ...asked in the window, by name and count 
+PASS the chat says why 
+PASS Allow lets it go on, and the count starts again 
+PASS ...asked again at the next 8, and refused without an answer 
+PASS writing to the chat lets it go on 
+PASS two agents messaging each other stop 
+PASS ...and a chat says it stopped after 8 
+PASS writing to one lets them go on 
+PASS B asking A with wait while A waits for B is refused at once 
+PASS ...and A still gets B's answer 
+PASS past 4 messages waiting for a reply the user is asked; no answer refuses 
+PASS Allow lets a fifth go 
+PASS list_chats says whom an agent may message 
+PASS an agent reaching an unlinked chat asks in that chat's window 
+PASS Deny refuses the call 
+PASS Allow lets it through 
+PASS once allowed, it is not asked again 
+PASS Allow in the same window links them 
+PASS reach "linked": refused without asking 
+PASS ...and list_chats says so 
+PASS an agent cannot message its own chat 
+PASS start_agent opens a chat in the caller's folder and returns its first reply 
+PASS ...with a notice of who started it and with which account 
+PASS ...the first message labelled 
+PASS ...and the two are linked both ways 
+PASS not anywhere on disk 
+PASS in a known project 
+PASS at a fourth start the user is asked; no answer refuses 
+PASS Allow starts the fourth 
+PASS an agent started by an agent asks the user before it starts one; no answer refuses 
+PASS ...and Allow lets it 
+PASS the question goes to the hub for the phones, with the buttons' words 
+PASS Allow from a phone lets the agent go on with nobody at the computer 
+PASS ...and the question is then taken off the phones 
+PASS the test's agent runs on the Work account 
+PASS list_accounts says each account's group 
+PASS an account of another group: the start is refused, naming both groups and what it may use 
+PASS ...and nobody is asked: it is the user's rule, not an amount 
+PASS an account of its ownGroup group starts 
+PASS agents of different groups still message each other 
+PASS a group's name is compared without case or outer spaces 
+PASS accounts with no group are a group of their own 
+PASS with no groups set, any account starts, as before 
+PASS faustian.mcp.agentsMayStart off 
+PASS the hub refuses permission.answer sent by hand with a chat token 
+PASS ...and the question is still open 
+PASS an outside client without the permissions grant is not offered answer_permission 
+PASS ...and is refused when it calls it anyway 
+PASS the client reads the open question 
+PASS "allow always" is never offered to a client 
+PASS a client with the permissions grant allows once 
+PASS a client's message is labelled with the name given in Faustian 
+PASS a client cannot message a chat in automatic approval without autoChats 
+PASS ...nor one in an automatic mode 
+PASS with autoChats it may 
+PASS start_agent needs the start grant 
+PASS the client list shows it online, without the token or its hash 
+PASS a call on its way when its client is removed: "not connected" 
+PASS removing a client cuts it off within a second 
+PASS a chat closed while a message waits: the caller is told 
+PASS a message a chat could not take after all (a failed wake): the caller is told why, not left waiting 
+PASS the window log records calls 
+PASS the hub log records clients connecting and refusals 
+PASS no message text in any log 
+PASS no token in any log 
+
+mcp agents: 81 passed, 0 failed
+
+=== summary
+ok   mcp-agents.test.js: 81 passed, 0 failed, exit 0, 29s
+oracle: redirected spawns: hub 0, mcp 8
+oracle: serve processes: 1 in 1 data roots (one at a time per root: mcp.lock); sessions per serve: 8
+oracle: traffic by transport: stdio sessions 0, HTTP requests 97, ACP frames 0
