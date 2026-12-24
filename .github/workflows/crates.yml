@@ -11,6 +11,11 @@ on:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "crates/**", ".github/workflows/crates.yml"]
   workflow_dispatch:
 
+# A newer push or PR update replaces the run that is still going for the same ref.
+concurrency:
+  group: crates-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -30,7 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2025, ubuntu-24.04]
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # macOS still runs on push to v3 and on manual runs.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-2025", "ubuntu-24.04"]' || '["macos-15", "windows-2025", "ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Rust toolchain (from rust-toolchain.toml)

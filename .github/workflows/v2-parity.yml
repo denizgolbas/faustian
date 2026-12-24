@@ -3,13 +3,16 @@ name: v2-parity
 # T-0.9 (73tcpn): acceptance/v2-parity.yaml, the "every v2 feature still works" list. Every row has
 # every field (a missing `cli` breaks this job), every plan/01 feature heading has a row, every item
 # a row names exists, and acceptance/v2-parity-pass.md matches the committed v2 PASS list.
+# The item files are not in the path filter on purpose: every status commit changes them, and that
+# started this workflow on every such commit. The check reads them only to see that each item a
+# row names exists; a change to acceptance/**, the inventory or the crate, or a manual run, still
+# runs it.
 on:
   push:
     branches: [v3]
     paths:
       - "acceptance/**"
       - "plan/01-inventory.md"
-      - ".faustian/project/items/**"
       - "crates/faustian-parity/**"
       - "Cargo.lock"
       - ".github/workflows/v2-parity.yml"
@@ -17,11 +20,15 @@ on:
     paths:
       - "acceptance/**"
       - "plan/01-inventory.md"
-      - ".faustian/project/items/**"
       - "crates/faustian-parity/**"
       - "Cargo.lock"
       - ".github/workflows/v2-parity.yml"
   workflow_dispatch:
+
+# A newer push or PR update replaces the run that is still going for the same ref.
+concurrency:
+  group: v2-parity-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

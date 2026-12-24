@@ -10,6 +10,11 @@ on:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/t02-headless/**", ".github/workflows/t02-headless.yml"]
   workflow_dispatch:
 
+# A newer push or PR update replaces the run that is still going for the same ref.
+concurrency:
+  group: t02-headless-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -26,10 +31,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos,   runner: macos-15 }
-          - { os: windows, runner: windows-2025 }
-          - { os: linux,   runner: ubuntu-24.04 }
+        # No macOS job on pull requests (the free macOS queue takes about a day and blocks the PR);
+        # macOS still runs on push to v3 and on manual runs. Same three entries as before, with
+        # the first one left out for pull_request.
+        include: >-
+          ${{ fromJSON(format('[{0}{1}]',
+          github.event_name != 'pull_request' && '{"os":"macos","runner":"macos-15"},' || '',
+          '{"os":"windows","runner":"windows-2025"},{"os":"linux","runner":"ubuntu-24.04"}')) }}
     defaults:
       run:
         shell: bash
