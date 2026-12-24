@@ -33,6 +33,57 @@ fn full(rope: &Rope) -> tree_sitter::Tree {
     }
 }
 
+/// Every node in preorder with its kind and byte and point ranges. Unlike `to_sexp`, this
+/// catches a wrong edit conversion that shifts offsets but keeps the shape.
+type NodeRow = (
+    u16,
+    bool,
+    usize,
+    usize,
+    tree_sitter::Point,
+    tree_sitter::Point,
+);
+
+fn nodes(tree: &tree_sitter::Tree) -> Vec<NodeRow> {
+    let mut out = Vec::new();
+    let mut c = tree.walk();
+    loop {
+        let n = c.node();
+        out.push((
+            n.kind_id(),
+            n.is_named(),
+            n.start_byte(),
+            n.end_byte(),
+            n.start_position(),
+            n.end_position(),
+        ));
+        if c.goto_first_child() || c.goto_next_sibling() {
+            continue;
+        }
+        loop {
+            if !c.goto_parent() {
+                return out;
+            }
+            if c.goto_next_sibling() {
+                break;
+            }
+        }
+    }
+}
+
+fn assert_same_tree(got: &tree_sitter::Tree, want: &tree_sitter::Tree, what: &str) {
+    assert_eq!(
+        got.root_node().to_sexp(),
+        want.root_node().to_sexp(),
+        "{what}"
+    );
+    let (a, b) = (nodes(got), nodes(want));
+    assert_eq!(a.len(), b.len(), "{what}: node count");
+    if let Some(i) = (0..a.len()).find(|&i| a[i] != b[i]) {
+        panic!("{what}: node {i} differs: {:?} vs {:?}", a[i], b[i]);
+    }
+}
+
 /// Typing-like edits: add or remove an `x` at the end of a word, or add a line break after a
 /// `;`. Some make the text invalid (`returnx`); the comparison with a fresh parse covers that.
 fn valid_edit(r: &mut Rng, text: &str) -> (std::ops::Range<usize>, &'static str) {
@@ -86,12 +137,7 @@ fn incremental_reparse_matches_fresh_parse() {
         };
         if step % 20 == 19 {
             assert_eq!(rope.to_string(), text);
-            let fresh = full(&rope);
-            assert_eq!(
-                tree.root_node().to_sexp(),
-                fresh.root_node().to_sexp(),
-                "step {step}"
-            );
+            assert_same_tree(&tree, &full(&rope), &format!("step {step}"));
         }
     }
 }
@@ -191,14 +237,108 @@ fn background_parser_keeps_only_the_newest_version() {
         got.push(p.version);
         if p.version == last {
             assert!(p.incremental);
-            assert_eq!(
-                p.tree.root_node().to_sexp(),
-                full(&rope).root_node().to_sexp()
-            );
+            assert_same_tree(&p.tree, &full(&rope), "newest version");
             break;
         }
     }
     // Versions only go up, and most of the burst was skipped.
     assert!(got.windows(2).all(|w| w[0] < w[1]));
     assert!(got.len() < 40, "{got:?}");
+}
+
+/// Review of PR #139: thousands of cancels in a row must not start a thread each, and each
+/// cancel must still take effect within 5 ms (deadline passed → `parse` returns).
+#[test]
+fn many_cancels_use_a_bounded_number_of_threads() {
+    let rope = Rope::from_str(&fixture::by_bytes(2 << 20));
+    let mut p = new_parser(&typescript());
+    let cancel = CancelFlag::default();
+    let before = kod_syntax::cleanup_threads_started();
+    let mut late = Vec::new();
+    let mut cancelled = 0;
+    for _ in 0..3000 {
+        let deadline = Instant::now() + Duration::from_micros(300);
+        let o = parse(
+            &mut p,
+            &rope,
+            None,
+            &ParseScope::Full,
+            &cancel,
+            Some(deadline),
+        );
+        if matches!(o, ParseOutcome::Cancelled) {
+            cancelled += 1;
+            late.push(Instant::now().saturating_duration_since(deadline));
+        }
+    }
+    assert!(cancelled > 2900, "{cancelled}");
+    let started = kod_syntax::cleanup_threads_started() - before;
+    assert!(
+        started <= 1,
+        "{started} cleanup threads for {cancelled} cancels"
+    );
+    late.sort();
+    let p95 = late[late.len() * 95 / 100];
+    assert!(p95 <= Duration::from_millis(5), "p95 {p95:?}");
+    // The parser still works after all that.
+    match parse(&mut p, &rope, None, &ParseScope::Full, &cancel, None) {
+        ParseOutcome::Done(t) => assert_eq!(t.root_node().end_byte(), rope.len()),
+        o => panic!("{o:?}"),
+    }
+}
+
+/// The edit conversion itself, against a naive scan of the text (row = newlines before, column
+/// = bytes since the last one). A reparse heals wrong points (the edited region is re-lexed),
+/// so the tree comparisons above cannot catch them; the interpolated tree between an edit and
+/// its reparse would still be wrong.
+#[test]
+fn input_edit_matches_naive_points() {
+    fn point(text: &str, at: usize) -> tree_sitter::Point {
+        let before = &text[..at];
+        let row = before.matches('\n').count();
+        let col = at - before.rfind('\n').map_or(0, |i| i + 1);
+        tree_sitter::Point::new(row, col)
+    }
+    let pieces = ["a", "é", "\n", "xyz", "日本", "\r\n", "  ", "😀", "\n\n"];
+    let mut r = Rng(5);
+    let mut text = String::new();
+    for _ in 0..400 {
+        text.push_str(pieces[(r.next() % pieces.len() as u64) as usize]);
+    }
+    let mut rope = Rope::from_str(&text);
+    let bounds = |t: &str, r: &mut Rng| loop {
+        let i = (r.next() as usize) % (t.len() + 1);
+        if t.is_char_boundary(i) {
+            return i;
+        }
+    };
+    for step in 0..500 {
+        let (a, b) = (bounds(&text, &mut r), bounds(&text, &mut r));
+        let range = a.min(b)..a.max(b).min(a.min(b) + 40);
+        let range = range.start
+            ..(range.start..=range.end)
+                .rev()
+                .find(|&i| text.is_char_boundary(i))
+                .unwrap();
+        let mut ins = String::new();
+        for _ in 0..(r.next() % 4) {
+            ins.push_str(pieces[(r.next() % pieces.len() as u64) as usize]);
+        }
+        let start = point(&text, range.start);
+        let old_end = point(&text, range.end);
+        let e = apply_edit(&mut rope, range.clone(), &ins);
+        text.replace_range(range.clone(), &ins);
+        let new_end = point(&text, range.start + ins.len());
+        assert_eq!(
+            (e.start_byte, e.old_end_byte, e.new_end_byte),
+            (range.start, range.end, range.start + ins.len()),
+            "step {step}"
+        );
+        assert_eq!(
+            (e.start_position, e.old_end_position, e.new_end_position),
+            (start, old_end, new_end),
+            "step {step}: {range:?} {ins:?}"
+        );
+    }
+    assert_eq!(rope.to_string(), text);
 }

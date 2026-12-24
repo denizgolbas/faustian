@@ -22,6 +22,53 @@ use tree_sitter::{InputEdit, Language, ParseOptions, Parser, Point as TsPoint, T
 
 pub mod fixture;
 
+static CLEANUP_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many threads this crate has started to free halted parsers (process-wide). With the
+/// reaper this is at most 1.
+pub fn cleanup_threads_started() -> usize {
+    CLEANUP_THREADS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// One long-lived thread that frees halted parsers, started on first use. `None` if the thread
+/// could not be started; callers then free on their own thread (slower cancel, no panic).
+fn reaper() -> Option<&'static std::sync::Mutex<mpsc::Sender<Parser>>> {
+    static REAPER: std::sync::OnceLock<Option<std::sync::Mutex<mpsc::Sender<Parser>>>> =
+        std::sync::OnceLock::new();
+    REAPER
+        .get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<Parser>();
+            let started = thread::Builder::new()
+                .name("kod-syntax-reaper".into())
+                .spawn(move || {
+                    for halted in rx {
+                        drop(halted);
+                    }
+                });
+            match started {
+                Ok(_) => {
+                    CLEANUP_THREADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Some(std::sync::Mutex::new(tx))
+                }
+                Err(_) => None,
+            }
+        })
+        .as_ref()
+}
+
+/// Frees a halted parser off the calling thread when the reaper runs, on it otherwise.
+fn dispose(halted: Parser) {
+    let Some(tx) = reaper() else {
+        drop(halted);
+        return;
+    };
+    let unsent = match tx.lock() {
+        Ok(tx) => tx.send(halted).err().map(|e| e.0),
+        Err(_) => Some(halted),
+    };
+    drop(unsent); // reaper gone: free here
+}
+
 /// The bundled TypeScript grammar (tree-sitter-typescript, MIT).
 pub fn typescript() -> Language {
     tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
@@ -149,14 +196,14 @@ pub fn parse(
             // A halted parse would resume on the next call, so the parser must not be reused
             // as is. Resetting it frees the half-built stack, which takes ~10 ms after a few
             // hundred ms of parsing; that would delay the cancel. Swap in a fresh parser and
-            // free the old one on a throwaway thread instead.
+            // hand the old one to the reaper thread instead.
             let lang = parser.language().map(|l| (*l).clone());
             let mut fresh = Parser::new();
             if let Some(l) = lang {
                 fresh.set_language(&l).expect("same grammar");
             }
             let halted = std::mem::replace(parser, fresh);
-            thread::spawn(move || drop(halted));
+            dispose(halted);
             ParseOutcome::Cancelled
         }
     }

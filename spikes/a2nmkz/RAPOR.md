@@ -32,8 +32,15 @@ olsun.** Gerekçe aşağıda.
 - `BackgroundParser`: arabellek başına bir iş parçacığı, "en yenisi kazanır" (§2.5): yeni bir
   `submit` çalışan ayrıştırmayı iptal eder; aradaki bütün düzenlemeler eski ağaca sırayla
   uygulanır, yalnız en yeni metin ayrıştırılır; böylece bir sonraki ayrıştırma artımlı kalır.
-- Testler (`tests/syntax.rs`, 5 test): üreticinin geçerli TS üretmesi; 120 düzenlemeden sonra
-  artımlı ağacın sıfırdan ayrıştırmayla **aynı** (`to_sexp`) olması; iptal ve son anın durdurması
+- Testler (`tests/syntax.rs`, 7 test): üreticinin geçerli TS üretmesi; 120 düzenlemeden sonra
+  artımlı ağacın sıfırdan ayrıştırmayla **aynı** olması. Bu karşılaştırma `to_sexp`'in yanında
+  her düğümün türünü, bayt ve satır/sütun aralığını da denetler. `input_edit`'in ürettiği
+  bayt ve satır/sütun değerleri, çok satırlı ve çok baytlı (é, 日本, 😀, CRLF) 500 rastgele
+  düzenlemede düz bir dizge taramasıyla karşılaştırılır. Ayrı bir test olmasının nedeni şu:
+  yanlış bir satır/sütun, yeniden ayrıştırmada düzeliyor (düzenlenen bölge yeniden okunuyor),
+  ama düzenleme ile yeniden ayrıştırma arasındaki ara ağaçta yanlış kalıyor. Bu, kasıtlı bozma ile
+  sınandı: sütunu bir kaydırınca ağaç karşılaştırması geçti, yeni test düştü. Ayrıca art arda 3000
+  iptal testi var (yukarıda); iptal ve son anın durdurması
   ve aynı ayrıştırıcının ardından tam ayrıştırabilmesi; pencerenin üst düzey satıra kayması ve
   ağacın pencere içinde kalması; arka plandaki ayrıştırıcının 40 düzenlemelik bir patlamada
   sürümleri atlayıp en sonuncuyu doğru ağaçla vermesi.
@@ -47,9 +54,17 @@ olsun.** Gerekçe aşağıda.
 İlk sürüm iptal edilen ayrıştırıcıyı `parser.reset()` ile temizliyordu. 50 MB'lık dosyada
 20–200 ms ayrıştırdıktan sonra iptal edilince gecikme **medyan 11,4 ms, en kötü 24,3 ms**
 çıktı (hedef ≤ 5 ms). Süre durmanın kendisinde değil, `reset`'in yarım kalmış yığını
-serbest bırakmasındaydı. Şimdi durmuş ayrıştırıcı yerine yenisi konuyor ve eskisi atılacak bir iş
-parçacığında bırakılıyor: gecikme **0,03–0,10 ms**. Serbest bırakma işi (~10–20 ms CPU) başka bir
-çekirdekte sürüyor; ürün kodunda bu iş paylaşılan bir arka plan kuyruğuna verilmeli.
+serbest bırakmasındaydı. Şimdi durmuş ayrıştırıcının yerine yenisi konuyor, eskisi serbest
+bırakılmak üzere başka bir iş parçacığına veriliyor: gecikme **0,03–0,10 ms**. Serbest bırakma işi
+(~10–20 ms CPU) başka bir çekirdekte sürüyor.
+
+İnceleme (PR #139) üstüne: ilk düzeltme her iptalde yeni bir iş parçacığı açıyordu. Bunun bir üst
+sınırı yoktu ve `thread::spawn` başarısız olursa işçi panikliyordu. Artık süreç başına **tek, uzun
+ömürlü bir "reaper" iş parçacığı** var; durmuş ayrıştırıcılar ona bir kanaldan gidiyor. Reaper
+başlatılamazsa ya da kanal kapanmışsa ayrıştırıcı çağıranın iş parçacığında bırakılıyor: iptal
+yavaşlar ama panik olmaz. Test: art arda 3000 iptal (her biri 0,3 ms ayrıştırdıktan sonra son
+anla). Eski kodda 3000 iş parçacığı açıldı ve test başarısız oldu; yeni kodda en çok 1 iş
+parçacığı açılıyor ve son andan dönüşe kadar geçen sürenin p95'i ≤ 5 ms.
 
 Bir de ölçüm hatası: aynı dosyanın ağaç belleği bir koşuda 11,8×, ötekinde 16,5× çıktı. Nedeni,
 iptal bölümünün arka planda serbest bıraktığı ayrıştırıcıların bellek ölçümüyle çakışmasıydı.
@@ -123,6 +138,12 @@ Ağaç baytları ve düğüm sayıları macOS'teki ile **bayt bayt aynı** (beli
 
 ## `full_parse_max_bytes` için öneri
 
+Bu bir **öneri ve bir yargıdır, ölçümden türetilmiş bir sonuç değil**; kararı z68jk3 verir.
+Gerçek kod oranı **tek bir dosyadan** geliyor (`checker.ts`, 3 MB). Başka TS dosyalarında ve
+başka dillerde oran farklı olabilir. Öneri şu varsayıma dayanıyor: açık tek bir dosyanın ağacı
+tipik kodda **~64 MB'ı** geçmemeli. Bu sayı plan/09'da yok; B13'ün (boşta ≤ 150 MB) ve B12'nin
+(dosyanın 2 katı) ruhuna uygun bir tahmin olarak seçildi.
+
 - Gerçek TS kodunda ağaç kaynağın ~16,5 katı; yoğun kodda ~41 katı. 8 MB'lık varsayılan, gerçek
   kodda **~130 MB**, yoğun kodda **~345 MB** ağaç demek; tam ayrıştırma da 0,5–2 s sürüyor.
 - Öneri: **varsayılan 4 MB.** Gerçek kodda ~66 MB, en kötü durumda ~165 MB ağaç; tam ayrıştırma
@@ -139,11 +160,16 @@ Ağaç baytları ve düğüm sayıları macOS'teki ile **bayt bayt aynı** (beli
 | Paket | Sürüm | Lisans | Not |
 |---|---|---|---|
 | tree-sitter | 0.27.3 | MIT | crate'te LICENSE var |
+| tree-sitter içindeki ICU başlıkları (`src/unicode/`, ICU 58+, `ICU_SHA` 552b01f…) | | Unicode lisansı ("COPYRIGHT AND PERMISSION NOTICE", © Unicode, Inc.), serbest | **cargo-deny bunu görmez** (C kaynağı, crate MIT diye bildiriliyor). Ürüne girerken bu metin de NOTICE'a konmalı |
 | tree-sitter-language | 0.1.9 | MIT | crate'te LICENSE var |
 | tree-sitter-typescript | 0.23.2 | MIT | manifest MIT; **crate paketinde LICENSE dosyası yok**, üst depo (tree-sitter/tree-sitter-typescript) MIT. Ürüne girerken lisans metni NOTICE'a elle konmalı |
 | streaming-iterator | 0.1.9 | MIT OR Apache-2.0 | |
 | cc, shlex, find-msvc-tools (derleme) | | MIT OR Apache-2.0 | |
 | regex, regex-automata, regex-syntax | | MIT OR Apache-2.0 | |
+
+**NOTICE'a elle eklenecekler:** tree-sitter-typescript'in MIT metni (crate'te dosya yok) ve
+tree-sitter'ın ICU başlıklarının Unicode lisans metni. `src/wasm-stdlib/` (musl, MIT) yalnız `wasm`
+özelliğiyle derlenir; burada kullanılmıyor.
 
 `cargo deny check licenses bans sources advisories` geçiyor. Vurgulama sorguları (`queries/*.scm`)
 kullanılmadı; plan onları nvim-treesitter/grammar depolarından kaynağıyla birlikte alacak.
