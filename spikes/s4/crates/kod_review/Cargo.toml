@@ -1,0 +1,20 @@
+[package]
+name = "kod_review"
+version = "0.0.0"
+description = "S4 spike: review ledger replay prototype, headless (ED-S4-12)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kod_diff = { path = "../kod_diff" }
+kod_text = { path = "../kod_text" }
+# MIT OR Apache-2.0. Ledger records are JSON lines (plan/04 §4.2).
+serde_json = "1"
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }

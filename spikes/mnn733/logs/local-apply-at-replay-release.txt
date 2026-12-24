@@ -1,0 +1,35 @@
+2026-12-24T21:25:09Z
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Apple M5
+running 10 tests
+test merge_tests::a_pure_insertion_overlaps_text_at_its_point_and_a_rewritten_stretch ... ok
+test merge_tests::an_undo_since_the_base_overlaps ... ok
+test merge_tests::hunks_of_one_write_are_judged_one_by_one ... ok
+test merge_tests::k1_an_agent_write_away_from_the_users_edit_is_merged ... ok
+test merge_tests::k2_an_agent_write_over_the_users_edit_is_held ... ok
+test merge_tests::malformed_calls_are_refused_without_a_change ... ok
+test merge_tests::only_changes_by_others_that_are_still_there_overlap ... ok
+test merge_tests::text_at_an_edge_overlaps_only_on_a_row_of_the_range ... ok
+test merge_tests::edits_are_held_exactly_when_they_overlap_the_users_unsaved_text ... ok
+test merge_tests::on_a_clean_buffer_the_diff_gives_the_new_text_exactly ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 2.23s
+running 3 tests
+test tests::hunks_are_whole_lines_with_their_endings ... ok
+test tests::a_missing_final_newline_is_part_of_the_last_line ... ok
+test tests::hunks_rebuild_the_new_text ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 9 tests
+test a_hunk_the_disk_changed_under_cannot_be_decided ... ok
+test hunk_ids_match_the_golden_file ... ok
+test rejecting_every_hunk_of_a_change_set_gives_back_its_before_text ... ok
+test replay_equals_the_disk_text ... ok
+test rejecting_hunk_2_of_change_set_3_gives_the_expected_bytes ... ok
+test a_hunk_under_a_later_hunk_is_refused_cascaded_or_kept ... ok
+test a_damaged_or_foreign_ledger_is_refused_not_guessed_at ... ok
+test replay_and_rejects_agree_with_the_chain ... ok
+test the_replay_binary_works_without_app_or_hub ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

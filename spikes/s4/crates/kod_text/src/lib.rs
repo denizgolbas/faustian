@@ -2,7 +2,8 @@
 //! Lamport clock.
 //!
 //! Design: plan/04-editor-core-deep.md §2.2. No GPUI here (§1). Written for spike S4 on top of
-//! `kod_rope`: the buffer and anchors are ED-S4-04, transactions and selective undo ED-S4-05.
+//! `kod_rope`: the buffer and anchors are ED-S4-04, transactions and selective undo ED-S4-05,
+//! `apply_at` ED-S4-06.
 //!
 //! # The model
 //!
@@ -45,6 +46,14 @@
 //!   reject and un-reject. What happens when another agent's edit stands on the rejected one is
 //!   the [`RejectMode`].
 //!
+//! # Edits against an older snapshot
+//!
+//! A write from an agent or from disk is diffed against the last snapshot that equalled the disk,
+//! not against the buffer, which may hold unsaved edits. [`Buffer::apply_at`] takes such edits:
+//! it ties each range to the old snapshot with anchors and applies it where they are now, one
+//! operation per edit. An edit that overlaps a change made since that snapshot by someone else
+//! is, with [`OverlapPolicy::HoldOverlapping`], left out and returned as a [`HeldEdit`].
+//!
 //! # Limits of the spike
 //!
 //! - History is one line: [`Buffer::apply`] takes operations only in the order they were made.
@@ -62,10 +71,13 @@ mod fragment;
 #[doc(hidden)]
 pub mod fuzzing;
 mod history;
+mod merge;
 mod operation;
 mod order_key;
 mod undo;
 
+#[cfg(test)]
+mod merge_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -80,6 +92,7 @@ pub use clock::{LamportClock, OpId, ReplicaId, Version};
 pub use history::{Cause, TransactionId, TransactionInfo};
 pub use kod_rope as rope;
 pub use kod_rope::{Bias, Point, PointUtf16, Rope};
+pub use merge::{HeldEdit, MergeError, MergeOutcome, OverlapPolicy};
 pub use operation::{Applied, ApplyError, Edit, FullOffset, Operation, Patch};
 pub use undo::{RedoReport, RejectMode, UndoConflict, UndoError, UndoReport};
 

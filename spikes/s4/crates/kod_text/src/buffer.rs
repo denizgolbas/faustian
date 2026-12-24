@@ -457,7 +457,7 @@ impl BufferSnapshot {
 
     /// The fragment `anchor` is tied to and the position of that fragment's start. Not for
     /// [`Anchor::MIN`] and [`Anchor::MAX`].
-    fn locate(&self, anchor: &Anchor) -> Option<(FragPos<'_>, &Fragment)> {
+    pub(crate) fn locate(&self, anchor: &Anchor) -> Option<(FragPos<'_>, &Fragment)> {
         if anchor.insertion == OpId::BASE {
             let find = |bias| {
                 let (start, _, fragment) =

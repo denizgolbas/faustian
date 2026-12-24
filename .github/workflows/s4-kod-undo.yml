@@ -1,8 +1,10 @@
 name: s4-kod-undo
 
-# ED-S4-05 and ED-S4-10 (item mnn733): selective undo in kod_text, and the fuzz target.
-#   - undo: the undo proptests in release with 25 times the default case count (10,000 cases for
-#     each acceptance property) and the fuzz corpus replayed on stable, on the three OSes
+# ED-S4-05, -06, -10 and -12 (item mnn733): selective undo and apply_at in kod_text, ledger replay
+# in kod_review, and the fuzz target.
+#   - undo: the undo and apply_at proptests in release with 25 times the default case count
+#     (10,000 cases for each acceptance property), the fuzz corpus replayed on stable, and the
+#     headless ledger replay with its golden hunk ids, on the three OSes
 #   - fuzz: `cargo fuzz run rope_edits` on Linux. 60 s on every push and pull request (the PR
 #     lane); started by hand it runs for `seconds` (600 by default, the 10-minute run)
 # Nightly Rust is used only in the fuzz job, pinned to a date. The fuzz workspace has its own
@@ -14,13 +16,27 @@ on:
     paths:
       - "spikes/s4/crates/kod_text/**"
       - "spikes/s4/crates/kod_rope/**"
+      - "spikes/s4/crates/kod_sum_tree/**"
+      - "spikes/s4/crates/kod_diff/**"
+      - "spikes/s4/crates/kod_review/**"
       - "spikes/s4/fuzz/**"
+      # Everything the fuzz lock file is resolved from: a new dependency anywhere in the tree of
+      # kod_text must run the lock check here, not surface later on an unrelated push.
+      - "spikes/s4/Cargo.toml"
+      - "spikes/s4/Cargo.lock"
       - ".github/workflows/s4-kod-undo.yml"
   pull_request:
     paths:
       - "spikes/s4/crates/kod_text/**"
       - "spikes/s4/crates/kod_rope/**"
+      - "spikes/s4/crates/kod_sum_tree/**"
+      - "spikes/s4/crates/kod_diff/**"
+      - "spikes/s4/crates/kod_review/**"
       - "spikes/s4/fuzz/**"
+      # Everything the fuzz lock file is resolved from: a new dependency anywhere in the tree of
+      # kod_text must run the lock check here, not surface later on an unrelated push.
+      - "spikes/s4/Cargo.toml"
+      - "spikes/s4/Cargo.lock"
       - ".github/workflows/s4-kod-undo.yml"
   workflow_dispatch:
     inputs:
@@ -49,7 +65,7 @@ defaults:
 
 jobs:
   undo:
-    name: undo proptests ${{ matrix.os }}
+    name: undo, apply_at, replay ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -77,6 +93,21 @@ jobs:
         env:
           KOD_TEXT_CASES_X: "25"
         run: cargo test --locked --release -p kod_text --lib undo_tests -- --nocapture 2>&1 | tee "$RUNNER_TEMP/kod-undo/undo-${{ matrix.os }}.txt"
+      - name: apply_at proptests in release, 25x cases
+        env:
+          KOD_TEXT_CASES_X: "25"
+        run: cargo test --locked --release -p kod_text --lib merge_tests -- --nocapture 2>&1 | tee "$RUNNER_TEMP/kod-undo/apply-at-${{ matrix.os }}.txt"
+      - name: ledger replay, headless (golden hunk ids, expected bytes)
+        run: |
+          cargo test --locked --release -p kod_diff -p kod_review -- --nocapture 2>&1 | tee "$RUNNER_TEMP/kod-undo/replay-${{ matrix.os }}.txt"
+          fixture=crates/kod_review/tests/fixtures/review
+          replay=target/release/replay
+          "$replay" "$fixture" src/config.rs list | tee "$RUNNER_TEMP/kod-undo/hunks-${{ matrix.os }}.txt"
+          cmp "$RUNNER_TEMP/kod-undo/hunks-${{ matrix.os }}.txt" "$fixture/golden/hunks.txt"
+          "$replay" "$fixture" src/config.rs text | cmp - "$fixture/disk/src/config.rs"
+          "$replay" "$fixture" src/config.rs reject 01jg7k00000000000000000003:0:1 2> "$RUNNER_TEMP/kod-undo/record-${{ matrix.os }}.json" \
+            | cmp - "$fixture/golden/reject-cs3-hunk2.rs"
+          cat "$RUNNER_TEMP/kod-undo/record-${{ matrix.os }}.json"
       - name: fuzz corpus and made-up inputs on stable
         env:
           KOD_TEXT_CASES_X: "25"
