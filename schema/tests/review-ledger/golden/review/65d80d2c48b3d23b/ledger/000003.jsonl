@@ -1,0 +1,6 @@
+{"v":1,"seq":15,"t":1798142406000,"type":"path.moved","from":"src/config.rs","to":"src/settings/config.rs"}
+{"v":1,"seq":16,"t":1798142406000,"type":"chain.folded","path":"src/settings/config.rs","newBase":"c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4c4"}
+{"v":1,"seq":17,"t":1798142406000,"type":"stale.marked","hunks":["01jg7k00000000000000000002:0:0","01jg7k00000000000000000002:0:1","01jg7k00000000000000000001:1:0"],"reason":"git-checkout"}
+{"v":1,"seq":18,"t":1798142406000,"type":"stale.marked","hunks":[],"reason":"deleted"}
+{"v":1,"seq":19,"t":1798142406000,"type":"stale.marked","hunks":["01jg7k00000000000000000001:1:1"],"reason":"base-gone"}
+{"v":1,"seq":20,"t":1798142406000,"type":"cs.closed","cs":"01jg7k00000000000000000001"}

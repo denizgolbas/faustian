@@ -1,0 +1,592 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "review-ledger.json",
+  "title": "The review ledger, v 1 (plan/04-deep §4, plan/12 §4 R2-4)",
+  "description": "Agent change sets and the decisions on them, kept by the hub: append-only, versioned, one writer. Rules (plan/04-deep §4.3): new fields and new record types keep v, and readers skip the types and fields they do not know; a new value in an enum, a new diffAlgo or a change of meaning needs v 2 and new segments (old ones are never rewritten). A last line of the last segment that has no \\n or is not a JSON object is a torn write: readers ignore it, the writer cuts it off when it next opens the ledger. Anything else that does not fit is damage, and readers refuse the ledger. Strings named by x-format have the shape x-formats gives; the generated tables (schema/gen/review-ledger.js, crates/faustian-review-ledger/src/generated.rs) carry them, since the shared validators know no patterns.",
+  "x-ledger": {
+    "format": "faustian-review",
+    "v": 1,
+    "segmentBytes": 16777216,
+    "segmentDigits": 6,
+    "lockFile": ".lock",
+    "projectKey": "The first 16 hex digits of sha256(UTF-8 of the canonical root): the root with symbolic links resolved, as the system spells it; on Windows without the \\\\?\\ prefix (\\\\?\\UNC\\server\\share is \\\\server\\share)."
+  },
+  "x-formats": {
+    "ulid": {
+      "pattern": "^[0-9a-hjkmnp-tv-z]{26}$",
+      "description": "A ULID in lower case (Crockford base 32, 26 characters)."
+    },
+    "hunk": {
+      "pattern": "^[0-9a-hjkmnp-tv-z]{26}:(?:0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]):(?:0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+      "description": "<change set>:<file>:<index>; file and index are 0 to 65535, without leading zeros."
+    },
+    "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "64 hex digits, lower case."
+    },
+    "sha256-or-absent": {
+      "pattern": "^(?:[0-9a-f]{64}|absent)$",
+      "description": "A sha256, or 'absent'."
+    },
+    "sha256-absent-unknown": {
+      "pattern": "^(?:[0-9a-f]{64}|absent|unknown)$",
+      "description": "A sha256, 'absent' or 'unknown'."
+    },
+    "hash16": {
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "16 hex digits, lower case."
+    },
+    "color": {
+      "pattern": "^#[0-9a-fA-F]{6}$",
+      "description": "#rrggbb."
+    },
+    "path": {
+      "pattern": "^(?!/)(?![\\s\\S]*//)(?!(?:[\\s\\S]*/)?\\.{1,2}(?:/|$))[^\\\\\\u0000-\\u001f\\u007f]+(?<!/)$",
+      "description": "A project-relative path: parts joined by '/', none of them empty, '.' or '..'; no '\\' and no control character. The writer also refuses a path that is not NFC."
+    }
+  },
+  "$defs": {
+    "LedgerRecord": {
+      "description": "One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \\n. v, seq, t and type are on every record. Only the hub writes; it gives seq.",
+      "type": "object",
+      "x-tag": "type",
+      "properties": {
+        "v": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1,
+          "description": "The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only."
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Strictly increasing within a project. Gaps are allowed; order is by seq, never by t."
+        },
+        "t": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "When the hub wrote it (ms since 1970)."
+        }
+      },
+      "required": [
+        "v",
+        "seq",
+        "t"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LedgerCsOpen"
+        },
+        {
+          "$ref": "#/$defs/LedgerFileObserved"
+        },
+        {
+          "$ref": "#/$defs/LedgerHunkDecided"
+        },
+        {
+          "$ref": "#/$defs/LedgerCsClosed"
+        },
+        {
+          "$ref": "#/$defs/LedgerPathMoved"
+        },
+        {
+          "$ref": "#/$defs/LedgerAskSent"
+        },
+        {
+          "$ref": "#/$defs/LedgerChainFolded"
+        },
+        {
+          "$ref": "#/$defs/LedgerStaleMarked"
+        }
+      ]
+    },
+    "LedgerCsOpen": {
+      "description": "A change set starts: what one agent tool call (or one recorded command, or one unexplained disk change) wrote.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "cs.open"
+        },
+        "cs": {
+          "type": "string",
+          "maxLength": 26,
+          "x-format": "ulid",
+          "description": "The change set's id: a ULID in lower case."
+        },
+        "chat": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "The chat that wrote it; '' when no chat is behind it."
+        },
+        "toolCall": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The agent's tool call, when known."
+        },
+        "machine": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The computer the chat runs on, when it is another one."
+        },
+        "agentName": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "The agent's name as shown."
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 7,
+          "x-format": "color",
+          "description": "The agent's colour: #rrggbb."
+        },
+        "source": {
+          "$ref": "#/$defs/LedgerSource"
+        },
+        "turn": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The turn of the chat, when known."
+        },
+        "said": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The start of the prompt behind it (at most 200 UTF-16 units, cut between characters)."
+        }
+      },
+      "required": [
+        "type",
+        "cs",
+        "chat",
+        "agentName",
+        "color",
+        "source"
+      ]
+    },
+    "LedgerSource": {
+      "description": "How the hub learned of a change (plan/04-deep §3.1).",
+      "type": "string",
+      "enum": [
+        "acp-diff",
+        "mcp-edit",
+        "watcher",
+        "cli-record",
+        "reconcile"
+      ],
+      "maxLength": 10
+    },
+    "LedgerFileObserved": {
+      "description": "One file of a change set, before and after. The texts are blobs named by the sha256 of their bytes; hunks are not stored: readers compute them with the diff diffAlgo names.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "file.observed"
+        },
+        "cs": {
+          "type": "string",
+          "maxLength": 26,
+          "x-format": "ulid",
+          "description": "The change set."
+        },
+        "file": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "The file's index inside the change set."
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096,
+          "x-format": "path",
+          "description": "Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no '\\', no control character."
+        },
+        "before": {
+          "type": "string",
+          "maxLength": 64,
+          "x-format": "sha256-absent-unknown",
+          "description": "The blob before: its sha256, 'absent' (the file did not exist) or 'unknown' (a reject is impossible)."
+        },
+        "after": {
+          "type": "string",
+          "maxLength": 64,
+          "x-format": "sha256-or-absent",
+          "description": "The blob after: its sha256, or 'absent' (the file was deleted)."
+        },
+        "kind": {
+          "$ref": "#/$defs/LedgerFileKind"
+        },
+        "attribution": {
+          "$ref": "#/$defs/LedgerAttribution"
+        },
+        "diffAlgo": {
+          "$ref": "#/$defs/LedgerDiffAlgo"
+        },
+        "eol": {
+          "$ref": "#/$defs/LedgerEol"
+        },
+        "encoding": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "The file's encoding, as the editor names it (utf-8, utf-16le, windows-1254, ...)."
+        }
+      },
+      "required": [
+        "type",
+        "cs",
+        "file",
+        "path",
+        "before",
+        "after",
+        "kind",
+        "diffAlgo"
+      ]
+    },
+    "LedgerFileKind": {
+      "description": "What happened to the file. binary and too-large have no hunks.",
+      "type": "string",
+      "enum": [
+        "modified",
+        "created",
+        "deleted",
+        "binary",
+        "too-large"
+      ],
+      "maxLength": 9
+    },
+    "LedgerAttribution": {
+      "description": "How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known.",
+      "type": "string",
+      "enum": [
+        "exact",
+        "probable"
+      ],
+      "maxLength": 8
+    },
+    "LedgerDiffAlgo": {
+      "description": "The diff that turns before and after into hunks, and so fixes hunk ids. Another one needs v 2.",
+      "type": "string",
+      "enum": [
+        "histogram-v1"
+      ],
+      "maxLength": 12
+    },
+    "LedgerEol": {
+      "description": "The after text's line ends.",
+      "type": "string",
+      "enum": [
+        "lf",
+        "crlf",
+        "mixed"
+      ],
+      "maxLength": 5
+    },
+    "LedgerHunkDecided": {
+      "description": "A decision on one hunk. The hub syncs it to disk before it answers the caller.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "hunk.decided"
+        },
+        "hunk": {
+          "type": "string",
+          "maxLength": 38,
+          "x-format": "hunk",
+          "description": "The hunk: <change set>:<file>:<index>."
+        },
+        "state": {
+          "$ref": "#/$defs/LedgerDecision"
+        },
+        "mode": {
+          "$ref": "#/$defs/LedgerRejectMode",
+          "description": "For rejected: how later hunks on top of this one were treated."
+        },
+        "by": {
+          "$ref": "#/$defs/LedgerActor"
+        },
+        "contentHash": {
+          "type": "string",
+          "maxLength": 16,
+          "x-format": "hash16",
+          "description": "The hunk's content hash the decision was made for: 16 hex digits. A decision for a hunk that has changed is refused."
+        },
+        "writtenHash": {
+          "type": "string",
+          "maxLength": 64,
+          "x-format": "sha256",
+          "description": "After a reject that wrote the file: the sha256 of the file as written."
+        }
+      },
+      "required": [
+        "type",
+        "hunk",
+        "state",
+        "by",
+        "contentHash"
+      ]
+    },
+    "LedgerDecision": {
+      "description": "accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted.",
+      "type": "string",
+      "enum": [
+        "accepted",
+        "rejected",
+        "reopened",
+        "superseded-final"
+      ],
+      "maxLength": 16
+    },
+    "LedgerRejectMode": {
+      "description": "plan/04-deep §3.4.",
+      "type": "string",
+      "enum": [
+        "refuse",
+        "cascade",
+        "keep-later"
+      ],
+      "maxLength": 10
+    },
+    "LedgerActor": {
+      "description": "Who decided.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/LedgerActorKind"
+        },
+        "client": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "cli: the client's name."
+        },
+        "chat": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "agent: the chat that holds the changesDecide grant."
+        },
+        "policy": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "policy: its name (unattributed, ...)."
+        },
+        "machine": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The computer the decision came from, when it is another one."
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "LedgerActorKind": {
+      "description": "user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub.",
+      "type": "string",
+      "enum": [
+        "user",
+        "cli",
+        "agent",
+        "policy"
+      ],
+      "maxLength": 6
+    },
+    "LedgerCsClosed": {
+      "description": "Every hunk of the change set is decided or stale.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "cs.closed"
+        },
+        "cs": {
+          "type": "string",
+          "maxLength": 26,
+          "x-format": "ulid",
+          "description": "The change set."
+        }
+      },
+      "required": [
+        "type",
+        "cs"
+      ]
+    },
+    "LedgerPathMoved": {
+      "description": "A tracked file was renamed; its chain goes on under the new path.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "path.moved"
+        },
+        "from": {
+          "type": "string",
+          "maxLength": 4096,
+          "x-format": "path",
+          "description": "The old path (as file.observed.path)."
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 4096,
+          "x-format": "path",
+          "description": "The new path."
+        }
+      },
+      "required": [
+        "type",
+        "from",
+        "to"
+      ]
+    },
+    "LedgerAskSent": {
+      "description": "A question about a hunk was sent to its chat.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "ask.sent"
+        },
+        "hunk": {
+          "type": "string",
+          "maxLength": 38,
+          "x-format": "hunk",
+          "description": "The hunk: <change set>:<file>:<index>."
+        },
+        "chat": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "The chat it went to."
+        },
+        "verb": {
+          "$ref": "#/$defs/LedgerAskVerb"
+        }
+      },
+      "required": [
+        "type",
+        "hunk",
+        "chat",
+        "verb"
+      ]
+    },
+    "LedgerAskVerb": {
+      "description": "v2's Sor / Düzelt / Test yaz / Açıkla.",
+      "type": "string",
+      "enum": [
+        "ask",
+        "fix",
+        "test",
+        "explain"
+      ],
+      "maxLength": 7
+    },
+    "LedgerChainFolded": {
+      "description": "The decided links of a file's chain were folded into a new base (plan/04-deep §3.5).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "chain.folded"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 4096,
+          "x-format": "path",
+          "description": "The file."
+        },
+        "newBase": {
+          "type": "string",
+          "maxLength": 64,
+          "x-format": "sha256",
+          "description": "The blob the chain now starts from."
+        }
+      },
+      "required": [
+        "type",
+        "path",
+        "newBase"
+      ]
+    },
+    "LedgerStaleMarked": {
+      "description": "Hunks that can no longer be decided.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "stale.marked"
+        },
+        "hunks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 38,
+            "x-format": "hunk",
+            "description": "A hunk."
+          },
+          "description": "The hunks."
+        },
+        "reason": {
+          "$ref": "#/$defs/LedgerStaleReason"
+        }
+      },
+      "required": [
+        "type",
+        "hunks",
+        "reason"
+      ]
+    },
+    "LedgerStaleReason": {
+      "description": "deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected.",
+      "type": "string",
+      "enum": [
+        "deleted",
+        "git-checkout",
+        "base-gone"
+      ],
+      "maxLength": 12
+    },
+    "LedgerFormat": {
+      "description": "<review root>/format.json. A writer that finds a higher v here writes nothing and opens the ledger read-only (the CLI: exit 5, reason ledger-newer).",
+      "type": "object",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": [
+            "faustian-review"
+          ],
+          "maxLength": 15
+        },
+        "v": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1,
+          "description": "The ledger's major version."
+        },
+        "created": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "When the file was made (ISO 8601)."
+        }
+      },
+      "required": [
+        "format",
+        "v"
+      ]
+    },
+    "LedgerProject": {
+      "description": "<review root>/<project key>/project.json. The project key is the first 16 hex digits of the sha256 of the project's canonical root (x-ledger.projectKey).",
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1
+        },
+        "root": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "The project's canonical root."
+        },
+        "gitDir": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Its git directory, when it has one."
+        }
+      },
+      "required": [
+        "v",
+        "root"
+      ]
+    }
+  }
+}

@@ -5,7 +5,7 @@
 export const PROTOCOL = 4;
 export const MIN_PROTOCOL = 3;
 export const ITEMS_UI = 2;
-export const SCHEMA_HASH = '9c689dd112c6a5f4bff32b75e0de9fda3423186e5418808950019a5f7236bc2c';
+export const SCHEMA_HASH = '586e0ac6d2efd8e830f9467c277ad66a45b06af513c62538e84f47b1b6d86574';
 export const ERROR_CODES: Record<ErrorCode, { word: string; exit: number }> = {"BAD_ARGS":{"word":"usage","exit":2},"UNKNOWN_OP":{"word":"unknown-op","exit":1},"NOT_FOUND":{"word":"no-{what}","exit":4},"AMBIGUOUS":{"word":"ambiguous","exit":4},"REFUSED":{"word":"not-allowed","exit":5},"NOT_CONNECTED":{"word":"unauthenticated","exit":5},"UNAUTHENTICATED":{"word":"unauthenticated","exit":5},"NEEDS_CONFIRM":{"word":"needs-confirmation","exit":5},"MANAGED":{"word":"managed","exit":5},"PERMISSION_WAITING":{"word":"permission","exit":6},"SKIPPED":{"word":"skipped","exit":7},"OFFLINE":{"word":"offline","exit":8},"NO_WINDOW":{"word":"no-window","exit":9},"PROTOCOL":{"word":"protocol","exit":10},"CONFLICT":{"word":"conflict","exit":11},"LIMIT":{"word":"limit","exit":12},"AUTH":{"word":"auth","exit":13},"TIMEOUT":{"word":"timeout","exit":124},"RATE_LIMITED":{"word":"rate-limited","exit":1},"DRAINING":{"word":"draining","exit":3},"TOO_LARGE":{"word":"too-large","exit":1},"TOO_SLOW":{"word":"disconnected","exit":3},"INTERNAL":{"word":"internal","exit":1},"FAILED":{"word":"failed","exit":1}};
 
 export const CLIENT_CODES: Record<string, { exit: number }> = {"not-running":{"exit":3},"disconnected":{"exit":3},"wrong-owner":{"exit":5},"interrupted":{"exit":130}};
@@ -388,6 +388,157 @@ export interface ChatUpdate {
 export interface ChatGone {
   chat: string;
 }
+/** One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \n. v, seq, t and type are on every record. Only the hub writes; it gives seq. */
+export interface LedgerRecordCommon {
+  /** The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only. */
+  v: number;
+  /** Strictly increasing within a project. Gaps are allowed; order is by seq, never by t. */
+  seq: number;
+  /** When the hub wrote it (ms since 1970). */
+  t: number;
+}
+export type LedgerRecord = LedgerRecordCommon & (LedgerCsOpen | LedgerFileObserved | LedgerHunkDecided | LedgerCsClosed | LedgerPathMoved | LedgerAskSent | LedgerChainFolded | LedgerStaleMarked);
+/** A change set starts: what one agent tool call (or one recorded command, or one unexplained disk change) wrote. */
+export interface LedgerCsOpen {
+  type: "cs.open";
+  /** The change set's id: a ULID in lower case. */
+  cs: string;
+  /** The chat that wrote it; '' when no chat is behind it. */
+  chat: string;
+  /** The agent's tool call, when known. */
+  toolCall?: string;
+  /** The computer the chat runs on, when it is another one. */
+  machine?: string;
+  /** The agent's name as shown. */
+  agentName: string;
+  /** The agent's colour: #rrggbb. */
+  color: string;
+  source: LedgerSource;
+  /** The turn of the chat, when known. */
+  turn?: string;
+  /** The start of the prompt behind it (at most 200 UTF-16 units, cut between characters). */
+  said?: string;
+}
+/** How the hub learned of a change (plan/04-deep §3.1). */
+export type LedgerSource = "acp-diff" | "mcp-edit" | "watcher" | "cli-record" | "reconcile";
+/** One file of a change set, before and after. The texts are blobs named by the sha256 of their bytes; hunks are not stored: readers compute them with the diff diffAlgo names. */
+export interface LedgerFileObserved {
+  type: "file.observed";
+  /** The change set. */
+  cs: string;
+  /** The file's index inside the change set. */
+  file: number;
+  /** Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no '\', no control character. */
+  path: string;
+  /** The blob before: its sha256, 'absent' (the file did not exist) or 'unknown' (a reject is impossible). */
+  before: string;
+  /** The blob after: its sha256, or 'absent' (the file was deleted). */
+  after: string;
+  kind: LedgerFileKind;
+  attribution?: LedgerAttribution;
+  diffAlgo: LedgerDiffAlgo;
+  eol?: LedgerEol;
+  /** The file's encoding, as the editor names it (utf-8, utf-16le, windows-1254, ...). */
+  encoding?: string;
+}
+/** What happened to the file. binary and too-large have no hunks. */
+export type LedgerFileKind = "modified" | "created" | "deleted" | "binary" | "too-large";
+/** How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known. */
+export type LedgerAttribution = "exact" | "probable";
+/** The diff that turns before and after into hunks, and so fixes hunk ids. Another one needs v 2. */
+export type LedgerDiffAlgo = "histogram-v1";
+/** The after text's line ends. */
+export type LedgerEol = "lf" | "crlf" | "mixed";
+/** A decision on one hunk. The hub syncs it to disk before it answers the caller. */
+export interface LedgerHunkDecided {
+  type: "hunk.decided";
+  /** The hunk: <change set>:<file>:<index>. */
+  hunk: string;
+  state: LedgerDecision;
+  /** For rejected: how later hunks on top of this one were treated. */
+  mode?: LedgerRejectMode;
+  by: LedgerActor;
+  /** The hunk's content hash the decision was made for: 16 hex digits. A decision for a hunk that has changed is refused. */
+  contentHash: string;
+  /** After a reject that wrote the file: the sha256 of the file as written. */
+  writtenHash?: string;
+}
+/** accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted. */
+export type LedgerDecision = "accepted" | "rejected" | "reopened" | "superseded-final";
+/** plan/04-deep §3.4. */
+export type LedgerRejectMode = "refuse" | "cascade" | "keep-later";
+/** Who decided. */
+export interface LedgerActor {
+  kind: LedgerActorKind;
+  /** cli: the client's name. */
+  client?: string;
+  /** agent: the chat that holds the changesDecide grant. */
+  chat?: string;
+  /** policy: its name (unattributed, ...). */
+  policy?: string;
+  /** The computer the decision came from, when it is another one. */
+  machine?: string;
+}
+/** user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub. */
+export type LedgerActorKind = "user" | "cli" | "agent" | "policy";
+/** Every hunk of the change set is decided or stale. */
+export interface LedgerCsClosed {
+  type: "cs.closed";
+  /** The change set. */
+  cs: string;
+}
+/** A tracked file was renamed; its chain goes on under the new path. */
+export interface LedgerPathMoved {
+  type: "path.moved";
+  /** The old path (as file.observed.path). */
+  from: string;
+  /** The new path. */
+  to: string;
+}
+/** A question about a hunk was sent to its chat. */
+export interface LedgerAskSent {
+  type: "ask.sent";
+  /** The hunk: <change set>:<file>:<index>. */
+  hunk: string;
+  /** The chat it went to. */
+  chat: string;
+  verb: LedgerAskVerb;
+}
+/** v2's Sor / Düzelt / Test yaz / Açıkla. */
+export type LedgerAskVerb = "ask" | "fix" | "test" | "explain";
+/** The decided links of a file's chain were folded into a new base (plan/04-deep §3.5). */
+export interface LedgerChainFolded {
+  type: "chain.folded";
+  /** The file. */
+  path: string;
+  /** The blob the chain now starts from. */
+  newBase: string;
+}
+/** Hunks that can no longer be decided. */
+export interface LedgerStaleMarked {
+  type: "stale.marked";
+  /** The hunks. */
+  hunks: string[];
+  reason: LedgerStaleReason;
+}
+/** deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected. */
+export type LedgerStaleReason = "deleted" | "git-checkout" | "base-gone";
+/** <review root>/format.json. A writer that finds a higher v here writes nothing and opens the ledger read-only (the CLI: exit 5, reason ledger-newer). */
+export interface LedgerFormat {
+  format: "faustian-review";
+  /** The ledger's major version. */
+  v: number;
+  /** When the file was made (ISO 8601). */
+  created?: string;
+}
+/** <review root>/<project key>/project.json. The project key is the first 16 hex digits of the sha256 of the project's canonical root (x-ledger.projectKey). */
+export interface LedgerProject {
+  v: number;
+  /** The project's canonical root. */
+  root: string;
+  /** Its git directory, when it has one. */
+  gitDir?: string;
+}
 /** One chat in chats.list (v2 allChats()). Readers ignore fields they do not know. */
 export interface ChatSummary {
   /** window:chat */
@@ -434,6 +585,113 @@ export interface CompactItem {
   decision?: string;
   state?: string;
   entries?: string[];
+}
+/** One hunk of a change set's file. */
+export interface ChangeHunk {
+  /** <change set>:<file>:<index>. */
+  id: string;
+  /** pending, accepted, rejected, conflicted, superseded or stale. */
+  state: "pending" | "accepted" | "rejected" | "conflicted" | "superseded" | "stale";
+  /** For conflicted: overlaps-unsaved-edit, depends-on-later, disk-diverged or base-unknown. */
+  conflict?: string;
+  before?: {
+    /** First line, from 0. */
+    start: number;
+    /** How many lines. */
+    lines: number;
+  };
+  after?: {
+    /** First line, from 0. */
+    start: number;
+    /** How many lines. */
+    lines: number;
+  };
+  /** Lines added. */
+  added?: number;
+  /** Lines removed. */
+  removed?: number;
+  /** 16 hex digits: name it when deciding, so a decision for a hunk that changed is refused. */
+  contentHash: string;
+  /** changes.get only: the lines replaced. */
+  beforeText?: string;
+  /** changes.get only: the lines that replace them. */
+  afterText?: string;
+}
+/** One file of a change set. */
+export interface ChangeFile {
+  /** The file's index inside the change set. */
+  index: number;
+  /** Project-relative. */
+  path: string;
+  kind: LedgerFileKind;
+  /** The path before a rename. */
+  renamedFrom?: string;
+  hunks: ChangeHunk[];
+}
+/** What one agent tool call (or one recorded command) wrote, with what was decided (plan/04-deep §6.2). */
+export interface ChangeSet {
+  /** The change set: a ULID in lower case. */
+  id: string;
+  /** The chat that wrote it; '' when none is known. */
+  chat: string;
+  /** The agent's name as shown. */
+  agent: string;
+  /** #rrggbb. */
+  color?: string;
+  /** The agent's tool call, when known. */
+  toolCall?: string;
+  source: LedgerSource;
+  /** The start of the prompt behind it. */
+  said?: string;
+  /** When it was recorded (ms since 1970). */
+  createdMs: number;
+  files: ChangeFile[];
+}
+/** changes.list and changes.get: change sets with their files and hunks. */
+export interface ChangeSets {
+  /** 1. */
+  v: number;
+  /** The project's folder. */
+  project: string;
+  changeSets: ChangeSet[];
+  totals: {
+    /** Hunks waiting for a decision. */
+    pending: number;
+    /** Hunks in conflict. */
+    conflicted: number;
+    /** Hunks that can no longer be decided. */
+    stale: number;
+  };
+}
+/** changes.decide: what was decided and what could not be (plan/04-deep §2.9). */
+export interface DecisionReport {
+  /** The hunks decided (with dryRun: that would be). */
+  decided: {
+    /** The hunk. */
+    hunk: string;
+    /** Its state now. */
+    state: string;
+  }[];
+  /** The hunks not decided, and why; nothing is applied for these. */
+  conflicts: {
+    /** The hunk. */
+    hunk: string;
+    /** overlaps-unsaved-edit, depends-on-later, disk-diverged, base-unknown or hunk-changed. */
+    kind: string;
+    dependsOn?: string[];
+  }[];
+  /** Files a reject rewrote. */
+  filesWritten: string[];
+  /** Chats told of a reject after their turn. */
+  noticesQueued: string[];
+  /** Nothing was changed. */
+  dryRun?: boolean;
+}
+/** event changes.updated: records the hub appended to a project's review ledger, in order. Readers apply them to what they hold (plan/04-deep §2.9 apply_record). */
+export interface ChangesUpdated {
+  /** The project's folder. */
+  project: string;
+  records: LedgerRecord[];
 }
 
 export type WhoamiArgs = Record<string, unknown>;
@@ -1336,6 +1594,224 @@ export type BrowserCloseArgs = {
   /** The page: its id from open_browser_page or list_browser_pages. */
   page: string;
 };
+export type ChangesListArgs = {
+  /** Only what this chat wrote: its key (window:chat) or its nickname. */
+  chat?: string;
+  /** pending (default), conflicted, stale, decided or all. */
+  state?: "pending" | "conflicted" | "stale" | "decided" | "all";
+  /** Only files that match this glob (project-relative). */
+  path?: string;
+  /** Only change sets recorded at or after this time (ms since 1970). */
+  since?: number;
+  /** Counts only: files and hunks are left out. */
+  summary?: boolean;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesListData = ChangeSets;
+export type ChangesGetArgs = {
+  /** What to show. */
+  target?: string;
+  /** Instead of a target: everything pending from this chat. */
+  chat?: string;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesGetData = ChangeSets;
+export type ChangesDiffArgs = {
+  /** A change set, a file of one, or a hunk. */
+  target?: string;
+  /** Instead of a target: everything from this chat. */
+  chat?: string;
+  /** Only this file (project-relative). */
+  path?: string;
+  /** What to compare with: cs:<id>, chat:<chat> or call:<tool call> (the text before it). Left out: the text before the target. */
+  base?: string;
+  /** patch (default) or json. */
+  format?: "patch" | "json";
+  /** Lines of context in a patch (3 by default). */
+  unified?: number;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesDiffData = {
+  /** patch or json. */
+  format: string;
+  /** format patch: the unified patch. */
+  patch?: string;
+  /** format json: the files with their hunks and texts. */
+  files?: ChangeFile[];
+};
+export type ChangesWatchArgs = {
+  /** Only what this chat wrote. */
+  chat?: string;
+  /** Resume after this ledger seq. */
+  since?: number;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesWatchData = {
+  /** The subscription. */
+  sub: string;
+  /** The ledger's last seq when the watch began. */
+  seq?: number;
+};
+export type ChangesDecideArgs = {
+  /** What to decide. */
+  targets?: string[];
+  /** Every pending hunk from this chat. */
+  chat?: string;
+  /** Every pending hunk in files that match this glob. */
+  path?: string;
+  /** Every pending hunk of the project. */
+  all?: boolean;
+  /** accept, reject, reopen (take a decision back) or ask. */
+  decision: "accept" | "reject" | "reopen" | "ask";
+  /** For reject, when later hunks were written on top: refuse (default), cascade (reject those too) or keep-later. */
+  mode?: "refuse" | "cascade" | "keep-later";
+  /** For ask: ask, fix, test or explain. */
+  verb?: "ask" | "fix" | "test" | "explain";
+  /** For ask: the question. */
+  text?: string;
+  /** Say what would be decided and what would conflict; change nothing. */
+  dryRun?: boolean;
+  /** For reject: write the file although it has other open conflicts. */
+  force?: boolean;
+  /** hunk id → the content hash the caller saw. A hunk whose hash differs is not decided (conflict hunk-changed). */
+  contentHashes?: Record<string, unknown>;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesDecideData = DecisionReport;
+export type ChangesLeaseArgs = {
+  /** The file (project-relative). */
+  path: string;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesLeaseData = {
+  /** The lease, for changes.release and changes.decide. */
+  lease?: string;
+  /** Seconds it lasts unless renewed (10). */
+  ttl?: number;
+  /** The file's records, in ledger order. */
+  chain?: LedgerRecord[];
+  /** sha256 → the text, for the blobs the chain names. */
+  blobs?: Record<string, unknown>;
+  /** Set instead of a lease: the client that has the file open. */
+  claimedBy?: string;
+};
+export type ChangesReleaseArgs = {
+  /** The lease. */
+  lease: string;
+};
+export type ChangesReleaseData = {
+  /** Whether the lease was still held. */
+  released?: boolean;
+};
+export type ChangesObserveArgs = {
+  /** The file (project-relative). */
+  path: string;
+  /** sha256 of the bytes before, absent (no file) or unknown. */
+  beforeHash: string;
+  /** sha256 of the bytes now, or absent (deleted). */
+  afterHash: string;
+  /** The bytes now, base64; left out when the hub has that blob or the file is too large to keep. */
+  after?: string;
+  /** What the sender knows of who wrote it: exact or probable. */
+  attribution?: "exact" | "probable";
+  /** The chat behind it, when the sender knows. */
+  chat?: string;
+  /** For changes record: the snapshot from changes.record.begin. */
+  snapshot?: string;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type ChangesObserveData = {
+  /** The change set it went into. */
+  cs?: string;
+  /** The ledger seq of its record. */
+  seq?: number;
+  /** The hub already had this change (the same path and bytes, from a tool call). */
+  duplicate?: boolean;
+};
+export type ChangesRecordBeginArgs = {
+  /** The project's folder. */
+  root: string;
+  /** Who to show as its author (default cli:<command name>). */
+  author?: string;
+  /** A chat to attribute it to. */
+  chat?: string;
+};
+export type ChangesRecordBeginData = {
+  /** Names the recording in changes.observe and changes.record.end. */
+  snapshot: string;
+};
+export type ChangesRecordEndArgs = {
+  /** From changes.record.begin. */
+  snapshot: string;
+};
+export type ChangesRecordEndData = {
+  /** The change set; left out when nothing changed. */
+  cs?: string;
+  /** How many files it holds. */
+  files: number;
+};
+export type EditorApplyArgs = {
+  /** The file (project-relative). */
+  path: string;
+  /** The edits, in the coordinates of the text baseHash names; they must not overlap. */
+  edits: {
+    /** Where, in the text baseHash names. */
+    range: {
+      /** First byte (UTF-8) of the text replaced. */
+      start: number;
+      /** The byte after its last. */
+      end: number;
+    };
+    /** What goes there. */
+    text: string;
+  }[];
+  /** sha256 of the text the edits were made against, or absent for a new file. */
+  baseHash: string;
+  /** The agent's tool call, for attribution. */
+  toolCall?: string;
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type EditorApplyData = {
+  /** How many edits went in. */
+  applied: number;
+  /** The edits held back. */
+  conflicts: {
+    /** The edit's place in edits. */
+    index: number;
+    /** overlaps-unsaved-edit or base-mismatch. */
+    kind: string;
+  }[];
+  /** The change set they went into. */
+  cs?: string;
+};
+export type EditorClaimArgs = {
+  /** The files. */
+  paths: string[];
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type EditorClaimData = {
+  /** How many paths this client now holds. */
+  claimed?: number;
+};
+export type EditorReleaseArgs = {
+  /** The files. */
+  paths: string[];
+  /** The project: its folder. The caller's own when left out (a chat's project, the terminal's folder). */
+  project?: string;
+};
+export type EditorReleaseData = {
+  /** How many paths this client still holds. */
+  claimed?: number;
+};
 
 /** Each op's arguments. */
 export interface OpArgs {
@@ -1467,6 +1943,19 @@ export interface OpArgs {
   "browser.click": BrowserClickArgs;
   "browser.type": BrowserTypeArgs;
   "browser.close": BrowserCloseArgs;
+  "changes.list": ChangesListArgs;
+  "changes.get": ChangesGetArgs;
+  "changes.diff": ChangesDiffArgs;
+  "changes.watch": ChangesWatchArgs;
+  "changes.decide": ChangesDecideArgs;
+  "changes.lease": ChangesLeaseArgs;
+  "changes.release": ChangesReleaseArgs;
+  "changes.observe": ChangesObserveArgs;
+  "changes.record.begin": ChangesRecordBeginArgs;
+  "changes.record.end": ChangesRecordEndArgs;
+  "editor.apply": EditorApplyArgs;
+  "editor.claim": EditorClaimArgs;
+  "editor.release": EditorReleaseArgs;
 }
 /** Each described op's data. */
 export interface OpData {
@@ -1480,6 +1969,19 @@ export interface OpData {
   "chat.unsubscribe": ChatUnsubscribeData;
   "chat.page": ChatPageData;
   "chat.body": ChatBodyData;
+  "changes.list": ChangesListData;
+  "changes.get": ChangesGetData;
+  "changes.diff": ChangesDiffData;
+  "changes.watch": ChangesWatchData;
+  "changes.decide": ChangesDecideData;
+  "changes.lease": ChangesLeaseData;
+  "changes.release": ChangesReleaseData;
+  "changes.observe": ChangesObserveData;
+  "changes.record.begin": ChangesRecordBeginData;
+  "changes.record.end": ChangesRecordEndData;
+  "editor.apply": EditorApplyData;
+  "editor.claim": EditorClaimData;
+  "editor.release": EditorReleaseData;
 }
 
 export type Prop = [string, Node, boolean];
@@ -1494,7 +1996,7 @@ export type Node =
   | { t: 'tag'; v: string }
   | { t: 'union'; tag: string; props: Prop[]; variants: Record<string, string> };
 /** The validator tables (xtask/src/vir.rs). */
-export const TABLES: { defs: Record<string, Node>; ops: Record<string, { args: Node; data?: Node }> } = {"defs":{"Msg":{"t":"union","tag":"t","props":[],"variants":{"hello":"Hello","welcome":"Welcome","auth":"Auth","call":"Call","result":"CallResult","event":"Event","cancel":"Cancel","ack":"Ack","bye":"Bye","chunk":"Chunk"}},"Hello":{"t":"obj","props":[["t",{"t":"tag","v":"hello"},true],["role",{"t":"ref","to":"Role"},true],["protocol",{"t":"int","min":1},false],["client",{"t":"ref","to":"ClientInfo"},false],["features",{"t":"arr","items":{"t":"str"},"maxItems":64},false],["token",{"t":"str","max":512},false],["chat",{"t":"str","max":512},false],["resume",{"t":"str","max":512},false]]},"Role":{"t":"str","enum":["ui","client","cli","runner","mcp","window"]},"ClientInfo":{"t":"obj","props":[["name",{"t":"str"},true],["version",{"t":"str"},false],["build",{"t":"str"},false]]},"Welcome":{"t":"obj","props":[["t",{"t":"tag","v":"welcome"},true],["protocol",{"t":"int","min":1},true],["features",{"t":"arr","items":{"t":"str"}},true],["client",{"t":"str"},true],["window",{"t":"str"},false],["built",{"t":"num"},false],["hub",{"t":"ref","to":"HubInfo"},false],["grants",{"t":"arr","items":{"t":"str"}},false],["limits",{"t":"ref","to":"Limits"},false],["schema",{"t":"str"},false],["resume",{"t":"str"},false],["nonce",{"t":"str","max":64},false]]},"Auth":{"t":"obj","props":[["t",{"t":"tag","v":"auth"},true],["mac",{"t":"str","max":64},true]]},"HubInfo":{"t":"obj","props":[["version",{"t":"str"},true],["build",{"t":"str"},false],["pid",{"t":"int","min":0},false],["started",{"t":"int","min":0},false],["safeMode",{"t":"bool"},false],["root",{"t":"str"},false]]},"Limits":{"t":"obj","props":[["maxFrame",{"t":"int","min":0},false],["maxInflight",{"t":"int","min":0},false],["defaultWindow",{"t":"int","min":0},false],["maxSubs",{"t":"int","min":0},false]]},"Call":{"t":"obj","props":[["t",{"t":"tag","v":"call"},true],["id",{"t":"int","min":0},true],["op",{"t":"str","max":200},true],["args",{"t":"obj","props":[]},false]]},"CallResult":{"t":"obj","props":[["t",{"t":"tag","v":"result"},true],["id",{"t":"int","min":0},true],["ok",{"t":"bool"},true],["data",{"t":"any"},false],["error",{"t":"str"},false],["code",{"t":"ref","to":"ErrorCode"},false],["retryAfterMs",{"t":"int","min":0},false],["detail",{"t":"obj","props":[]},false]]},"Event":{"t":"obj","props":[["t",{"t":"tag","v":"event"},true],["event",{"t":"str"},true],["sub",{"t":"str"},false],["seq",{"t":"int","min":0},false]]},"Cancel":{"t":"obj","props":[["t",{"t":"tag","v":"cancel"},true],["id",{"t":"int","min":0},true]]},"Ack":{"t":"obj","props":[["t",{"t":"tag","v":"ack"},true],["sub",{"t":"str"},true],["seq",{"t":"int","min":0},true],["window",{"t":"int","min":0},false]]},"Bye":{"t":"obj","props":[["t",{"t":"tag","v":"bye"},true],["code",{"t":"ref","to":"ErrorCode"},true],["error",{"t":"str"},false]]},"Chunk":{"t":"obj","props":[["t",{"t":"tag","v":"chunk"},true],["id",{"t":"int","min":0},true],["n",{"t":"int","min":0},true],["of",{"t":"int","min":1},true],["data",{"t":"str"},true]]},"ErrorCode":{"t":"str","enum":["BAD_ARGS","UNKNOWN_OP","NOT_FOUND","AMBIGUOUS","REFUSED","NOT_CONNECTED","UNAUTHENTICATED","NEEDS_CONFIRM","MANAGED","PERMISSION_WAITING","SKIPPED","OFFLINE","NO_WINDOW","PROTOCOL","CONFLICT","LIMIT","AUTH","TIMEOUT","RATE_LIMITED","DRAINING","TOO_LARGE","TOO_SLOW","INTERNAL","FAILED"]},"Item":{"t":"union","tag":"kind","props":[["id",{"t":"str"},true],["n",{"t":"int","min":0},false],["rev",{"t":"int","min":0},false],["time",{"t":"int","min":0},false]],"variants":{"user":"UserItem","agent":"AgentItem","thought":"ThoughtItem","tool":"ToolItem","permission":"PermissionItem","plan":"PlanItem","subagent":"SubagentItem","notice":"NoticeItem","compaction":"CompactionItem","mcp":"McpItem","signin":"SigninItem","balance":"BalanceItem","limit":"LimitItem"}},"UserItem":{"t":"obj","props":[["kind",{"t":"tag","v":"user"},true],["text",{"t":"str"},true],["label",{"t":"str"},false],["textBytes",{"t":"int","min":0},false]]},"AgentItem":{"t":"obj","props":[["kind",{"t":"tag","v":"agent"},true],["text",{"t":"str"},true],["textBytes",{"t":"int","min":0},false]]},"ThoughtItem":{"t":"obj","props":[["kind",{"t":"tag","v":"thought"},true],["text",{"t":"str"},true],["textBytes",{"t":"int","min":0},false]]},"ToolItem":{"t":"obj","props":[["kind",{"t":"tag","v":"tool"},true],["toolId",{"t":"str"},true],["title",{"t":"str"},false],["toolKind",{"t":"str"},false],["status",{"t":"str"},false],["name",{"t":"str"},false],["input",{"t":"str"},false],["note",{"t":"str"},false],["locations",{"t":"arr","items":{"t":"ref","to":"Location"}},false],["diffs",{"t":"arr","items":{"t":"ref","to":"Diff"}},false],["output",{"t":"str"},false],["outputHead",{"t":"str"},false],["outputBytes",{"t":"int","min":0},false],["diffStat",{"t":"arr","items":{"t":"ref","to":"DiffStat"}},false],["inputBytes",{"t":"int","min":0},false]]},"NestedTool":{"t":"obj","props":[["id",{"t":"str"},false],["time",{"t":"int","min":0},false],["kind",{"t":"str"},false],["toolId",{"t":"str"},true],["title",{"t":"str"},false],["toolKind",{"t":"str"},false],["status",{"t":"str"},false],["name",{"t":"str"},false],["input",{"t":"str"},false],["note",{"t":"str"},false],["locations",{"t":"arr","items":{"t":"ref","to":"Location"}},false],["diffs",{"t":"arr","items":{"t":"ref","to":"Diff"}},false],["output",{"t":"str"},false],["outputHead",{"t":"str"},false],["outputBytes",{"t":"int","min":0},false],["diffStat",{"t":"arr","items":{"t":"ref","to":"DiffStat"}},false],["inputBytes",{"t":"int","min":0},false]]},"Location":{"t":"obj","props":[["path",{"t":"str"},true],["line",{"t":"int","min":0},false]]},"Diff":{"t":"obj","props":[["path",{"t":"str"},true],["oldText",{"t":"str"},false],["newText",{"t":"str"},false]]},"DiffStat":{"t":"obj","props":[["path",{"t":"str"},true],["added",{"t":"int","min":0},true],["removed",{"t":"int","min":0},true],["bytes",{"t":"int","min":0},false]]},"PermissionItem":{"t":"obj","props":[["kind",{"t":"tag","v":"permission"},true],["title",{"t":"str"},false],["detail",{"t":"str"},false],["toolKind",{"t":"str"},false],["options",{"t":"arr","items":{"t":"ref","to":"PermOption"}},true],["decision",{"t":"str"},false],["decisionKey",{"t":"str"},false],["chosenId",{"t":"str"},false],["decidedBy",{"t":"str"},false],["state",{"t":"str","enum":["open","decided","cancelled","expired"]},false]]},"PermOption":{"t":"obj","props":[["id",{"t":"str"},false],["name",{"t":"str"},false],["kind",{"t":"str"},false],["label",{"t":"str"},false],["key",{"t":"str"},false]]},"PlanItem":{"t":"obj","props":[["kind",{"t":"tag","v":"plan"},true],["entries",{"t":"arr","items":{"t":"ref","to":"PlanEntry"}},true]]},"PlanEntry":{"t":"obj","props":[["text",{"t":"str"},true],["done",{"t":"bool"},false]]},"SubagentItem":{"t":"obj","props":[["kind",{"t":"tag","v":"subagent"},true],["subId",{"t":"str"},true],["title",{"t":"str"},false],["agentType",{"t":"str"},false],["state",{"t":"str"},false],["stopReason",{"t":"str"},false],["prompt",{"t":"str"},false],["report",{"t":"str"},false],["tools",{"t":"arr","items":{"t":"ref","to":"NestedTool"}},true],["toolsTotal",{"t":"int","min":0},false],["promptBytes",{"t":"int","min":0},false],["reportBytes",{"t":"int","min":0},false]]},"NoticeItem":{"t":"obj","props":[["kind",{"t":"tag","v":"notice"},true],["text",{"t":"str"},true],["key",{"t":"str"},false]]},"CompactionItem":{"t":"obj","props":[["kind",{"t":"tag","v":"compaction"},true],["compactionId",{"t":"str"},false],["status",{"t":"str"},false],["summary",{"t":"str"},false],["error",{"t":"str"},false]]},"McpItem":{"t":"obj","props":[["kind",{"t":"tag","v":"mcp"},true],["failed",{"t":"arr","items":{"t":"ref","to":"McpFail"}},false],["auth",{"t":"arr","items":{"t":"ref","to":"McpFail"}},false]]},"McpFail":{"t":"obj","props":[["name",{"t":"str"},true],["why",{"t":"str"},false]]},"SigninItem":{"t":"obj","props":[["kind",{"t":"tag","v":"signin"},true],["server",{"t":"str"},true],["message",{"t":"str"},false],["url",{"t":"str"},false],["elicitationId",{"t":"str"},false],["prefix",{"t":"str"},false],["state",{"t":"str"},false]]},"BalanceItem":{"t":"obj","props":[["kind",{"t":"tag","v":"balance"},true],["state",{"t":"str"},false],["reason",{"t":"str"},false],["retry",{"t":"str"},false],["free",{"t":"any"},false]]},"LimitItem":{"t":"obj","props":[["kind",{"t":"tag","v":"limit"},true],["account",{"t":"str"},true],["limitKind",{"t":"str","enum":["window5h","weekly","balance","rate","auth"]},true],["resetsAt",{"t":"int","min":0},false],["message",{"t":"str"},true],["actions",{"t":"arr","items":{"t":"str","enum":["wait","handover","topUp","signIn"]}},false]]},"ChatMeta":{"t":"obj","props":[["nickname",{"t":"str"},false],["state",{"t":"str"},false],["sessionId",{"t":"str"},false],["cwd",{"t":"str"},false],["project",{"t":"str"},false],["account",{"t":"any"},false],["options",{"t":"any"},false],["queued",{"t":"arr","items":{"t":"str"}},false],["autoApprove",{"t":"bool"},false],["sleeping",{"t":"bool"},false]]},"ChatPage":{"t":"obj","props":[["chat",{"t":"str"},true],["epoch",{"t":"int","min":0},true],["seq",{"t":"int","min":0},true],["total",{"t":"int","min":0},true],["first",{"t":"int","min":0},true],["items",{"t":"arr","items":{"t":"ref","to":"Item"}},true],["nextBefore",{"t":"int","min":0},false],["meta",{"t":"ref","to":"ChatMeta"},false],["openCards",{"t":"arr","items":{"t":"int","min":0}},false],["form",{"t":"str","enum":["light","full"]},false],["sub",{"t":"str"},false],["reset",{"t":"bool"},false]]},"DeltaOp":{"t":"union","tag":"op","props":[],"variants":{"upsert":"DeltaUpsert","text":"DeltaText","nested":"DeltaNested","reset":"DeltaReset"}},"DeltaUpsert":{"t":"obj","props":[["op",{"t":"tag","v":"upsert"},true],["item",{"t":"ref","to":"Item"},true]]},"DeltaText":{"t":"obj","props":[["op",{"t":"tag","v":"text"},true],["n",{"t":"int","min":0},true],["field",{"t":"str"},true],["at",{"t":"int","min":0},true],["add",{"t":"str"},true]]},"DeltaNested":{"t":"obj","props":[["op",{"t":"tag","v":"nested"},true],["n",{"t":"int","min":0},true],["tool",{"t":"ref","to":"NestedTool"},true]]},"DeltaReset":{"t":"obj","props":[["op",{"t":"tag","v":"reset"},true],["reason",{"t":"str"},false]]},"ChatDelta":{"t":"obj","props":[["chat",{"t":"str"},true],["epoch",{"t":"int","min":0},true],["total",{"t":"int","min":0},true],["ops",{"t":"arr","items":{"t":"ref","to":"DeltaOp"}},true],["meta",{"t":"ref","to":"ChatMeta"},false]]},"ChatList":{"t":"obj","props":[["list",{"t":"arr","items":{"t":"ref","to":"ChatSummary"}},true]]},"ChatUpdate":{"t":"obj","props":[["chat",{"t":"str"},true],["state",{"t":"str"},false],["items",{"t":"arr"},false]]},"ChatGone":{"t":"obj","props":[["chat",{"t":"str"},true]]},"ChatSummary":{"t":"obj","props":[["key",{"t":"str"},true],["window",{"t":"str"},false],["windowLabel",{"t":"str"},false],["nickname",{"t":"str"},true],["tool",{"t":"str"},false],["toolName",{"t":"str"},false],["account",{"t":"str"},false],["folder",{"t":"str"},false],["project",{"t":"str"},false],["state",{"t":"str"},true],["waitingPermission",{"t":"bool"},false],["autoApprove",{"t":"bool"},false],["sleeping",{"t":"bool"},false],["lastActivity",{"t":"int","min":0},false],["outcome",{"t":"str"},false],["title",{"t":"str"},false],["options",{"t":"arr"},false],["startedBy",{"t":"obj","props":[]},false],["you",{"t":"bool"},false],["canMessage",{"t":"any"},false],["starred",{"t":"bool"},false],["important",{"t":"bool"},false]]},"CompactItem":{"t":"obj","props":[["at",{"t":"int","min":0},true],["kind",{"t":"str"},true],["text",{"t":"str"},false],["from",{"t":"str"},false],["id",{"t":"str"},false],["title",{"t":"str"},false],["toolKind",{"t":"str"},false],["status",{"t":"str"},false],["paths",{"t":"arr","items":{"t":"str"}},false],["changes",{"t":"arr","items":{"t":"ref","to":"DiffStat"}},false],["input",{"t":"str"},false],["output",{"t":"str"},false],["detail",{"t":"str"},false],["options",{"t":"arr"},false],["decision",{"t":"str"},false],["state",{"t":"str"},false],["entries",{"t":"arr","items":{"t":"str"}},false]]}},"ops":{"whoami":{"args":{"t":"obj","props":[],"deny":true}},"hub.status":{"args":{"t":"obj","props":[],"deny":true},"data":{"t":"obj","props":[["protocol",{"t":"int","min":1},true],["phone",{"t":"bool"},false],["phones",{"t":"int","min":0},false],["windows",{"t":"arr","items":{"t":"obj","props":[["id",{"t":"str"},true],["label",{"t":"str"},false],["chats",{"t":"int","min":0},false]]}},false],["jobs",{"t":"any"},false],["version",{"t":"str"},false],["pid",{"t":"int","min":0},false],["state",{"t":"str"},false]]}},"chats.list":{"args":{"t":"obj","props":[["window",{"t":"str","max":10000},false],["state",{"t":"str","max":10000},false]],"deny":true},"data":{"t":"arr","items":{"t":"ref","to":"ChatSummary"}}},"chat.read":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["before",{"t":"int","min":0},false],["limit",{"t":"int","min":1,"max":100},false],["maxChars",{"t":"int","min":100,"max":20000},false]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},false],["nickname",{"t":"str"},false],["state",{"t":"str"},false],["items",{"t":"arr","items":{"t":"ref","to":"CompactItem"}},true],["total",{"t":"int","min":0},true],["nextBefore",{"t":"int","min":0},false],["permission",{"t":"obj","props":[]},false]]}},"chat.send":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["text",{"t":"str","max":100000},true],["wait",{"t":"bool"},false],["timeoutSeconds",{"t":"int","min":1,"max":600},false],["queue",{"t":"bool"},false]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},false],["nickname",{"t":"str"},false],["messageId",{"t":"str"},false],["status",{"t":"str"},false],["state",{"t":"str"},false],["queued",{"t":"bool"},false],["reply",{"t":"str"},false],["pending",{"t":"bool"},false],["note",{"t":"str"},false]]}},"reply.wait":{"args":{"t":"obj","props":[["messageId",{"t":"str","max":10000},true],["timeoutSeconds",{"t":"int","min":1,"max":600},false]],"deny":true}},"chat.stop":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},true],["state",{"t":"str"},false]]}},"permission.answer":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["item",{"t":"str","max":10000},true],["option",{"t":"str","max":10000},true]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},true],["decision",{"t":"str"},false],["decidedBy",{"t":"str"},false]]}},"agent.start":{"args":{"t":"obj","props":[["account",{"t":"str","max":10000},true],["folder",{"t":"str","max":10000},true],["prompt",{"t":"str","max":100000},false],["model",{"t":"str","max":200},false],["effort",{"t":"str","max":100},false],["mode",{"t":"str","max":100},false],["wait",{"t":"bool"},false],["timeoutSeconds",{"t":"int","min":1,"max":600},false],["sessionId",{"t":"str","max":200},false]],"deny":true}},"chat.setOption":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["model",{"t":"str","max":200},false],["effort",{"t":"str","max":100},false],["mode",{"t":"str","max":100},false]],"deny":true}},"chat.option":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["option",{"t":"str","max":10000},true],["value",{"t":"str","max":10000},true],["confirmed",{"t":"str","max":10000},false]],"deny":true}},"chat.autoApprove":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["on",{"t":"bool"},true],["confirmed",{"t":"str","max":10000},false]],"deny":true}},"chat.follow":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"chat.unfollow":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"chat.subscribe":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},true],["tail",{"t":"int","min":0,"max":200},false],["form",{"t":"str","max":10,"enum":["light","full"]},false],["since",{"t":"obj","props":[["epoch",{"t":"int","min":0},true],["seq",{"t":"int","min":0},true]]},false],["window",{"t":"int","min":1,"max":1024},false]],"deny":true},"data":{"t":"ref","to":"ChatPage"}},"chat.unsubscribe":{"args":{"t":"obj","props":[["sub",{"t":"str","max":200},true]],"deny":true},"data":{"t":"obj","props":[["sub",{"t":"str"},true]]}},"chat.page":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},true],["before",{"t":"int","min":0},false],["after",{"t":"int","min":0},false],["around",{"t":"int","min":0},false],["limit",{"t":"int","min":1,"max":200},false],["form",{"t":"str","max":10,"enum":["light","full"]},false]],"deny":true},"data":{"t":"ref","to":"ChatPage"}},"chat.body":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},true],["n",{"t":"int","min":0},true],["part",{"t":"str","max":40},true],["range",{"t":"obj","props":[["from",{"t":"int","min":0},true],["to",{"t":"int","min":0},true]]},false]],"deny":true},"data":{"t":"obj","props":[["text",{"t":"str"},false],["oldText",{"t":"str"},false],["newText",{"t":"str"},false],["path",{"t":"str"},false],["total",{"t":"int","min":0},true],["truncated",{"t":"bool"},false]]}},"chat.reveal":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"chat.close":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"accounts.list":{"args":{"t":"obj","props":[],"deny":true}},"usage.history":{"args":{"t":"obj","props":[["days",{"t":"int","min":1,"max":30},false]],"deny":true}},"projects.list":{"args":{"t":"obj","props":[],"deny":true}},"project.list":{"args":{"t":"obj","props":[["folders",{"t":"arr","maxItems":50,"maxJson":200000},false]],"deny":true}},"project.overview":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["depth",{"t":"int","min":0,"max":20},false]],"deny":true}},"item.get":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false]],"deny":true}},"items.create":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["parent",{"t":"str","max":10000},false],["items",{"t":"arr","maxJson":200000},true],["draft",{"t":"bool"},false]],"deny":true}},"items.update":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["items",{"t":"arr","maxJson":200000},true]],"deny":true}},"item.claim":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"item.setStatus":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["status",{"t":"str","max":10000},true],["summary",{"t":"str","max":10000},false],["criteria",{"t":"arr","maxItems":50,"maxJson":200000},false],["comment",{"t":"str","max":10000},false]],"deny":true}},"item.flags":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["add",{"t":"arr","maxItems":20,"maxJson":200000},false],["remove",{"t":"arr","maxItems":20,"maxJson":200000},false]],"deny":true}},"item.attach":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["summary",{"t":"str","max":10000},false],["pr",{"t":"str","max":10000},false],["notes",{"t":"str","max":10000},false],["files",{"t":"arr","maxItems":200,"maxJson":200000},false]],"deny":true}},"item.requestReview":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["note",{"t":"str","max":10000},false]],"deny":true}},"item.ask":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["question",{"t":"str","max":10000},true]],"deny":true}},"review.submit":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["findings",{"t":"arr","maxItems":100,"maxJson":200000},false],["criteria",{"t":"arr","maxItems":50,"maxJson":200000},false],["verdict",{"t":"str","max":10000},false],["comment",{"t":"str","max":10000},false]],"deny":true}},"item.start":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["account",{"t":"str","max":10000},false],["folder",{"t":"str","max":10000},false]],"deny":true}},"item.continue":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"item.answer":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["answer",{"t":"str","max":10000},true]],"deny":true}},"project.create":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},true],["title",{"t":"str","max":10000},true],["goal",{"t":"str","max":10000},false],["baseBranch",{"t":"str","max":10000},false],["personal",{"t":"bool"},false]],"deny":true}},"item.edit":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["title",{"t":"str","max":10000},false],["description",{"t":"str","max":10000},false],["criteria",{"t":"arr","maxItems":50,"maxJson":200000},false],["result",{"t":"str","max":10000},false],["blockedBy",{"t":"arr","maxItems":50,"maxJson":200000},false],["flags",{"t":"arr","maxItems":20,"maxJson":200000},false],["pr",{"t":"str","max":10000},false],["size",{"t":"str","max":10000},false],["expectRev",{"t":"int","min":0},false]],"deny":true}},"item.move":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["parent",{"t":"str","max":10000},false],["before",{"t":"str","max":10000},false],["after",{"t":"str","max":10000},false]],"deny":true}},"item.delete":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["withChildren",{"t":"bool"},false]],"deny":true}},"item.accept":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["comment",{"t":"str","max":10000},false]],"deny":true}},"item.reopen":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["comment",{"t":"str","max":10000},true]],"deny":true}},"item.drop":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["comment",{"t":"str","max":10000},false]],"deny":true}},"plan.start":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["account",{"t":"str","max":10000},true]],"deny":true}},"plan.accept":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"plan.discard":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"plan.versions":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"plan.saveVersion":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["items",{"t":"arr","maxItems":200,"maxJson":200000},true]],"deny":true}},"plan.dropVersion":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"review.start":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["account",{"t":"str","max":10000},true],["mayAccept",{"t":"bool"},false]],"deny":true}},"project.commit":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false]],"deny":true}},"devices.list":{"args":{"t":"obj","props":[["platform",{"t":"str","max":10000},false],["state",{"t":"str","max":10000},false],["memory",{"t":"bool"},false]],"deny":true}},"runtimes.list":{"args":{"t":"obj","props":[],"deny":true}},"device.boot":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.shutdown":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.create":{"args":{"t":"obj","props":[["name",{"t":"str","max":10000},true],["deviceType",{"t":"str","max":10000},false],["runtime",{"t":"str","max":10000},false],["from",{"t":"str","max":10000},false],["platform",{"t":"str","max":10000},false]],"deny":true}},"device.erase":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.delete":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.screenshot":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["inline",{"t":"bool"},false]],"deny":true}},"device.input":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["action",{"t":"str","max":10000},true],["x",{"t":"num"},false],["y",{"t":"num"},false],["x2",{"t":"num"},false],["y2",{"t":"num"},false],["text",{"t":"str","max":10000},false],["key",{"t":"str","max":10000},false]],"deny":true}},"device.openUrl":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["url",{"t":"str","max":10000},true]],"deny":true}},"device.push":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true],["payload",{"t":"str","max":10000},true]],"deny":true}},"device.location":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["lat",{"t":"num"},false],["lon",{"t":"num"},false],["clear",{"t":"bool"},false]],"deny":true}},"device.appearance":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["mode",{"t":"str","max":10000},true]],"deny":true}},"device.statusBar":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["clear",{"t":"bool"},false]],"deny":true}},"device.privacy":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true],["action",{"t":"str","max":10000},true],["service",{"t":"str","max":10000},true]],"deny":true}},"device.record":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["action",{"t":"str","max":10000},true]],"deny":true}},"device.apps":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"runs.configs":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},true]],"deny":true}},"runs.list":{"args":{"t":"obj","props":[],"deny":true}},"run.start":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},true],["config",{"t":"str","max":10000},false],["device",{"t":"str","max":10000},false],["platform",{"t":"str","max":10000},false]],"deny":true}},"run.status":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false]],"deny":true}},"run.stop":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false]],"deny":true}},"run.reload":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false]],"deny":true}},"app.logs":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false],["since",{"t":"int","min":0},false],["filter",{"t":"str","max":10000},false],["maxLines",{"t":"int","min":1,"max":1000},false]],"deny":true}},"app.install":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["path",{"t":"str","max":10000},true]],"deny":true}},"app.launch":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true]],"deny":true}},"app.terminate":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true]],"deny":true}},"app.uninstall":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true]],"deny":true}},"device.surface":{"args":{"t":"obj","props":[["platform",{"t":"str","max":10000},false],["device",{"t":"str","max":10000},false],["why",{"t":"str","max":10000},false]],"deny":true}},"docker.engines":{"args":{"t":"obj","props":[],"deny":true}},"docker.projects":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},false]],"deny":true}},"docker.containers":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["all",{"t":"bool"},false]],"deny":true}},"docker.inspect":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.logs":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true],["tail",{"t":"int","min":1,"max":2000},false],["grep",{"t":"str","max":10000},false],["stderrOnly",{"t":"bool"},false]],"deny":true}},"docker.stats":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false]],"deny":true}},"docker.images":{"args":{"t":"obj","props":[],"deny":true}},"docker.volumes":{"args":{"t":"obj","props":[],"deny":true}},"docker.networks":{"args":{"t":"obj","props":[],"deny":true}},"docker.start":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.stop":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.restart":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.pause":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.unpause":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.composeUp":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},true],["build",{"t":"bool"},false]],"deny":true}},"machines.list":{"args":{"t":"obj","props":[],"deny":true}},"machine.grants":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true]],"deny":true}},"file.read":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["path",{"t":"str","max":10000},true]],"deny":true}},"file.list":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["path",{"t":"str","max":10000},false]],"deny":true}},"machine.accept":{"args":{"t":"obj","props":[["other",{"t":"bool"},false],["name",{"t":"str","max":10000},false]],"deny":true}},"machine.answer":{"args":{"t":"obj","props":[["ask",{"t":"str","max":10000},true],["ok",{"t":"bool"},true]],"deny":true}},"machine.add":{"args":{"t":"obj","props":[["link",{"t":"str","max":10000},true]],"deny":true}},"machine.setGrants":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true],["level",{"t":"str","max":10000},false],["anyFolder",{"t":"bool"},false],["agents",{"t":"bool"},false]],"deny":true}},"machine.revoke":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true]],"deny":true}},"machine.rename":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true],["name",{"t":"str","max":10000},true]],"deny":true}},"machine.access":{"args":{"t":"obj","props":[["on",{"t":"bool"},true],["hours",{"t":"int"},false]],"deny":true}},"jobs.list":{"args":{"t":"obj","props":[["state",{"t":"str","max":10000},false],["folder",{"t":"str","max":10000},false]],"deny":true}},"jobs.get":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.create":{"args":{"t":"obj","props":[["job",{"t":"obj","props":[],"maxJson":200000},true]],"deny":true}},"jobs.update":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true],["changes",{"t":"obj","props":[],"maxJson":200000},true]],"deny":true}},"jobs.delete":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.run":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true],["input",{"t":"str","max":20000},false],["wait",{"t":"bool"},false],["timeoutSeconds",{"t":"int","min":1,"max":600},false]],"deny":true}},"jobs.pause":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.resume":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.history":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},false],["outcome",{"t":"str","max":10000},false],["before",{"t":"str","max":10000},false],["limit",{"t":"int","min":1,"max":200},false]],"deny":true}},"runs.get":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},true],["transcript",{"t":"bool"},false],["limit",{"t":"int","min":1,"max":200},false]],"deny":true}},"runs.cancel":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},true]],"deny":true}},"runs.wait":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},true],["timeoutSeconds",{"t":"int","min":1,"max":600},false]],"deny":true}},"browser.open":{"args":{"t":"obj","props":[["url",{"t":"str","max":4096},true],["newPage",{"t":"bool"},false]],"deny":true}},"browser.list":{"args":{"t":"obj","props":[],"deny":true}},"browser.navigate":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["type",{"t":"str","max":10000},false],["url",{"t":"str","max":4096},false]],"deny":true}},"browser.read":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["mode",{"t":"str","max":10000},false]],"deny":true}},"browser.screenshot":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["fullPage",{"t":"bool"},false]],"deny":true}},"browser.click":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["ref",{"t":"str","max":200},false],["selector",{"t":"str","max":2000},false],["element",{"t":"str","max":300},false],["dblClick",{"t":"bool"},false],["button",{"t":"str","max":10000},false]],"deny":true}},"browser.type":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["ref",{"t":"str","max":200},false],["selector",{"t":"str","max":2000},false],["element",{"t":"str","max":300},false],["text",{"t":"str","max":100000},false],["key",{"t":"str","max":100},false],["submit",{"t":"bool"},false]],"deny":true}},"browser.close":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true]],"deny":true}}}};
+export const TABLES: { defs: Record<string, Node>; ops: Record<string, { args: Node; data?: Node }> } = {"defs":{"Msg":{"t":"union","tag":"t","props":[],"variants":{"hello":"Hello","welcome":"Welcome","auth":"Auth","call":"Call","result":"CallResult","event":"Event","cancel":"Cancel","ack":"Ack","bye":"Bye","chunk":"Chunk"}},"Hello":{"t":"obj","props":[["t",{"t":"tag","v":"hello"},true],["role",{"t":"ref","to":"Role"},true],["protocol",{"t":"int","min":1},false],["client",{"t":"ref","to":"ClientInfo"},false],["features",{"t":"arr","items":{"t":"str"},"maxItems":64},false],["token",{"t":"str","max":512},false],["chat",{"t":"str","max":512},false],["resume",{"t":"str","max":512},false]]},"Role":{"t":"str","enum":["ui","client","cli","runner","mcp","window"]},"ClientInfo":{"t":"obj","props":[["name",{"t":"str"},true],["version",{"t":"str"},false],["build",{"t":"str"},false]]},"Welcome":{"t":"obj","props":[["t",{"t":"tag","v":"welcome"},true],["protocol",{"t":"int","min":1},true],["features",{"t":"arr","items":{"t":"str"}},true],["client",{"t":"str"},true],["window",{"t":"str"},false],["built",{"t":"num"},false],["hub",{"t":"ref","to":"HubInfo"},false],["grants",{"t":"arr","items":{"t":"str"}},false],["limits",{"t":"ref","to":"Limits"},false],["schema",{"t":"str"},false],["resume",{"t":"str"},false],["nonce",{"t":"str","max":64},false]]},"Auth":{"t":"obj","props":[["t",{"t":"tag","v":"auth"},true],["mac",{"t":"str","max":64},true]]},"HubInfo":{"t":"obj","props":[["version",{"t":"str"},true],["build",{"t":"str"},false],["pid",{"t":"int","min":0},false],["started",{"t":"int","min":0},false],["safeMode",{"t":"bool"},false],["root",{"t":"str"},false]]},"Limits":{"t":"obj","props":[["maxFrame",{"t":"int","min":0},false],["maxInflight",{"t":"int","min":0},false],["defaultWindow",{"t":"int","min":0},false],["maxSubs",{"t":"int","min":0},false]]},"Call":{"t":"obj","props":[["t",{"t":"tag","v":"call"},true],["id",{"t":"int","min":0},true],["op",{"t":"str","max":200},true],["args",{"t":"obj","props":[]},false]]},"CallResult":{"t":"obj","props":[["t",{"t":"tag","v":"result"},true],["id",{"t":"int","min":0},true],["ok",{"t":"bool"},true],["data",{"t":"any"},false],["error",{"t":"str"},false],["code",{"t":"ref","to":"ErrorCode"},false],["retryAfterMs",{"t":"int","min":0},false],["detail",{"t":"obj","props":[]},false]]},"Event":{"t":"obj","props":[["t",{"t":"tag","v":"event"},true],["event",{"t":"str"},true],["sub",{"t":"str"},false],["seq",{"t":"int","min":0},false]]},"Cancel":{"t":"obj","props":[["t",{"t":"tag","v":"cancel"},true],["id",{"t":"int","min":0},true]]},"Ack":{"t":"obj","props":[["t",{"t":"tag","v":"ack"},true],["sub",{"t":"str"},true],["seq",{"t":"int","min":0},true],["window",{"t":"int","min":0},false]]},"Bye":{"t":"obj","props":[["t",{"t":"tag","v":"bye"},true],["code",{"t":"ref","to":"ErrorCode"},true],["error",{"t":"str"},false]]},"Chunk":{"t":"obj","props":[["t",{"t":"tag","v":"chunk"},true],["id",{"t":"int","min":0},true],["n",{"t":"int","min":0},true],["of",{"t":"int","min":1},true],["data",{"t":"str"},true]]},"ErrorCode":{"t":"str","enum":["BAD_ARGS","UNKNOWN_OP","NOT_FOUND","AMBIGUOUS","REFUSED","NOT_CONNECTED","UNAUTHENTICATED","NEEDS_CONFIRM","MANAGED","PERMISSION_WAITING","SKIPPED","OFFLINE","NO_WINDOW","PROTOCOL","CONFLICT","LIMIT","AUTH","TIMEOUT","RATE_LIMITED","DRAINING","TOO_LARGE","TOO_SLOW","INTERNAL","FAILED"]},"Item":{"t":"union","tag":"kind","props":[["id",{"t":"str"},true],["n",{"t":"int","min":0},false],["rev",{"t":"int","min":0},false],["time",{"t":"int","min":0},false]],"variants":{"user":"UserItem","agent":"AgentItem","thought":"ThoughtItem","tool":"ToolItem","permission":"PermissionItem","plan":"PlanItem","subagent":"SubagentItem","notice":"NoticeItem","compaction":"CompactionItem","mcp":"McpItem","signin":"SigninItem","balance":"BalanceItem","limit":"LimitItem"}},"UserItem":{"t":"obj","props":[["kind",{"t":"tag","v":"user"},true],["text",{"t":"str"},true],["label",{"t":"str"},false],["textBytes",{"t":"int","min":0},false]]},"AgentItem":{"t":"obj","props":[["kind",{"t":"tag","v":"agent"},true],["text",{"t":"str"},true],["textBytes",{"t":"int","min":0},false]]},"ThoughtItem":{"t":"obj","props":[["kind",{"t":"tag","v":"thought"},true],["text",{"t":"str"},true],["textBytes",{"t":"int","min":0},false]]},"ToolItem":{"t":"obj","props":[["kind",{"t":"tag","v":"tool"},true],["toolId",{"t":"str"},true],["title",{"t":"str"},false],["toolKind",{"t":"str"},false],["status",{"t":"str"},false],["name",{"t":"str"},false],["input",{"t":"str"},false],["note",{"t":"str"},false],["locations",{"t":"arr","items":{"t":"ref","to":"Location"}},false],["diffs",{"t":"arr","items":{"t":"ref","to":"Diff"}},false],["output",{"t":"str"},false],["outputHead",{"t":"str"},false],["outputBytes",{"t":"int","min":0},false],["diffStat",{"t":"arr","items":{"t":"ref","to":"DiffStat"}},false],["inputBytes",{"t":"int","min":0},false]]},"NestedTool":{"t":"obj","props":[["id",{"t":"str"},false],["time",{"t":"int","min":0},false],["kind",{"t":"str"},false],["toolId",{"t":"str"},true],["title",{"t":"str"},false],["toolKind",{"t":"str"},false],["status",{"t":"str"},false],["name",{"t":"str"},false],["input",{"t":"str"},false],["note",{"t":"str"},false],["locations",{"t":"arr","items":{"t":"ref","to":"Location"}},false],["diffs",{"t":"arr","items":{"t":"ref","to":"Diff"}},false],["output",{"t":"str"},false],["outputHead",{"t":"str"},false],["outputBytes",{"t":"int","min":0},false],["diffStat",{"t":"arr","items":{"t":"ref","to":"DiffStat"}},false],["inputBytes",{"t":"int","min":0},false]]},"Location":{"t":"obj","props":[["path",{"t":"str"},true],["line",{"t":"int","min":0},false]]},"Diff":{"t":"obj","props":[["path",{"t":"str"},true],["oldText",{"t":"str"},false],["newText",{"t":"str"},false]]},"DiffStat":{"t":"obj","props":[["path",{"t":"str"},true],["added",{"t":"int","min":0},true],["removed",{"t":"int","min":0},true],["bytes",{"t":"int","min":0},false]]},"PermissionItem":{"t":"obj","props":[["kind",{"t":"tag","v":"permission"},true],["title",{"t":"str"},false],["detail",{"t":"str"},false],["toolKind",{"t":"str"},false],["options",{"t":"arr","items":{"t":"ref","to":"PermOption"}},true],["decision",{"t":"str"},false],["decisionKey",{"t":"str"},false],["chosenId",{"t":"str"},false],["decidedBy",{"t":"str"},false],["state",{"t":"str","enum":["open","decided","cancelled","expired"]},false]]},"PermOption":{"t":"obj","props":[["id",{"t":"str"},false],["name",{"t":"str"},false],["kind",{"t":"str"},false],["label",{"t":"str"},false],["key",{"t":"str"},false]]},"PlanItem":{"t":"obj","props":[["kind",{"t":"tag","v":"plan"},true],["entries",{"t":"arr","items":{"t":"ref","to":"PlanEntry"}},true]]},"PlanEntry":{"t":"obj","props":[["text",{"t":"str"},true],["done",{"t":"bool"},false]]},"SubagentItem":{"t":"obj","props":[["kind",{"t":"tag","v":"subagent"},true],["subId",{"t":"str"},true],["title",{"t":"str"},false],["agentType",{"t":"str"},false],["state",{"t":"str"},false],["stopReason",{"t":"str"},false],["prompt",{"t":"str"},false],["report",{"t":"str"},false],["tools",{"t":"arr","items":{"t":"ref","to":"NestedTool"}},true],["toolsTotal",{"t":"int","min":0},false],["promptBytes",{"t":"int","min":0},false],["reportBytes",{"t":"int","min":0},false]]},"NoticeItem":{"t":"obj","props":[["kind",{"t":"tag","v":"notice"},true],["text",{"t":"str"},true],["key",{"t":"str"},false]]},"CompactionItem":{"t":"obj","props":[["kind",{"t":"tag","v":"compaction"},true],["compactionId",{"t":"str"},false],["status",{"t":"str"},false],["summary",{"t":"str"},false],["error",{"t":"str"},false]]},"McpItem":{"t":"obj","props":[["kind",{"t":"tag","v":"mcp"},true],["failed",{"t":"arr","items":{"t":"ref","to":"McpFail"}},false],["auth",{"t":"arr","items":{"t":"ref","to":"McpFail"}},false]]},"McpFail":{"t":"obj","props":[["name",{"t":"str"},true],["why",{"t":"str"},false]]},"SigninItem":{"t":"obj","props":[["kind",{"t":"tag","v":"signin"},true],["server",{"t":"str"},true],["message",{"t":"str"},false],["url",{"t":"str"},false],["elicitationId",{"t":"str"},false],["prefix",{"t":"str"},false],["state",{"t":"str"},false]]},"BalanceItem":{"t":"obj","props":[["kind",{"t":"tag","v":"balance"},true],["state",{"t":"str"},false],["reason",{"t":"str"},false],["retry",{"t":"str"},false],["free",{"t":"any"},false]]},"LimitItem":{"t":"obj","props":[["kind",{"t":"tag","v":"limit"},true],["account",{"t":"str"},true],["limitKind",{"t":"str","enum":["window5h","weekly","balance","rate","auth"]},true],["resetsAt",{"t":"int","min":0},false],["message",{"t":"str"},true],["actions",{"t":"arr","items":{"t":"str","enum":["wait","handover","topUp","signIn"]}},false]]},"ChatMeta":{"t":"obj","props":[["nickname",{"t":"str"},false],["state",{"t":"str"},false],["sessionId",{"t":"str"},false],["cwd",{"t":"str"},false],["project",{"t":"str"},false],["account",{"t":"any"},false],["options",{"t":"any"},false],["queued",{"t":"arr","items":{"t":"str"}},false],["autoApprove",{"t":"bool"},false],["sleeping",{"t":"bool"},false]]},"ChatPage":{"t":"obj","props":[["chat",{"t":"str"},true],["epoch",{"t":"int","min":0},true],["seq",{"t":"int","min":0},true],["total",{"t":"int","min":0},true],["first",{"t":"int","min":0},true],["items",{"t":"arr","items":{"t":"ref","to":"Item"}},true],["nextBefore",{"t":"int","min":0},false],["meta",{"t":"ref","to":"ChatMeta"},false],["openCards",{"t":"arr","items":{"t":"int","min":0}},false],["form",{"t":"str","enum":["light","full"]},false],["sub",{"t":"str"},false],["reset",{"t":"bool"},false]]},"DeltaOp":{"t":"union","tag":"op","props":[],"variants":{"upsert":"DeltaUpsert","text":"DeltaText","nested":"DeltaNested","reset":"DeltaReset"}},"DeltaUpsert":{"t":"obj","props":[["op",{"t":"tag","v":"upsert"},true],["item",{"t":"ref","to":"Item"},true]]},"DeltaText":{"t":"obj","props":[["op",{"t":"tag","v":"text"},true],["n",{"t":"int","min":0},true],["field",{"t":"str"},true],["at",{"t":"int","min":0},true],["add",{"t":"str"},true]]},"DeltaNested":{"t":"obj","props":[["op",{"t":"tag","v":"nested"},true],["n",{"t":"int","min":0},true],["tool",{"t":"ref","to":"NestedTool"},true]]},"DeltaReset":{"t":"obj","props":[["op",{"t":"tag","v":"reset"},true],["reason",{"t":"str"},false]]},"ChatDelta":{"t":"obj","props":[["chat",{"t":"str"},true],["epoch",{"t":"int","min":0},true],["total",{"t":"int","min":0},true],["ops",{"t":"arr","items":{"t":"ref","to":"DeltaOp"}},true],["meta",{"t":"ref","to":"ChatMeta"},false]]},"ChatList":{"t":"obj","props":[["list",{"t":"arr","items":{"t":"ref","to":"ChatSummary"}},true]]},"ChatUpdate":{"t":"obj","props":[["chat",{"t":"str"},true],["state",{"t":"str"},false],["items",{"t":"arr"},false]]},"ChatGone":{"t":"obj","props":[["chat",{"t":"str"},true]]},"LedgerRecord":{"t":"union","tag":"type","props":[["v",{"t":"int","min":1,"max":1},true],["seq",{"t":"int","min":1},true],["t",{"t":"int","min":0},true]],"variants":{"cs.open":"LedgerCsOpen","file.observed":"LedgerFileObserved","hunk.decided":"LedgerHunkDecided","cs.closed":"LedgerCsClosed","path.moved":"LedgerPathMoved","ask.sent":"LedgerAskSent","chain.folded":"LedgerChainFolded","stale.marked":"LedgerStaleMarked"}},"LedgerCsOpen":{"t":"obj","props":[["type",{"t":"tag","v":"cs.open"},true],["cs",{"t":"str","max":26},true],["chat",{"t":"str","max":512},true],["toolCall",{"t":"str","max":200},false],["machine",{"t":"str","max":200},false],["agentName",{"t":"str","max":60},true],["color",{"t":"str","max":7},true],["source",{"t":"ref","to":"LedgerSource"},true],["turn",{"t":"str","max":200},false],["said",{"t":"str","max":200},false]]},"LedgerSource":{"t":"str","max":10,"enum":["acp-diff","mcp-edit","watcher","cli-record","reconcile"]},"LedgerFileObserved":{"t":"obj","props":[["type",{"t":"tag","v":"file.observed"},true],["cs",{"t":"str","max":26},true],["file",{"t":"int","min":0,"max":65535},true],["path",{"t":"str","max":4096},true],["before",{"t":"str","max":64},true],["after",{"t":"str","max":64},true],["kind",{"t":"ref","to":"LedgerFileKind"},true],["attribution",{"t":"ref","to":"LedgerAttribution"},false],["diffAlgo",{"t":"ref","to":"LedgerDiffAlgo"},true],["eol",{"t":"ref","to":"LedgerEol"},false],["encoding",{"t":"str","max":40},false]]},"LedgerFileKind":{"t":"str","max":9,"enum":["modified","created","deleted","binary","too-large"]},"LedgerAttribution":{"t":"str","max":8,"enum":["exact","probable"]},"LedgerDiffAlgo":{"t":"str","max":12,"enum":["histogram-v1"]},"LedgerEol":{"t":"str","max":5,"enum":["lf","crlf","mixed"]},"LedgerHunkDecided":{"t":"obj","props":[["type",{"t":"tag","v":"hunk.decided"},true],["hunk",{"t":"str","max":38},true],["state",{"t":"ref","to":"LedgerDecision"},true],["mode",{"t":"ref","to":"LedgerRejectMode"},false],["by",{"t":"ref","to":"LedgerActor"},true],["contentHash",{"t":"str","max":16},true],["writtenHash",{"t":"str","max":64},false]]},"LedgerDecision":{"t":"str","max":16,"enum":["accepted","rejected","reopened","superseded-final"]},"LedgerRejectMode":{"t":"str","max":10,"enum":["refuse","cascade","keep-later"]},"LedgerActor":{"t":"obj","props":[["kind",{"t":"ref","to":"LedgerActorKind"},true],["client",{"t":"str","max":200},false],["chat",{"t":"str","max":512},false],["policy",{"t":"str","max":100},false],["machine",{"t":"str","max":200},false]]},"LedgerActorKind":{"t":"str","max":6,"enum":["user","cli","agent","policy"]},"LedgerCsClosed":{"t":"obj","props":[["type",{"t":"tag","v":"cs.closed"},true],["cs",{"t":"str","max":26},true]]},"LedgerPathMoved":{"t":"obj","props":[["type",{"t":"tag","v":"path.moved"},true],["from",{"t":"str","max":4096},true],["to",{"t":"str","max":4096},true]]},"LedgerAskSent":{"t":"obj","props":[["type",{"t":"tag","v":"ask.sent"},true],["hunk",{"t":"str","max":38},true],["chat",{"t":"str","max":512},true],["verb",{"t":"ref","to":"LedgerAskVerb"},true]]},"LedgerAskVerb":{"t":"str","max":7,"enum":["ask","fix","test","explain"]},"LedgerChainFolded":{"t":"obj","props":[["type",{"t":"tag","v":"chain.folded"},true],["path",{"t":"str","max":4096},true],["newBase",{"t":"str","max":64},true]]},"LedgerStaleMarked":{"t":"obj","props":[["type",{"t":"tag","v":"stale.marked"},true],["hunks",{"t":"arr","items":{"t":"str","max":38}},true],["reason",{"t":"ref","to":"LedgerStaleReason"},true]]},"LedgerStaleReason":{"t":"str","max":12,"enum":["deleted","git-checkout","base-gone"]},"LedgerFormat":{"t":"obj","props":[["format",{"t":"str","max":15,"enum":["faustian-review"]},true],["v",{"t":"int","min":1,"max":1},true],["created",{"t":"str","max":40},false]]},"LedgerProject":{"t":"obj","props":[["v",{"t":"int","min":1,"max":1},true],["root",{"t":"str","max":4096},true],["gitDir",{"t":"str","max":4096},false]]},"ChatSummary":{"t":"obj","props":[["key",{"t":"str"},true],["window",{"t":"str"},false],["windowLabel",{"t":"str"},false],["nickname",{"t":"str"},true],["tool",{"t":"str"},false],["toolName",{"t":"str"},false],["account",{"t":"str"},false],["folder",{"t":"str"},false],["project",{"t":"str"},false],["state",{"t":"str"},true],["waitingPermission",{"t":"bool"},false],["autoApprove",{"t":"bool"},false],["sleeping",{"t":"bool"},false],["lastActivity",{"t":"int","min":0},false],["outcome",{"t":"str"},false],["title",{"t":"str"},false],["options",{"t":"arr"},false],["startedBy",{"t":"obj","props":[]},false],["you",{"t":"bool"},false],["canMessage",{"t":"any"},false],["starred",{"t":"bool"},false],["important",{"t":"bool"},false]]},"CompactItem":{"t":"obj","props":[["at",{"t":"int","min":0},true],["kind",{"t":"str"},true],["text",{"t":"str"},false],["from",{"t":"str"},false],["id",{"t":"str"},false],["title",{"t":"str"},false],["toolKind",{"t":"str"},false],["status",{"t":"str"},false],["paths",{"t":"arr","items":{"t":"str"}},false],["changes",{"t":"arr","items":{"t":"ref","to":"DiffStat"}},false],["input",{"t":"str"},false],["output",{"t":"str"},false],["detail",{"t":"str"},false],["options",{"t":"arr"},false],["decision",{"t":"str"},false],["state",{"t":"str"},false],["entries",{"t":"arr","items":{"t":"str"}},false]]},"ChangeHunk":{"t":"obj","props":[["id",{"t":"str","max":38},true],["state",{"t":"str","max":20,"enum":["pending","accepted","rejected","conflicted","superseded","stale"]},true],["conflict",{"t":"str","max":40},false],["before",{"t":"obj","props":[["start",{"t":"int","min":0},true],["lines",{"t":"int","min":0},true]]},false],["after",{"t":"obj","props":[["start",{"t":"int","min":0},true],["lines",{"t":"int","min":0},true]]},false],["added",{"t":"int","min":0},false],["removed",{"t":"int","min":0},false],["contentHash",{"t":"str","max":16},true],["beforeText",{"t":"str"},false],["afterText",{"t":"str"},false]]},"ChangeFile":{"t":"obj","props":[["index",{"t":"int","min":0,"max":65535},true],["path",{"t":"str","max":4096},true],["kind",{"t":"ref","to":"LedgerFileKind"},true],["renamedFrom",{"t":"str","max":4096},false],["hunks",{"t":"arr","items":{"t":"ref","to":"ChangeHunk"}},true]]},"ChangeSet":{"t":"obj","props":[["id",{"t":"str","max":26},true],["chat",{"t":"str","max":512},true],["agent",{"t":"str","max":60},true],["color",{"t":"str","max":7},false],["toolCall",{"t":"str","max":200},false],["source",{"t":"ref","to":"LedgerSource"},true],["said",{"t":"str","max":200},false],["createdMs",{"t":"int","min":0},true],["files",{"t":"arr","items":{"t":"ref","to":"ChangeFile"}},true]]},"ChangeSets":{"t":"obj","props":[["v",{"t":"int","min":1},true],["project",{"t":"str","max":4096},true],["changeSets",{"t":"arr","items":{"t":"ref","to":"ChangeSet"}},true],["totals",{"t":"obj","props":[["pending",{"t":"int","min":0},true],["conflicted",{"t":"int","min":0},true],["stale",{"t":"int","min":0},true]]},true]]},"DecisionReport":{"t":"obj","props":[["decided",{"t":"arr","items":{"t":"obj","props":[["hunk",{"t":"str","max":38},true],["state",{"t":"str","max":20},true]]}},true],["conflicts",{"t":"arr","items":{"t":"obj","props":[["hunk",{"t":"str","max":38},true],["kind",{"t":"str","max":40},true],["dependsOn",{"t":"arr","items":{"t":"str","max":38}},false]]}},true],["filesWritten",{"t":"arr","items":{"t":"str","max":4096}},true],["noticesQueued",{"t":"arr","items":{"t":"str","max":512}},true],["dryRun",{"t":"bool"},false]]},"ChangesUpdated":{"t":"obj","props":[["project",{"t":"str","max":4096},true],["records",{"t":"arr","items":{"t":"ref","to":"LedgerRecord"}},true]]}},"ops":{"whoami":{"args":{"t":"obj","props":[],"deny":true}},"hub.status":{"args":{"t":"obj","props":[],"deny":true},"data":{"t":"obj","props":[["protocol",{"t":"int","min":1},true],["phone",{"t":"bool"},false],["phones",{"t":"int","min":0},false],["windows",{"t":"arr","items":{"t":"obj","props":[["id",{"t":"str"},true],["label",{"t":"str"},false],["chats",{"t":"int","min":0},false]]}},false],["jobs",{"t":"any"},false],["version",{"t":"str"},false],["pid",{"t":"int","min":0},false],["state",{"t":"str"},false]]}},"chats.list":{"args":{"t":"obj","props":[["window",{"t":"str","max":10000},false],["state",{"t":"str","max":10000},false]],"deny":true},"data":{"t":"arr","items":{"t":"ref","to":"ChatSummary"}}},"chat.read":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["before",{"t":"int","min":0},false],["limit",{"t":"int","min":1,"max":100},false],["maxChars",{"t":"int","min":100,"max":20000},false]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},false],["nickname",{"t":"str"},false],["state",{"t":"str"},false],["items",{"t":"arr","items":{"t":"ref","to":"CompactItem"}},true],["total",{"t":"int","min":0},true],["nextBefore",{"t":"int","min":0},false],["permission",{"t":"obj","props":[]},false]]}},"chat.send":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["text",{"t":"str","max":100000},true],["wait",{"t":"bool"},false],["timeoutSeconds",{"t":"int","min":1,"max":600},false],["queue",{"t":"bool"},false]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},false],["nickname",{"t":"str"},false],["messageId",{"t":"str"},false],["status",{"t":"str"},false],["state",{"t":"str"},false],["queued",{"t":"bool"},false],["reply",{"t":"str"},false],["pending",{"t":"bool"},false],["note",{"t":"str"},false]]}},"reply.wait":{"args":{"t":"obj","props":[["messageId",{"t":"str","max":10000},true],["timeoutSeconds",{"t":"int","min":1,"max":600},false]],"deny":true}},"chat.stop":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},true],["state",{"t":"str"},false]]}},"permission.answer":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["item",{"t":"str","max":10000},true],["option",{"t":"str","max":10000},true]],"deny":true},"data":{"t":"obj","props":[["chat",{"t":"str"},true],["decision",{"t":"str"},false],["decidedBy",{"t":"str"},false]]}},"agent.start":{"args":{"t":"obj","props":[["account",{"t":"str","max":10000},true],["folder",{"t":"str","max":10000},true],["prompt",{"t":"str","max":100000},false],["model",{"t":"str","max":200},false],["effort",{"t":"str","max":100},false],["mode",{"t":"str","max":100},false],["wait",{"t":"bool"},false],["timeoutSeconds",{"t":"int","min":1,"max":600},false],["sessionId",{"t":"str","max":200},false]],"deny":true}},"chat.setOption":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["model",{"t":"str","max":200},false],["effort",{"t":"str","max":100},false],["mode",{"t":"str","max":100},false]],"deny":true}},"chat.option":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["option",{"t":"str","max":10000},true],["value",{"t":"str","max":10000},true],["confirmed",{"t":"str","max":10000},false]],"deny":true}},"chat.autoApprove":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["on",{"t":"bool"},true],["confirmed",{"t":"str","max":10000},false]],"deny":true}},"chat.follow":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"chat.unfollow":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"chat.subscribe":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},true],["tail",{"t":"int","min":0,"max":200},false],["form",{"t":"str","max":10,"enum":["light","full"]},false],["since",{"t":"obj","props":[["epoch",{"t":"int","min":0},true],["seq",{"t":"int","min":0},true]]},false],["window",{"t":"int","min":1,"max":1024},false]],"deny":true},"data":{"t":"ref","to":"ChatPage"}},"chat.unsubscribe":{"args":{"t":"obj","props":[["sub",{"t":"str","max":200},true]],"deny":true},"data":{"t":"obj","props":[["sub",{"t":"str"},true]]}},"chat.page":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},true],["before",{"t":"int","min":0},false],["after",{"t":"int","min":0},false],["around",{"t":"int","min":0},false],["limit",{"t":"int","min":1,"max":200},false],["form",{"t":"str","max":10,"enum":["light","full"]},false]],"deny":true},"data":{"t":"ref","to":"ChatPage"}},"chat.body":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},true],["n",{"t":"int","min":0},true],["part",{"t":"str","max":40},true],["range",{"t":"obj","props":[["from",{"t":"int","min":0},true],["to",{"t":"int","min":0},true]]},false]],"deny":true},"data":{"t":"obj","props":[["text",{"t":"str"},false],["oldText",{"t":"str"},false],["newText",{"t":"str"},false],["path",{"t":"str"},false],["total",{"t":"int","min":0},true],["truncated",{"t":"bool"},false]]}},"chat.reveal":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"chat.close":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true]],"deny":true}},"accounts.list":{"args":{"t":"obj","props":[],"deny":true}},"usage.history":{"args":{"t":"obj","props":[["days",{"t":"int","min":1,"max":30},false]],"deny":true}},"projects.list":{"args":{"t":"obj","props":[],"deny":true}},"project.list":{"args":{"t":"obj","props":[["folders",{"t":"arr","maxItems":50,"maxJson":200000},false]],"deny":true}},"project.overview":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["depth",{"t":"int","min":0,"max":20},false]],"deny":true}},"item.get":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false]],"deny":true}},"items.create":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["parent",{"t":"str","max":10000},false],["items",{"t":"arr","maxJson":200000},true],["draft",{"t":"bool"},false]],"deny":true}},"items.update":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["items",{"t":"arr","maxJson":200000},true]],"deny":true}},"item.claim":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"item.setStatus":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["status",{"t":"str","max":10000},true],["summary",{"t":"str","max":10000},false],["criteria",{"t":"arr","maxItems":50,"maxJson":200000},false],["comment",{"t":"str","max":10000},false]],"deny":true}},"item.flags":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["add",{"t":"arr","maxItems":20,"maxJson":200000},false],["remove",{"t":"arr","maxItems":20,"maxJson":200000},false]],"deny":true}},"item.attach":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["summary",{"t":"str","max":10000},false],["pr",{"t":"str","max":10000},false],["notes",{"t":"str","max":10000},false],["files",{"t":"arr","maxItems":200,"maxJson":200000},false]],"deny":true}},"item.requestReview":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["note",{"t":"str","max":10000},false]],"deny":true}},"item.ask":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["question",{"t":"str","max":10000},true]],"deny":true}},"review.submit":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},false],["findings",{"t":"arr","maxItems":100,"maxJson":200000},false],["criteria",{"t":"arr","maxItems":50,"maxJson":200000},false],["verdict",{"t":"str","max":10000},false],["comment",{"t":"str","max":10000},false]],"deny":true}},"item.start":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["account",{"t":"str","max":10000},false],["folder",{"t":"str","max":10000},false]],"deny":true}},"item.continue":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"item.answer":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["answer",{"t":"str","max":10000},true]],"deny":true}},"project.create":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},true],["title",{"t":"str","max":10000},true],["goal",{"t":"str","max":10000},false],["baseBranch",{"t":"str","max":10000},false],["personal",{"t":"bool"},false]],"deny":true}},"item.edit":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["title",{"t":"str","max":10000},false],["description",{"t":"str","max":10000},false],["criteria",{"t":"arr","maxItems":50,"maxJson":200000},false],["result",{"t":"str","max":10000},false],["blockedBy",{"t":"arr","maxItems":50,"maxJson":200000},false],["flags",{"t":"arr","maxItems":20,"maxJson":200000},false],["pr",{"t":"str","max":10000},false],["size",{"t":"str","max":10000},false],["expectRev",{"t":"int","min":0},false]],"deny":true}},"item.move":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["parent",{"t":"str","max":10000},false],["before",{"t":"str","max":10000},false],["after",{"t":"str","max":10000},false]],"deny":true}},"item.delete":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["withChildren",{"t":"bool"},false]],"deny":true}},"item.accept":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["comment",{"t":"str","max":10000},false]],"deny":true}},"item.reopen":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["comment",{"t":"str","max":10000},true]],"deny":true}},"item.drop":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["comment",{"t":"str","max":10000},false]],"deny":true}},"plan.start":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["account",{"t":"str","max":10000},true]],"deny":true}},"plan.accept":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"plan.discard":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"plan.versions":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"plan.saveVersion":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["items",{"t":"arr","maxItems":200,"maxJson":200000},true]],"deny":true}},"plan.dropVersion":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true]],"deny":true}},"review.start":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["item",{"t":"str","max":10000},true],["account",{"t":"str","max":10000},true],["mayAccept",{"t":"bool"},false]],"deny":true}},"project.commit":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false]],"deny":true}},"devices.list":{"args":{"t":"obj","props":[["platform",{"t":"str","max":10000},false],["state",{"t":"str","max":10000},false],["memory",{"t":"bool"},false]],"deny":true}},"runtimes.list":{"args":{"t":"obj","props":[],"deny":true}},"device.boot":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.shutdown":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.create":{"args":{"t":"obj","props":[["name",{"t":"str","max":10000},true],["deviceType",{"t":"str","max":10000},false],["runtime",{"t":"str","max":10000},false],["from",{"t":"str","max":10000},false],["platform",{"t":"str","max":10000},false]],"deny":true}},"device.erase":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.delete":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"device.screenshot":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["inline",{"t":"bool"},false]],"deny":true}},"device.input":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["action",{"t":"str","max":10000},true],["x",{"t":"num"},false],["y",{"t":"num"},false],["x2",{"t":"num"},false],["y2",{"t":"num"},false],["text",{"t":"str","max":10000},false],["key",{"t":"str","max":10000},false]],"deny":true}},"device.openUrl":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["url",{"t":"str","max":10000},true]],"deny":true}},"device.push":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true],["payload",{"t":"str","max":10000},true]],"deny":true}},"device.location":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["lat",{"t":"num"},false],["lon",{"t":"num"},false],["clear",{"t":"bool"},false]],"deny":true}},"device.appearance":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["mode",{"t":"str","max":10000},true]],"deny":true}},"device.statusBar":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["clear",{"t":"bool"},false]],"deny":true}},"device.privacy":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true],["action",{"t":"str","max":10000},true],["service",{"t":"str","max":10000},true]],"deny":true}},"device.record":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["action",{"t":"str","max":10000},true]],"deny":true}},"device.apps":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true]],"deny":true}},"runs.configs":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},true]],"deny":true}},"runs.list":{"args":{"t":"obj","props":[],"deny":true}},"run.start":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},true],["config",{"t":"str","max":10000},false],["device",{"t":"str","max":10000},false],["platform",{"t":"str","max":10000},false]],"deny":true}},"run.status":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false]],"deny":true}},"run.stop":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false]],"deny":true}},"run.reload":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false]],"deny":true}},"app.logs":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},false],["since",{"t":"int","min":0},false],["filter",{"t":"str","max":10000},false],["maxLines",{"t":"int","min":1,"max":1000},false]],"deny":true}},"app.install":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["path",{"t":"str","max":10000},true]],"deny":true}},"app.launch":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true]],"deny":true}},"app.terminate":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true]],"deny":true}},"app.uninstall":{"args":{"t":"obj","props":[["device",{"t":"str","max":10000},true],["bundle",{"t":"str","max":10000},true]],"deny":true}},"device.surface":{"args":{"t":"obj","props":[["platform",{"t":"str","max":10000},false],["device",{"t":"str","max":10000},false],["why",{"t":"str","max":10000},false]],"deny":true}},"docker.engines":{"args":{"t":"obj","props":[],"deny":true}},"docker.projects":{"args":{"t":"obj","props":[["folder",{"t":"str","max":10000},false]],"deny":true}},"docker.containers":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false],["all",{"t":"bool"},false]],"deny":true}},"docker.inspect":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.logs":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true],["tail",{"t":"int","min":1,"max":2000},false],["grep",{"t":"str","max":10000},false],["stderrOnly",{"t":"bool"},false]],"deny":true}},"docker.stats":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},false]],"deny":true}},"docker.images":{"args":{"t":"obj","props":[],"deny":true}},"docker.volumes":{"args":{"t":"obj","props":[],"deny":true}},"docker.networks":{"args":{"t":"obj","props":[],"deny":true}},"docker.start":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.stop":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.restart":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.pause":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.unpause":{"args":{"t":"obj","props":[["target",{"t":"str","max":10000},true]],"deny":true}},"docker.composeUp":{"args":{"t":"obj","props":[["project",{"t":"str","max":10000},true],["build",{"t":"bool"},false]],"deny":true}},"machines.list":{"args":{"t":"obj","props":[],"deny":true}},"machine.grants":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true]],"deny":true}},"file.read":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["path",{"t":"str","max":10000},true]],"deny":true}},"file.list":{"args":{"t":"obj","props":[["chat",{"t":"str","max":10000},true],["path",{"t":"str","max":10000},false]],"deny":true}},"machine.accept":{"args":{"t":"obj","props":[["other",{"t":"bool"},false],["name",{"t":"str","max":10000},false]],"deny":true}},"machine.answer":{"args":{"t":"obj","props":[["ask",{"t":"str","max":10000},true],["ok",{"t":"bool"},true]],"deny":true}},"machine.add":{"args":{"t":"obj","props":[["link",{"t":"str","max":10000},true]],"deny":true}},"machine.setGrants":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true],["level",{"t":"str","max":10000},false],["anyFolder",{"t":"bool"},false],["agents",{"t":"bool"},false]],"deny":true}},"machine.revoke":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true]],"deny":true}},"machine.rename":{"args":{"t":"obj","props":[["computer",{"t":"str","max":10000},true],["name",{"t":"str","max":10000},true]],"deny":true}},"machine.access":{"args":{"t":"obj","props":[["on",{"t":"bool"},true],["hours",{"t":"int"},false]],"deny":true}},"jobs.list":{"args":{"t":"obj","props":[["state",{"t":"str","max":10000},false],["folder",{"t":"str","max":10000},false]],"deny":true}},"jobs.get":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.create":{"args":{"t":"obj","props":[["job",{"t":"obj","props":[],"maxJson":200000},true]],"deny":true}},"jobs.update":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true],["changes",{"t":"obj","props":[],"maxJson":200000},true]],"deny":true}},"jobs.delete":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.run":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true],["input",{"t":"str","max":20000},false],["wait",{"t":"bool"},false],["timeoutSeconds",{"t":"int","min":1,"max":600},false]],"deny":true}},"jobs.pause":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.resume":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},true]],"deny":true}},"jobs.history":{"args":{"t":"obj","props":[["job",{"t":"str","max":10000},false],["outcome",{"t":"str","max":10000},false],["before",{"t":"str","max":10000},false],["limit",{"t":"int","min":1,"max":200},false]],"deny":true}},"runs.get":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},true],["transcript",{"t":"bool"},false],["limit",{"t":"int","min":1,"max":200},false]],"deny":true}},"runs.cancel":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},true]],"deny":true}},"runs.wait":{"args":{"t":"obj","props":[["run",{"t":"str","max":10000},true],["timeoutSeconds",{"t":"int","min":1,"max":600},false]],"deny":true}},"browser.open":{"args":{"t":"obj","props":[["url",{"t":"str","max":4096},true],["newPage",{"t":"bool"},false]],"deny":true}},"browser.list":{"args":{"t":"obj","props":[],"deny":true}},"browser.navigate":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["type",{"t":"str","max":10000},false],["url",{"t":"str","max":4096},false]],"deny":true}},"browser.read":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["mode",{"t":"str","max":10000},false]],"deny":true}},"browser.screenshot":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["fullPage",{"t":"bool"},false]],"deny":true}},"browser.click":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["ref",{"t":"str","max":200},false],["selector",{"t":"str","max":2000},false],["element",{"t":"str","max":300},false],["dblClick",{"t":"bool"},false],["button",{"t":"str","max":10000},false]],"deny":true}},"browser.type":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true],["ref",{"t":"str","max":200},false],["selector",{"t":"str","max":2000},false],["element",{"t":"str","max":300},false],["text",{"t":"str","max":100000},false],["key",{"t":"str","max":100},false],["submit",{"t":"bool"},false]],"deny":true}},"browser.close":{"args":{"t":"obj","props":[["page",{"t":"str","max":64},true]],"deny":true}},"changes.list":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},false],["state",{"t":"str","max":20,"enum":["pending","conflicted","stale","decided","all"]},false],["path",{"t":"str","max":4096},false],["since",{"t":"int","min":0},false],["summary",{"t":"bool"},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"ref","to":"ChangeSets"}},"changes.get":{"args":{"t":"obj","props":[["target",{"t":"str","max":4200},false],["chat",{"t":"str","max":512},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"ref","to":"ChangeSets"}},"changes.diff":{"args":{"t":"obj","props":[["target",{"t":"str","max":4200},false],["chat",{"t":"str","max":512},false],["path",{"t":"str","max":4096},false],["base",{"t":"str","max":600},false],["format",{"t":"str","max":10,"enum":["patch","json"]},false],["unified",{"t":"int","min":0,"max":1000},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["format",{"t":"str","max":10},true],["patch",{"t":"str"},false],["files",{"t":"arr","items":{"t":"ref","to":"ChangeFile"}},false]]}},"changes.watch":{"args":{"t":"obj","props":[["chat",{"t":"str","max":512},false],["since",{"t":"int","min":0},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["sub",{"t":"str","max":200},true],["seq",{"t":"int","min":0},false]]}},"changes.decide":{"args":{"t":"obj","props":[["targets",{"t":"arr","items":{"t":"str","max":4200},"maxItems":1000,"maxJson":200000},false],["chat",{"t":"str","max":512},false],["path",{"t":"str","max":4096},false],["all",{"t":"bool"},false],["decision",{"t":"str","max":10,"enum":["accept","reject","reopen","ask"]},true],["mode",{"t":"str","max":12,"enum":["refuse","cascade","keep-later"]},false],["verb",{"t":"str","max":10,"enum":["ask","fix","test","explain"]},false],["text",{"t":"str","max":10000},false],["dryRun",{"t":"bool"},false],["force",{"t":"bool"},false],["contentHashes",{"t":"obj","props":[],"maxJson":200000},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"ref","to":"DecisionReport"}},"changes.lease":{"args":{"t":"obj","props":[["path",{"t":"str","max":4096},true],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["lease",{"t":"str","max":200},false],["ttl",{"t":"int","min":0},false],["chain",{"t":"arr","items":{"t":"ref","to":"LedgerRecord"}},false],["blobs",{"t":"obj","props":[]},false],["claimedBy",{"t":"str","max":200},false]]}},"changes.release":{"args":{"t":"obj","props":[["lease",{"t":"str","max":200},true]],"deny":true},"data":{"t":"obj","props":[["released",{"t":"bool"},false]]}},"changes.observe":{"args":{"t":"obj","props":[["path",{"t":"str","max":4096},true],["beforeHash",{"t":"str","max":64},true],["afterHash",{"t":"str","max":64},true],["after",{"t":"str","max":11184812},false],["attribution",{"t":"str","max":10,"enum":["exact","probable"]},false],["chat",{"t":"str","max":512},false],["snapshot",{"t":"str","max":200},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["cs",{"t":"str","max":26},false],["seq",{"t":"int","min":0},false],["duplicate",{"t":"bool"},false]]}},"changes.record.begin":{"args":{"t":"obj","props":[["root",{"t":"str","max":4096},true],["author",{"t":"str","max":60},false],["chat",{"t":"str","max":512},false]],"deny":true},"data":{"t":"obj","props":[["snapshot",{"t":"str","max":200},true]]}},"changes.record.end":{"args":{"t":"obj","props":[["snapshot",{"t":"str","max":200},true]],"deny":true},"data":{"t":"obj","props":[["cs",{"t":"str","max":26},false],["files",{"t":"int","min":0},true]]}},"editor.apply":{"args":{"t":"obj","props":[["path",{"t":"str","max":4096},true],["edits",{"t":"arr","items":{"t":"obj","props":[["range",{"t":"obj","props":[["start",{"t":"int","min":0},true],["end",{"t":"int","min":0},true]]},true],["text",{"t":"str"},true]]},"maxItems":10000,"maxJson":16000000},true],["baseHash",{"t":"str","max":64},true],["toolCall",{"t":"str","max":200},false],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["applied",{"t":"int","min":0},true],["conflicts",{"t":"arr","items":{"t":"obj","props":[["index",{"t":"int","min":0},true],["kind",{"t":"str","max":40},true]]}},true],["cs",{"t":"str","max":26},false]]}},"editor.claim":{"args":{"t":"obj","props":[["paths",{"t":"arr","items":{"t":"str","max":4096},"maxItems":10000,"maxJson":4000000},true],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["claimed",{"t":"int","min":0},false]]}},"editor.release":{"args":{"t":"obj","props":[["paths",{"t":"arr","items":{"t":"str","max":4096},"maxItems":10000,"maxJson":4000000},true],["project",{"t":"str","max":4096},false]],"deny":true},"data":{"t":"obj","props":[["claimed",{"t":"int","min":0},false]]}}}};
 
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -1593,4 +2095,25 @@ export function validate(type: string, value: unknown): string {
   if (!hasOwn(TABLES.defs, type)) { return `unknown type: ${type}`; }
   if (value === undefined || value === null) { return `${type} is required`; }
   return checkNode(TABLES.defs[type], value, type);
+}
+
+// ---- schema/hub/grants.json (xtask/src/grants.rs)
+
+export interface GrantInfo { name: string; since: string; agents: 'default' | 'byUser' | 'never'; description: string }
+/** Every grant an op names. agents: default (every agent inside Faustian holds it), byUser (only a chat the user gave it to) or never. */
+export const GRANTS: GrantInfo[] = [{"name":"read","since":"v2","agents":"default","description":"See: chats, accounts, projects, jobs, devices and containers as lists and text."},{"name":"message","since":"v2","agents":"default","description":"Steer: send a chat a message, stop its turn."},{"name":"start","since":"v2","agents":"default","description":"Start agents."},{"name":"permissions","since":"v2","agents":"never","description":"Answer permission cards and questions."},{"name":"control","since":"v2","agents":"never","description":"Chat options and automatic approval: the user's own terminal only."},{"name":"items","since":"v2","agents":"default","description":"Work-item tools; the hub checks each call against the item the chat works on."},{"name":"projects","since":"v2","agents":"never","description":"The user's own project operations: the user's terminal only."},{"name":"devices","since":"v2","agents":"never","description":"Simulators, emulators and runs: the user's terminal only for now."},{"name":"docker","since":"v2","agents":"never","description":"Start, stop and restart containers: the user's terminal only for now."},{"name":"jobs","since":"v2","agents":"default","description":"List, run, cancel, pause and resume jobs."},{"name":"jobsAdmin","since":"v2","agents":"never","description":"Create, change and delete jobs."},{"name":"browser","since":"v2","agents":"default","description":"An agent's own web pages in its chat's preview."},{"name":"edit","since":"v3","agents":"default","description":"Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43)."},{"name":"changes","since":"v3","agents":"default","description":"Read agent change sets: list, get, diff, watch."},{"name":"changesDecide","since":"v3","agents":"byUser","description":"Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer)."},{"name":"ui","since":"v3","agents":"never","description":"The app itself: what only the window that draws the editor may say (its open buffers)."}];
+/** What an agent inside Faustian holds unless the user changes it. */
+export const AGENT_GRANTS: string[] = ["read","message","start","items","jobs","browser","edit","changes"];
+
+/**
+ * Why a caller that holds `grants` may not call the op (a row of OPS), or '' when it may.
+ * `agent`: the caller is an agent inside Faustian (a chat's token). The rule and the words are
+ * v2's (remote/agents.js refusal()); what `agentsIf` names is checked by the hub besides.
+ */
+export function refusal(op: { name: string; grant: string; agents?: boolean; agentGrant?: string }, grants: ReadonlySet<string> | readonly string[], agent: boolean): string {
+  const has = (g: string): boolean => (Array.isArray(grants) ? grants.includes(g) : (grants as ReadonlySet<string>).has(g));
+  if (agent && op.agents === false) { return `${op.name}: agents cannot do this; only the user can (in the chat tab or on the phone)`; }
+  const asAgent = agent && !!op.agentGrant && has(op.agentGrant);
+  if (!has(op.grant) && !asAgent) { return `not allowed: ${op.name} needs the ${op.grant} grant`; }
+  return '';
 }

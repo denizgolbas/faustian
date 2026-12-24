@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "hub/grants.json",
+  "title": "Grants: what a caller must hold to call an op (plan/05-deep §3.5, plan/12 §6)",
+  "description": "Every grant an op row names. agents says whether an agent inside Faustian (a chat's token) holds it: default (every agent does), byUser (only a chat the user gave it to, shown on the chat's card) or never (no agent can be given it). What the user's terminal and outside clients hold is the hub's to keep (HUB-32). An op with agents: false is closed to agents whatever they hold.",
+  "x-source": "v2 extension/remote/agents.js @ 824d0c7 (AGENT_GRANTS) and link/ops.js for the v2 grants; plan/04-deep §4.4 and plan/12 §6 for edit, changes, changesDecide and ui",
+  "grants": [
+    {
+      "name": "read",
+      "since": "v2",
+      "agents": "default",
+      "description": "See: chats, accounts, projects, jobs, devices and containers as lists and text."
+    },
+    {
+      "name": "message",
+      "since": "v2",
+      "agents": "default",
+      "description": "Steer: send a chat a message, stop its turn."
+    },
+    {
+      "name": "start",
+      "since": "v2",
+      "agents": "default",
+      "description": "Start agents."
+    },
+    {
+      "name": "permissions",
+      "since": "v2",
+      "agents": "never",
+      "description": "Answer permission cards and questions."
+    },
+    {
+      "name": "control",
+      "since": "v2",
+      "agents": "never",
+      "description": "Chat options and automatic approval: the user's own terminal only."
+    },
+    {
+      "name": "items",
+      "since": "v2",
+      "agents": "default",
+      "description": "Work-item tools; the hub checks each call against the item the chat works on."
+    },
+    {
+      "name": "projects",
+      "since": "v2",
+      "agents": "never",
+      "description": "The user's own project operations: the user's terminal only."
+    },
+    {
+      "name": "devices",
+      "since": "v2",
+      "agents": "never",
+      "description": "Simulators, emulators and runs: the user's terminal only for now."
+    },
+    {
+      "name": "docker",
+      "since": "v2",
+      "agents": "never",
+      "description": "Start, stop and restart containers: the user's terminal only for now."
+    },
+    {
+      "name": "jobs",
+      "since": "v2",
+      "agents": "default",
+      "description": "List, run, cancel, pause and resume jobs."
+    },
+    {
+      "name": "jobsAdmin",
+      "since": "v2",
+      "agents": "never",
+      "description": "Create, change and delete jobs."
+    },
+    {
+      "name": "browser",
+      "since": "v2",
+      "agents": "default",
+      "description": "An agent's own web pages in its chat's preview."
+    },
+    {
+      "name": "edit",
+      "since": "v3",
+      "agents": "default",
+      "description": "Write to files through Faustian (editor.apply), so the change is attributed exactly and can be reviewed (plan/00 Q43)."
+    },
+    {
+      "name": "changes",
+      "since": "v3",
+      "agents": "default",
+      "description": "Read agent change sets: list, get, diff, watch."
+    },
+    {
+      "name": "changesDecide",
+      "since": "v3",
+      "agents": "byUser",
+      "description": "Accept and reject what agents wrote, and everything that writes the review ledger. Not an agent's by default: an agent that accepts its own changes defeats review. The user can give it to one chat (a reviewer)."
+    },
+    {
+      "name": "ui",
+      "since": "v3",
+      "agents": "never",
+      "description": "The app itself: what only the window that draws the editor may say (its open buffers)."
+    }
+  ]
+}

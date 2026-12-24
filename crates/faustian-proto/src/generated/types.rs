@@ -1072,6 +1072,541 @@ pub struct ChatGone {
     pub chat: String,
 }
 
+// ---- schema/review-ledger.json
+
+/// One line of a review ledger segment (<review root>/<project key>/ledger/NNNNNN.jsonl): one JSON object, UTF-8, ended by \n. v, seq, t and type are on every record. Only the hub writes; it gives seq.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum LedgerRecord {
+    #[serde(rename = "cs.open")]
+    CsOpen(LedgerCsOpen),
+    #[serde(rename = "file.observed")]
+    FileObserved(LedgerFileObserved),
+    #[serde(rename = "hunk.decided")]
+    HunkDecided(LedgerHunkDecided),
+    #[serde(rename = "cs.closed")]
+    CsClosed(LedgerCsClosed),
+    #[serde(rename = "path.moved")]
+    PathMoved(LedgerPathMoved),
+    #[serde(rename = "ask.sent")]
+    AskSent(LedgerAskSent),
+    #[serde(rename = "chain.folded")]
+    ChainFolded(LedgerChainFolded),
+    #[serde(rename = "stale.marked")]
+    StaleMarked(LedgerStaleMarked),
+    /// A type this build does not know (a newer peer's): readers drop it. Writing it is an
+    /// error, so it is never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+/// A change set starts: what one agent tool call (or one recorded command, or one unexplained disk change) wrote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerCsOpen {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The change set's id: a ULID in lower case.
+    pub cs: String,
+    /// The chat that wrote it; '' when no chat is behind it.
+    pub chat: String,
+    /// The agent's tool call, when known.
+    #[serde(rename = "toolCall")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call: Option<String>,
+    /// The computer the chat runs on, when it is another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// The agent's name as shown.
+    #[serde(rename = "agentName")]
+    pub agent_name: String,
+    /// The agent's colour: #rrggbb.
+    pub color: String,
+    pub source: LedgerSource,
+    /// The turn of the chat, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<String>,
+    /// The start of the prompt behind it (at most 200 UTF-16 units, cut between characters).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+}
+
+/// How the hub learned of a change (plan/04-deep §3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerSource {
+    #[serde(rename = "acp-diff")]
+    AcpDiff,
+    #[serde(rename = "mcp-edit")]
+    McpEdit,
+    #[serde(rename = "watcher")]
+    Watcher,
+    #[serde(rename = "cli-record")]
+    CliRecord,
+    #[serde(rename = "reconcile")]
+    Reconcile,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerSource {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerSource::AcpDiff => "acp-diff",
+            LedgerSource::McpEdit => "mcp-edit",
+            LedgerSource::Watcher => "watcher",
+            LedgerSource::CliRecord => "cli-record",
+            LedgerSource::Reconcile => "reconcile",
+            LedgerSource::Unknown => "",
+        }
+    }
+}
+
+/// One file of a change set, before and after. The texts are blobs named by the sha256 of their bytes; hunks are not stored: readers compute them with the diff diffAlgo names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerFileObserved {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The change set.
+    pub cs: String,
+    /// The file's index inside the change set.
+    pub file: u64,
+    /// Project-relative, '/' between parts, NFC; no empty, '.' or '..' part, no '\', no control character.
+    pub path: String,
+    /// The blob before: its sha256, 'absent' (the file did not exist) or 'unknown' (a reject is impossible).
+    pub before: String,
+    /// The blob after: its sha256, or 'absent' (the file was deleted).
+    pub after: String,
+    pub kind: LedgerFileKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<LedgerAttribution>,
+    #[serde(rename = "diffAlgo")]
+    pub diff_algo: LedgerDiffAlgo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eol: Option<LedgerEol>,
+    /// The file's encoding, as the editor names it (utf-8, utf-16le, windows-1254, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+}
+
+/// What happened to the file. binary and too-large have no hunks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerFileKind {
+    #[serde(rename = "modified")]
+    Modified,
+    #[serde(rename = "created")]
+    Created,
+    #[serde(rename = "deleted")]
+    Deleted,
+    #[serde(rename = "binary")]
+    Binary,
+    #[serde(rename = "too-large")]
+    TooLarge,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerFileKind {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerFileKind::Modified => "modified",
+            LedgerFileKind::Created => "created",
+            LedgerFileKind::Deleted => "deleted",
+            LedgerFileKind::Binary => "binary",
+            LedgerFileKind::TooLarge => "too-large",
+            LedgerFileKind::Unknown => "",
+        }
+    }
+}
+
+/// How sure the hub is of the chat (plan/04-deep §3.7). Left out: not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerAttribution {
+    #[serde(rename = "exact")]
+    Exact,
+    #[serde(rename = "probable")]
+    Probable,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerAttribution {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerAttribution::Exact => "exact",
+            LedgerAttribution::Probable => "probable",
+            LedgerAttribution::Unknown => "",
+        }
+    }
+}
+
+/// The diff that turns before and after into hunks, and so fixes hunk ids. Another one needs v 2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerDiffAlgo {
+    #[serde(rename = "histogram-v1")]
+    HistogramV1,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerDiffAlgo {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerDiffAlgo::HistogramV1 => "histogram-v1",
+            LedgerDiffAlgo::Unknown => "",
+        }
+    }
+}
+
+/// The after text's line ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerEol {
+    #[serde(rename = "lf")]
+    Lf,
+    #[serde(rename = "crlf")]
+    Crlf,
+    #[serde(rename = "mixed")]
+    Mixed,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerEol {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerEol::Lf => "lf",
+            LedgerEol::Crlf => "crlf",
+            LedgerEol::Mixed => "mixed",
+            LedgerEol::Unknown => "",
+        }
+    }
+}
+
+/// A decision on one hunk. The hub syncs it to disk before it answers the caller.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerHunkDecided {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The hunk: <change set>:<file>:<index>.
+    pub hunk: String,
+    pub state: LedgerDecision,
+    /// For rejected: how later hunks on top of this one were treated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<LedgerRejectMode>,
+    pub by: LedgerActor,
+    /// The hunk's content hash the decision was made for: 16 hex digits. A decision for a hunk that has changed is refused.
+    #[serde(rename = "contentHash")]
+    pub content_hash: String,
+    /// After a reject that wrote the file: the sha256 of the file as written.
+    #[serde(rename = "writtenHash")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_hash: Option<String>,
+}
+
+/// accepted and rejected decide a pending hunk; reopened makes it pending again; superseded-final: the hunk that replaced this one was accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerDecision {
+    #[serde(rename = "accepted")]
+    Accepted,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "reopened")]
+    Reopened,
+    #[serde(rename = "superseded-final")]
+    SupersededFinal,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerDecision {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerDecision::Accepted => "accepted",
+            LedgerDecision::Rejected => "rejected",
+            LedgerDecision::Reopened => "reopened",
+            LedgerDecision::SupersededFinal => "superseded-final",
+            LedgerDecision::Unknown => "",
+        }
+    }
+}
+
+/// plan/04-deep §3.4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerRejectMode {
+    #[serde(rename = "refuse")]
+    Refuse,
+    #[serde(rename = "cascade")]
+    Cascade,
+    #[serde(rename = "keep-later")]
+    KeepLater,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerRejectMode {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerRejectMode::Refuse => "refuse",
+            LedgerRejectMode::Cascade => "cascade",
+            LedgerRejectMode::KeepLater => "keep-later",
+            LedgerRejectMode::Unknown => "",
+        }
+    }
+}
+
+/// Who decided.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerActor {
+    pub kind: LedgerActorKind,
+    /// cli: the client's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
+    /// agent: the chat that holds the changesDecide grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat: Option<String>,
+    /// policy: its name (unattributed, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
+    /// The computer the decision came from, when it is another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+}
+
+/// user: in the app. cli: the faustian command. agent: a chat with the grant. policy: a rule of the hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerActorKind {
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "cli")]
+    Cli,
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "policy")]
+    Policy,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerActorKind {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerActorKind::User => "user",
+            LedgerActorKind::Cli => "cli",
+            LedgerActorKind::Agent => "agent",
+            LedgerActorKind::Policy => "policy",
+            LedgerActorKind::Unknown => "",
+        }
+    }
+}
+
+/// Every hunk of the change set is decided or stale.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerCsClosed {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The change set.
+    pub cs: String,
+}
+
+/// A tracked file was renamed; its chain goes on under the new path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerPathMoved {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The old path (as file.observed.path).
+    pub from: String,
+    /// The new path.
+    pub to: String,
+}
+
+/// A question about a hunk was sent to its chat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerAskSent {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The hunk: <change set>:<file>:<index>.
+    pub hunk: String,
+    /// The chat it went to.
+    pub chat: String,
+    pub verb: LedgerAskVerb,
+}
+
+/// v2's Sor / Düzelt / Test yaz / Açıkla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerAskVerb {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "fix")]
+    Fix,
+    #[serde(rename = "test")]
+    Test,
+    #[serde(rename = "explain")]
+    Explain,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerAskVerb {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerAskVerb::Ask => "ask",
+            LedgerAskVerb::Fix => "fix",
+            LedgerAskVerb::Test => "test",
+            LedgerAskVerb::Explain => "explain",
+            LedgerAskVerb::Unknown => "",
+        }
+    }
+}
+
+/// The decided links of a file's chain were folded into a new base (plan/04-deep §3.5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerChainFolded {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The file.
+    pub path: String,
+    /// The blob the chain now starts from.
+    #[serde(rename = "newBase")]
+    pub new_base: String,
+}
+
+/// Hunks that can no longer be decided.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerStaleMarked {
+    /// The ledger's major version: 1. A writer of this schema writes nothing else; a reader that meets a higher one does not interpret that record and treats the ledger as read-only.
+    pub v: u64,
+    /// Strictly increasing within a project. Gaps are allowed; order is by seq, never by t.
+    pub seq: u64,
+    /// When the hub wrote it (ms since 1970).
+    pub t: u64,
+    /// The hunks.
+    pub hunks: Vec<String>,
+    pub reason: LedgerStaleReason,
+}
+
+/// deleted: the file is gone. git-checkout: the branch changed under it. base-gone: its before blob was collected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerStaleReason {
+    #[serde(rename = "deleted")]
+    Deleted,
+    #[serde(rename = "git-checkout")]
+    GitCheckout,
+    #[serde(rename = "base-gone")]
+    BaseGone,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerStaleReason {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerStaleReason::Deleted => "deleted",
+            LedgerStaleReason::GitCheckout => "git-checkout",
+            LedgerStaleReason::BaseGone => "base-gone",
+            LedgerStaleReason::Unknown => "",
+        }
+    }
+}
+
+/// <review root>/format.json. A writer that finds a higher v here writes nothing and opens the ledger read-only (the CLI: exit 5, reason ledger-newer).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerFormat {
+    pub format: LedgerFormatFormat,
+    /// The ledger's major version.
+    pub v: u64,
+    /// When the file was made (ISO 8601).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LedgerFormatFormat {
+    #[serde(rename = "faustian-review")]
+    FaustianReview,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl LedgerFormatFormat {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            LedgerFormatFormat::FaustianReview => "faustian-review",
+            LedgerFormatFormat::Unknown => "",
+        }
+    }
+}
+
+/// <review root>/<project key>/project.json. The project key is the first 16 hex digits of the sha256 of the project's canonical root (x-ledger.projectKey).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LedgerProject {
+    pub v: u64,
+    /// The project's canonical root.
+    pub root: String,
+    /// Its git directory, when it has one.
+    #[serde(rename = "gitDir")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_dir: Option<String>,
+}
+
 // ---- schema/hub/ops/chats.json
 
 /// One chat in chats.list (v2 allChats()). Readers ignore fields they do not know.
@@ -1167,10 +1702,207 @@ pub struct CompactItem {
     pub entries: Option<Vec<String>>,
 }
 
+// ---- schema/hub/ops/changes.json
+
+/// One hunk of a change set's file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeHunk {
+    /// <change set>:<file>:<index>.
+    pub id: String,
+    /// pending, accepted, rejected, conflicted, superseded or stale.
+    pub state: ChangeHunkState,
+    /// For conflicted: overlaps-unsaved-edit, depends-on-later, disk-diverged or base-unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conflict: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<ChangeHunkBefore>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<ChangeHunkAfter>,
+    /// Lines added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u64>,
+    /// Lines removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u64>,
+    /// 16 hex digits: name it when deciding, so a decision for a hunk that changed is refused.
+    #[serde(rename = "contentHash")]
+    pub content_hash: String,
+    /// changes.get only: the lines replaced.
+    #[serde(rename = "beforeText")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_text: Option<String>,
+    /// changes.get only: the lines that replace them.
+    #[serde(rename = "afterText")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_text: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChangeHunkState {
+    #[serde(rename = "pending")]
+    Pending,
+    #[serde(rename = "accepted")]
+    Accepted,
+    #[serde(rename = "rejected")]
+    Rejected,
+    #[serde(rename = "conflicted")]
+    Conflicted,
+    #[serde(rename = "superseded")]
+    Superseded,
+    #[serde(rename = "stale")]
+    Stale,
+    /// A value this build does not know (a newer peer's). Writing it is an error, so it is
+    /// never sent on as the word `Unknown`.
+    #[serde(other, skip_serializing)]
+    Unknown,
+}
+
+impl ChangeHunkState {
+    /// The word on the wire.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ChangeHunkState::Pending => "pending",
+            ChangeHunkState::Accepted => "accepted",
+            ChangeHunkState::Rejected => "rejected",
+            ChangeHunkState::Conflicted => "conflicted",
+            ChangeHunkState::Superseded => "superseded",
+            ChangeHunkState::Stale => "stale",
+            ChangeHunkState::Unknown => "",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeHunkBefore {
+    /// First line, from 0.
+    pub start: u64,
+    /// How many lines.
+    pub lines: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeHunkAfter {
+    /// First line, from 0.
+    pub start: u64,
+    /// How many lines.
+    pub lines: u64,
+}
+
+/// One file of a change set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeFile {
+    /// The file's index inside the change set.
+    pub index: u64,
+    /// Project-relative.
+    pub path: String,
+    pub kind: LedgerFileKind,
+    /// The path before a rename.
+    #[serde(rename = "renamedFrom")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renamed_from: Option<String>,
+    pub hunks: Vec<ChangeHunk>,
+}
+
+/// What one agent tool call (or one recorded command) wrote, with what was decided (plan/04-deep §6.2).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeSet {
+    /// The change set: a ULID in lower case.
+    pub id: String,
+    /// The chat that wrote it; '' when none is known.
+    pub chat: String,
+    /// The agent's name as shown.
+    pub agent: String,
+    /// #rrggbb.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The agent's tool call, when known.
+    #[serde(rename = "toolCall")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call: Option<String>,
+    pub source: LedgerSource,
+    /// The start of the prompt behind it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// When it was recorded (ms since 1970).
+    #[serde(rename = "createdMs")]
+    pub created_ms: u64,
+    pub files: Vec<ChangeFile>,
+}
+
+/// changes.list and changes.get: change sets with their files and hunks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeSets {
+    /// 1.
+    pub v: u64,
+    /// The project's folder.
+    pub project: String,
+    #[serde(rename = "changeSets")]
+    pub change_sets: Vec<ChangeSet>,
+    pub totals: ChangeSetsTotals,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeSetsTotals {
+    /// Hunks waiting for a decision.
+    pub pending: u64,
+    /// Hunks in conflict.
+    pub conflicted: u64,
+    /// Hunks that can no longer be decided.
+    pub stale: u64,
+}
+
+/// changes.decide: what was decided and what could not be (plan/04-deep §2.9).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DecisionReport {
+    /// The hunks decided (with dryRun: that would be).
+    pub decided: Vec<DecisionReportDecided>,
+    /// The hunks not decided, and why; nothing is applied for these.
+    pub conflicts: Vec<DecisionReportConflicts>,
+    /// Files a reject rewrote.
+    #[serde(rename = "filesWritten")]
+    pub files_written: Vec<String>,
+    /// Chats told of a reject after their turn.
+    #[serde(rename = "noticesQueued")]
+    pub notices_queued: Vec<String>,
+    /// Nothing was changed.
+    #[serde(rename = "dryRun")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dry_run: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DecisionReportDecided {
+    /// The hunk.
+    pub hunk: String,
+    /// Its state now.
+    pub state: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DecisionReportConflicts {
+    /// The hunk.
+    pub hunk: String,
+    /// overlaps-unsaved-edit, depends-on-later, disk-diverged, base-unknown or hunk-changed.
+    pub kind: String,
+    #[serde(rename = "dependsOn")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<Vec<String>>,
+}
+
+/// Event `changes.updated`.
+/// event changes.updated: records the hub appended to a project's review ledger, in order. Readers apply them to what they hold (plan/04-deep §2.9 apply_record).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangesUpdated {
+    /// The project's folder.
+    pub project: String,
+    pub records: Vec<LedgerRecord>,
+}
+
 /// The events this schema describes, with their field types.
 pub const EVENTS: &[(&str, &str)] = &[
     ("chat.delta", "ChatDelta"),
     ("chat.list", "ChatList"),
     ("chat.update", "ChatUpdate"),
     ("chat.gone", "ChatGone"),
+    ("changes.updated", "ChangesUpdated"),
 ];

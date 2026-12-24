@@ -141,9 +141,15 @@ pub struct Schema {
 }
 
 /// The files, in the order their defs are emitted.
-const DEF_FILES: &[&str] = &["hub/envelope.json", "chat-items.json", "hub/events.json"];
+const DEF_FILES: &[&str] = &[
+    "hub/envelope.json",
+    "chat-items.json",
+    "hub/events.json",
+    "review-ledger.json",
+];
 const AREAS: &[&str] = &[
     "hub", "chats", "accounts", "projects", "devices", "docker", "machines", "jobs", "browser",
+    "changes", "editor",
 ];
 
 pub fn load(root: &Path) -> Result<Schema, String> {

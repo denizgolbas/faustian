@@ -197,6 +197,30 @@ const DATA = {
   'chat.body': { text: 'whole output', total: 12, truncated: false },
 };
 
+// The review ledger and the change-set ops (ED-M1-29, ED-M1-39). The ledger samples are records
+// the hub's writer wrote (schema/tests/review-ledger/golden): the first of each type.
+{
+  const records = JSON.parse(fs.readFileSync(path.join(OUT, 'review-ledger', 'golden', 'expect.json'), 'utf8')).records;
+  const cs = records[0].cs;
+  const set = { id: cs, chat: 'w:c', agent: 'Recep', color: '#a78bfa', toolCall: 'call-1', source: 'acp-diff', said: 'fix the login test', createdMs: 1766600000000,
+    files: [{ index: 2, path: 'src/a.rs', kind: 'modified', hunks: [{ id: `${cs}:2:3`, state: 'pending', before: { start: 40, lines: 3 }, after: { start: 40, lines: 13 }, added: 12, removed: 2, contentHash: '9f8e7d6c5b4a3921', beforeText: 'a\n', afterText: 'b\n' }] }] };
+  SAMPLES.LedgerRecord = [...new Map(records.map((r) => [r.type, r]).reverse()).values()].reverse();
+  SAMPLES.LedgerFormat = [{ format: 'faustian-review', v: 1, created: '2026-12-24T20:00:00.000Z' }];
+  SAMPLES.LedgerProject = [{ v: 1, root: '/work/project', gitDir: '/work/project/.git' }];
+  SAMPLES.ChangeSets = [{ v: 1, project: '/work/project', changeSets: [set], totals: { pending: 14, conflicted: 1, stale: 0 } }];
+  SAMPLES.DecisionReport = [{ decided: [{ hunk: `${cs}:2:3`, state: 'rejected' }], conflicts: [{ hunk: `${cs}:2:4`, kind: 'depends-on-later', dependsOn: [`${cs}:2:5`] }], filesWritten: ['src/a.rs'], noticesQueued: ['w:c'], dryRun: false }];
+  SAMPLES.ChangesUpdated = [{ project: '/work/project', records: records.slice(0, 3) }];
+  DATA['changes.list'] = SAMPLES.ChangeSets[0];
+  DATA['changes.get'] = SAMPLES.ChangeSets[0];
+  DATA['changes.diff'] = { format: 'json', files: set.files };
+  DATA['changes.watch'] = { sub: 's1', seq: 25 };
+  DATA['changes.decide'] = SAMPLES.DecisionReport[0];
+  DATA['changes.lease'] = { lease: 'l1', ttl: 10, chain: records.slice(1, 3), blobs: { [records[1].after]: 'text\n' } };
+  DATA['changes.observe'] = { cs, seq: 26, duplicate: false };
+  DATA['changes.record.end'] = { cs, files: 2 };
+  DATA['editor.apply'] = { applied: 1, conflicts: [{ index: 1, kind: 'overlaps-unsaved-edit' }], cs };
+}
+
 /** Changes one spot of a sample at a time: another type, null, or removed. */
 function mutations(value, max) {
   const out = [];

@@ -111,3 +111,38 @@ test('ops_coverage: every op has a cli block, and every op the v2 CLI calls has 
   assert.deepEqual(missing, []);
   assert.ok(called.length >= 50, `${called.length} ops called by the v2 CLI`);
 });
+
+// ED-M1-39: the grants table (schema/hub/grants.json) and the generated refusal() are v2's
+// remote/agents.js for everything v2 has.
+test('grants: what an agent holds by default is v2\'s AGENT_GRANTS, and refusal() says what v2 says', () => {
+  const source = fs.readFileSync(path.join(V2, 'remote', 'agents.js'), 'utf8');
+  const listed = /^const AGENT_GRANTS = (\[[^\]]*\]);$/m.exec(source);
+  assert.ok(listed, 'AGENT_GRANTS is still a literal in v2 remote/agents.js');
+  const v2Agent = JSON.parse(listed[1].replace(/'/g, '"'));
+  const fromV2Grants = gen.GRANTS.filter((g) => g.since === 'v2');
+  assert.deepEqual(fromV2Grants.filter((g) => g.agents === 'default').map((g) => g.name).sort(), [...v2Agent].sort());
+  // v2 has no grant an agent can be given later: every other v2 grant is never an agent's.
+  assert.deepEqual(fromV2Grants.filter((g) => g.agents === 'byUser'), []);
+  // Every grant a v2 op names is in the table, as a v2 grant.
+  const named = new Set(v2.OPS.flatMap((o) => [o.grant, o.agentGrant]).filter(Boolean));
+  assert.deepEqual(fromV2Grants.map((g) => g.name).sort(), [...named].sort());
+
+  // v2's own refusal(), for every v2 op and several callers.
+  const agents = require(path.join(V2, 'remote', 'agents'));
+  const hub = agents.create({ windows: new Map(), clients: new Set(), ask: async () => null, toWindow: async () => null, allChats: () => [], findChat: () => null, log: () => {}, readJson: (_file, fallback) => fallback, writeJson: () => {} });
+  const terminal = [...agents.GRANTS, 'control', 'items', 'projects', 'devices', 'docker'];
+  const callers = [
+    ['chat', v2Agent], ['chat', ['read']], ['chat', []], ['chat', [...v2Agent, 'permissions', 'control', 'projects']],
+    ['terminal', terminal], ['client', ['read', 'message']], ['client', []], ['local', ['read']],
+  ];
+  let compared = 0;
+  for (const op of v2.OPS) {
+    for (const [kind, grants] of callers) {
+      const theirs = hub.refusal({ kind, grants: new Set(grants) }, op);
+      assert.equal(gen.refusal(gen.byName[op.name], grants, kind === 'chat'), theirs, `${op.name} for ${kind} with ${grants}`);
+      assert.equal(gen.refusal(gen.byName[op.name], new Set(grants), kind === 'chat'), theirs, `${op.name} (a Set)`);
+      compared++;
+    }
+  }
+  assert.ok(compared >= 900, `${compared} answers compared`);
+});

@@ -4614,6 +4614,868 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "area": "changes",
+      "name": "changes.list",
+      "grant": "changes",
+      "tool": "changes_list",
+      "agents": true,
+      "readOnly": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "path": [
+          "changes",
+          "list"
+        ]
+      },
+      "description": "The change sets agents wrote in a project: who wrote what, in which files, and which hunks still wait for a decision. Without the texts (changes.get gives those).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Only what this chat wrote: its key (window:chat) or its nickname."
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "pending (default), conflicted, stale, decided or all.",
+            "enum": [
+              "pending",
+              "conflicted",
+              "stale",
+              "decided",
+              "all"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Only files that match this glob (project-relative)."
+          },
+          "since": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Only change sets recorded at or after this time (ms since 1970)."
+          },
+          "summary": {
+            "type": "boolean",
+            "description": "Counts only: files and hunks are left out."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "$ref": "hub/ops/changes.json#/$defs/ChangeSets"
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.get",
+      "grant": "changes",
+      "tool": "changes_get",
+      "agents": true,
+      "readOnly": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "path": [
+          "changes",
+          "show"
+        ]
+      },
+      "description": "Change sets in full, with the text of every hunk. The target is a hunk (<change set>:<file>:<index>), a file of a change set (<change set>:<file>), a change set (its id or a start of it, 6 characters or more), a file (its project-relative path: every pending hunk in it) or a line of a file (<path>:<line>: the pending hunk that covers it).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 4200,
+            "description": "What to show."
+          },
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Instead of a target: everything pending from this chat."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "$ref": "hub/ops/changes.json#/$defs/ChangeSets"
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.diff",
+      "grant": "changes",
+      "tool": "changes_diff",
+      "agents": true,
+      "readOnly": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "path": [
+          "changes",
+          "diff"
+        ]
+      },
+      "description": "What agents changed, as a unified patch or as hunks: a change set, a chat's changes, or a file against a base.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "maxLength": 4200,
+            "description": "A change set, a file of one, or a hunk."
+          },
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Instead of a target: everything from this chat."
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Only this file (project-relative)."
+          },
+          "base": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "What to compare with: cs:<id>, chat:<chat> or call:<tool call> (the text before it). Left out: the text before the target."
+          },
+          "format": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "patch (default) or json.",
+            "enum": [
+              "patch",
+              "json"
+            ]
+          },
+          "unified": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Lines of context in a patch (3 by default)."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "patch or json."
+          },
+          "patch": {
+            "type": "string",
+            "description": "format patch: the unified patch."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "hub/ops/changes.json#/$defs/ChangeFile"
+            },
+            "description": "format json: the files with their hunks and texts."
+          }
+        },
+        "required": [
+          "format"
+        ]
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.watch",
+      "grant": "changes",
+      "agents": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "path": [
+          "changes",
+          "watch"
+        ]
+      },
+      "description": "Follow a project's change sets: every record the hub adds to the review ledger comes as a changes.updated event, in order.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Only what this chat wrote."
+          },
+          "since": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Resume after this ledger seq."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The subscription."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The ledger's last seq when the watch began."
+          }
+        },
+        "required": [
+          "sub"
+        ]
+      },
+      "events": [
+        "changes.updated"
+      ]
+    },
+    {
+      "area": "changes",
+      "name": "changes.decide",
+      "grant": "changesDecide",
+      "tool": "changes_decide",
+      "agents": true,
+      "destructive": true,
+      "routable": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "hand-written: changes accept, changes reject and changes ask are one op"
+      },
+      "description": "Accept or reject what an agent wrote, take a decision back, or ask the agent about a hunk. Accept changes no text. Reject takes the agent's text out and keeps what the user typed inside it; the file is rewritten by the app when it has the file open, else under a lease. Agents have no changesDecide grant unless the user gives it to their chat. A target is a hunk (<change set>:<file>:<index>), a file of a change set (<change set>:<file>), a change set (its id or a start of it, 6 characters or more), a file (its project-relative path: every pending hunk in it) or a line of a file (<path>:<line>: the pending hunk that covers it).",
+      "args": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4200,
+              "description": "One target."
+            },
+            "maxItems": 1000,
+            "x-maxJson": 200000,
+            "description": "What to decide."
+          },
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "Every pending hunk from this chat."
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "Every pending hunk in files that match this glob."
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Every pending hunk of the project."
+          },
+          "decision": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "accept, reject, reopen (take a decision back) or ask.",
+            "enum": [
+              "accept",
+              "reject",
+              "reopen",
+              "ask"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "maxLength": 12,
+            "description": "For reject, when later hunks were written on top: refuse (default), cascade (reject those too) or keep-later.",
+            "enum": [
+              "refuse",
+              "cascade",
+              "keep-later"
+            ]
+          },
+          "verb": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "For ask: ask, fix, test or explain.",
+            "enum": [
+              "ask",
+              "fix",
+              "test",
+              "explain"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10000,
+            "description": "For ask: the question."
+          },
+          "dryRun": {
+            "type": "boolean",
+            "description": "Say what would be decided and what would conflict; change nothing."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "For reject: write the file although it has other open conflicts."
+          },
+          "contentHashes": {
+            "type": "object",
+            "x-maxJson": 200000,
+            "description": "hunk id → the content hash the caller saw. A hunk whose hash differs is not decided (conflict hunk-changed)."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "$ref": "hub/ops/changes.json#/$defs/DecisionReport"
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.lease",
+      "grant": "changesDecide",
+      "agents": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "taken by changes accept and changes reject when no app has the file open"
+      },
+      "description": "Ask to rewrite a file for a decision while no app has it open. The hub answers with a lease and what is needed to replay the file (its chain of blobs and the decisions so far), or with who has claimed the path: then the decision goes through that app.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The file (project-relative)."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "lease": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The lease, for changes.release and changes.decide."
+          },
+          "ttl": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Seconds it lasts unless renewed (10)."
+          },
+          "chain": {
+            "type": "array",
+            "items": {
+              "$ref": "review-ledger.json#/$defs/LedgerRecord"
+            },
+            "description": "The file's records, in ledger order."
+          },
+          "blobs": {
+            "type": "object",
+            "description": "sha256 → the text, for the blobs the chain names."
+          },
+          "claimedBy": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Set instead of a lease: the client that has the file open."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.release",
+      "grant": "changesDecide",
+      "agents": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "sent by changes accept and changes reject when they are done"
+      },
+      "description": "Give a lease back before it runs out.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "lease": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The lease."
+          }
+        },
+        "required": [
+          "lease"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "boolean",
+            "description": "Whether the lease was still held."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.observe",
+      "grant": "changesDecide",
+      "agents": false,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "sent by the app's file watcher and by changes record"
+      },
+      "description": "Tell the hub that a file changed on disk: the app's watcher sends it for changes no tool call reported, and changes record for each file its command changed. The hub decides whose change it is and adds it to the ledger.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The file (project-relative)."
+          },
+          "beforeHash": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "sha256 of the bytes before, absent (no file) or unknown."
+          },
+          "afterHash": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "sha256 of the bytes now, or absent (deleted)."
+          },
+          "after": {
+            "type": "string",
+            "maxLength": 11184812,
+            "description": "The bytes now, base64; left out when the hub has that blob or the file is too large to keep."
+          },
+          "attribution": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "What the sender knows of who wrote it: exact or probable.",
+            "enum": [
+              "exact",
+              "probable"
+            ]
+          },
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The chat behind it, when the sender knows."
+          },
+          "snapshot": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "For changes record: the snapshot from changes.record.begin."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "path",
+          "beforeHash",
+          "afterHash"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "cs": {
+            "type": "string",
+            "maxLength": 26,
+            "description": "The change set it went into."
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The ledger seq of its record."
+          },
+          "duplicate": {
+            "type": "boolean",
+            "description": "The hub already had this change (the same path and bytes, from a tool call)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.record.begin",
+      "grant": "changesDecide",
+      "agents": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "hand-written: changes record -- <command> is begin, the command, observe and end"
+      },
+      "description": "Start recording what a command changes: the caller snapshots the project's files, runs the command, sends changes.observe for each file that differs and ends with changes.record.end. Everything goes into one change set under the author's name.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project's folder."
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "Who to show as its author (default cli:<command name>)."
+          },
+          "chat": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "A chat to attribute it to."
+          }
+        },
+        "required": [
+          "root"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "Names the recording in changes.observe and changes.record.end."
+          }
+        },
+        "required": [
+          "snapshot"
+        ]
+      }
+    },
+    {
+      "area": "changes",
+      "name": "changes.record.end",
+      "grant": "changesDecide",
+      "agents": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "hand-written: changes record -- <command>"
+      },
+      "description": "End a recording: its change set is closed for new files and can be reviewed.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "snapshot": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "From changes.record.begin."
+          }
+        },
+        "required": [
+          "snapshot"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "cs": {
+            "type": "string",
+            "maxLength": 26,
+            "description": "The change set; left out when nothing changed."
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many files it holds."
+          }
+        },
+        "required": [
+          "files"
+        ]
+      }
+    },
+    {
+      "area": "editor",
+      "name": "editor.apply",
+      "grant": "edit",
+      "tool": "editor_apply",
+      "agents": true,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "agents write through it over MCP; a person edits in the app"
+      },
+      "description": "Write to a file through Faustian instead of the disk: the edits go into the open buffer (or the file) as this chat's change set, attributed exactly, and can be reviewed hunk by hunk. Edits that overlap text the user has not saved are held back and reported.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The file (project-relative)."
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "range": {
+                  "description": "Where, in the text baseHash names.",
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "First byte (UTF-8) of the text replaced."
+                    },
+                    "end": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "The byte after its last."
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What goes there."
+                }
+              },
+              "required": [
+                "range",
+                "text"
+              ]
+            },
+            "maxItems": 10000,
+            "x-maxJson": 16000000,
+            "description": "The edits, in the coordinates of the text baseHash names; they must not overlap."
+          },
+          "baseHash": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "sha256 of the text the edits were made against, or absent for a new file."
+          },
+          "toolCall": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The agent's tool call, for attribution."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "path",
+          "edits",
+          "baseHash"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "applied": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many edits went in."
+          },
+          "conflicts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "The edit's place in edits."
+                },
+                "kind": {
+                  "type": "string",
+                  "maxLength": 40,
+                  "description": "overlaps-unsaved-edit or base-mismatch."
+                }
+              },
+              "required": [
+                "index",
+                "kind"
+              ]
+            },
+            "description": "The edits held back."
+          },
+          "cs": {
+            "type": "string",
+            "maxLength": 26,
+            "description": "The change set they went into."
+          }
+        },
+        "required": [
+          "applied",
+          "conflicts"
+        ]
+      }
+    },
+    {
+      "area": "editor",
+      "name": "editor.claim",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "internal: sent by the app for its open buffers"
+      },
+      "description": "The app says which files it has open in buffers. While a path is claimed, a decision on it from the CLI or a phone is sent to the app, which applies it in the buffer; the hub drops a client's claims when its connection closes.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096,
+              "description": "Project-relative."
+            },
+            "maxItems": 10000,
+            "x-maxJson": 4000000,
+            "description": "The files."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "claimed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many paths this client now holds."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "area": "editor",
+      "name": "editor.release",
+      "grant": "ui",
+      "agents": false,
+      "since": "v3",
+      "feature": "changes",
+      "cli": {
+        "none": "internal: sent by the app when buffers close"
+      },
+      "description": "The app closed these buffers: decisions on the paths go through a lease again.",
+      "args": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 4096,
+              "description": "Project-relative."
+            },
+            "maxItems": 10000,
+            "x-maxJson": 4000000,
+            "description": "The files."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The project: its folder. The caller's own when left out (a chat's project, the terminal's folder)."
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "additionalProperties": false
+      },
+      "data": {
+        "type": "object",
+        "properties": {
+          "claimed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many paths this client still holds."
+          }
+        },
+        "required": []
+      }
     }
   ]
 }
