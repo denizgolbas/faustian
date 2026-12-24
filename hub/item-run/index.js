@@ -29,13 +29,28 @@ const TRIM = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, 'g');
 const RUNS = new RegExp(`[${SPACE}]+`, 'g');
 const trim = (s) => s.replace(TRIM, '');
 
+// The fold table (schema foldTable): no runtime Unicode table, so Node and Rust upgrades do not move it.
+const hex = (h) => parseInt(h, 16);
+const FOLD_DROP = new Set(SCHEMA.foldTable.drop.map(hex));
+const FOLD_MAP = new Map(Object.entries(SCHEMA.foldTable.map).map(([k, v]) => [hex(k), hex(v)]));
+const FOLD_RANGES = SCHEMA.foldTable.ranges.map(([from, to, delta, step]) => [hex(from), hex(to), delta, step]);
+
+function foldPoint(cp) {
+  if (FOLD_MAP.has(cp)) { return FOLD_MAP.get(cp); }
+  for (const [from, to, delta, step] of FOLD_RANGES) {
+    if (cp >= from && cp <= to && (cp - from) % step === 0) { return cp + delta; }
+  }
+  return cp;
+}
+
 /** Group names and labels compare by this (schema rules.fold). */
 function fold(s) {
   let out = '';
   for (const ch of trim(s).replace(RUNS, ' ')) {
-    if (ch === 'I' || ch === 'İ' || ch === 'ı') { out += 'i'; } else if (ch === '̇') { continue; } else { out += ch.toLowerCase(); }
+    const cp = ch.codePointAt(0);
+    if (!FOLD_DROP.has(cp)) { out += String.fromCodePoint(foldPoint(cp)); }
   }
-  return out.replace(/ς/g, 'σ');
+  return out;
 }
 
 /** A value that is not the item's own: a string, trimmed; anything else counts as absent. */
@@ -84,6 +99,12 @@ function checkAccount(accounts, project, tool, wanted, f) {
   const inGroup = (a) => txt(a.tool) === tool && fold(txt(a.group)) === pg;
   const usable = accounts.filter(inGroup).map((a) => txt(a.id));
   const err = (value, message, allowed = usable, none = 'no account of this tool is in the project\'s group') => ({ error: { field: f, value, allowed, message: `${message}; ${allowed.length ? `accounts allowed: ${list(allowed)}` : none}` } });
+  const seen = new Set();
+  for (const a of accounts) {
+    const id = txt(a.id);
+    if (seen.has(id)) { return { error: { field: f, value: id, allowed: [], message: `the account list has more than one record with the id "${id}"; Faustian refuses to choose between them` } }; }
+    seen.add(id);
+  }
   if (!wanted) { return err('', `${f} is missing: which account? give ${f} on the item or account when starting`); }
   const found = findAccount(accounts, wanted);
   if (found.ambiguous) { return err(wanted, `${f} "${wanted}" is the label of more than one account; give its id`); }
@@ -220,8 +241,10 @@ function fail(errors) {
  * @param {object} input as for resolve
  * @param {{driver: {start: Function}, log?: Function, cwd?: string, prompt?: string}} ctx
  */
-async function run(kind, input, ctx) {
-  const log = typeof ctx.log === 'function' ? ctx.log : () => {};
+async function run(kind, input, ctx = {}) {
+  ctx = ctx || {};
+  // A log that throws must not hide what happened to the agent.
+  const log = (e) => { try { if (typeof ctx.log === 'function') { ctx.log(e); } } catch { /* the log is the caller's */ } };
   const op = kind === 'review' ? 'review.start' : 'item.start';
   const accountField = kind === 'review' ? 'reviewAccount' : 'account';
   const refuse = (errors, message) => {
@@ -248,16 +271,27 @@ async function run(kind, input, ctx) {
   // The first turn must already run with these: they are set before go() sends the prompt.
   for (const id of ['model', 'effort', 'mode']) {
     if (r.options[id] === undefined) { continue; }
+    let why = '';
     try {
-      await session.setOption(id, r.options[id]);
+      // false means the tool said no.
+      if (await session.setOption(id, r.options[id]) === false) { why = 'it said no'; }
     } catch (e) {
+      why = e && e.message ? e.message : String(e);
+    }
+    if (why) {
       await stop();
       const f = id === 'model' && kind === 'review' ? 'reviewModel' : id;
-      const message = `the tool did not take ${f} "${r.options[id]}": ${e && e.message ? e.message : e}; the agent was stopped`;
+      const message = `the tool did not take ${f} "${r.options[id]}": ${why}; the agent was stopped`;
       return refuse([{ field: f, value: r.options[id], allowed: [], message }], message);
     }
   }
-  await session.go(ctx.prompt);
+  try {
+    await session.go(ctx.prompt);
+  } catch (e) {
+    await stop();
+    const message = `the first turn did not go: ${e && e.message ? e.message : e}; the agent was stopped`;
+    return refuse([{ field: 'tool', value: r.options.tool, allowed: [], message }], message);
+  }
   log({ kind: 'status', start: true, role: kind === 'review' ? 'reviewer' : 'worker', ...r.options });
   return { ...r, session };
 }

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 3,
   "cases": [
     {
       "name": "RUN-1 item fields go to start_agent",
@@ -4432,6 +4432,223 @@
           "tool": "claude",
           "mode": "default",
           "account": "claude-ravenbord"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "fold is a fixed table: ꟝ and ɷ are different groups",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "꟝"
+        },
+        "accounts": [
+          {
+            "id": "a",
+            "tool": "claude",
+            "group": "ɷ"
+          }
+        ],
+        "item": {
+          "id": "p1",
+          "account": "a"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "a",
+            "allowed": [],
+            "message": "account \"a\" is in the group \"ɷ\", the project is in the group \"꟝\"; no account of this tool is in the project's group"
+          }
+        ],
+        "message": "account \"a\" is in the group \"ɷ\", the project is in the group \"꟝\"; no account of this tool is in the project's group"
+      }
+    },
+    {
+      "name": "fold is a fixed table: labels ꟝ and ɷ are not the same",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "G"
+        },
+        "accounts": [
+          {
+            "id": "a",
+            "label": "꟝",
+            "tool": "claude",
+            "group": "G"
+          },
+          {
+            "id": "b",
+            "label": "ɷ",
+            "tool": "claude",
+            "group": "G"
+          }
+        ],
+        "item": {
+          "id": "p2",
+          "account": "ɷ"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "mode": "default",
+          "account": "b"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "duplicate ids: a full record cannot be passed by label",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "G"
+        },
+        "accounts": [
+          {
+            "id": "x",
+            "tool": "claude",
+            "group": "G",
+            "limitFull": true
+          },
+          {
+            "id": "x",
+            "label": "X two",
+            "tool": "claude",
+            "group": "G"
+          }
+        ],
+        "item": {
+          "id": "p3",
+          "account": "X two"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "x",
+            "allowed": [],
+            "message": "the account list has more than one record with the id \"x\"; Faustian refuses to choose between them"
+          }
+        ],
+        "message": "the account list has more than one record with the id \"x\"; Faustian refuses to choose between them"
+      }
+    },
+    {
+      "name": "duplicate ids: an out-of-group record cannot be passed by label",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "G"
+        },
+        "accounts": [
+          {
+            "id": "x",
+            "tool": "claude",
+            "group": "Other"
+          },
+          {
+            "id": " x ",
+            "label": "X two",
+            "tool": "claude",
+            "group": "G"
+          }
+        ],
+        "item": {
+          "id": "p4",
+          "account": "X two"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "account",
+            "value": "x",
+            "allowed": [],
+            "message": "the account list has more than one record with the id \"x\"; Faustian refuses to choose between them"
+          }
+        ],
+        "message": "the account list has more than one record with the id \"x\"; Faustian refuses to choose between them"
+      }
+    },
+    {
+      "name": "duplicate ids refuse the list even for another account",
+      "kind": "review",
+      "input": {
+        "project": {
+          "group": "G"
+        },
+        "accounts": [
+          {
+            "id": "x",
+            "tool": "claude",
+            "group": "G"
+          },
+          {
+            "id": "x",
+            "tool": "claude",
+            "group": "G"
+          },
+          {
+            "id": "y",
+            "tool": "claude",
+            "group": "G"
+          }
+        ],
+        "item": {
+          "id": "p5",
+          "reviewAccount": "y"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errors": [
+          {
+            "field": "reviewAccount",
+            "value": "x",
+            "allowed": [],
+            "message": "the account list has more than one record with the id \"x\"; Faustian refuses to choose between them"
+          }
+        ],
+        "message": "the account list has more than one record with the id \"x\"; Faustian refuses to choose between them"
+      }
+    },
+    {
+      "name": "Turkish, Greek and Cyrillic capitals fold by the table",
+      "kind": "start",
+      "input": {
+        "project": {
+          "group": "ÇĞÖŞÜ ПРИВЕТ"
+        },
+        "accounts": [
+          {
+            "id": "a",
+            "label": "ΟΔΟΣ",
+            "tool": "claude",
+            "group": "çğöşü привет"
+          }
+        ],
+        "item": {
+          "id": "p6",
+          "account": "οδος"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "options": {
+          "tool": "claude",
+          "mode": "default",
+          "account": "a"
         },
         "warnings": []
       }

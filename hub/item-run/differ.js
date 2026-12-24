@@ -4,11 +4,22 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 const util = require('util');
-const { resolve } = require('./index');
+const { resolve, fold } = require('./index');
 
 const crate = path.join(__dirname, '..', '..', 'crates', 'faustian-item-run');
 execFileSync('cargo', ['build', '-q', '--example', 'resolve'], { cwd: crate, stdio: 'inherit' });
 const bin = path.join(crate, 'target', 'debug', 'examples', 'resolve');
+
+// Every code point (no surrogates) through fold on both sides, in batches of text.
+{
+  const texts = [];
+  for (let cp = 0; cp <= 0x10ffff; cp += 1) { if (cp < 0xd800 || cp > 0xdfff) { texts.push(String.fromCodePoint(cp)); } }
+  const outFold = execFileSync(bin, { input: texts.map((t) => JSON.stringify({ fold: t })).join('\n') + '\n', maxBuffer: 1 << 30 }).toString().trim().split('\n');
+  let diff = 0;
+  texts.forEach((t, i) => { if (JSON.parse(outFold[i]) !== fold(t)) { diff += 1; if (diff <= 5) { console.log('fold differs at U+' + t.codePointAt(0).toString(16)); } } });
+  console.log(`fold over ${texts.length} code points, ${diff} disagreements`);
+  if (diff) { process.exitCode = 1; }
+}
 
 let seed = Number(process.env.SEED || 7);
 const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) / 0x1000000; };
@@ -40,4 +51,4 @@ cases.forEach((c, i) => {
 });
 const oks = out.filter((l) => l.startsWith("{\"ok\":true")).length;
 console.log(`${n} random inputs (${oks} started, ${n - oks} refused), ${bad} disagreements`);
-process.exitCode = bad ? 1 : 0;
+if (bad) { process.exitCode = 1; }
