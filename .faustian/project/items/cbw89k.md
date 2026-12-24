@@ -9,8 +9,8 @@ blockedBy: [z68jk3]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T20:25:30Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -39,6 +39,16 @@ Kaynak: üst madde (3j7e6v); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Dalga: 23 (P2) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
+
+## zw4cd2 incelemesinden taşınan küçük bulgular
+
+Kaynak: PR #134 bağımsız incelemesi (iki tur, kabul). `kod_rope` paralel yükleyicisi (`load.rs`) üretime girmeden kapatılmalı:
+
+- `Token::drop`, `failed` bayrağını `std::thread::panicking()` ile kuruyor. Bir görev zaten çözülmekte olan bir iş parçacığında normal biterse işlev kısa kesilmiş bir rope ile `Ok` dönebilir. Gerçekçi bir erişim yolu bulunmadı; kapsam bittikten sonra "`failed` kurulu ama bozuk ofset yok" durumunu hata saymak bunu kapatır.
+- `Rope::from_reader_parallel_with_block` gizli belgeli ama açık (`#[doc(hidden)] pub`); yalnız blok boyunu seçtiriyor. Depoda tek kullanıcısı kod parçasının kendi testleri: `pub(crate)` yapılmalı.
+- Havuz içinden çağrıda boşta 1 ms bekleme dalının testi yok.
+- Her bloğun son parçası `CHUNK_MIN`'den kısa olabilir (raporda not var).
+- Bellek: varsayılan ayarda (256, satır içi) rope dosyanın 1,82 katı; 1,5 katın altına inen tek düzen 1024 + `no-wide-bits` (Linux 1,449×, macOS 1,463×). Seçim z68jk3'te.
 
 ## Acceptance
 

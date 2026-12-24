@@ -88,3 +88,39 @@ jobs:
           workspaces: spikes/s4
       - name: bench (1, 10, 100 MB)
         run: cargo bench --locked -p kod_rope --bench conversions | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rope-open:
+    # ED-S4-03: kod_rope open time and memory from a file at every CHUNK_MAX and chunk layout
+    # (inline / boxed, with / without the 4-byte-char bitmap), plus the kod_rope tests at that
+    # CHUNK_MAX. Results go to the job summary and an artifact; not a pass/fail gate.
+    name: rope open ${{ matrix.os }} chunk ${{ matrix.chunk }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+        chunk: [64, 128, 256, 512, 1024]
+    env:
+      KOD_ROPE_CHUNK_MAX: ${{ matrix.chunk }}
+      PROPTEST_CASES: "1000"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+          key: chunk-${{ matrix.chunk }}
+      - name: kod_rope tests at this CHUNK_MAX (default and experiment features)
+        run: |
+          cargo test --locked -p kod_rope
+          cargo test --locked -p kod_rope --features boxed-chunks,no-wide-bits
+      - name: open bench (1 and 100 MB, four layouts)
+        run: |
+          scripts/rope-open-sweep.sh "$RUNNER_TEMP/rope-open" "${{ matrix.chunk }}" "inline boxed inline-nowide boxed-nowide"
+          cat "$RUNNER_TEMP"/rope-open/*.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rope-open-${{ matrix.os }}-chunk-${{ matrix.chunk }}
+          path: ${{ runner.temp }}/rope-open/*.md

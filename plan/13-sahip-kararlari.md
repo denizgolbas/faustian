@@ -311,3 +311,12 @@ Koordinatör kararı, sahibin devrettiği yetkiyle. Bağımsız inceleme (PR #13
 3. **Plan tablosunda olmayan üç v2 ayarı** (`faustian.voice.enabled`, `chats.closeHandedOver`, `chats.flatList`) v3'e aynı anlamla taşınır. Dayanak: "her v2 özelliği hâlâ çalışıyor" ilkesi.
 
 4. **Yayın kuralı (PR #135 incelemesinden).** Koruma sürümünden eski v2 kurulumlarında hiçbir koruma yoktur. Bu yüzden hiçbir 3.x sürümü, koruma sürümü yaygınlaşana kadar v2'nin okuduğu sürüm listesine konmaz; v3 ön sürümleri ayrı bir akıştan (Preview) dağıtılır. "Yaygınlaştı" eşiği ve nasıl ölçüleceği ilk açık v3 derlemesinden önce yayın maddesinde yazılı olmalıdır (inceleme önerisi: kurulumların %80'i).
+
+## Karar: NCSA lisansı, yalnız fuzz çalışma alanlarındaki `libfuzzer-sys` için (24 Aralık 2026)
+
+Koordinatör kararı, sahibin devrettiği yetkiyle (koordinatör: Çakır Sefer). Kaynak: c82jnn incelemesi (PR #145).
+
+- `libfuzzer-sys` paketinin lisansı `(MIT OR Apache-2.0) AND NCSA`'dır. NCSA (University of Illinois/NCSA Open Source License) serbest bir lisanstır, copyleft değildir; LLVM'in libFuzzer kodundan gelir.
+- Bu lisansa **yalnız `libfuzzer-sys` için ve yalnız fuzz çalışma alanlarında** izin verilir. Fuzz hedefleri test aracıdır; ürünle birlikte dağıtılmaz, bu yüzden ürünün NOTICE dosyasına girmez.
+- Şart: her fuzz çalışma alanı kendi `deny.toml` dosyasını taşır (S4 listesi + yalnız `libfuzzer-sys` için NCSA istisnası) ve CI'da `cargo deny check` bu çalışma alanında da koşar. Lisans denetiminin dışında kalan çalışma alanı olmaz.
+- Genel lisans kuralı değişmez: GPL/AGPL yok; başka her yeni lisans ayrıca karara bağlanır.

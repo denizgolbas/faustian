@@ -3,14 +3,15 @@ id: c82jnn
 parent: nyy0ch
 order: z
 title: "Çoklu imleç: 10 ve 100 imleçte tek işlemle yazma, ölçüm"
-status: running
+status: toReview
 flags: [p0, editor, opus]
 blockedBy: [vpqs1k]
 owner: agent Uykucu Bekir
+pr: https://github.com/denizgolbas/faustian/pull/145
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T19:57:36Z
-rev: 4
+updated: 2026-12-24T20:47:37Z
+rev: 5
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -43,6 +44,6 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] ED-S4-07: A 100-cursor keystroke is one op and one undo step. An instruction-count bench is recorded, with a target ≤ 3 ms on R-mac
-- [ ] Sayılar 09 bütçeleriyle karşılaştırıldı
+- [x] Sayılar 09 bütçeleriyle karşılaştırıldı
 - [ ] gpui_sum_tree mi Ropey mi kararı yazıldı
-- [ ] T-0.3: proptest model testi ve bir fuzz hedefi denemeyle birlikte var
+- [x] T-0.3: proptest model testi ve bir fuzz hedefi denemeyle birlikte var

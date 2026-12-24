@@ -1,0 +1,129 @@
+# Kâhin düzeneği (w0mzyq)
+
+Kâhin, iki hub'ı aynı testlerle ölçer ve hangi dilde yazıldıklarına bakmaz (plan/13 'Karar: hub dili'). v2'nin hub'ı soketten başlatıp onunla konuşan bütün kara kutu testleri **değiştirilmeden** iki hub'a karşı koşar:
+
+- `--hub=node`: Node SEA `faustiand` (alfa hub'ı). Yeşil olmak zorunda.
+- `--hub=rust`: Rust hub (2mwct1). Geçmeyen dosya hata sayılmaz; **iletim tablosuna** yazılır. Kapı H için bu tablonun boş olması gerekir.
+- `--hub=v2`: v2'nin kendi `remote/hub.js` dosyası, Node altında, hiçbir şey yönlendirilmeden. Bu temel ölçümdür.
+
+## Parçalar
+
+| Dosya | İş |
+|---|---|
+| `crates/faustian-oracle` | `oracle` ikilisi (Rust): `discover`, `verify`, `run`, `report` |
+| `testing/oracle/preload.js` | `NODE_OPTIONS=--require` ile her v2 test sürecine yüklenir. `<node> …/remote/hub.js` başlatmasını seçilen hub'a çevirir ve her başlatmayı günlüğe yazar. |
+| `testing/oracle/manifest.json` | Kâhin kümesi: sabitlenmiş v2 commit'i, 29 hub testi, 5 yardımcı dosya ve 1 altın dosya, her biri SHA-256'sıyla. `oracle discover` üretir. |
+| `testing/oracle/build-sea.sh` | v2'den Node SEA'yı derler (S5 / nbhdjh derlemesi), `package.json` dosyasını ikilinin yanına koyar ve ikiliye `remote/hub.js` dosyasının mtime'ını verir. |
+| `testing/oracle/golden/remote-vectors.json` | v2'nin kripto vektörleri. Node tarafında v2'nin `remote-crypto.test.js` testi hub'ın gerçek kodunu (`remote/crypto.js`) sınar. Rust tarafındaki `tests/remote_vectors.rs` ise **hub kodu sınamaz**, çünkü Rust hub'ın henüz kripto modülü yok. Gösterdiği şu: RustCrypto ilkelleri, test dosyasında yazılı parametrelerle aynı baytları üretiyor. 2mwct1 kripto modülünü ekleyince test o modülü çağırmalı. |
+| `testing/oracle/sea-handoff-test.js` | SEA'nın kilit devri: eski hub kapanırken gelen başlatıcı kilidi bekler ve hub olur. Düzeltmeden önceki SEA'da kırmızı, ölçüldü (3/3). CI'da her işletim sisteminde koşar. |
+| `testing/oracle/units.json` | Hub'ı başlatmayan 29 v2 birim testinin listesi. Her biri için hedef (Rust testi ya da altın dosya) ve durum yazılı. |
+| `.github/workflows/oracle.yml` | `v3`'e her push'ta ve PR'da: Node hub için macOS, Windows ve Linux; Rust hub için bir şerit. Sonda `oracle report`. Gece koşusu yok, çünkü `schedule` ve `workflow_dispatch` yalnız varsayılan daldaki (`main`) iş akışlarında tetiklenir, bu dosya ise yalnız `v3`'te. `faustiand` adlı bir bin hedefi olan paket olmadıkça Rust şeridi atlanır (gri) ve "no Rust hub binary yet: skipped" der. Paketi `oracle rust-hub` `cargo metadata` ile bulur (metin eşleştirme değil): örtük `src/main.rs`'li `faustiand` paketi de, adı `[[bin]]` bölümünün aşağılarında olan da sayılır (`tests/rust_hub_detect.rs`). `oracle report` "skipped" sözünü yalnız bu iş öyle dediyse (`--rust-skipped`) yazar; yoksa "no rust result" der. |
+
+## Kullanım
+
+```sh
+source ~/.cargo/env && cargo build -p faustian-oracle
+# v2: denizgolbas/faustian, manifest.json'daki v2_commit'te (ör. git archive <sha> | tar -x -C /tmp/v2)
+BIN=$(testing/oracle/build-sea.sh /tmp/v2 | tail -1)
+target/debug/oracle verify --v2=/tmp/v2                        # değişmezlik denetimi; bozuksa çıkış kodu 3
+target/debug/oracle run --hub=node --hub-bin="$BIN" --v2=/tmp/v2 --jobs=2 --out=node.json
+target/debug/oracle run --hub=rust [--hub-bin=<rust hub>] --v2=/tmp/v2 --out=rust.json
+target/debug/oracle report --json node.json rust.json          # hub başına yüzde, iletim tablosu, kayıtlı kümeler, eşitlik CLI sütunu
+target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi yeniden çıkarır ve manifest'i yazar
+```
+
+Çıkış kodları:
+
+| Kod | Anlamı |
+|---|---|
+| 0 | Tamam. Rust hub'da iletimde dosya olsa da 0'dır. |
+| 1 | node ya da v2 hub'ında kırmızı dosya var, ya da kümeden eksik dosya koşuldu. |
+| 2 | Kullanım ya da kurulum hatası. |
+| 3 | Değişmezlik bozuk. |
+
+## Geçici HOME (sert kural)
+
+`run` ve `discover` her test dosyasını kendi geçici evinde koşar (`crates/faustian-oracle/src/sandbox.rs`). Geçici ev Unix'te `/tmp/fo-<pid>/<sıra>-<dosya>` altındadır (sıra numarası, adının ilk 16 harfi aynı olan iki dosya aynı klasörü paylaşmasın diye); macOS'ta soket yolları 104 baytı aşmasın diye kısa tutulur. Ayarlananlar:
+- `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP` ve `TMP`;
+- `XDG_*` klasörleri, `APPDATA` ve `LOCALAPPDATA`;
+- `FAUSTIAN_LAUNCH=''`; `FAUSTIAN_EDITOR` ve `XDG_RUNTIME_DIR` kaldırılır;
+- `FAUSTIAN_LAUNCH_COMMAND` kâhinin başlatma taklidine (`testing/oracle/launch-stub.js`) ayarlanır;
+- çağıranın oturumu teste geçmez: kâhinin kendi ortamındaki bütün `FAUSTIAN_*` değişkenleri (sohbet, sohbet belirteci, MCP belirteci, makine, iş, koşu, hub ayarları) ve `ANDROID_AVD_HOME` silinir; yalnız kâhinin kendi `FAUSTIAN_ORACLE_*` değişkenleri kalır. Yöntem silmedir, izin listesi değil: geri kalan her şey (PATH, araç zinciri) geçer.
+
+Geçici ev gerçek evin kendisi, ya da gerçek evi içeren bir klasör olursa kâhin o dosyayı koşmayı reddeder. `tests/scratch_home.rs`, düzeltme yokken kırmızı veren testtir.
+
+**Geçici ev veriyi korur, ekranı değil.** macOS'ta v2 uygulamayı `open -b dev.faustian.editor` ya da `/usr/bin/open` ile açar; ikisi de `HOME`'a bakmaz. Ekranı koruyan şunlardır:
+- `run` için başlatma taklidi: v2'nin CLI'ı `--launch` istendiğinde `FAUSTIAN_LAUNCH_COMMAND`'ı çalıştırır. Kâhin bunu, hiçbir şey başlatmayan, çağrıyı günlüğe yazan ve 97 ile çıkan taklide ayarlar. Dosya "tried to launch the app" notuyla kırmızı olur (her şeritte, v2 dahil). Kendi başlatma komutunu veren test (`cli.test.js:249`) bunu kendi çocuğu için ezer. `tests/launch_stub.rs` sahte bir çocukla sınar; gerçek komut hiç çalışmaz.
+- `discover` için aşağıdaki dışlama listesi.
+
+Bilinen istisna (yalnız okuma): v2'nin `devices/env.js` `realHome()` işlevi Android SDK ve `~/.expo` için hesap veritabanındaki evi (`os.userInfo().homedir`) okur; `shellEnv()` giriş kabuğunu çalıştırır. Gerçek `~/.faustian`'a giden bir yol bulunmadı.
+
+`discover`, `testing/oracle/discover-exclude.json` başlatma korumasını yüklemeden çalışmaz:
+- Bu liste `discover`'ın uygulamayı ya da pencereyi açmaya karşı korumasıdır; geçici HOME bunu durdurmaz. Üç dosya hiç koşulmaz: `cli.test.js`, `device-shims.test.js`, `mac-update.test.js`. Gerekçe: uygulama başlatan bir yola dokunuyorlar; gerçek uygulamayı başlattıkları doğrulanmadı, başlatmadıkları da tam doğrulanmadı.
+- Hub'ı başlattığı okunarak bilinen `cli.test.js` kümeye koşulmadan girer.
+- Liste boşsa, bir girdinin gerekçesi yoksa ya da girdi v2 ağacında olmayan bir dosyayı anıyorsa `discover` reddeder.
+- Bir dosya hub'ını başlatamadan düşerse `manifest.json` değişmez; sonuç `manifest.json.new` dosyasına yazılır.
+
+## Kümenin nasıl çıkarıldığı (`oracle discover`)
+
+v2'nin varsayılan olarak koşturduğu her `*.test.js` dosyası (`-live` dosyaları hariç) v2'nin kendi `test/run.js` dosyasıyla koşar. Hiçbir şey yönlendirilmez. Preload, `remote/hub.js` dosyasını başlatan test dosyalarını yazar. Hub'ı başlatmadan düşen dosya da ayrıca bildirilir, çünkü o durumda küme eksik çıkabilir. 824d0c7 commit'inde sonuç **29 dosya**:
+
+agent-browser, cli-audit, cli, devices-hub, jobs-hub, jobs-schedule, link-hub, link-terminal, machines-agents, machines-cli, machines-hub, machines-ui, mcp-agents, mcp-same-work, mcp-server, pair-method, phone-ask, phone-jobs, phone-language, phone-open, phone-projects, phone-resume, remote-flows, remote-paging, remove-phone, start-options, workitems-agents, workitems-close, workitems-hub.
+
+Kümenin dışında kalanlar:
+
+- `devices-live`: canlı test. Gerçek simülatör gerektiriyor ve v2'nin koşucusu da onu atlıyor.
+- `chat-outcome`, `chat-tree`, `vendors`, `zero-balance`: `remote/hub.js` dosyasını yalnız metin olarak okuyorlar, hub'ı başlatmıyorlar.
+
+## Değişmezlik
+
+`oracle run` önce `verify` çalıştırır. Şu durumlardan herhangi biri kâhini kırmızı yapar (çıkış kodu 3):
+
+- manifest'teki bir dosya değişmiş ya da silinmiş (CRLF, LF sayılır);
+- `quarantine` listesinde herhangi bir girdi var;
+- manifest'te hiç hub testi yok.
+
+- manifest'in dosya listesi, kâhinin kendi kodunda sabitlenmiş listeden (`crates/faustian-oracle/src/pinned.rs`: rol, yol ve hub testi sayısı) farklı.
+
+Yani manifest'ten bir girdiyi silmek, ya da manifest'e girdi eklemek de kırmızıdır. Liste ancak gözden geçirilen bir commit'le, `pinned.rs` de değiştirilerek değişir; küme gerçekten değişince `oracle discover` yapıştırılacak satırları yazar. Kümeden bir dosyayı koşmamak da kırmızıdır: yüzde, sabitlenmiş 29 dosyaya göre hesaplanır.
+
+## Hangi hub cevap verdi (kandırılamazlık)
+
+Bir dosyanın node ya da rust için yeşil sayılması için testlerinin geçmesi yetmez. Şunların hepsi tutmalı (`crates/faustian-oracle/src/run.rs`, `Evidence::verdict`):
+
+1. **Her başlatma yönlendirilmiş olmalı.** Preload şu çağrıları sarar: `spawn`, `execFile`, `fork`, `spawnSync`, `execFileSync`, `exec`, `execSync`. Hub'ı komut satırıyla başlatan bir çağrı yeniden yazılmaz; `unredirected` olarak yazılır ve dosyayı kırmızı yapar. Bu çağrılar: `exec` ya da `execSync`, `shell: true`, ve hub'ı argv[0] dışında anan çağrılar. Preload, testin sıfırdan kurduğu env'e de geri konur. Böylece v2'nin hub'ı Node altında yine de başlarsa kendini `unredirected … v2-hub-process` diye ele verir.
+2. **Cevap veren hub seçilen hub olmalı.** Her yönlendirilmiş başlatmadan sonra o başlatmanın HOME'undaki `~/.faustian/run/hub.json` okunur. Okunan `state: ready` kaydında iki şart aranır:
+   - `build` beklenen değer olmalı. node için `node-sea`, rust için `rust`; `--expect-build` ile değiştirilebilir.
+   - `pid` kâhinin bu dosyada başlattığı hub'lardan birinin olmalı.
+
+   v2'nin hub'ı `hub.json` yazmaz, yani onun cevabı hiçbir zaman kanıt sayılmaz.
+3. **Her başlatmanın bir cevap satırı olmalı.** 30 sn içinde cevap gelmeyen ya da koşu sonunda hiç satırı olmayan başlatma da kırmızıdır. Başlatan süreç erken çıkabilir; örneğin `jobs/tick.js` hub'ı ayrık başlatıp hemen çıkar. Bu durumda bekleme işini preload'suz, ayrık küçük bir izleyici devralır.
+
+4. **Testin hub'dan istediği hub'a ulaşmalı.** Preload yalnız kendi `--require`'ını çıkarır; testin `NODE_OPTIONS`'ındaki gerisi Node hub'ına geçer. Örnek: `mcp-agents.test.js` hub'ı `--require fixtures/clock-behind.js` ile başlatır, yani hub'ın saati 50 ms geri kalır. SEA bunu yükler, bu ölçüldü. Node olmayan bir hub (Rust) `--require` yerine getiremez. O zaman başlatma `notequivalent` diye yazılır, dosya yeşil sayılmaz ve rust'ta notuyla iletim tablosuna girer. `tests/hub_options.rs` her iki durumu da sınar.
+
+Kanıt, `oracle report --json` çıktısının `proof` alanında dosya başına yazılır: başlatma sayısı, ikili, `pid build` çiftleri, cevapsız başlatmalar ve yönlendirilmeyen başlatmalar. Sarılamayan yollar `unwrapped_paths` alanında adlarıyla listelenir.
+
+Bu kuralların düşebildiğini `tests/cannot_be_fooled.rs` gösterir. Sahte bir v2 ağacına ve sahte bir hub'a karşı gerçek `oracle run` koşulur:
+- doğru build söyleyen hub: yeşil;
+- başka bir build söyleyen hub: kırmızı;
+- hub'ı bir de `exec` ile başlatan test: kırmızı.
+
+**Yalnız Unix'te koşan testler:** `tests/cannot_be_fooled.rs` (kural 1 ve 2), `tests/hub_options.rs` (kural 4), `tests/scratch_home.rs` (geçici HOME) ve `tests/launch_stub.rs` (başlatma taklidi). Sahte hub `#!/usr/bin/env node` betiği, başlatma komutu `/bin/sh` biçimi. Windows'ta bu dosyalar boş derlenmez; her biri `skipped_on_windows` adlı, "skipped on Windows" yazan bir test koşar. Windows'taki oracle işi kural 2'yi gerçek 29 dosyada yine kanıtlar (her dosya, kâhinin başlattığı bir pid'den `node-sea` cevabı ister); kural 4 ve geçici HOME için Windows'ta yalnız kodun koştuğu görülür, `USERPROFILE`'ın ve `clock-behind.js`'in hub'a ulaştığı orada ölçülmez.
+
+Ölçüm (macOS, 824d0c7, SEA): 29/29 yeşil. 41 hub başlatmasının 41'i de `node-sea` olarak, kâhinin başlattığı bir pid'den cevaplandı. Cevapsız 0, yönlendirilmeyen 0.
+
+## Rust hub
+
+Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR) kendiliğinden koşar; ikili yokken o iş atlanır. Elle `--hub=rust` ikilisiz koşulursa her dosya "iletimde" görünür ve notu "no Rust hub binary yet" olur. Bütün dosyaları iletimde olan bir rust koşusu tasarım gereği 0 ile çıkar, yani iş yeşil görünür; tek işaret rapordaki yüzde ve iletim tablosudur. Hub'ın tel biçimi v2 ile birebir aynı olduğu sürece testlerde değişecek bir şey yok. Rust hub'ın kâhin için üç sözleşmesi var:
+- `<bin> <yol>/hub.js` biçiminde başlatılır; ikinci argümanı yok sayabilir.
+- Hazır olunca `~/.faustian/run/hub.json` dosyasına `{"pid": <kendi pid'i>, "build": "rust", "state": "ready"}` yazar (HUB-05 biçimi).
+- Testlerin hub'a ortamdan verdiği değişkenleri v2'nin hub'ı gibi uygular. 824d0c7'de 29 dosyanın hub koduna geçirdikleri:
+  - `FAUSTIAN_JOBS_SYSTEM_STUB` (`jobs/alarm.js`): launchd, systemd ve Görev Zamanlayıcı'ya dokunma, yalnız yaz. Uygulanmazsa test gerçek sistem zamanlayıcısına iş kurar; `jobs-schedule` bunun için.
+  - `FAUSTIAN_TEST_AGENT` (`jobs/runner.js`, `core/agents.js`): gerçek ajan yerine test ajanı.
+  - `FAUSTIAN_HUB_IDLE_MS` (`remote/hub.js`): boşta kapanma süresi.
+  - `FAUSTIAN_RING_BYTES` (`remote/hub.js`): çıktı halkasının boyu.
+  - `FAUSTIAN_JOBS_KILL_MS`, `FAUSTIAN_JOBS_QUOTA_MS` (`jobs/runner.js`): iş öldürme ve kota süreleri.
+  - `FAUSTIAN_MACHINES_LOOPBACK`, `FAUSTIAN_MACHINES_PAIR_MS`, `FAUSTIAN_MACHINES_PING_MS` (`remote/hub.js`, `remote/peers.js`): makineleri yerel döngüde eşle, süreler.
+  - `FAUSTIAN_CHAT`, `FAUSTIAN_CHAT_TOKEN`, `FAUSTIAN_JOB`, `FAUSTIAN_RUN`, `FAUSTIAN_MCP_TOKEN` test ayarı değil, hub'ın çocuklarına verdiği oturum bağlamıdır; protokolün parçası olarak aynen uygulanır.
+
+SEA derlemesi `ORACLE_TRACE=1` ile adım adım izlenir.

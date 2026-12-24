@@ -7,13 +7,25 @@ use kod_sum_tree::{Bias, Item};
 
 use crate::summary::{OffsetUtf16, Point, PointUtf16, TextSummary};
 
-/// The rope tries to keep chunks at least this full (except at the edges of the text).
-pub const CHUNK_MIN: usize = 128;
 /// No chunk holds more bytes than this. A chunk never splits a char.
-pub const CHUNK_MAX: usize = 256;
+///
+/// 256 by default. ED-S4-03 measures other sizes by building with the environment variable
+/// `KOD_ROPE_CHUNK_MAX` set (a multiple of 64, 64..=4096); cargo rebuilds when it changes.
+pub const CHUNK_MAX: usize = match option_env!("KOD_ROPE_CHUNK_MAX") {
+    None => 256,
+    Some(text) => match usize::from_str_radix(text, 10) {
+        Ok(n) => n,
+        Err(_) => panic!("KOD_ROPE_CHUNK_MAX must be a decimal number"),
+    },
+};
+/// The rope tries to keep chunks at least this full (except at the edges of the text).
+pub const CHUNK_MIN: usize = CHUNK_MAX / 2;
 
 const WORDS: usize = CHUNK_MAX / 64;
-const _: () = assert!(CHUNK_MAX.is_multiple_of(64) && CHUNK_MAX <= u16::MAX as usize);
+const _: () = assert!(
+    CHUNK_MAX.is_multiple_of(64) && CHUNK_MAX >= 64 && CHUNK_MAX <= 4096,
+    "KOD_ROPE_CHUNK_MAX must be a multiple of 64 in 64..=4096"
+);
 
 /// One bit per byte of a chunk.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -28,6 +40,7 @@ impl Bits {
         (self.0[i / 64] >> (i % 64)) & 1 == 1
     }
 
+    #[cfg_attr(feature = "no-wide-bits", allow(dead_code))]
     fn is_empty(&self) -> bool {
         self.0 == [0; WORDS]
     }
@@ -92,17 +105,28 @@ impl Bits {
     }
 }
 
-/// A leaf of the rope. All offsets in its methods are local to the chunk (`0..=len`).
+/// A leaf of the rope, as the tree stores it: the [`ChunkData`] inline (default), or behind a
+/// `Box` with the `boxed-chunks` feature (ED-S4-03 measures both). Derefs to [`ChunkData`].
 #[derive(Clone)]
-pub struct Chunk {
-    bytes: [u8; CHUNK_MAX],
-    len: u16,
-    /// Bit i: byte i starts a char.
-    chars: Bits,
-    /// Bit i: byte i is `\n`.
-    newlines: Bits,
-    /// Bit i: byte i starts a 4-byte char (two UTF-16 code units).
-    wide: Bits,
+pub struct Chunk(
+    #[cfg(not(feature = "boxed-chunks"))] ChunkData,
+    #[cfg(feature = "boxed-chunks")] Box<ChunkData>,
+);
+
+impl Chunk {
+    pub(crate) fn new(text: &str) -> Self {
+        // `into` is the identity inline and boxes with `boxed-chunks`.
+        #[allow(clippy::useless_conversion)]
+        Chunk(ChunkData::new(text).into())
+    }
+}
+
+impl std::ops::Deref for Chunk {
+    type Target = ChunkData;
+
+    fn deref(&self) -> &ChunkData {
+        &self.0
+    }
 }
 
 impl std::fmt::Debug for Chunk {
@@ -111,19 +135,36 @@ impl std::fmt::Debug for Chunk {
     }
 }
 
-impl Chunk {
-    pub(crate) fn new(text: &str) -> Self {
+/// The bytes and bitmaps of one chunk. All offsets in its methods are local to it (`0..=len`).
+#[derive(Clone)]
+pub struct ChunkData {
+    bytes: [u8; CHUNK_MAX],
+    len: u16,
+    /// Bit i: byte i starts a char.
+    chars: Bits,
+    /// Bit i: byte i is `\n`.
+    newlines: Bits,
+    /// Bit i: byte i starts a 4-byte char (two UTF-16 code units).
+    #[cfg(not(feature = "no-wide-bits"))]
+    wide: Bits,
+    /// Number of 4-byte chars; their positions are found by a scan (ED-S4-03 memory experiment).
+    #[cfg(feature = "no-wide-bits")]
+    wide: u16,
+}
+
+impl ChunkData {
+    fn new(text: &str) -> Self {
         assert!(
             text.len() <= CHUNK_MAX,
             "chunk overflow: {} bytes",
             text.len()
         );
-        let mut chunk = Chunk {
+        let mut chunk = ChunkData {
             bytes: [0; CHUNK_MAX],
             len: text.len() as u16,
             chars: Bits::default(),
             newlines: Bits::default(),
-            wide: Bits::default(),
+            wide: Default::default(),
         };
         chunk.bytes[..text.len()].copy_from_slice(text.as_bytes());
         for (i, &b) in text.as_bytes().iter().enumerate() {
@@ -135,7 +176,12 @@ impl Chunk {
                 chunk.newlines.set(i);
             }
             if b >= 0xF0 {
+                #[cfg(not(feature = "no-wide-bits"))]
                 chunk.wide.set(i);
+                #[cfg(feature = "no-wide-bits")]
+                {
+                    chunk.wide += 1;
+                }
             }
         }
         chunk
@@ -173,9 +219,29 @@ impl Chunk {
         }
     }
 
+    /// Whether the chunk holds a 4-byte char.
+    fn has_wide(&self) -> bool {
+        #[cfg(not(feature = "no-wide-bits"))]
+        return !self.wide.is_empty();
+        #[cfg(feature = "no-wide-bits")]
+        return self.wide != 0;
+    }
+
+    /// Number of 4-byte chars starting below `i`.
+    fn wide_rank(&self, i: usize) -> usize {
+        #[cfg(not(feature = "no-wide-bits"))]
+        return self.wide.rank(i);
+        #[cfg(feature = "no-wide-bits")]
+        return if self.wide == 0 {
+            0
+        } else {
+            self.bytes[..i].iter().filter(|&&b| b >= 0xF0).count()
+        };
+    }
+
     /// UTF-16 code units in `a..b`; both are char boundaries.
     fn utf16_between(&self, a: usize, b: usize) -> usize {
-        (self.chars.rank(b) - self.chars.rank(a)) + (self.wide.rank(b) - self.wide.rank(a))
+        (self.chars.rank(b) - self.chars.rank(a)) + (self.wide_rank(b) - self.wide_rank(a))
     }
 
     /// Start of local row `row`, or `None` if the chunk has fewer rows.
@@ -229,7 +295,7 @@ impl Chunk {
         };
         let end = self.row_end(start);
         let column = p.column as usize;
-        if self.wide.is_empty() {
+        if !self.has_wide() {
             // No surrogate pairs: UTF-16 units are chars.
             let target = self.chars.rank(start) + column;
             if target >= self.chars.rank(end) {
@@ -253,12 +319,12 @@ impl Chunk {
 
     pub(crate) fn offset_to_offset_utf16(&self, o: usize) -> OffsetUtf16 {
         let o = self.clip(o, Bias::Left);
-        OffsetUtf16(self.chars.rank(o) + self.wide.rank(o))
+        OffsetUtf16(self.chars.rank(o) + self.wide_rank(o))
     }
 
     /// A target inside a surrogate pair gives the start of that char.
     pub(crate) fn offset_utf16_to_offset(&self, target: OffsetUtf16) -> usize {
-        if self.wide.is_empty() {
+        if !self.has_wide() {
             return self.chars_to_offset(target.0);
         }
         let mut offset = 0;
@@ -290,7 +356,7 @@ impl Chunk {
         let mut s = TextSummary {
             len,
             chars,
-            len_utf16: OffsetUtf16(chars + self.wide.rank(len)),
+            len_utf16: OffsetUtf16(chars + self.wide_rank(len)),
             lines: self.offset_to_point(len),
             first_line_chars: self.chars.rank(first_end) as u32,
             last_line_chars: (chars - self.chars.rank(last_start)) as u32,

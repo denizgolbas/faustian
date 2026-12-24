@@ -3,7 +3,7 @@ id: esk68f
 parent: 63sd4d
 order: t
 title: "macOS ada barındırıcısı (WKWebView, özel şema, köprü v0)"
-status: toReview
+status: done
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
@@ -11,8 +11,8 @@ owner: agent esk68f
 pr: https://github.com/denizgolbas/faustian/pull/126
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T18:18:49Z
-rev: 6
+updated: 2026-12-24T20:47:44Z
+rev: 7
 account: claude-altay-ea-claude
 effort: high
 mode: auto
