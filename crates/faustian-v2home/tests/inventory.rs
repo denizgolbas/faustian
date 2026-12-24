@@ -32,7 +32,7 @@ fn the_inventory_is_sound_and_matches_the_plan_and_a_generated_home() {
 fn every_plan_row_has_a_toml_row_in_the_plans_order() {
     let md = fs::read_to_string(root().join("plan/08-platforms-release-deep.md")).unwrap();
     let rows = plan::rows(&md);
-    // 52 in §2.3, 15 in §2.4, 27 in §2.5 (16 state rows and 11 settings rows).
+    // 50 in §2.3, 15 in §2.4, 29 in §2.5 (17 state and file rows, 12 settings rows).
     assert_eq!(
         rows.len(),
         94,
