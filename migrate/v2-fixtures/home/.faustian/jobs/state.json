@@ -1,0 +1,10 @@
+{
+  "jobs": {
+    "morning": {
+      "since": 1766476800000,
+      "lastOccurrence": 1766563200000
+    }
+  },
+  "confirmed": {},
+  "pausedAll": false
+}

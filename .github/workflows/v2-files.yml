@@ -1,0 +1,45 @@
+name: v2-files
+
+# MIG-0.1 (xbk5ff): migrate/v2-files.toml is the machine-readable form of plan/08-platforms-release-deep.md
+# §2.3-2.5. This job fails when a row of the plan's tables has no row there (or the reverse), when a
+# file of the generated v2-shaped home (migrate/v2-fixtures) has no row, or when a row's paths match
+# nothing and give no reason. fmt, clippy -D warnings and the crate's tests run in crates.yml on three OSes.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "migrate/**"
+      - "plan/08-platforms-release-deep.md"
+      - "crates/faustian-v2home/**"
+      - "Cargo.lock"
+      - ".github/workflows/v2-files.yml"
+  pull_request:
+    paths:
+      - "migrate/**"
+      - "plan/08-platforms-release-deep.md"
+      - "crates/faustian-v2home/**"
+      - "Cargo.lock"
+      - ".github/workflows/v2-files.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: inventory against the plan and a generated home
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: v2-files
+      - name: check migrate/v2-files.toml
+        run: cargo run --locked --quiet -p faustian-v2home -- check

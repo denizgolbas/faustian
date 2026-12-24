@@ -1,0 +1,6 @@
+{
+  "enabled": true,
+  "maxConcurrent": 2,
+  "perAccount": 1,
+  "lang": "en"
+}

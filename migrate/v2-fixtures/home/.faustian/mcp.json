@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "docs": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "docs-mcp"
+      ],
+      "env": {
+        "API_KEY": "FIXTURE-NOT-A-KEY"
+      }
+    }
+  }
+}
