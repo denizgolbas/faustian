@@ -1,4 +1,5 @@
 //! `cargo xtask schema [--check]`: generates the protocol code from `schema/` (plan/12 §6).
+//! `cargo xtask feed …`: edits and re-signs the update feed and `keys.json` (`feed.rs`).
 //!
 //! Writes:
 //! - `schema/ops.json`: every op of every area in one table; `welcome.schema` is its sha256.
@@ -11,6 +12,7 @@
 //! With `--check` nothing is written: it fails, naming the files, when any differs from what the
 //! schema makes now (the CI drift check).
 
+mod feed;
 mod gen_docs;
 mod gen_rust;
 mod gen_ts;
@@ -30,8 +32,9 @@ fn main() -> ExitCode {
     {
         ["schema"] => run(false),
         ["schema", "--check"] => run(true),
+        ["feed", rest @ ..] => feed::main(rest),
         _ => {
-            eprintln!("usage: cargo xtask schema [--check]");
+            eprintln!("usage: cargo xtask schema [--check] | cargo xtask feed …");
             ExitCode::from(2)
         }
     }

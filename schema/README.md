@@ -17,6 +17,7 @@ plan/12 §6: one source, in the repository, with code generated from it. Hand-wr
 | `gen/protocol.md` | the tables, for people and agents | `cargo xtask schema` |
 | `../crates/faustian-proto/src/generated/` | Rust types, op table, exit table, validator tables | `cargo xtask schema` |
 | `tests/golden.json`, `tests/samples.json` | cases every validator must answer the same way | `tools/golden.js` |
+| `update-feed.v1.json`, `update-keys.v1.json`, `update-progress.v1.json` | the signed update feed, `keys.json` and the `faustian update apply --json` lines (6z0rqg). Not part of the hub protocol: `cargo xtask schema` does not read them; `crates/faustian-update` is the reader and `cargo xtask feed` the writer; checked in `.github/workflows/update.yml` | hand |
 
 ## Commands
 
