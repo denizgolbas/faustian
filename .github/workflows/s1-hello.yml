@@ -3,7 +3,7 @@ name: s1-hello
 # UI-S1.1: the pinned GPUI hello window must build, open and give a screenshot on all six targets.
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]
   pull_request:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates/s1-hello/**", ".github/workflows/s1-hello.yml"]

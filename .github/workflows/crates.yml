@@ -5,7 +5,7 @@ name: crates
 # root workspace must pass cargo-deny's licence allow-list (no GPL; plan/00 §2).
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "crates/**", ".github/workflows/crates.yml"]
   pull_request:
     paths: ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "deny.toml", "crates/**", ".github/workflows/crates.yml"]

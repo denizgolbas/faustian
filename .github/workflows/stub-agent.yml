@@ -4,7 +4,7 @@ name: stub-agent
 # rule of the spec on macOS, Windows and Linux. The start-cost numbers are printed, not judged.
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths: ["testing/stub-agent/**", ".github/workflows/stub-agent.yml"]
   pull_request:
     paths: ["testing/stub-agent/**", ".github/workflows/stub-agent.yml"]
