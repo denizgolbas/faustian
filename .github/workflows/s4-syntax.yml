@@ -1,0 +1,67 @@
+name: s4-syntax
+
+# ED-S4-08 (item a2nmkz): kod_syntax probe on a Linux runner: reparse after a 1-char edit in
+# 50 kLoC TS, cancel latency, tree memory per MB (1, 8, 50 MB), windowed parse of a 50 MB file.
+# The real-file sample (TypeScript's checker.ts, Apache-2.0) is downloaded at a pinned tag and
+# checked by sha256; it is only parsed, never committed. Unit tests and lint run in s4-kod.yml.
+on:
+  push:
+    branches: [v3]
+    paths:
+      - "spikes/s4/crates/kod_syntax/**"
+      - ".github/workflows/s4-syntax.yml"
+  pull_request:
+    paths:
+      - "spikes/s4/crates/kod_syntax/**"
+      - ".github/workflows/s4-syntax.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CHECKER_URL: https://raw.githubusercontent.com/microsoft/TypeScript/v5.6.3/src/compiler/checker.ts
+  CHECKER_SHA256: 467bc651a58afd03a27210c14dea45cc41cbb67f886e8e59649bb3b242e6ca14
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  probe:
+    name: syntax probe ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: build
+        run: cargo build --locked --release -p kod_syntax --example syntax_probe
+      - name: probe
+        run: |
+          out="$RUNNER_TEMP/syntax-results"; mkdir -p "$out"
+          sample="$RUNNER_TEMP/sample"; mkdir -p "$sample"
+          curl -sSfL -o "$sample/checker.ts" "$CHECKER_URL"
+          echo "$CHECKER_SHA256  $sample/checker.ts" | sha256sum -c -
+          {
+            echo "date_utc: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; echo "uname: $(uname -srm)"
+            nproc; grep -m1 'model name' /proc/cpuinfo; grep MemTotal /proc/meminfo
+            echo "load_before: $(uptime)"
+          } > "$out/machine.txt"
+          probe=target/release/examples/syntax_probe
+          $probe all | tee "$out/synthetic.jsonl"
+          $probe file "$sample/checker.ts" checker.ts-v5.6.3 | tee "$out/checker-ts.jsonl"
+          echo "load_after: $(uptime)" >> "$out/machine.txt"
+          { echo '### kod_syntax probe'; echo '```'; cat "$out"/*; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: syntax-probe-ubuntu-24.04
+          path: ${{ runner.temp }}/syntax-results

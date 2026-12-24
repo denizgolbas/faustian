@@ -1,0 +1,10 @@
+date_utc: 2026-12-24T18:32:10Z
+uname: Darwin 25.5.0 arm64
+Apple M5
+10
+34359738368
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+tree-sitter 0.27.3, tree-sitter-typescript 0.23.2
+real file: microsoft/TypeScript v5.6.3 src/compiler/checker.ts, sha256 467bc651a58afd03a27210c14dea45cc41cbb67f886e8e59649bb3b242e6ca14 (downloaded to a temp dir, not committed)
+load_before: 20:32  up 31 days,  9:42, 1 user, load averages: 17.86 17.38 18.79
+load_after: 20:32  up 31 days,  9:43, 1 user, load averages: 17.86 17.42 18.77
