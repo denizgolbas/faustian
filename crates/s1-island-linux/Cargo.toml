@@ -1,0 +1,22 @@
+[package]
+name = "s1-island-linux"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "S1.4 spike: a WebKitGTK island as an X11 child of a GPUI window (X11 and XWayland)"
+
+[[bin]]
+name = "faustian-island-linux"
+path = "src/main.rs"
+
+# The island itself is Linux-only; on macOS and Windows only the pure parts (backend choice,
+# geometry, arguments) build and are tested.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+futures = "0.3"
+serde_json = "1"
+# wry's child web view is X11-only on Linux (plan/03 §5.4). Pinned like GPUI: a bump reruns ci/matrix.sh.
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview", "x11"] }
+gtk = "0.19"
