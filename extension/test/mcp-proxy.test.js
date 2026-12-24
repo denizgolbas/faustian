@@ -16,6 +16,12 @@ const { check, counts, sleep, settle, startHub, fakeWindow, mcpClient, SOCK, net
 const PRELOAD = path.join(HOME, 'loaded.js');
 fs.writeFileSync(PRELOAD, "const M = require('module'); const load = M.prototype.load; M.prototype.load = function (file) { process.stderr.write(`LOADED ${file}\\n`); return load.apply(this, arguments); };\n");
 const loaded = (c) => c.stderr().split('\n').filter((l) => l.startsWith('LOADED ')).map((l) => path.basename(path.dirname(l)) + '/' + path.basename(l));
+// The chat's server, with a protocol.js that will not load (an update half written to disk).
+const BROKEN = path.join(HOME, 'broken.js');
+fs.writeFileSync(BROKEN, "const M = require('module'); const load = M.prototype.load; M.prototype.load = function (file) { if (/protocol\\.js$/.test(file)) { throw new Error('half written'); } return load.apply(this, arguments); };\n");
+// The hub, with a protocol session that throws at once for the method `test/throw`.
+const THROWS = path.join(HOME, 'throws.js');
+fs.writeFileSync(THROWS, "const M = require('module'); const load = M.prototype.load; M.prototype.load = function (file) { const r = load.apply(this, arguments); if (/protocol\\.js$/.test(file)) { const session = this.exports.session; this.exports.session = (o) => { const s = session(o); return { ...s, handle: (msg) => { if (msg.method === 'test/throw') { throw new Error('thrown in the hub'); } return s.handle(msg); } }; }; } return r; };\n");
 const HEAVY = ['link/ops.js', 'link/client.js', 'mcp-server/protocol.js', 'link/machines.js', 'jobs/ops.js', 'docker/ops.js'];
 
 /**
@@ -70,6 +76,14 @@ async function main() {
   process.on('exit', () => { for (const c of clients) { try { c.child.kill(); } catch { /* gone */ } } try { if (hub) { hub.kill(); } } catch { /* gone */ } try { fs.rmSync(HOME, { recursive: true, force: true }); } catch { /* the hub was still writing as it stopped */ } });
   const AGENT_TOKEN = 'a'.repeat(32);
 
+  // ---- no hub, and protocol.js will not load: each request is answered with the reason, and the process lives on
+  const broken = client({ FAUSTIAN_CHAT_TOKEN: AGENT_TOKEN }, ['-r', BROKEN]);
+  const brokenInit = await Promise.race([broken.init(), sleep(5000).then(() => null)]);
+  check('when protocol.js will not load, initialize gets an error, not silence', brokenInit && brokenInit.error && brokenInit.error.code === -32603 && /half written/.test(brokenInit.error.message), brokenInit);
+  const brokenPing = await Promise.race([broken.request('ping', {}), sleep(5000).then(() => null)]);
+  check('...and the process lives on to answer the next line', brokenPing && brokenPing.error && broken.child.exitCode === null, [brokenPing, broken.child.exitCode]);
+  broken.close();
+
   // ---- a hub of an older build (no mcpServe): the server runs the protocol itself, as it did.
   const old = fakeHub(['mcp'], { whoami: { role: 'chat', grants: ['read', 'message'] }, 'chats.list': [{ key: 'w:1', nickname: 'Eski Hüsnü', you: true }] });
   await old.listen();
@@ -110,6 +124,17 @@ async function main() {
   patient.close();
   await silent.close();
 
+  // ---- a hub that welcomes, then never answers a request (it hangs): the request is answered here in time
+  const mute = fakeHub(['mcp', 'mcpServe']);
+  await mute.listen();
+  const waiter = client({ FAUSTIAN_CHAT_TOKEN: AGENT_TOKEN });
+  await waiter.init();
+  const muteAt = Date.now();
+  const muteList = await Promise.race([waiter.request('tools/list', {}), sleep(25000).then(() => null)]);
+  check('a request the hub never answers gets an error after its budget (15 s for a list)', muteList && muteList.error && /did not answer in time/.test(muteList.error.message) && Date.now() - muteAt >= 14000, [muteList, Date.now() - muteAt]);
+  waiter.close();
+  await mute.close();
+
   // ---- a long answer in any language, in chunks cut inside a character: it arrives whole
   const text = 'Çağrı şöyle dedi: ğüşıöç — 日本語 ✓ '.repeat(3000);
   const chunky = fakeHub(['mcp', 'mcpServe'], {}, { toolAnswer: text });
@@ -143,9 +168,14 @@ async function main() {
   await back.close();
   const listedLocally = await listed;
   check('...and when it goes unanswered, the server answers the list itself, in that version', listedLocally.result && listedLocally.result.tools.length > 0 && listedLocally.result.tools.every((x) => !x.outputSchema));
-  hub = await startHub();
+  hub = await startHub({ NODE_OPTIONS: `-r ${THROWS}` });
   const afterCall = await steady.call('list_chats');
   check('with the real hub up, a tool call reaches it as this chat', !afterCall.ok && /not known to Faustian/.test(afterCall.text) && afterCall.data === undefined, afterCall.text);
+  // A request whose handling throws in the hub: answered with the error, and the hub runs on.
+  const thrown = await Promise.race([steady.request('test/throw', {}), sleep(5000).then(() => null)]);
+  check('a request that throws in the hub is answered with the error', thrown && thrown.error && thrown.error.code === -32603 && /thrown in the hub/.test(thrown.error.message), thrown);
+  const stillUp = await steady.call('list_chats');
+  check('...and the hub runs on', /not known to Faustian/.test(stillUp.text) && hub.exitCode === null, stillUp.text);
   steady.close();
 
   // ---- with the hub and windows: every chat calls as itself

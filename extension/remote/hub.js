@@ -21,6 +21,8 @@ const c = require('./crypto');
 const lan = require('./methods/lan');
 const cloudflare = require('./methods/cloudflare');
 const ops = require('../link/ops');
+// The MCP protocol run for the chats' thin servers (mcpServe), loaded with the hub, never at a call.
+const mcpProtocol = require('../mcp-server/protocol');
 const platform = require('../platform');
 const agents = require('./agents');
 const { compact } = require('../link/transcript');
@@ -890,6 +892,14 @@ function toClient(client, msg) { try { client.conn.write(JSON.stringify(msg) + '
 /** What the caller may do: an agent's, an outside client's or the user's terminal's grants (see remote/agents.js). */
 function grantsOf(client) { return mcpHub.who(client).grants; }
 
+/** A client's message that threw: logged, and a request with an id is answered, so nothing waits on it. */
+function clientMessageFailed(client, m, err) {
+  log('client message failed', { client: client.id, t: String(m && m.t).slice(0, 20), error: String(err && err.message).slice(0, 200) });
+  if (m && m.t === 'call') { toClient(client, { t: 'result', id: m.id, ok: false, error: `failed: ${err && err.message}` }); return; }
+  const id = m && m.t === 'mcp' && m.m && typeof m.m === 'object' ? m.m.id : undefined;
+  if (id !== undefined && id !== null) { toClient(client, { t: 'mcp', m: { jsonrpc: '2.0', id, error: { code: -32603, message: String(err && err.message) } } }); }
+}
+
 async function onClientMessage(client, m) {
   if (m.t === 'mcp') { mcpServe(client, m.m); return; }
   if (m.t !== 'call') { return; }
@@ -932,23 +942,25 @@ async function callFor(client, name, rawArgs) {
  * The MCP protocol for the thin stdio server each agent starts (mcp-server/server.js): one session
  * per connection, run here so the ops table is loaded once for every chat. Its tool calls are this
  * connection's Link calls (callFor), so the hub sees the same caller, token and limits as when the
- * server called over its own connection; answers go through JSON as they did on the socket.
+ * server called over its own connection; its answers are used as they are and written once.
  */
 function mcpServe(client, msg) {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { return; }
   if (!client.mcp) {
     const hello = client.mcpHello || {};
     const agent = !!hello.agent;
-    client.mcp = require('../mcp-server/protocol').session({
+    client.mcp = mcpProtocol.session({
       agent,
       hasToken: !!client.token,
       ...(typeof hello.version === 'string' && hello.version ? { version: hello.version.slice(0, 40) } : {}),
       named: (name) => { if (!agent) { client.name = `faustian-mcp (${name})`; } },
       call: (op, args, { timeout } = {}) => new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(Object.assign(new Error(`${op}: no answer in time`), { code: 'TIMEOUT' })), timeout || 60000);
-        callFor(client, op, JSON.parse(JSON.stringify(args || {}))).then((answer) => {
+        // A shallow copy: callFor takes `machine` out of the arguments, and nothing else changes them.
+        // The answer is used as it is (a chat read can be megabytes; the hub is shared by every chat).
+        callFor(client, op, { ...(args || {}) }).then((answer) => {
           clearTimeout(timer);
-          if (answer.ok) { resolve(answer.data === undefined ? undefined : JSON.parse(JSON.stringify(answer.data))); } else { reject(Object.assign(new Error(answer.error || 'failed'), { code: answer.code || 'REFUSED' })); }
+          if (answer.ok) { resolve(answer.data); } else { reject(Object.assign(new Error(answer.error || 'failed'), { code: answer.code || 'REFUSED' })); }
         }, (err) => { clearTimeout(timer); reject(err); });
       }),
     });
@@ -1166,7 +1178,7 @@ function startSocket() {
       try {
         if (!peer) { peer = join(conn, m); }
         if (peer && peer.kind === 'window') { onWindowMessage(peer.win, m); }
-        if (peer && peer.kind === 'client') { onClientMessage(peer.client, m); }
+        if (peer && peer.kind === 'client') { const client = peer.client; onClientMessage(client, m).catch((err) => clientMessageFailed(client, m, err)); }
       } catch (err) { log('socket message failed', { error: err.message }); }
     }, 64 * 1024 * 1024);
     conn.on('data', (chunk) => { if (!read(chunk)) { conn.destroy(); } });

@@ -44,22 +44,61 @@ const pending = new Map();
 /** Takes the requests still waiting on `sock`. */
 function leftOn(sock) {
   const left = [];
-  for (const [key, p] of pending) { if (p.sock === sock) { pending.delete(key); left.push(p.msg); } }
+  for (const [key, p] of pending) { if (p.sock === sock) { clearTimeout(p.timer); pending.delete(key); left.push(p.msg); } }
   return left;
+}
+/** Takes a request the hub answered off the list. */
+function answered(id) {
+  const p = pending.get(keyOf(id));
+  if (p) { clearTimeout(p.timer); pending.delete(keyOf(id)); }
+}
+
+/**
+ * How long the hub may take over a request before it is answered here: a tool call as long as
+ * protocol.js lets its Link call take (150 s, and the wait it asks for), the rest (initialize,
+ * tools/list, whose whoami has 5 s) a few seconds; each with a margin.
+ */
+function budgetOf(msg) {
+  if (msg.method !== 'tools/call') { return 15000; }
+  const args = msg.params && msg.params.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {};
+  const name = msg.params && msg.params.name;
+  // (Generous: any call that names a wait gets it, a little longer than protocol.js gives.)
+  const waits = args.wait || args.timeoutSeconds || name === 'wait_reply' ? (Number(args.timeoutSeconds) || 45) * 1000 : 0;
+  return 150000 + waits + 15000;
+}
+/** A hub that took a request and never answered it (it hangs): the request is answered with an error. */
+function unanswered(msg) {
+  const text = 'Faustian did not answer in time. Try again; if it keeps happening, restart Faustian.';
+  if (msg.method === 'tools/call') { write({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text }], isError: true } }); } else { fail(msg.id, -32603, text); }
 }
 const keyOf = (id) => `${typeof id}:${id}`;
 
-/** The protocol run here (protocol.js over a Link connection), loaded only when needed. */
+/**
+ * The protocol run here (protocol.js over a Link connection), loaded only when needed: loading it
+ * at the start would keep in every chat's process what the hub runs for it. Its path is settled at
+ * the start, so a later load reads the file this process started with.
+ */
+let PROTOCOL = './protocol';
+try { PROTOCOL = require.resolve('./protocol'); } catch { /* loaded by name when it is needed */ }
 let localSession = null;
 function local() {
   if (!localSession) {
-    localSession = require('./protocol').overLink({ token: TOKEN, agent: AGENT, version: VERSION });
+    localSession = require(PROTOCOL).overLink({ token: TOKEN, agent: AGENT, version: VERSION });
     if (init) { localSession.restore(init); }
   }
   return localSession;
 }
 
-function runLocally(msg) { local().handle(msg).then((answer) => { if (answer) { write(answer); } }); }
+/** A request this process could not run (the protocol would not load: an update half on disk): an error, and the process lives on. */
+function failed(msg, err) {
+  if (msg.id !== undefined && msg.id !== null) { fail(msg.id, -32603, `Faustian's MCP server could not answer: ${err && err.message}`); }
+}
+
+function runLocally(msg) {
+  try {
+    local().handle(msg).then((answer) => { if (answer) { write(answer); } }, (err) => failed(msg, err));
+  } catch (err) { failed(msg, err); }
+}
 
 const clientName = () => (AGENT ? 'faustian-mcp (agent)' : `faustian-mcp (${init && init.clientInfo && init.clientInfo.name ? String(init.clientInfo.name).slice(0, 60) : 'mcp client'})`);
 
@@ -87,7 +126,7 @@ function join() {
         return;
       }
       if (m.t === 'mcp' && m.m && typeof m.m === 'object') {
-        if (m.m.id !== undefined && m.m.id !== null) { pending.delete(keyOf(m.m.id)); }
+        if (m.m.id !== undefined && m.m.id !== null) { answered(m.m.id); }
         write(m.m);
       }
       // The hub lets this connection go because its token no longer counts (an outside client was
@@ -121,9 +160,15 @@ function route(msg) {
     // (A Link connection made while the hub was away is kept: a call may still be on its way there.)
     if (!hub && !oldHub && Date.now() >= silentUntil) { hub = await join(); }
     if (!hub) { runLocally(msg); return; }
-    if (msg.id !== undefined && msg.id !== null) { pending.set(keyOf(msg.id), { msg, sock: hub }); }
+    if (msg.id !== undefined && msg.id !== null) {
+      const sock = hub;
+      const key = keyOf(msg.id);
+      const timer = setTimeout(() => { const p = pending.get(key); if (p && p.sock === sock) { pending.delete(key); unanswered(msg); } }, budgetOf(msg));
+      timer.unref();
+      pending.set(key, { msg, sock, timer });
+    }
     hub.write(JSON.stringify({ t: 'mcp', m: msg }) + '\n');
-  });
+  }).catch((err) => failed(msg, err)); // a line that fails never stops the ones after it
 }
 
 let buffer = '';
