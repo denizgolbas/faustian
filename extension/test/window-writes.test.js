@@ -22,7 +22,8 @@ const guard = require('../ownerguard');
 const ROOT = path.join(__dirname, '..');
 const DATA = path.join(HOME, '.faustian');
 const OWNER = path.join(DATA, 'owner.json');
-const src = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+// Source read as the repository has it, whatever the checkout did to the line endings (a Windows checkout can make them CRLF).
+const src = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 const v3 = () => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(OWNER, JSON.stringify({ v: 1, app: 'faustian3', version: '3.0.0', since: '2028-03-01T10:00:00Z' })); guard.reset(); };
 const none = () => { fs.rmSync(OWNER, { force: true }); guard.reset(); };
 const exists = (rel) => fs.existsSync(path.join(DATA, rel));

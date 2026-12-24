@@ -63,10 +63,11 @@ check('...but leaves one notice: what was not recorded (job, run, outcome, why)'
 check('...taken once: a second look finds none', notices.take(DATA).length === 0);
 
 // ---------------------------------------------------------------- the window's side (extension.js is not loadable here: its source)
-const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8');
+// Source as the repository has it, whatever the checkout did to the line endings (CRLF on a Windows checkout).
+const ext = fs.readFileSync(path.join(__dirname, '..', 'extension.js'), 'utf8').replace(/\r\n/g, '\n');
 check('the window takes the notices at start and when it gets focus', /showNotices\(\);\n[^\n]*onDidChangeWindowState\(\(e\) => \{ if \(e\.focused\) \{ showNotices\(\); \} \}\)/.test(ext));
 check('...and shows them as a warning with the count and the names', /function showNotices\(\) \{[\s\S]*notices\.take\(DATA_DIR\)[\s\S]*showWarningMessage\(t\('noticeRunsNotRecorded', runs\.length, names\)\)/.test(ext));
-const i18n = fs.readFileSync(path.join(__dirname, '..', 'i18n.js'), 'utf8');
+const i18n = fs.readFileSync(path.join(__dirname, '..', 'i18n.js'), 'utf8').replace(/\r\n/g, '\n');
 check('...in both languages', (i18n.match(/noticeRunsNotRecorded:/g) || []).length === 2);
 const exporter = require('../exporter');
 check('the export names the notices file as left out, never copies it', exporter.LEFT_OUT.some((l) => l.path === 'v2-notices.jsonl') && !exporter.INCLUDE.some((x) => x.file === 'v2-notices.jsonl'));
