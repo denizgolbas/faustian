@@ -86,9 +86,9 @@ Three layers, cheapest first:
      - Layers 1 and 2 need no GPU and no window. They run on GPUI's test platform with a no-op text system, so one snapshot file serves all three OSes. **They are the PR gate on all three.**
      - Layer 3 in gpui 0.3.0 uses `HeadlessAppContext` with `current_headless_renderer()`:
        - **macOS:** Metal, no window. Measured.
-       - **Linux:** wgpu with lavapipe, no X server. Upstream GPUI renders this daily on ubuntu-22.04; our CI run is pending because Actions billing is blocked on the private repo.
-       - **Windows:** no headless renderer in 0.3.0. Upstream added a D3D11 one after the release (gpui #282) and renders with it daily on windows-2022.
-     - **Chosen:** the 10-image subset joins the PR gate on macOS and Linux. On Windows it waits for the GPUI bump that brings the D3D11 headless renderer. Until then, Windows pixels run nightly through a never-shown real window plus D3D11 `render_to_image`.
+       - **Linux:** wgpu on Mesa llvmpipe (CPU Vulkan), no X server. Measured on ubuntu-24.04 at ~2 ms per image.
+       - **Windows:** no headless renderer in 0.3.0. On windows-2025, gpui's wgpu path finds no adapter (the only one is DX12 WARP, which gpui doesn't enable). A never-shown window gets no frame callback, so it must be drawn by hand. Upstream added a D3D11 headless renderer after the release (gpui #282) and renders with it daily on windows-2022.
+     - **Chosen:** the 10-image subset joins the PR gate on macOS and Linux. On Windows it waits for the GPUI bump that brings the D3D11 headless renderer. Until then, Windows pixels run nightly through a never-shown real window, drawn by hand and read back with D3D11 `render_to_image`; that path has not run in CI yet.
      - Baselines are kept per OS, with bundled fonts. Images are never compared across OSes.
 
 **Web islands** (shell areas, chats) are HTML and keep web tools: their page scripts are tested in Node with a DOM stand-in as today, and a Playwright run loads each island page in WebKit and Chromium (the two engine families of the system web views) against a mock of the `postMessage` shim, with screenshots. WebKitGTK is covered only by the Linux E2E run, which is why that run is a G2 blocker (00 R4).
