@@ -11,11 +11,12 @@ const { cases, accounts, project } = require('./cases');
 const GOLDEN = path.join(__dirname, '..', '..', 'schema', 'hub', 'item-run.cases.json');
 const produced = cases.map((c) => ({ ...c, expect: resolve(c.kind, c.input) }));
 
-if (process.env.UPDATE_GOLDEN) { fs.writeFileSync(GOLDEN, `${JSON.stringify({ version: 1, cases: produced }, null, 2)}\n`); }
+if (process.env.UPDATE_GOLDEN) { fs.writeFileSync(GOLDEN, `${JSON.stringify({ version: require('./index').SCHEMA.version, cases: produced }, null, 2)}\n`); }
 
 test('golden file is current (same inputs, same results)', () => {
   const golden = JSON.parse(fs.readFileSync(GOLDEN, 'utf8'));
-  assert.deepEqual(golden.cases, JSON.parse(JSON.stringify(produced)), 'run UPDATE_GOLDEN=1 node --test hub/item-run and review the diff');
+  assert.equal(golden.version, require('./index').SCHEMA.version, 'the golden file was written for another schema version');
+  assert.deepEqual(golden.cases, JSON.parse(JSON.stringify(produced)), 'run UPDATE_GOLDEN=1 node --test hub/item-run/item-run.test.js and review the diff');
 });
 
 const byName = (prefix) => produced.find((c) => c.name.startsWith(prefix)).expect;
@@ -58,7 +59,7 @@ test('RUN-3: bypassPermissions starts in default mode and warns', () => {
 
 /** A fake agent CLI: the choices its chat offers (as list_chats shows them), its limits, what it ran. */
 class FakeTool {
-  constructor({ full = [], noGo = false } = {}) { this.full = new Set(full); this.noGo = noGo; this.started = []; this.events = []; }
+  constructor({ full = [], noGo = false, goThrows = false, setNo = '' } = {}) { this.full = new Set(full); this.noGo = noGo; this.goThrows = goThrows; this.setNo = setNo; this.started = []; this.events = []; }
   async start({ tool, account, cwd, prompt }) {
     this.events.push(`start ${account}${prompt !== undefined ? ' +prompt' : ''}`);
     if (this.full.has(account)) { throw new Error(`usage limit reached for ${account}`); }
@@ -71,10 +72,11 @@ class FakeTool {
     s.setOption = async (id, value) => {
       this.events.push(`set ${id}=${value}`);
       if (s.firstTurn) { throw new Error('option set after the first turn'); }
+      if (id === this.setNo) { return false; }
       if (!choices[id].includes(value)) { throw new Error(`${id}: no choice ${value}`); }
       s.current[id] = value;
     };
-    if (!this.noGo) { s.go = async (p) => { this.events.push(`go ${p}`); s.firstTurn = { ...s.current }; }; }
+    if (!this.noGo) { s.go = async (p) => { this.events.push(`go ${p}`); if (this.goThrows) { throw new Error('the pipe closed'); } s.firstTurn = { ...s.current }; }; }
     s.stop = async () => { this.events.push('stop'); s.stopped = true; };
     this.started.push(s);
     return s;
@@ -169,4 +171,44 @@ test('fake tool: run works without a log function', async () => {
   const tool = new FakeTool();
   const r = await run('start', { project, accounts, item: { id: 'f11', mode: 'bypassPermissions' } }, { driver: tool });
   assert.equal(r.ok, true);
+});
+
+test('fake tool: a throwing go() stops the session and is logged, never a raw rejection', async () => {
+  const tool = new FakeTool({ goThrows: true });
+  const log = [];
+  const r = await run('start', { project, accounts, item: { id: 'f12', account: 'claude-ravenbord', model: 'opus', effort: 'high', mode: 'auto' } }, { driver: tool, log: (e) => log.push(e), prompt: 'PROMPT' });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /the first turn did not go: the pipe closed; the agent was stopped/);
+  assert.equal(tool.started[0].stopped, true);
+  assert.equal(log.at(-1).kind, 'refused');
+});
+
+test('fake tool: a setOption that answers false counts as refused', async () => {
+  const tool = new FakeTool({ setNo: 'effort' });
+  const r = await run('start', { project, accounts, item: { id: 'f13', account: 'claude-ravenbord', effort: 'high' } }, { driver: tool, prompt: 'p' });
+  assert.equal(r.ok, false);
+  assert.equal(r.errors[0].field, 'effort');
+  assert.equal(tool.started[0].stopped, true);
+  assert.ok(!tool.events.some((e) => e.startsWith('go')));
+});
+
+test('run without ctx, or with a throwing log, still answers', async () => {
+  const r1 = await run('start', { project, accounts, item: { id: 'f14' } });
+  assert.equal(r1.ok, false);
+  assert.match(r1.message, /no driver/);
+  const tool = new FakeTool();
+  const r2 = await run('start', { project, accounts, item: { id: 'f15' } }, { driver: tool, log: () => { throw new Error('disk full'); }, prompt: 'p' });
+  assert.equal(r2.ok, true);
+  assert.ok(tool.started[0].firstTurn);
+});
+
+test('fold uses only the schema table: runtime-dependent letters compare exactly', () => {
+  const { fold } = require('./index');
+  assert.equal(fold('\uA7DD'), '\uA7DD');
+  assert.equal(fold('ΟΔΟΣ'), 'οδοσ');
+  assert.equal(fold('ς'), 'σ');
+  assert.equal(fold(' İŞ  Yeri '), 'iş yeri');
+  assert.equal(fold('ÇĞÖŞÜ'), 'çğöşü');
+  assert.equal(fold('ПРИВЕТ Ё'), 'привет ё');
+  assert.equal(fold('\u212A'), '\u212A'); // Kelvin sign: not in the table
 });

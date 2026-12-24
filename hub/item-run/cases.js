@@ -86,6 +86,13 @@ const cases = [
   { name: 'project default tool not a string is ignored', kind: 'start', input: { accounts, project: { group: 'Faustian', defaults: { tool: 5, account: 'claude-ravenbord' } }, item: { id: 'o44' } } },
   { name: 'accounts with a null entry', kind: 'start', input: { project, accounts: [null, { id: 'a', tool: 'claude', group: 'Faustian' }], item: { id: 'o45', account: 'a' } } },
   { name: 'review without args and with null review fields', kind: 'review', input: { ...base, args: null, item: { id: 'o46', reviewModel: null, reviewAccount: 'claude-ravenbord' } } },
+  // Second review of PR #1.
+  { name: 'fold is a fixed table: ꟝ and ɷ are different groups', kind: 'start', input: { project: { group: '\uA7DD' }, accounts: [{ id: 'a', tool: 'claude', group: '\u0277' }], item: { id: 'p1', account: 'a' } } },
+  { name: 'fold is a fixed table: labels ꟝ and ɷ are not the same', kind: 'start', input: { project: { group: 'G' }, accounts: [{ id: 'a', label: '\uA7DD', tool: 'claude', group: 'G' }, { id: 'b', label: '\u0277', tool: 'claude', group: 'G' }], item: { id: 'p2', account: '\u0277' } } },
+  { name: 'duplicate ids: a full record cannot be passed by label', kind: 'start', input: { project: { group: 'G' }, accounts: [{ id: 'x', tool: 'claude', group: 'G', limitFull: true }, { id: 'x', label: 'X two', tool: 'claude', group: 'G' }], item: { id: 'p3', account: 'X two' } } },
+  { name: 'duplicate ids: an out-of-group record cannot be passed by label', kind: 'start', input: { project: { group: 'G' }, accounts: [{ id: 'x', tool: 'claude', group: 'Other' }, { id: ' x ', label: 'X two', tool: 'claude', group: 'G' }], item: { id: 'p4', account: 'X two' } } },
+  { name: 'duplicate ids refuse the list even for another account', kind: 'review', input: { project: { group: 'G' }, accounts: [{ id: 'x', tool: 'claude', group: 'G' }, { id: 'x', tool: 'claude', group: 'G' }, { id: 'y', tool: 'claude', group: 'G' }], item: { id: 'p5', reviewAccount: 'y' } } },
+  { name: 'Turkish, Greek and Cyrillic capitals fold by the table', kind: 'start', input: { project: { group: 'ÇĞÖŞÜ ПРИВЕТ' }, accounts: [{ id: 'a', label: 'ΟΔΟΣ', tool: 'claude', group: 'çğöşü привет' }], item: { id: 'p6', account: 'οδος' } } },
 ];
 
 module.exports = { accounts, project, cases };

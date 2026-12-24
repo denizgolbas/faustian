@@ -28,9 +28,18 @@ pub const SCHEMA_JSON: &str = include_str!("../../../schema/hub/item-run.json");
 pub struct Schema {
     pub version: u32,
     pub fields: Vec<String>,
+    pub fold_table: FoldTable,
     pub never_from_item: NeverFromItem,
     pub project_defaults: ProjectDefaults,
     pub tools: BTreeMap<String, ToolRules>,
+}
+
+/// Code points as hex; ranges are `[from, to, delta, step]`.
+#[derive(Debug, Deserialize)]
+pub struct FoldTable {
+    pub drop: Vec<String>,
+    pub map: BTreeMap<String, String>,
+    pub ranges: Vec<(String, String, i64, u32)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +68,13 @@ struct Compiled {
     /// Tool names in the order the file lists them (as JS `Object.keys` gives them).
     tool_names: Vec<String>,
     patterns: BTreeMap<String, Regex>,
+    fold_drop: Vec<u32>,
+    fold_map: BTreeMap<u32, u32>,
+    fold_ranges: Vec<(u32, u32, i64, u32)>,
+}
+
+fn hex(h: &str) -> u32 {
+    u32::from_str_radix(h, 16).expect("foldTable code point is hex")
 }
 
 fn compiled() -> &'static Compiled {
@@ -81,10 +97,21 @@ fn compiled() -> &'static Compiled {
                 )
             })
             .collect();
+        let ft = &schema.fold_table;
+        let fold_drop = ft.drop.iter().map(|h| hex(h)).collect();
+        let fold_map = ft.map.iter().map(|(k, v)| (hex(k), hex(v))).collect();
+        let fold_ranges = ft
+            .ranges
+            .iter()
+            .map(|(a, b, d, st)| (hex(a), hex(b), *d, *st))
+            .collect();
         Compiled {
             schema,
             tool_names,
             patterns,
+            fold_drop,
+            fold_map,
+            fold_ranges,
         }
     })
 }
@@ -127,20 +154,30 @@ fn trim(s: &str) -> &str {
 
 /// Group names and labels compare by this (schema rules.fold).
 pub fn fold(s: &str) -> String {
+    let c = compiled();
     let collapsed = trim(s)
         .split(is_space)
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
     let mut out = String::new();
-    for c in collapsed.chars() {
-        match c {
-            'I' | 'İ' | 'ı' => out.push('i'),
-            '\u{0307}' => {}
-            c => out.extend(c.to_lowercase()),
+    for ch in collapsed.chars() {
+        let cp = ch as u32;
+        if c.fold_drop.contains(&cp) {
+            continue;
         }
+        let folded = c.fold_map.get(&cp).copied().unwrap_or_else(|| {
+            c.fold_ranges
+                .iter()
+                .find(|(from, to, _, step)| {
+                    cp >= *from && cp <= *to && (cp - from).is_multiple_of(*step)
+                })
+                .map(|(_, _, delta, _)| (cp as i64 + delta) as u32)
+                .unwrap_or(cp)
+        });
+        out.push(char::from_u32(folded).unwrap_or(ch));
     }
-    out.replace('ς', "σ")
+    out
 }
 
 /// A value that is not the item's own: a string, trimmed; anything else counts as absent.
@@ -258,6 +295,18 @@ fn check_account<'a>(
         };
         problem(f, value, allowed, format!("{message}; {tail}"))
     };
+    let mut seen = std::collections::BTreeSet::new();
+    for a in accounts {
+        let id = txt(a.get("id"));
+        if !seen.insert(id.clone()) {
+            return Err(problem(
+                f,
+                &id,
+                &[],
+                format!("the account list has more than one record with the id \"{id}\"; Faustian refuses to choose between them"),
+            ));
+        }
+    }
     if wanted.is_empty() {
         return Err(err(
             "",
@@ -566,7 +615,7 @@ mod tests {
 
     #[test]
     fn schema_loads() {
-        assert_eq!(schema().version, 2);
+        assert_eq!(schema().version, 3);
         assert_eq!(compiled().tool_names, vec!["claude", "deepseek"]);
         assert!(schema().fields.iter().any(|f| f == "reviewAccount"));
     }
@@ -577,5 +626,8 @@ mod tests {
         assert_eq!(fold("\u{FEFF}FAUSTIAN"), "faustian");
         assert_eq!(fold("ΟΔΟΣ"), fold("οδος"));
         assert_eq!(fold("fi\u{0307}kri"), "fikri");
+        assert_eq!(fold("\u{A7DD}"), "\u{A7DD}");
+        assert_eq!(fold("\u{212A}"), "\u{212A}");
+        assert_eq!(fold("ÇĞÖŞÜ ПРИВЕТ Ё"), "çğöşü привет ё");
     }
 }
