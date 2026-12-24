@@ -65,8 +65,10 @@ const HELLO_TIMEOUT = 8000;
 /** Tries again after a failure: first soon, then less and less often, up to RETRY_MOST. */
 const RETRY_FIRST = 1000;
 const RETRY_MOST = 30000;
-/** A connection that closed after working is made again at once (a moment, not a backoff). */
+/** A connection that closed after working is made again at once (a moment, not a backoff)... */
 const RETRY_DROPPED = 300;
+/** ...when it worked at least this long; one that closes sooner counts as a failure. */
+const STAYED_UP = 10000;
 /** With sessions (`resume`): how often a quiet connection is checked, and how long its answer may take. */
 const PING_EVERY = 20000;
 const PONG_WITHIN = 6000;
@@ -211,6 +213,10 @@ export class Connection {
   last = 0;
   /** Whether the last `ready` carried the session on (what was missed came) or started anew. */
   resumed = false;
+  /** How long the computer remembers a request's id (`cidFor` in `ready`); 0 when it does not say. */
+  cidFor = 0;
+  /** When the last `ready` came. */
+  private upAt = 0;
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
   private acked = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
@@ -274,6 +280,7 @@ export class Connection {
   adopt(s: WebSocket, url: string, keys: ReturnType<typeof sessionKeys>) {
     this.clearRetry();
     this.trying = 0;
+    this.upAt = 0;
     this.sock = s;
     this.chan = channel(keys);
     this.via = isTunnel(url) ? 'tunnel' : 'wifi';
@@ -290,8 +297,11 @@ export class Connection {
     s.onclose = () => {
       if (this.sock !== s) { return; }
       this.drop();
-      // A connection that worked and closed is made again at once; failures after that wait longer.
-      if (!this.closed) { this.setStatus('offline'); this.again(this.failures ? retryDelay(this.failures) : RETRY_DROPPED); }
+      // A connection that worked a while and closed is made again at once. One that closed soon
+      // after it was up (the computer let it go at once) is a failure: the waits grow.
+      if (this.closed) { return; }
+      this.setStatus('offline');
+      if (this.upAt && Date.now() - this.upAt >= STAYED_UP) { this.failures = 0; this.again(RETRY_DROPPED); } else { this.again(retryDelay(this.failures++)); }
     };
     // `z`: long messages may come compressed. `page`: a long chat comes as its end only, and its
     // earlier items in pages as the chat is scrolled up to them (`earlier`, model.ts). `tail`: for a
@@ -389,8 +399,10 @@ export class Connection {
    * often it is sent: it carries an id of its own (`cid`, hub.js ONCE), and is sent again over the
    * next connection when the one it went on was lost before the answer came.
    */
-  async requestOnce(m: { t: string; [k: string]: unknown }, timeout = 15000, cid = newCid()): Promise<Reply> {
+  async requestOnce(m: { t: string; [k: string]: unknown }, timeout = 25000, cid = newCid()): Promise<Reply> {
     const end = Date.now() + ONCE_FOR;
+    // A computer from before ids (no `resume`) could do it twice: asked once only.
+    if (!this.features.includes('resume')) { return this.request(m, timeout); }
     for (;;) {
       const r = await this.request({ ...m, cid }, timeout);
       if (r.ok || r.error !== 'offline' || this.closed || Date.now() >= end) { return r; }
@@ -436,7 +448,8 @@ export class Connection {
         this.resumed = m.resumed === true && typeof m.sid === 'string' && m.sid === this.sid;
         if (!this.resumed) { this.last = 0; this.acked = 0; }
         this.sid = typeof m.sid === 'string' ? m.sid : '';
-        this.failures = 0;
+        this.cidFor = Number(m.cidFor) > 0 ? Number(m.cidFor) : 0;
+        this.upAt = Date.now();
         this.up = true;
         if (this.sid && !this.pingTimer) { this.pingTimer = setInterval(() => this.ping(), PING_EVERY); }
         this.computer = { ...this.computer, name: String(m.computer || this.computer.name || ''), addresses: mergeAddresses(m.addresses, this.computer.addresses) };
