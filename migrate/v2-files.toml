@@ -1327,14 +1327,14 @@ no_fixture = "Held by v3's hub while it runs."
 note = "v2 notes its presence (V2G-2)."
 
 [[file]]
-id = "cfg-unmapped"
+id = "cfg-carried-over"
 section = "2.5+"
 paths = ["vscode:User/settings.json"]
 format = "setting"
 strict = false
 writers = ["W", "user"]
-preview = "undecided"
-p4 = "undecided"
+preview = "copy"
+p4 = "adopt"
 keys = ["faustian.voice.enabled", "faustian.chats.closeHandedOver", "faustian.chats.flatList"]
 no_fixture = "The plan's settings table does not list these keys, but v2's package.json contributes them."
-note = "OPEN: the owner decides what Preview does with them."
+note = "Carried over to v3 with the same meaning (owner decision)."

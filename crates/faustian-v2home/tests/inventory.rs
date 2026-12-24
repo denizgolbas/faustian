@@ -208,9 +208,14 @@ fn rows_keep_their_promises() {
             "{id}"
         );
     }
-    // The three settings keys the plan's mapping omits are an open question, not a silent default.
-    let open = inv.file.iter().find(|r| r.id == "cfg-unmapped").unwrap();
-    assert_eq!(open.preview, "undecided");
+    // The three settings keys the plan's mapping omits are carried over to v3 with the same meaning.
+    let kept = inv
+        .file
+        .iter()
+        .find(|r| r.id == "cfg-carried-over")
+        .unwrap();
+    assert_eq!(kept.preview, "copy");
+    assert_eq!(kept.p4, "adopt");
 }
 
 #[test]

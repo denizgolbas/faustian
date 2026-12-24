@@ -32,6 +32,6 @@ A file matches at most one row (`no_file_belongs_to_two_rows`), so the importer'
 2. Add a sample file to `v2-fixtures/home/` in the format v2 writes it, or give `no_fixture` and say why.
 3. `cargo test -p faustian-v2home`.
 
-## Open
+## Carried-over settings
 
-`cfg-unmapped`: `faustian.voice.enabled`, `faustian.chats.closeHandedOver` and `faustian.chats.flatList` are contributed by v2's `package.json` but are not in the plan's settings mapping. The row says `undecided` until the owner decides what Preview does with them.
+`cfg-carried-over`: `faustian.voice.enabled`, `faustian.chats.closeHandedOver` and `faustian.chats.flatList` are contributed by v2's `package.json` but are not in the plan's settings mapping. The owner decided they carry over to v3 with the same meaning, so the row is `copy` at Preview and `adopt` at P4.
