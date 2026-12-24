@@ -1,0 +1,78 @@
+runner: windows-2025 (Windows X64)
+commit: 6f9af1b4d7dc845d8dca984712ecf7c80fa1b6bf
+rustc 1.100.1 (20ddd0171 2026-11-25)
+running 27 tests
+test undo_tests::a_snapshot_keeps_its_own_undo_state ... ok
+test undo_tests::a_transaction_groups_edits_and_is_named_by_its_first_operation ... ok
+test undo_tests::an_edit_by_someone_else_inside_a_transaction_panics - should panic ... ok
+test undo_tests::an_undo_by_review_and_the_users_own_undo_do_not_fight ... ok
+test undo_tests::anchors_on_rejected_text_keep_their_place ... ok
+test undo_tests::apply_refuses_a_range_inside_a_character ... ok
+test undo_tests::apply_refuses_an_edit_that_only_covers_deleted_text ... ok
+test undo_tests::apply_refuses_an_id_that_skips_ahead ... ok
+test undo_tests::apply_refuses_an_undo_that_does_not_fit ... ok
+test undo_tests::cascade_is_transitive_and_skips_the_users_edits ... ok
+test undo_tests::k14_the_users_undo_never_touches_an_agents_edit ... ok
+test undo_tests::a_keystroke_with_100_cursors_is_one_undo_step ... ok
+test undo_tests::k15_the_users_undo_goes_ahead_under_an_agents_edit ... ok
+test undo_tests::k3_rejecting_a_hunk_keeps_what_the_user_typed_inside_it ... ok
+test undo_tests::k5_cascade_rejects_both_and_reports_the_later_one ... ok
+test undo_tests::k4_rejecting_a_hunk_the_user_deleted_brings_the_original_back ... ok
+test undo_tests::k5_keep_later_leaves_a_fully_rewritten_hunk_alone ... ok
+test undo_tests::k5_keep_later_takes_what_is_left_of_a_partly_rewritten_hunk ... ok
+test undo_tests::k5_refuse_reports_the_later_agent_and_changes_nothing ... ok
+test undo_tests::text_put_inside_an_agents_text_depends_on_it ... ok
+test undo_tests::large_text_moves_in_and_out_whole ... ok
+test undo_tests::try_resolve_is_the_safe_way_for_anchors_from_outside ... ok
+test undo_tests::undo_arguments_are_checked_and_repeats_are_no_ops ... ok
+outcomes over 200 histories: Seen { refused: 151, undone: 781, cascaded: 181, kept: 62, redone: 391, user_undone: 313, user_redone: 53 }
+test undo_tests::the_random_histories_reach_every_outcome ... ok
+test undo_tests::undoing_one_authors_ops_never_changes_text_inserted_by_another ... ok
+test undo_tests::undo_then_redo_returns_the_same_text ... ok
+test undo_tests::histories_with_undo_match_the_model ... ok
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 28.16s
+running 10 tests
+test merge_tests::an_undo_since_the_base_overlaps ... ok
+test merge_tests::hunks_of_one_write_are_judged_one_by_one ... ok
+test merge_tests::a_pure_insertion_overlaps_text_at_its_point_and_a_rewritten_stretch ... ok
+test merge_tests::malformed_calls_are_refused_without_a_change ... ok
+test merge_tests::k2_an_agent_write_over_the_users_edit_is_held ... ok
+test merge_tests::k1_an_agent_write_away_from_the_users_edit_is_merged ... ok
+test merge_tests::only_changes_by_others_that_are_still_there_overlap ... ok
+test merge_tests::text_at_an_edge_overlaps_only_on_a_row_of_the_range ... ok
+test merge_tests::edits_are_held_exactly_when_they_overlap_the_users_unsaved_text ... ok
+test merge_tests::on_a_clean_buffer_the_diff_gives_the_new_text_exactly ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 2.07s
+running 3 tests
+test tests::hunks_are_whole_lines_with_their_endings ... ok
+test tests::a_missing_final_newline_is_part_of_the_last_line ... ok
+test tests::hunks_rebuild_the_new_text ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+running 9 tests
+test hunk_ids_match_the_golden_file ... ok
+test a_hunk_the_disk_changed_under_cannot_be_decided ... ok
+test rejecting_every_hunk_of_a_change_set_gives_back_its_before_text ... ok
+test a_damaged_or_foreign_ledger_is_refused_not_guessed_at ... ok
+test a_hunk_under_a_later_hunk_is_refused_cascaded_or_kept ... ok
+test rejecting_hunk_2_of_change_set_3_gives_the_expected_bytes ... ok
+test replay_equals_the_disk_text ... ok
+test the_replay_binary_works_without_app_or_hub ... ok
+test replay_and_rejects_agree_with_the_chain ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+01jg7k00000000000000000001:0:0 pending -5..5 +5..6 ef2e0d46c521ed98
+01jg7k00000000000000000001:0:1 pending -21..21 +22..23 264168cfc0c89618
+01jg7k00000000000000000002:0:0 pending -9..10 +9..10 03e7dc333724099a
+01jg7k00000000000000000002:0:1 pending -29..29 +29..33 12ca5c1c2554a176
+01jg7k00000000000000000003:0:0 pending -0..0 +0..2 7ce9ff50a5cde02a
+01jg7k00000000000000000003:0:1 pending -22..23 +24..25 2d89eaa85de02468
+01jg7k00000000000000000003:0:2 pending -27..28 +29..33 946243f8dfcf4546
+{"by":{"client":"replay","kind":"cli"},"contentHash":"2d89eaa85de02468","hunk":"01jg7k00000000000000000003:0:1","mode":"refuse","state":"rejected","type":"hunk.decided","v":1}
+running 2 tests
+corpus: 101 entries, 27378 bytes
+test the_checked_in_corpus_passes ... ok
+test made_up_inputs_pass ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.10s

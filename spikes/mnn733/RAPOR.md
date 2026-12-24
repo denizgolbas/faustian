@@ -15,8 +15,8 @@ de kapsar.
 |---|---|
 | ED-S4-05: proptest: A yazarının işlemlerini geri almak B'nin eklediği metni hiç değiştirmez; geri al + yinele aynı metni verir. K3, K4, K5 birim testleri Refuse/Cascade/KeepLater ile beklenen baytları verir | **Karşılandı.** Özellik başına 10.000 durum, sürüm derlemesi: CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil. macOS CI'da hiç koşmadı (§6) |
 | ED-S4-10: 10 T-0.3 karşılandı (model testi + bir fuzz hedefi var). 10 dakikalık fuzz koşusunda çökme yok. Corpus depoda, PR hattı 60 sn koşar | **Bu maddeye düşen kısmı karşılandı; kutu işaretlenmedi.** T-0.3'ün "04 §8 listesinin sayıları" yarısı ED-S4-11'in (jb9f44) işi ve yok. Model testi ve hedef var. 10 dakika iki yerde koşuldu, ikisinde de çökme yok: CI Ubuntu (son baş `6b90d72`'de 51.973 koşu) ve yerel macOS arm64 (445.559 koşu). Corpus depoda (88 girdi). PR hattı her push/PR'da 60 sn koşuyor (§6) |
-| ED-S4-06: K1 (birleşti) ve K2 (tutuldu, `HeldEdit` olarak bildirildi) birim testleri. proptest: temiz tamponda `apply_at(S, diff(S, D))` tam D'yi verir | **Yerelde yeşil** (macOS arm64, sürüm, 10.000 durum). CI sonucu §10'da |
-| ED-S4-12: Yeniden oynatma disk metnine eşit. 3. değişiklik setinin 2. hunk'ını reddetmek beklenen baytları verir. Hunk kimlikleri macOS, Windows ve Linux'ta altın dosyayla aynı | **Yerelde yeşil** (macOS arm64). Windows ve Linux için CI sonucu §10'da |
+| ED-S4-06: K1 (birleşti) ve K2 (tutuldu, `HeldEdit` olarak bildirildi) birim testleri. proptest: temiz tamponda `apply_at(S, diff(S, D))` tam D'yi verir | **Karşılandı.** K1, K2 ve temiz tampon özelliği (10.000 durum, sürüm): CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil (§10) |
+| ED-S4-12: Yeniden oynatma disk metnine eşit. 3. değişiklik setinin 2. hunk'ını reddetmek beklenen baytları verir. Hunk kimlikleri macOS, Windows ve Linux'ta altın dosyayla aynı | **Karşılandı.** Üç ölçüt de CI'da Ubuntu ve Windows'ta, yerelde macOS arm64'te yeşil; hunk kimlikleri üç sistemde altın dosyayla bayt bayt aynı. macOS CI'da koşmadı, yereldeki koşu altın dosyanın üretildiği makinedir (§10) |
 
 T-0.3'ün ikinci yarısı ("04 §8 listesinin sayıları") bu maddenin işi değil: ED-S4-11 (jb9f44).
 
@@ -447,4 +447,37 @@ Yok. `kod_text`'e yalnız eklendi: `Buffer::apply_at`, `OverlapPolicy`, `MergeOu
 
 ## 10. PR 2 koşuları
 
-(PR açılınca doldurulacak.)
+Baş `e70f147` (#146 birleştikten sonra `v3`'e yeniden tabanlanmış; `v3`'te artık dolu `kod_select` de var). Hepsi
+GitHub'ın ücretsiz koşucuları. PR koşuları başın `v3` ile birleşimini, elle başlatılan koşu başın kendisini dener.
+
+| Koşu | Ne | Ubuntu 24.04 (x86_64) | Windows 2025 (x86_64) | macOS 15 (arm64) |
+|---|---|---|---|---|
+| [51674284017](https://github.com/denizgolbas/faustian/actions/runs/51674284017) (`s4-kod-undo`, PR) | `apply_at` testleri, sürüm ×25 (10 test; temiz tampon 10.000, tutma kuralı 25.000 durum) | yeşil, 1,6 sn | yeşil, 2,1 sn | **koşmadı** (iş kuyrukta) |
+| aynı | Geri alma testleri, sürüm ×25 (27 test) | yeşil, 24,0 sn | yeşil, 28,2 sn | koşmadı |
+| aynı | `kod_diff` (3 test) ve `kod_review` (9 test; biri `replay` ikilisini alt süreç olarak koşar) | yeşil | yeşil | koşmadı |
+| aynı | Başsız `replay`: `list` = `golden/hunks.txt`, `text` = diskteki dosya, `reject …03:0:1` = `golden/reject-cs3-hunk2.rs` (`cmp`, bayt bayt) | aynı | aynı | koşmadı |
+| aynı | Corpus (101 girdi) + 75.000 uydurma girdi, kararlı Rust | yeşil | yeşil | koşmadı |
+| aynı | Fuzz alanının `cargo deny`'si, kilit denetimi, fuzz 60 sn (`apply_at` dahil) | **çökme yok**, 5.155 koşu, 1.031 yeni girdi | — | — |
+| [51674278715](https://github.com/denizgolbas/faustian/actions/runs/51674278715) (`s4-kod-undo`, elle, `seconds=600`) | Fuzz 10 dakika (`apply_at` dahil) | **çökme yok**, 40.010 koşu, 1.887 yeni girdi | — | — |
+| [51674284078](https://github.com/denizgolbas/faustian/actions/runs/51674284078) (`s4-kod`) | Çalışma alanının tamamı (`kod_select` dahil): derleme, testler, fmt, clippy, cargo-deny, gpui denetimi | yeşil | yeşil | koşmadı (kuyrukta) |
+| [51674284016](https://github.com/denizgolbas/faustian/actions/runs/51674284016) (`s4-kod-text`) | Bütün `kod_text` testleri sürümde ×20 | yeşil | yeşil | koşmadı (kuyrukta) |
+| 51674284022 (`kod_select`'in iş akışı, #145'ten) | `kod_select` testleri, kendi fuzz'ı ve komut sayımı | yeşil | yeşil | — |
+
+İki koşucunun bastığı hunk listesi aynıdır ve altın dosyayla aynıdır (7 satır; `logs/ci-51674284017-e70f147/`).
+Ham özetler: `logs/ci-51674284017-e70f147/`, `logs/ci-51674278715-e70f147/`.
+
+Yerel (Apple M5, macOS arm64, sürüm derlemesi; `logs/local-apply-at-replay-release.txt`): `apply_at` testleri ×25,
+`kod_diff` ve `kod_review` testleri yeşil; `replay … list` altın dosyayı bu makinede üretti. Yeniden tabandan sonra
+yerelde çalışma alanının tamamında fmt, clippy, iki `cargo deny`, gpui denetimi ve `cargo test --workspace` (hata
+ayıklama) yeşil. Fuzz (`apply_at` dahil) yerelde 5 dakika koşuldu, çökme yok (140.317 koşu); 10 dakikalık yerel koşu
+bu gövdeyle yapılmadı, 10 dakika CI'dakidir.
+
+- **macOS CI'da koşmadı**; macOS işleri bu satır yazılırken kuyruktaydı. Hunk kimliklerinin "üç işletim sisteminde"
+  tutması şuna dayanır: Linux ve Windows CI koşucuları, macOS için bu makinedeki yerel koşu. Referans makine yok
+  (sahip kararı); macOS'ta bağımsız ikinci bir makinede doğrulanmadı.
+- "10.000 durum" iş akışındaki `KOD_TEXT_CASES_X=25` × 400'den (tutma kuralı için × 1.000'den) gelir; günlükler durum
+  sayısını basmaz.
+- Önceki başların koşuları (`1dd350e`, `ba96fe8`, `b430add`, `9b22b8c`) yeniden tabanlama ve push'larla iptal oldu
+  ya da yerini bu başa bıraktı; `b430add`'de Linux ve Windows işleri de yeşildi (fuzz 60 sn: 5.236 koşu). Sayılar
+  yukarıda yalnız son baştan alındı.
+- Mutasyon günlüğü (16/16) depoda: `logs/local-mutations-apply-at-replay.txt`.
