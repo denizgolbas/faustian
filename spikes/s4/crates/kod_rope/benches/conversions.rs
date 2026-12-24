@@ -103,7 +103,7 @@ fn main() {
         "line_len",
         "offset_to_point (64 KB window)",
         "point_to_offset (64 KB window)",
-        "replace (insert 1 byte)",
+        "replace (insert or delete 1 byte)",
         "naive String scan: offset_to_point",
     ];
     let mut rows: Vec<Row> = names
@@ -168,16 +168,18 @@ fn main() {
             time(&local, |o| rope.offset_to_point(o)),
             time(&local_points, |p| rope.point_to_offset(p)),
             {
-                // Each round edits its own O(1) clone; inserts land at random boundaries.
+                // Each round edits its own O(1) clone. Insert "x" at a random char boundary and
+                // delete it again, so the text (and every precomputed offset) stays valid.
                 let rounds = (0..ROUNDS)
                     .map(|_| {
                         let mut r = rope.clone();
                         let start = Instant::now();
                         for &o in &edits {
                             r.replace(o..o, "x");
+                            r.replace(o..o + 1, "");
                         }
                         black_box(&r);
-                        start.elapsed().as_nanos() as f64 / edits.len() as f64
+                        start.elapsed().as_nanos() as f64 / (2 * edits.len()) as f64
                     })
                     .collect();
                 median(rounds)
