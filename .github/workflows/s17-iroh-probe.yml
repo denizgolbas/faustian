@@ -1,0 +1,93 @@
+# S17 spike (q2xhk8): iroh path probe across real networks.
+# Each probe job is a separate VM behind its own NAT. Jobs dial each other
+# (and two local nodes, if running) through n0's free public relays.
+name: s17-iroh-probe
+
+on:
+  push:
+    branches: [item/q2xhk8]
+    paths:
+      - crates/faustian-net/**
+      - spikes/q2xhk8/probe-node.sh
+      - .github/workflows/s17-iroh-probe.yml
+  workflow_dispatch:
+
+concurrency: s17-iroh-probe
+
+env:
+  NODES: "u1 u2 u3 arm w1 w2 mac dock"
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/faustian-net
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/faustian-net
+      - if: matrix.os == 'ubuntu-22.04'
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - run: cargo build --profile probe --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}
+          path: |
+            crates/faustian-net/target/probe/faustian-net
+            crates/faustian-net/target/probe/faustian-net.exe
+          if-no-files-found: error
+
+  probe:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { node: u1, os: ubuntu-24.04, bin: ubuntu-22.04, handover: mac, relay: u2 }
+          - { node: u2, os: ubuntu-24.04, bin: ubuntu-22.04, handover: arm, relay: "" }
+          - { node: u3, os: ubuntu-22.04, bin: ubuntu-22.04, handover: w1, relay: "" }
+          - { node: arm, os: ubuntu-24.04-arm, bin: ubuntu-24.04-arm, handover: u3, relay: "" }
+          - { node: w1, os: windows-2025, bin: windows-2025, handover: "", relay: "" }
+          - { node: w2, os: windows-2022, bin: windows-2025, handover: "", relay: "" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: spikes/q2xhk8
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-${{ matrix.bin }}
+          path: bin
+      - name: probe
+        env:
+          HANDOVER_TO: ${{ matrix.handover }}
+          RELAY_TO: ${{ matrix.relay }}
+        run: |
+          chmod +x bin/* || true
+          BIN=$(ls bin/faustian-net* | head -1)
+          spikes/q2xhk8/probe-node.sh "$PWD/$BIN" "s17-${GITHUB_SHA::8}" "${{ matrix.node }}" $NODES
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ matrix.node }}
+          path: |
+            results.jsonl
+            listen.log
+            listen.id
