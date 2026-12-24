@@ -5,6 +5,7 @@
 surum: 1
 v2_kaynak: "v2.0.0-beta.21 + main (beta.22 adayı) + açık PR #103 #108 #109 #110 #111 + birleşmiş #77 #107"
 denetim_tarihi: "2026-12-24"
+# cli: editörsüz karşılığı (plan/13 editörsüz kararı); cli_durum: var | yeni-madde <id> | istisna (gerekçe cli alanında).
 satirlar:
   - id: SOH-01
     alan: "Sohbet"
@@ -14,6 +15,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: session-exit, stub-agent (faustiand'a karşı)"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian start --tool <araç> --account <hesap>"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-02
     alan: "Sohbet"
@@ -23,6 +26,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: phone-ask, cli"
     tur4_bulgu: var
+    cli: "faustian allow / deny <sohbet>; faustian perm list"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-03
     alan: "Sohbet"
@@ -32,6 +37,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü (sahte ajan senaryosu)"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian send <sohbet> --now (çalışan tura katıl)"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-04
     alan: "Sohbet"
@@ -41,6 +48,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian chat mcp-refresh <sohbet>"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-05
     alan: "Sohbet"
@@ -50,6 +59,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü (E2E bırakma)"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian send <sohbet> --file <yol> (kopya .faustian/attachments)"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-06
     alan: "Sohbet"
@@ -59,6 +70,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian send --file x.heic → JPEG'e çevrilir (macOS)"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-07
     alan: "Sohbet"
@@ -68,6 +81,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "İSTİSNA: terminal bağlantıları terminalin kendisi açar; TUI'de 'aç' tarayıcıya gönderir"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: SOH-08
     alan: "Sohbet"
@@ -77,6 +92,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-clipboard"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: pano terminalin işi; `faustian chat show --raw | pbcopy` yolu yazılı"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: SOH-09
     alan: "Sohbet"
@@ -86,6 +103,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü (sahte ajan)"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian follow: 'sıkıştırılıyor' olayı satır olarak (event.state)"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-10
     alan: "Sohbet"
@@ -95,6 +114,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian chat show --subagents; follow'da alt ajan satırları"
+    cli_durum: "yeni-madde j2czny"
     durum: kirmizi
   - id: SOH-11
     alan: "Sohbet"
@@ -104,6 +125,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: sleep"
     tur4_bulgu: var
+    cli: "faustian chat wake <sohbet>; limit chats.sleepAfterMinutes"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-12
     alan: "Sohbet"
@@ -113,6 +136,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü (E2E)"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: sekme ve taslak penceredeki görünüme ait; TUI taslağı kendisi saklar"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: SOH-13
     alan: "Sohbet"
@@ -122,6 +147,8 @@ satirlar:
     faz: P1
     denetim: "HUB-27 testi"
     tur4_bulgu: var
+    cli: "faustian chat handover <sohbet> --account <hesap> --from summary|transcript"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-14
     alan: "Sohbet"
@@ -131,6 +158,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: handover-close"
     tur4_bulgu: var
+    cli: "faustian chat handover (eski sohbet kapanır)"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-15
     alan: "Sohbet"
@@ -140,6 +169,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: chat-tree"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian chats --tree / --flat; TUI sol listesi"
+    cli_durum: "yeni-madde j2czny"
     durum: kirmizi
   - id: SOH-16
     alan: "Sohbet"
@@ -149,6 +180,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: chat-outcome"
     tur4_bulgu: var
+    cli: "faustian chats --json state: children|interrupted|limit|done; faustian chat continue"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-17
     alan: "Sohbet"
@@ -158,6 +191,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: remote-paging"
     tur4_bulgu: var
+    cli: "faustian chat show --tail N --page; follow seq ile"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-18
     alan: "Sohbet"
@@ -167,6 +202,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli"
     tur4_bulgu: var
+    cli: "faustian option set <sohbet> model|effort|mode|auto-approve"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-19
     alan: "Sohbet"
@@ -176,6 +213,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: tool-output, ghost-tabs, shell-leftovers"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian close <sohbet> (çalışıyorsa --force ister)"
+    cli_durum: "var"
     durum: kirmizi
   - id: SOH-20
     alan: "Sohbet"
@@ -185,6 +224,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian history [--account --folder --since]; faustian chat continue <eski>"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-21
     alan: "Sohbet"
@@ -194,6 +235,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian chat search <metin>; TUI'de / ile arama"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SOH-22
     alan: "Sohbet"
@@ -203,6 +246,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-notes"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian notes list/show/edit/search"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: HES-01
     alan: "Ajanlar/hesaplar"
@@ -212,6 +257,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü + v2-test: report-groups"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian account list/add/remove; faustian usage"
+    cli_durum: "var"
     durum: kirmizi
   - id: HES-02
     alan: "Ajanlar/hesaplar"
@@ -221,6 +268,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian account refresh <hesap> (arka planda da)"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: HES-03
     alan: "Ajanlar/hesaplar"
@@ -230,6 +279,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: report-groups, mcp-agents"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian account group <hesap> <grup>"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: HES-04
     alan: "Ajanlar/hesaplar"
@@ -239,6 +290,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: zero-balance, deepseek"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian account list --json balance; faustian usage"
+    cli_durum: "var"
     durum: kirmizi
   - id: HES-05
     alan: "Ajanlar/hesaplar"
@@ -248,6 +301,8 @@ satirlar:
     faz: P1
     denetim: "start-options testi"
     tur4_bulgu: var
+    cli: "faustian account default-model <hesap> <model>"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: HES-06
     alan: "Ajanlar/hesaplar"
@@ -257,6 +312,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian account add <araç> --device-code | --link (ekransız)"
+    cli_durum: "yeni-madde 90xbrh"
     durum: kirmizi
   - id: HES-07
     alan: "Ajanlar/hesaplar"
@@ -266,6 +323,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian mcp login <sunucu> --account <hesap> --device-code"
+    cli_durum: "yeni-madde 90xbrh"
     durum: kirmizi
   - id: HES-08
     alan: "Ajanlar/hesaplar"
@@ -275,6 +334,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: opencode-signin"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian tools install [araç]; faustian account check <hesap>"
+    cli_durum: "yeni-madde 90xbrh"
     durum: kirmizi
   - id: HES-09
     alan: "Ajanlar/hesaplar"
@@ -284,6 +345,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: vendors"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: logo görseldir; CLI ve TUI araç/model sahibini adıyla yazar"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: HES-10
     alan: "Ajanlar/hesaplar"
@@ -293,6 +356,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: report-groups"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian report --accounts … --days N --pdf|--xlsx <dosya>"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: HES-11
     alan: "Ajanlar/hesaplar"
@@ -302,6 +367,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian usage --by model|day --json"
+    cli_durum: "var"
     durum: kirmizi
   - id: HES-12
     alan: "Ajanlar/hesaplar"
@@ -311,6 +378,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian names style <stil>; faustian names custom <dosya>"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: HES-13
     alan: "Ajanlar/hesaplar"
@@ -320,6 +389,8 @@ satirlar:
     faz: P1
     denetim: "start-options testi"
     tur4_bulgu: var
+    cli: "faustian start --model --effort --mode; faustian option set"
+    cli_durum: "var"
     durum: kirmizi
   - id: HES-14
     alan: "Ajanlar/hesaplar"
@@ -329,6 +400,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-ajanlar, shell-panels"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian board (Pano: bekleyen, çalışan, boşta); TUI ana ekranı"
+    cli_durum: "yeni-madde j2czny"
     durum: kirmizi
   - id: HES-15
     alan: "Ajanlar/hesaplar"
@@ -338,6 +411,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü (E2E)"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian status (çalışan ve bekleyen sayısı)"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRJ-01
     alan: "Projeler/işler"
@@ -347,6 +422,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: workitems, workitems-hub"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian project list/new; faustian item start/accept/reopen"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRJ-02
     alan: "Projeler/işler"
@@ -356,6 +433,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: workitems, shell-projeler"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian item plan/breakdown/add/move/flags/blocked-by/status/copy-id"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: PRJ-03
     alan: "Projeler/işler"
@@ -365,6 +444,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-projeler"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian review queue; faustian item ask-reviewer <id>"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: PRJ-04
     alan: "Projeler/işler"
@@ -374,6 +455,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: workitems-agents"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian project new (ajanın açtığı proje bildirimi `faustian events`'te)"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRJ-05
     alan: "Projeler/işler"
@@ -383,6 +466,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: workitems-agents"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian limit set projects.agentsMayClaim …"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRJ-06
     alan: "Projeler/işler"
@@ -392,6 +477,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: workitems-close"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian limit set projects.closeFinishedChats …; faustian item chat <id>"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: PRJ-07
     alan: "Projeler/işler"
@@ -401,6 +488,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-leftovers"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian project remove <proje>"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: JOB-01
     alan: "Projeler/işler"
@@ -410,6 +499,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: jobs"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian job new/edit/run/pause/resume/delete"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: JOB-02
     alan: "Projeler/işler"
@@ -419,6 +510,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: jobs-schedule"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian job schedule <iş> \"<zaman>\" --tz"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: JOB-03
     alan: "Projeler/işler"
@@ -428,6 +521,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: jobs-hub"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian job allow <iş> <kural>; faustian runs --needs-you"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: JOB-04
     alan: "Projeler/işler"
@@ -437,6 +532,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: jobs"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian job limits <iş> …"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: JOB-05
     alan: "Projeler/işler"
@@ -446,6 +543,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: jobs-runview"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian runs; faustian run show/follow/cancel/continue; faustian chat save-as-job"
+    cli_durum: "var"
     durum: kirmizi
   - id: JOB-06
     alan: "Projeler/işler"
@@ -455,6 +554,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: phone-jobs"
     tur4_bulgu: var
+    cli: "(telefon özelliği) CLI: faustian runs --needs-you"
+    cli_durum: "var"
     durum: kirmizi
   - id: JOB-07
     alan: "Projeler/işler"
@@ -464,6 +565,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: msstore"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian job list (güncelleme sonrası); servis zaten editörsüz"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-01
     alan: "Hub/Link/MCP"
@@ -473,6 +576,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: link-hub"
     tur4_bulgu: var
+    cli: "faustian hub status/restart; faustian service install"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-02
     alan: "Hub/Link/MCP"
@@ -482,6 +587,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-agents"
     tur4_bulgu: var
+    cli: "faustian send / wait (ajan gibi); faustian mcp"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-03
     alan: "Hub/Link/MCP"
@@ -491,6 +598,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-server"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian call <op> (her MCP aracının CLI karşılığı)"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-04
     alan: "Hub/Link/MCP"
@@ -500,6 +609,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-same-work"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set mcp.sameWorkFree …"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-05
     alan: "Hub/Link/MCP"
@@ -509,6 +620,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-agents, phone-ask"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian perm list --asks; faustian allow/deny <soru>"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-06
     alan: "Hub/Link/MCP"
@@ -518,6 +631,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-server"
     tur4_bulgu: var
+    cli: "faustian mcp clients add/list/remove"
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-07
     alan: "Hub/Link/MCP"
@@ -527,6 +642,8 @@ satirlar:
     faz: P1
     denetim: "mcp-proxy testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian mcp (ince boru) "
+    cli_durum: "var"
     durum: kirmizi
   - id: HUB-08
     alan: "Hub/Link/MCP"
@@ -536,6 +653,8 @@ satirlar:
     faz: P1
     denetim: "altın test (op tablosu)"
     tur4_bulgu: var
+    cli: "faustian schema"
+    cli_durum: "var"
     durum: kirmizi
   - id: LNK-01
     alan: "Hub/Link/MCP"
@@ -545,6 +664,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: machines, machines-cli"
     tur4_bulgu: var
+    cli: "faustian machine accept / add"
+    cli_durum: "var"
     durum: kirmizi
   - id: LNK-02
     alan: "Hub/Link/MCP"
@@ -554,6 +675,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: machines-ui, computers-tree"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian machine grant/rename/keep/reconnect/unpair/start-there"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: LNK-03
     alan: "Hub/Link/MCP"
@@ -563,6 +686,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: machines-hub"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian chats --machine X; faustian send Masa:Temel …"
+    cli_durum: "var"
     durum: kirmizi
   - id: LNK-04
     alan: "Hub/Link/MCP"
@@ -572,6 +697,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: machines-agents, remote-crypto"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian machine grants <bilgisayar>"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: LNK-05
     alan: "Hub/Link/MCP"
@@ -581,6 +708,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: machines"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian machine keep on|off; faustian limit set machines.expiryHours"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: LNK-06
     alan: "Hub/Link/MCP"
@@ -590,6 +719,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: computers-tree"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian chats --all-machines --machine"
+    cli_durum: "var"
     durum: kirmizi
   - id: LNK-07
     alan: "Hub/Link/MCP"
@@ -599,6 +730,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: machines"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian limit set machines.* …"
+    cli_durum: "var"
     durum: kirmizi
   - id: LNK-08
     alan: "Hub/Link/MCP"
@@ -608,6 +741,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: pair-leftovers, remove-phone"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian phone list/revoke; faustian machine unpair"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-01
     alan: "CLI"
@@ -617,6 +752,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli"
     tur4_bulgu: var
+    cli: "faustian chats/follow/send/allow/start/stop/answer"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-02
     alan: "CLI"
@@ -626,6 +763,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: machines-cli"
     tur4_bulgu: var
+    cli: "faustian machines; --all-machines; --machine"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-03
     alan: "CLI"
@@ -635,6 +774,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli-audit"
     tur4_bulgu: var
+    cli: "faustian usage/items/devices/close/reveal"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-04
     alan: "CLI"
@@ -644,6 +785,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli"
     tur4_bulgu: var
+    cli: "faustian job run; jobs; runs; run"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-05
     alan: "CLI"
@@ -653,6 +796,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli"
     tur4_bulgu: var
+    cli: "faustian option show/set; auto-approve"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-06
     alan: "CLI"
@@ -662,6 +807,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli-audit"
     tur4_bulgu: var
+    cli: "faustian project list/new; item add/status"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-07
     alan: "CLI"
@@ -671,6 +818,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli-audit"
     tur4_bulgu: var
+    cli: "faustian device screenshot"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-08
     alan: "CLI"
@@ -680,6 +829,8 @@ satirlar:
     faz: CLI
     denetim: "v2-test: cli"
     tur4_bulgu: var
+    cli: "faustian events"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-09
     alan: "CLI"
@@ -689,6 +840,8 @@ satirlar:
     faz: CLI
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "curl … | sh; faustian service install"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-10
     alan: "CLI"
@@ -698,6 +851,8 @@ satirlar:
     faz: P1
     denetim: "start-options testi"
     tur4_bulgu: var
+    cli: "faustian start --model --effort --mode"
+    cli_durum: "var"
     durum: kirmizi
   - id: CLI-11
     alan: "CLI"
@@ -707,6 +862,8 @@ satirlar:
     faz: CLI
     denetim: "CLI altın testleri"
     tur4_bulgu: var
+    cli: "--json, çıkış kodları"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-01
     alan: "Telefon"
@@ -716,6 +873,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: pair-method"
     tur4_bulgu: var
+    cli: "faustian phone pair --route <yol> (terminalde QR)"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-02
     alan: "Telefon"
@@ -725,6 +884,8 @@ satirlar:
     faz: P3
     denetim: "maestro: 01-pair…05-files"
     tur4_bulgu: var
+    cli: "(telefon özelliği) CLI'de karşılığı chats/follow/allow"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-03
     alan: "Telefon"
@@ -734,6 +895,8 @@ satirlar:
     faz: P3
     denetim: "jest: usage"
     tur4_bulgu: var
+    cli: "(telefon özelliği) faustian usage"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-04
     alan: "Telefon"
@@ -743,6 +906,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: phone-ask"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian perm list --asks"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-05
     alan: "Telefon"
@@ -752,6 +917,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: phone-language"
     tur4_bulgu: var
+    cli: "İSTİSNA: telefonun dili telefonundur; CLI LANG'a uyar"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: TEL-06
     alan: "Telefon"
@@ -761,6 +928,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: phone-previews, phone-projects, phone-jobs, phone-open"
     tur4_bulgu: var
+    cli: "(telefon özelliği) CLI: preview list, project list, runs"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-07
     alan: "Telefon"
@@ -770,6 +939,8 @@ satirlar:
     faz: P3
     denetim: "maestro + jest"
     tur4_bulgu: var
+    cli: "İSTİSNA: Face ID ve telefon arayüzü yalnız telefonda"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: TEL-08
     alan: "Telefon"
@@ -779,6 +950,8 @@ satirlar:
     faz: P3
     denetim: "sahte bilgisayar --control ile simülatör testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: Live Activity ve widget yalnız iOS'ta"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: TEL-09
     alan: "Telefon"
@@ -788,6 +961,8 @@ satirlar:
     faz: P1
     denetim: "phone-resume testi + jest: reconnect"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian phone list --json (oturum, resume, yol)"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-10
     alan: "Telefon"
@@ -797,6 +972,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: remove-phone"
     tur4_bulgu: var
+    cli: "faustian phone revoke; faustian phone pair"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-11
     alan: "Telefon"
@@ -806,6 +983,8 @@ satirlar:
     faz: P3
     denetim: "uyumluluk matrisi"
     tur4_bulgu: var
+    cli: "faustian phone list --json api sürümü"
+    cli_durum: "var"
     durum: kirmizi
   - id: TEL-12
     alan: "Telefon"
@@ -815,6 +994,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: remote-flows"
     tur4_bulgu: var
+    cli: "faustian phone url (web sayfası adresi)"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-01
     alan: "Önizleme/tarayıcı/simülatör"
@@ -824,6 +1005,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-preview"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian preview list/open <dosya> (yol çıktısı ya da `faustian ui preview`)"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-02
     alan: "Önizleme/tarayıcı/simülatör"
@@ -833,6 +1016,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: html-preview"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian ui preview <dosya.html> (tarayıcıda)"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-03
     alan: "Önizleme/tarayıcı/simülatör"
@@ -842,6 +1027,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: agent-browser, preview-browser"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian browser open/read/screenshot --chat"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-04
     alan: "Önizleme/tarayıcı/simülatör"
@@ -851,6 +1038,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: devices, devices-live"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian device list/boot/screenshot/tap"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-05
     alan: "Önizleme/tarayıcı/simülatör"
@@ -860,6 +1049,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: devices-hub"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian device run <yapılandırma>/stop/reload/record"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: PRV-06
     alan: "Önizleme/tarayıcı/simülatör"
@@ -869,6 +1060,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: device-shims"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian limit set devices.* …"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-07
     alan: "Önizleme/tarayıcı/simülatör"
@@ -878,6 +1071,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: docker"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian docker ps/logs/inspect/rm/engine/clean/shell"
+    cli_durum: "var"
     durum: kirmizi
   - id: PRV-08
     alan: "Önizleme/tarayıcı/simülatör"
@@ -887,6 +1082,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian resources [--json]"
+    cli_durum: "yeni-madde z0a793"
     durum: kirmizi
   - id: KOD-01
     alan: "Kod/editör"
@@ -896,6 +1093,8 @@ satirlar:
     faz: P5
     denetim: "v3 editör testleri"
     tur4_bulgu: var
+    cli: "İSTİSNA: metin editörü penceredir; CLI `faustian open --wait` ile $EDITOR/Faustian açar"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: KOD-02
     alan: "Kod/editör"
@@ -905,6 +1104,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian changes list/show (ajan ve hesap adıyla)"
+    cli_durum: "var"
     durum: kirmizi
   - id: KOD-03
     alan: "Kod/editör"
@@ -914,6 +1115,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: shell-kod"
     tur4_bulgu: var
+    cli: "faustian changes ask <parça> \"…\"; faustian send"
+    cli_durum: "var"
     durum: kirmizi
   - id: KOD-04
     alan: "Kod/editör"
@@ -923,6 +1126,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: shell-kod, shell-reveals"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian reveal <yol>; git log/branch (terminalin kendi aracı) — İSTİSNA kısmı yazılı"
+    cli_durum: "var"
     durum: kirmizi
   - id: KOD-05
     alan: "Kod/editör"
@@ -932,6 +1137,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: shell-kod"
     tur4_bulgu: eksik-yeni-madde
+    cli: "İSTİSNA: Kod alanı yerleşimi penceredir; Docker/simülatör CLI komutları var"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: KOD-06
     alan: "Kod/editör"
@@ -941,6 +1148,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian diff; faustian changes diff"
+    cli_durum: "var"
     durum: kirmizi
   - id: KOD-07
     alan: "Kod/editör"
@@ -950,6 +1159,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "İSTİSNA: dosya ağacı ve arama terminalin araçlarıdır (ls, rg)"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: KOD-08
     alan: "Kod/editör"
@@ -959,6 +1170,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian term open/attach"
+    cli_durum: "var"
     durum: kirmizi
   - id: KOD-09
     alan: "Kod/editör"
@@ -968,6 +1181,8 @@ satirlar:
     faz: P3
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian check (başsız tanılar)"
+    cli_durum: "var"
     durum: kirmizi
   - id: KOD-10
     alan: "Kod/editör"
@@ -977,6 +1192,8 @@ satirlar:
     faz: P3
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian import vscode"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-01
     alan: "Güncelleme/yayın"
@@ -986,6 +1203,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: update-download"
     tur4_bulgu: var
+    cli: "faustian update status/check/channel"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-02
     alan: "Güncelleme/yayın"
@@ -995,6 +1214,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mac-update"
     tur4_bulgu: var
+    cli: "faustian update apply"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-03
     alan: "Güncelleme/yayın"
@@ -1004,6 +1225,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: update-download"
     tur4_bulgu: var
+    cli: "faustian update apply"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-04
     alan: "Güncelleme/yayın"
@@ -1013,6 +1236,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "İSTİSNA: imza ve noter yayın hattının işidir; `faustian doctor` imzayı denetler"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: GNC-05
     alan: "Güncelleme/yayın"
@@ -1022,6 +1247,8 @@ satirlar:
     faz: P1
     denetim: "kurulum duman testi"
     tur4_bulgu: var
+    cli: "install.ps1 | iex; winget"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-06
     alan: "Güncelleme/yayın"
@@ -1031,6 +1258,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: msstore"
     tur4_bulgu: var
+    cli: "İSTİSNA: Store paketi pencereli uygulamadır; Store sürümünde komut yerleşik"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: GNC-07
     alan: "Güncelleme/yayın"
@@ -1040,6 +1269,8 @@ satirlar:
     faz: P1
     denetim: "kurulum duman testi"
     tur4_bulgu: var
+    cli: "curl … | sh; deb/rpm"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-08
     alan: "Güncelleme/yayın"
@@ -1049,6 +1280,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian hub restart (çalışan ajanları sorar)"
+    cli_durum: "var"
     durum: kirmizi
   - id: GNC-09
     alan: "Güncelleme/yayın"
@@ -1058,6 +1291,8 @@ satirlar:
     faz: P3
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: site ve mağaza metinleri ürün değil"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: GNC-10
     alan: "Güncelleme/yayın"
@@ -1067,6 +1302,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian backup / restore <dosya>"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: GNC-11
     alan: "Güncelleme/yayın"
@@ -1076,6 +1313,8 @@ satirlar:
     faz: P4
     denetim: "T-4.2 kimlik devralma"
     tur4_bulgu: var
+    cli: "faustian doctor (devralınan veri denetimi)"
+    cli_durum: "var"
     durum: kirmizi
   - id: SES-01
     alan: "Ses"
@@ -1085,6 +1324,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: voice"
     tur4_bulgu: var
+    cli: "faustian voice on/off (yerel TTS)"
+    cli_durum: "var"
     durum: kirmizi
   - id: SES-02
     alan: "Ses"
@@ -1094,6 +1335,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: voice"
     tur4_bulgu: var
+    cli: "faustian voice listen (bas-konuş)"
+    cli_durum: "var"
     durum: kirmizi
   - id: SES-03
     alan: "Ses"
@@ -1103,6 +1346,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: voice"
     tur4_bulgu: var
+    cli: "faustian voice (aynı gramer)"
+    cli_durum: "var"
     durum: kirmizi
   - id: SES-04
     alan: "Ses"
@@ -1112,6 +1357,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: voice"
     tur4_bulgu: var
+    cli: "faustian voice allowlist"
+    cli_durum: "var"
     durum: kirmizi
   - id: SES-05
     alan: "Ses"
@@ -1121,6 +1368,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: voice"
     tur4_bulgu: var
+    cli: "faustian voice queue"
+    cli_durum: "var"
     durum: kirmizi
   - id: SES-06
     alan: "Ses"
@@ -1130,6 +1379,8 @@ satirlar:
     faz: P0
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: yardımcının imzası yayın hattının işi"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: BAG-01
     alan: "Bağlantı"
@@ -1139,6 +1390,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: lan-port"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian phone route <id> wifi"
+    cli_durum: "var"
     durum: kirmizi
   - id: BAG-02
     alan: "Bağlantı"
@@ -1148,6 +1401,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: tunnel-publish"
     tur4_bulgu: var
+    cli: "faustian phone route <id> cloudflare-quick"
+    cli_durum: "var"
     durum: kirmizi
   - id: BAG-03
     alan: "Bağlantı"
@@ -1157,6 +1412,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: tunnel-watch"
     tur4_bulgu: var
+    cli: "faustian phone list --json (tünel durumu)"
+    cli_durum: "var"
     durum: kirmizi
   - id: BAG-04
     alan: "Bağlantı"
@@ -1166,6 +1423,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian phone tunnel set-token; faustian limit set remote.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: BAG-05
     alan: "Bağlantı"
@@ -1175,6 +1434,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian phone list --json last_error"
+    cli_durum: "var"
     durum: kirmizi
   - id: BAG-06
     alan: "Bağlantı"
@@ -1184,6 +1445,8 @@ satirlar:
     faz: P3
     denetim: "v2-test: machines"
     tur4_bulgu: var
+    cli: "faustian machine add (meşgulde de)"
+    cli_durum: "var"
     durum: kirmizi
   - id: AYR-01
     alan: "Ayarlar/i18n"
@@ -1193,6 +1456,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-panels-audit"
     tur4_bulgu: var
+    cli: "faustian settings get/set"
+    cli_durum: "var"
     durum: kirmizi
   - id: AYR-02
     alan: "Ayarlar/i18n"
@@ -1202,6 +1467,8 @@ satirlar:
     faz: CLI
     denetim: "tablo testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian settings get/set (54 ayar)"
+    cli_durum: "var"
     durum: kirmizi
   - id: AYR-03
     alan: "Ayarlar/i18n"
@@ -1211,6 +1478,8 @@ satirlar:
     faz: P1
     denetim: "tablo testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian help (her komutun CLI karşılığı ya da yazılı istisnası)"
+    cli_durum: "var"
     durum: kirmizi
   - id: AYR-04
     alan: "Ayarlar/i18n"
@@ -1220,6 +1489,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "İSTİSNA: pencere kısayolları; TUI kendi tuşlarını `?` ile listeler"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: AYR-05
     alan: "Ayarlar/i18n"
@@ -1229,6 +1500,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell"
     tur4_bulgu: var
+    cli: "faustian --lang tr|en; LANG"
+    cli_durum: "var"
     durum: kirmizi
   - id: AYR-06
     alan: "Ayarlar/i18n"
@@ -1238,6 +1511,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-theme"
     tur4_bulgu: var
+    cli: "İSTİSNA: tema ve logo görseldir; TUI terminal renklerine uyar"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: AYR-07
     alan: "Ayarlar/i18n"
@@ -1247,6 +1522,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: shell-welcome"
     tur4_bulgu: eksik-yeni-madde
+    cli: "faustian setup (ilk kurulum rehberi, terminalde)"
+    cli_durum: "yeni-madde 90xbrh"
     durum: kirmizi
   - id: AYR-08
     alan: "Ayarlar/i18n"
@@ -1256,6 +1533,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian settings get crash.send"
+    cli_durum: "var"
     durum: kirmizi
   - id: ERS-01
     alan: "Erişilebilirlik"
@@ -1265,6 +1544,8 @@ satirlar:
     faz: P1
     denetim: "S2 + T-2.8"
     tur4_bulgu: var
+    cli: "İSTİSNA: ekran okuyucu terminal ile çalışır; TUI `--plain` kipi düz metin verir"
+    cli_durum: "yeni-madde j2czny"
     durum: kirmizi
   - id: ERS-02
     alan: "Erişilebilirlik"
@@ -1274,6 +1555,8 @@ satirlar:
     faz: P0
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "TUI tamamen klavyeyle"
+    cli_durum: "yeni-madde j2czny"
     durum: kirmizi
   - id: ERS-03
     alan: "Erişilebilirlik"
@@ -1283,6 +1566,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian --no-color; TUI yüksek karşıtlık"
+    cli_durum: "yeni-madde j2czny"
     durum: kirmizi
   - id: SEC-01
     alan: "Seçiciler"
@@ -1292,6 +1577,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: pair-method + madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian phone pair --route <yol>"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-02
     alan: "Seçiciler"
@@ -1301,6 +1588,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set remote.* ; faustian phone route"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-03
     alan: "Seçiciler"
@@ -1310,6 +1599,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-ajanlar + seçici tablo testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian start --tool --account"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-04
     alan: "Seçiciler"
@@ -1319,6 +1610,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: cli + seçici tablo testi"
     tur4_bulgu: var
+    cli: "faustian option set"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-05
     alan: "Seçiciler"
@@ -1328,6 +1621,8 @@ satirlar:
     faz: P1
     denetim: "start-options testi"
     tur4_bulgu: var
+    cli: "faustian start --model --effort --mode"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-06
     alan: "Seçiciler"
@@ -1337,6 +1632,8 @@ satirlar:
     faz: P1
     denetim: "start-options testi"
     tur4_bulgu: var
+    cli: "faustian account default-model"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SEC-07
     alan: "Seçiciler"
@@ -1346,6 +1643,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: report-groups"
     tur4_bulgu: var
+    cli: "faustian account group"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SEC-08
     alan: "Seçiciler"
@@ -1355,6 +1654,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: update-download + madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian update channel"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-09
     alan: "Seçiciler"
@@ -1364,6 +1665,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "İSTİSNA: terminalde bağlantıyı terminal açar"
+    cli_durum: "istisna"
     durum: kirmizi
   - id: SEC-10
     alan: "Seçiciler"
@@ -1373,6 +1676,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: agent-browser + madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian option set <sohbet> browser agent|preview"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-11
     alan: "Seçiciler"
@@ -1382,6 +1687,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian mcp login --open account|browser|none"
+    cli_durum: "yeni-madde 90xbrh"
     durum: kirmizi
   - id: SEC-12
     alan: "Seçiciler"
@@ -1391,6 +1698,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: docker"
     tur4_bulgu: var
+    cli: "faustian docker engine <motor>"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-13
     alan: "Seçiciler"
@@ -1400,6 +1709,8 @@ satirlar:
     faz: P2
     denetim: "madde ölçütü"
     tur4_bulgu: var
+    cli: "faustian names style"
+    cli_durum: "yeni-madde r88avc"
     durum: kirmizi
   - id: SEC-14
     alan: "Seçiciler"
@@ -1409,6 +1720,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: shell-preview"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian settings set autoPreview"
+    cli_durum: "var"
     durum: kirmizi
   - id: SEC-15
     alan: "Seçiciler"
@@ -1418,6 +1731,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: voice + madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian voice engine/voice/allowlist"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-01
     alan: "Limitler"
@@ -1427,6 +1742,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-agents + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit get/set agents.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-02
     alan: "Limitler"
@@ -1436,6 +1753,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: sleep + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set chats.sleepAfterMinutes"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-03
     alan: "Limitler"
@@ -1445,6 +1764,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: devices + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set devices.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-04
     alan: "Limitler"
@@ -1454,6 +1775,8 @@ satirlar:
     faz: P1
     denetim: "madde ölçütü"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set remote.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-05
     alan: "Limitler"
@@ -1463,6 +1786,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: machines + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set machines.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-06
     alan: "Limitler"
@@ -1472,6 +1797,8 @@ satirlar:
     faz: P2
     denetim: "v2-test: jobs + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set jobs.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-07
     alan: "Limitler"
@@ -1481,6 +1808,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: workitems-agents + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set projects.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-08
     alan: "Limitler"
@@ -1490,6 +1819,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: mcp-same-work + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set mcp.*"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-09
     alan: "Limitler"
@@ -1499,6 +1830,8 @@ satirlar:
     faz: P1
     denetim: "v2-test: cli + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian limit set cli.unattendedAutoApprove (kart ister)"
+    cli_durum: "var"
     durum: kirmizi
   - id: LIM-10
     alan: "Limitler"
@@ -1508,4 +1841,7 @@ satirlar:
     faz: P1
     denetim: "v2-test: update-download + limit kaydı testi"
     tur4_bulgu: kismi-olcut-eklendi
+    cli: "faustian update channel; faustian limit set updates.*"
+    cli_durum: "var"
     durum: kirmizi
+

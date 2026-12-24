@@ -9,8 +9,8 @@ blockedBy: [srgfc4, vymb19]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:39:44Z
-rev: 2
+updated: 2026-12-24T10:52:21Z
+rev: 3
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -32,7 +32,7 @@ Kapsadığı eşitlik satırları: JOB-01, JOB-02, JOB-03, JOB-04, JOB-05, JOB-0
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); faustiand yaşam döngüsü: kilit, hub.json, boşt… (vymb19)
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793)
 - Dalga: 23 (P2) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

@@ -9,8 +9,8 @@ blockedBy: [pekyk9, egt6g1]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:52:21Z
+rev: 3
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -35,7 +35,7 @@ Kaynak: üst madde (b5s5ej); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — CLI v2 eşliği I alt işleri
 - Önce bitmesi gerekenler: Kapı G0: yapıma geç / geçme (pekyk9); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
-- Bunu bekleyenler: Ajan · Başlatırken model, efor, kip; hesap baş… (tyoqxi); Kapı G1: iç kullanım tamam (w8cq5q); chat follow akışı: seq ile sürdürme, yeniden b… (s8svxg); Sohbet seçenekleri: mode/model/effort/auto-app… (79sv81) ve 4 madde daha
+- Bunu bekleyenler: Ayarlar: settings komutları ve hub'da settings… (415m81); Sohbet seçenekleri: mode/model/effort/auto-app… (79sv81); İç gözlem: whoami, doctor, events, call, schem… (ktn3hv); chat follow akışı: seq ile sürdürme, yeniden b… (s8svxg) ve 6 madde daha
 - Dalga: 13 (CLI) · süre: ~0,4 kişi-hafta (insan ölçeği) · **ajan ~10 saat** (aralık 4–21 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

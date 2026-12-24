@@ -9,8 +9,8 @@ blockedBy: [drtzqw, 6ywhky]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:24:03Z
-rev: 1
+updated: 2026-12-24T10:52:21Z
+rev: 2
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -32,7 +32,7 @@ Kapsadığı eşitlik satırları: SOH-20, SOH-21, SOH-22, GNC-10 (acceptance/v2
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw); Kabuk adası: sayfaların taşınması ve yeni tasa… (6ywhky)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); CLI v2 eşliği III-a: sohbet ve hesap komutları… (r88avc)
 - Dalga: 15 (P1) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

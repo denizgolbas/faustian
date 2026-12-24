@@ -427,3 +427,29 @@ Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md ve `acceptance/v2-parity.yaml`.
 | G4 | 154 gün | 165 gün |
 
 - G4 aralığı (iyimser–kötümser): 59–347 gün.
+
+**Tur 4d (editörsüz Faustian, yalnız CLI ile sunucu)**
+
+5 yeni taslak madde, hepsi CLI kolu `gwwwkc` altında:
+
+| Id | Madde | Model · kip | Hesap → gözden geçiren | Kapı |
+|---|---|---|---|---|
+| j2czny | TUI | Sonnet · auto | ravenboard → Opus @ altay-ea | G2 |
+| 90xbrh | Ekransız sunucu | Opus · acceptEdits | ravenboard → Fable @ altay-ea | G2 |
+| 6nq8bx | Docker ekransız kabul hattı | Sonnet · auto | retrocket → Opus @ ravenboard | G2 |
+| r88avc | CLI eşliği III-a | Sonnet · auto | ravenboard → Opus @ altay-ea | G1 |
+| z0a793 | CLI eşliği III-b | Sonnet · auto | ravenboard → Opus @ altay-ea | G2 |
+
+- 6 maddeye ölçüt eklendi: 5xfp0y, 460n92, ap8j9e, 2fv6gv, 73tcpn, wvzzye.
+- Sayılar:
+  - 268 madde: 237 iş maddesi (kapılar dahil), 31 kapsayıcı.
+  - Modeller: Sonnet 114, Opus 97, Fable 13, Haiku 8, DeepSeek 5.
+- Kritik yol değişti:
+  - Kişi-hafta ölçeğinde G4'e kadar 41,3 → 42,3; G1'e kadar 21,0 → 21,7.
+  - r88avc ve z0a793 artık kritik yolda.
+- Takvim (olası, 8 / 6 yazar):
+  - G1: 59 / 70 gün.
+  - G2: 99 / 111 gün.
+  - G4: 154 / 165 gün.
+  - G4 aralığı: 59–348 gün (iyimser–kötümser).
+  - Toplam ajan-saati: 2.628 / **7.319** / 18.106 (iyimser / olası / kötümser).

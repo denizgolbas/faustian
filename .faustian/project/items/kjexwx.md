@@ -9,8 +9,8 @@ blockedBy: [580fxe, mx7ft0, w8cq5q, kzejng]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:07:40Z
-rev: 2
+updated: 2026-12-24T10:52:21Z
+rev: 3
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (e5c8ag); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — faustian changes alt işleri
 - Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); ReviewStore: durumlar, kararlar, çakışmalar, ü… (mx7ft0); Kapı G1: iç kullanım tamam (w8cq5q); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); faustian diff, open --wait, proje maddesi komu… (hsshy9); faustian changes accept/reject/ask: dry-run, ç… (8q00hq); faustian changes record ve changes wait (CI) (6s5pts)
-- Dalga: 28 (CLI) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
+- Dalga: 28 (CLI) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

@@ -9,8 +9,8 @@ blockedBy: [w8cq5q, 6z0rqg, 460n92, nbhdjh, y92dkr]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:52:21Z
+rev: 5
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -36,7 +36,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Kapı G1: iç kullanım tamam (w8cq5q); Güncelleyici: imzalı akış, kanallar, sürdürüle… (6z0rqg); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Deneme S5: uygulama paketinde Node hub ve Rust… (nbhdjh); Deneme S8: imzalı yayın hattı (y92dkr)
-- Bunu bekleyenler: deb deposu, Store başvurusu ve v2 yuvaları lis… (4htd99); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); Kapı G2: kapalı beta tamam (dfcm3g)
+- Bunu bekleyenler: deb deposu, Store başvurusu ve v2 yuvaları lis… (4htd99); CLI dağıtımı ve olgunluk: Homebrew, winget, Tü… (5h9ca0); Kapı G2: kapalı beta tamam (dfcm3g); CLI · Ekransız sunucu kabul hattı: Docker'da t… (6nq8bx)
 - Dalga: 23 (CLI) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~36 saat** (aralık 13–91 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
@@ -45,3 +45,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [ ] REL-1.13: The server bundle is built and signed for 6 targets. `curl … install.sh | sh` and `irm … install.ps1 | iex` verify the signature, resume a cut download, and install without root. `faustian daemon run --ephemeral -- true` works after install on fresh VMs.
 - [ ] CLI-2.10: A tarball per arch (≤ 45 MB compressed) and a container image. `docker run … faustian daemon run` plus a stub scenario passes in CI. Signed like the app.
+- [ ] Pencere paketi olmadan yalnız `faustian` + `faustiand`: macOS (pkg/brew), Linux (deb, rpm, tar, `curl … | sh`) ve Windows (`install.ps1`, winget) için ayrı paket; kurulu paket pencere dosyası içermiyor (CI denetimi)

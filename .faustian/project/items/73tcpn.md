@@ -8,8 +8,8 @@ flags: [haiku]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:52:21Z
+rev: 5
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -39,3 +39,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 - [ ] Betik v2 PASS adlarını listeliyor
 - [ ] acceptance/v2-parity.yaml, 01 envanterindeki her özellik başlığı için en az bir satır içeriyor; şema denetimi yeşil
+- [ ] acceptance/v2-parity.yaml'daki her satırda `cli` alanı var: CLI biçimi ya da gerekçeli istisna; eksik alan CI'ı kırıyor

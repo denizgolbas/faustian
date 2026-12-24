@@ -9,8 +9,8 @@ blockedBy: [tcyt4n, kzc5wk, rvha2w, c3q7ew, pv5wsn]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:24:03Z
-rev: 8
+updated: 2026-12-24T10:52:21Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: plan
@@ -47,3 +47,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 - [ ] T-4.4: her adımda en az örnek kuralıyla çökmesiz ≥ %99,5; T3 raporu; açık P0 hata yok
 - [ ] T-4.1: sürüm adayında "her v2 özelliği hâlâ çalışıyor" raporu yeşil
 - [ ] Gerçek mağaza/TestFlight telefon sürümüyle 15 dakikalık elle denetim yapıldı
+- [ ] v2-parity CLI sütunu: her satırın CLI biçimi yeşil ya da sahip onaylı yazılı istisna; editörsüz uçtan uca hat ve Docker ekransız sunucu hattı yeşil

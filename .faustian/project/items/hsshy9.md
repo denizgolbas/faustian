@@ -9,8 +9,8 @@ blockedBy: [wvqdbr, kjexwx, 8q00hq, 6s5pts, w8cq5q, kzejng, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:07:40Z
-rev: 4
+updated: 2026-12-24T10:52:21Z
+rev: 5
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -38,8 +38,8 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); faustian changes list/show/watch (kjexwx); faustian changes accept/reject/ask: dry-run, ç… (8q00hq); faustian changes record ve changes wait (CI) (6s5pts) ve 3 madde daha
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 30 (CLI) · süre: ~2,8 kişi-hafta (insan ölçeği) · **ajan ~60 saat** (aralık 22–150 sa; plan/15 Tur 3b)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793)
+- Dalga: 30 (CLI) · süre: ~2,8 kişi-hafta (insan ölçeği) · **ajan ~60 saat** (aralık 22–150 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

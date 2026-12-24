@@ -9,8 +9,8 @@ blockedBy: [srgfc4]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:39:44Z
-rev: 2
+updated: 2026-12-24T10:52:21Z
+rev: 3
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -32,7 +32,7 @@ Kapsadığı eşitlik satırları: PRV-04, PRV-05, PRV-06, PRV-07, PRV-08 (accep
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4)
-- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
+- Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); CLI v2 eşliği III-b: proje, iş, bilgisayar, ci… (z0a793)
 - Dalga: 23 (P2) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

@@ -83,229 +83,278 @@ Ayrıntı: plan/15 §12.
 
 ### Sohbet (22 özellik: 7 var, 5 kısmi, 10 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| SOH-01 | Her sekmede seçilen araç ve hesapla sohbet; araç başına bağdaştırıcı | srgfc4, btdpg3 | kısmi → ölçüt eklendi |
-| SOH-02 | İzin kartları: izin ver / reddet / hep izin ver; bilgisayar, telefon ve CLI'den cevap | ptvskp | var |
-| SOH-03 | Tur sürerken yazılan mesaj çalışan tura katılır; kuyruktaki mesaj ↑ ile hemen gider | 9m2nc5 | eksik → yeni madde |
-| SOH-04 | MCP araçlarını yenile düğmesi (/mcp reconnect), meşgulken kuyrukta bekler | 9m2nc5 | eksik → yeni madde |
-| SOH-05 | Dosya bırak / yapıştır; kopya .faustian/attachments altında, git yok sayar | 9m2nc5 | eksik → yeni madde |
-| SOH-06 | HEIC resim bırakılınca gerçek JPEG olur (macOS) | 9m2nc5 | eksik → yeni madde |
-| SOH-07 | Düz yazılmış adresler bağlantı olur; tıklayınca tarayıcı / önizleme / pano sorulur | 9m2nc5 | eksik → yeni madde |
-| SOH-08 | Kopyala düğmeleri, ⌘C/⌘X/⌘V/⌘A/⌘Z sohbet çerçevelerinde, seçim altında yeniden çizim yok | d8514d | kısmi → ölçüt eklendi |
-| SOH-09 | Sıkıştırma (compaction) sohbette görünür | 9m2nc5 | eksik → yeni madde |
-| SOH-10 | Alt ajan kutuları: tam ad, etiketler, çalışan yeşil; alt ajan sohbetin model/kip listesini bozmaz | 9m2nc5 | eksik → yeni madde |
-| SOH-11 | Boştaki sohbet uyur, yarım saniyede uyanır (chats.sleepAfterMinutes) | srgfc4 | var |
-| SOH-12 | Gizli sekme bellek tutmaz; taslak, kaydırma, açık kutular geri gelir; taslak yeniden başlatmada korunur | g3y7t7 | kısmi → ölçüt eklendi |
-| SOH-13 | Sohbeti başka hesaba devret (özetle ya da transkriptle) | nn6yff | var |
-| SOH-14 | Devirde eski sohbet kapanır | kji5r2 | var |
-| SOH-15 | Ajanların açtığı sohbetler başlatanın altında katlanır; chats.flatList düz listeyi geri getirir | kji5r2 | kısmi → ölçüt eklendi |
-| SOH-16 | Dürüst durumlar: alt işler, yarım kaldı + Devam et, limit doldu + başka hesapla | forgt9 | var |
-| SOH-17 | Uzun sohbet hızlı açılır (son önce, öncesi sayfalı, sıkıştırılmış) | srhsf7, vax89e | var |
-| SOH-18 | Sohbet seçenekleri: model, efor, kip, otomatik onay | 79sv81 | var |
-| SOH-19 | Araç adımları tek satır, ```console satırı yok; yeniden başlatmada boş sekme kalmaz; çalışan ajanı kapatırken onay | g3y7t7 | kısmi → ölçüt eklendi |
-| SOH-20 | Sohbet geçmişi paneli: gün, hesap rengi, ara, süz, Devam et, Klasörü göster | 7mbds8 | eksik → yeni madde |
-| SOH-21 | Hızlı sohbet araması (⌘⌥J) | 7mbds8 | eksik → yeni madde |
-| SOH-22 | Notlar görünümü: ara, düzenle, yenile | 7mbds8 | eksik → yeni madde |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| SOH-01 | Her sekmede seçilen araç ve hesapla sohbet; araç başına bağdaştırıcı | srgfc4, btdpg3 | kısmi → ölçüt eklendi | faustian start --tool <araç> --account <hesap> |
+| SOH-02 | İzin kartları: izin ver / reddet / hep izin ver; bilgisayar, telefon ve CLI'den cevap | ptvskp | var | faustian allow / deny <sohbet>; faustian perm list |
+| SOH-03 | Tur sürerken yazılan mesaj çalışan tura katılır; kuyruktaki mesaj ↑ ile hemen gider | 9m2nc5 | eksik → yeni madde | faustian send <sohbet> --now (çalışan tura katıl) → r88avc |
+| SOH-04 | MCP araçlarını yenile düğmesi (/mcp reconnect), meşgulken kuyrukta bekler | 9m2nc5 | eksik → yeni madde | faustian chat mcp-refresh <sohbet> → r88avc |
+| SOH-05 | Dosya bırak / yapıştır; kopya .faustian/attachments altında, git yok sayar | 9m2nc5 | eksik → yeni madde | faustian send <sohbet> --file <yol> (kopya .faustian/attachments) → r88avc |
+| SOH-06 | HEIC resim bırakılınca gerçek JPEG olur (macOS) | 9m2nc5 | eksik → yeni madde | faustian send --file x.heic → JPEG'e çevrilir (macOS) → r88avc |
+| SOH-07 | Düz yazılmış adresler bağlantı olur; tıklayınca tarayıcı / önizleme / pano sorulur | 9m2nc5 | eksik → yeni madde | İSTİSNA: terminal bağlantıları terminalin kendisi açar; TUI'de 'aç' tarayıcıya gönderir |
+| SOH-08 | Kopyala düğmeleri, ⌘C/⌘X/⌘V/⌘A/⌘Z sohbet çerçevelerinde, seçim altında yeniden çizim yok | d8514d | kısmi → ölçüt eklendi | İSTİSNA: pano terminalin işi; `faustian chat show --raw / pbcopy` yolu yazılı |
+| SOH-09 | Sıkıştırma (compaction) sohbette görünür | 9m2nc5 | eksik → yeni madde | faustian follow: 'sıkıştırılıyor' olayı satır olarak (event.state) |
+| SOH-10 | Alt ajan kutuları: tam ad, etiketler, çalışan yeşil; alt ajan sohbetin model/kip listesini bozmaz | 9m2nc5 | eksik → yeni madde | faustian chat show --subagents; follow'da alt ajan satırları → j2czny |
+| SOH-11 | Boştaki sohbet uyur, yarım saniyede uyanır (chats.sleepAfterMinutes) | srgfc4 | var | faustian chat wake <sohbet>; limit chats.sleepAfterMinutes → r88avc |
+| SOH-12 | Gizli sekme bellek tutmaz; taslak, kaydırma, açık kutular geri gelir; taslak yeniden başlatmada korunur | g3y7t7 | kısmi → ölçüt eklendi | İSTİSNA: sekme ve taslak penceredeki görünüme ait; TUI taslağı kendisi saklar |
+| SOH-13 | Sohbeti başka hesaba devret (özetle ya da transkriptle) | nn6yff | var | faustian chat handover <sohbet> --account <hesap> --from summary/transcript → r88avc |
+| SOH-14 | Devirde eski sohbet kapanır | kji5r2 | var | faustian chat handover (eski sohbet kapanır) → r88avc |
+| SOH-15 | Ajanların açtığı sohbetler başlatanın altında katlanır; chats.flatList düz listeyi geri getirir | kji5r2 | kısmi → ölçüt eklendi | faustian chats --tree / --flat; TUI sol listesi → j2czny |
+| SOH-16 | Dürüst durumlar: alt işler, yarım kaldı + Devam et, limit doldu + başka hesapla | forgt9 | var | faustian chats --json state: children/interrupted/limit/done; faustian chat continue |
+| SOH-17 | Uzun sohbet hızlı açılır (son önce, öncesi sayfalı, sıkıştırılmış) | srhsf7, vax89e | var | faustian chat show --tail N --page; follow seq ile |
+| SOH-18 | Sohbet seçenekleri: model, efor, kip, otomatik onay | 79sv81 | var | faustian option set <sohbet> model/effort/mode/auto-approve |
+| SOH-19 | Araç adımları tek satır, ```console satırı yok; yeniden başlatmada boş sekme kalmaz; çalışan ajanı kapatırken onay | g3y7t7 | kısmi → ölçüt eklendi | faustian close <sohbet> (çalışıyorsa --force ister) |
+| SOH-20 | Sohbet geçmişi paneli: gün, hesap rengi, ara, süz, Devam et, Klasörü göster | 7mbds8 | eksik → yeni madde | faustian history [--account --folder --since]; faustian chat continue <eski> → r88avc |
+| SOH-21 | Hızlı sohbet araması (⌘⌥J) | 7mbds8 | eksik → yeni madde | faustian chat search <metin>; TUI'de / ile arama → r88avc |
+| SOH-22 | Notlar görünümü: ara, düzenle, yenile | 7mbds8 | eksik → yeni madde | faustian notes list/show/edit/search → r88avc |
 
 ### Ajanlar/hesaplar (15 özellik: 2 var, 3 kısmi, 10 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| HES-01 | Hesap kartları: ekle / kaldır, kullanım yüzdesi, 5 saat / haftalık / model limitleri ve sıfırlanma | j7br22, zrwa3g | eksik → yeni madde |
-| HES-02 | Kullanılmayan Claude hesabının anahtarı arka planda yenilenir (yarım saatte en çok bir) | j7br22 | eksik → yeni madde |
-| HES-03 | Hesap grupları; ajan yalnız kendi grubunun hesabıyla ajan başlatır | j7br22 | eksik → yeni madde |
-| HES-04 | DeepSeek bakiyesi; sıfır bakiye engel değil, ücretsiz model kullanılır | j7br22, tyoqxi | eksik → yeni madde |
-| HES-05 | Hesap başına varsayılan model | tyoqxi | var |
-| HES-06 | Hesaba giriş: hesap başına tarayıcı profili, Claude e-posta önerisi, Codex cihaz kodu | btdpg3, xxn13c | eksik → yeni madde |
-| HES-07 | MCP sunucu girişleri hesap başına; gerektiğinde sorulur; sayfanın açılacağı yer sorulur | btdpg3 | eksik → yeni madde |
-| HES-08 | Bağdaştırıcıları kur; OpenCode ücretsiz modeller; Zen anahtarı boş istekle denetlenir | btdpg3, tyoqxi | eksik → yeni madde |
-| HES-09 | Araç logoları; yönlendirici sohbetlerinde modelin sahibinin logosu; Hesaplar'da limit satırları tam genişlik | tyoqxi | kısmi → ölçüt eklendi |
-| HES-10 | Kullanım raporu: hesap ve gün seç, PDF (grafikli) ve Excel; gruplara göre tablo | 6b969t | eksik → yeni madde |
-| HES-11 | Token kullanımı görünümü (tokenUsage) ve kullanım veritabanı | 6b969t | eksik → yeni madde |
-| HES-12 | Ajan adları: dil stilleri, mitoloji, özel liste; @Ad: ile hitap | q80vmy | eksik → yeni madde |
-| HES-13 | start_agent / Link / CLI model, efor, kip alır; set_chat_option | tyoqxi, 79sv81 | var |
-| HES-14 | Ajanlar sayfası, Pano kartları, zil (bekleyenler), alt ajan sayısı | 6ywhky | kısmi → ölçüt eklendi |
-| HES-15 | Çalışan ajan sayısı ve izin bekleyen sayısı durum çubuğunda; tıklayınca o sohbet | shb3jd | kısmi → ölçüt eklendi |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| HES-01 | Hesap kartları: ekle / kaldır, kullanım yüzdesi, 5 saat / haftalık / model limitleri ve sıfırlanma | j7br22, zrwa3g | eksik → yeni madde | faustian account list/add/remove; faustian usage |
+| HES-02 | Kullanılmayan Claude hesabının anahtarı arka planda yenilenir (yarım saatte en çok bir) | j7br22 | eksik → yeni madde | faustian account refresh <hesap> (arka planda da) → r88avc |
+| HES-03 | Hesap grupları; ajan yalnız kendi grubunun hesabıyla ajan başlatır | j7br22 | eksik → yeni madde | faustian account group <hesap> <grup> → r88avc |
+| HES-04 | DeepSeek bakiyesi; sıfır bakiye engel değil, ücretsiz model kullanılır | j7br22, tyoqxi | eksik → yeni madde | faustian account list --json balance; faustian usage |
+| HES-05 | Hesap başına varsayılan model | tyoqxi | var | faustian account default-model <hesap> <model> → r88avc |
+| HES-06 | Hesaba giriş: hesap başına tarayıcı profili, Claude e-posta önerisi, Codex cihaz kodu | btdpg3, xxn13c | eksik → yeni madde | faustian account add <araç> --device-code / --link (ekransız) → 90xbrh |
+| HES-07 | MCP sunucu girişleri hesap başına; gerektiğinde sorulur; sayfanın açılacağı yer sorulur | btdpg3 | eksik → yeni madde | faustian mcp login <sunucu> --account <hesap> --device-code → 90xbrh |
+| HES-08 | Bağdaştırıcıları kur; OpenCode ücretsiz modeller; Zen anahtarı boş istekle denetlenir | btdpg3, tyoqxi | eksik → yeni madde | faustian tools install [araç]; faustian account check <hesap> → 90xbrh |
+| HES-09 | Araç logoları; yönlendirici sohbetlerinde modelin sahibinin logosu; Hesaplar'da limit satırları tam genişlik | tyoqxi | kısmi → ölçüt eklendi | İSTİSNA: logo görseldir; CLI ve TUI araç/model sahibini adıyla yazar |
+| HES-10 | Kullanım raporu: hesap ve gün seç, PDF (grafikli) ve Excel; gruplara göre tablo | 6b969t | eksik → yeni madde | faustian report --accounts … --days N --pdf/--xlsx <dosya> → z0a793 |
+| HES-11 | Token kullanımı görünümü (tokenUsage) ve kullanım veritabanı | 6b969t | eksik → yeni madde | faustian usage --by model/day --json |
+| HES-12 | Ajan adları: dil stilleri, mitoloji, özel liste; @Ad: ile hitap | q80vmy | eksik → yeni madde | faustian names style <stil>; faustian names custom <dosya> → r88avc |
+| HES-13 | start_agent / Link / CLI model, efor, kip alır; set_chat_option | tyoqxi, 79sv81 | var | faustian start --model --effort --mode; faustian option set |
+| HES-14 | Ajanlar sayfası, Pano kartları, zil (bekleyenler), alt ajan sayısı | 6ywhky | kısmi → ölçüt eklendi | faustian board (Pano: bekleyen, çalışan, boşta); TUI ana ekranı → j2czny |
+| HES-15 | Çalışan ajan sayısı ve izin bekleyen sayısı durum çubuğunda; tıklayınca o sohbet | shb3jd | kısmi → ölçüt eklendi | faustian status (çalışan ve bekleyen sayısı) |
 
 ### Projeler/işler (14 özellik: 1 var, 0 kısmi, 13 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| PRJ-01 | Proje ağacı; madde kendi worktree'sinde ajanla başlar; Kabul / Yeniden aç; ilerleme toplamı | dvvkc0, hsshy9 | eksik → yeni madde |
-| PRJ-02 | Plan, planı kabul / at, böl, alt ekle, taşı, bayrak, blockedBy, durum, id kopyala | dvvkc0 | eksik → yeni madde |
-| PRJ-03 | İnceleme kuyruğu, gözden geçirene sor, inceleme sayfası | dvvkc0, 6ywhky | eksik → yeni madde |
-| PRJ-04 | Ajan proje oluşturur (create_project): klasör kuralları, bildirim Aç/Sil, agentsMayCreate | dvvkc0 | eksik → yeni madde |
-| PRJ-05 | Ajan madde üstlenir (agentsMayClaim); ajan asla kabul etmez | dvvkc0 | eksik → yeni madde |
-| PRJ-06 | Bitmiş maddenin sohbeti kendiliğinden kapanır; Sohbeti aç devam ettirir | dvvkc0 | eksik → yeni madde |
-| PRJ-07 | Proje kaldırma | dvvkc0 | eksik → yeni madde |
-| JOB-01 | İşler (jobs): hesap, klasör, istem, sınırlar; panel; çalıştır / duraklat / sil / düzenle | ffpya0, d3yj51 | eksik → yeni madde |
-| JOB-02 | Zamanlama (saat dilimi, yaz saati); uygulama kapalıyken launchd / systemd / Görev Zamanlayıcı; kaçırılan çalıştırma | ffpya0 | eksik → yeni madde |
-| JOB-03 | İzin listesi; dışı 'seni bekliyor' + bildirim; ajan iş oluşturamaz | ffpya0 | eksik → yeni madde |
-| JOB-04 | Sınırlar: süre, tur, token, maliyet, günlük; kalan kota ve yedek hesap; sessiz saatler | ffpya0 | eksik → yeni madde |
-| JOB-05 | Çalıştırma görünümü, geçmiş, iptal, devam; sohbeti iş olarak kaydet | ffpya0, d3yj51 | eksik → yeni madde |
-| JOB-06 | İşler telefondan izlenir ve cevaplanır | 8638q4 | var |
-| JOB-07 | Store güncellemesinde işler ve MCP sunucusu çalışmaya devam eder | ffpya0 | eksik → yeni madde |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| PRJ-01 | Proje ağacı; madde kendi worktree'sinde ajanla başlar; Kabul / Yeniden aç; ilerleme toplamı | dvvkc0, hsshy9 | eksik → yeni madde | faustian project list/new; faustian item start/accept/reopen |
+| PRJ-02 | Plan, planı kabul / at, böl, alt ekle, taşı, bayrak, blockedBy, durum, id kopyala | dvvkc0 | eksik → yeni madde | faustian item plan/breakdown/add/move/flags/blocked-by/status/copy-id → z0a793 |
+| PRJ-03 | İnceleme kuyruğu, gözden geçirene sor, inceleme sayfası | dvvkc0, 6ywhky | eksik → yeni madde | faustian review queue; faustian item ask-reviewer <id> → z0a793 |
+| PRJ-04 | Ajan proje oluşturur (create_project): klasör kuralları, bildirim Aç/Sil, agentsMayCreate | dvvkc0 | eksik → yeni madde | faustian project new (ajanın açtığı proje bildirimi `faustian events`'te) |
+| PRJ-05 | Ajan madde üstlenir (agentsMayClaim); ajan asla kabul etmez | dvvkc0 | eksik → yeni madde | faustian limit set projects.agentsMayClaim … |
+| PRJ-06 | Bitmiş maddenin sohbeti kendiliğinden kapanır; Sohbeti aç devam ettirir | dvvkc0 | eksik → yeni madde | faustian limit set projects.closeFinishedChats …; faustian item chat <id> → z0a793 |
+| PRJ-07 | Proje kaldırma | dvvkc0 | eksik → yeni madde | faustian project remove <proje> → z0a793 |
+| JOB-01 | İşler (jobs): hesap, klasör, istem, sınırlar; panel; çalıştır / duraklat / sil / düzenle | ffpya0, d3yj51 | eksik → yeni madde | faustian job new/edit/run/pause/resume/delete → z0a793 |
+| JOB-02 | Zamanlama (saat dilimi, yaz saati); uygulama kapalıyken launchd / systemd / Görev Zamanlayıcı; kaçırılan çalıştırma | ffpya0 | eksik → yeni madde | faustian job schedule <iş> "<zaman>" --tz → z0a793 |
+| JOB-03 | İzin listesi; dışı 'seni bekliyor' + bildirim; ajan iş oluşturamaz | ffpya0 | eksik → yeni madde | faustian job allow <iş> <kural>; faustian runs --needs-you → z0a793 |
+| JOB-04 | Sınırlar: süre, tur, token, maliyet, günlük; kalan kota ve yedek hesap; sessiz saatler | ffpya0 | eksik → yeni madde | faustian job limits <iş> … → z0a793 |
+| JOB-05 | Çalıştırma görünümü, geçmiş, iptal, devam; sohbeti iş olarak kaydet | ffpya0, d3yj51 | eksik → yeni madde | faustian runs; faustian run show/follow/cancel/continue; faustian chat save-as-job |
+| JOB-06 | İşler telefondan izlenir ve cevaplanır | 8638q4 | var | (telefon özelliği) CLI: faustian runs --needs-you |
+| JOB-07 | Store güncellemesinde işler ve MCP sunucusu çalışmaya devam eder | ffpya0 | eksik → yeni madde | faustian job list (güncelleme sonrası); servis zaten editörsüz |
 
 ### Hub/Link/MCP (16 özellik: 5 var, 6 kısmi, 5 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| HUB-01 | Arka plan hub'ı; güncellemeden sonra yeni sürüm hemen devralır | vymb19, b353bx | var |
-| HUB-02 | Ajanlar MCP ile mesajlaşır, bekler, başlatır | g19yb1 | var |
-| HUB-03 | v2'nin 24 MCP aracı aynı ad ve şemayla (sohbet 8, iş 4, proje 2, hesap/bilgisayar 2, tarayıcı 8) | g19yb1 | kısmi → ölçüt eklendi |
-| HUB-04 | Aynı iştekiler serbestçe ulaşır, öbür sorular gruplu gelir | g19yb1 | kısmi → ölçüt eklendi |
-| HUB-05 | Olağan miktar aşılınca 'İzin verilsin mi?' (8 oto mesaj, saatte 30, 4 bekleyen, 3 başlatma, 50/200 madde) | ptvskp | kısmi → ölçüt eklendi |
-| HUB-06 | Dış MCP istemcileri: faustian-mcp, istemci bağla, istemci listesi | g19yb1, 460n92 | var |
-| HUB-07 | Her sohbetin MCP sunucusu ince boru; asılı hub'da 3 sn'de yerel cevap | g19yb1 | kısmi → ölçüt eklendi |
-| HUB-08 | Link işlem tablosu ve şema | vbcdsh | var |
-| LNK-01 | İki bilgisayarı eşle (altı hane), machine accept / add | 53q4cd, zzn1p8 | var |
-| LNK-02 | Bilgisayarlar kenar çubuğu ve sayfası; sağ tık: yetki, ad, sürekli kabul, orada başlat, bağlantıyla yeniden bağlan, eşlemeyi kaldır | 2fv6gv | eksik → yeni madde |
-| LNK-03 | Öbür bilgisayarın sohbetini aç, izle, yaz, izin cevapla; Başlat yetkisiyle ajan başlat; giden kutusu | 53q4cd, 2fv6gv | kısmi → ölçüt eklendi |
-| LNK-04 | Güvenli varsayılanlar: yeni bağlantı başlatamaz, ajan ulaşamaz, hesaplar yalnız Başlat ile; uçtan uca şifre | 2fv6gv, bykmte | kısmi → ölçüt eklendi |
-| LNK-05 | Bilgisayar erişimi 12 saatte kapanır; 'Faustian çalışırken kabul et' | 2fv6gv | eksik → yeni madde |
-| LNK-06 | Sohbetler bilgisayara göre gruplu ve süzülür; sohbette bilgisayar adı | 2fv6gv | eksik → yeni madde |
-| LNK-07 | machines.* ayarları: denyFiles, privateNetworks, discovery, outboxHours, agentReach | 2fv6gv | eksik → yeni madde |
-| LNK-08 | Kabuk eşleme ve Bilgisayarlar sayfası artıkları; kaldırılan telefon listeden hemen düşer | 2fv6gv | eksik → yeni madde |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| HUB-01 | Arka plan hub'ı; güncellemeden sonra yeni sürüm hemen devralır | vymb19, b353bx | var | faustian hub status/restart; faustian service install |
+| HUB-02 | Ajanlar MCP ile mesajlaşır, bekler, başlatır | g19yb1 | var | faustian send / wait (ajan gibi); faustian mcp |
+| HUB-03 | v2'nin 24 MCP aracı aynı ad ve şemayla (sohbet 8, iş 4, proje 2, hesap/bilgisayar 2, tarayıcı 8) | g19yb1 | kısmi → ölçüt eklendi | faustian call <op> (her MCP aracının CLI karşılığı) |
+| HUB-04 | Aynı iştekiler serbestçe ulaşır, öbür sorular gruplu gelir | g19yb1 | kısmi → ölçüt eklendi | faustian limit set mcp.sameWorkFree … |
+| HUB-05 | Olağan miktar aşılınca 'İzin verilsin mi?' (8 oto mesaj, saatte 30, 4 bekleyen, 3 başlatma, 50/200 madde) | ptvskp | kısmi → ölçüt eklendi | faustian perm list --asks; faustian allow/deny <soru> |
+| HUB-06 | Dış MCP istemcileri: faustian-mcp, istemci bağla, istemci listesi | g19yb1, 460n92 | var | faustian mcp clients add/list/remove |
+| HUB-07 | Her sohbetin MCP sunucusu ince boru; asılı hub'da 3 sn'de yerel cevap | g19yb1 | kısmi → ölçüt eklendi | faustian mcp (ince boru)  |
+| HUB-08 | Link işlem tablosu ve şema | vbcdsh | var | faustian schema |
+| LNK-01 | İki bilgisayarı eşle (altı hane), machine accept / add | 53q4cd, zzn1p8 | var | faustian machine accept / add |
+| LNK-02 | Bilgisayarlar kenar çubuğu ve sayfası; sağ tık: yetki, ad, sürekli kabul, orada başlat, bağlantıyla yeniden bağlan, eşlemeyi kaldır | 2fv6gv | eksik → yeni madde | faustian machine grant/rename/keep/reconnect/unpair/start-there → z0a793 |
+| LNK-03 | Öbür bilgisayarın sohbetini aç, izle, yaz, izin cevapla; Başlat yetkisiyle ajan başlat; giden kutusu | 53q4cd, 2fv6gv | kısmi → ölçüt eklendi | faustian chats --machine X; faustian send Masa:Temel … |
+| LNK-04 | Güvenli varsayılanlar: yeni bağlantı başlatamaz, ajan ulaşamaz, hesaplar yalnız Başlat ile; uçtan uca şifre | 2fv6gv, bykmte | kısmi → ölçüt eklendi | faustian machine grants <bilgisayar> → z0a793 |
+| LNK-05 | Bilgisayar erişimi 12 saatte kapanır; 'Faustian çalışırken kabul et' | 2fv6gv | eksik → yeni madde | faustian machine keep on/off; faustian limit set machines.expiryHours → z0a793 |
+| LNK-06 | Sohbetler bilgisayara göre gruplu ve süzülür; sohbette bilgisayar adı | 2fv6gv | eksik → yeni madde | faustian chats --all-machines --machine |
+| LNK-07 | machines.* ayarları: denyFiles, privateNetworks, discovery, outboxHours, agentReach | 2fv6gv | eksik → yeni madde | faustian limit set machines.* … |
+| LNK-08 | Kabuk eşleme ve Bilgisayarlar sayfası artıkları; kaldırılan telefon listeden hemen düşer | 2fv6gv | eksik → yeni madde | faustian phone list/revoke; faustian machine unpair |
 
 ### CLI (11 özellik: 10 var, 1 kısmi, 0 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| CLI-01 | chats, follow, send, allow, start, stop, answer | b5s5ej, zzn1p8 | var |
-| CLI-02 | machines, --all-machines, --machine, Masa:Temel | zzn1p8 | var |
-| CLI-03 | usage, items, devices, close, reveal | gw19d6, rc0bns, hsshy9 | var |
-| CLI-04 | job run, jobs, runs, run | zzn1p8 | var |
-| CLI-05 | option show / set, auto-approve | 79sv81 | var |
-| CLI-06 | project list / new, item add / status | hsshy9 | var |
-| CLI-07 | device screenshot | rc0bns | var |
-| CLI-08 | event.* akışı (madde, durum, izin, son) | 460n92, ktn3hv | var |
-| CLI-09 | Komut kurulumu yönetici parolasız; Windows PATH; Store'da yerleşik | 3j15ct | kısmi → ölçüt eklendi |
-| CLI-10 | start --model / --effort / --mode | tyoqxi | var |
-| CLI-11 | JSON çıktı ve çıkış kodları v2 ile aynı | rfmv8x, ap8j9e | var |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| CLI-01 | chats, follow, send, allow, start, stop, answer | b5s5ej, zzn1p8 | var | faustian chats/follow/send/allow/start/stop/answer |
+| CLI-02 | machines, --all-machines, --machine, Masa:Temel | zzn1p8 | var | faustian machines; --all-machines; --machine |
+| CLI-03 | usage, items, devices, close, reveal | gw19d6, rc0bns, hsshy9 | var | faustian usage/items/devices/close/reveal |
+| CLI-04 | job run, jobs, runs, run | zzn1p8 | var | faustian job run; jobs; runs; run |
+| CLI-05 | option show / set, auto-approve | 79sv81 | var | faustian option show/set; auto-approve |
+| CLI-06 | project list / new, item add / status | hsshy9 | var | faustian project list/new; item add/status |
+| CLI-07 | device screenshot | rc0bns | var | faustian device screenshot |
+| CLI-08 | event.* akışı (madde, durum, izin, son) | 460n92, ktn3hv | var | faustian events |
+| CLI-09 | Komut kurulumu yönetici parolasız; Windows PATH; Store'da yerleşik | 3j15ct | kısmi → ölçüt eklendi | curl … / sh; faustian service install |
+| CLI-10 | start --model / --effort / --mode | tyoqxi | var | faustian start --model --effort --mode |
+| CLI-11 | JSON çıktı ve çıkış kodları v2 ile aynı | rfmv8x, ap8j9e | var | --json, çıkış kodları |
 
 ### Telefon (12 özellik: 9 var, 3 kısmi, 0 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| TEL-01 | QR ile eşleme; yol seçimi (Aynı Wi-Fi, hızlı tünel, adlı tünel); kod tek yola | t76b31, bykmte, c436nc | var |
-| TEL-02 | Sohbet listesi, canlı izleme, izin, mesaj, ajan başlat, dosya / fark / resim / PDF | 8638q4 | var |
-| TEL-03 | Telefonda hesap limitleri | 8638q4 | var |
-| TEL-04 | 'İzin verilsin mi?' sorusu telefonda | ptvskp | kısmi → ölçüt eklendi |
-| TEL-05 | Sohbet telefonun dilinde | 8638q4 | var |
-| TEL-06 | Telefonda önizlemeler, projeler, işler, dosya açma | 8638q4 | var |
-| TEL-07 | Yerel uygulama (tasarım B): Face ID, iş süreleri, çevrimdışı kuyruk, yüzde | 8638q4 | var |
-| TEL-08 | Live Activity, Dynamic Island, widget'lar, yerel bildirimler | 8638q4 | kısmi → ölçüt eklendi |
-| TEL-09 | Kopmayan bağlantı: resume, paralel adres, kalıcı giden kutusu | c436nc | kısmi → ölçüt eklendi |
-| TEL-10 | Telefon kaldırma, tek taramada yeniden eşleme, hayalet telefon yok | c436nc | var |
-| TEL-11 | Telefona öğe sürümü bildirilir (eski uygulama uyarısı) | 8638q4 | var |
-| TEL-12 | Telefon web sayfası ve ana ekran uygulaması (eski yol) | vax89e | var |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| TEL-01 | QR ile eşleme; yol seçimi (Aynı Wi-Fi, hızlı tünel, adlı tünel); kod tek yola | t76b31, bykmte, c436nc | var | faustian phone pair --route <yol> (terminalde QR) |
+| TEL-02 | Sohbet listesi, canlı izleme, izin, mesaj, ajan başlat, dosya / fark / resim / PDF | 8638q4 | var | (telefon özelliği) CLI'de karşılığı chats/follow/allow |
+| TEL-03 | Telefonda hesap limitleri | 8638q4 | var | (telefon özelliği) faustian usage |
+| TEL-04 | 'İzin verilsin mi?' sorusu telefonda | ptvskp | kısmi → ölçüt eklendi | faustian perm list --asks |
+| TEL-05 | Sohbet telefonun dilinde | 8638q4 | var | İSTİSNA: telefonun dili telefonundur; CLI LANG'a uyar |
+| TEL-06 | Telefonda önizlemeler, projeler, işler, dosya açma | 8638q4 | var | (telefon özelliği) CLI: preview list, project list, runs |
+| TEL-07 | Yerel uygulama (tasarım B): Face ID, iş süreleri, çevrimdışı kuyruk, yüzde | 8638q4 | var | İSTİSNA: Face ID ve telefon arayüzü yalnız telefonda |
+| TEL-08 | Live Activity, Dynamic Island, widget'lar, yerel bildirimler | 8638q4 | kısmi → ölçüt eklendi | İSTİSNA: Live Activity ve widget yalnız iOS'ta |
+| TEL-09 | Kopmayan bağlantı: resume, paralel adres, kalıcı giden kutusu | c436nc | kısmi → ölçüt eklendi | faustian phone list --json (oturum, resume, yol) |
+| TEL-10 | Telefon kaldırma, tek taramada yeniden eşleme, hayalet telefon yok | c436nc | var | faustian phone revoke; faustian phone pair |
+| TEL-11 | Telefona öğe sürümü bildirilir (eski uygulama uyarısı) | 8638q4 | var | faustian phone list --json api sürümü |
+| TEL-12 | Telefon web sayfası ve ana ekran uygulaması (eski yol) | vax89e | var | faustian phone url (web sayfası adresi) |
 
 ### Önizleme/tarayıcı/simülatör (8 özellik: 0 var, 5 kısmi, 3 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| PRV-01 | Sohbetin yanında önizleme: dosya, fark, resim, PDF; devam eden sohbetin dosyaları; ajan önizlemeyi bilir | n0da5z | kısmi → ölçüt eklendi |
-| PRV-02 | HTML dosyası için Önizle / Kaynak | n0da5z | kısmi → ölçüt eklendi |
-| PRV-03 | Tarayıcı kartları; ajanlar sohbetin önizlemesinde sayfa açar, okur, kullanır | n7aczp | kısmi → ölçüt eklendi |
-| PRV-04 | iOS / Android cihaz listesi; canlı ekran, dokunma (idb), Masaüstüne kaydet; yalnız seçilince | tfpc7q, d3yj51, va2qqd | kısmi → ölçüt eklendi |
-| PRV-05 | Çalıştırma yapılandırmaları (Xcode, Expo, RN, Gradle): çalıştır / durdur / yeniden yükle / kayıt | va2qqd | eksik → yeni madde |
-| PRV-06 | Cihaz bellek bütçesi, açık cihaz sınırı, boşta kapanma, FPS, Android SDK yolu, PATH ara katmanları | va2qqd | eksik → yeni madde |
-| PRV-07 | Docker: compose, konteyner, log, inspect, silmeden önce onay, motor seç, temizlik, terminal | va2qqd, d3yj51, xxn13c | kısmi → ölçüt eklendi |
-| PRV-08 | RAM göstergesi ve Kaynaklar görünümü (ajan, konteyner, simülatör; uyuyan sohbetler) | va2qqd | eksik → yeni madde |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| PRV-01 | Sohbetin yanında önizleme: dosya, fark, resim, PDF; devam eden sohbetin dosyaları; ajan önizlemeyi bilir | n0da5z | kısmi → ölçüt eklendi | faustian preview list/open <dosya> (yol çıktısı ya da `faustian ui preview`) |
+| PRV-02 | HTML dosyası için Önizle / Kaynak | n0da5z | kısmi → ölçüt eklendi | faustian ui preview <dosya.html> (tarayıcıda) |
+| PRV-03 | Tarayıcı kartları; ajanlar sohbetin önizlemesinde sayfa açar, okur, kullanır | n7aczp | kısmi → ölçüt eklendi | faustian browser open/read/screenshot --chat |
+| PRV-04 | iOS / Android cihaz listesi; canlı ekran, dokunma (idb), Masaüstüne kaydet; yalnız seçilince | tfpc7q, d3yj51, va2qqd | kısmi → ölçüt eklendi | faustian device list/boot/screenshot/tap |
+| PRV-05 | Çalıştırma yapılandırmaları (Xcode, Expo, RN, Gradle): çalıştır / durdur / yeniden yükle / kayıt | va2qqd | eksik → yeni madde | faustian device run <yapılandırma>/stop/reload/record → z0a793 |
+| PRV-06 | Cihaz bellek bütçesi, açık cihaz sınırı, boşta kapanma, FPS, Android SDK yolu, PATH ara katmanları | va2qqd | eksik → yeni madde | faustian limit set devices.* … |
+| PRV-07 | Docker: compose, konteyner, log, inspect, silmeden önce onay, motor seç, temizlik, terminal | va2qqd, d3yj51, xxn13c | kısmi → ölçüt eklendi | faustian docker ps/logs/inspect/rm/engine/clean/shell |
+| PRV-08 | RAM göstergesi ve Kaynaklar görünümü (ajan, konteyner, simülatör; uyuyan sohbetler) | va2qqd | eksik → yeni madde | faustian resources [--json] → z0a793 |
 
 ### Kod/editör (10 özellik: 8 var, 0 kısmi, 2 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| KOD-01 | Metin editörü (VS Code'un yerine kendi editör) | 3j7e6v, epykpd, qkzqje | var |
-| KOD-02 | Ajan değişiklik işaretleri: hesap rengi, ad, dosya rozeti, bir saatte solma | p7tnh0 | var |
-| KOD-03 | Kod alanında Sor / Düzelt / Test yaz / Açıkla | 30t1z4 | var |
-| KOD-04 | Kod başlığı, dal görünümü, dosya geçmişi, Gezginde göster, süzgeç | m9v7bv | eksik → yeni madde |
-| KOD-05 | Kod'da Docker ve simülatör kartları; çizili alanın altındaki görünüm / terminal Kod'da açılır | m9v7bv | eksik → yeni madde |
-| KOD-06 | Fark görünümü ve hepsini incele | p7tnh0, a58qk6 | var |
-| KOD-07 | Dosya ağacı, dosya bulucu, proje araması | npw0wm | var |
-| KOD-08 | Terminal | b02v7z | var |
-| KOD-09 | Dil sunucusu özellikleri (tanı, hover, tanıma git, yeniden adlandır) | k848at, 8h49b6 | var |
-| KOD-10 | VS Code ayar ve kısayollarını içe aktar | nxx60h, 11vxf7 | var |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| KOD-01 | Metin editörü (VS Code'un yerine kendi editör) | 3j7e6v, epykpd, qkzqje | var | İSTİSNA: metin editörü penceredir; CLI `faustian open --wait` ile $EDITOR/Faustian açar |
+| KOD-02 | Ajan değişiklik işaretleri: hesap rengi, ad, dosya rozeti, bir saatte solma | p7tnh0 | var | faustian changes list/show (ajan ve hesap adıyla) |
+| KOD-03 | Kod alanında Sor / Düzelt / Test yaz / Açıkla | 30t1z4 | var | faustian changes ask <parça> "…"; faustian send |
+| KOD-04 | Kod başlığı, dal görünümü, dosya geçmişi, Gezginde göster, süzgeç | m9v7bv | eksik → yeni madde | faustian reveal <yol>; git log/branch (terminalin kendi aracı) — İSTİSNA kısmı yazılı |
+| KOD-05 | Kod'da Docker ve simülatör kartları; çizili alanın altındaki görünüm / terminal Kod'da açılır | m9v7bv | eksik → yeni madde | İSTİSNA: Kod alanı yerleşimi penceredir; Docker/simülatör CLI komutları var |
+| KOD-06 | Fark görünümü ve hepsini incele | p7tnh0, a58qk6 | var | faustian diff; faustian changes diff |
+| KOD-07 | Dosya ağacı, dosya bulucu, proje araması | npw0wm | var | İSTİSNA: dosya ağacı ve arama terminalin araçlarıdır (ls, rg) |
+| KOD-08 | Terminal | b02v7z | var | faustian term open/attach |
+| KOD-09 | Dil sunucusu özellikleri (tanı, hover, tanıma git, yeniden adlandır) | k848at, 8h49b6 | var | faustian check (başsız tanılar) |
+| KOD-10 | VS Code ayar ve kısayollarını içe aktar | nxx60h, 11vxf7 | var | faustian import vscode |
 
 ### Güncelleme/yayın (11 özellik: 8 var, 2 kısmi, 1 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| GNC-01 | Yeni sürüm bildirimi; kanal (beta / kararlı); 6 saatte bir denetim; elle denetim | 6z0rqg, xgnyww | var |
-| GNC-02 | macOS'ta Kur ve Yeniden Başlat (aynı geliştirici imzası denetlenir) | 6z0rqg, 3r3s9w | var |
-| GNC-03 | Akışlı, sürdürülebilir indirme ve ilerleme | 6z0rqg | var |
-| GNC-04 | macOS imzalı ve noterli; Intel ve arm64 paketleri | gehhva | var |
-| GNC-05 | Windows kurulumu (yönetici gerekmez, PATH) ve zip | k3mpm5 | var |
-| GNC-06 | Microsoft Store paketi (x64, arm64) | 2n1p85, 4htd99 | var |
-| GNC-07 | Linux arşivi ve install.sh | z3gr7n | var |
-| GNC-08 | Yeniden yükle düğmesi; çalışan ajanları adlarıyla sorar | shb3jd | kısmi → ölçüt eklendi |
-| GNC-09 | Site, mağaza ve README metinleri; gizlilik sayfası | 4htd99 | kısmi → ölçüt eklendi |
-| GNC-10 | Yedekle / geri yükle | 7mbds8 | eksik → yeni madde |
-| GNC-11 | Ayarlar, sohbetler, hesaplar güncellemede korunur | nxx60h, tcyt4n | var |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| GNC-01 | Yeni sürüm bildirimi; kanal (beta / kararlı); 6 saatte bir denetim; elle denetim | 6z0rqg, xgnyww | var | faustian update status/check/channel |
+| GNC-02 | macOS'ta Kur ve Yeniden Başlat (aynı geliştirici imzası denetlenir) | 6z0rqg, 3r3s9w | var | faustian update apply |
+| GNC-03 | Akışlı, sürdürülebilir indirme ve ilerleme | 6z0rqg | var | faustian update apply |
+| GNC-04 | macOS imzalı ve noterli; Intel ve arm64 paketleri | gehhva | var | İSTİSNA: imza ve noter yayın hattının işidir; `faustian doctor` imzayı denetler |
+| GNC-05 | Windows kurulumu (yönetici gerekmez, PATH) ve zip | k3mpm5 | var | install.ps1 / iex; winget |
+| GNC-06 | Microsoft Store paketi (x64, arm64) | 2n1p85, 4htd99 | var | İSTİSNA: Store paketi pencereli uygulamadır; Store sürümünde komut yerleşik |
+| GNC-07 | Linux arşivi ve install.sh | z3gr7n | var | curl … / sh; deb/rpm |
+| GNC-08 | Yeniden yükle düğmesi; çalışan ajanları adlarıyla sorar | shb3jd | kısmi → ölçüt eklendi | faustian hub restart (çalışan ajanları sorar) |
+| GNC-09 | Site, mağaza ve README metinleri; gizlilik sayfası | 4htd99 | kısmi → ölçüt eklendi | İSTİSNA: site ve mağaza metinleri ürün değil |
+| GNC-10 | Yedekle / geri yükle | 7mbds8 | eksik → yeni madde | faustian backup / restore <dosya> → r88avc |
+| GNC-11 | Ayarlar, sohbetler, hesaplar güncellemede korunur | nxx60h, tcyt4n | var | faustian doctor (devralınan veri denetimi) |
 
 ### Ses (6 özellik: 5 var, 1 kısmi, 0 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| SES-01 | Bitti ve izin sorusunu sesle söyler (Yelda, kısa kalıplar) | c5jpnq, gg70kv | var |
-| SES-02 | Cihazda konuşma tanıma, 8 sn cevap penceresi, bas-konuş komutu | knsxff, 2f13h8 | var |
-| SES-03 | evet / hayır / sonra / tekrar, anlamadım; belirsizde işlem yok | 4s209w, gg70kv | var |
-| SES-04 | Yalnız izin listesindeki onaylar sesle; gizli / yol süzgeci | 5j249t | var |
-| SES-05 | Kuyruk, sonra / müsaitim; mikrofon izni yoksa bir kez söyler | e3zy5s, gg70kv | var |
-| SES-06 | faustian-listen yardımcısı iki mimaride derlenir, imzayla kimliği korunur | 2f13h8 | kısmi → ölçüt eklendi |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| SES-01 | Bitti ve izin sorusunu sesle söyler (Yelda, kısa kalıplar) | c5jpnq, gg70kv | var | faustian voice on/off (yerel TTS) |
+| SES-02 | Cihazda konuşma tanıma, 8 sn cevap penceresi, bas-konuş komutu | knsxff, 2f13h8 | var | faustian voice listen (bas-konuş) |
+| SES-03 | evet / hayır / sonra / tekrar, anlamadım; belirsizde işlem yok | 4s209w, gg70kv | var | faustian voice (aynı gramer) |
+| SES-04 | Yalnız izin listesindeki onaylar sesle; gizli / yol süzgeci | 5j249t | var | faustian voice allowlist |
+| SES-05 | Kuyruk, sonra / müsaitim; mikrofon izni yoksa bir kez söyler | e3zy5s, gg70kv | var | faustian voice queue |
+| SES-06 | faustian-listen yardımcısı iki mimaride derlenir, imzayla kimliği korunur | 2f13h8 | kısmi → ölçüt eklendi | İSTİSNA: yardımcının imzası yayın hattının işi |
 
 ### Bağlantı (6 özellik: 4 var, 2 kısmi, 0 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| BAG-01 | Aynı Wi-Fi (LAN, .local); Windows'un ayırdığı portları atlar | 1kbrgt | kısmi → ölçüt eklendi |
-| BAG-02 | Hızlı tünel: adres yayımlanınca QR; 2 dk'da vazgeç; Cloudflare reddinde bekle | c436nc, b0ct5z | var |
-| BAG-03 | Ölü tüneli 2 dk içinde fark edip yeniden başlatır; hub kapanınca tünel kapanır | c436nc | var |
-| BAG-04 | Adlı tünel (token, host adı); telefon erişimi süresi, süre bitince ne olacağı, uyanık tut | c436nc | kısmi → ölçüt eklendi |
-| BAG-05 | 'Bilgisayara ulaşılamıyor' nedenini söyler; sayfa kendini yeniler | g95szh | var |
-| BAG-06 | Meşgul bilgisayarda eşleme el sıkışması kaybolmaz | 53q4cd | var |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| BAG-01 | Aynı Wi-Fi (LAN, .local); Windows'un ayırdığı portları atlar | 1kbrgt | kısmi → ölçüt eklendi | faustian phone route <id> wifi |
+| BAG-02 | Hızlı tünel: adres yayımlanınca QR; 2 dk'da vazgeç; Cloudflare reddinde bekle | c436nc, b0ct5z | var | faustian phone route <id> cloudflare-quick |
+| BAG-03 | Ölü tüneli 2 dk içinde fark edip yeniden başlatır; hub kapanınca tünel kapanır | c436nc | var | faustian phone list --json (tünel durumu) |
+| BAG-04 | Adlı tünel (token, host adı); telefon erişimi süresi, süre bitince ne olacağı, uyanık tut | c436nc | kısmi → ölçüt eklendi | faustian phone tunnel set-token; faustian limit set remote.* |
+| BAG-05 | 'Bilgisayara ulaşılamıyor' nedenini söyler; sayfa kendini yeniler | g95szh | var | faustian phone list --json last_error |
+| BAG-06 | Meşgul bilgisayarda eşleme el sıkışması kaybolmaz | 53q4cd | var | faustian machine add (meşgulde de) |
 
 ### Ayarlar/i18n (8 özellik: 4 var, 3 kısmi, 1 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| AYR-01 | Ayarlar paneli | 415m81, pwfs1v | var |
-| AYR-02 | v2'nin 54 faustian.* ayarı karşılığıyla okunur | 415m81 | kısmi → ölçüt eklendi |
-| AYR-03 | v2'nin 124 komutu v3'te karşılığıyla (komut çubuğunda) | gymy0f | kısmi → ölçüt eklendi |
-| AYR-04 | Kısayollar: ⌘J / ⌘⇧J yeni sohbet, ⌘⌥J arama, ⌘K ve ⌘⇧P komut çubuğu | 00fyzh | kısmi → ölçüt eklendi |
-| AYR-05 | Türkçe / İngilizce arayüz | v57vpn | var |
-| AYR-06 | Faustian Dark tema, logo, boş editörde filigran | v57vpn, 0mf43w | var |
-| AYR-07 | Hoş geldin sayfası ve 'Ajanlarını kur' rehberi; güvenilmeyen klasörde çalışır | q80vmy | eksik → yeni madde |
-| AYR-08 | Hiç telemetri yok; çökme raporu yalnız onayla | xq2je7 | var |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| AYR-01 | Ayarlar paneli | 415m81, pwfs1v | var | faustian settings get/set |
+| AYR-02 | v2'nin 54 faustian.* ayarı karşılığıyla okunur | 415m81 | kısmi → ölçüt eklendi | faustian settings get/set (54 ayar) |
+| AYR-03 | v2'nin 124 komutu v3'te karşılığıyla (komut çubuğunda) | gymy0f | kısmi → ölçüt eklendi | faustian help (her komutun CLI karşılığı ya da yazılı istisnası) |
+| AYR-04 | Kısayollar: ⌘J / ⌘⇧J yeni sohbet, ⌘⌥J arama, ⌘K ve ⌘⇧P komut çubuğu | 00fyzh | kısmi → ölçüt eklendi | İSTİSNA: pencere kısayolları; TUI kendi tuşlarını `?` ile listeler |
+| AYR-05 | Türkçe / İngilizce arayüz | v57vpn | var | faustian --lang tr/en; LANG |
+| AYR-06 | Faustian Dark tema, logo, boş editörde filigran | v57vpn, 0mf43w | var | İSTİSNA: tema ve logo görseldir; TUI terminal renklerine uyar |
+| AYR-07 | Hoş geldin sayfası ve 'Ajanlarını kur' rehberi; güvenilmeyen klasörde çalışır | q80vmy | eksik → yeni madde | faustian setup (ilk kurulum rehberi, terminalde) → 90xbrh |
+| AYR-08 | Hiç telemetri yok; çökme raporu yalnız onayla | xq2je7 | var | faustian settings get crash.send |
 
 ### Erişilebilirlik (3 özellik: 2 var, 1 kısmi, 0 eksik)
 
-| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| ERS-01 | Ekran okuyucu ağacı (v2'de VS Code'dan bedava geliyordu) | vzc23z, zna5th | var |
-| ERS-02 | Klavyeyle her yere ulaşma ve odak devri | h5mf9j | var |
-| ERS-03 | Yüksek karşıtlık teması ve yazı boyutu büyütme; telefonda VoiceOver etiketleri | tjxfh0 | kısmi → ölçüt eklendi |
+| Satır | v2 özelliği | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| ERS-01 | Ekran okuyucu ağacı (v2'de VS Code'dan bedava geliyordu) | vzc23z, zna5th | var | İSTİSNA: ekran okuyucu terminal ile çalışır; TUI `--plain` kipi düz metin verir → j2czny |
+| ERS-02 | Klavyeyle her yere ulaşma ve odak devri | h5mf9j | var | TUI tamamen klavyeyle → j2czny |
+| ERS-03 | Yüksek karşıtlık teması ve yazı boyutu büyütme; telefonda VoiceOver etiketleri | tjxfh0 | kısmi → ölçüt eklendi | faustian --no-color; TUI yüksek karşıtlık → j2czny |
 
 ## 8. Tur 4b: seçiciler (sahip kararı, 24 Aralık 2026)
 
 Sahibin ilkesi: her otomatik seçimin görünür bir elle seçeneği var ve kullanılan değer her zaman gösterilir (plan/00 §1, plan/13). v2’de zaten var olan seçiciler eşitlik listesine eklendi. Yeni maddeler: **k1szsc** Bağlantı · Yol seçimi (P2) ve **0tp3s2** Seçici sözleşmesi (P1). 11 maddeye seçici ölçütü eklendi.
 
-| Satır | v2 seçicisi | v3 maddeleri | Denetim sonucu |
-|---|---|---|---|
-| SEC-01 | Eşleme yolu seçimi: Aynı Wi-Fi / hızlı tünel / adlı tünel / herhangi biri; kod yalnız seçilen yola | k1szsc, t76b31 | kısmi → ölçüt eklendi |
-| SEC-02 | Telefon erişim yöntemleri ayarı (remote.methods) ve süre seçimi | k1szsc, c436nc | kısmi → ölçüt eklendi |
-| SEC-03 | Sohbet başına araç ve hesap seçimi (yeni ajan seçicisi; hesap limitleri satırda) | 0tp3s2, btdpg3 | kısmi → ölçüt eklendi |
-| SEC-04 | Sohbet başına model, efor, kip, otomatik onay; değişince sonraki tur yeni değerle | 79sv81, 0tp3s2 | var |
-| SEC-05 | start_agent / Link / CLI ile model, efor, kip; set_chat_option | tyoqxi | var |
-| SEC-06 | Hesap başına varsayılan model | tyoqxi | var |
-| SEC-07 | Hesap grubu seçimi (Grup bağlantısı) | j7br22 | var |
-| SEC-08 | Güncelleme kanalı (updateChannel: kararlı / beta) ve denetimi kapatma | 6z0rqg, xgnyww | kısmi → ölçüt eklendi |
-| SEC-09 | Bağlantı nerede açılsın: tarayıcı / önizleme / pano | 9m2nc5 | var |
-| SEC-10 | Ajan tarayıcısı açık / kapalı (browser.agents); sayfa önizlemede mi tarayıcıda mı | n7aczp | kısmi → ölçüt eklendi |
-| SEC-11 | MCP giriş sayfası nerede açılsın: hesabın penceresi / olağan tarayıcı / hiçbiri | btdpg3 | var |
-| SEC-12 | Docker motoru seçimi | va2qqd | var |
-| SEC-13 | Ajan adı stili seçimi | q80vmy | var |
-| SEC-14 | Otomatik önizleme açık / kapalı (autoPreview) | n0da5z | kısmi → ölçüt eklendi |
-| SEC-15 | Ses modu: Türkçe ses ve cevap; izin listesi; ses aç / kapa | ftzhrg, 2f13h8 | kısmi → ölçüt eklendi |
+| Satır | v2 seçicisi | v3 maddeleri | Denetim sonucu | CLI |
+|---|---|---|---|---|
+| SEC-01 | Eşleme yolu seçimi: Aynı Wi-Fi / hızlı tünel / adlı tünel / herhangi biri; kod yalnız seçilen yola | k1szsc, t76b31 | kısmi → ölçüt eklendi | faustian phone pair --route <yol> |
+| SEC-02 | Telefon erişim yöntemleri ayarı (remote.methods) ve süre seçimi | k1szsc, c436nc | kısmi → ölçüt eklendi | faustian limit set remote.* ; faustian phone route |
+| SEC-03 | Sohbet başına araç ve hesap seçimi (yeni ajan seçicisi; hesap limitleri satırda) | 0tp3s2, btdpg3 | kısmi → ölçüt eklendi | faustian start --tool --account |
+| SEC-04 | Sohbet başına model, efor, kip, otomatik onay; değişince sonraki tur yeni değerle | 79sv81, 0tp3s2 | var | faustian option set |
+| SEC-05 | start_agent / Link / CLI ile model, efor, kip; set_chat_option | tyoqxi | var | faustian start --model --effort --mode |
+| SEC-06 | Hesap başına varsayılan model | tyoqxi | var | faustian account default-model → r88avc |
+| SEC-07 | Hesap grubu seçimi (Grup bağlantısı) | j7br22 | var | faustian account group → r88avc |
+| SEC-08 | Güncelleme kanalı (updateChannel: kararlı / beta) ve denetimi kapatma | 6z0rqg, xgnyww | kısmi → ölçüt eklendi | faustian update channel |
+| SEC-09 | Bağlantı nerede açılsın: tarayıcı / önizleme / pano | 9m2nc5 | var | İSTİSNA: terminalde bağlantıyı terminal açar |
+| SEC-10 | Ajan tarayıcısı açık / kapalı (browser.agents); sayfa önizlemede mi tarayıcıda mı | n7aczp | kısmi → ölçüt eklendi | faustian option set <sohbet> browser agent/preview |
+| SEC-11 | MCP giriş sayfası nerede açılsın: hesabın penceresi / olağan tarayıcı / hiçbiri | btdpg3 | var | faustian mcp login --open account/browser/none → 90xbrh |
+| SEC-12 | Docker motoru seçimi | va2qqd | var | faustian docker engine <motor> |
+| SEC-13 | Ajan adı stili seçimi | q80vmy | var | faustian names style → r88avc |
+| SEC-14 | Otomatik önizleme açık / kapalı (autoPreview) | n0da5z | kısmi → ölçüt eklendi | faustian settings set autoPreview |
+| SEC-15 | Ses modu: Türkçe ses ve cevap; izin listesi; ses aç / kapa | ftzhrg, 2f13h8 | kısmi → ölçüt eklendi | faustian voice engine/voice/allowlist |
+
+## 9. Tur 4d: CLI sütunu (editörsüz Faustian kararı)
+
+Sahibin kararları (plan/13):
+- "Faustian editörsüz, yalnız CLI ile tam çalışır."
+- "Sunucuya yalnız CLI kurmak yeter."
+
+Bu kararlarla §7 ve §8'deki her satıra bir **CLI** sütunu eklendi. `acceptance/v2-parity.yaml` dosyasında da her satırda `cli` ve `cli_durum` alanları var.
+
+**167 satırın durumu**
+
+| Durum | Satır |
+|---|---|
+| CLI biçimi planda zaten var | 107 |
+| CLI biçimi yeni maddelerle geliyor | 43 |
+| Gerekçeli istisna | 17 |
+
+Yeni maddelerle gelen 43 satırın dağılımı:
+
+| Madde | Satır |
+|---|---|
+| r88avc | 18 |
+| z0a793 | 14 |
+| j2czny | 6 |
+| 90xbrh | 5 |
+
+**İstisnalar:** CLI'de karşılığı olmayan ya da terminalin kendi işi olan özellikler. Her birinin gerekçesi yaml'daki `cli` alanında yazılı.
+- **Telefona özgü:** telefonun dili (TEL-05), Face ID ve telefon arayüzü (TEL-07), Live Activity ve widget'lar (TEL-08).
+- **Penceredeki görsel ya da yerleşim:**
+  - sohbetteki bağlantının nerede açılacağı (SOH-07, SEC-09);
+  - pano (SOH-08);
+  - sekme ve taslak (SOH-12);
+  - logolar (HES-09);
+  - metin editörü (KOD-01; CLI'de `faustian open --wait`);
+  - Kod alanı yerleşimi (KOD-05);
+  - dosya ağacı ve arama (KOD-07);
+  - pencere kısayolları (AYR-04; TUI kendi tuşlarını `?` ile listeler);
+  - tema ve logo (AYR-06).
+- **Yayın hattının işi:** imza ve noter (GNC-04), Store paketi (GNC-06), site ve mağaza metinleri (GNC-09), ses yardımcısının imzası (SES-06).
+
+Yeni maddeler CLI kolu (`gwwwkc`) altında:
+
+| Id | Madde | Kapı |
+|---|---|---|
+| j2czny | TUI | G2 |
+| 90xbrh | Ekransız sunucu: hesap, araç kurulumu, günlük, kurulum rehberi | G2 |
+| 6nq8bx | Docker'da ekransız sunucu kabul hattı, her PR'da | G2 |
+| r88avc | CLI eşliği III-a | G1 |
+| z0a793 | CLI eşliği III-b | G2 |

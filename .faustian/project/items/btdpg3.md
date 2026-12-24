@@ -9,8 +9,8 @@ blockedBy: [j7br22, xxn13c]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:24:03Z
-updated: 2026-12-24T10:24:03Z
-rev: 1
+updated: 2026-12-24T10:52:21Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -32,7 +32,7 @@ Kapsadığı eşitlik satırları: SOH-01, HES-06, HES-07, HES-08 (acceptance/v2
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Hesaplar hizmeti faustiand'da: kartlar, kullan… (j7br22); Oturum açma kartı ve docker exec arka ucu (xxn13c)
-- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
+- Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); CLI · Ekransız sunucu: hesap ekleme (cihaz kod… (90xbrh)
 - Dalga: 15 (P1) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
 
 Kaynak: plan/17-v2-v3-esitlik-denetimi-tr.md (Tur 4). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
