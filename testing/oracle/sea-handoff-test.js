@@ -15,7 +15,8 @@ const base = process.platform === 'win32' ? os.tmpdir() : '/tmp';
 const HOME = fs.mkdtempSync(path.join(base, 'fo-hand-'));
 const RUN = path.join(HOME, '.faustian', 'run');
 const LOG = path.join(HOME, '.faustian', 'remote', 'hub.log');
-const SOCK = require(path.join(process.argv[3] || path.join(__dirname, '..', '..', 'v2', 'extension'), 'platform')).hubSocket(HOME);
+// path.resolve: a relative v2 path (CI passes `v2/extension`) would make require() look in node_modules.
+const SOCK = require(path.resolve(process.argv[3] || path.join(__dirname, '..', '..', 'v2', 'extension'), 'platform')).hubSocket(HOME);
 let failed = 0;
 const check = (name, ok, extra) => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || extra === undefined ? '' : ` ${JSON.stringify(extra)}`}`); if (!ok) { failed++; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
