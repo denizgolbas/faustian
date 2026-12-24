@@ -1,0 +1,35 @@
+name: deny
+
+# cargo-deny for the Cargo workspaces the root check (crates.yml) cannot see: every stand-alone
+# workspace under crates/ must carry a deny.toml and pass it. Linux only, small, no macOS.
+on:
+  push:
+    branches: [v3]
+    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/deny-all.sh", ".github/workflows/deny.yml"]
+  pull_request:
+    paths: ["crates/**/Cargo.toml", "crates/**/Cargo.lock", "crates/**/deny.toml", "deny.toml", "spikes/**/Cargo.lock", ".github/scripts/deny-all.sh", ".github/workflows/deny.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deny-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  deny:
+    name: cargo-deny, stand-alone workspaces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-deny
+      - name: every stand-alone workspace has a deny.toml and passes
+        run: .github/scripts/deny-all.sh
