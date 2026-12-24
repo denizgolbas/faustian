@@ -31,7 +31,9 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # Inputs reach the shell only as environment variables, never spliced into a script.
   TAG: ${{ inputs.tag }}
+  POOL: ${{ inputs.pool }}
 
 defaults:
   run:
@@ -48,7 +50,7 @@ jobs:
     outputs:
       superseded: ${{ steps.done.outputs.superseded }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -61,12 +63,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          [[ "$TAG" =~ ^s8-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || { echo "bad tag"; exit 1; }
           echo "VERSION=${TAG#s8-v}" >>"$GITHUB_ENV"
           live=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/feed/v1/test.json?ref=s8-feed" 2>/dev/null \
             | python3 -c 'import json,sys; t=json.load(sys.stdin)["targets"]; print(sum(1 for k in ("darwin-arm64","darwin-x64") if t.get(k,{}).get("tag")==sys.argv[1]))' "$TAG" 2>/dev/null || echo 0)
           if [ "$live" = 2 ]; then
             echo "superseded=1" >>"$GITHUB_OUTPUT"; echo "SUPERSEDED=1" >>"$GITHUB_ENV"
-            echo "### pool ${{ inputs.pool }}: superseded before building (both Mac targets are live for $TAG)" >>"$GITHUB_STEP_SUMMARY"
+            echo "### pool $POOL: superseded before building (both Mac targets are live for $TAG)" >>"$GITHUB_STEP_SUMMARY"
           fi
 
       # Precompiled Metal shaders need Xcode's separate Metal Toolchain component (found by
@@ -98,12 +101,14 @@ jobs:
 
       - name: Use sccache if it runs here
         if: env.SUPERSEDED != '1'
+        env:
+          SCCACHE_OUTCOME: ${{ steps.sccache.outcome }}
         run: |
-          if [ "${{ steps.sccache.outcome }}" = success ] && sccache --version; then
+          if [ "$SCCACHE_OUTCOME" = success ] && sccache --version; then
             echo "RUSTC_WRAPPER=sccache" >>"$GITHUB_ENV"
             echo "SCCACHE_GHA_ENABLED=true" >>"$GITHUB_ENV"
             # A tag ending in -cold gets a cache namespace of its own (see s8-target.yml).
-            case "$TAG" in *-cold) echo "SCCACHE_GHA_VERSION=cold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-${{ inputs.pool }}" >>"$GITHUB_ENV" ;; esac
+            case "$TAG" in *-cold) echo "SCCACHE_GHA_VERSION=cold-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$POOL" >>"$GITHUB_ENV" ;; esac
           fi
 
       - name: Release build, both arches
@@ -124,7 +129,7 @@ jobs:
           # tar keeps the executable bits; artifacts' zip does not.
           tar -C out/unsigned -czf out/mac-unsigned.tgz .
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: env.SUPERSEDED != '1'
         with:
           name: s8-mac-unsigned-${{ inputs.pool }}
@@ -136,7 +141,7 @@ jobs:
           hits=$(grep -E "^Cache hits +[0-9]" out/sccache.txt 2>/dev/null | awk '{print $3}' || true)
           miss=$(grep -E "^Cache misses +[0-9]" out/sccache.txt 2>/dev/null | awk '{print $3}' || true)
           {
-            echo "### mac pool ${{ inputs.pool }}: build"
+            echo "### mac pool $POOL: build"
             echo "- release build: darwin-arm64 **${BUILD_arm64_S:-?} s**, darwin-x64 **${BUILD_x64_S:-?} s**; sccache hits ${hits:-n/a}, misses ${miss:-n/a}"
           } >>"$GITHUB_STEP_SUMMARY"
 
@@ -152,11 +157,11 @@ jobs:
       HAS_CERT: ${{ secrets.MAC_CERT_P12_BASE64 != '' }}
       HAS_NOTARY: ${{ secrets.APPLE_API_KEY_P8_BASE64 != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: s8-mac-unsigned-${{ inputs.pool }}
           path: spikes/y92dkr/in
@@ -175,6 +180,7 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
+          [[ "$TAG" =~ ^s8-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || { echo "bad tag"; exit 1; }
           version="${TAG#s8-v}"; echo "VERSION=$version" >>"$GITHUB_ENV"
           mkdir -p out/signed out/pkg && tar -C out/signed -xzf in/mac-unsigned.tgz
           start=$(date +%s)
@@ -202,7 +208,7 @@ jobs:
           for f in out/pkg/*.zip out/pkg/*.dmg; do ci/smoke/mac.sh "$f" "$VERSION"; done
           ci/smoke/swap.sh out/signed/swap/s8-rel out/signed/swap/s8-rel-next "$VERSION-next" "darwin-$(uname -m)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: s8-mac-signed-${{ inputs.pool }}
           path: spikes/y92dkr/out/pkg
@@ -210,7 +216,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          echo "### mac pool ${{ inputs.pool }}: sign + notarize + DMG, both arches: ${SIGN_S:-?} s (certificate: $HAS_CERT, notary key: $HAS_NOTARY)" >>"$GITHUB_STEP_SUMMARY"
+          echo "### mac pool $POOL: sign + notarize + DMG, both arches: ${SIGN_S:-?} s (certificate: $HAS_CERT, notary key: $HAS_NOTARY)" >>"$GITHUB_STEP_SUMMARY"
 
   claim:
     name: claim (${{ inputs.pool }})
@@ -223,11 +229,11 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: s8-mac-signed-${{ inputs.pool }}
           path: spikes/y92dkr/out/pkg
@@ -235,13 +241,14 @@ jobs:
         env:
           S8_TEST_FEED_KEY: ${{ secrets.S8_TEST_FEED_KEY }}
         run: |
+          [[ "$TAG" =~ ^s8-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?$ ]] || { echo "bad tag"; exit 1; }
           version="${TAG#s8-v}"
           id=$(ci/release.sh wait "$TAG" 900)
-          result=$(ci/claim.sh try "$id" "${{ inputs.pool }}")
-          echo "### mac pool ${{ inputs.pool }}: claim **$result**" >>"$GITHUB_STEP_SUMMARY"
+          result=$(ci/claim.sh try "$id" "$POOL")
+          echo "### mac pool $POOL: claim **$result**" >>"$GITHUB_STEP_SUMMARY"
           if [ "$result" != won ]; then echo "superseded: another pool holds the claim"; exit 0; fi
           ci/release.sh upload "$id" out/pkg/*
-          ci/claim.sh done "$id" "${{ inputs.pool }}" out/pkg/*
+          ci/claim.sh done "$id" "$POOL" out/pkg/*
           for arch in arm64 x64; do
             ci/feed-publish.sh "darwin-$arch" "$version" "$TAG" "out/pkg/s8test-darwin-$arch-$version.zip"
           done

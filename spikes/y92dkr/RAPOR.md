@@ -3,6 +3,8 @@
 Tarih: 2026-12-24. Kod: `spikes/y92dkr/` (atılacak deneme çalışma alanı) ve `.github/workflows/s8-*.yml`.
 Her şey ücretsiz araçlarla ve **atılacak / kendinden imzalı** malzemeyle yapıldı. Sahibin gerçek imza sırlarına hiç dokunulmadı (§6).
 
+**Okurken dikkat:** §3'teki bütün ölçümler eski özel depoda (`denizgolbas/faustian-v3`) alındı. v3 sonradan herkese açık `denizgolbas/faustian` deposunun `v3` dalına taşındı; iş akışları orada güvenlik için baştan düzenlendi (§9) ve **o hâliyle CI'da hiç koşmadı** (§10).
+
 ## 1. Özet
 
 - Altı hedefin hepsi CI'da derlendi, paketlendi ve taze makinelerde kurulup açıldı (§3.1).
@@ -11,7 +13,7 @@ Her şey ücretsiz araçlarla ve **atılacak / kendinden imzalı** malzemeyle ya
 - Linux'ta `rcodesign` ile imzalanan `.app`, Mac'te `codesign --verify --deep --strict`'ten geçti ve açıldı. Noter onayı **denenmedi**: sahibin Apple anahtarı gerekir (§3.4).
 - Ed25519 zinciri (kök → `keys.json` → sürüm anahtarı → akış) ve çalışan ikilinin kendini takas etmesi üç işletim sisteminde, altı hedefte geçti (§3.5).
 - Soğuk derleme süreleri altı hedef için ölçüldü (§3.6). Ilık süreler yalnız macOS arm64 için var.
-- **Yarıda kalanlar:** deneme sürerken deponun GitHub Actions kotası bitti (§4). Bu yüzden Linux/Windows'un akışa CI'dan yayını, snap düzeltmesi, ılık süreler ve 10 etiketlik kuyruk ölçümü CI'da doğrulanamadı.
+- **Yarıda kalanlar:** deneme sürerken özel deponun GitHub Actions kotası bitti (§4). Bu yüzden Linux/Windows'un akışa CI'dan yayını, snap düzeltmesi, ılık süreler ve kuyruk ölçümü CI'da doğrulanamadı. Taşınmadan sonra yapılan güvenlik düzenlemesi de koşmadı: sahip v3'ü beta.22 çıkana kadar durdurdu (§10).
 
 ## 2. Ne yapıldı
 
@@ -22,14 +24,14 @@ Her şey ücretsiz araçlarla ve **atılacak / kendinden imzalı** malzemeyle ya
 | Paketleme | `ci/package-*.{sh,ps1}` | tar.gz + deb, zip + MSIX, `.app` + zip + DMG, classic snap. |
 | Duman testleri (T-0.7) | `ci/smoke/*` | Paket başına kur → `--version` → pencereyi aç (ilk kare) → kaldır. MSIX için WACK. Güncelleyici takası. |
 | İmza | `ci/sign-mac.sh`, `ci/notarize-mac.sh`, `ci/mac-keychain.sh`, `ci/rcodesign.sh` | İçten dışa imza, noter + zımba (anahtar varsa), Linux'ta rcodesign. |
-| Yayın | `ci/release.sh`, `ci/claim.sh`, `ci/feed-publish.sh`, `ci/times.sh` | Taslak sürüm, Mac claim'i, hedef başına akış yayını, iş süreleri tablosu. |
-| İş akışları | `s8-release.yml` → `s8-target.yml` (hedef başına), `s8-mac.yml`, `s8-claim-test.yml`, `s8-queue-probe.yml`, `s8-finalize.yml` | `s8-v*` etiketi altı hedefi başlatır. |
+| Yayın | `ci/release.sh`, `ci/claim.sh`, `ci/feed-publish.sh`, `ci/feed-check.sh`, `ci/times.sh`, `ci/cleanup.sh` | Taslak sürüm, Mac claim'i, hedef başına akış yayını, iş süreleri tablosu. |
+| İş akışları | `s8-release.yml` → `s8-target.yml` (hedef başına), `s8-mac.yml` → `s8-mac-pool.yml` (havuz başına), `s8-claim-test.yml`, `s8-queue-probe.yml`, `s8-finalize.yml` | `s8-v*` etiketi altı hedefi başlatır. |
 
 Hedef başına hat (`s8-target.yml`): **derle → taze makinede duman → akışa yayınla**. Dört Linux/Windows hedefi birbirinden ve Mac'ten bağımsız zincirlerdir.
 
 ## 3. Ölçümler
 
-Koşular: `s8-v0.0.1` (51611575426, 51611575350), `s8-v0.0.2-cold` (51615396997, 51615396830), claim testi (51604950902), kuyruk yoklaması (51615420992).
+Koşular (hepsi eski özel depoda, `denizgolbas/faustian-v3`): `s8-v0.0.1` (51611575426, 51611575350), `s8-v0.0.2-cold` (51615396997, 51615396830), claim testi (51604950902), kuyruk yoklaması (51615420992).
 
 ### 3.1 Altı yapıt: kurulum ve açılış (koşu `s8-v0.0.1`)
 
@@ -61,6 +63,9 @@ Koşular: `s8-v0.0.1` (51611575426, 51611575350), `s8-v0.0.2-cold` (51615396997,
 | Üç denemenin ateşlenme farkı | 2–3 ms (30 denemenin hepsi zamanında) |
 | Kaybedenin gördüğü HTTP kodu | 20 kayıptan 19'u **404**, 1'i 422 |
 | Hata ile biten deneme | 0 |
+| Kazanan havuz | 10/10 turda **arm64** |
+
+**Sınanmayan durum:** on turun onunu da aynı havuz (arm64) kazandı; gerçek etiket koşusunda da arm64 kazandı. Yani "tam bir kazanan" kanıtlandı, ama **başka bir havuzun kazandığı** hiç görülmedi. Intel'in ya da kendi Mac'imizin kazanıp yüklediği yol denenmemiş sayılmalı.
 
 Üç havuz burada Linux işleridir: claim düz GitHub API'sidir, işletim sisteminden bağımsızdır, ve Mac dakikası harcamamak için böyle yapıldı. Gerçek Mac ayakları aynı `ci/claim.sh`'ı kullanır.
 
@@ -147,7 +152,9 @@ Uzun kuyruklar, aynı anda başka maddelerin işlerinin de koştuğu pencerede �
 
 > The job was not started because recent account payments have failed or your spending limit needs to be increased.
 
-Depo özel olduğu için barındırılan koşucular dakikayla ücretlenir (macOS 10 kat, Windows 2 kat). Aynı anda başka maddelerin iş akışları da aynı hatayı aldı. Koordinatöre haber verildi. Plan (08-deep §3.3) zaten "public repo" koşucularını varsayıyor; özel depoda bu hat sürdürülemez. Karar sahibindir (§6).
+Depo özel olduğu için barındırılan koşucular dakikayla ücretlenir (macOS 10 kat, Windows 2 kat). Aynı anda başka maddelerin iş akışları da aynı hatayı aldı. Koordinatöre haber verildi. Plan (08-deep §3.3) zaten "public repo" koşucularını varsayıyor; özel depoda bu hat sürdürülemez.
+
+**Sonrası:** sahip v3'ü herkese açık `denizgolbas/faustian` deposunun `v3` dalına taşıdı (Actions orada ücretsiz). Orada ittiğim ilk etiket (`s8-v0.0.3-cold`) derlemenin ikinci dakikasında koordinatörce durduruldu: iş akışları, üçüncü taraf derleme kodunu ürün deposuna yazabilen bir jetonla koşturuyordu. Bu düzeltildi (§9). Ardından sahip v3'ü beta.22 çıkana kadar durdurdu; o yüzden düzeltilmiş hâl hiç koşmadı (§10).
 
 ## 5. Bulgular (plana işlenmeli)
 
@@ -156,7 +163,7 @@ Depo özel olduğu için barındırılan koşucular dakikayla ücretlenir (macOS
 3. **`mac.claim` silinmemeli.** Plandaki "claim'i `mac.done` ile değiştir" adımı, geç gelen bir ayağa yeniden claim atma penceresi açar. İkisi de kalır; ayak önce `mac.done`'a bakar.
 4. **Taslak sürüm açmak atomik değil.** "Etikete göre sürüm getir" API'si taslakları döndürmez ve aynı etiket adıyla iki taslak açılabilir. Taslağı yalnız `plan` açar; diğer iş akışları bekler ve sürüm kimliğiyle çalışır.
 5. **Matris ayakları tek tek iptal edilemez.** Kaybeden Intel ayağı 15 dakika boşuna derledi. Öneri: her havuz ayrı bir koşu olsun (`plan` üç `workflow_dispatch` başlatsın), `finalize` kaybedenleri `gh run cancel` ile kessin. Şimdilik ayak derlemeden önce `mac.done`'a bakıyor.
-6. **`workflow_run` ve `schedule` yalnız varsayılan daldaki dosyalar için ateşlenir.** `s8-finalize.yml` bu yüzden birleştirilmeden denenemedi; claim mantığı `s8-claim-test.yml` ile sınandı.
+6. **`workflow_run` ve `schedule` yalnız deponun varsayılan dalındaki dosyalar için ateşlenir; `workflow_dispatch` de dosyayı orada ister.** Taşınmadan sonra varsayılan dal `main`, yani v2; v3 ise `v3` dalında. Bu yüzden `s8-finalize.yml` **`v3`'e birleştirilince de çalışmaz**: v3 varsayılan dal olana kadar (ya da v3 kendi deposuna dönene kadar) hiç tetiklenmez. Hiç koşmadı; yalnız claim mantığı (`ci/claim.sh recover`) `s8-claim-test.yml` ile sınandı. Üretim tasarımı bu kısıtı hesaba katmalı: "finalize" ya etiket itmesiyle başlayan ve yoklayan bir iş olmalı, ya da yayın iş akışları varsayılan dalda durmalı.
 7. **Akış için `concurrency` grubu kullanılmaz.** Grup bekleyen tek işi tutar, diğerlerini iptal eder. Onun yerine git push'un "fast-forward değilse reddet" kuralı karşılaştır-ve-değiştir olarak kullanıldı; çakışmada yeniden kurup deniyor.
 8. **`GITHUB_TOKEN` izinleri:** `contents: write` yazınca diğer izinler kapanır; iş sürelerini okumak için `actions: read` gerekir.
 9. **Metal Toolchain (gnqk3g, PR #3 notu):** `macos-15` ve `macos-15-intel` imajlarında (Xcode 16.4) `xcrun metal` hazır (32023.620). Hat her koşuda denetliyor; yoksa `xcodebuild -downloadComponent MetalToolchain` deniyor, yine yoksa **hata veriyor** (yayın derlemesi çalışma zamanı shader'ına düşmemeli). Kurma yolu hiç tetiklenmedi, çünkü bileşen hep vardı; Xcode 26 imajında denenmeli.
@@ -178,13 +185,20 @@ Depo özel olduğu için barındırılan koşucular dakikayla ücretlenir (macOS
 
 Üretimde bu sırlar depo sırrı olarak değil, `mac-signing` ve `feed` **ortamlarında** durmalı (08-deep §3.3). Deneme, sırlar yokken ad hoc / kendinden imzalı malzemeye düşer ve bunu günlükte söyler.
 
-**Denemenin bıraktığı atılacak malzeme** (gözden geçirme bitince silinebilir):
-- depo sırrı `S8_TEST_FEED_KEY` (test sürüm anahtarı; hiçbir şeyi korumaz),
-- `s8-feed` dalı,
-- taslak sürümler `s8-v0.0.1`, `s8-v0.0.2-cold`,
-- etiketler `s8-v0.0.1`, `s8-v0.0.2-cold`, `s8-claim-1`, `s8-q-1`.
+**REL-0.2'den önce şart:** gerçek imza malzemesi, **zorunlu gözden geçireni olan bir ortama** (environment, "required reviewers") konmalı ve imza işi o ortamı istemeli. Depo herkese açık; depo düzeyindeki bir sır, o depoda etiket itebilen her iş akışına açıktır. Deneme bu ortamı kurmadı ve gerçek malzemeyle hiçbir şey koşturmadı.
 
-Test kök anahtarının özel yarısı `keys.json` imzalandıktan sonra silindi.
+Herkese açık depoda bugün gerçek imza sırları var (`MACOS_CERT_*`, `APPLE_NOTARY_*`; v2'nin yayın hattı için). Deneme iş akışları **bilerek başka adlar** okur (`MAC_CERT_*`, `APPLE_API_KEY_*`), `secrets: inherit` kullanmaz ve sırları adıyla geçirir; yani gerçek sırlar denemenin hiçbir işine ulaşmaz. REL-0.2 için gerçek sırları bu adlara bağlamak sahibin kararıdır ve ancak yukarıdaki ortam kurulduktan sonra yapılmalı.
+
+**Temizlik listesi** (gözden geçirme bitince; `GH_REPO=<depo> ci/cleanup.sh` listeler, `--delete` siler, yalnız taslaklara dokunur):
+
+| Depo | Kalan |
+|---|---|
+| `denizgolbas/faustian` (herkese açık) | etiket `s8-v0.0.3-cold`; onun taslak sürümü; sır `S8_TEST_FEED_KEY` (`gh secret delete S8_TEST_FEED_KEY -R denizgolbas/faustian`). `s8-feed` dalı orada henüz yok. |
+| `denizgolbas/faustian-v3` (eski, özel) | etiketler `s8-v0.0.1`, `s8-v0.0.2-cold`, `s8-claim-1`, `s8-q-1`; taslak sürümler `s8-v0.0.1`, `s8-v0.0.2-cold`; dal `s8-feed`; sır `S8_TEST_FEED_KEY` (eski test anahtarı). |
+
+Kurallar: s8 sürümleri hep **taslak** kalır (`release.sh upload` ve `claim.sh` taslak olmayan sürüme yazmayı reddeder); v2'nin etiketlerine ve sürümlerine hiçbir betik dokunmaz; yapıt adları `s8test-<hedef>-<sürüm>.<uzantı>` biçimindedir ve v2 güncelleyicisinin aradığı son eklerle (`-win32-x64.zip` gibi) eşleşmez.
+
+Test anahtarları iki kez üretildi (özel depo için, sonra herkese açık depo için, commit `3bb1982`). Her seferinde kök anahtarın özel yarısı `keys.json` imzalandıktan sonra, sürüm anahtarının yerel kopyası da sır olarak yüklendikten sonra silindi.
 
 ## 7. Kabul ölçütleri
 
@@ -194,27 +208,75 @@ Test kök anahtarının özel yarısı `keys.json` imzalandıktan sonra silindi.
 | MSIX WACK testini geçti | **Evet**, x64'te. arm64 koşucusunda WACK yok. |
 | Sürüm derleme süresi ölçüldü | **Evet**, altı hedef için soğuk (§3.6). |
 | T-0.7: paket başına duman betiği ve WACK çalıştırması | **Evet.** Snap betiği var ama snap'in kendisi henüz geçmedi. |
-| REL-0.1 | **Kısmen.** Eksikler: web görünümü yok; Linux/Windows akış yayını CI'da değil bu Mac'ten doğrulandı; 3 değil 2 Mac havuzu koştu (kendi Mac'imiz yok); 10 turluk yarış Linux işleriyle yapıldı; `finalize` birleştirilmeden denenemez. |
+| REL-0.1 | **Kısmen.** Eksikler: web görünümü yok; Linux/Windows akış yayını CI'da değil bu Mac'ten doğrulandı; 3 değil 2 Mac havuzu koştu (kendi Mac'imiz yok); 10 turluk yarış Linux işleriyle yapıldı; `finalize` v3 varsayılan dal olmadıkça hiç tetiklenmez (bulgu 6); yarışı her seferinde aynı havuz kazandı. |
 | REL-0.2 | **Hayır.** İmza Linux'ta yapıldı ve Mac'te doğrulandı, ama kendinden imzalı sertifikayla; noter ve `spctl` geçişi sahibin anahtarlarını bekliyor. |
 | REL-0.7 | **Kısmen.** Soğuk süreler tamam; ılık süreler yalnız macOS; 3. havuz yok; 10 yerine 3 kuyruk örneği. |
 
 ## 8. Bekleyen ölçümler
 
-Aşağıdakilerin hepsi için neden aynı: **özel depoda Actions engelli** (§4). Engel kalkınca her biri tek adımda yeniden koşar. Komutlar `item/y92dkr` dalının ucunda (ya da birleştirildiyse `main`'de) çalıştırılır; etiket iş akışlarını kendisi başlatır.
+**Durum:** sahip v3'ü beta.22 çıkana kadar durdurdu; koordinatör iş akışlarını kendisi denetleyip "başla" diyene kadar **hiçbir şey koşturulmayacak**.
 
-| Bekleyen ölçüm | Komut | Nereye bakılır |
-|---|---|---|
-| Linux/Windows hedeflerinin akışa CI'dan yayını (dört `publish` işi) | `git tag s8-v0.0.3 && git push origin s8-v0.0.3` | `s8-release` koşusunun özeti: "live in the test feed … s" satırları |
-| Snap düzeltmesi (`stage-packages` + `enable-patchelf`): kur ve aç, x64 + arm64 | aynı etiket (`s8-v0.0.3`) | `snap linux-x64`, `snap linux-arm64` işleri |
-| Ilık derleme süreleri: linux-x64, linux-arm64, win32-x64, win32-arm64, darwin-arm64, darwin-x64 | aynı etiket (`s8-v0.0.3`; önbellek `s8-v0.0.1`'den dolu) | iş özetlerindeki "release build … s; sccache hits" satırı |
-| Intel havuzunda gerçek soğuk derleme (darwin-arm64, darwin-x64) | `git tag s8-v0.0.4-cold && git push origin s8-v0.0.4-cold` | `mac pool intel` özeti (isabet 0 olmalı) |
-| Kuyruk süreleri, 10 örnekten kalan 7'si | `for n in 2 3 4 5 6 7 8; do git tag s8-q-$n && git push origin s8-q-$n; sleep 1800; done` | `GH_REPO=denizgolbas/faustian-v3 spikes/y92dkr/ci/times.sh <koşu kimlikleri>` |
-| 10 etiket koşusundan kuyruk süreleri (REL-0.7'nin tam metni; 2 var) | `s8-v0.0.3` … `s8-v0.0.10` etiketleri, yukarıdaki gibi | her koşunun `times` işi |
-| `windows-11-arm`'da WACK | komut yok: imajda `appcert.exe` bulunmuyor; Actions açılsa da koşmaz | — |
+**Örneklem kararı (koordinatör):** REL-0.7 "10 etiket koşusundan kuyruk süreleri" ister. Bu **3 etiket koşusuna indirildi**: 1 soğuk, ardından 2 ılık, sırayla. Neden: herkese açık depoda koşucular bütün v3 maddeleriyle paylaşılıyor ve her etiket koşusu 4 Linux/Windows + 2 Mac derlemesi başlatıyor; 10 koşu diğer maddelerin kuyruğunu ölçüm uğruna doldururdu. Sonuç dürüstçe "3 nokta" olarak okunmalı, dağılım olarak değil.
 
-Actions engeline bağlı **olmayan** kalanlar:
+Komutlar `denizgolbas/faustian` deposunda, `item/y92dkr` dalının ucunda (birleştirildiyse `v3`'te) çalıştırılır; asla `main`'de değil. Etiket iş akışlarını kendisi başlatır. Biri bitmeden öbürü itilmez.
 
-1. Noter onayı ve Gatekeeper geçişi (REL-0.2): sahibin Apple sırları §6'daki adlarla eklenince herhangi bir `s8-v*` etiketi yeter; `S8_EXPECT_GATEKEEPER=1` kendiliğinden devreye girer.
-2. Üçüncü Mac havuzu: koşucu kurulup `S8_SELF_POOL=1` değişkeni konunca aynı etiket koşusu.
-3. `s8-finalize.yml`: birleştirmeden sonra `gh workflow run s8-finalize.yml -f stale_seconds=10` ile bayat claim'in `s8-mac.yml`'i yeniden başlattığını görmek.
-4. Havuzları ayrı koşulara bölmek (bulgu 5) ve merhaba-dünyaya web görünümü eklemek.
+| Sıra | Komut | Doğruladığı / ölçtüğü |
+|---:|---|---|
+| 1 | `git tag s8-v0.0.4-cold && git push origin s8-v0.0.4-cold` | Altı hedefin soğuk süresi herkese açık koşucularda (Intel havuzu dahil); §10'daki denenmemiş her şey: yeni anahtarlar, snap düzeltmesi, Linux/Windows yayını, openssl imzası, yeni iş zincirleri |
+| 2 | `git tag s8-v0.0.5 && git push origin s8-v0.0.5` | Altı hedefin ılık süresi; kuyruk örneği 2 |
+| 3 | `git tag s8-v0.0.6 && git push origin s8-v0.0.6` | Ilık süre tekrarı; kuyruk örneği 3 |
+
+Süreler: `GH_REPO=denizgolbas/faustian spikes/y92dkr/ci/times.sh <koşu kimlikleri>` ve her koşunun özet sayfası. Akış: `report` işindeki "Test feed" bölümü (`live for <etiket>: 6/6` beklenir; Mac hedefleri `s8-mac` koşusundan gelir).
+
+Etikete bağlı olmayan kalanlar:
+
+1. **`windows-11-arm`'da WACK:** imajda `appcert.exe` yok; koşu açılsa da çalışmaz.
+2. **Noter onayı ve Gatekeeper geçişi (REL-0.2):** §6'daki ortam kurulup sahibin Apple sırları bağlanınca herhangi bir `s8-v*` etiketi yeter; `S8_EXPECT_GATEKEEPER=1` kendiliğinden devreye girer.
+3. **Üçüncü Mac havuzu:** koşucu kurulup `S8_SELF_POOL=1` değişkeni konunca aynı etiket koşusu.
+4. **`s8-finalize.yml`:** v3 varsayılan dal olmadıkça tetiklenemez (bulgu 6).
+5. Merhaba-dünyaya web görünümü eklemek.
+
+## 9. Herkese açık depo için güvenlik düzeni
+
+Taşınmadan önce s8 iş akışları her adıma `contents: write` jetonu veriyordu ve `secrets: inherit` kullanıyordu. Herkese açık ürün deposunda bu, crates.io'dan gelen yüzlerce derleme betiğinin `main`'e itebilen ve sürüm açabilen bir jetonla çalışması demekti. Koordinatör koşuyu durdurdu; şu düzen kuruldu:
+
+| Kural | Nasıl |
+|---|---|
+| Varsayılan salt-okunur | Her s8 iş akışında `permissions: contents: read`. |
+| Üçüncü taraf kodu çalıştıran işler yetkisiz | `build`, `smoke`, `snap`, `lint`, `tool`, Mac `build` ve `sign`, `rcodesign`: salt-okunur jeton, akış anahtarı yok, `persist-credentials: false`. |
+| Yazabilen işler yalnız kendi betiklerimizi çalıştırır | `plan` (taslağı açar), hedef başına `publish`, havuz başına `claim` (Linux). Derleme çıktısı hiçbir şeyi **çalıştırmazlar**: yapıtlar yalnız özetlenir ve yüklenir. |
+| Akış imzası derlenmiş araca muhtaç değil | `ci/feed-publish.sh` yalnız koşucunun python3 ve openssl'ini kullanır. `s8-rel verify` ayrı, salt-okunur `report` işinde koşar; böylece iki bağımsız uygulama aynı biçimde anlaşmış olur. |
+| Sırlar adıyla | `secrets: inherit` yok. Mac imza sırları yalnız `sign` işinin imza adımlarına girer; anahtarlık, derlenen uygulama çalıştırılmadan önce silinir. |
+| Girdiler kabuğa ifade olarak girmez | `run:` içinde hiç `${{ }}` yok; girdiler `env:` ile geçer. Etiket/sürüm sonu sabitlenmiş düzenli ifadeyle denetlenir. |
+| Eylemler sabit | Bütün `uses:` satırları (resmî `actions/*` dahil) commit SHA'sına bağlı. |
+| Jeton diske yazılmaz | Akış dalına push `http.extraheader` ile yapılır, yalnız `refs/heads/s8-feed`'e. |
+
+Bu düzen bir bulguyu da değiştirdi: salt-okunur jeton **taslak sürümleri göremez**. Mac ayağının "zaten bitti mi?" ön denetimi artık `mac.done` varlığına değil, herkese açık akışa (bu etiket için iki Mac hedefi yayında mı) bakar. Claim'in kendisi yazabilen `claim` işinde kalır.
+
+## 10. CI'da denenmemiş olanlar
+
+Aşağıdakiler yazıldı ve gönderildi, ama **hiçbir CI koşusunda sınanmadı**. §8'deki 1. koşu hepsini birden sınar.
+
+| Ne | Elimizdeki tek kanıt |
+|---|---|
+| Yeni test anahtarları (commit `3bb1982`) ve herkese açık depodaki `S8_TEST_FEED_KEY` sırrı | Yok. Sırrın `keys.json`'daki açık anahtarla eşleştiği CI'da doğrulanmadı; `feed-publish.sh` eşleşmezse yayınlamadan durur. |
+| Snap düzeltmesi (`stage-packages` + `enable-patchelf`) | Yok. Önceki hâli kuruldu ama açılmadı. |
+| Linux/Windows `publish` düzeltmesi | Önceki betik bu Mac'ten elle koştu (§3.5); iş akışındaki hâli koşmadı. |
+| openssl ile akış imzası (`ci/feed-publish.sh`'ın yeni hâli) | Yalnız imza çekirdeği yerelde, `ubuntu:24.04` kapsayıcısında denendi (OpenSSL 3.0.13 imzaladı, `s8-rel verify` kabul etti). Betiğin bütünü (klon, CAS, push) bu hâliyle koşmadı. |
+| En az yetkili iş zincirleri (§9): `s8-target.yml`'in yeni işleri, `s8-mac-pool.yml`, `report` işi, `ci/feed-check.sh`, `ci/cleanup.sh` | Yok; yalnız YAML ayrıştırması ve `bash -n`. |
+| Yeni yapıt adları (`s8test-…`) ile duman betikleri | Yok. |
+| Mac "zaten bitti mi?" denetiminin akışa bakan yeni hâli | Yok. |
+| Metal Toolchain'i **kurma** yolu | Yok; bileşen her koşuda zaten vardı. |
+| Başka bir havuzun claim'i kazanması | Yok (§3.2). |
+
+Herkese açık depodaki tek koşu (`s8-v0.0.3-cold`, 51622143425 ve 51622142691) ikinci dakikada durduruldu ve ölçüm vermedi.
+
+## 11. Üretim tasarımı için notlar (`s8-rel` bir denemedir)
+
+`s8-rel` zincirin biçimini ve takası kanıtlar; üretim güncelleyicisi olarak **yetersizdir**. Gözden geçirmede bulunan açıklar, REL-1.4 (akış biçimi) ve REL-0.4 (güncelleyici) için girdi:
+
+1. **Yeniden oynatma ve sürüm düşürme mümkün.** Akışın son kullanma tarihi ve tekdüze artan bir sayacı yok; `apply` akıştaki sürümü çalışan sürümle karşılaştırmıyor (`crates/s8-rel/src/main.rs`, `apply` kolu). Eski ama geçerli imzalı bir akışı sunabilen biri istemciyi eski, açıklı bir sürüme indirebilir. Üretimde: imzalı `expires`, imzalı artan `sequence`, istemcide "gördüğümden eskisini kabul etme" ve "çalışandan eskiye geçme" kuralları.
+2. **`feed-add` sürümü düşürebilir.** Var olan hedef girdisinin üstüne, daha küçük sürümle bile yazar (`main.rs`, `feed-add` kolu). `xtask feed` bunu ancak açık bir "geri çek" komutuyla yapmalı.
+3. **`notAfter` dizgi olarak karşılaştırılıyor** (`lib.rs`, `verify_chain`). `YYYY-MM-DD` biçimi bozuksa (ör. `2028-6-30` ya da boş) sonuç sessizce yanlış olur. Üretimde tarih ayrıştırılmalı, ayrışmayan anahtar reddedilmeli.
+4. **`entry.file` temizlenmiyor** (`main.rs`, `apply`). İmzalı akıştan gelen ad doğrudan `--dir` ile birleştiriliyor; `../` içeren bir ad dizinin dışını gösterebilir. İmza bunu sınırlıyor ama savunma tek katman kalmamalı: yalnız yalın dosya adı kabul edilmeli.
+5. İstemci saatine güveniliyor (`today()`); saat geri alınırsa süresi dolmuş anahtar geçerli görünür. Üretimde son görülen akış zamanı da saklanmalı.

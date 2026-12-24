@@ -3,9 +3,11 @@ name: s8-finalize
 # S8 spike (y92dkr): the watcher of 08-deep §3.2/§3.4. For every open s8-v* draft release it
 #   - reports which of the six targets are live in the test feed,
 #   - deletes a stale mac.claim (older than 45 min with no mac.done) and starts s8-mac.yml again.
-# `workflow_run` (and `schedule`) fire only for workflow files on the default branch, so this file
-# does nothing until the spike is merged; its claim logic (ci/claim.sh recover) is tested by
-# s8-claim-test.yml. See RAPOR.md §5.
+# `workflow_run` fires only for workflow files on the repository's DEFAULT branch. Here that is
+# `main` (v2), and v3 lives on the branch `v3`, so merging this file does NOT arm it: until v3
+# becomes the default branch it can only be started by hand, and even `workflow_dispatch`
+# needs the file on the default branch. It has never run. Its claim logic (ci/claim.sh
+# recover) is tested by s8-claim-test.yml. See RAPOR.md §5.
 on:
   workflow_run:
     workflows: [s8-release, s8-mac]
@@ -33,16 +35,19 @@ jobs:
       run:
         working-directory: spikes/y92dkr
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - run: |
+      - env:
+          STALE: ${{ inputs.stale_seconds || '2700' }}
+        run: |
+          [[ "$STALE" =~ ^[0-9]+$ ]] || { echo "stale_seconds must be a number"; exit 1; }
           drafts=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and (.tag_name | startswith("s8-v"))) | "\(.id) \(.tag_name)"')
           [ -n "$drafts" ] || { echo "no open s8 draft release"; exit 0; }
           feed=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GH_REPO/contents/feed/v1/test.json?ref=s8-feed" 2>/dev/null || echo '{"targets":{}}')
           while read -r id tag; do
             live=$(printf '%s' "$feed" | jq -r --arg t "$tag" '[.targets | to_entries[] | select(.value.tag == $t) | .key] | join(" ")')
-            state=$(ci/claim.sh recover "$id" "${{ inputs.stale_seconds || '2700' }}")
+            state=$(ci/claim.sh recover "$id" "$STALE")
             echo "- $tag: live targets: ${live:-none}; mac claim: $state" | tee -a "$GITHUB_STEP_SUMMARY"
             if [ "$state" = recovered ]; then
               gh workflow run s8-mac.yml -f tag="$tag"

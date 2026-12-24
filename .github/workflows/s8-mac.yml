@@ -91,11 +91,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: s8-mac-unsigned-*
           path: spikes/y92dkr/in
@@ -120,7 +120,7 @@ jobs:
           mkdir -p work && tar -C work -xzf "$src"
           ci/rcodesign.sh "$RUNNER_TEMP/rcodesign" work
           tar -C work -czf mac-rcodesign.tgz .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: s8-mac-rcodesign
           path: spikes/y92dkr/mac-rcodesign.tgz
@@ -133,11 +133,11 @@ jobs:
     env:
       S8_EXPECT_GATEKEEPER: ${{ (secrets.MAC_CERT_P12_BASE64 != '' && secrets.APPLE_API_KEY_P8_BASE64 != '') && '1' || '0' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: s8-mac-rcodesign
           path: spikes/y92dkr/in
@@ -164,7 +164,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ env.TAG }}
           persist-credentials: false

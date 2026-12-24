@@ -29,7 +29,7 @@ jobs:
       ids: ${{ steps.s.outputs.ids }}
       go: ${{ steps.s.outputs.go }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - id: s
@@ -48,22 +48,26 @@ jobs:
       fail-fast: false
       matrix:
         pool: [arm64, intel, self]
+    env:
+      POOL: ${{ matrix.pool }}
+      IDS: ${{ needs.setup.outputs.ids }}
+      GO: ${{ needs.setup.outputs.go }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Ten simultaneous claims
         run: |
           i=0
-          for id in ${{ needs.setup.outputs.ids }}; do
-            at=$(( ${{ needs.setup.outputs.go }} + i * 20 )); i=$(( i + 1 ))
+          for id in $IDS; do
+            at=$(( $GO + i * 20 )); i=$(( i + 1 ))
             late=$(python3 -c 'import sys,time; d=float(sys.argv[1])-time.time(); time.sleep(max(0,d)); print(f"{max(0,-d):.3f}")' "$at")
             t=$(python3 -c 'import time; print(f"{time.time():.3f}")')
-            result=$(ci/claim.sh try "$id" "${{ matrix.pool }}" 2>>claim.err) || result=error
-            echo "$i $id ${{ matrix.pool }} $result fired=$t late=$late" | tee -a "race-${{ matrix.pool }}.txt"
+            result=$(ci/claim.sh try "$id" "$POOL" 2>>claim.err) || result=error
+            echo "$i $id $POOL $result fired=$t late=$late" | tee -a "race-$POOL.txt"
           done
           cat claim.err || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: race-${{ matrix.pool }}
           path: spikes/y92dkr/race-*.txt
@@ -72,11 +76,13 @@ jobs:
     needs: [setup, race]
     if: always()
     runs-on: ubuntu-latest
+    env:
+      IDS: ${{ needs.setup.outputs.ids }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: race-*
           merge-multiple: true
@@ -91,7 +97,7 @@ jobs:
             echo "|---:|---|---:|---:|---:|---:|"
           } >table.md
           i=0
-          for id in ${{ needs.setup.outputs.ids }}; do
+          for id in $IDS; do
             i=$(( i + 1 ))
             won=$(awk -v r="$i" '$1==r && $4=="won"' all.txt | wc -l | tr -d ' ')
             lost=$(awk -v r="$i" '$1==r && $4=="lost"' all.txt | wc -l | tr -d ' ')
@@ -108,7 +114,7 @@ jobs:
 
       - name: A stale claim is recovered
         run: |
-          set -- ${{ needs.setup.outputs.ids }}; id="$1"
+          set -- $IDS; id="$1"
           step() { echo "$1 -> $2 (want $3)"; echo "- $1: \`$2\`" >>"$GITHUB_STEP_SUMMARY"; [ "$2" = "$3" ] || exit 1; }
           echo "### Stale claim recovery (round 1's winner never finished)" >>"$GITHUB_STEP_SUMMARY"
           step "recover with a 45 min limit, claim is young" "$(ci/claim.sh recover "$id" 2700)" fresh
@@ -124,4 +130,4 @@ jobs:
       - name: Delete the test drafts
         if: always()
         run: |
-          for id in ${{ needs.setup.outputs.ids }}; do gh api --method DELETE "repos/$GH_REPO/releases/$id" || true; done
+          for id in $IDS; do gh api --method DELETE "repos/$GH_REPO/releases/$id" || true; done
