@@ -1,0 +1,98 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "open-1gb",
+  "target": "v3-headless",
+  "version": "0.1.0",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32.0,
+    "reference": ""
+  },
+  "started": 1798119112,
+  "metrics": [
+    {
+      "id": "first_screen_ms",
+      "budget": "B9",
+      "unit": "ms",
+      "n": 1,
+      "p50": 0.743333,
+      "p95": 0.743333,
+      "max": 0.743333,
+      "samples": [
+        0.743
+      ],
+      "gate": 500.0,
+      "pass": true
+    },
+    {
+      "id": "jump_last_ms",
+      "budget": "B10",
+      "unit": "ms",
+      "n": 1,
+      "p50": 0.09725,
+      "p95": 0.09725,
+      "max": 0.09725,
+      "samples": [
+        0.097
+      ],
+      "gate": 300.0,
+      "pass": true
+    },
+    {
+      "id": "search_ms",
+      "budget": "B10",
+      "unit": "ms",
+      "n": 1,
+      "p50": 644.768209,
+      "p95": 644.768209,
+      "max": 644.768209,
+      "samples": [
+        644.768
+      ],
+      "gate": 2000.0,
+      "pass": true
+    },
+    {
+      "id": "mem_added_mb",
+      "budget": "B11",
+      "unit": "MB",
+      "n": 1,
+      "p50": 0.0,
+      "p95": 0.0,
+      "max": 0.0,
+      "samples": [
+        0.0
+      ],
+      "gate": 100.0,
+      "pass": true
+    },
+    {
+      "id": "line_index_ms",
+      "unit": "ms",
+      "n": 1,
+      "p50": 1591.439625,
+      "p95": 1591.439625,
+      "max": 1591.439625,
+      "samples": [
+        1591.44
+      ]
+    },
+    {
+      "id": "line_index_kb",
+      "unit": "KB",
+      "n": 1,
+      "p50": 72.640625,
+      "p95": 72.640625,
+      "max": 72.640625,
+      "samples": [
+        72.641
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "1073741926 bytes, 9520263 lines; page cache warm (the file was written or read before); viewer core only, no text drawing"
+  ]
+}

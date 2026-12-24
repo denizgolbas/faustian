@@ -1,0 +1,36 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "first-launch",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798126979,
+  "metrics": [
+    {
+      "id": "workbench_ms",
+      "budget": "B3",
+      "unit": "ms",
+      "n": 3,
+      "p50": 2611.93017578125,
+      "p95": 2764.276123046875,
+      "max": 2764.276123046875,
+      "samples": [
+        2611.93,
+        1871.965,
+        2764.276
+      ],
+      "gate": 600,
+      "pass": false
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "empty --user-data-dir each run; to code/didStartWorkbench"
+  ]
+}

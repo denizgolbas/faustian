@@ -1,0 +1,77 @@
+{
+  "schema": "faustian-bench/1",
+  "scenario": "scroll-100k",
+  "target": "v2",
+  "version": "2.0.0-beta.21",
+  "machine": {
+    "os": "macos",
+    "arch": "aarch64",
+    "cpu": "Apple M5",
+    "mem_gb": 32,
+    "reference": ""
+  },
+  "started": 1798124455,
+  "metrics": [
+    {
+      "id": "frame_interval_ms",
+      "budget": "",
+      "unit": "ms",
+      "n": 2031,
+      "p50": 13.300000000017462,
+      "p95": 14.299999999988358,
+      "max": 80
+    },
+    {
+      "id": "frame_work_ms",
+      "budget": "B7",
+      "unit": "ms",
+      "n": 2031,
+      "p50": 7,
+      "p95": 11,
+      "max": 103.40000009536743
+    },
+    {
+      "id": "dropped_frames",
+      "budget": "B7",
+      "unit": "frames",
+      "n": 1,
+      "p50": 14,
+      "p95": 14,
+      "max": 14,
+      "samples": [
+        14
+      ],
+      "gate": 0,
+      "pass": false
+    },
+    {
+      "id": "frames_over_16ms",
+      "budget": "",
+      "unit": "frames",
+      "n": 1,
+      "p50": 6,
+      "p95": 6,
+      "max": 6,
+      "samples": [
+        6
+      ]
+    },
+    {
+      "id": "fps",
+      "budget": "",
+      "unit": "fps",
+      "n": 1,
+      "p50": 74.49110581331377,
+      "p95": 74.49110581331377,
+      "max": 74.49110581331377,
+      "samples": [
+        74.491
+      ]
+    }
+  ],
+  "notes": [
+    "INVALID (under load): measured on 24 Dec 2026 on the owner's working Mac (Apple M5, 32 GB, not a reference machine) with swap nearly full (~22 of 23.5 GB) and load around 300; kept only to show the harness works. Re-run on a quiet machine.",
+    "600 wheel events of 300 px, 8 ms apart; reached line 4179",
+    "frame_work_ms: rAF callback → the next task after the frame (main-thread work of the frame, against B7's CPU-frame gate); dropped frames against the pace actually seen, see bench/README.md"
+  ]
+}

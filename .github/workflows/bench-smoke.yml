@@ -1,0 +1,38 @@
+# T1 smoke (plan/09 §4): the bench harness on GitHub-hosted runners for every PR that touches it.
+# Hosted runners are too noisy for fine checks, so this proves the scenarios run and the result
+# files are well formed; it gates nothing on time yet (the headless target checks no gate).
+name: bench-smoke
+on:
+  pull_request:
+    paths: ["crates/faustian-bench/**", "bench/**", ".github/workflows/bench-*.yml"]
+  push:
+    branches: [main]
+    paths: ["crates/faustian-bench/**", "bench/**", ".github/workflows/bench-*.yml"]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: crates/faustian-bench
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: rustup toolchain install stable --profile minimal -c clippy,rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+      - name: all scenarios, quick, 100 MB log
+        shell: bash
+        run: ./target/release/faustian --bench all --quick --big-log-bytes 100000000 --data-dir "$RUNNER_TEMP/fb" --bench-out bench-smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-smoke-${{ matrix.os }}
+          path: crates/faustian-bench/bench-smoke.json
