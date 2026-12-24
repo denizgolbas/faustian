@@ -109,7 +109,7 @@ jobs:
           node --version; powershell -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'; (Get-Command pwsh -ErrorAction SilentlyContinue).Source
           chcp
           (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage').OEMCP
-      - name: Hub over the pipe: parity with v2 and timings
+      - name: "Hub over the pipe, parity with v2 and timings"
         id: parity
         timeout-minutes: 10
         continue-on-error: true
