@@ -12,6 +12,7 @@ const store = require('./store');
 const scheduler = require('./scheduler');
 const alarm = require('./alarm');
 const policy = require('./policy');
+const owners = require('./owners');
 const { readAccounts } = require('../core/agents');
 
 const RUNNER = path.join(__dirname, 'runner.js');
@@ -57,6 +58,18 @@ function create(hub) {
     return entries;
   }
   const valid = () => entries.filter((e) => !e.problems.length).map((e) => ({ id: e.id, job: store.normalize(e.job, settings) }));
+  /**
+   * Whose jobs these are (jobs/owners.js): read at each use. Jobs moved to the Faustian Preview, or
+   * whose owner cannot be told, are not run here; `valid` stays every valid job, for the lists.
+   */
+  let ownersSaid = '';
+  const ownership = () => {
+    const found = owners.read(store.dir());
+    const said = found.state === 'unreadable' ? found.why : '';
+    if (said !== ownersSaid) { ownersSaid = said; if (said) { log('owners.json is not understood: no job runs here until it is', { why: said }); } }
+    return found;
+  };
+  const validOwned = (found = ownership()) => valid().filter((v) => owners.mine(found, v.id));
   const stateOf = (id) => state.jobs[id] || (state.jobs[id] = {});
   function saveState() { try { store.writeState(state); } catch (err) { log('state not written', { error: err.message }); } }
 
@@ -95,7 +108,8 @@ function create(hub) {
       account: job.account || '',
       folder: job.folder || '',
       schedule,
-      next: e.problems.length || st.paused || state.pausedAll || job.enabled === false ? null : (scheduler.upcoming(job, Date.now(), 1)[0] || null),
+      owner: owners.ownerOf(ownership(), e.id) || '',
+      next: e.problems.length || st.paused || state.pausedAll || job.enabled === false || !owners.mine(ownership(), e.id) ? null : (scheduler.upcoming(job, Date.now(), 1)[0] || null),
       whenClosed: !!job.whenClosed,
       autoApprove: automaticWanted(job),
       autoConfirmed: automaticWanted(job) ? confirmed(job) : true,
@@ -158,6 +172,9 @@ function create(hub) {
     // After a balance failure the user may run it once on a free model, or with another account (window only).
     const chosen = opts.account && readAccounts().some((a) => a.id === opts.account) ? opts.account : null;
     if (entry.problems.length) { return skipped(entry.id, name, opts, `invalid: ${entry.problems[0]}`); }
+    // A job moved to the Faustian Preview runs there only, whoever asks (a click, a chain, the clock).
+    const whose = owners.ownerOf(ownership(), entry.id);
+    if (whose !== owners.V2) { return skipped(entry.id, name, opts, whose ? `owned by ${whose}: it runs there` : 'its owner cannot be told (jobs/owners.json)'); }
     const job = store.normalize(entry.job, settings);
     const st = state.jobs[entry.id] || {};
     if (!settings.enabled) { return skipped(entry.id, name, opts, 'jobs are turned off'); }
@@ -329,9 +346,21 @@ function create(hub) {
   function evaluate() {
     if (stopped) { return; }
     load();
-    const out = scheduler.evaluate({ jobs: valid(), state, now: Date.now(), enabled: settings.enabled !== false });
-    // The occurrences are saved before anything starts: a second look at the same minute finds them taken.
-    if (out.changed) { saveState(); }
+    // Deciding what is due is done under the ownership lock, so that a job being moved to the Faustian
+    // Preview is not decided here and there at once. A lock that is held, or a folder where it cannot
+    // be made: nothing is decided this minute (the next look is a minute later, still on time).
+    const lock = owners.acquire(store.dir());
+    // (A folder where the lock cannot be made and no owners.json exists means nobody has moved a job: as before.)
+    if (!lock.ok && (lock.reason === 'busy' || owners.read(store.dir()).state !== 'none')) { log('the jobs check waits: the ownership lock is not free', { reason: lock.reason }); return; }
+    let out;
+    try {
+      const found = ownership();
+      // Once the Preview has a say, its moves change the state file (a job handed back): read it again.
+      if (found.state !== 'none') { state = store.readState(); }
+      out = scheduler.evaluate({ jobs: validOwned(found), state, now: Date.now(), enabled: settings.enabled !== false });
+      // The occurrences are saved before anything starts: a second look at the same minute finds them taken.
+      if (out.changed) { saveState(); }
+    } finally { if (lock.release) { lock.release(); } }
     for (const s of out.skip) {
       const e = entries.find((x) => x.id === s.jobId);
       skipped(s.jobId, (e && e.job && e.job.name) || s.jobId, { trigger: 'schedule', occurrence: s.occurrence }, 'missed', { count: s.count });
@@ -354,7 +383,7 @@ function create(hub) {
 
   function syncAlarm() {
     try {
-      const did = alarm.sync(valid(), state, { enabled: settings.enabled !== false });
+      const did = alarm.sync(validOwned(), state, { enabled: settings.enabled !== false });
       if (did.action !== 'none' && did.action !== 'unchanged') { log('alarm', did); alarmStatusAt = 0; }
     } catch (err) { log('alarm failed', { error: err.message }); }
   }

@@ -5,6 +5,8 @@
 //   quota.json                   the accounts' last usage readings, as the windows last sent them
 //   runs.jsonl                   one line per finished or skipped run (append-only)
 //   runs/<job>/<run>.json        a run's record; transcript-<run>.jsonl beside it
+//   owners.json, owners.lock     who runs a moved job (owners.js); not jobs
+//   <id>.v3.json                 Faustian 3's extra fields for a job; never read as a job
 // Paths are read from the home folder at each call, so tests can run in a scratch home.
 const fs = require('fs');
 const os = require('os');
@@ -13,7 +15,9 @@ const crypto = require('crypto');
 const { validate } = require('./validate');
 
 /** File names in the jobs folder that are not jobs. */
-const RESERVED = new Set(['state', 'settings', 'quota', 'runs', 'alarm']);
+const RESERVED = new Set(['state', 'settings', 'quota', 'runs', 'alarm', 'owners']);
+/** A file of Faustian 3 beside a job's own (`<id>.v3.json`): the job's file is `<id>.json`, and this is never one. */
+const isSidecar = (name) => /\.v3\.json$/.test(name);
 
 const DEFAULT_SETTINGS = {
   enabled: true, whenClosedDefault: true, maxConcurrent: 2, perAccount: 1, maxTimeoutMinutes: 240,
@@ -57,7 +61,7 @@ function slugOf(name, taken = new Set()) {
  */
 function listJobs(opts = {}) {
   let names = [];
-  try { names = fs.readdirSync(dir()).filter((n) => n.endsWith('.json') && !RESERVED.has(n.slice(0, -5))).sort(); } catch { return []; }
+  try { names = fs.readdirSync(dir()).filter((n) => n.endsWith('.json') && !isSidecar(n) && !RESERVED.has(n.slice(0, -5))).sort(); } catch { return []; }
   return names.map((name) => {
     const full = file(name);
     const id = name.slice(0, -5);
@@ -174,6 +178,6 @@ function pruneTranscripts(days, now = Date.now()) {
 
 module.exports = {
   dir, file, ensureDir, readJson, writeJson, slugOf, listJobs, readJob, writeJob, deleteJob, normalize, autoHash, RESERVED,
-  readState, writeState, readSettings, writeSettings, readQuota, writeQuota, DEFAULT_SETTINGS, DEFAULT_LIMITS, DEFAULT_PERMISSIONS,
+  isSidecar, readState, writeState, readSettings, writeSettings, readQuota, writeQuota, DEFAULT_SETTINGS, DEFAULT_LIMITS, DEFAULT_PERMISSIONS,
   newRunId, runDir, recordFile, transcriptFile, writeRecord, readRecord, findRecord, appendRun, readRuns, lineOf, pruneTranscripts,
 };
