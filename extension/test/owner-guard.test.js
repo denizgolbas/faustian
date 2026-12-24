@@ -102,6 +102,35 @@ const told = (hub, ...kinds) => hub.got.filter((m) => kinds.includes(m.t));
   end(win);
   await close(hub);
 
+  // ---- the second line of defence: send() itself refuses quit and off once the window is managed.
+  // The first line (leaving the hub) closes the connection, so only a stand-down that leaves it open
+  // reaches send(): the welcome re-check and join() are tried above; here the stand-down is called by
+  // itself over a live connection.
+  clear();
+  hub = await standInHub({ protocol: 99, feats: features, built: Date.now() + 1e9 });
+  win = await fakes.fakeWindow('Control');
+  await sleep(300);
+  check('control: a window that is not managed, with a live hub, sends off when asked (the guard is not just a dead connection)', hub.got.some((m) => m.t === 'hello'));
+  win.remote.turnOff();
+  await sleep(150);
+  check('control: ...and the off arrives', told(hub, 'off').length === 1, hub.got.map((m) => m.t));
+  end(win);
+  await close(hub);
+  hub = await standInHub({ protocol: 99, feats: features, built: Date.now() + 1e9 });
+  win = await fakes.fakeWindow('Second');
+  await sleep(300);
+  check('second line: the window is joined (live connection)', hub.got.some((m) => m.t === 'hello'));
+  const seen = hub.got.length;
+  win.remote.standDownForTest({ state: 'v3', owner: { app: 'faustian3' }, lock: true, snapshot: '' });
+  win.remote.turnOff();
+  win.remote.toHub({ t: 'quit' });
+  await sleep(150);
+  check('second line: managed, with the connection still open, turnOff() sends no off', told(hub, 'off').length === 0, hub.got.map((m) => m.t));
+  check('second line: ...and nothing at all is sent after the stand-down', hub.got.length === seen, hub.got.slice(seen).map((m) => m.t));
+  check('second line: ...and the notice is shown', win.warnings.some((w) => /managed by Faustian 3/.test(w)));
+  end(win);
+  await close(hub);
+
   // ---- "Roll back…" changes nothing: it shows the backup and says the steps
   fs.writeFileSync(OWNER, v3());
   const before = fs.readFileSync(OWNER, 'utf8');
