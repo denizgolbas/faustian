@@ -53,7 +53,8 @@ async function until(fn, ms) { const end = Date.now() + ms; while (Date.now() < 
   const holder = spawn(process.execPath, ['-e', `require(${JSON.stringify(path.join(__dirname, 'lock.js'))}).tryLock(${JSON.stringify(path.join(h1, '.faustian'))}).then((l)=>{console.log(l?'held':'busy');setInterval(()=>{},1000)})`], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => holder.stdout.once('data', r));
   const blocked = start(h1); await waitExit(blocked);
-  check('with the lock held elsewhere, a starter exits and does not clear the stale socket', blocked.exitCode === 0 && fs.existsSync(p1.sock) && fs.statSync(p1.sock).ino === inode);
+  // Nobody answers while the lock is held: a stuck hub, reported with exit 3 (w0mzyq review).
+  check('with the lock held elsewhere and no hub answering, a starter reports it (exit 3) and does not clear the stale socket', blocked.exitCode === 3 && fs.existsSync(p1.sock) && fs.statSync(p1.sock).ino === inode);
   holder.kill('SIGKILL'); await waitExit(holder);
   const next = start(h1);
   // (an inode number can be reused on Linux, so the proof is the trace: the new pid took the lock)

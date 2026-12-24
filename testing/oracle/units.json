@@ -1,0 +1,293 @@
+{
+  "about": "v2 unit tests of hub modules that do not start the hub (so the oracle cannot run them as black boxes). Each becomes a Rust test of the Rust hub module or a golden file both hubs are checked against (plan/13 'Karar: hub dili' 3). Listed by `grep require('../<hub module>')` over v2 test/ at the pinned commit, minus the oracle set, minus -live and the shell-* UI files that only read hub settings. target is a first guess: golden for pure data-in/data-out modules, rust for ones that need processes, timers or the file system.",
+  "v2_commit": "824d0c72e2be5b9f705423630369596fed6bf4ba",
+  "units": [
+    {
+      "file": "test/chat-outcome.test.js",
+      "hub_modules": [
+        "chatoutcome"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/chat-tree.test.js",
+      "hub_modules": [
+        "chattree"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/deepseek.test.js",
+      "hub_modules": [
+        "sleep",
+        "usage"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/device-shims.test.js",
+      "hub_modules": [
+        "devices/*"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/devices.test.js",
+      "hub_modules": [
+        "devices/*"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/docker.test.js",
+      "hub_modules": [
+        "docker/*",
+        "link/ops"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/jobs-runview.test.js",
+      "hub_modules": [
+        "jobs/runview"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/jobs.test.js",
+      "hub_modules": [
+        "jobs/alarm",
+        "jobs/cron",
+        "jobs/policy",
+        "jobs/scheduler",
+        "jobs/store",
+        "jobs/validate"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/lan-port.test.js",
+      "hub_modules": [
+        "remote/methods/lan"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/machines.test.js",
+      "hub_modules": [
+        "link/machines",
+        "link/ops",
+        "remote/crypto",
+        "remote/mdns",
+        "remote/ws"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/msstore.test.js",
+      "hub_modules": [
+        "jobs/alarm"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/netwatch.test.js",
+      "hub_modules": [
+        "remote/netwatch"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/opencode-signin.test.js",
+      "hub_modules": [
+        "session",
+        "usage"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/pair-leftovers.test.js",
+      "hub_modules": [
+        "remote/methods/cloudflare"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/phone-previews.test.js",
+      "hub_modules": [
+        "remote/files",
+        "remote/phonefiles"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/platform.test.js",
+      "hub_modules": [
+        "platform"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/remote-crypto.test.js",
+      "hub_modules": [
+        "remote/crypto",
+        "remote/handshake"
+      ],
+      "target": "golden",
+      "state": "converted (vectors)",
+      "by": "w0mzyq",
+      "rust": "crates/faustian-oracle/tests/remote_vectors.rs",
+      "golden": "testing/oracle/golden/remote-vectors.json",
+      "note": "the vector half (x25519, HKDF, AEAD, session keys, pairing box, hub frames, compare code, fingerprint), against RustCrypto primitives with the parameters in the test file, not hub code (there is no Rust hub crypto module yet); when 2mwct1 adds one, the test must call it. The handshake half waits for a Rust handshake module"
+    },
+    {
+      "file": "test/remote-lines.test.js",
+      "hub_modules": [
+        "remote/lines",
+        "remote/ws"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/session-crash.test.js",
+      "hub_modules": [
+        "session"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/session-exit.test.js",
+      "hub_modules": [
+        "chatoutcome",
+        "session"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/shell-leftovers.test.js",
+      "hub_modules": [
+        "remote/projects",
+        "workitems/service"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/shell-pair.test.js",
+      "hub_modules": [
+        "remote/methods/cloudflare"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/sleep.test.js",
+      "hub_modules": [
+        "sleep",
+        "session",
+        "mcp-server/window",
+        "platform"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/tool-output.test.js",
+      "hub_modules": [
+        "session"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/tunnel-publish.test.js",
+      "hub_modules": [
+        "remote/methods/cloudflare"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/tunnel-watch.test.js",
+      "hub_modules": [
+        "remote/methods/cloudflare"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/vendors.test.js",
+      "hub_modules": [
+        "session"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/workitems.test.js",
+      "hub_modules": [
+        "workitems/*"
+      ],
+      "target": "golden",
+      "state": "todo",
+      "by": "2mwct1"
+    },
+    {
+      "file": "test/zero-balance.test.js",
+      "hub_modules": [
+        "balance",
+        "link/transcript",
+        "session",
+        "usage"
+      ],
+      "target": "rust",
+      "state": "todo",
+      "by": "2mwct1"
+    }
+  ]
+}

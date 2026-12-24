@@ -1,0 +1,94 @@
+{
+  "about": "Made by test/remote-vectors.make.js from remote/crypto.js. Hex unless named b64.",
+  "x25519": {
+    "hubPriv": "8c30f6f81dca4cc0f2683161f990dd1744f29fa71729cf1ff78b8306eb13135b",
+    "hubPub": "4242d0fa6cd722e00675f163fdcd14bdb4fcd17eee0da5d14c464a32a42b870a",
+    "phonePriv": "b624c06e1774016ec78eebc26a586d901369fe8db0c8fe718ecd4b53e53c7b9e",
+    "phonePub": "634e145b56b3ffc376a50f7fce0c07e7ed619cbde036a587c943a1d95201e460",
+    "shared": "a7fa1f95efca9ed1092b84a3fc23f0f2fabc3e815f838d2ec69689d82a581348"
+  },
+  "hkdf": [
+    {
+      "ikm": "b96ab94417efb81ad747ad98cb204cebcef7298f2f530e564b4e6eb9678b365c",
+      "salt": "",
+      "info": "666175737469616e2074657374",
+      "length": 64,
+      "okm": "c7eda1262c41d0b84b8b8b1f5ced6a9b21690a001e995618e56f4fbd75143997830fe33e079f03787125ab90fda2cfabdf2e4355d443e89ab6be5ce4241a45cc"
+    },
+    {
+      "ikm": "ab1eec96c6f67867fe050f435f14ef3ab76bcf0369538d6806394d22faa5e233",
+      "salt": "387bd22e248def",
+      "info": "666175737469616e2074657374",
+      "length": 64,
+      "okm": "80bb0cdc729d8bf40f2d4cbdd44d179dbe01e603fb029369eaa98cc40d68e184d608b54b818cf88c5f00274cf397207538bc6c0e72f42744f0fcd8f22db2cf1b"
+    },
+    {
+      "ikm": "286979054b9cc3037b581109bf22cae714885639ee15fd1605b06ae6812e7408",
+      "salt": "a645b159253c2a80c9358f7837db47f5ea689c0d37cfef095bc774240aeb6414",
+      "info": "666175737469616e2074657374",
+      "length": 64,
+      "okm": "d8eb1dcc53d455236c84fab3fdde7dad8f10256c12bdde54fa72f038f05e2337065eec5456aeec8bf702c5473cb55ef841477490db4817b9565378692ccb7533"
+    }
+  ],
+  "aead": [
+    {
+      "key": "ff2e5fd5429cb26d054fd73c4859242863dc224fb8d2944f4789a6bd34778b26",
+      "nonce": "000000000000000000000000",
+      "plain": "",
+      "sealed": "3f04e40daaf2d2910b7a585841eff994"
+    },
+    {
+      "key": "b76205818bb9254a3af1e9900cdb486617b60265c4e21e600d6bbcd979ac3389",
+      "nonce": "000000000100000000000000",
+      "plain": "e2",
+      "sealed": "a0c03098d566cf6b2e3a08c291fab11313"
+    },
+    {
+      "key": "f4efb2aaee463ac4d5034c56dbc327b9b2a7d744544d53d70eb90d06b92846dc",
+      "nonce": "000000004000000000000000",
+      "plain": "a8e611ec1fafe5e1fc12afe6359e54417d65efe003a79ed5d6f33453f634abd1c80ec61bf3a84daef4563beac3f65f30144e53ae4f58f913dd10d5bb36df825d",
+      "sealed": "a015aa6c58cd6670807e63a2531f7098f1eaf25575a4ff7600c7d7c08989d3dd87b4e6d9a5e8e5bb8e7d67b782faff94bdb827b99615b1c62565029f88e80f68faa94e64fbad311961661fd6efed9024"
+    },
+    {
+      "key": "7b445aca70988d97a58d75586a11bb80daafc85c7ffeb0e99bdaba6fb2fae2e2",
+      "nonce": "000000002c01000000000000",
+      "plain": "66786725f8143f52e7684ded8d631483d57e6227f1978d61dd29a75d355d9f429683549b0178d52714e47acdf9bc8499787f2ba3f6e0eb2a391788a524a652632f272553689be3cc821a52f95aade0c9da08e4dd5b9a3b667bf5edf3609c73ceb8fb9e1b53d197a90a26eb91e527545f9f94b70d9bcf62f0e165998921e3597b67224a0f039a65e6e694925deb69040caa8a58508bca44300600ed21c70a4955395903be39af3ff451561304b945850db0a7733660ca756225e8762526d4acc29e63e026f1f35e5024a087f65fbb437508f0f205d09758a9b10ac80fe0e9df35db5e2aed465208f8e68211001593b84c6d70045f124052c71e748664417fe2e17a3ce163b26c675c08a97ff0fcf51fca9d287af3c8506c0a803595ed59b49c3fd260e76c57993e758c5d19d5",
+      "sealed": "ea15fe8f7b4b849329701ed14da67ca0d7fd97f863dc864db0b7c7d396b884f90c97abe36d54a6327487e129f4397b48ae933230c6fb36616022e979700dab2d34746e532f61cab7064dfa57ae919083688650f7d230c37ab0792624227034951769c8dae18b7b15224ebe6a7188e04281013f8b8bf57b0a57bbb6c7cddf7189ca631efd9553a510fef161e37d514322f0566c2eec75762b49f593558457b8ac959d8a4b81723d8284fcb0539ca8815712d4382551ae5fe31152d73f782a2d660ce8aa4dcf0b5c3c8929ec816d6c96abfe898562e58a23838545cd0a3edb340c807bb470d4d243ca829ba995035986fe96c24d203fbec013f86a71a9964377d77bc37b8b82da96a529d024fe5242e587ff237f56c29fcd8b7f1826cf40c0b67ce37e9caa8178123540ee2dc2787a48e54df28f315788b3b919d7328d"
+    }
+  ],
+  "session": {
+    "phoneNonce": "a473db60c8a34f9faaa16b5d609bbda7",
+    "hubNonce": "9f44d8cd707d22e9993037305e90a2dd",
+    "phoneToHub": "2f9691d474aa751f30ca14301dee69f9689135edebca75160a3ee329ebd9c368",
+    "hubToPhone": "957a60624ba8b048a17f3796ee98ae0fe53786c025b16a05b747d83381eead25"
+  },
+  "pairing": {
+    "key": "64216ed846a6c4906945ab2f779ca8213c2d9a58786add3e563a7a47c139919e",
+    "body": "{\"code\":\"pairing-code-123\",\"name\":\"iPhone\"}",
+    "box": "73dae83a3e2e0d18168a7b45d8032a4d23775dec028dd31ab3b642d415b12b698929ecb28277da79c77591c87741cb5f0108e1722643d73163221b"
+  },
+  "hubFrames": [
+    {
+      "obj": {
+        "t": "ready",
+        "device": "dev1"
+      },
+      "frame": {
+        "c": 0,
+        "d": "pMedA5A2fZpYF_3ZmWp9S9BIOYVQE8uM-u38TmZYllZ93pIdeEGd-Zpjs5Oj"
+      }
+    },
+    {
+      "obj": {
+        "t": "chats",
+        "list": []
+      },
+      "frame": {
+        "c": 1,
+        "d": "N9u2MFsc9gu6EjjdOUwgA62JcUcU7p48HMPCPeOgwVo6gpkARwEl"
+      }
+    }
+  ],
+  "compareCode": "990377",
+  "fingerprintB64": "HfzpeOVmpGPKPU2f0CTDaw"
+}

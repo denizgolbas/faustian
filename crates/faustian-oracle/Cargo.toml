@@ -1,0 +1,23 @@
+[package]
+name = "faustian-oracle"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "w0mzyq: the hub oracle. v2's black-box hub tests, unchanged, against --hub=node|rust"
+
+[[bin]]
+name = "oracle"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[dev-dependencies]
+base64 = "0.23"
+chacha20poly1305 = "0.10"
+hex = "0.4"
+hkdf = "0.13"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
