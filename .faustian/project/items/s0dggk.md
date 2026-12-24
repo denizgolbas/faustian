@@ -3,14 +3,15 @@ id: s0dggk
 parent: vbcdsh
 order: "n"
 title: "faustian-proto crate'i: zarf, hata kodları, NDJSON ve çerçeveli codec"
-status: running
+status: toReview
+pr: https://github.com/denizgolbas/faustian/pull/152
 owner: agent Uşak 65
 flags: [p1, hub, cli, opus]
 blockedBy: [vs799w]
 createdBy: agent Planlayıcı
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:36:15Z
-rev: 7
+updated: 2026-12-24T23:14:22Z
+rev: 8
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -52,4 +53,4 @@ Kaynak: `spikes/nf7db4/RAPOR.md`, "Şemada gerekenler" (PR #133). Rust istemcide
 
 ## Acceptance
 
-- [ ] HUB-10: Round-trip tests for every message; fuzz targets for both codecs run 60 s in CI with no crash; NDJSON v2 Link hello is accepted
+- [x] HUB-10: Round-trip tests for every message; fuzz targets for both codecs run 60 s in CI with no crash; NDJSON v2 Link hello is accepted

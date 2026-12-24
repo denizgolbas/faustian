@@ -3,13 +3,12 @@ id: c1ef6v
 parent: sks0er
 order: cj
 title: "Rust çalışma alanı, lisans kuralları ve performans CI"
-status: todo
+status: running
 flags: [sonnet]
 createdBy: agent
-draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:07:40Z
-rev: 6
+updated: 2026-12-24T23:07:57Z
+rev: 7
 account: claude-altay-ea-claude
 effort: medium
 mode: auto

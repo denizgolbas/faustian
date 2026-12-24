@@ -367,3 +367,10 @@ Sahibin talimatı (koordinatör sohbeti, 25 Aralık): "Sınırsızsın." Koordin
 - **rmt1nm** (Test T-1.1 + T-1.2: CI şeritleri ve test kuralları).
 - **6z0rqg** (güncelleyici: imzalı akış, kanallar, sürdürülebilir indirme). Yalnız test anahtarlarıyla; gerçek kök/sürüm anahtarı üretilmez, anahtar töreni sahibindir, sürüm ya da etiket çıkarılmaz. Maddedeki hesap (Altay Gmail) sınırda olduğu için Altay EA Claude'da çalışıyor.
 - Başlatılmayanlar: sonraki aşamaların engelsiz görünen maddeleri (ör. qkzqje, nhnx10, e0dch9, T-2.x testleri); bunların gerçek ön koşulları henüz ortada yok.
+
+## Karar: `0BSD` lisansı izinli; gece işleri v3 varsayılan dal olana kadar elle tetiklenir (25 Aralık 2026)
+
+Koordinatör kararı, sahibin verdiği yetkiyle (koordinatör: Düdüklü Vahit). Kaynak: c1ef6v (PR #156).
+
+- `0BSD` hiçbir yükümlülük getirmez (atıf şartı bile yok); copyleft değildir. Genel izin listesine girer. Şu an `interprocess` üzerinden gelen `doctest-file` ve `recvmsg` paketlerinde görülüyor (`spikes/cdm56e`).
+- GitHub `schedule` yalnız varsayılan dalda (`main`, v2) çalışır; `main`'e dokunulmaz. Bu yüzden T2 gibi gece işleri v3'te `workflow_dispatch` ile elle tetiklenir. "Her gece çalışıyor" kutuları v3 varsayılan dal olana kadar açık kalır.
