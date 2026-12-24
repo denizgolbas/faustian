@@ -45,9 +45,9 @@ jobs:
     name: pool ${{ matrix.pool }}
     needs: setup
     runs-on: ubuntu-latest
-    strategy:
     permissions:
       contents: write   # the claim is an upload to a draft release
+    strategy:
       fail-fast: false
       matrix:
         pool: [arm64, intel, self]
