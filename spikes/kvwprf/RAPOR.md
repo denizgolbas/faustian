@@ -8,7 +8,7 @@ Madde: kvwprf (üst: 37fmyg). Kod: `testing/stub-agent/`. CI: `.github/workflows
 
 ## Ne kuruldu
 
-- `testing/stub-agent/SPEC.md`: dilin yazılı tek tanımı, sürüm 1, İngilizce. 62 numaralı kural var:
+- `testing/stub-agent/SPEC.md`: dilin yazılı tek tanımı, sürüm 2, İngilizce. 62 numaralı kural var:
   - taşıma ve oturum yöntemleri (T, 8 kural), mesajın okunması (S, 5);
   - 17 komutun hepsi: `REPLY`, `PERMIT`, `SLEEP`, `AWAIT`, `HANG`, `USAGE`, `FAIL`, `UPDATE`, `SPAWN`, `TOOL`, `SCHEDULE`, `CRASH`, `LATER`, `SHELL`, `ERROR`, `BALANCE`, `STDERR_EXIT` (25 kural);
   - iptal (C, 3), senaryo dosyası (F, 9), sohbeti sürdürme (R, 8), MCP sunucuları (M, 2), günlük dosyası (L, 2).
@@ -60,13 +60,24 @@ Node sahte ajanın 15 bilerek bozulmuş kopyası üretildi ve test her birine ka
 
 ### Açılış maliyeti (CI, 30 koşu art arda, ms)
 
+Kaynak: CI koşusu 51604746431 (commit `06fabfe`, PR 5'in ilk commit'i).
+
 | | macOS arm64 | Linux x64 | Windows x64 |
 |---|---|---|---|
 | Başlatma → `initialize` cevabı, ortanca (p95) | 26,6 (29,6) | 28,8 (40,0) | 47,5 (55,0) |
 | Başlatma → ilk turun cevabı, ortanca (p95) | 27,1 (30,2) | 30,0 (42,0) | 48,8 (56,4) |
 | Boş `node -e ""`, başlatma → çıkış, ortanca (p95) | 24,7 (27,3) | 25,2 (36,3) | 45,7 (58,0) |
 
-Okuma: sahte ajanın açılışının neredeyse tamamı Node'un kendi açılışı. Ajan başına 27–49 ms. Rust sürümüne gerek olup olmadığını bu sayıyla ölçüm düzeneği maddesi (T-0.6) kararlaştırır; bu maddenin işi değil. Yerel Mac'te ölçüm yük yüzünden anlamsızdı (ortanca ~3,3 s) ve rapora alınmadı.
+Koşudan koşuya fark var. PR'ın son commit'indeki koşu (51605583390, `64ba56e`) aynı kodla şunu verdi:
+
+| | macOS arm64 | Linux x64 | Windows x64 |
+|---|---|---|---|
+| Başlatma → ilk turun cevabı, ortanca (p95) | 28,2 (31,4) | 21,3 (23,8) | 48,2 (60,0) |
+| Boş `node -e ""`, başlatma → çıkış, ortanca (p95) | 25,2 (28,5) | 18,3 (24,9) | 45,6 (56,2) |
+
+Linux'ta iki koşu arasında ortanca 30,0'dan 21,3 ms'ye indi (yaklaşık %30); macOS ve Windows'ta fark %5'in altında. Paylaşılan CI makinelerinde tek koşunun sayısı bu kadar oynuyor, yani bu tablo bir bütçe ölçümü değil, büyüklük sırasıdır.
+
+Okuma: iki koşuda da sahte ajanın açılışının neredeyse tamamı Node'un kendi açılışı (ajanın kendi payı 2–5 ms). Ajan başına 21–49 ms. Rust sürümüne gerek olup olmadığını ölçüm düzeneği maddesi (T-0.6) kendi makinesinde ölçerek kararlaştırır; bu maddenin işi değil. Yerel Mac'te ölçüm yük yüzünden anlamsızdı (ortanca ~3,3 s) ve rapora alınmadı.
 
 ## v2 dosyasını okurken bulunanlar
 
@@ -92,3 +103,15 @@ Bunlar hata olarak düzeltilmedi: v2'nin testleri bu dosyayla geçiyor ve plan d
 ## Atama notu
 
 Plan bu maddeye Sonnet 5.5 atamıştı. İşi koordinatörün başlattığı oturum yaptı ve o oturumun modeli Fable 5.2 idi; commit imzaları da öyle. Gözden geçirenin modeli (Opus 5.5) yazandan farklı kalıyor.
+
+## Gözden geçirme sonrası düzeltmeler (şartname sürüm 2)
+
+PR 5'i gözden geçirenin bulguları üzerine, sahte ajana dokunmadan:
+
+- **SPAWN-2 daraltıldı:** alt süreçler ve MCP sunucuları yalnız ajan stdin kapandığı için çıktığında temizlenir. Ajan bir sinyalle öldürülürse çalışır kalırlar (ölçüldü: SIGTERM'den sonra alt süreç yaşıyor). §9'a yazıldı.
+- **F-4:** en uzun eşleşme, kenar boşlukları atılmadan önceki uzunlukla seçiliyor; eşit uzunlukta dosyadaki ilk kayıt kazanıyor, tam sayıya benzeyen anahtarlar öne geçiyor. Kural bunu tanımsız sayıyor, §9 bugünkü davranışı yazıyor.
+- **T-6:** seçeneklerin `{ "value", "name" }` biçimi açık yazıldı.
+- **SHELL-1:** son 4000 karakterin `(exit N)` satırını da içerdiği kurala yazıldı.
+- **§9'a eklenenler:** her `session/new` aynı kimliği verir; bilinmeyen `sessionId` kabul edilir; JSON `null` satırı ve `params`'sız `session/new` / `session/set_config_option` süreci öldürür; yolsuz `AWAIT` iptale kadar bekler; sayısız `USAGE` 0'dır; iptal `SHELL`'i kısaltmaz.
+- **Test:** günlükteki `started` olayı artık `SHELL` grubunun dışında da denetleniyor, yani Windows'ta da. Denetim sayısı 85.
+- Açılış maliyeti tablosunun kaynağı ve koşular arası fark yukarıya yazıldı.

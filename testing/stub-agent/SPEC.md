@@ -1,6 +1,6 @@
 # The stub agent and its script language
 
-Spec version 1. Plan item T-0.5 (plan/10-testing.md §8, §3.1; conflict C14 in plan/00-master-plan.md).
+Spec version 2. Plan item T-0.5 (plan/10-testing.md §8, §3.1; conflict C14 in plan/00-master-plan.md).
 
 The stub agent is a stand-in for an agent CLI. It has no account and no model. It speaks the Agent Client Protocol (ACP) on stdin and stdout, and what it does in a turn is written in the message it gets, one instruction per line. Tests of the hub, the app and the command line start it in place of a real agent.
 
@@ -21,12 +21,13 @@ Words used: the **client** is whatever started the agent (the hub, or a test). A
 - **[T-4]** When stdin closes, the agent exits with code 0.
 - **[T-5]** `initialize` is answered with `{ "protocolVersion": 1, "agentCapabilities": { "loadSession": false, "sessionCapabilities": { "systemPrompt": {} } } }` (see §6 for how `STUB_AGENT_RESUME` changes it).
 - **[T-6]** `session/new` is answered with `{ "sessionId": <a non-empty string>, "configOptions": [mode, model] }`. The Node stub's id is `stub-<pid>`.
-  - `mode`: `{ "id": "mode", "name": "Mode", "category": "mode", "currentValue": "default", "options": [default "Default", plan "Plan", bypassPermissions "Bypass Permissions"] }`
-  - `model`: `{ "id": "model", "name": "Model", "category": "model", "currentValue": "sonnet", "options": [sonnet "Sonnet", opus "Opus"] }`
+  - Each option is `{ "id", "name", "category", "currentValue", "options" }`, and each entry of `options` is `{ "value", "name" }`.
+  - `mode`: `{ "id": "mode", "name": "Mode", "category": "mode", "currentValue": "default", "options": [{ "value": "default", "name": "Default" }, { "value": "plan", "name": "Plan" }, { "value": "bypassPermissions", "name": "Bypass Permissions" }] }`
+  - `model`: `{ "id": "model", "name": "Model", "category": "model", "currentValue": "sonnet", "options": [{ "value": "sonnet", "name": "Sonnet" }, { "value": "opus", "name": "Opus" }] }`
 - **[T-7]** `session/set_config_option` with `{ "configId", "value" }`: when the option has that value, it becomes the current value and the answer is `{ "configOptions": […] }` with the change. Otherwise the answer is the error `-32602`.
 - **[T-8]** `STUB_AGENT_TOOL` changes the models offered (value, name; the first is the current one):
 
-  | `STUB_AGENT_TOOL` | Models |
+  | `STUB_AGENT_TOOL` | Models (`value` "name") |
   |---|---|
   | `codex` | `gpt-5-codex` "GPT-5 Codex" |
   | `gemini` | `gemini-2.5-pro` "Gemini 2.5 Pro" |
@@ -102,7 +103,7 @@ Words used: the **client** is whatever started the agent (the hub, or a test). A
 ### SPAWN
 
 - **[SPAWN-1]** `SPAWN` starts a child process that keeps running, and says `spawned <pid>` and a newline.
-- **[SPAWN-2]** When the agent exits, it ends the children it started.
+- **[SPAWN-2]** When the agent exits because its stdin closed ([T-4]), it ends the children it started. Other ways of ending are not covered (§9).
 
 ### CRASH and STDERR_EXIT
 
@@ -115,7 +116,7 @@ Words used: the **client** is whatever started the agent (the hub, or a test). A
 
 ### SHELL
 
-- **[SHELL-1]** `SHELL: command` runs `/bin/sh -c command` with the agent's environment and with `$HOME` as the working directory. When it has ended, the agent says, as one text: a line of three backticks, the command's stdout and stderr, `(exit <code>)`, a newline, three backticks and a newline. Only the last 4000 characters of the output are said.
+- **[SHELL-1]** `SHELL: command` runs `/bin/sh -c command` with the agent's environment and with `$HOME` as the working directory. When it has ended, the agent says, as one text: a line of three backticks, the command's stdout and stderr, `(exit <code>)`, a newline, three backticks and a newline. When the output together with its `(exit <code>)` is longer than 4000 characters, only the last 4000 of that are said: the tail keeps the exit code and drops the start of the output.
 - `SHELL` needs `/bin/sh`. It is not part of the language on Windows.
 
 ### ERROR and BALANCE
@@ -141,7 +142,7 @@ A scenario file keeps the script out of the message, so the chats of a scene rea
 - **[F-1]** `STUB_AGENT_SCENARIOS` names a JSON file. It is read again at every prompt.
 - **[F-2]** The file is a map `{ "<text in the message>": [<line>, …], … }`, or
 - **[F-3]** a list `[{ "match": "<text>", "script": [<line>, …] }, …]`.
-- **[F-4]** An entry matches when the message contains its text; space around the text is dropped first, and case counts. Of several that match, the longest text wins. An entry with an empty text never matches.
+- **[F-4]** An entry matches when the message contains its text; space around the text is dropped first, and case counts. Of several that match, the longest text wins. An entry with an empty text never matches. Write match texts with no space around them and of different lengths: which entry wins is not defined when the lengths differ only by that space, or are equal (§9).
 - **[F-5]** A line is a string, read as a line of §2, or an object with one instruction: `{ "NAME": value }`. A string value gives `NAME: value`. `true` or `null` gives `NAME` alone. Any other value is written as JSON: `{ "PERMIT": { "title": "git push" } }` is `PERMIT: {"title":"git push"}`.
 - **[F-6]** The scenario's lines run after the lines of the message itself.
 - **[F-7]** A file that is missing or is not JSON means no scenario. The agent does not fail.
@@ -163,7 +164,7 @@ A scenario file keeps the script out of the message, so the chats of a scene rea
 
 ## 7. MCP servers
 
-- **[M-1]** With `STUB_AGENT_MCP=1`, the agent starts every stdio server in `mcpServers` of `session/new`, `session/resume` and `session/load` as a child process: `command`, `args`, and `env` (a list of `{ "name", "value" }`) added to its own environment. It only keeps them running; it does not talk to them. They end with the agent ([SPAWN-2]).
+- **[M-1]** With `STUB_AGENT_MCP=1`, the agent starts every stdio server in `mcpServers` of `session/new`, `session/resume` and `session/load` as a child process: `command`, `args`, and `env` (a list of `{ "name", "value" }`) added to its own environment. It only keeps them running; it does not talk to them. They end as the children of `SPAWN` do ([SPAWN-2]).
 - **[M-2]** Without it, no server is started.
 
 ## 8. The log
@@ -199,8 +200,17 @@ A script must not rely on these. The Node stub's behaviour today is given so nob
 | JSON that does not parse in `PERMIT`, `UPDATE` or `SCHEDULE` | the process dies with exit code 1 and a stack trace on stderr; the turn is not answered |
 | A number that does not parse (`SLEEP: soon`, `USAGE: many`, `LATER: x`) | read as 0 |
 | A second `session/prompt` while a turn is open | both scripts run; the first turn is never answered |
+| A second `session/new` | the same id again, `stub-<pid>`: one agent process has one session id |
+| A `session/prompt` for a `sessionId` the agent never gave out | played as any other; its updates carry that id |
+| A line that is JSON but not an object (`null`, `3`) | `null` kills the process (exit code 1); other values are skipped |
+| `session/new` or `session/set_config_option` with no `params` | the process dies with exit code 1 |
+| Scenario entries whose match texts tie in length | the length is counted before the space around the text is dropped, so `"ab  "` beats `"abc"`. Of equal lengths the first in the file wins; in the map form, keys that look like whole numbers (`"10"`) come before all others, whatever the file's order |
+| Children and MCP servers when the agent ends another way than [SPAWN-2] | ended too after `CRASH`, `STDERR_EXIT` and a death by bad JSON; **left running** when the agent is killed by a signal (SIGTERM, SIGKILL, or a kill on Windows). A test that kills the agent must end those children itself |
 | The form of new ids (`toolCallId`, request ids) | `t<n>`, `tool<n>`, `sched<n>`, `own<n>`; requests count up from 1000 |
 | How often `AWAIT` looks for the file | every 50 ms |
+| `AWAIT` with no path | waits until the turn is cancelled |
+| `USAGE` with no number | 0 tokens |
+| A cancel while `SHELL` runs | the command runs to its end; then the turn ends as cancelled |
 | Whether text sent just before `CRASH` arrives | it does on macOS and Linux |
 | `SHELL` on Windows | says the spawn error |
 | An instruction name used as an ordinary word at the start of a line (`ERROR: see the log` in a person's message) | it runs |
