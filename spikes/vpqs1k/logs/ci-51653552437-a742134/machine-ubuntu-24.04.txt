@@ -1,0 +1,6 @@
+runner: ubuntu-24.04 (Linux X64)
+commit: 3367227a72df52cb4ff0030a9b110cc024a8c4ae
+rustc 1.100.1 (20ddd0171 2026-11-25)
+model name	: Intel(R) Xeon(R) 6975P-C
+4
+MemTotal:       16078396 kB

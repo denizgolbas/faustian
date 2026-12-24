@@ -406,6 +406,8 @@ name = "kod_text"
 version = "0.0.0"
 dependencies = [
  "kod_rope",
+ "kod_sum_tree",
+ "proptest",
 ]
 
 [[package]]
