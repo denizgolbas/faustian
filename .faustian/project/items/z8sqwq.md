@@ -9,8 +9,8 @@ blockedBy: [kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Uygulamada izleyici atfı: hub araç çağrısı ola… (a8g8xb); Ajan değişiklikleri: changes list/show/diff/ac… (8wdysy); faustian changes accept/reject/ask: dry-run, ç… (8q00hq)
-- Dalga: 23 (P2) · süre tahmini ~3.1 kişi-hafta
+- Dalga: 23 (P2) · süre: ~3,1 kişi-hafta (insan ölçeği) · **ajan ~83 saat** (aralık 28–210 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

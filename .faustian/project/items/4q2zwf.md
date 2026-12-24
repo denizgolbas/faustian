@@ -9,8 +9,8 @@ blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-retrocket
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (63sd4d); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Deneme S1 alt işleri
 - Önce bitmesi gerekenler: GPUI sürümünü sabitle; 6 hedefte merhaba pence… (gnqk3g)
 - Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); S1 raporu ve işletim sistemi başına karar (d264ax); Köprü v0: zarf, hello/init/ready/ping, CSP, ge… (wqeph2)
-- Dalga: 2 (P0) · süre tahmini ~0.8 kişi-hafta
+- Dalga: 2 (P0) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

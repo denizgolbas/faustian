@@ -9,8 +9,8 @@ blockedBy: [wbs1te, k3mpm5]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -36,7 +36,7 @@ Kaynak: üst madde (3r3s9w); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Hazırla-değiştir kurulumu ve delta günce alt işleri
 - Önce bitmesi gerekenler: Deneme: sürdürülebilir güncelleyici, dosya baş… (wbs1te); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 17 (P1) · süre tahmini ~0.8 kişi-hafta
+- Dalga: 17 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

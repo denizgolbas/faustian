@@ -9,8 +9,8 @@ blockedBy: [erfmnc, zzn1p8, 460n92, pekyk9, nf7db4, kvwprf]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Yönlendirme: chat send/start/stop/wait, --wait… (erfmnc); CLI v2 eşliği II: izin kartları, işler ve bilg… (zzn1p8); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Kapı G0: yapıma geç / geçme (pekyk9); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4); Test T-0.5: sahte ajanın senaryo dili (kvwprf)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 17 (CLI) · süre tahmini ~2.4 kişi-hafta
+- Dalga: 17 (CLI) · süre: ~2,4 kişi-hafta (insan ölçeği) · **ajan ~53 saat** (aralık 19–134 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

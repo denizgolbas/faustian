@@ -8,8 +8,8 @@ flags: [p0, release, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-24T10:07:40Z
+rev: 6
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -38,7 +38,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımsız
 - Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 1 (P0) · süre tahmini ~2.3 kişi-hafta
+- Dalga: 1 (P0) · süre: ~2,3 kişi-hafta (insan ölçeği) · **ajan ~63 saat** (aralık 22–156 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

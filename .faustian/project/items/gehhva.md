@@ -9,8 +9,8 @@ blockedBy: [580fxe, y92dkr]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); Deneme S8: imzalı yayın hattı (y92dkr)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); Çökme raporlama (onaylı, temizlenmiş) ve sembo… (xq2je7); Preview paketleri ve sürüm duman testleri: Lin… (z3gr7n)
-- Dalga: 11 (P1) · süre tahmini ~2.7 kişi-hafta
+- Dalga: 11 (P1) · süre: ~2,7 kişi-hafta (insan ölçeği) · **ajan ~73 saat** (aralık 25–183 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

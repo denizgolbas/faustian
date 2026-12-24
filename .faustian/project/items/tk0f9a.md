@@ -9,8 +9,8 @@ blockedBy: [mx7ft0, wvqdbr, 0vte5j, kzejng]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:00:56Z
-rev: 4
+updated: 2026-12-24T10:07:40Z
+rev: 5
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -39,7 +39,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/04-editor-core-deep.md.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: ReviewStore: durumlar, kararlar, çakışmalar, ü… (mx7ft0); kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Kodlama ve satır sonu: algılama, BOM, CRLF/kar… (0vte5j); İnceleme defteri v1 (hub yazar) ve changes.* i… (kzejng)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 28 (P2) · süre tahmini ~1.2 kişi-hafta
+- Dalga: 28 (P2) · süre: ~1,2 kişi-hafta (insan ölçeği) · **ajan ~26 saat** (aralık 10–64 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

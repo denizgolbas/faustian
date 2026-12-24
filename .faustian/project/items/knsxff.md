@@ -9,8 +9,8 @@ blockedBy: [et1qss]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/
 - İş türü: sıralı — ses beyni zinciri
 - Önce bitmesi gerekenler: Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q); Ses · Ölçüm: faustian voice stats ve gece testi (xvdtst); Kalabalık ve steril kip: ton + iki kelime, son… (yxmpaj)
-- Dalga: 19 (P1) · süre tahmini ~1.5 kişi-hafta
+- Dalga: 19 (P1) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

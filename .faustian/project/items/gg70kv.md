@@ -9,8 +9,8 @@ blockedBy: [ptvskp, zzn1p8, c5jpnq, 4s209w]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp); CLI v2 eşliği II: izin kartları, işler ve bilg… (zzn1p8); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Ses · Sabit gramer: Türkçe komutlar, karışık t… (4s209w)
 - Bunu bekleyenler: Ses · Güvenlik katları T0–T3, okuma-geri ve ka… (5j249t); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 20 (P1) · süre tahmini ~1.6 kişi-hafta
+- Dalga: 20 (P1) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~33 saat** (aralık 12–80 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

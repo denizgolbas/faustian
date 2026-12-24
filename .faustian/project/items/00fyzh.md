@@ -9,8 +9,8 @@ blockedBy: [v57vpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/03-ui
 - İş türü: sıralı — kısayol zinciri
 - Önce bitmesi gerekenler: Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn)
 - Bunu bekleyenler: Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); UiControl, hub'da ui.* işlemleri ve faustian u… (p6ps4v); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 14 (P1) · süre tahmini ~3.1 kişi-hafta
+- Dalga: 14 (P1) · süre: ~3,1 kişi-hafta (insan ölçeği) · **ajan ~83 saat** (aralık 28–210 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

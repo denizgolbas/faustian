@@ -8,8 +8,8 @@ flags: [p0, editor, opus]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -34,7 +34,7 @@ Kaynak: üst madde (nyy0ch); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: sıralı — Deneme S4 alt işleri
 - Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); kod_rope: parçalı rope, TextSummary, bayt/kara… (6gk242); Büyük dosya görüntüleyici prototipi: pread blo… (1p6q73); Ölçüm takımı: criterion + komut sayımı, 04 §8 … (jb9f44); S4 raporu ve karar: sum-tree mi Ropey mi; eşik… (z68jk3)
-- Dalga: 1 (P0) · süre tahmini ~0.4 kişi-hafta · **kritik yolda**
+- Dalga: 1 (P0) · süre: ~0,4 kişi-hafta (insan ölçeği) · **ajan ~10 saat** (aralık 4–21 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

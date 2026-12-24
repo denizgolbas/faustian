@@ -9,8 +9,8 @@ blockedBy: [pekyk9, c98tv5]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (b5s5ej); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Kapı G0: yapıma geç / geçme (pekyk9); faustian-hub-client: bağlan, ensure_running, c… (c98tv5)
 - Bunu bekleyenler: CLI daemon ve hub komutları: başsız kip, servi… (460n92); Ajan · Başlatırken model, efor, kip; hesap baş… (tyoqxi); Kapı G1: iç kullanım tamam (w8cq5q); Ayarlar: settings komutları ve hub'da settings… (415m81); Güncelleme: update status/check/apply/channel (xgnyww); İç gözlem: whoami, doctor, events, call, schem… (ktn3hv)
-- Dalga: 13 (CLI) · süre tahmini ~1.5 kişi-hafta
+- Dalga: 13 (CLI) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

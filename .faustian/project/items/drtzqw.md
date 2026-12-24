@@ -9,8 +9,8 @@ blockedBy: [srgfc4]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (srhsf7); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Transkript deposu ve sayfalama alt işleri
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4)
 - Bunu bekleyenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Ses · Bitti cümlesi: "ne bitti, senden ne isti… (c5jpnq); Hesap devri, çökme kurtarma ve yerinde güncell… (nn6yff); Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp) ve 3 madde daha
-- Dalga: 14 (P1) · süre tahmini ~1.5 kişi-hafta · **kritik yolda**
+- Dalga: 14 (P1) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

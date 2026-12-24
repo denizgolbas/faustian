@@ -9,8 +9,8 @@ blockedBy: [srgfc4, m9wvsn, 63d8g9, nn6yff, g3y7t7, 6ywhky, d8514d]
 createdBy: agent Kayıkçı Nuri
 draft: true
 created: 2026-12-24T09:42:41Z
-updated: 2026-12-24T10:00:56Z
-rev: 2
+updated: 2026-12-24T10:07:40Z
+rev: 3
 account: claude-retrocket
 effort: medium
 mode: auto
@@ -33,7 +33,7 @@ Kaynak: plan/16-sahip-istekleri-beta22-tr.md (v2 beta.22'de yapılan sahip istek
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); ui rolü; pencere protokolünün kaldırılması (m9wvsn); v2 ile birlikte yaşama: Preview soket adları, … (63d8g9); Hesap devri, çökme kurtarma ve yerinde güncell… (nn6yff) ve 3 madde daha
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 18 (P1) · süre tahmini ~1.0 kişi-hafta
+- Dalga: 18 (P1) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

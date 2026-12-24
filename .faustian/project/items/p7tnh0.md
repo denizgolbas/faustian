@@ -9,8 +9,8 @@ blockedBy: [wvqdbr, sfr5ta, mx7ft0, 0393tx, kyppq9]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: kod_diff: belirlenimli diff, artımlı diff ve g… (wvqdbr); Editör görünümü (GPUI): imleçler, seçimler, ka… (sfr5ta); ReviewStore: durumlar, kararlar, çakışmalar, ü… (mx7ft0); Satır içi inceleme arayüzü: ajan rengi, Kabul … (0393tx); Dosya izleyici ve DiskSync: diskten yeniden yü… (kyppq9)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 29 (P2) · süre tahmini ~2.0 kişi-hafta
+- Dalga: 29 (P2) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~43 saat** (aralık 16–107 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

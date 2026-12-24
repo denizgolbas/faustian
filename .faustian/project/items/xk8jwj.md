@@ -9,8 +9,8 @@ blockedBy: [e1yyhy, z68jk3]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -39,7 +39,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: kod_text Buffer API'sini sabitle: Patch, Subsc… (e1yyhy); S4 raporu ve karar: sum-tree mi Ropey mi; eşik… (z68jk3)
 - Bunu bekleyenler: Büyük dosya görüntüleyici (pread) ve boyut kad… (3j3yhc); Seçimler ve çoklu imleç komutları (43wc51); Paketli 20 dilin gramerleri ve lisans manifesti (dcsbn3); Kapı G2: kapalı beta tamam (dfcm3g); Görüntü haritası: sekmeler → katlamalar → artı… (xn4zeb); Inlay ipuçları ve semantik token katmanı (me8rks)
-- Dalga: 25 (P2) · süre tahmini ~3.5 kişi-hafta
+- Dalga: 25 (P2) · süre: ~3,5 kişi-hafta (insan ölçeği) · **ajan ~90 saat** (aralık 31–226 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

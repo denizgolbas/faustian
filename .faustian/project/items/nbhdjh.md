@@ -8,8 +8,8 @@ flags: [p0, hub, opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-24T10:07:40Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/05-agents-terminal-hub-deep.md
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
 - Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Ortak faustian-mcp (Rust) ve tek ikili: `faust… (g19yb1); CLI denemeleri: Rust istemci, v2 altın derlemi… (nf7db4); Kapı G0: yapıma geç / geçme (pekyk9); Deneme: sohbet sayfalama prototipi ve tek prot… (vs799w); faustiand yaşam döngüsü: kilit, hub.json, boşt… (vymb19)
-- Dalga: 1 (P0) · süre tahmini ~1.6 kişi-hafta
+- Dalga: 1 (P0) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~33 saat** (aralık 12–80 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

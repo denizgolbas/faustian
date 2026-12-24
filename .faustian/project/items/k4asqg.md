@@ -8,8 +8,8 @@ flags: [opus]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-retrocket
 effort: high
 mode: acceptEdits
@@ -31,7 +31,7 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 - Kip notu: acceptEdits: düzenlemeler kendiliğinden, komutlar sahibin onayıyla (güvenlik, imza ya da hassas dosya işi).
 - İş türü: bağımsız
 - Bunu bekleyenler: Kapı D-G: sahip tasarımı inceler ve onaylar (yz9pm4)
-- Dalga: 11 (D) · süre tahmini ~2.0 kişi-hafta
+- Dalga: 11 (D) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

@@ -9,8 +9,8 @@ blockedBy: [hnka7x, s8svxg, erfmnc, 79sv81, rfmv8x, pekyk9, 6z0rqg]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (gw19d6); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Okuma komutları: status, chat list/show, perm … (hnka7x); chat follow akışı: seq ile sürdürme, yeniden b… (s8svxg); Yönlendirme: chat send/start/stop/wait, --wait… (erfmnc); Sohbet seçenekleri: mode/model/effort/auto-app… (79sv81) ve 3 madde daha
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 16 (CLI) · süre tahmini ~0.4 kişi-hafta
+- Dalga: 16 (CLI) · süre: ~0,4 kişi-hafta (insan ölçeği) · **ajan ~10 saat** (aralık 4–21 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

@@ -9,8 +9,8 @@ blockedBy: [gehhva, wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -37,7 +37,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Üretim sürüm hattı: hedef başına yayın, üç Mac… (gehhva); Deneme: sürdürülebilir güncelleyici, dosya baş… (wbs1te)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 12 (P1) · süre tahmini ~1.2 kişi-hafta
+- Dalga: 12 (P1) · süre: ~1,2 kişi-hafta (insan ölçeği) · **ajan ~26 saat** (aralık 10–64 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

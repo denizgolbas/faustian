@@ -9,8 +9,8 @@ blockedBy: [bq3236, egez71]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -37,7 +37,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Yükle/kaydet: arka planda yükleme, atomik kayd… (bq3236); Seçmeli geri alma: undo_transaction, undo_ops,… (egez71)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Yan yana diff, ajan işaretleri ve satır içi ça… (p7tnh0); Uygulamada izleyici atfı: hub araç çağrısı ola… (a8g8xb)
-- Dalga: 27 (P2) · süre tahmini ~1.6 kişi-hafta
+- Dalga: 27 (P2) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~36 saat** (aralık 13–91 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

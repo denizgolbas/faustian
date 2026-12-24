@@ -9,8 +9,8 @@ blockedBy: [cbw89k]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (3j7e6v); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Editör çekirdeği M1 alt işleri
 - Önce bitmesi gerekenler: kod_rope'u üretime hazırla: belgeler, sınır du… (cbw89k)
 - Bunu bekleyenler: Seçimler ve çoklu imleç komutları (43wc51); Kapı G2: kapalı beta tamam (dfcm3g); LSP istemcisi ve dil sunucusu kaydı (kr8nm0); Dosya ağacı, dosya bulucu ve proje araması (npw0wm) ve 16 madde daha
-- Dalga: 24 (P2) · süre tahmini ~1.5 kişi-hafta · **kritik yolda**
+- Dalga: 24 (P2) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

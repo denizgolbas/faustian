@@ -9,8 +9,8 @@ blockedBy: [srgfc4]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (b353bx); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — faustiand alt işleri
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4)
 - Bunu bekleyenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Test T-1.3: v2 hub ve oturum testleri faustian… (j66e58); Sohbet · Sol listede yalnız sahibin sohbetleri… (kji5r2) ve 4 madde daha
-- Dalga: 14 (P1) · süre tahmini ~0.8 kişi-hafta
+- Dalga: 14 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

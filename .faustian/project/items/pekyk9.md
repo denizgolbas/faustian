@@ -9,8 +9,8 @@ blockedBy: [580fxe, gnqk3g, esk68f, 4q2zwf, a155pd, wqeph2, zna5th, psd1cs, gqme
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 8
+updated: 2026-12-24T10:07:40Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: plan
@@ -33,7 +33,7 @@ Kaynak: plan/00-master-plan.md §5 P0, Gate G0 (Türkçesi: plan/00-ana-plan-tr.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Sahibin ★ kararları (580fxe); GPUI sürümünü sabitle; 6 hedefte merhaba pence… (gnqk3g); macOS ada barındırıcısı (WKWebView, özel şema,… (esk68f); Windows ada barındırıcısı (WebView2) (4q2zwf) ve 38 madde daha
 - Bunu bekleyenler: CLI uygulamayı açma, kabuk tamamlama, man sayf… (3j15ct); CLI daemon ve hub komutları: başsız kip, servi… (460n92); CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1) ve 12 madde daha
-- Dalga: 10 (P0) · süre tahmini ~0.2 kişi-hafta · **kritik yolda**
+- Dalga: 10 (P0) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b) · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

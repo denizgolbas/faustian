@@ -9,8 +9,8 @@ blockedBy: [drtzqw, vymb19, fpbz85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 4
+updated: 2026-12-24T10:07:40Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw); faustiand yaşam döngüsü: kilit, hub.json, boşt… (vymb19); faustian-term üretim: term.* işlemleri, ikili … (fpbz85)
 - Bunu bekleyenler: Sohbet · Gerçek durumlar: alt işler, yarım kal… (forgt9); Sohbet · Sol listede yalnız sahibin sohbetleri… (kji5r2); Kapı G1: iç kullanım tamam (w8cq5q); LLM niyet katmanı ve ayrı özetleyici (istem en… (7mjda6); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5)
-- Dalga: 15 (P1) · süre tahmini ~2.4 kişi-hafta · **kritik yolda**
+- Dalga: 15 (P1) · süre: ~2,4 kişi-hafta (insan ölçeği) · **ajan ~53 saat** (aralık 19–134 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

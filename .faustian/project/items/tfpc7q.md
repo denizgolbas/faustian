@@ -8,8 +8,8 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
@@ -31,7 +31,7 @@ Kaynak: plan/00-master-plan.md §5 P0, S10 (Türkçesi: plan/00-ana-plan-tr.md);
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
 - Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 1 (P0) · süre tahmini ~0.5 kişi-hafta
+- Dalga: 1 (P0) · süre: ~0,5 kişi-hafta (insan ölçeği) · **ajan ~13 saat** (aralık 5–32 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

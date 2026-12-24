@@ -9,8 +9,8 @@ blockedBy: [yf99c9, p6ps4v, 3d71k6, orm6oj]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:00:56Z
-rev: 4
+updated: 2026-12-24T10:07:40Z
+rev: 5
 account: claude-retrocket
 effort: high
 mode: auto
@@ -39,7 +39,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Test T-0.1: sürücü (driver) denemesi (yf99c9); UiControl, hub'da ui.* işlemleri ve faustian u… (p6ps4v); Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6); Test · Uygulama ve simülatör testleri pencere … (orm6oj)
 - Bunu bekleyenler: Test T-2.2: işlevsel senaryolar (inceleme, pro… (nn5gz0); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 16 (P1) · süre tahmini ~2.3 kişi-hafta
+- Dalga: 16 (P1) · süre: ~2,3 kişi-hafta (insan ölçeği) · **ajan ~66 saat** (aralık 22–167 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

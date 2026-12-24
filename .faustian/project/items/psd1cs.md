@@ -9,8 +9,8 @@ blockedBy: [wqeph2]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-24T10:07:40Z
+rev: 6
 account: claude-retrocket
 effort: high
 mode: auto
@@ -43,7 +43,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/03-ui-stack-deep.md.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Köprü v0: zarf, hello/init/ready/ping, CSP, ge… (wqeph2)
 - Bunu bekleyenler: Ada yöneticisi (canlı/ılık/donuk, bütçe) ve kö… (3d71k6); Kapı G0: yapıma geç / geçme (pekyk9)
-- Dalga: 4 (P0) · süre tahmini ~4.7 kişi-hafta
+- Dalga: 4 (P0) · süre: ~4,7 kişi-hafta (insan ölçeği) · **ajan ~113 saat** (aralık 39–285 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

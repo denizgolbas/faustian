@@ -9,8 +9,8 @@ blockedBy: [057pss, egt6g1, k3mpm5, xbk5ff]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -39,7 +39,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/08-pl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Faustian Preview kimliği ve içe aktarıcı (057pss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5); v2 koruma sürümü V2G (ilk açık v3 derlemesinde… (xbk5ff)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 17 (P1) · süre tahmini ~2.8 kişi-hafta
+- Dalga: 17 (P1) · süre: ~2,8 kişi-hafta (insan ölçeği) · **ajan ~60 saat** (aralık 22–150 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

@@ -9,8 +9,8 @@ blockedBy: [drtzqw, 53gdeb, xrt7x3, zzweap, fpbz85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 4
+updated: 2026-12-24T10:07:40Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -40,7 +40,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/05-ag
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Transkript deposu ve günlük (hafif/tam biçim, … (drtzqw); Sayfalama işlemleri: chat.subscribe/page/body/… (53gdeb); Yeniden bağlanmada devam (halka, resume jetonu) (xrt7x3); faustiand tel katmanı ve gözlem: çerçeveler, ş… (zzweap); faustian-term üretim: term.* işlemleri, ikili … (fpbz85)
 - Bunu bekleyenler: Ses · Telefon ses ucu (metin taşır, STT/TTS ci… (mxwbn9); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 17 (P1) · süre tahmini ~3.6 kişi-hafta
+- Dalga: 17 (P1) · süre: ~3,6 kişi-hafta (insan ölçeği) · **ajan ~76 saat** (aralık 27–193 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

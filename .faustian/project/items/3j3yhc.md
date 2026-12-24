@@ -9,8 +9,8 @@ blockedBy: [xk8jwj, 1p6q73]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/04-ed
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Sözdizimi: dil kaydı, SyntaxMap, vurgulama ve … (xk8jwj); Büyük dosya görüntüleyici prototipi: pread blo… (1p6q73)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Editör ölçüm senaryoları ve PR komut sayımı (B… (p82967)
-- Dalga: 26 (P2) · süre tahmini ~2.0 kişi-hafta
+- Dalga: 26 (P2) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~43 saat** (aralık 16–107 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

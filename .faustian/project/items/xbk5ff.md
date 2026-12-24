@@ -9,8 +9,8 @@ blockedBy: [73tcpn]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 4
+updated: 2026-12-24T10:07:40Z
+rev: 5
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -43,7 +43,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Test T-0.9: "her v2 özelliği hâlâ çalışıyor" l… (73tcpn)
 - Bunu bekleyenler: Faustian Preview kimliği ve içe aktarıcı (057pss); Taşıma güvencesi: iş taşıma, ek-yalnız kural d… (f49pby); Taşıma: VS Code durumu ve ayarları, Store ayar… (nxx60h); Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 2 (P0) · süre tahmini ~3.2 kişi-hafta
+- Dalga: 2 (P0) · süre: ~3,2 kişi-hafta (insan ölçeği) · **ajan ~63 saat** (aralık 23–156 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

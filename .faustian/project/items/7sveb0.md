@@ -8,8 +8,8 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:27:44Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-24T10:07:40Z
+rev: 6
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -31,7 +31,7 @@ Kaynak: plan/00-master-plan.md §4, §5 P0 S12 (Türkçesi: plan/00-ana-plan-tr.
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
 - Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); CLI telefon eşleme (QR), sürücü, ajan rehberi … (t76b31); Ses · Ölçüm: faustian voice stats ve gece testi (xvdtst); Yazma gecikmesi sondası: GPUI'de girişte çizim… (j42x8a)
-- Dalga: 1 (P0) · süre tahmini ~1.0 kişi-hafta
+- Dalga: 1 (P0) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

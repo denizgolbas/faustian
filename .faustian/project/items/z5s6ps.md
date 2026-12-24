@@ -9,8 +9,8 @@ blockedBy: [xrt7x3, s0dggk, c98tv5, vymb19, vmsjzd, c436nc]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: acceptEdits
@@ -36,7 +36,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-bagl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Yeniden bağlanmada devam (halka, resume jetonu) (xrt7x3); faustian-proto crate'i: zarf, hata kodları, ND… (s0dggk); faustian-hub-client: bağlan, ensure_running, c… (c98tv5); faustiand yaşam döngüsü: kilit, hub.json, boşt… (vymb19); faustian-proto ve faustian-link crate'leri (un… (vmsjzd); Bağlantı · v2 "kopma görünmesin" paketini v3 h… (c436nc)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 17 (P1) · süre tahmini ~0.8 kişi-hafta
+- Dalga: 17 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

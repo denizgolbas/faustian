@@ -9,8 +9,8 @@ blockedBy: [nbhdjh, 2n1p85]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: auto
@@ -39,7 +39,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Deneme S5: uygulama paketinde Node hub ve Rust… (nbhdjh); Deneme S9: MSIX breakaway (2n1p85)
 - Bunu bekleyenler: CLI güvencesi: v2 sözleşme takımı, başsız işle… (ap8j9e); Kapı G0: yapıma geç / geçme (pekyk9); faustian-proto ve faustian-link crate'leri (un… (vmsjzd)
-- Dalga: 2 (CLI) · süre tahmini ~1.6 kişi-hafta
+- Dalga: 2 (CLI) · süre: ~1,6 kişi-hafta (insan ölçeği) · **ajan ~30 saat** (aralık 12–70 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

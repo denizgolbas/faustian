@@ -9,8 +9,8 @@ blockedBy: [n7aczp, w8cq5q, egt6g1]
 createdBy: agent
 draft: true
 created: 2026-12-23T23:39:37Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-ravenboard
 effort: medium
 mode: auto
@@ -38,7 +38,7 @@ Kaynak: plan/12-round2-decisions.md; görevler ve kabul ölçütleri: plan/11-cl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Ajan tarayıcısı tamam (8 araç) (n7aczp); Kapı G1: iç kullanım tamam (w8cq5q); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 24 (CLI) · süre tahmini ~2.4 kişi-hafta
+- Dalga: 24 (CLI) · süre: ~2,4 kişi-hafta (insan ölçeği) · **ajan ~53 saat** (aralık 19–134 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

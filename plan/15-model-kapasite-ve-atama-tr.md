@@ -283,3 +283,88 @@ Ses LLM niyet katmanı (SES-11) ayrı bir alt madde oldu (`7mjda6`). İki deği�
 | P1 emeği | — | ~0,8 kişi-hafta azalır |
 
 Katman G1'den 2,3 hafta önce bitiyor; bu kadar boşluğu var. Bu yüzden Tur 3 yapısında kaydırmanın kritik yola etkisi yok. Tur 2 yapısında da yoktu: o yapıda ses zincirinin kritik yoldaki parçası güvenlik katlarıydı, LLM katmanı değil. "~4 kişi-hafta" kazanç ancak katman kritik yoldaki bir zincire bağlıysa oluşur. Plan 14 §8 S7'deki "~2,5 ka" ise toplam emek kazancı, kritik yol değil. **Karar sahibin.** Madde şimdilik P1'de ve G1'e bağlı.
+
+## 11. Tur 3b: ölçülmüş ajan hızı
+
+Tur 3'ün 40–48 haftası **insan ölçeğiyle** hesaplanmıştı (S ≤ 2 gün, M 3–5 gün, L 1–2 hafta). Sahip bunu inandırıcı bulmadı. Bu bölüm süreyi, v2'nin ajanlarla nasıl yapıldığını ölçerek yeniden hesaplıyor.
+
+### v2'de ne ölçüldü
+
+Kaynak: Faustian v2 deposu (`git log`, `gh pr list --state merged`). Ölçüm 8–24 Aralık 2026 arası; kod yalnız okundu.
+
+| Ölçü | Değer |
+|---|---|
+| Commit | 664 (ilk commit 8 Aralık). Asıl hız 19 Aralık'tan sonra: 99 / 74 / 25 / 40 / 295 / 52 commit/gün |
+| Birleşen PR | 106 (19–24 Aralık): 28 / 12 / 10 / 14 / 39 / 3 PR/gün, ortalama ~18/gün |
+| PR boyu (eklenen + silinen satır) | medyan 396; p75 1.100; p90 3.048. Medyan 12 dosya |
+| Dalın ilk commit'inden birleşmeye | medyan 0,6 sa; p75 1,3 sa; p90 4,5 sa |
+| PR açılışından birleşmeye | medyan 28 dk; p90 ~1,8 sa |
+| PR başına commit | medyan 4; p90 22 |
+| Aynı anda açık dal | günlük ortalama 6–12, en çok 16. Uzun yaşayan dallar sayıyı şişiriyor; gerçek eşzamanlı ajan sayısı muhtemelen 5–8 |
+| Satır değişimi | 19–23 Aralık günde ~30 bin satır (belge ve üretilmiş dosyalar dahil) |
+| Düzeltme ve yeniden iş | 106 PR'ın 36'sı `fix/` (%34). Geri alınan (revert) commit 0 |
+
+### Yöntem
+
+1. **İki yoldan ajan-saat.**
+   - PR yolu: medyan PR ~400 satır ve ~0,6–1,3 saat.
+   - Akış yolu: günde ~28–30 bin satır, 5–8 eşzamanlı ajan, günde ~14 saat çalışma. Bu da ajan başına saatte ~250–400 satır eder.
+   - İki yol aynı aralığı veriyor. Bir alt iş S ≈ 400, M ≈ 1.000, L ≈ 2.500 satır (testler dahil) sayıldı. %34 düzeltme payı eklendi.
+2. **v3 çarpanı.** v3, v2'den yavaş ilerler (aşağıda). Çarpan iyimser 1,5×, olası 2,5×, kötümser 3,5×.
+3. **Kota.** Haftalık limitler var; bu hafta bir hesap tükendi. Yazanların kullanılabilir zamanı iyimser %90, olası %75, kötümser %65.
+4. **Madde başına ek süre.** CI (Rust üç işletim sistemi ~30–60 dk; iOS ~50 dk) ve sahibin toplu incelemesi (günde birkaç kez, ortalama bekleme ~2 sa). Madde başına iyimser 1,5 sa, olası 3 sa, kötümser 5 sa.
+5. **Takvim günü.** Bağımlı iş sahibin kabulünü bekler (`depsNeed: accepted`). Bu yüzden gece ilerleme yavaşlar. Etkin gün iyimser 18, olası 14, kötümser 12 saat.
+6. **Kapı bekleme süreleri** kapı ölçütlerinden geliyor. Bunlar takvime bağlı, ajan hızıyla kısalmıyor:
+
+| Kapı | Ölçüt | İyimser / olası / kötümser (gün) |
+|---|---|---|
+| G0 | sahibin kararı, referans makine ölçümleri | 1 / 2 / 5 |
+| D-G | sahibin tasarım incelemesi | 1 / 2 / 5 |
+| G1 | sahip Preview'ı 2 hafta her gün kullanır; ses kapısı 2 hafta | 7 / 14 / 21 |
+| G2 | 2 hafta çökmesiz kapalı beta, 7 gece art arda yeşil | 7 / 14 / 21 |
+| G3 | 4 hafta açık beta, veri kaybı yok | 14 / 28 / 42 |
+| G4 | kademeli dağıtım | 7 / 14 / 21 |
+
+**Alt iş başına ajan süresi** (madde başına ek süre dahil, tek alt işli madde için):
+
+| Boy | İyimser | Olası | Kötümser |
+|---|---|---|---|
+| S | ~4 sa | ~10 sa | ~21 sa |
+| M | ~7 sa | ~20 sa | ~48 sa |
+| L | ~17 sa | ~50 sa | ~124 sa |
+
+Bütün plan: iyimser ~2.400, olası ~6.700, kötümser ~16.500 ajan-saati. Her maddenin `## Atama` bölümüne "ajan ~X saat (aralık)" yazıldı.
+
+### Sonuç (takvim günü, G0 "başla" gününden itibaren)
+
+| | İyimser | **Olası** | Kötümser |
+|---|---|---|---|
+| G1, 8 yazan | 19 gün | **57 gün (~8 hafta)** | 143 gün |
+| G1, 6 yazan | 22 | **67 (~9,5 hafta)** | 172 |
+| G4, 8 yazan | 58 gün | **150 gün (~5 ay)** | 335 gün |
+| G4, 6 yazan | 61 | **161 (~5,3 ay)** | 365 |
+| Kritik yol, sınırsız yazan (G1 / G4) | 19 / 57 | 54 / 148 | 136 / 329 |
+| …bunun kapı bekleme kısmı | 38 | **75** | 118 |
+| Yalnız iş, kapı beklemesiz (8 yazan, G1 / G4) | 11 / 22 | **40 / 78** | 117 / 225 |
+| G1 ve G2 beklemesi sırasında sonraki aşama işi sürerse (8 yazan, G4) | 44 | **122** | 293 |
+
+Okuma:
+- **Olası durum: iç kullanım (G1) ~2 ay, herkese 3.0 (G4) ~5 ay.** Tur 3'ün insan ölçeğindeki 42–48 haftası bunun ~2 katıydı.
+- G4'e kadarki olası sürenin **~yarısı (75 gün) kapı bekleme süresi.** Bunlar sahibin kendi koyduğu ölçütler: 2 hafta kullanım, 2 hafta kapalı beta, 4 hafta açık beta, kademeli dağıtım. Ajan sayısı bunları kısaltmaz. Takvimi asıl kısaltan şeyler:
+  - Kapı beklerken sonraki aşamanın işine izin vermek: olası G4 150 → **122 gün**.
+  - Açık beta süresini (G3: 28 gün) kısaltmak.
+- 6 yerine 8 yazan, olası durumda G4'ü ~11 gün öne çekiyor.
+- Kötümser sütun, her yavaşlatıcının aynı anda kötü gittiği durum. Gerçekleşmesi düşük ama editör çekirdeği ve platform işleri beklenenden zor çıkarsa bu yöne kayar.
+- Kritik yolun sırası değişmedi (Tur 3 §10). Yalnız süreler değişti.
+
+### v3'ü v2'den yavaş yapan şeyler (dürüst liste)
+
+- **Sıfırdan Rust/GPUI.** v2 hazır bir VS Code/VSCodium tabanını genişletti: pencere, editör, terminal, eklenti yüzeyi hazırdı. v3'te pencere, ada, odak, IME, pano ve erişilebilirlik sıfırdan yazılıyor.
+- **Derleme ve test döngüsü.** Rust'ta artımlı derleme saniyeler-dakikalar sürer, JS'de anında. Ajan döngüsü uzar.
+- **Editör çekirdeğinin doğruluğu.** Rope, çapalar, seçmeli geri alma ve defter yeniden oynatma özellik testi ve fuzz ister. "Çalışıyor gibi" yetmez; yeniden iş oranı v2'nin %34'ünden yüksek olabilir.
+- **Performans bütçeleri.** B1–B40 referans makinelerde art arda gecelerce yeşil olmalı. Bu da takvime bağlı.
+- **Platform ve dağıtım.** İmza, noter, MSIX/WACK, Store incelemesi ve iOS CI kuyruğu (~50 dk) dış beklemedir.
+- **Daha az örnek kod.** GPUI için ajanların gördüğü örnek, VS Code eklentilerine göre çok az.
+- **v2 ölçümünün sınırları.** 6 günlük bir dönem ve tek proje; büyük kısmı mevcut koda ekleme. Sayılar kaba; G0'da S4 ve S1 denemelerinin gerçek ajan saatleriyle yeniden ayarlanmalı.
+
+**G0'da ilk ayar:** P0 denemeleri bittiğinde her alt işin gerçek ajan-saati (başlangıç–kabul) ve düzeltme oranı ölçülür. v3 çarpanı ve madde süreleri bu ölçümle yeniden yazılır.

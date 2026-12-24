@@ -9,8 +9,8 @@ blockedBy: [6gk242]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (nyy0ch); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Deneme S4 alt işleri
 - Önce bitmesi gerekenler: kod_rope: parçalı rope, TextSummary, bayt/kara… (6gk242)
 - Bunu bekleyenler: Deneme S4-b: seçmeli geri alma, apply_at, deft… (mnn733); Kapı G0: yapıma geç / geçme (pekyk9); Çoklu imleç: 10 ve 100 imleçte tek işlemle yaz… (c82jnn); tree-sitter: anlık görüntü üzerinde arka pland… (a2nmkz) ve 3 madde daha
-- Dalga: 3 (P0) · süre tahmini ~1.5 kişi-hafta · **kritik yolda**
+- Dalga: 3 (P0) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

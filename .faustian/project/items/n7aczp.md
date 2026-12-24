@@ -8,8 +8,8 @@ flags: [sonnet]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -31,7 +31,7 @@ Kaynak: plan/00-master-plan.md §5 P2 madde 4 (Türkçesi: plan/00-ana-plan-tr.m
 - Kip notu: auto: düzenleme ve komutlar Claude Code'un otomatik onayıyla; hassas dosyalar yine bekler.
 - İş türü: bağımsız
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); CLI cihaz, Docker, ajan tarayıcısı ve önizleme… (rc0bns)
-- Dalga: 23 (P2) · süre tahmini ~1.0 kişi-hafta
+- Dalga: 23 (P2) · süre: ~1,0 kişi-hafta (insan ölçeği) · **ajan ~24 saat** (aralık 9–59 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

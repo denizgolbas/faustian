@@ -9,8 +9,8 @@ blockedBy: [c1ef6v, ydm9g7, hmas36, shb3jd, qcvmj2, g3y7t7, 6ywhky, d8514d, srgf
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 8
+updated: 2026-12-24T10:07:40Z
+rev: 9
 account: claude-altay-ea-claude
 effort: high
 mode: plan
@@ -33,7 +33,7 @@ Kaynak: plan/00-master-plan.md §5 P1, Gate G1 (Türkçesi: plan/00-ana-plan-tr.
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Rust çalışma alanı, lisans kuralları ve perfor… (c1ef6v); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7); İşletim sistemine göre pencere çerçevesi (traf… (hmas36); Üst çubuk: proje seçici, palet alanı, telefon/… (shb3jd) ve 79 madde daha
 - Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); faustian diff, open --wait, proje maddesi komu… (hsshy9); CLI cihaz, Docker, ajan tarayıcısı ve önizleme… (rc0bns); CLI telefon eşleme (QR), sürücü, ajan rehberi … (t76b31) ve 5 madde daha
-- Dalga: 22 (P1) · süre tahmini ~0.2 kişi-hafta · **kritik yolda**
+- Dalga: 22 (P1) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b) · **kritik yolda**
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

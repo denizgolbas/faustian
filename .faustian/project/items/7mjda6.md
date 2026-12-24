@@ -9,8 +9,8 @@ blockedBy: [4s209w, nn6yff]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (4a7j7c); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Ses · Sabit gramer: Türkçe komutlar, karışık t… (4s209w); Hesap devri, çökme kurtarma ve yerinde güncell… (nn6yff)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 20 (P1) · süre tahmini ~0.8 kişi-hafta
+- Dalga: 20 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 - Açık soru (sahibe): bu katman P2'ye kayarsa G1'i beklemez. Etkisi plan/15 Tur 3'te.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

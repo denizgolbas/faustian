@@ -9,8 +9,8 @@ blockedBy: [zzweap]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (b353bx); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — faustiand alt işleri
 - Önce bitmesi gerekenler: faustiand tel katmanı ve gözlem: çerçeveler, ş… (zzweap)
 - Bunu bekleyenler: Bağlantı · faustian-net üretim: uç nokta, yere… (1kbrgt); CLI daemon ve hub komutları: başsız kip, servi… (460n92); Bağlantı · v2 "kopma görünmesin" paketini v3 h… (c436nc); Ses · Hub: dikkat durumu, bildirim yönlendiric… (ftzhrg) ve 7 madde daha
-- Dalga: 13 (P1) · süre tahmini ~1.5 kişi-hafta · **kritik yolda**
+- Dalga: 13 (P1) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b) · **kritik yolda**
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

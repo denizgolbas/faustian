@@ -9,8 +9,8 @@ blockedBy: [e1yyhy, xk8jwj]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (epykpd); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Görüntü haritası ve editör görünümü (GPU alt işleri
 - Önce bitmesi gerekenler: kod_text Buffer API'sini sabitle: Patch, Subsc… (e1yyhy); Sözdizimi: dil kaydı, SyntaxMap, vurgulama ve … (xk8jwj)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g); Inlay ve blok haritası: silinen satırlar, ince… (rkqchg); Editör görünümü (GPUI): imleçler, seçimler, ka… (sfr5ta)
-- Dalga: 26 (P2) · süre tahmini ~1.5 kişi-hafta
+- Dalga: 26 (P2) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

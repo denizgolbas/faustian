@@ -9,8 +9,8 @@ blockedBy: [wbs1te]
 createdBy: agent
 draft: true
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T10:00:56Z
-rev: 5
+updated: 2026-12-24T10:07:40Z
+rev: 6
 account: claude-ravenboard
 effort: high
 mode: acceptEdits
@@ -40,7 +40,7 @@ Kaynak (tur 2): plan/12-round2-decisions.md; plan/08-platforms-release-deep.md.
 - İş türü: sıralı — güncelleyici zinciri
 - Önce bitmesi gerekenler: Deneme: sürdürülebilir güncelleyici, dosya baş… (wbs1te)
 - Bunu bekleyenler: faustian-server paketi, imzalı kurulum betikle… (5xfp0y); Kapı G1: iç kullanım tamam (w8cq5q); Güncelleme: update status/check/apply/channel (xgnyww); Hazırla ve değiştir: macOS, Windows zip (sürüm… (k3mpm5)
-- Dalga: 11 (P1) · süre tahmini ~2.4 kişi-hafta
+- Dalga: 11 (P1) · süre: ~2,4 kişi-hafta (insan ölçeği) · **ajan ~53 saat** (aralık 19–134 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

@@ -9,8 +9,8 @@ blockedBy: [k4asqg, 0mf43w]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-retrocket
 effort: medium
 mode: plan
@@ -31,7 +31,7 @@ Kaynak: plan/00-master-plan.md §10 Tasarım (Türkçesi: plan/00-ana-plan-tr.md
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Tasarım: bütün ana ekran ve durumlar, sıfırdan (k4asqg); Tasarım sistemi: belirteçler (tokens) ve bileş… (0mf43w)
 - Bunu bekleyenler: Ray (Filo) ve tuval: Izgara/Yığın/Odak, 6 bölm… (9k7wqw); Kapalı beta için prototip ekran görüntüleri (cbs19b); Komut paleti ve bildirim/onay/seçici bileşenleri (gymy0f); Belirteç hattı, zorunlu a11y/test_id'li bileşe… (v57vpn); Uygulama, pencere, Workspace varlıkları; state… (ydm9g7); Kabuk adası: sayfaların taşınması ve yeni tasa… (6ywhky)
-- Dalga: 12 (D) · süre tahmini ~0.2 kişi-hafta
+- Dalga: 12 (D) · süre: ~0,2 kişi-hafta (insan ölçeği) · **ajan ~2 saat** (aralık 2–2 sa; plan/15 Tur 3b)
 - Kapı: ajan kanıt raporunu hazırlar; geç / geçme kararı yalnız sahibindir.
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.

@@ -9,8 +9,8 @@ blockedBy: [amv2br]
 createdBy: agent
 draft: true
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-retrocket
 effort: high
 mode: auto
@@ -33,7 +33,7 @@ Kaynak: plan/00-master-plan.md §5 P2 madde 8 ve §8 (Türkçesi: plan/00-ana-pl
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Test T-1.4: E2E Harness, sahneler ve ilk işlev… (amv2br)
 - Bunu bekleyenler: Kapı G2: kapalı beta tamam (dfcm3g)
-- Dalga: 23 (P2) · süre tahmini ~2.0 kişi-hafta
+- Dalga: 23 (P2) · süre: ~2,0 kişi-hafta (insan ölçeği) · **ajan ~45 saat** (aralık 16–113 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

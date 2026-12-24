@@ -9,8 +9,8 @@ blockedBy: [a155pd]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-retrocket
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (p62aa8); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — Deneme S1-b alt işleri
 - Önce bitmesi gerekenler: Linux ada barındırıcısı (X11 çocuk + XWayland … (a155pd)
 - Bunu bekleyenler: Kapı G0: yapıma geç / geçme (pekyk9); S1 raporu ve işletim sistemi başına karar (d264ax); tree-sitter: anlık görüntü üzerinde arka pland… (a2nmkz); Büyük dosya görüntüleyici prototipi: pread blo… (1p6q73) ve 3 madde daha
-- Dalga: 3 (P0) · süre tahmini ~1.5 kişi-hafta
+- Dalga: 3 (P0) · süre: ~1,5 kişi-hafta (insan ölçeği) · **ajan ~50 saat** (aralık 17–123 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

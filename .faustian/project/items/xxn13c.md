@@ -9,8 +9,8 @@ blockedBy: [fpbz85]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:00:56Z
-rev: 1
+updated: 2026-12-24T10:07:40Z
+rev: 2
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -36,7 +36,7 @@ Kaynak: üst madde (b02v7z); plan/15 Tur 3 bölme kuralı. Taslak: kimse başlat
 - İş türü: sıralı — faustian-term alt işleri
 - Önce bitmesi gerekenler: faustian-term üretim: term.* işlemleri, ikili … (fpbz85)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 14 (P1) · süre tahmini ~0.8 kişi-hafta
+- Dalga: 14 (P1) · süre: ~0,8 kişi-hafta (insan ölçeği) · **ajan ~20 saat** (aralık 7–48 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 

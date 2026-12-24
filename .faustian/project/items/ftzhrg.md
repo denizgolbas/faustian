@@ -9,8 +9,8 @@ blockedBy: [srgfc4, ptvskp, et1qss, egt6g1]
 createdBy: agent Planlayıcı
 draft: true
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T10:00:56Z
-rev: 3
+updated: 2026-12-24T10:07:40Z
+rev: 4
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -37,7 +37,7 @@ Kaynak: plan/14-sesli-mod-ve-baglanti-tr.md; görev tablosu: plan/arastirma-ses/
 - İş türü: bağımlı
 - Önce bitmesi gerekenler: Oturumları hub'a taşı (session.js, acp.js, age… (srgfc4); Oturum durum makinesi, izin kartları v3, kalıc… (ptvskp); Ses · faustian-voice istemcisi: voice rolü, ye… (et1qss); CLI çekirdeği: komut ağacı, çıktı katmanı, çık… (egt6g1)
 - Bunu bekleyenler: Kapı G1: iç kullanım tamam (w8cq5q)
-- Dalga: 19 (P1) · süre tahmini ~1.2 kişi-hafta
+- Dalga: 19 (P1) · süre: ~1,2 kişi-hafta (insan ölçeği) · **ajan ~26 saat** (aralık 10–64 sa; plan/15 Tur 3b)
 
 Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/effort/mode/account/reviewModel/reviewAccount alanları bu bölümün makine okunur hâlidir.
 
