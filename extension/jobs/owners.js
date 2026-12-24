@@ -55,13 +55,15 @@ const mine = (found, id) => ownerOf(found, id) === V2;
 /**
  * Lets go of the lock if it is still ours: it is moved aside (one step, so nobody else's new lock is
  * unlinked by a look that came too early), read, and deleted when it carries our id; otherwise it is
- * put back for its holder. A lock without an id (made by an older build) is deleted, as before.
+ * put back for its holder. A lock that is empty, unreadable or carries no id is not ours either.
  */
 function release(lock, id) {
   const aside = `${lock}.release-${process.pid}-${crypto.randomBytes(3).toString('hex')}`;
   try { fs.renameSync(lock, aside); } catch { return; } // already gone: taken over and released by someone else
-  let ours = true;
-  try { const held = JSON.parse(fs.readFileSync(aside, 'utf8')); ours = !held || typeof held !== 'object' || held.id === undefined || held.id === id; } catch { ours = true; }
+  // Ours only when it says so: an empty, unreadable or id-less lock is someone else's (or a taken-over
+  // one being written) and is put back; if it was really ours it goes stale after 30 s and is taken over.
+  let ours = false;
+  try { const held = JSON.parse(fs.readFileSync(aside, 'utf8')); ours = !!held && typeof held === 'object' && held.id === id; } catch { ours = false; }
   if (!ours) { try { fs.linkSync(aside, lock); } catch { /* someone made a lock meanwhile: known, see the pull request */ } }
   try { fs.unlinkSync(aside); } catch { /* ignore */ }
 }

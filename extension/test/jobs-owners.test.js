@@ -239,6 +239,15 @@ const PREVIEW = 'faustian-preview';
   check('lock: the paused holder\'s release leaves the new holder\'s lock alone', fs.existsSync(LOCK) && owners.acquire(JOBS).ok === false);
   quick.release();
   check('lock: the holder\'s own release removes it', !fs.existsSync(LOCK) && fs.readdirSync(JOBS).filter((n) => n.startsWith('owners.lock')).length === 0, fs.readdirSync(JOBS));
+  // An empty, unreadable or id-less lock is not ours: it stays; only a lock with our id is released.
+  for (const [what, content] of [['empty', ''], ['not JSON', '{ half'], ['without an id', JSON.stringify({ pid: process.pid })], ['with another id', JSON.stringify({ id: 'someone-else' })], ['a JSON string', '"x"']]) {
+    fs.rmSync(LOCK, { force: true });
+    const mineNow = owners.acquire(JOBS);
+    fs.writeFileSync(LOCK, content);
+    mineNow.release();
+    check(`lock: a lock that is ${what} is not released as ours`, fs.existsSync(LOCK) && fs.readFileSync(LOCK, 'utf8') === content && fs.readdirSync(JOBS).filter((n) => n.startsWith('owners.lock.')).length === 0, fs.readdirSync(JOBS));
+  }
+  fs.rmSync(LOCK, { force: true });
   const twice = owners.acquire(JOBS); twice.release(); twice.release();
   check('lock: releasing twice, or after it is gone, is harmless', owners.acquire(JOBS).ok === true);
   fs.rmSync(LOCK, { force: true });
