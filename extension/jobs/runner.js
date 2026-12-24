@@ -354,7 +354,11 @@ function finish(outcome, reason) {
   };
   // Faustian 3 owns the jobs' records now: a run that was still going is not written down here, and the user is told.
   const keep = require('../ownerguard').allow('jobRun');
-  if (!keep) { log('run result not written: the data folder is managed by Faustian 3', { run: record.run, job: job.id }); }
+  if (!keep) {
+    log('run result not written: the data folder is managed by Faustian 3', { run: record.run, job: job.id });
+    // This process has no window to say so: a line for the next window to show (notices.js).
+    require('../notices').add({ kind: 'jobRunNotRecorded', job: job.id, name: String(job.name || job.id).slice(0, 80), run: record.run, outcome, reason: String(reason || '').slice(0, 200) });
+  }
   try { if (keep) { store.writeRecord(ended); } } catch (err) { log('record not written', { run: record.run, error: err.message }); }
   try {
     if (!keep) { throw new Error('not kept'); }

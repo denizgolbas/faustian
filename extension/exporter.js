@@ -53,6 +53,7 @@ const LEFT_OUT = [
   { path: 'remote/hub.log', why: 'a log of this computer\'s hub, not data' },
   { path: 'usage/usage.db', why: 'derived from the usage JSON lines; rebuilt, and unsafe to copy while in use' },
   { path: 'usage-cache.json', why: 'cache: limit readings go stale in minutes' },
+  { path: 'v2-notices.jsonl', why: 'notices from job runners for the next window to show: a file of Faustian 2\'s own, not data' },
   { path: 'faustian.log', why: 'Faustian 2\'s own log (and faustian.log.old), not data' },
   { path: 'update.log', why: 'the updater\'s log, not data' },
   { path: 'chats.json', why: 'cache of the agents\' session lists; history comes from the agents' },

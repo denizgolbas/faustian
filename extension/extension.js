@@ -42,6 +42,7 @@ const names = require('./names');
 const platform = require('./platform');
 const accountRoots = require('./accountroots');
 const ownerGuard = require('./ownerguard');
+const notices = require('./notices');
 const exporter = require('./exporter');
 const workitems = require('./workitems/window');
 const balance = require('./balance');
@@ -1576,6 +1577,17 @@ async function restoreData(context) {
   } catch (err) {
     vscode.window.showErrorMessage(t('bkFailed', err.message));
   }
+}
+
+/** Shows what the runners left in notices.js, once: the results of job runs that were not recorded. */
+function showNotices() {
+  let found = [];
+  try { found = notices.take(DATA_DIR); } catch { return; }
+  const runs = found.filter((n) => n.kind === 'jobRunNotRecorded');
+  if (!runs.length) { return; }
+  const names = [...new Set(runs.map((n) => `${n.name || n.job} (${n.outcome || '?'})`))].join(', ');
+  log('job runs not recorded', { count: runs.length });
+  vscode.window.showWarningMessage(t('noticeRunsNotRecorded', runs.length, names));
 }
 
 /** A day heading for a moment: today, yesterday, this week or earlier. */
@@ -3440,6 +3452,10 @@ function activate(context) {
     }),
     { dispose: () => voice.dispose() },
   );
+  // What a process without a window left to say (notices.js: a job run whose result was not recorded):
+  // shown at start and whenever this window gets focus, once, then gone.
+  showNotices();
+  context.subscriptions.push(vscode.window.onDidChangeWindowState((e) => { if (e.focused) { showNotices(); } }));
   // Faustian 3 owns the data folder: what this window would have written is refused (ownerguard.js), and said.
   context.subscriptions.push({
     dispose: ownerGuard.onRefuse(({ kind, state }) => {
