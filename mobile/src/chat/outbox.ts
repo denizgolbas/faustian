@@ -7,14 +7,37 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { newCid, type ChatSummary } from '../link/connection';
 import { useLink } from '../state';
 
-/** A message waiting; `session` is the agent's session id, to find its chat again under a new key. `id` goes as its `cid`. */
-export interface Waiting { id: string; fp: string; chat: string; text: string; at: number; session?: string }
+/**
+ * A message waiting; `session` is the agent's session id, to find its chat again under a new key.
+ * `id` goes as its `cid`. `sent`: when it first went to the computer (it may have got there). `stale`:
+ * sent once so long ago that the computer no longer remembers its id; sending it again could make
+ * it twice, so it goes only when the user says so (outbox.resend).
+ */
+export interface Waiting { id: string; fp: string; chat: string; text: string; at: number; session?: string; sent?: number; stale?: boolean }
 
 /** Where the waiting messages are kept between runs of the app. */
 export interface OutboxStore { read(): Promise<string | null>; write(text: string): Promise<void> }
 
 /** Messages kept longer than this are not sent any more: what was meant then may be wrong now. */
 export const KEEP_FOR = 7 * 24 * 3600 * 1000;
+/** At most this much of the outbox is written to the phone: the newest messages that fit. */
+export const STORE_MOST = 512 * 1024;
+/** How long a computer remembers a message's id when it does not say (hub.js CIDS_FOR, before it said). */
+const CID_FOR_DEFAULT = 10 * 60 * 1000;
+/** A message is not sent again on its own this close to the end of that time. */
+const CID_MARGIN = 2 * 60 * 1000;
+
+/** The newest of `all` whose JSON fits in `most` characters. */
+export function fitting(all: Waiting[], most = STORE_MOST): Waiting[] {
+  const out: Waiting[] = [];
+  let size = 2;
+  for (let i = all.length - 1; i >= 0; i--) {
+    size += JSON.stringify(all[i]).length + 1;
+    if (size > most) { break; }
+    out.unshift(all[i]);
+  }
+  return out;
+}
 
 let list: Waiting[] = [];
 const listeners = new Set<() => void>();
@@ -24,7 +47,7 @@ const changed = () => {
   for (const fn of listeners) { fn(); }
   const s = store;
   // Written in turn, each time the whole list as it is then.
-  if (s) { const text = JSON.stringify(list); writing = writing.then(() => s.write(text)).catch(() => {}); }
+  if (s) { const text = JSON.stringify(fitting(list)); writing = writing.then(() => s.write(text)).catch(() => {}); }
 };
 
 /** What a store gave back, as waiting messages (anything damaged or too old left out). */
@@ -33,7 +56,7 @@ function parse(text: string | null): Waiting[] {
     const data = JSON.parse(text || '[]');
     const old = Date.now() - KEEP_FOR;
     return (Array.isArray(data) ? data : []).filter((w) => w && typeof w.id === 'string' && typeof w.fp === 'string' && typeof w.chat === 'string' && typeof w.text === 'string' && Number(w.at) > old)
-      .map((w) => ({ id: w.id, fp: w.fp, chat: w.chat, text: w.text, at: Number(w.at), ...(typeof w.session === 'string' && w.session ? { session: w.session } : {}) }));
+      .map((w) => ({ id: w.id, fp: w.fp, chat: w.chat, text: w.text, at: Number(w.at), ...(typeof w.session === 'string' && w.session ? { session: w.session } : {}), ...(Number(w.sent) > 0 ? { sent: Number(w.sent) } : {}), ...(w.stale === true ? { stale: true } : {}) }));
   } catch {
     return [];
   }
@@ -55,12 +78,23 @@ export async function setOutboxStore(s: OutboxStore | null): Promise<void> {
 
 export const outbox = {
   all: () => list,
-  /** `id`: the message's own id, when it was already sent with one (it went out, its answer did not come). */
-  add(fp: string, chat: string, text: string, session = '', id = newCid()): Waiting {
-    const w: Waiting = { id, fp, chat, text, at: Date.now(), ...(session ? { session } : {}) };
+  /** `sent`: when it already went with its id `id` (its answer did not come). */
+  add(fp: string, chat: string, text: string, session = '', id = newCid(), sent = 0): Waiting {
+    const w: Waiting = { id, fp, chat, text, at: Date.now(), ...(session ? { session } : {}), ...(sent ? { sent } : {}) };
     list = [...list.filter((x) => x.id !== id), w];
     changed();
     return w;
+  },
+  /** Changes what is known of a message (`sent`, `stale`). */
+  mark(id: string, change: Partial<Pick<Waiting, 'sent' | 'stale'>>) {
+    if (!list.some((w) => w.id === id)) { return; }
+    list = list.map((w) => (w.id === id ? { ...w, ...change } : w));
+    changed();
+  },
+  /** The user says a message that may have gone did not: it goes again, as a new message. */
+  resend(id: string) {
+    list = list.map((w) => (w.id === id ? { id: newCid(), fp: w.fp, chat: w.chat, text: w.text, at: w.at, ...(w.session ? { session: w.session } : {}) } : w));
+    changed();
   },
   remove(id: string) {
     const before = list.length;
@@ -80,7 +114,11 @@ export function useOutbox(filter: { chat?: string; fp?: string }): Waiting[] {
   return all.filter((w) => (!filter.chat || w.chat === filter.chat) && (!filter.fp || w.fp === filter.fp));
 }
 
-type Poster = { request(m: { t: string; [k: string]: unknown }, timeout?: number): Promise<{ ok: boolean }> };
+type Poster = { request(m: { t: string; [k: string]: unknown }, timeout?: number): Promise<{ ok: boolean; error?: string }>; cidFor?: number };
+/** How long a message is waited for: longer than the computer waits for its window (hub.js ask). */
+export const POST_TIMEOUT = 25000;
+/** The computer's answers that say a message was not taken at all (hub.js REFUSED). */
+const REFUSED = new Set(['no such chat', 'not allowed from a phone', 'too many requests', 'gone', 'denied', 'no Faustian window is open', 'no window is open']);
 type Listed = Pick<ChatSummary, 'key' | 'id'> & { sessionId?: unknown };
 let flushing = false;
 let again: { conn: Poster; fp: string; chats: Listed[] } | null = null;
@@ -115,8 +153,17 @@ export async function flush(conn: Poster, fp: string, chats: Listed[] = []): Pro
     const held = new Set<string>();
     for (const w of list.filter((x) => x.fp === fp)) {
       if (held.has(w.chat) || !list.includes(w)) { continue; }
+      // One that may have gone, past what the computer remembers of its id: the user decides.
+      if (w.stale || (w.sent && Date.now() - w.sent > (conn.cidFor || CID_FOR_DEFAULT) - CID_MARGIN)) {
+        if (!w.stale) { outbox.mark(w.id, { stale: true }); }
+        held.add(w.chat);
+        continue;
+      }
       const to = chatNow(w, chats);
-      const r = to ? await conn.request({ t: 'post', cid: w.id, chat: to, msg: { type: 'send', text: w.text } }, 15000) : { ok: false };
+      if (to && !w.sent) { outbox.mark(w.id, { sent: Date.now() }); }
+      const r = to ? await conn.request({ t: 'post', cid: w.id, chat: to, msg: { type: 'send', text: w.text } }, POST_TIMEOUT) : { ok: false };
+      // Refused before anything was done: it did not go, and goes on its own later as before.
+      if (!r.ok && REFUSED.has(String(r.error))) { outbox.mark(w.id, { sent: 0 }); }
       if (!r.ok) { held.add(w.chat); continue; }
       outbox.remove(w.id);
     }

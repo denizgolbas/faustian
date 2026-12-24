@@ -26,7 +26,7 @@ export function postDecision(conn: Poster, chat: string, item: string, option: s
 
 /** Sends a chat a message (an answer, a restart); says so when it did not get there. */
 export async function post(conn: Poster, chat: string, msg: Record<string, unknown>): Promise<boolean> {
-  const r = conn ? await conn.requestOnce({ t: 'post', chat, msg }, 15000) : null;
+  const r = conn ? await conn.requestOnce({ t: 'post', chat, msg }) : null;
   if (!r || !r.ok) {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
     Alert.alert(B.now.notSent, r?.error && r.error !== 'timeout' ? r.error : undefined);

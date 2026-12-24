@@ -140,7 +140,7 @@ function WaitCard({ job, runs, again, onDone }: { job: JobSummary; runs: RunLine
     if (option === pick('allow_once') && currentPrefs().lockEach && !(await confirmOwner(B.perm.faceIdAllow))) { return; }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setBusy(true);
-    const r = await connection.requestOnce({ t: 'post', chat: live.chat, msg: { type: 'decide', item: item.id, option: option.id } }, 15000);
+    const r = await connection.requestOnce({ t: 'post', chat: live.chat, msg: { type: 'decide', item: item.id, option: option.id } });
     setBusy(false);
     if (!r.ok) { Alert.alert(J.offline, r.error && r.error !== 'timeout' ? r.error : undefined); }
     onDone();

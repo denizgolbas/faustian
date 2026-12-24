@@ -15,7 +15,7 @@ import { confirmOwner } from '../../b/faceid';
 import { currentPrefs } from '../../b/prefs';
 import { B } from '../../b/words';
 import { Composer } from '../../chat/Composer';
-import { outbox, useOutbox, type Waiting } from '../../chat/outbox';
+import { outbox, POST_TIMEOUT, useOutbox, type Waiting } from '../../chat/outbox';
 import { handoverTargets, transcriptOf } from '../../chat/handover';
 import { addEarlier, ahead, apply, earlierRequest, EMPTY, isAutomatic, itemsOf, modeOption, running, settingOptions, TOOL_NAMES, waitingPermission, wordsFor, type Chat as ChatState, type Item } from '../../chat/model';
 import { cached, cacheKey, keep } from '../../chat/cache';
@@ -100,7 +100,7 @@ export default function Chat() {
   const post = useCallback(async (msg: Record<string, unknown>, to = chatKey) => {
     if (!conn) { Alert.alert(W.notSent); return false; }
     // Done once, and sent again over the next connection when this one is lost before the answer.
-    const r = await conn.requestOnce({ t: 'post', chat: to, msg }, 15000);
+    const r = await conn.requestOnce({ t: 'post', chat: to, msg }, POST_TIMEOUT);
     if (!r.ok) { Alert.alert(W.notSent, r.error && r.error !== 'timeout' ? r.error : undefined); }
     return r.ok;
   }, [conn, chatKey]);
@@ -165,12 +165,14 @@ export default function Chat() {
     // With an id of its own: when the connection goes before the answer comes, the message waits in
     // the outbox under the same id, and the computer takes it once whether it got it the first time or not.
     const cid = newCid();
-    const r = await conn.request({ t: 'post', cid, chat: chatKey, msg: { type: 'send', text: body } }, 15000);
+    const r = await conn.request({ t: 'post', cid, chat: chatKey, msg: { type: 'send', text: body } }, POST_TIMEOUT);
     setSending(false);
-    if (!r.ok && (r.error === 'offline' || r.error === 'timeout')) {
+    // Only a computer that takes a message once for its id (`resume`, hub.js ONCE) is sent it again;
+    // with an older one the message stays in the box, for the user to send again or not.
+    if (!r.ok && (r.error === 'offline' || r.error === 'timeout') && conn.features.includes('resume')) {
       const listed = link.chats.find((c) => c.key === chatKey);
-      outbox.add(link.current.fp, chatKey, body, typeof listed?.sessionId === 'string' ? listed.sessionId : '', cid);
-    } else if (!r.ok) { Alert.alert(W.notSent, r.error); return; }
+      outbox.add(link.current.fp, chatKey, body, typeof listed?.sessionId === 'string' ? listed.sessionId : '', cid, Date.now());
+    } else if (!r.ok) { Alert.alert(W.notSent, r.error && r.error !== 'timeout' ? r.error : undefined); return; }
     setText('');
     Haptics.selectionAsync();
   };
@@ -386,7 +388,10 @@ function Crashed({ name, onRestart, onSee }: { name: string; onRestart(): void; 
 /** A message written while out of reach (07-durumlar.html, offline): the bubble, and that it waits; a tap takes it back. */
 function WaitingOut({ message }: { message: Waiting }) {
   const p = usePalette();
-  const takeBack = () => Alert.alert(CW.unqueue, message.text, [{ text: W.cancel, style: 'cancel' }, { text: CW.unqueue, style: 'destructive', onPress: () => outbox.remove(message.id) }]);
+  // One that may have gone already (outbox.ts `stale`): sent again only when the user says so.
+  const takeBack = () => (message.stale
+    ? Alert.alert(CW.maybeSent, message.text, [{ text: W.cancel, style: 'cancel' }, { text: CW.sendAgain, onPress: () => outbox.resend(message.id) }, { text: CW.unqueue, style: 'destructive', onPress: () => outbox.remove(message.id) }])
+    : Alert.alert(CW.unqueue, message.text, [{ text: W.cancel, style: 'cancel' }, { text: CW.unqueue, style: 'destructive', onPress: () => outbox.remove(message.id) }]));
   return (
     <Pressable testID="chat-waiting-out" accessibilityRole="button" accessibilityHint={CW.unqueue} onPress={takeBack} style={{ alignItems: 'flex-end', gap: 8 }}>
       <View style={{ maxWidth: '82%', backgroundColor: p.dark ? p.s3 : '#e9e7e2', borderTopLeftRadius: 24, borderTopRightRadius: 24, borderBottomRightRadius: 8, borderBottomLeftRadius: 24, paddingHorizontal: 16, paddingVertical: 12 }}>
@@ -394,7 +399,7 @@ function WaitingOut({ message }: { message: Waiting }) {
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         <Icon name="clock" size={16} color={p.tx2} />
-        <Text style={{ color: p.tx2, fontSize: 14 }}>{CW.waitsOffline}</Text>
+        <Text style={{ color: p.tx2, fontSize: 14 }}>{message.stale ? CW.maybeSent : CW.waitsOffline}</Text>
       </View>
     </Pressable>
   );
