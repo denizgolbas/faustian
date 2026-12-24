@@ -2,13 +2,15 @@
 id: kvwprf
 parent: 37fmyg
 order: xw
+owner: agent Fable (kvwprf)
+pr: https://github.com/denizgolbas/faustian-v3/pull/7
 title: "Test T-0.5: sahte ajanın senaryo dili"
-status: todo
+status: accepted
 flags: [sonnet]
 createdBy: agent
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T13:07:30Z
-rev: 6
+updated: 2026-12-24T15:49:00Z
+rev: 10
 account: claude-ravenboard
 effort: medium
 mode: auto
@@ -36,5 +38,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Şartname depoda
-- [ ] Node sahte ajan şartname testlerini geçiyor
+- [x] Şartname depoda (`testing/stub-agent/SPEC.md`, 62 kural)
+- [x] Node sahte ajan şartname testlerini geçiyor (CI: macOS 84, Linux 84, Windows 80 + 1 atlandı; 0 kaldı)

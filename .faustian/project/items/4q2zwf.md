@@ -3,14 +3,15 @@ id: 4q2zwf
 parent: 63sd4d
 order: w
 title: Windows ada barındırıcısı (WebView2)
-status: todo
+status: running
 flags: [p0, ui, opus]
 blockedBy: [gnqk3g]
 createdBy: agent Planlayıcı
+owner: agent 4q2zwf-windows
 draft: true
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T10:59:21Z
-rev: 3
+updated: 2026-12-24T16:01:30Z
+rev: 4
 account: claude-ravenboard
 effort: high
 mode: auto

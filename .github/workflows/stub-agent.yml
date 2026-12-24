@@ -1,0 +1,33 @@
+name: stub-agent
+
+# T-0.5: the stub agent's script language (testing/stub-agent/SPEC.md). The Node stub must pass every
+# rule of the spec on macOS, Windows and Linux. The start-cost numbers are printed, not judged.
+on:
+  push:
+    branches: [v3]
+    paths: ["testing/stub-agent/**", ".github/workflows/stub-agent.yml"]
+  pull_request:
+    paths: ["testing/stub-agent/**", ".github/workflows/stub-agent.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conformance:
+    name: conformance ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: The Node stub passes the spec
+        run: node testing/stub-agent/conformance.test.js
+      - name: Start cost (printed only)
+        run: node testing/stub-agent/bench.js 30

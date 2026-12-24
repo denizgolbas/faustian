@@ -3,3 +3,9 @@
 {"at":"2026-12-24T10:00:56Z","by":"agent Planlayıcı","kind":"edit","fields":["tool","model","effort","mode","account","reviewModel","reviewAccount","description"]}
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
+{"at": "2026-12-24T14:04:52Z", "by": "agent Patlak Hakkı", "kind": "edit", "fields": ["status", "owner"], "note": "başladı"}
+{"at": "2026-12-24T15:38:58Z", "by": "agent Patlak Hakkı", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "PR #10; ikinci madde yarım: akış var, canlı v3 önizleme yok"}
+{"at": "2026-12-24T15:54:09Z", "by": "agent Patlak Hakkı", "kind": "edit", "fields": ["status"], "note": "inceleme düzeltmeleri"}
+{"at": "2026-12-24T16:01:05Z", "by": "agent Patlak Hakkı", "kind": "edit", "fields": ["status"], "note": "inceleme düzeltmeleri 99ef267"}
+{"at": "2026-12-24T16:11:18Z", "by": "agent Patlak Hakkı", "kind": "edit", "fields": ["pr"], "note": "PR denizgolbas/faustian#120 (v3)"}
+{"at": "2026-12-24T16:11:30Z", "by": "agent Koordinatör", "kind": "status", "from": "toReview", "to": "accepted", "note": "bağımsız gözden geçirme + 5 düzeltme (99ef267); PR #120 v3'e birleşti"}

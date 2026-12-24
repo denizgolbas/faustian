@@ -3,12 +3,12 @@ id: 73tcpn
 parent: 37fmyg
 order: xy
 title: "Test T-0.9: \"her v2 özelliği hâlâ çalışıyor\" listesinin iskeleti"
-status: todo
+status: running
 flags: [haiku]
 createdBy: agent
 created: 2026-12-23T21:36:19Z
-updated: 2026-12-24T13:07:30Z
-rev: 7
+updated: 2026-12-24T15:22:46Z
+rev: 8
 account: claude-ravenbord
 effort: medium
 mode: auto
@@ -17,6 +17,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: S
 tool: claude
+owner: agent Kel Mahmut
 ---
 acceptance/v2-parity.yaml için: v2 testlerinin bütün PASS adlarını listeleyen betik; docs/features.md ve 01 §6'dan ilk satırlar.
 

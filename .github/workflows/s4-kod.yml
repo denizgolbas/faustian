@@ -5,7 +5,7 @@ name: s4-kod
 # gpui_sum_tree identical to crates.io.
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]
   pull_request:
     paths: ["spikes/s4/**", ".github/workflows/s4-kod.yml"]

@@ -8,8 +8,8 @@ owner: agent Telaşlı Muhittin
 flags: [p0, baglanti, opus]
 createdBy: agent Planlayıcı
 created: 2026-12-24T07:58:25Z
-updated: 2026-12-24T13:30:32Z
-rev: 10
+updated: 2026-12-24T15:15:46Z
+rev: 12
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -41,4 +41,4 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 ## Acceptance
 
 - [ ] BAG-20: 20 gerçek ağ çiftinde doğrudan bağlantı oranı ve geçiş boşluğu ölçülür; Electron'suz çalışır.
-- [ ] Yalnız n0'ın ücretsiz açık röleleri kullanıldı
+- [x] Yalnız n0'ın ücretsiz açık röleleri kullanıldı

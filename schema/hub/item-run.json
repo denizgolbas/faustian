@@ -1,0 +1,51 @@
+{
+  "$comment": "Item runner contract (7yk7kf). The single source of the values an item may carry to start its agent. The JS hub (hub/item-run) and the Rust crate (crates/faustian-item-run) both read this file; schema/hub/item-run.cases.json is the golden file both must reproduce.",
+  "version": 3,
+  "fields": ["tool", "model", "effort", "mode", "account", "reviewModel", "reviewAccount"],
+  "rules": {
+    "input": "null is the same as absent everywhere (item, args, project, defaults, accounts, extra).",
+    "fieldType": "An item field, or args.account, that is present but not a string (a number, true/false, a list, an object) is refused, naming the field. Values elsewhere (project defaults, lastAccount, an account's id/label/tool/group/resetsAt) that are not strings count as absent.",
+    "space": "Trimming and runs of space use exactly these characters: U+0009-U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F, U+3000, U+FEFF.",
+    "fold": "Group names and labels compare after: trim, collapse space runs to one U+0020, then each code point through foldTable only: dropped if listed in drop, replaced if listed in map, shifted by delta if inside a range (and (cp - from) % step == 0), else left unchanged. No runtime Unicode table is used, so the answer does not move with a Node or Rust upgrade.",
+    "accountLookup": "An account record without a string id is ignored. Two records with the same id: the account list is refused, naming the id. An exact id first; else a label that folds equal. Two or more accounts with that label: refused, asking for the id.",
+    "limitFull": "An account is full unless limitFull is absent, null or false.",
+    "projectDefaultMode": "A project default mode that does not fit the tool, or is never taken (bypassPermissions), is not used; the tool's default is used and a warning says so whenever the fallback is used."
+  },
+  "foldTable": {
+    "$comment": "Code points as hex. ranges: [from, to, delta, step]. Covers ASCII, Latin-1, Latin Extended-A (Turkish Ç Ğ Ö Ş Ü), Greek and Cyrillic capitals; everything else compares exactly.",
+    "drop": ["0307"],
+    "map": { "0049": "0069", "0130": "0069", "0131": "0069", "03C2": "03C3", "0178": "00FF" },
+    "ranges": [
+      ["0041", "005A", 32, 1],
+      ["00C0", "00D6", 32, 1],
+      ["00D8", "00DE", 32, 1],
+      ["0100", "012E", 1, 2],
+      ["0132", "0136", 1, 2],
+      ["0139", "0147", 1, 2],
+      ["014A", "0176", 1, 2],
+      ["0179", "017D", 1, 2],
+      ["0391", "03A1", 32, 1],
+      ["03A3", "03AB", 32, 1],
+      ["0400", "040F", 80, 1],
+      ["0410", "042F", 32, 1]
+    ]
+  },
+  "neverFromItem": { "mode": ["bypassPermissions"] },
+  "projectDefaults": { "tool": "claude", "mode": { "claude": "default", "deepseek": "build" } },
+  "tools": {
+    "claude": {
+      "models": ["fable", "opus", "sonnet", "haiku"],
+      "modelPattern": "^claude-[a-z0-9][a-z0-9.-]*$",
+      "modelPatternHint": "a full id such as claude-opus-5-5",
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "modes": ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
+    },
+    "deepseek": {
+      "models": ["opencode/deepseek-v4.1-flash-free"],
+      "modelPattern": "^(opencode|deepseek)/[a-z0-9][a-z0-9.-]*$",
+      "modelPatternHint": "another opencode/… or deepseek/… model id",
+      "efforts": ["low", "high", "max", "default"],
+      "modes": ["build", "plan"]
+    }
+  }
+}

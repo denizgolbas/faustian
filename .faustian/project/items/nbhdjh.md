@@ -3,13 +3,13 @@ id: nbhdjh
 parent: 37fmyg
 order: lc
 title: "Deneme S5: uygulama paketinde Node hub ve Rust faustian-mcp"
-status: running
+status: toReview
 owner: agent Uzun Hasan
 flags: [p0, hub, opus]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:18:31Z
-rev: 11
+updated: 2026-12-24T16:07:30Z
+rev: 16
 account: claude-ravenbord
 effort: high
 mode: auto
@@ -18,6 +18,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: M
 tool: claude
+pr: https://github.com/denizgolbas/faustian/pull/116
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). Hub Node SEA olarak uygulama paketinden çalışır; Rust ile yazılmış faustian-mcp, test/link-hub.test.js akışlarını geçer. Tur 2: bütün sohbetlere tek bir ortak `faustian-mcp serve` süreci (MCP-over-ACP, yerel HTTP ya da ince stdio rölesi); hub tek kopya kilidiyle çalışır.
 
@@ -44,10 +45,10 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] Hub paketten başlıyor
-- [ ] Rust faustian-mcp akış testlerini geçiyor
-- [ ] Paketli Node + hub boyutu MB olarak raporda ve B18 ile karşılaştırıldı
+- [x] Hub paketten başlıyor
+- [x] Rust faustian-mcp akış testlerini geçiyor
+- [x] Paketli Node + hub boyutu MB olarak raporda ve B18 ile karşılaştırıldı
 - [ ] T-0.4: v2 hub testleri Node SEA hub'a karşı yeşil
 - [ ] HUB-01: A script runs `initialize` on all seven tools and records `mcpCapabilities` and versions in a table in the plan folder
-- [ ] HUB-02: `link-hub` and `mcp-agents` flows pass over all three transports with one `serve` process; RSS of `serve` with 20 chats and of one relay recorded
+- [x] HUB-02: `link-hub` and `mcp-agents` flows pass over all three transports with one `serve` process; RSS of `serve` with 20 chats and of one relay recorded
 - [ ] HUB-05: The SEA starts from the app bundle on 3 OSes; 10 parallel starters → exactly one hub; `hub.json` written; stale socket cleared only by the lock holder

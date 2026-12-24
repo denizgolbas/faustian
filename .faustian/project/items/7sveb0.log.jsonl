@@ -7,3 +7,5 @@
 {"at": "2026-12-24T13:07:30Z", "by": "agent Koordinatör", "kind": "edit", "fields": ["draft"], "note": "G0: sahip emriyle başlatıldı"}
 {"at": "2026-12-24T13:24:25Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status", "owner"], "note": "başladı"}
 {"at": "2026-12-24T13:27:56Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status"], "note": "durum adı düzeltildi"}
+{"at": "2026-12-24T15:55:31Z", "by": "agent Ölçümcü", "kind": "edit", "fields": ["status", "pr", "acceptance"], "note": "PR 13; v2 sayıları yük altında geçersiz, referans makine yok"}
+{"at": "2026-12-24T16:07:30Z", "by": "agent Koordinatör (Kaptan Hamdi)", "kind": "edit", "fields": ["pr"], "note": "PR ana depoya taşındı (eski özel depoda #13)"}

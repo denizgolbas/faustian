@@ -3,12 +3,12 @@ id: cdm56e
 parent: 37fmyg
 order: my
 title: "Deneme S6: faustian-term ile PTY ve giriş kartı"
-status: running
+status: accepted
 flags: [p0, hub, sonnet]
 createdBy: agent
 created: 2026-12-23T20:59:13Z
-updated: 2026-12-24T13:28:08Z
-rev: 8
+updated: 2026-12-24T15:53:36Z
+rev: 10
 account: claude-altay-ea-claude
 effort: high
 mode: auto
@@ -18,6 +18,7 @@ reviewModel: opus
 size: S
 tool: claude
 owner: agent cdm56e
+pr: https://github.com/denizgolbas/faustian-v3/pull/6
 ---
 Atılacak deneme kodu (ayrı, geçici bir depoda). portable-pty + alacritty_terminal ile bir hesabın giriş komutu küçük bir terminalde çalışır. Tur 2: PTY'ler hub'ın yanındaki Rust yan süreci `faustian-term`'de; sahibi olan süreç yeniden başlasa da terminal yaşar (plan/12 §4).
 
@@ -42,5 +43,5 @@ Kaynak: plan/15-model-kapasite-ve-atama-tr.md (Tur 3). Ön bilgideki tool/model/
 
 ## Acceptance
 
-- [ ] macOS, Windows ve Linux üzerinde giriş tamamlanıyor
-- [ ] HUB-03: On macOS, Windows and Linux: open a shell, kill and restart the owner process, re-attach and see the screen snapshot plus new output; ConPTY under MSIX noted
+- [ ] macOS, Windows ve Linux üzerinde giriş tamamlanıyor (sahte giriş aracıyla 3 OS'ta tamam; gerçek hesap girişi yapılmadı, bkz. spikes/cdm56e/RAPOR.md)
+- [x] HUB-03: On macOS, Windows and Linux: open a shell, kill and restart the owner process, re-attach and see the screen snapshot plus new output; ConPTY under MSIX noted

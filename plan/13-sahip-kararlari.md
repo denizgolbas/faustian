@@ -287,3 +287,9 @@ v3'te karşılıkları:
 - eşitlik satırları SOH-23…26;
 - ölçütler: `kji5r2` (sol liste), `j2czny` (TUI), `8638q4` (telefon), `g19yb1` (MCP), `r88avc` (CLI).
 
+
+**Referans makine alınmayacak; ölçüm küçük tutulacak (sahip kararı, 2026-12-24).** Sahip, ölçüm için donanım alınmasını ve gece koşan referans makine düzeneğini reddetti. Buna göre:
+- R-mac, R-win ve R-linux alınmıyor; ayrı sürüm Mac mini'si de alınmıyor (soru 37 ve 47'nin cevabı artık "hayır").
+- Ölçümler sahibin bu Mac'inde, makine sakinken elle koşulur. Windows ve Linux için yalnız ücretsiz CI kullanılır, o da varsa.
+- "Üç referans makinede 7 gece üst üste" koşulu G2 kapısından kalkar. Bütçeler hedef olarak kalır; kapı, sahibin makinesindeki tek koşudur.
+- Hiçbir ajan sahibe donanım ya da ücretli hizmet alımı önermez.

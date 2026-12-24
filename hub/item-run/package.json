@@ -1,0 +1,9 @@
+{
+  "name": "@faustian/item-run",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Item runner contract (7yk7kf): an item's agent starts with the item's own tool/model/effort/mode/account.",
+  "main": "index.js",
+  "license": "Apache-2.0",
+  "scripts": { "test": "node --test item-run.test.js", "golden": "UPDATE_GOLDEN=1 node --test item-run.test.js" }
+}

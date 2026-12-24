@@ -1,0 +1,18 @@
+[package]
+name = "faustian-term-spike"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Throwaway spike for S6 / HUB-03 (faustian-term). Not product code."
+
+# Standalone: not part of any future root workspace.
+[workspace]
+
+[dependencies]
+alacritty_terminal = "0.26.0"
+anyhow = "1.0.105"
+base64 = "0.23.1"
+interprocess = "2.4.11"
+portable-pty = "0.9.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

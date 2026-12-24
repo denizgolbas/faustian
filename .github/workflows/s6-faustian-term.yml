@@ -1,0 +1,32 @@
+# S6 / HUB-03 spike (cdm56e): run the faustian-term PTY spike on Windows (ConPTY).
+# Spike-only: runs for the spike branch or by hand. An earlier run of this
+# workflow (51606780376) also covered Linux and macOS; the report cites it.
+name: s6-faustian-term
+
+on:
+  push:
+    branches: [item/cdm56e]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: spikes/cdm56e
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable && rustup component add clippy rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked -- --nocapture --test-threads=1
+      - name: Windows version
+        shell: pwsh
+        run: |
+          [System.Environment]::OSVersion.Version
+          (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion
