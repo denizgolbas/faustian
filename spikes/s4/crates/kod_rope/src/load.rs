@@ -9,6 +9,7 @@
 use std::io::{self, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, mpsc};
+use std::time::Duration;
 
 use kod_sum_tree::SumTree;
 
@@ -49,13 +50,20 @@ impl Rope {
         let shared = Shared::default();
         let read = if threads == 0 {
             let in_flight = rayon::current_num_threads() + 2;
-            rayon::in_place_scope(|s| read_blocks(&mut r, cancel, block, in_flight, &shared, s))
+            // The caller may be a worker of this pool: while it waits for a token it must run the
+            // pool's tasks itself, or a full pool waits on itself forever.
+            rayon::in_place_scope(|s| {
+                read_blocks(&mut r, cancel, block, in_flight, &shared, s, Wait::HelpPool)
+            })
         } else {
             let pool = rayon::ThreadPoolBuilder::new()
                 .num_threads(threads)
                 .build()
                 .map_err(io::Error::other)?;
-            pool.in_place_scope(|s| read_blocks(&mut r, cancel, block, threads + 2, &shared, s))
+            // The caller is never a worker of a pool built here, so a plain wait is safe.
+            pool.in_place_scope(|s| {
+                read_blocks(&mut r, cancel, block, threads + 2, &shared, s, Wait::Block)
+            })
         };
         // The scope has joined: every task is done.
         read?;
@@ -99,6 +107,43 @@ impl Shared {
     }
 }
 
+/// How the reader waits for a free token.
+#[derive(Clone, Copy)]
+enum Wait {
+    /// Block on the channel.
+    Block,
+    /// Run pending pool tasks while no token is free (the caller may be a pool worker).
+    HelpPool,
+}
+
+/// Takes one token, waiting as `wait` says. A blocking `recv` on a pool worker would hold the very
+/// thread that has to run the tasks that give tokens back.
+fn take_token(tokens: &mpsc::Receiver<()>, wait: Wait) {
+    if let Wait::HelpPool = wait {
+        loop {
+            match tokens.try_recv() {
+                Ok(()) => return,
+                Err(mpsc::TryRecvError::Disconnected) => unreachable!("we hold a sender"),
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+            match rayon::yield_now() {
+                // Ran a task; it may have given a token back.
+                Some(rayon::Yield::Executed) => {}
+                // Nothing to run here: our tasks are on other workers. Wait a little for a token,
+                // then look for work again.
+                Some(rayon::Yield::Idle) => {
+                    if tokens.recv_timeout(Duration::from_millis(1)).is_ok() {
+                        return;
+                    }
+                }
+                // Not a pool thread: nothing to help with.
+                None => break,
+            }
+        }
+    }
+    tokens.recv().expect("we hold a sender");
+}
+
 fn read_blocks<'scope>(
     r: &mut impl Read,
     cancel: &'scope CancelFlag,
@@ -106,6 +151,7 @@ fn read_blocks<'scope>(
     in_flight: usize,
     shared: &'scope Shared,
     s: &rayon::Scope<'scope>,
+    wait: Wait,
 ) -> io::Result<()> {
     // A token per block that may be in memory; a task gives its token back when it is done.
     let (give_back, tokens) = mpsc::channel::<()>();
@@ -119,7 +165,7 @@ fn read_blocks<'scope>(
         if shared.stopped(cancel) {
             return Ok(());
         }
-        tokens.recv().expect("we hold a sender");
+        take_token(&tokens, wait);
         let mut buf = Vec::with_capacity(block + 4);
         buf.append(&mut carry);
         let want = block.saturating_sub(buf.len()).max(1);

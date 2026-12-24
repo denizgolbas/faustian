@@ -585,3 +585,54 @@ fn parallel_load_stops_when_cancelled() {
     let err = Rope::from_reader_parallel("abc\n".repeat(1000).as_bytes(), 2, &cancel).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::Interrupted);
 }
+
+/// Runs `f` on its own thread and fails the test if it has not returned after `secs`: a hang
+/// becomes a failure instead of a stuck test run.
+fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(f());
+    });
+    wait.recv_timeout(std::time::Duration::from_secs(secs))
+        .expect("from_reader_parallel hung")
+}
+
+/// `threads = 0` from inside a pool: the caller is a pool worker, so while it waits for a token it
+/// has to run the tasks itself (review of PR #134: a 1-thread pool used to wait forever).
+#[test]
+fn parallel_load_inside_a_pool_does_not_hang() {
+    use rayon::prelude::*;
+    let text: String = "ab€\ncd😀\n".repeat(40);
+    let expected = Rope::from_str(&text);
+
+    let one = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let rope = within(120, {
+        let text = text.clone();
+        move || one.install(|| load(text.as_bytes(), 0, 8, vec![7]).unwrap())
+    });
+    assert_eq!(rope.to_string(), text);
+    assert_eq!(rope.summary(), expected.summary());
+
+    // Many files opened at once on a small pool: every worker is also a reader.
+    let four = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
+    let ropes = within(120, {
+        let text = text.clone();
+        move || {
+            four.install(|| {
+                (0..16)
+                    .into_par_iter()
+                    .map(|_| load(text.as_bytes(), 0, 8, vec![5]).unwrap())
+                    .collect::<Vec<_>>()
+            })
+        }
+    });
+    for rope in ropes {
+        assert_eq!(rope.to_string(), text);
+    }
+}
