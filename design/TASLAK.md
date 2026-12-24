@@ -51,7 +51,7 @@ Taslağın **görsel dili ve ilkeleri** iyiydi; çoğu alındı. **Yapısı** (2
 | Soru | Durum |
 |---|---|
 | 1. Ajan renklerini kim seçer? | Taslağın önerisi korundu: sırayla verilir, kullanıcı değiştirir, bir projede iki ajan aynı rengi almaz. Sahibin kararı. |
-| 2. Aynı işi üç ajana verme (×3) | Yeni ajan ekranında seçenek olarak gösterildi mi: bkz. o ekranın görüntüleri. Sahibin kararı. |
+| 2. Aynı işi üç ajana verme (×3) | Bu turda çizilmedi; Yeni ajan ekranı tek ajan başlatıyor. Sahip isterse Yeni ajan'a bir "aynı işi N ajana ver" seçeneği ve İnceleme'ye karşılaştırma sekmesi eklenir. Sahibin kararı. |
 | 3. Çalışırken yazılan mesaj: sıraya al mı, araya gir mi? | Öneri korundu: sıraya al (yazma kutusunda yazıyor), ⌘↵ araya girer. |
 | 4. Pano kalksın mı? | Hayır (yukarıda). |
 | 5. Yüksek kontrast ayrı tema mı, kip mi? | 0mf43w'ye bırakıldı (belirteç kümeleri onun işi). |

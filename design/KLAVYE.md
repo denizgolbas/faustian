@@ -14,7 +14,7 @@
 2. **Faustian tuşları:** bu belge.
 3. **Kullanıcı:** `keymap.json`; çakışma denetimi Ayarlar › Klavye'de (ekran 19, durum "klavye").
 
-**Ayrılmış tuşlar** (web adası, editör ya da terminal odaktayken de uygulamanındır; plan 03): ⌘K, ⌘⇧P, ⌘N, ⌘I, ⌘1…9, ⌃⌘1…7, ⌘W, ⌘,, F6, ⇧F6, ⌘Q, ⌃\`.
+**Ayrılmış tuşlar** (web adası, editör ya da terminal odaktayken de uygulamanındır; plan 03): ⌘K, ⌘⇧P, ⌘N, ⌘I, ⌘L, ⌘1…9, ⌃⌘1…7, ⌘W, ⌘,, F6, ⇧F6, ⌘Q, ⌃\`.
 
 **Tek harfli tuşlar** (Y, A, N, S, R, J, K, 1…9): yalnız bir kart ya da liste odaktayken çalışır; yazı alanında asla. Yeni izin kartı odağı çalmaz, ekran okuyucuya duyurulur.
 
@@ -70,7 +70,47 @@
 | R | Cevap yaz (yazma kutusuna odak) |
 | 1 … 9 | Sorunun 1.–9. seçeneği |
 
-<!-- EKRAN-TUSLARI -->
+## Ekrana özgü tuşlar
+
+Aynı tuş her ekranda aynı anlamı taşır: **⌘L = ajana ver** (seçim, adres, hata, ekran görüntüsü), **⌘R = yenile / yeniden dene**, **⌘↵ = birincil eylem** (devam, başlat, içe aktar, şimdi çalıştır), **Esc = kapat / vazgeç**.
+
+| Ekran | Tuş | Eylem |
+|---|---|---|
+| 01 İlk açılış, 02 İçe aktarma | ⌘↵ · Esc · ⌘R | Devam et / içe aktar · vazgeç · yeniden dene (içe aktarmada dosyayı yeniden oku) |
+| 03 Pano | Y · N · R · J/K (bekleyen satırı odaktayken) | Bir kez izin ver · reddet · cevapla · satırlar arası |
+| 03 Pano | ⌘N · ⌘O · ⌘I | Ajana iş ver · proje aç (boş Pano) · "N tane daha" → Bekleyenler |
+| 05 Odak | ⌘. · ⌘⇧↵ · 1/2 · ↵ · R · ⌘↵ | Durdur · Odak'tan çık · seçenek · seçimi gönder · kendi cevabını yaz · devam et (Yarım kaldı) |
+| 06 Yeni ajan | ⌘↵ · Esc · @ · # | Başlat · kapat · dosya an · iş maddesi bağla (görev alanında) |
+| 07 Kod (VS Code tabanı) | ⌘P · ⌘O · ⌘⇧F · ⌘\\ | Dosyaya git · klasör aç · dosyalarda ara · editörü böl |
+| 07 Kod | ⌘L · ⌥⌘B · ⌥⌘D · ⌘⇧. | Seçimi ajana gönder · yan sohbeti aç/kapat · çakışmada disk/editör farkı · bu dosyadaki ajanı duraklat |
+| 07 Kod, 08 İnceleme (parça odakta) | Y · N · S · ⇧Y · ⌥⇧Y · O · J/K · ⌘Z · ⌘⇧↵ | Kabul · ret · sor · dosyanın hepsini kabul · bu ajanın hepsini kabul · Kod'da aç · sonraki/önceki · kararı geri al · hepsini kabul |
+| 08 İnceleme (uygulanamayan parça) | R · M | Ajandan yeniden uygulamasını iste · üç yönlü birleştir |
+| 08 İnceleme (ret uyarısı) | ↵ · Esc | Yine de reddet · vazgeç |
+| 09 Fark | F7 / ⇧F7 · ⌘⇧D | Sonraki / önceki parça (VS Code) · başka sürümle karşılaştır |
+| 10 Bekleyenler (liste odakta) | J/K · Y · A · N · S · R · ↵ | Gez · bir kez · hep · ret · sor · cevap yaz · sohbeti aç |
+| 10 Bekleyenler | ⌘⇧Y · ⌘R | Düşük riskli hepsine izin ver · hub'a yeniden bağlan |
+| 11 Projeler, 12 İşler | ⌘⇧N · ⌘↵ | Yeni madde / yeni iş · başka ajana ver / şimdi çalıştır |
+| 13 Hesaplar | ⌘R · ⌘↵ | Kullanımı yenile · (DeepSeek) anahtarı dene ve kaydet |
+| 14 Önizleme · tarayıcı | ⌘[ / ⌘] · ⌘R · ⌘⇧C · ⌥⌘J · ⌘L · ⌘T | Geri / ileri · yenile · öğe seç · konsol · adresi ajana ver · yeni sekme |
+| 15 Önizleme · telefon | ⌘← · ⌘⇧H · ⌘L · ⌥⌘L · ⌘R | Döndür · ana ekran · odaktaki cihazın görüntüsünü ajana ver · bütün cihazların görüntüsü · cihazları yenile |
+| 16 Terminal | ⌃\` · ⌃⇧\` · ⌘\\ | Çekmece aç/kapat · yeni terminal · böl (VS Code) |
+| 16 Terminal | ⌥⌘T · ⇧Esc · ⌘R · ⌘L | Ajan terminalini devral · çekmeceyi büyüt · yeniden çalıştır · hatayı ajana ver |
+| 17 Komut paleti | ↑/↓ · ↵ · ⌘↵ · ⌥↵ · Tab · Esc | Gez · aç · iş olarak ver · bölmede aç · önizleme · kapat |
+| 19 Ayarlar | ⌘F · Esc · ⌘B | Ayarlarda ara · aramayı temizle · rayı gizle/göster |
+
+## VS Code tabanıyla çakışmalar ve çözüm
+
+| Tuş | VS Code'da | Faustian'da | Çözüm |
+|---|---|---|---|
+| ⌘I | Satır içi sohbet / öneri | Bekleyenler | Faustian'ın (ayrılmış). Kod'da satır içi sohbet ⌃I (Ayarlar › Klavye'de çakışma şeridi) |
+| ⌘L | Satırı seç | Ajana ver | Faustian'ın; satır seçimi ⌘⇧L'nin yanında Ayarlar'dan eşlenebilir |
+| ⌘N | Yeni dosya | Yeni ajan | Faustian'ın; yeni dosya ⌥⌘N (VS Code'da da var) |
+| ⌘1…9 | Editör grubuna odak | Sohbete git | Faustian'ın; editör grupları ⌃⌘← / → ile |
+| ⌘K | Akor başlangıcı | Palet | Palet hemen açılır; palet boşken ikinci tuş bir VS Code ⌘K akorunu tamamlarsa palet kapanır, akor çalışır (plan 03) |
+| ⌘B | Kenar çubuğu | Rayı gizle/göster | Aynı anlam |
+| ⌘. | Hızlı düzeltme | Ajanı durdur | Kod'da editör odaktayken VS Code'unki; ajan durdurma bölme başlığından ya da ⌘⇧. |
+
+
 
 ## Bölgeler ve F6 sırası
 
@@ -87,4 +127,20 @@ Ray sağdaysa F6 sırası ekrandaki gibi olur: üst çubuk → tuval → ray. Ra
 
 **Odak halkası:** 2 px `--focus`, 2 px boşluk; her zeminde ≥ 3:1 (belirteç denetimi, `non-text` çiftleri).
 
-<!-- EKRAN-ODAK -->
+## Ekrana özgü odak notları
+
+- **01 İlk açılış, 02 İçe aktarma:** adım listesi yalnız durum gösterir (Tab durağı değil) → ana içerik yukarıdan aşağı → alt çubuk (Vazgeç, Devam).
+- **03 Pano:** olağan bölgeler; tuvalde: bekleyen satırlar (karar düğmeleri, sonra "sohbete git") → değişenler → çalışanlar → hesaplar → son 24 saat.
+- **04 Ajanlar:** bölmeler soldan sağa, yukarıdan aşağı; sekme grubunda sekme listesi tek durak (oklarla gezilir), sonra "+".
+- **05 Odak:** üst çubuk → ray → sohbet sütunu (başlık eylemleri, mesajlar, soru seçenekleri, yazma kutusu) → bağlam rafı. Raf dördüncü F6 bölgesidir (`data-region="4"`).
+- **06 Yeni ajan:** arkadaki pencere `inert`. Başlık (proje, kapat) → görev → araç → hesap → model → efor → kip → çalıştığı yer → worktree → Vazgeç, Başlat. Hata varsa hata kutusu ilk.
+- **07 Kod:** dosya ağacı (`role=tree`, seçili öğe tek durak) → editör sekmeleri → editör (tek textbox; parça çubuğunun düğmeleri DOM'da ondan sonra) → yan sohbet.
+- **08 İnceleme:** sol liste (ajan → "hepsini kabul" → dosyalar) → parça akışı (her parça bir durak, eylemleri ardından) → tuş açıklaması (`aria-hidden`).
+- **10 Bekleyenler:** kuyruk tek liste (gruplu `listbox`), bir Tab durağı; içinde J/K ve oklar. Sonra ayrıntı: sohbeti aç → Y/A/N → S/R.
+- **11 Projeler:** ağaç → tablo (başlık düğmeleri) → ayrıntı (ölçütler → seçiciler → eylemler).
+- **14 Önizleme · tarayıcı:** kullanıcının bölmesi (araç çubuğu, sonra sayfa) → ajanın bölmesi; ajanın tarayıcısı tek bir görüntü durağıdır (`role=img`).
+- **16 Terminal:** çekmece dördüncü F6 bölgesi (tuvalden sonra). İçinde: sekmeler → çekmece eylemleri → terminaller (her biri textbox; ajan terminali `aria-readonly`).
+- **17 Komut paleti:** odak diyalogda kapalı: giriş → önek çipleri → liste (`aria-activedescendant` ile; odak girişte kalır). Altındaki pencere `inert`. Uyarı ve durum satırları listenin üstünde, içinde değil.
+- **18 Eşleştirme:** sol sütun (QR, yeni kod, ön hazırlık seçicisi) → cihaz listesi; her cihaz satırında yol seçici → menü → izin anahtarları.
+- **19 Ayarlar:** ara → bölüm listesi → içerik satır satır; her satır ayar adıyla gruplanmış.
+

@@ -50,6 +50,19 @@ function clipCheck() {
     }
     if (bad) out.push({ why: bad, text: el.textContent.trim().slice(0, 60), cls: el.className && el.className.baseVal === undefined ? String(el.className).slice(0, 40) : el.tagName });
   }
+  // denetim, kesen en yakın kabın sağ kenarını (ya da pencereyi) geçiyor mu? (kısmen ya da tamamen görünmez olur)
+  const CTRL = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role="menuitem"], [role="textbox"]';
+  for (const el of document.querySelectorAll(CTRL)) {
+    if (el.closest('[aria-hidden="true"], .sr-only')) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    let right = window.innerWidth, bottomClip = null;
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX !== 'visible') { right = Math.min(right, a.getBoundingClientRect().right); break; }
+    }
+    if (r.right > right + 1) out.push({ why: 'denetim kabının sağ kenarını geçiyor', text: (el.textContent.trim() || el.getAttribute('aria-label') || '').slice(0, 60), cls: String(el.className).slice(0, 40) });
+  }
   return out;
 }
 
@@ -94,7 +107,7 @@ function measure(targets) {
     const worst = Math.min(...bgs.map(b => ratio(fg.a < 1 ? over(fg, b) : fg, b)));
     const px = parseFloat(cs.fontSize), bold = Number(cs.fontWeight) >= 700;
     const min = px >= 24 || (bold && px >= 18.66) ? 3 : 4.5;
-    out.push({ sel, ratio: Math.round(worst * 100) / 100, min, text: el.textContent.trim().slice(0, 40), hidden: !!el.closest('[aria-hidden="true"]') });
+    out.push({ sel, ratio: Math.round(worst * 100) / 100, min, fgRaw: cs.color, bgRaw: chain.map(e => getComputedStyle(e).backgroundColor + ' ' + getComputedStyle(e).backgroundImage).filter(x => !/rgba\(0, 0, 0, 0\) none/.test(x)).join(' | ').slice(0, 300), text: el.textContent.trim().slice(0, 40), hidden: !!el.closest('[aria-hidden="true"]') });
   }
   return out;
 }
@@ -149,6 +162,8 @@ async function main() {
     }
     // renk varyantı B (sıcak grafit): her ekranın normal durumu da denetlenir
     if (!quick) jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark-warm', lang: 'tr' });
+    // bilgi amaçlı (kırmızı yapmaz, OZET.md'de sayılır): büyük yazı (%125) ve sıkı yoğunluk, normal durum, koyu, TR
+    if (!quick) for (const extra of ['scale=125', 'density=compact']) jobs.push({ screen: s.id, no: s.no, title: s.title, state: 'normal', theme: 'dark', lang: 'tr', extra, info: true });
   }
   const results = [];
   const W = 4;
@@ -158,7 +173,7 @@ async function main() {
     const cdp = await page.context().newCDPSession(page);
     while (i < jobs.length) {
       const j = jobs[i++];
-      await page.goto(url(`screen=${j.screen}&state=${j.state}&theme=${j.theme}&lang=${j.lang}`));
+      await page.goto(url(`screen=${j.screen}&state=${j.state}&theme=${j.theme}&lang=${j.lang}${j.extra ? '&' + j.extra : ''}`));
       await page.waitForSelector('body[data-ready="1"]');
       const r = await auditPage(page, cdp);
       results.push({ ...j, ...r });
@@ -168,11 +183,14 @@ async function main() {
   await browser.close();
   results.sort((a, b) => (a.no + a.screen + a.state + a.theme + a.lang).localeCompare(b.no + b.screen + b.state + b.theme + b.lang));
 
+  const info = results.filter(r => r.info);
+  const warnings = info.flatMap(r => [...r.clip.map(c => `${r.screen}/${r.extra}: kırpma: ${c.why}: "${c.text}"`), ...r.unnamed.map(u => `${r.screen}/${r.extra}: adsız ${u.role}`), ...r.axe.violations.map(v => `${r.screen}/${r.extra}: axe ${v.id} ×${v.count}`)]);
+  results.splice(0, results.length, ...results.filter(r => !r.info));
   for (const r of results) {
     const where = `${r.screen}/${r.state}/${r.theme}/${r.lang}`;
     for (const v of r.axe.violations) failures.push({ where, what: `axe ${v.id} ×${v.count}: ${v.nodes.map(n => n.target).join(' | ')}`, detail: v.nodes.map(n => n.summary).join(' / ') });
     for (const u of r.unnamed) failures.push({ where, what: `adsız ${u.role}` });
-    for (const m of r.own) if (m.ratio < m.min) failures.push({ where, what: `kontrast (kendi ölçüm) ${m.ratio} < ${m.min}: "${m.text}" ${m.sel}` });
+    for (const m of r.own) if (!(m.ratio >= m.min)) failures.push({ where, what: `kontrast (kendi ölçüm) ${m.ratio} < ${m.min}: "${m.text}" ${m.sel}`, detail: `ön ${m.fgRaw}; zemin ${m.bgRaw}` });
     for (const c of r.clip) failures.push({ where, what: `kırpma: ${c.why}: "${c.text}" (${c.cls})` });
   }
 
@@ -185,16 +203,17 @@ async function main() {
     axeViolations: results.reduce((s, r) => s + r.axe.violations.reduce((x, v) => x + v.count, 0), 0),
     contrastIncomplete: results.reduce((s, r) => s + r.axe.incomplete.reduce((x, v) => x + v.count, 0), 0),
     contrastOwnMeasured: results.reduce((s, r) => s + r.own.length, 0),
-    contrastOwnMin: Math.min(...results.flatMap(r => r.own.map(m => m.ratio / m.min * 4.5))).toFixed(2),
-    contrastOwnFailed: results.reduce((s, r) => s + r.own.filter(m => m.ratio < m.min).length, 0),
+    contrastOwnMin: (v => (isFinite(v) ? v.toFixed(2) : '—'))(Math.min(...results.flatMap(r => r.own.map(m => m.ratio / m.min * 4.5)))),
+    contrastOwnFailed: results.reduce((s, r) => s + r.own.filter(m => !(m.ratio >= m.min)).length, 0),
     clipped: results.reduce((s, r) => s + r.clip.length, 0),
     tokenPairs: tc.length, tokenPairsFailed: tc.filter(r => !r.ok).length,
     failures: failures.length,
+    infoPages: info.length, infoWarnings: warnings.length,
   };
   if (!only && !quick) {
     writeFileSync(join(outDir, 'sonuc.json'), JSON.stringify({ summary, failures, pages: results.map(r => ({ screen: r.screen, state: r.state, theme: r.theme, lang: r.lang, controls: r.controls.length, unnamed: r.unnamed.length, axe: r.axe.violations.map(v => v.id), incomplete: r.axe.incomplete.reduce((x, v) => x + v.count, 0), clip: r.clip.length })) }, null, 1));
     writeFileSync(join(outDir, 'ADLAR.md'), names(results, cat));
-    writeFileSync(join(outDir, 'OZET.md'), ozet(summary, results, cat, tc));
+    writeFileSync(join(outDir, 'OZET.md'), ozet(summary, results, cat, tc, warnings));
   }
   for (const f of failures.slice(0, 200)) console.log(`HATA ${f.where}: ${f.what}${f.detail ? '\n     ' + f.detail.slice(0, 300) : ''}`);
   console.log(JSON.stringify(summary));
@@ -215,7 +234,7 @@ function names(results, cat) {
   return L.join('\n');
 }
 
-function ozet(s, results, cat, tc) {
+function ozet(s, results, cat, tc, warnings) {
   const L = ['# Denetim özeti (üretildi)', '', '*`node design/tools/check.mjs` üretir; CI (`.github/workflows/design.yml`) her `design/**` değişikliğinde koşar.*', ''];
   L.push('| Ölçü | Değer |', '|---|---|');
   L.push(`| Denetlenen sayfa (ekran × durum × tema × dil) | ${s.pages} |`, `| Etkileşimli öğe | ${s.controls} |`, `| Adsız etkileşimli öğe | ${s.unnamed} |`, `| axe ihlali (WCAG 2.2 A/AA) | ${s.axeViolations} |`, `| Kontrastı axe'in ölçemediği düğüm (incomplete) | ${s.contrastIncomplete} |`, `| Bunlardan kendi ölçümümüzle ölçülen / AA altı | ${s.contrastOwnMeasured} / ${s.contrastOwnFailed} |`, `| Kırpılan metin | ${s.clipped} |`, `| Belirteç çifti / başarısız | ${s.tokenPairs} / ${s.tokenPairsFailed} |`, '');
@@ -226,6 +245,8 @@ function ozet(s, results, cat, tc) {
   }
   L.push('', '## En düşük belirteç kontrastları', '', '| Tema | Tür | Ön | Zemin | Oran | En az |', '|---|---|---|---|---|---|');
   for (const r of tc.slice().sort((a, b) => a.ratio / a.min - b.ratio / b.min).slice(0, 12)) L.push(`| ${r.theme} | ${r.kind} | ${r.fg} | ${r.bg} | ${r.ratio.toFixed(2)} | ${r.min} |`);
+  L.push('', '## Bilgi: büyük yazı (%125) ve sıkı yoğunluk', '', `*Her ekranın normal durumu, koyu tema, TR; ${s.infoPages} sayfa. Bu iki kip kırmızı yapmaz; bulunanlar aşağıda.*`, '');
+  if (!warnings.length) L.push('Bulgu yok.'); else for (const w of warnings) L.push(`- ${w}`);
   return L.join('\n') + '\n';
 }
 

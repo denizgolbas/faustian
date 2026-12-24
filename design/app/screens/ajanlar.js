@@ -182,19 +182,23 @@
   }
 
   function many() {
-    const ids = ['odeme', 'test', 'harita', 'erisim', 'notlar', 'belge', 'bagimlilik', 'onbellek'];
-    const extra = D.MANY.slice(0, 1);
+    // 6 bölme görünür (3 × 2, her biri ≥ 360 px); fazlası sekmelerde. Canlı ada sınırı 6: seçili olmayan sekmeler uyur.
+    const ids = ['odeme', 'test', 'harita', 'erisim', 'notlar'];
     const panes = ids.map((id, i) => {
       const a = A(id);
-      if (i >= 6) {
-        return `<section class="pane ${a.c}" aria-label="${t('Sohbet', 'Chat')}: ${F.esc(F.stripTags(a.name))}"><div class="pane-head">${av(a, 'sm')}<h2 class="nm t-ui">${a.name}</h2>${st(a.state, D.STATE_TEXT[a.state]())}</div><div class="pane-body"><div class="asleep">${ic('moon', 'lg')}<span class="t-meta">${t('Uyuyor: canlı ada sınırı (6). Odaklanınca 0,5 sn içinde canlanır.', 'Asleep: live island limit (6). Wakes within 0.5 s when focused.')}</span>${btn(t('Canlandır', 'Wake'), { sm: true })}</div></div></section>`;
-      }
       return F.chatPane(a, { focused: i === 0, attn: a.state === 'wait', showModel: false, wt: false, body: (body[id] ? body[id]() : body.generic(a)) });
     }).join('');
+    const grp = ['onbellek', 'belge', 'bagimlilik'];
+    const sel = A('onbellek');
+    const group = `<section class="pane ${sel.c}" aria-label="${t('Sekme grubu', 'Tab group')}">
+      <div class="tabs"><div role="tablist" aria-label="${t('Sekmeler', 'Tabs')}" style="display:flex;min-width:0">${grp.map(id => { const c = A(id); return `<button type="button" role="tab" class="tab ${c.c}" style="flex:0 1 auto;min-width:64px" aria-selected="${id === 'onbellek'}">${av(c, 'xs')}<span class="ell">${c.name}</span>${id !== 'onbellek' ? ic('moon', 'xs tx-3') : ''}</button>`; }).join('')}</div>
+        <span class="more" style="flex:none">${ib('more', t('Gruptaki öteki 5 sohbet', 'Other 5 chats in this group'), { sm: true, popup: 'menu' })}</span></div>
+      <div class="pane-head">${av(sel, 'sm')}<h2 class="nm t-ui">${sel.name}</h2>${st(sel.state, D.STATE_TEXT[sel.state]())}</div>
+      <div class="pane-body"><div class="asleep">${ic('moon', 'lg')}<span class="t-meta">${t('Uyuyordu: canlı ada sınırı 6. Seçilince 0,5 sn içinde canlanır; bu arada son görüntü gösterilir.', 'Was asleep: live island limit is 6. Wakes within 0.5 s when selected; the last snapshot shows meanwhile.')}</span><span class="row t-meta tx-2"><span class="spin" aria-hidden="true"></span>${t('Canlanıyor…', 'Waking up…')}</span></div></div></section>`;
     return F.win({
       rail: { active: 'ajanlar', current: 'odeme', chats: D.CHATS.concat(D.MANY), counts: { bekleyenler: 9, inceleme: 23 } }, titlebar: { bell: 9 },
-      bar: bar({ meta: t('26 açık · 8 bölme görünür · 6 canlı, 2 uyuyor', '26 open · 8 panes visible · 6 live, 2 asleep') }),
-      body: `<div class="panes" style="grid-template-columns: repeat(4, 1fr); grid-template-rows: 1fr 1fr;">${panes}</div>`,
+      bar: bar({ meta: t('26 açık · 6 bölme · 8 sekmede · 6 canlı, 20 uyuyor', '26 open · 6 panes · 8 in tabs · 6 live, 20 asleep') }),
+      body: `<div class="panes" style="grid-template-columns: repeat(3, minmax(360px, 1fr)); grid-template-rows: 1fr 1fr;">${panes}${group}</div>`,
     });
   }
 
