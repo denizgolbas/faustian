@@ -82,7 +82,20 @@ impl Sandbox {
     /// see `launch_command`), which v2's CLI runs instead of `open -b …` or the editor. A test that
     /// sets its own `FAUSTIAN_LAUNCH_COMMAND` for its child overrides it. `FAUSTIAN_EDITOR` (the
     /// Linux launcher) is removed.
+    ///
+    /// The caller's Faustian session does not reach the test: every `FAUSTIAN_*` variable of the
+    /// oracle's own environment (chat, chat token, MCP token, machine, job, run, hub knobs) is
+    /// removed, except the oracle's own `FAUSTIAN_ORACLE_*`, and so is `ANDROID_AVD_HOME`. Strip,
+    /// not allow-list: everything else (PATH, the toolchain) passes.
     pub fn apply(&self, cmd: &mut Command, launch_command: &str) {
+        for (k, _) in std::env::vars_os() {
+            let k = k.to_string_lossy();
+            if (k.starts_with("FAUSTIAN_") && !k.starts_with("FAUSTIAN_ORACLE_"))
+                || k == "ANDROID_AVD_HOME"
+            {
+                cmd.env_remove(k.as_ref());
+            }
+        }
         let h = &self.home;
         cmd.env("HOME", h)
             .env("USERPROFILE", h)
@@ -104,6 +117,14 @@ impl Sandbox {
     pub fn remove(&self) {
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// The scratch folder name of the `i`th file: its index (so two files sharing a prefix never share
+/// a folder) and the first 16 characters of its name.
+pub fn tag(i: usize, file: &str) -> String {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    let short: String = name.trim_end_matches(".test.js").chars().take(16).collect();
+    format!("{i}-{short}")
 }
 
 /// The shell command line of the launch stub: `"<node>" "<stub>" "<log>"`. v2's CLI runs it with
@@ -128,6 +149,14 @@ mod tests {
         assert!(check(&real, Some(&real)).is_err());
         assert!(check(Path::new("/Users"), Some(&real)).is_err());
         assert!(check(Path::new("/tmp/fo-1/0-x/h"), Some(&real)).is_ok());
+    }
+
+    #[test]
+    fn files_sharing_a_prefix_get_their_own_folder() {
+        let a = tag(0, "test/machines-agents-long-a.test.js");
+        let b = tag(1, "test/machines-agents-long-b.test.js");
+        assert_ne!(a, b);
+        assert_eq!(a, "0-machines-agents-");
     }
 
     #[test]

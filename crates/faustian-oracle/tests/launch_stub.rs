@@ -6,6 +6,7 @@
 //! The fake tests below run the launch command the way v2's CLI does (`/bin/sh -c "$CMD \"$@\""`);
 //! nothing real is ever launched. Unix only (the shell form); prints a skip line elsewhere.
 
+#[cfg(unix)]
 mod common;
 
 #[cfg(unix)]

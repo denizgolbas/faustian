@@ -273,9 +273,9 @@ fn base(file: &str) -> &str {
 }
 
 /// Runs one file; `log` is the preload log just for it.
-fn run_one(o: &RunOpts, file: &str) -> FileResult {
+fn run_one(o: &RunOpts, i: usize, file: &str) -> FileResult {
     let name = base(file).to_string();
-    let tag: String = name.trim_end_matches(".test.js").chars().take(16).collect();
+    let tag = crate::sandbox::tag(i, file);
     let sandbox = match crate::sandbox::Sandbox::new(&o.sandbox_base, &tag) {
         Ok(s) => s,
         Err(e) => {
@@ -396,7 +396,7 @@ pub fn run_files(o: &RunOpts, files: &[String]) -> Vec<FileResult> {
                 loop {
                     let next = queue.lock().unwrap().pop();
                     let Some((i, f)) = next else { break };
-                    let r = run_one(o, &f);
+                    let r = run_one(o, i, &f);
                     eprintln!(
                         "oracle: {:<28} {:?} {} passed, {} failed, {}s; hub starts {}, answered {:?}, no answer {}, unredirected {}{}",
                         r.file,

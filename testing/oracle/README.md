@@ -43,11 +43,12 @@ target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi
 
 ## Geçici HOME (sert kural)
 
-`run` ve `discover` her test dosyasını kendi geçici evinde koşar (`crates/faustian-oracle/src/sandbox.rs`). Geçici ev Unix'te `/tmp/fo-<pid>/<dosya>` altındadır; macOS'ta soket yolları 104 baytı aşmasın diye kısa tutulur. Ayarlananlar:
+`run` ve `discover` her test dosyasını kendi geçici evinde koşar (`crates/faustian-oracle/src/sandbox.rs`). Geçici ev Unix'te `/tmp/fo-<pid>/<sıra>-<dosya>` altındadır (sıra numarası, adının ilk 16 harfi aynı olan iki dosya aynı klasörü paylaşmasın diye); macOS'ta soket yolları 104 baytı aşmasın diye kısa tutulur. Ayarlananlar:
 - `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP` ve `TMP`;
 - `XDG_*` klasörleri, `APPDATA` ve `LOCALAPPDATA`;
 - `FAUSTIAN_LAUNCH=''`; `FAUSTIAN_EDITOR` ve `XDG_RUNTIME_DIR` kaldırılır;
-- `FAUSTIAN_LAUNCH_COMMAND` kâhinin başlatma taklidine (`testing/oracle/launch-stub.js`) ayarlanır.
+- `FAUSTIAN_LAUNCH_COMMAND` kâhinin başlatma taklidine (`testing/oracle/launch-stub.js`) ayarlanır;
+- çağıranın oturumu teste geçmez: kâhinin kendi ortamındaki bütün `FAUSTIAN_*` değişkenleri (sohbet, sohbet belirteci, MCP belirteci, makine, iş, koşu, hub ayarları) ve `ANDROID_AVD_HOME` silinir; yalnız kâhinin kendi `FAUSTIAN_ORACLE_*` değişkenleri kalır. Yöntem silmedir, izin listesi değil: geri kalan her şey (PATH, araç zinciri) geçer.
 
 Geçici ev gerçek evin kendisi, ya da gerçek evi içeren bir klasör olursa kâhin o dosyayı koşmayı reddeder. `tests/scratch_home.rs`, düzeltme yokken kırmızı veren testtir.
 
@@ -107,14 +108,22 @@ Bu kuralların düşebildiğini `tests/cannot_be_fooled.rs` gösterir. Sahte bir
 - başka bir build söyleyen hub: kırmızı;
 - hub'ı bir de `exec` ile başlatan test: kırmızı.
 
-Bu test yalnız Unix'te koşar.
+**Yalnız Unix'te koşan testler:** `tests/cannot_be_fooled.rs` (kural 1 ve 2), `tests/hub_options.rs` (kural 4), `tests/scratch_home.rs` (geçici HOME) ve `tests/launch_stub.rs` (başlatma taklidi). Sahte hub `#!/usr/bin/env node` betiği, başlatma komutu `/bin/sh` biçimi. Windows'ta bu dosyalar boş derlenmez; her biri `skipped_on_windows` adlı, "skipped on Windows" yazan bir test koşar. Windows'taki oracle işi kural 2'yi gerçek 29 dosyada yine kanıtlar (her dosya, kâhinin başlattığı bir pid'den `node-sea` cevabı ister); kural 4 ve geçici HOME için Windows'ta yalnız kodun koştuğu görülür, `USERPROFILE`'ın ve `clock-behind.js`'in hub'a ulaştığı orada ölçülmez.
 
 Ölçüm (macOS, 824d0c7, SEA): 29/29 yeşil. 41 hub başlatmasının 41'i de `node-sea` olarak, kâhinin başlattığı bir pid'den cevaplandı. Cevapsız 0, yönlendirilmeyen 0.
 
 ## Rust hub
 
-Rust hub'ın ikilisi gelince (2mwct1) gece işine `--hub-bin` eklenir. O zamana kadar her dosya "iletimde" görünür ve notu "no Rust hub binary yet" olur. Hub'ın tel biçimi v2 ile birebir aynı olduğu sürece testlerde değişecek bir şey yok. Rust hub'ın kâhin için iki sözleşmesi var:
+Rust hub'ın ikilisi gelince (2mwct1) CI'daki `--hub=rust` işi (v3'e push ve PR) kendiliğinden koşar; ikili yokken o iş atlanır. Elle `--hub=rust` ikilisiz koşulursa her dosya "iletimde" görünür ve notu "no Rust hub binary yet" olur. Bütün dosyaları iletimde olan bir rust koşusu tasarım gereği 0 ile çıkar, yani iş yeşil görünür; tek işaret rapordaki yüzde ve iletim tablosudur. Hub'ın tel biçimi v2 ile birebir aynı olduğu sürece testlerde değişecek bir şey yok. Rust hub'ın kâhin için üç sözleşmesi var:
 - `<bin> <yol>/hub.js` biçiminde başlatılır; ikinci argümanı yok sayabilir.
 - Hazır olunca `~/.faustian/run/hub.json` dosyasına `{"pid": <kendi pid'i>, "build": "rust", "state": "ready"}` yazar (HUB-05 biçimi).
+- Testlerin hub'a ortamdan verdiği değişkenleri v2'nin hub'ı gibi uygular. 824d0c7'de 29 dosyanın hub koduna geçirdikleri:
+  - `FAUSTIAN_JOBS_SYSTEM_STUB` (`jobs/alarm.js`): launchd, systemd ve Görev Zamanlayıcı'ya dokunma, yalnız yaz. Uygulanmazsa test gerçek sistem zamanlayıcısına iş kurar; `jobs-schedule` bunun için.
+  - `FAUSTIAN_TEST_AGENT` (`jobs/runner.js`, `core/agents.js`): gerçek ajan yerine test ajanı.
+  - `FAUSTIAN_HUB_IDLE_MS` (`remote/hub.js`): boşta kapanma süresi.
+  - `FAUSTIAN_RING_BYTES` (`remote/hub.js`): çıktı halkasının boyu.
+  - `FAUSTIAN_JOBS_KILL_MS`, `FAUSTIAN_JOBS_QUOTA_MS` (`jobs/runner.js`): iş öldürme ve kota süreleri.
+  - `FAUSTIAN_MACHINES_LOOPBACK`, `FAUSTIAN_MACHINES_PAIR_MS`, `FAUSTIAN_MACHINES_PING_MS` (`remote/hub.js`, `remote/peers.js`): makineleri yerel döngüde eşle, süreler.
+  - `FAUSTIAN_CHAT`, `FAUSTIAN_CHAT_TOKEN`, `FAUSTIAN_JOB`, `FAUSTIAN_RUN`, `FAUSTIAN_MCP_TOKEN` test ayarı değil, hub'ın çocuklarına verdiği oturum bağlamıdır; protokolün parçası olarak aynen uygulanır.
 
 SEA derlemesi `ORACLE_TRACE=1` ile adım adım izlenir.

@@ -5,15 +5,23 @@
 //! - node hub: the option is passed on, the mark is there, green;
 //! - rust hub (non-Node): it cannot honour a --require, so the file is "not equivalent", never green.
 
-#![cfg(unix)]
-
+#[cfg(unix)]
 mod common;
-use common::*;
-use faustian_oracle::run::Status;
 
-const MARK: &str = "require('fs').writeFileSync(require('path').join(process.env.HOME, 'mark'), String(process.pid));\n";
+#[cfg(not(unix))]
+#[test]
+fn skipped_on_windows() {
+    eprintln!("skipped on Windows: hub_options (the fake hub is a #!/usr/bin/env node script)");
+}
 
-const ASKS: &str = r#"const { spawn } = require('child_process');
+#[cfg(unix)]
+mod on_unix {
+    use super::common::*;
+    use faustian_oracle::run::Status;
+
+    const MARK: &str = "require('fs').writeFileSync(require('path').join(process.env.HOME, 'mark'), String(process.pid));\n";
+
+    const ASKS: &str = r#"const { spawn } = require('child_process');
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'oracle-opt-'));
 const mark = path.join(__dirname, 'mark.js').replace(/\\/g, '/');
@@ -24,44 +32,45 @@ setTimeout(() => {
 }, 1500);
 "#;
 
-#[test]
-fn a_node_hub_gets_the_tests_own_node_options() {
-    if !have_node() {
-        eprintln!("skipped: no node");
-        return;
+    #[test]
+    fn a_node_hub_gets_the_tests_own_node_options() {
+        if !have_node() {
+            eprintln!("skipped: no node");
+            return;
+        }
+        let (_, r) = run_with(
+            "opt-node",
+            "node",
+            "asks.test.js",
+            None,
+            &[("asks.test.js", ASKS), ("mark.js", MARK)],
+            &[],
+        );
+        let f = &r.files[0];
+        assert_eq!(f.status, Status::Green, "{f:?}");
+        assert_eq!((f.passed, f.failed), (1, 0), "{f:?}");
     }
-    let (_, r) = run_with(
-        "opt-node",
-        "node",
-        "asks.test.js",
-        None,
-        &[("asks.test.js", ASKS), ("mark.js", MARK)],
-        &[],
-    );
-    let f = &r.files[0];
-    assert_eq!(f.status, Status::Green, "{f:?}");
-    assert_eq!((f.passed, f.failed), (1, 0), "{f:?}");
-}
 
-#[test]
-fn a_non_node_hub_is_not_equivalent_never_green() {
-    if !have_node() {
-        eprintln!("skipped: no node");
-        return;
+    #[test]
+    fn a_non_node_hub_is_not_equivalent_never_green() {
+        if !have_node() {
+            eprintln!("skipped: no node");
+            return;
+        }
+        let (_, r) = run_with(
+            "opt-rust",
+            "rust",
+            "asks.test.js",
+            Some("rust"),
+            &[("asks.test.js", ASKS), ("mark.js", MARK)],
+            &[],
+        );
+        let f = &r.files[0];
+        assert_eq!(f.status, Status::Transit, "{f:?}");
+        assert!(
+            f.note.as_deref().unwrap_or("").contains("not equivalent"),
+            "{f:?}"
+        );
+        assert!(!f.evidence.not_equivalent.is_empty(), "{f:?}");
     }
-    let (_, r) = run_with(
-        "opt-rust",
-        "rust",
-        "asks.test.js",
-        Some("rust"),
-        &[("asks.test.js", ASKS), ("mark.js", MARK)],
-        &[],
-    );
-    let f = &r.files[0];
-    assert_eq!(f.status, Status::Transit, "{f:?}");
-    assert!(
-        f.note.as_deref().unwrap_or("").contains("not equivalent"),
-        "{f:?}"
-    );
-    assert!(!f.evidence.not_equivalent.is_empty(), "{f:?}");
 }
