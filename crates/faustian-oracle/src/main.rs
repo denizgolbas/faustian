@@ -155,7 +155,8 @@ fn discover(a: &Args) -> ExitCode {
         Ok(v) => v,
         Err(e) => return fail(2, e),
     };
-    // The launch guard: files that launch or open Faustian or a window are never run here.
+    // The precaution list: files that touch an app-launching path are never run here (not
+    // verified that they start the real app, nor fully that they don't). Safety is the scratch HOME.
     let guard = match faustian_oracle::exclude::load(
         &a.path(
             "exclude",

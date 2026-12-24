@@ -51,7 +51,7 @@ target/debug/oracle discover --v2=/tmp/v2 --v2-commit=<sha> --jobs=6   # kümeyi
 Geçici ev gerçek evin kendisi, ya da gerçek evi içeren bir klasör olursa kâhin o dosyayı koşmayı reddeder. `tests/scratch_home.rs`, düzeltme yokken kırmızı veren testtir.
 
 `discover`, `testing/oracle/discover-exclude.json` başlatma korumasını yüklemeden çalışmaz:
-- Uygulamayı ya da bir pencereyi açabilen üç dosya hiç koşulmaz: `cli.test.js`, `device-shims.test.js`, `mac-update.test.js`. Liste ve gerekçeler `acceptance/tools/v2-pass-names.mjs` ile aynı.
+- Asıl güvence geçici HOME ve gerçek evi reddetmektir (yukarıda). Ek olarak ihtiyaten üç dosya hiç koşulmaz: `cli.test.js`, `device-shims.test.js`, `mac-update.test.js`. Gerekçe: uygulama başlatan bir yola dokunuyorlar; gerçek uygulamayı başlattıkları doğrulanmadı, başlatmadıkları da tam doğrulanmadı.
 - Hub'ı başlattığı okunarak bilinen `cli.test.js` kümeye koşulmadan girer.
 - Liste boşsa, bir girdinin gerekçesi yoksa ya da girdi v2 ağacında olmayan bir dosyayı anıyorsa `discover` reddeder.
 - Bir dosya hub'ını başlatamadan düşerse `manifest.json` değişmez; sonuç `manifest.json.new` dosyasına yazılır.

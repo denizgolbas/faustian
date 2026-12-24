@@ -1,5 +1,6 @@
-//! The launch guard of `oracle discover`: v2 test files that launch or open Faustian or a window
-//! are never run by discovery (testing/oracle/discover-exclude.json). Discovery refuses to start
+//! The precaution list of `oracle discover` (testing/oracle/discover-exclude.json): v2 test files
+//! that touch an app-launching path are never run by discovery. It is not verified that they start
+//! the real app, nor fully verified that they don't; the real safety is the scratch HOME (sandbox.rs). Discovery refuses to start
 //! unless that list is loaded, every entry has a reason and names a file in the v2 tree.
 
 use serde::Deserialize;
@@ -94,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn launching_files_are_never_in_the_run_list() {
+    fn listed_files_are_never_in_the_run_list() {
         let l = list(&[
             ("cli.test.js", true, "asks for --launch: starts Faustian"),
             (
@@ -123,7 +124,7 @@ mod tests {
     }
 
     #[test]
-    fn the_committed_guard_names_the_three_launching_files() {
+    fn the_committed_guard_names_the_three_files() {
         let l = load(&crate::repo_root().join("testing/oracle/discover-exclude.json")).unwrap();
         for f in ["cli.test.js", "device-shims.test.js", "mac-update.test.js"] {
             assert!(l.excluded.contains_key(f), "{f}");

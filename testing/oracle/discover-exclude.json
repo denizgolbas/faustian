@@ -1,8 +1,8 @@
 {
-  "about": "v2 test files `oracle discover` never runs: they launch or open Faustian or a window, or hand the CLI a launch that can reach the real app (same list and reasons as acceptance/tools/v2-pass-names.mjs EXCLUDED). `hub` says, from reading the file, whether it starts v2's hub; such a file joins the oracle set without being run by discover. `oracle run` does run cli.test.js (it is a hub test): in its scratch home, with FAUSTIAN_LAUNCH='' and FAUSTIAN_LAUNCH_COMMAND removed, and the test's own --launch check sets a fake app command.",
+  "about": "v2 test files `oracle discover` never runs, as a precaution. It is not verified that they start the real app, and not fully verified that they don't: each touches an app-launching path (below). The safety that matters is elsewhere: every run and every discovery uses a scratch HOME and TMPDIR and refuses the real home. `hub` says, from reading the file, whether it starts v2's hub; such a file joins the oracle set without being run by discover. `oracle run` does run cli.test.js (it is a hub test) in its scratch home, with FAUSTIAN_LAUNCH='' and FAUSTIAN_LAUNCH_COMMAND removed.",
   "excluded": {
-    "cli.test.js": { "hub": true, "why": "asks for --launch: starts Faustian (the real app on macOS unless FAUSTIAN_LAUNCH_COMMAND is set); starts remote/hub.js itself (realHub, fake-app.js)" },
-    "device-shims.test.js": { "hub": false, "why": "runs the open / osascript shims: Simulator windows; the real /usr/bin/open is on the PATH" },
-    "mac-update.test.js": { "hub": false, "why": "runs the update script whose default opener is /usr/bin/open (reopens the app)" }
+    "cli.test.js": { "hub": true, "why": "precaution: not verified that it starts the real app, nor fully verified that it doesn't (asks the CLI for --launch; its own check sets a fake app command). Starts remote/hub.js itself (realHub, fake-app.js)" },
+    "device-shims.test.js": { "hub": false, "why": "precaution: not verified that it starts the real app or a window, nor fully verified that it doesn't (runs the open / osascript shims; the real /usr/bin/open is on the PATH)" },
+    "mac-update.test.js": { "hub": false, "why": "precaution: not verified that it starts the real app, nor fully verified that it doesn't (runs the update script whose default opener is /usr/bin/open)" }
   }
 }
