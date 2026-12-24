@@ -55,3 +55,10 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 [advisories]
 version = 2
 yanked = "deny"
+ignore = [
+    # ruzstd 0.7 (decompression bomb) comes only through the test tool wbs-dumpcheck:
+    # minidump-unwind → wholesym → samply-symbols → object 0.36, which pins ruzstd ^0.7.
+    # The tool reads only the dumps and binaries its own test run has just made. It must not
+    # ship: RAPOR.md says so, and the product's crash crate must not depend on the checker.
+    { id = "RUSTSEC-2026-0344", reason = "test tool only (wbs-dumpcheck); no untrusted zstd input; cannot update while object 0.36 pins ruzstd ^0.7" },
+]

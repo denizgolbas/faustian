@@ -1,8 +1,8 @@
 == full-1.29.3
-{"full_zstd19":71281751,"secs":93.419063442}
-	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:33.42
-	Maximum resident set size (kbytes): 94540
+{"full_zstd19":71281741,"secs":59.715979595}
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:59.71
+	Maximum resident set size (kbytes): 94336
 == full-1.33.0
-{"full_zstd19":76997802,"secs":89.282787584}
-	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:29.28
-	Maximum resident set size (kbytes): 94432
+{"full_zstd19":76997797,"secs":66.19258407}
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:06.19
+	Maximum resident set size (kbytes): 94388
