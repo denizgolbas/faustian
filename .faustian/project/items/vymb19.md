@@ -3,13 +3,14 @@ id: vymb19
 parent: vbcdsh
 order: w
 title: "faustiand yaşam döngüsü: kilit, hub.json, boşta kapanma, log döndürme"
-status: todo
+status: running
 flags: [p1, hub, cli, opus]
 blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
+owner: agent Uşak 67
 created: 2026-12-24T10:00:56Z
-updated: 2026-12-24T22:46:38Z
-rev: 4
+updated: 2026-12-24T22:49:11Z
+rev: 5
 account: claude-altay-ea-claude
 effort: high
 mode: auto

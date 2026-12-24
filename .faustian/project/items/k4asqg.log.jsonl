@@ -4,3 +4,4 @@
 {"at":"2026-12-24T10:07:40Z","by":"agent Planlayıcı","kind":"edit","fields":["description"]}
 {"at":"2026-12-24T10:59:21Z","by":"agent Planlayıcı","kind":"edit","fields":["account","description"]}
 {"at": "2026-12-24T22:46:38Z", "by": "agent Düdüklü Vahit", "kind": "edit", "fields": ["draft"], "note": "Koordinatör: sahibin 25 Aralık talimatıyla (bağımsız işler boş kapasiteyle başlasın; sahip D işini sordu) taslak kaldırıldı. Madde 'bağımsız' türünde, açık engeli yok. Üst madde zr32r3'ün G0 bağı kap içindir; kapı D-G (yz9pm4) yine sahibin onayını bekler. İnceleyen hesap (Altay Gmail) sınırda; inceleme Altay EA hesabında başka modelle yapılacak."}
+{"at": "2026-12-24T22:48:15Z", "by": "agent Uşak 66", "kind": "status", "from": "todo", "to": "running", "note": "Başladı (sahip: agent Uşak 66): worktree .worktrees/k4asqg, dal item/k4asqg."}

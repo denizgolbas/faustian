@@ -3,12 +3,12 @@ id: k4asqg
 parent: zr32r3
 order: "n"
 title: "Tasarım: bütün ana ekran ve durumlar, sıfırdan"
-status: todo
+status: running
 flags: [opus]
 createdBy: agent
 created: 2026-12-23T21:54:02Z
-updated: 2026-12-24T22:46:38Z
-rev: 6
+updated: 2026-12-24T22:48:15Z
+rev: 7
 account: claude-ravenbord
 effort: high
 mode: acceptEdits
@@ -17,6 +17,7 @@ reviewAccount: claude-ravenboard
 reviewModel: sonnet
 size: L
 tool: claude
+owner: agent Uşak 66
 ---
 Bir tasarım ajanı, bugünkü ekranlara bağlı kalmadan v3 editörünü baştan tasarlar: ilk açılış ve içe aktarma, Pano, Ajanlar (yan yana sohbetler, odak), yeni ajan, Kod (canlı ajan değişiklikleri, inceleme, fark), bekleyen izinler, Projeler, İşler, hesaplar, önizleme (tarayıcı, telefon), terminal, komut paleti, eşleştirme, ayarlar. Her ekranın boş, yükleniyor, hata ve çok veri durumları. Açık ve koyu; klavye öncelikli (her eylemin kısayolu, odak sırası); Türkçe ve İngilizce (uzun Türkçe metinler sığıyor); erişilebilirlik (kontrast, odak halkası, ekran okuyucu adları, büyük yazı).
 
