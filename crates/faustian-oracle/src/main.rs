@@ -3,7 +3,8 @@
 //!   oracle discover --v2=<v2 repo> [--v2-commit=<sha>] [--jobs=N]   find the hub tests, write the manifest
 //!   oracle verify   --v2=<v2 repo>                                    invariance check only
 //!   oracle run      --hub=node|rust|v2 [--hub-bin=<path>] --v2=<v2 repo> [--out=<file>] [--jobs=N] [file …]
-//!   oracle report   [--json] <result.json> …                          per-hub percent and the transit table
+//!   oracle report   [--json] [--rust-skipped] <result.json> …         per-hub percent and the transit table
+//!   oracle rust-hub [--manifest-path=<Cargo.toml>]                    print the package building `faustiand` (cargo metadata), or nothing
 //!
 //! Common: --manifest=<path> (testing/oracle/manifest.json), --node=<node> (node on PATH).
 //! Exit codes: 0 ok; 1 tests red (node/v2); 2 usage or setup error; 3 invariance broken.
@@ -120,6 +121,7 @@ fn main() -> ExitCode {
         "verify" => verify(&a),
         "run" => run_cmd(&a),
         "report" => report_cmd(&a),
+        "rust-hub" => rust_hub_cmd(&a),
         _ => fail(
             2,
             "usage: oracle discover|verify|run|report (see crates/faustian-oracle/src/main.rs)",
@@ -413,7 +415,7 @@ fn run_cmd(a: &Args) -> ExitCode {
     ) {
         return fail(2, format!("{}: {e}", out.display()));
     }
-    let rep = report::build(&m, std::slice::from_ref(&result), None);
+    let rep = report::build(&m, std::slice::from_ref(&result), None, false);
     eprint!("{}", report::text(&rep));
     eprintln!("oracle: wrote {}", out.display());
     if !result.invariance.is_empty() {
@@ -425,6 +427,17 @@ fn run_cmd(a: &Args) -> ExitCode {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// Prints the package that builds the `faustiand` bin (empty when there is none).
+fn rust_hub_cmd(a: &Args) -> ExitCode {
+    match faustian_oracle::rusthub::find(a.get("manifest-path").map(Path::new)) {
+        Ok(p) => {
+            println!("{}", p.unwrap_or_default());
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(2, e),
     }
 }
 
@@ -454,7 +467,7 @@ fn report_cmd(a: &Args) -> ExitCode {
     let parity = std::fs::read_to_string(Path::new(&parity_path))
         .ok()
         .map(|y| parity::parse(&y, &set));
-    let rep = report::build(&m, &results, parity);
+    let rep = report::build(&m, &results, parity, a.get("rust-skipped").is_some());
     if a.get("json").is_some() {
         println!("{}", serde_json::to_string_pretty(&rep).unwrap_or_default());
     } else {

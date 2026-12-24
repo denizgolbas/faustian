@@ -41,6 +41,17 @@ fn the_rust_lane_runs_on_v3_and_is_skipped_without_a_hub() {
 }
 
 #[test]
+fn the_rust_hub_is_found_by_cargo_metadata_not_by_text() {
+    let w = workflow();
+    let job = &w[w.find("\n  rust-hub:\n").expect("a rust-hub job")..];
+    let job = &job[..job.find("\n  rust:\n").unwrap_or(job.len())];
+    assert!(job.contains("oracle rust-hub"), "{job}");
+    assert!(!job.contains("grep"), "{job}");
+    // The report says "skipped" only when the rust-hub job did.
+    assert!(w.contains("--rust-skipped"));
+}
+
+#[test]
 fn every_action_is_pinned_to_a_commit() {
     for line in workflow().lines().filter(|l| l.contains("uses: ")) {
         let r = line.split("uses: ").nth(1).unwrap().trim();

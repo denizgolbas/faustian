@@ -9,6 +9,7 @@ pub mod parity;
 pub mod pinned;
 pub mod report;
 pub mod run;
+pub mod rusthub;
 pub mod sandbox;
 
 use std::path::PathBuf;

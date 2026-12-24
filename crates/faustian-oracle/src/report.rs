@@ -83,7 +83,8 @@ pub struct Report {
     pub registered: Vec<Registered>,
     /// Which hub answered, per file and run.
     pub proof: Vec<ProofLine>,
-    /// Hubs with no result in this report, and why (e.g. "rust: no Rust hub binary yet: skipped").
+    /// Hubs with no result in this report, and why ("rust: no Rust hub binary yet: skipped" only
+    /// when the rust-hub job said so (`--rust-skipped`); otherwise "rust: no rust result").
     pub missing: Vec<String>,
     pub unwrapped_paths: Vec<String>,
     pub parity_cli: Option<crate::parity::ParityCli>,
@@ -105,6 +106,8 @@ pub fn build(
     manifest: &Manifest,
     results: &[RunResult],
     parity: Option<crate::parity::ParityCli>,
+    // The CI rust-hub job found no Rust hub; without it a missing rust result is just missing.
+    rust_skipped: bool,
 ) -> Report {
     let set: Vec<String> = manifest
         .hub_tests()
@@ -186,9 +189,10 @@ pub fn build(
             .into_iter()
             .filter(|h| !results.iter().any(|r| r.hub == *h))
             .map(|h| match h {
-                Hub::Rust => {
-                    "rust: no Rust hub binary yet: skipped (no result; 2mwct1)".to_string()
+                Hub::Rust if rust_skipped => {
+                    "rust: no Rust hub binary yet: skipped (2mwct1)".to_string()
                 }
+                Hub::Rust => "rust: no rust result".to_string(),
                 _ => format!("{}: no result", h.name()),
             })
             .collect(),
