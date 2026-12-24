@@ -1,0 +1,1200 @@
+//! `Buffer` and `BufferSnapshot`: the fragment tree, edits, the operation log and anchors.
+
+use std::ops::{Deref, Range};
+use std::sync::Arc;
+
+use kod_rope::{Bias, Rope};
+use kod_sum_tree::{Cursor, Edit as TreeEdit, SumTree};
+
+use crate::anchor::{Anchor, ToOffset};
+use crate::author::{Author, AuthorId, Authors};
+use crate::clock::{LamportClock, OpId, ReplicaId, Version};
+use crate::fragment::{
+    ByBase, ByFull, ByKey, ByVisible, Deletions, FragPos, Fragment, InsertionPiece, PieceKey,
+};
+use crate::operation::{Applied, ApplyError, Edit, FullOffset, Operation, Patch};
+use crate::order_key::{Near, OrderKey};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct BufferId(pub u64);
+
+/// An immutable view of a buffer. `clone` is O(1) (it shares the trees), and a snapshot can go to
+/// any thread.
+#[derive(Clone)]
+pub struct BufferSnapshot {
+    id: BufferId,
+    /// The text the user sees.
+    visible: Rope,
+    /// The bytes of all tombstones, in document order.
+    deleted: Rope,
+    fragments: SumTree<Fragment>,
+    insertions: SumTree<InsertionPiece>,
+    authors: Arc<Vec<Author>>,
+    version: Version,
+    /// How often the order keys were renumbered.
+    rekeys: u32,
+}
+
+/// A text buffer with one writer. Dereferences to its current [`BufferSnapshot`].
+pub struct Buffer {
+    snapshot: BufferSnapshot,
+    clock: LamportClock,
+    authors: Authors,
+    operations: Vec<Operation>,
+}
+
+/// A run of visible text that came from one insertion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    /// Visible byte range.
+    pub range: Range<usize>,
+    /// The operation that inserted the text.
+    pub insertion: OpId,
+    /// Who made that operation.
+    pub author: AuthorId,
+}
+
+/// One fragment, as tests see it.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FragmentInfo {
+    pub insertion: OpId,
+    /// The fragment's bytes inside the insertion's text.
+    pub range: Range<u32>,
+    pub author: AuthorId,
+    pub visible: bool,
+    pub deleted_by: Vec<OpId>,
+}
+
+/// Sizes of a snapshot's internals, for measurements.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BufferStats {
+    pub fragments: usize,
+    pub tombstones: usize,
+    pub visible_bytes: usize,
+    pub deleted_bytes: usize,
+    /// Digits of the longest order key, and of all keys together.
+    pub max_key_digits: usize,
+    pub total_key_digits: usize,
+    /// How often the order keys were renumbered since the buffer was made.
+    pub rekeys: u32,
+}
+
+impl Buffer {
+    /// A buffer holding `base`, written by replica 0.
+    ///
+    /// # Panics
+    /// If `base` is 4 GiB or larger (such files go to the big-file viewer).
+    pub fn new(id: BufferId, base: Rope, base_author: Author) -> Self {
+        Self::with_replica(id, ReplicaId(0), base, base_author)
+    }
+
+    /// Like [`Buffer::new`], for another replica. The base text is insertion [`OpId::BASE`] on
+    /// every replica.
+    pub fn with_replica(id: BufferId, replica: ReplicaId, base: Rope, base_author: Author) -> Self {
+        let len = u32::try_from(base.len()).expect("base text must be under 4 GiB");
+        let mut authors = Authors::default();
+        let author = authors.intern(base_author);
+        let mut clock = LamportClock::new(replica);
+        clock.observe(OpId::BASE);
+
+        let mut fragments = SumTree::new(());
+        if len > 0 {
+            fragments.push(
+                Fragment {
+                    key: OrderKey::spaced(0, 1),
+                    insertion: OpId::BASE,
+                    start: 0,
+                    len,
+                    author,
+                    visible: true,
+                    deletions: Deletions::None,
+                },
+                (),
+            );
+        }
+
+        Buffer {
+            snapshot: BufferSnapshot {
+                id,
+                visible: base,
+                deleted: Rope::new(),
+                fragments,
+                insertions: SumTree::new(()),
+                authors: authors.list().clone(),
+                version: Version(OpId::BASE),
+                rekeys: 0,
+            },
+            clock,
+            authors,
+            operations: Vec::new(),
+        }
+    }
+
+    /// The current state; O(1).
+    pub fn snapshot(&self) -> BufferSnapshot {
+        self.snapshot.clone()
+    }
+
+    pub fn replica(&self) -> ReplicaId {
+        self.clock.replica()
+    }
+
+    pub fn clock(&self) -> &LamportClock {
+        &self.clock
+    }
+
+    /// Every operation made on or applied to this buffer after the base text, in order.
+    pub fn operations(&self) -> &[Operation] {
+        &self.operations
+    }
+
+    /// The id of `author` in this buffer; the same author always gets the same id.
+    pub fn intern_author(&mut self, author: Author) -> AuthorId {
+        let id = self.authors.intern(author);
+        if !Arc::ptr_eq(&self.snapshot.authors, self.authors.list()) {
+            self.snapshot.authors = self.authors.list().clone();
+        }
+        id
+    }
+
+    /// Replaces each range with its text, as **one** operation by `author`.
+    ///
+    /// Ranges are positions in the current text ([`usize`], [`kod_rope::Point`], [`Anchor`], …),
+    /// sorted and not overlapping. Entries that change nothing (empty range, empty text) are
+    /// dropped; if none is left there is no operation and the result is `None`.
+    ///
+    /// Where the new text goes among tombstones: right after the character before the end of the
+    /// range. So a replacement sits right after the text it replaced, and plain inserted text sits
+    /// right after the visible character on its left, before any deleted text at that spot.
+    ///
+    /// # Panics
+    /// If `author` is not from [`Buffer::intern_author`], or a range is reversed, past the end,
+    /// not on a char boundary, or out of order.
+    pub fn edit<I, S, T>(&mut self, author: AuthorId, edits: I) -> Option<Applied>
+    where
+        I: IntoIterator<Item = (Range<S>, T)>,
+        S: ToOffset,
+        T: Into<Arc<str>>,
+    {
+        assert!(
+            (author.0 as usize) < self.snapshot.authors.len(),
+            "{author:?} is not an author of this buffer"
+        );
+        let mut resolved: Vec<(Range<usize>, Arc<str>)> = Vec::new();
+        let mut floor = 0;
+        for (range, text) in edits {
+            let range = range.start.to_offset(&self.snapshot)..range.end.to_offset(&self.snapshot);
+            let text: Arc<str> = text.into();
+            assert!(
+                range.start <= range.end && range.end <= self.snapshot.len(),
+                "edit range {range:?} out of bounds (len {})",
+                self.snapshot.len()
+            );
+            assert!(
+                range.start >= floor,
+                "edit ranges must be sorted and must not overlap ({range:?} starts before {floor})"
+            );
+            assert!(
+                self.snapshot.visible.is_char_boundary(range.start)
+                    && self.snapshot.visible.is_char_boundary(range.end),
+                "edit range {range:?} is not on char boundaries"
+            );
+            floor = range.end;
+            if !range.is_empty() || !text.is_empty() {
+                resolved.push((range, text));
+            }
+        }
+        if resolved.is_empty() {
+            return None;
+        }
+
+        let id = self.clock.tick();
+        let version = self.snapshot.version;
+        let (ranges, patch) = self
+            .snapshot
+            .apply_edits(id, author, Coord::Visible, &resolved);
+        self.operations.push(Operation::Edit {
+            id,
+            author,
+            version,
+            ranges,
+            new_text: resolved.into_iter().map(|(_, text)| text).collect(),
+        });
+        Some(Applied { id, patch })
+    }
+
+    /// Applies an operation taken from another buffer's log.
+    ///
+    /// The operation must be the next one in line: made on exactly this buffer's current state.
+    /// Applying a whole log in order to a buffer with the same base text and the same authors
+    /// (interned in the same order) rebuilds the same text, tombstones and anchors.
+    ///
+    /// The ranges are trusted to lie on char boundaries, as they do in any log this crate wrote.
+    pub fn apply(&mut self, operation: &Operation) -> Result<Applied, ApplyError> {
+        let Operation::Edit {
+            id,
+            author,
+            version,
+            ranges,
+            new_text,
+        } = operation;
+        if *version != self.snapshot.version {
+            return Err(ApplyError::VersionMismatch {
+                buffer: self.snapshot.version,
+                operation: *version,
+            });
+        }
+        if self.snapshot.version.observed(*id) || *id >= OpId::MAX {
+            return Err(ApplyError::StaleId { id: *id });
+        }
+        if author.0 as usize >= self.snapshot.authors.len() {
+            return Err(ApplyError::UnknownAuthor { author: *author });
+        }
+        if ranges.len() != new_text.len() {
+            return Err(ApplyError::BadRanges);
+        }
+        let full_len = self.snapshot.full_len();
+        let mut floor = 0;
+        let mut edits = Vec::with_capacity(ranges.len());
+        for (range, text) in ranges.iter().zip(new_text) {
+            let range = range.start.0..range.end.0;
+            if range.start > range.end || range.end > full_len || range.start < floor {
+                return Err(ApplyError::BadRanges);
+            }
+            floor = range.end;
+            edits.push((range, text.clone()));
+        }
+        if edits.iter().all(|(r, t)| r.is_empty() && t.is_empty()) {
+            return Err(ApplyError::Empty);
+        }
+
+        let (_, patch) = self.snapshot.apply_edits(*id, *author, Coord::Full, &edits);
+        self.clock.observe(*id);
+        self.operations.push(operation.clone());
+        Ok(Applied { id: *id, patch })
+    }
+}
+
+impl Deref for Buffer {
+    type Target = BufferSnapshot;
+
+    fn deref(&self) -> &BufferSnapshot {
+        &self.snapshot
+    }
+}
+
+impl BufferSnapshot {
+    pub fn id(&self) -> BufferId {
+        self.id
+    }
+
+    /// The visible text.
+    pub fn rope(&self) -> &Rope {
+        &self.visible
+    }
+
+    /// The bytes of all deleted text still kept, in document order.
+    pub fn deleted_rope(&self) -> &Rope {
+        &self.deleted
+    }
+
+    pub fn text(&self) -> String {
+        self.visible.to_string()
+    }
+
+    /// Bytes of visible text.
+    pub fn len(&self) -> usize {
+        self.visible.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.visible.is_empty()
+    }
+
+    /// Bytes of visible and deleted text together.
+    pub fn full_len(&self) -> usize {
+        self.visible.len() + self.deleted.len()
+    }
+
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    pub fn author(&self, id: AuthorId) -> &Author {
+        &self.authors[id.0 as usize]
+    }
+
+    /// Every author seen so far; the index is the [`AuthorId`].
+    pub fn authors(&self) -> &[Author] {
+        &self.authors
+    }
+
+    // ---- anchors ----
+
+    /// An anchor at `position`, tied to the character before it (`Left`) or after it (`Right`).
+    ///
+    /// A position inside a char moves to the char's start (`Left`) or end (`Right`) first. With no
+    /// character on that side (`Left` at the start, `Right` at the end) the result is
+    /// [`Anchor::MIN`] or [`Anchor::MAX`].
+    pub fn anchor_at<T: ToOffset>(&self, position: T, bias: Bias) -> Anchor {
+        let offset = self.visible.clip_offset(position.to_offset(self), bias);
+        match bias {
+            Bias::Left if offset == 0 => Anchor::MIN,
+            Bias::Right if offset == self.len() => Anchor::MAX,
+            _ => {
+                // Left: the fragment whose last byte is before `offset`. Right: the one holding
+                // the byte at `offset`. Tombstones have no visible bytes, so neither search can
+                // stop on one.
+                let (start, _, fragment) =
+                    self.fragments
+                        .find::<FragPos, _>((), &ByVisible(offset), bias);
+                let fragment = fragment.expect("a fragment at every offset inside the text");
+                debug_assert!(fragment.visible);
+                Anchor {
+                    insertion: fragment.insertion,
+                    offset: fragment.start + (offset - start.visible) as u32,
+                    bias,
+                }
+            }
+        }
+    }
+
+    /// An anchor that stays before text inserted at `position`.
+    pub fn anchor_before<T: ToOffset>(&self, position: T) -> Anchor {
+        self.anchor_at(position, Bias::Left)
+    }
+
+    /// An anchor that stays after text inserted at `position`.
+    pub fn anchor_after<T: ToOffset>(&self, position: T) -> Anchor {
+        self.anchor_at(position, Bias::Right)
+    }
+
+    /// Where `anchor` is now, as a byte offset in the visible text.
+    ///
+    /// # Panics
+    /// If the anchor is not from this buffer or a replay of it.
+    pub fn resolve(&self, anchor: &Anchor) -> usize {
+        self.try_resolve(anchor)
+            .unwrap_or_else(|| panic!("{anchor:?} does not belong to buffer {:?}", self.id))
+    }
+
+    /// Like [`BufferSnapshot::resolve`], but `None` for an anchor this buffer does not know.
+    pub fn try_resolve(&self, anchor: &Anchor) -> Option<usize> {
+        if let Some(offset) = self.resolve_sentinel(anchor) {
+            return Some(offset);
+        }
+        let (start, fragment) = self.locate(anchor)?;
+        Some(start.visible + offset_in(fragment, anchor))
+    }
+
+    /// The fragment `anchor` is tied to and the position of that fragment's start. Not for
+    /// [`Anchor::MIN`] and [`Anchor::MAX`].
+    fn locate(&self, anchor: &Anchor) -> Option<(FragPos<'_>, &Fragment)> {
+        if anchor.insertion == OpId::BASE {
+            let find = |bias| {
+                let (start, _, fragment) =
+                    self.fragments
+                        .find::<FragPos, _>((), &ByBase(anchor.offset), bias);
+                fragment.map(|fragment| (start, fragment))
+            };
+            // A `Right` anchor at the very end of the base text has no byte after it there; tie
+            // it to the last byte instead. (`anchor_at` never makes one.)
+            find(base_bias(anchor)).or_else(|| find(Bias::Left))
+        } else {
+            let piece = self.piece_for(anchor)?;
+            let (start, _, fragment) =
+                self.fragments
+                    .find::<FragPos, _>((), &ByKey(&piece.key), Bias::Left);
+            Some((start, fragment?))
+        }
+    }
+
+    /// Where `anchor` is in the full text (visible text and tombstones together).
+    ///
+    /// Unlike [`BufferSnapshot::resolve`], this tells apart anchors inside deleted text, and it
+    /// never changes its order: if one anchor is before another here, it is so in every later
+    /// snapshot. Use it (or [`BufferSnapshot::cmp_anchors`]) to keep anchors sorted.
+    ///
+    /// # Panics
+    /// If the anchor is not from this buffer or a replay of it.
+    pub fn full_offset(&self, anchor: &Anchor) -> FullOffset {
+        if anchor.insertion == OpId::MIN {
+            return FullOffset(0);
+        }
+        if anchor.insertion == OpId::MAX {
+            return FullOffset(self.full_len());
+        }
+        let (start, fragment) = self
+            .locate(anchor)
+            .unwrap_or_else(|| panic!("{anchor:?} does not belong to buffer {:?}", self.id));
+        let inside = anchor
+            .offset
+            .saturating_sub(fragment.start)
+            .min(fragment.len);
+        FullOffset(start.full + inside as usize)
+    }
+
+    /// Document order of two anchors: by place in the full text, and at one place `Left` (tied to
+    /// the text before it) before `Right` (tied to the text after it).
+    ///
+    /// # Panics
+    /// If an anchor is not from this buffer or a replay of it.
+    pub fn cmp_anchors(&self, a: &Anchor, b: &Anchor) -> std::cmp::Ordering {
+        let place = |anchor: &Anchor| (self.full_offset(anchor), anchor.bias);
+        place(a).cmp(&place(b))
+    }
+
+    /// Resolves many anchors at once. The result is in the order of the input.
+    ///
+    /// Fastest when the anchors are in document order (selections, diagnostics and hunks are
+    /// kept that way) and there are many of them: then one walk over the fragments finds them
+    /// all, without the insertion index. Otherwise each anchor is searched for, the anchors into
+    /// the base text in one sorted walk.
+    ///
+    /// # Panics
+    /// If an anchor is not from this buffer or a replay of it.
+    pub fn resolve_many<'a>(&self, anchors: impl IntoIterator<Item = &'a Anchor>) -> Vec<usize> {
+        let anchors: Vec<&Anchor> = anchors.into_iter().collect();
+        let fragments = self.fragments.summary().count as usize;
+        if anchors.len() >= SCAN_FROM_ANCHORS
+            && anchors.len().saturating_mul(SCAN_FRAGMENTS_PER_ANCHOR) >= fragments
+            && self.looks_in_order(&anchors)
+            && let Some(offsets) = self.resolve_in_order(&anchors)
+        {
+            return offsets;
+        }
+
+        let mut offsets = Vec::with_capacity(anchors.len());
+        // Anchors into the base text, and (fragment key, anchor) for the others; each with its
+        // index in `offsets`.
+        let mut base: Vec<(&Anchor, u32)> = Vec::with_capacity(anchors.len());
+        let mut keyed: Vec<(&OrderKey, &Anchor, u32)> = Vec::new();
+        for anchor in anchors {
+            let index = offsets.len() as u32;
+            match self.resolve_sentinel(anchor) {
+                Some(offset) => offsets.push(offset),
+                None => {
+                    if anchor.insertion == OpId::BASE {
+                        base.push((anchor, index));
+                    } else {
+                        let piece = self.piece_for(anchor).unwrap_or_else(|| {
+                            panic!("{anchor:?} does not belong to buffer {:?}", self.id)
+                        });
+                        keyed.push((&piece.key, anchor, index));
+                    }
+                    offsets.push(0);
+                }
+            }
+        }
+
+        // Pieces of the base text are in document order, so sorting by offset inside the base
+        // text sorts by position. `Left` before `Right` at one offset: `Left` names the byte
+        // before the offset.
+        let place = |anchor: &Anchor| (anchor.offset, anchor.bias);
+        if !base.is_sorted_by_key(|(anchor, _)| place(anchor)) {
+            base.sort_unstable_by_key(|(anchor, _)| place(anchor));
+        }
+        let mut cursor = self.fragments.cursor::<FragPos>(());
+        let mut sought = false;
+        let mut current: Option<&Fragment> = None;
+        for (anchor, index) in base {
+            // Skip the search when the anchor is in the piece the cursor is already on.
+            let here = current.is_some_and(|fragment| fragment.holds(anchor));
+            if !here {
+                let target = ByBase(anchor.offset);
+                if sought {
+                    cursor.seek_forward(&target, base_bias(anchor));
+                } else {
+                    cursor.seek(&target, base_bias(anchor));
+                    sought = true;
+                }
+                current = cursor.item();
+            }
+            offsets[index as usize] = match current {
+                Some(fragment) => cursor.start().visible + offset_in(fragment, anchor),
+                // Off the end of the base text, which only a hand-made anchor can be.
+                None => self.resolve(anchor),
+            };
+        }
+
+        if !keyed.is_sorted_by(|a, b| a.0 <= b.0) {
+            keyed.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        }
+        let mut cursor = self.fragments.cursor::<FragPos>(());
+        let mut sought = false;
+        for (key, anchor, index) in keyed {
+            if sought {
+                cursor.seek_forward(&ByKey(key), Bias::Left);
+            } else {
+                cursor.seek(&ByKey(key), Bias::Left);
+                sought = true;
+            }
+            let fragment = cursor.item().expect("the insertion index names a fragment");
+            offsets[index as usize] = cursor.start().visible + offset_in(fragment, anchor);
+        }
+        offsets
+    }
+
+    /// A cheap guess at whether `anchors` are in document order: a few of them, evenly spread,
+    /// are looked up and must come out in order. Keeps [`BufferSnapshot::resolve_in_order`] from
+    /// walking the fragments in vain for input that is plainly shuffled.
+    fn looks_in_order(&self, anchors: &[&Anchor]) -> bool {
+        const SAMPLES: usize = 8;
+        let mut previous = 0;
+        for i in 0..SAMPLES {
+            let anchor = anchors[i * (anchors.len() - 1) / (SAMPLES - 1)];
+            let Some(offset) = self.try_resolve(anchor) else {
+                return false;
+            };
+            if offset < previous {
+                return false;
+            }
+            previous = offset;
+        }
+        true
+    }
+
+    /// Resolves anchors that are in document order by walking the fragments once, comparing each
+    /// fragment with the next anchor: O(fragments + anchors), no searches.
+    ///
+    /// Anchors at one position may be tied to neighbouring fragments in either order (a `Right`
+    /// anchor listed before a `Left` one, anchors inside deleted text), so the last few fragments
+    /// passed are checked first. `None` as soon as an anchor is found neither there nor further
+    /// on: the input was not in document order, or the anchor needs the careful search.
+    pub(crate) fn resolve_in_order(&self, anchors: &[&Anchor]) -> Option<Vec<usize>> {
+        const RECENT: usize = 8;
+        let mut recent: [Option<(&Fragment, usize)>; RECENT] = [None; RECENT];
+        let mut passed = 0;
+        let mut fragments = self.fragments.iter();
+        // Visible bytes before the next fragment `fragments` yields.
+        let mut visible = 0;
+        let mut offsets = Vec::with_capacity(anchors.len());
+        'anchors: for anchor in anchors {
+            if let Some(offset) = self.resolve_sentinel(anchor) {
+                offsets.push(offset);
+                continue;
+            }
+            for (fragment, start) in recent.iter().flatten() {
+                if fragment.holds(anchor) {
+                    offsets.push(start + offset_in(fragment, anchor));
+                    continue 'anchors;
+                }
+            }
+            loop {
+                let fragment = fragments.next()?;
+                let start = visible;
+                if fragment.visible {
+                    visible += fragment.len as usize;
+                }
+                recent[passed % RECENT] = Some((fragment, start));
+                passed += 1;
+                if fragment.holds(anchor) {
+                    offsets.push(start + offset_in(fragment, anchor));
+                    break;
+                }
+            }
+        }
+        Some(offsets)
+    }
+
+    fn resolve_sentinel(&self, anchor: &Anchor) -> Option<usize> {
+        if anchor.insertion == OpId::MIN {
+            Some(0)
+        } else if anchor.insertion == OpId::MAX {
+            Some(self.len())
+        } else {
+            None
+        }
+    }
+
+    /// The index entry of the fragment `anchor` is tied to (not for anchors into the base text).
+    ///
+    /// Entries are keyed by fragment end. `Left` wants the fragment whose bytes end at or after
+    /// `offset` (the byte before the anchor), `Right` the one that ends after it (the byte at the
+    /// anchor); both are "the first entry at or past the target", with the bias deciding ties.
+    fn piece_for(&self, anchor: &Anchor) -> Option<&InsertionPiece> {
+        let target = PieceKey {
+            insertion: anchor.insertion,
+            end: anchor.offset,
+        };
+        let (_, _, piece) = self
+            .insertions
+            .find::<PieceKey, _>((), &target, anchor.bias);
+        match piece {
+            Some(piece) if piece.insertion == anchor.insertion => Some(piece),
+            // A `Right` anchor at the very end of its insertion has no byte after it there; tie
+            // it to the last byte instead. (`anchor_at` never makes one.)
+            _ if anchor.bias == Bias::Right => {
+                let (_, _, piece) = self.insertions.find::<PieceKey, _>((), &target, Bias::Left);
+                piece.filter(|piece| piece.insertion == anchor.insertion)
+            }
+            _ => None,
+        }
+    }
+
+    // ---- authors of the text ----
+
+    /// The runs of visible text inside `range`, each with the operation and author that inserted
+    /// it, in document order. Runs are clipped to `range`.
+    pub fn spans_in_range(&self, range: Range<usize>) -> impl Iterator<Item = Span> + '_ {
+        let end = range.end.min(self.len());
+        let mut cursor = self.fragments.cursor::<FragPos>(());
+        cursor.seek(&ByVisible(range.start), Bias::Right);
+        std::iter::from_fn(move || {
+            loop {
+                let fragment = cursor.item()?;
+                let start = cursor.start().visible;
+                if start >= end {
+                    return None;
+                }
+                cursor.next();
+                if fragment.visible {
+                    return Some(Span {
+                        range: start.max(range.start)..(start + fragment.len as usize).min(end),
+                        insertion: fragment.insertion,
+                        author: fragment.author,
+                    });
+                }
+            }
+        })
+    }
+
+    /// The operation and author that inserted the byte at `offset`; `None` at or past the end.
+    pub fn author_at(&self, offset: usize) -> Option<(OpId, AuthorId)> {
+        if offset >= self.len() {
+            return None;
+        }
+        let (_, _, fragment) =
+            self.fragments
+                .find::<FragPos, _>((), &ByVisible(offset), Bias::Right);
+        fragment.map(|fragment| (fragment.insertion, fragment.author))
+    }
+
+    // ---- measurements and checks ----
+
+    pub fn stats(&self) -> BufferStats {
+        let mut stats = BufferStats {
+            visible_bytes: self.visible.len(),
+            deleted_bytes: self.deleted.len(),
+            rekeys: self.rekeys,
+            ..BufferStats::default()
+        };
+        for fragment in self.fragments.iter() {
+            let digits = fragment.key.digits().len();
+            stats.fragments += 1;
+            stats.tombstones += usize::from(!fragment.visible);
+            stats.max_key_digits = stats.max_key_digits.max(digits);
+            stats.total_key_digits += digits;
+        }
+        stats
+    }
+
+    /// Visible and deleted text together, in document order (for tests).
+    pub fn full_text(&self) -> String {
+        let mut text = String::with_capacity(self.full_len());
+        let (mut visible, mut deleted) = (0, 0);
+        for fragment in self.fragments.iter() {
+            let len = fragment.len as usize;
+            if fragment.visible {
+                text.extend(self.visible.chunks_in_range(visible..visible + len));
+                visible += len;
+            } else {
+                text.extend(self.deleted.chunks_in_range(deleted..deleted + len));
+                deleted += len;
+            }
+        }
+        text
+    }
+
+    /// Every fragment, in document order (for tests).
+    #[doc(hidden)]
+    pub fn fragments_for_test(&self) -> Vec<FragmentInfo> {
+        self.fragments
+            .iter()
+            .map(|fragment| FragmentInfo {
+                insertion: fragment.insertion,
+                range: fragment.start..fragment.end(),
+                author: fragment.author,
+                visible: fragment.visible,
+                deleted_by: fragment.deletions.as_slice().to_vec(),
+            })
+            .collect()
+    }
+
+    /// Panics unless the internal structures agree with each other (for tests).
+    #[doc(hidden)]
+    pub fn check_invariants(&self) {
+        let summary = self.fragments.summary();
+        assert_eq!(summary.visible, self.visible.len(), "visible bytes");
+        assert_eq!(summary.deleted, self.deleted.len(), "deleted bytes");
+
+        let mut previous_key = OrderKey::MIN;
+        let mut visible = 0;
+        let mut pieces = Vec::new();
+        for fragment in self.fragments.iter() {
+            assert!(fragment.len > 0, "empty fragment");
+            assert!(fragment.key > previous_key, "keys must increase");
+            assert_ne!(*fragment.key.digits().last().unwrap(), 0, "key ends in 0");
+            assert!((fragment.author.0 as usize) < self.authors.len());
+            assert!(self.version.observed(fragment.insertion));
+            assert_eq!(
+                fragment.visible,
+                fragment.deletions.as_slice().is_empty(),
+                "a fragment is hidden exactly when something deleted it"
+            );
+            if fragment.visible {
+                assert!(
+                    self.visible.is_char_boundary(visible),
+                    "fragment splits a char"
+                );
+                visible += fragment.len as usize;
+            }
+            pieces.push((
+                fragment.insertion,
+                fragment.start,
+                fragment.end(),
+                fragment.key.clone(),
+            ));
+            previous_key = fragment.key.clone();
+        }
+
+        // Each insertion's fragments tile its text without gaps, and pieces of the base text are
+        // in document order (the fragment tree is searched by base offset).
+        let base: Vec<u32> = pieces
+            .iter()
+            .filter(|piece| piece.0 == OpId::BASE)
+            .map(|piece| piece.1)
+            .collect();
+        assert!(base.is_sorted(), "base pieces out of order");
+        assert_eq!(
+            summary.base_end,
+            pieces
+                .iter()
+                .filter(|piece| piece.0 == OpId::BASE)
+                .map(|piece| piece.2)
+                .max()
+                .unwrap_or(0),
+            "base end"
+        );
+        pieces.sort_by_key(|piece| (piece.0, piece.1));
+        let mut expected_start = (OpId::MIN, 0);
+        for (insertion, start, end, _) in &pieces {
+            if expected_start.0 != *insertion {
+                expected_start = (*insertion, 0);
+            }
+            assert_eq!(expected_start.1, *start, "gap inside {insertion:?}");
+            expected_start.1 = *end;
+        }
+
+        // The index has exactly one entry per fragment that is not base text.
+        pieces.retain(|piece| piece.0 != OpId::BASE);
+        let index: Vec<&InsertionPiece> = self.insertions.iter().collect();
+        assert_eq!(index.len(), pieces.len(), "index entries");
+        for ((insertion, _, end, key), entry) in pieces.iter().zip(index) {
+            assert_eq!(
+                (*insertion, *end),
+                (entry.insertion, entry.end),
+                "index key"
+            );
+            assert_eq!(*key, entry.key, "index points at another fragment");
+        }
+    }
+
+    // ---- editing ----
+
+    /// Applies `edits` as operation `op` in one left-to-right walk and returns the full-offset
+    /// ranges (for the log) and the visible patch.
+    ///
+    /// `edits` are sorted, valid ranges in `coord` coordinates of the current state.
+    fn apply_edits(
+        &mut self,
+        op: OpId,
+        author: AuthorId,
+        coord: Coord,
+        edits: &[(Range<usize>, Arc<str>)],
+    ) -> (Vec<Range<FullOffset>>, Patch) {
+        let old_fragments = self.fragments.clone();
+        let old_visible = self.visible.clone();
+        let mut visible = self.visible.clone();
+        let mut deleted = self.deleted.clone();
+        let mut pass = Pass {
+            cursor: old_fragments.cursor::<FragPos>(()),
+            coord,
+            old_visible: &old_visible,
+            deleted: &mut deleted,
+            new: SumTree::new(()),
+            consumed: 0,
+            removed: 0,
+            index_edits: Vec::new(),
+            longest_key: 0,
+            op,
+        };
+
+        let mut full_ranges = Vec::with_capacity(edits.len());
+        let mut patch = Vec::with_capacity(edits.len());
+        let mut inserted: u32 = 0;
+        for (range, text) in edits {
+            pass.seek_to(range.start);
+            let full_start = pass.full_pos();
+            let old_start = pass.visible_pos();
+            let new_start = pass.new.summary().visible;
+
+            pass.removed = 0;
+            pass.delete_to(range.end);
+            let full_end = pass.full_pos();
+            let removed = pass.removed;
+
+            if !text.is_empty() {
+                let len = u32::try_from(text.len())
+                    .ok()
+                    .filter(|len| inserted.checked_add(*len).is_some())
+                    .expect("one operation's new text must be under 4 GiB");
+                pass.insert(inserted, len, author);
+                inserted += len;
+            }
+            if removed > 0 || !text.is_empty() {
+                visible.replace(new_start..new_start + removed, text);
+            }
+            full_ranges.push(FullOffset(full_start)..FullOffset(full_end));
+            patch.push(Edit {
+                old: old_start..old_start + removed,
+                new: new_start..new_start + text.len(),
+            });
+        }
+
+        let (fragments, index_edits, longest_key) = pass.finish();
+        self.fragments = fragments;
+        self.insertions.edit(index_edits, ());
+        self.visible = visible;
+        self.deleted = deleted;
+        self.version = Version(op);
+        if longest_key > REKEY_ABOVE_DIGITS {
+            self.rekey();
+        }
+        (full_ranges, Patch(patch))
+    }
+
+    /// Gives every fragment a fresh one-digit key, evenly spread, and rebuilds the index.
+    ///
+    /// Keys are private to the buffer (anchors and operations name insertions, not keys), so
+    /// nothing outside notices. O(fragments); see [`REKEY_ABOVE_DIGITS`] for when it runs.
+    fn rekey(&mut self) {
+        let count = self.fragments.iter().count();
+        let mut index = Vec::with_capacity(count);
+        let fragments: Vec<Fragment> = self
+            .fragments
+            .iter()
+            .enumerate()
+            .map(|(i, fragment)| {
+                let key = OrderKey::spaced(i, count);
+                if fragment.insertion != OpId::BASE {
+                    index.push(InsertionPiece {
+                        insertion: fragment.insertion,
+                        end: fragment.end(),
+                        key: key.clone(),
+                    });
+                }
+                Fragment {
+                    key,
+                    ..fragment.clone()
+                }
+            })
+            .collect();
+        index.sort_unstable_by_key(|piece| (piece.insertion, piece.end));
+        self.fragments = SumTree::from_iter(fragments, ());
+        self.insertions = SumTree::from_iter(index, ());
+        self.rekeys += 1;
+    }
+}
+
+/// [`BufferSnapshot::resolve_many`] walks all fragments once (instead of searching per anchor)
+/// when there are at least this many anchors and at most this many fragments per anchor. Passing
+/// a fragment costs a few nanoseconds and a search costs around a hundred, so with fewer anchors
+/// than that the searches win.
+const SCAN_FROM_ANCHORS: usize = 32;
+const SCAN_FRAGMENTS_PER_ANCHOR: usize = 16;
+
+/// How to search the fragment tree for an anchor into the base text.
+///
+/// `Left`: the first piece that ends at or after `offset` (it holds the byte before the anchor).
+/// `Right`: the first piece that ends after it (it holds the byte at the anchor). A `Left` anchor
+/// at offset 0 has no byte before it and is tied to the first byte, like `Right`.
+fn base_bias(anchor: &Anchor) -> Bias {
+    if anchor.offset == 0 {
+        Bias::Right
+    } else {
+        anchor.bias
+    }
+}
+
+/// Bytes of `anchor` past the start of its fragment's visible text.
+fn offset_in(fragment: &Fragment, anchor: &Anchor) -> usize {
+    if fragment.visible {
+        anchor
+            .offset
+            .saturating_sub(fragment.start)
+            .min(fragment.len) as usize
+    } else {
+        0
+    }
+}
+
+/// The coordinate an edit's ranges are given in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Coord {
+    /// Visible byte offsets (a local edit).
+    Visible,
+    /// Full offsets, tombstones included (an operation from a log).
+    Full,
+}
+
+/// When an operation makes an order key longer than this many digits, the buffer renumbers all
+/// keys. Typing forwards, typing backwards and edits at scattered places keep keys at one to
+/// three digits; only text that keeps landing between the two newest insertions makes them grow
+/// (about one digit per 24 such insertions), so this is rare and its cost is spread over many
+/// operations.
+const REKEY_ABOVE_DIGITS: usize = 8;
+
+/// Deleted runs up to this size are copied into the deleted rope as text, so small deletions merge
+/// into their neighbours' chunks. Larger runs move as shared rope slices, without copying.
+const COPY_DELETED_UP_TO: usize = 1024;
+
+/// One left-to-right walk that rebuilds the fragment tree for an operation.
+///
+/// `new` receives, in order: untouched fragments (moved in bulk), pieces of split fragments,
+/// tombstones for deleted text and fragments for inserted text. `cursor` walks the old tree;
+/// `consumed` bytes of the fragment under it have already gone into `new`.
+struct Pass<'a, 'd> {
+    cursor: Cursor<'a, 'static, Fragment, FragPos<'a>>,
+    coord: Coord,
+    old_visible: &'a Rope,
+    deleted: &'d mut Rope,
+    new: SumTree<Fragment>,
+    consumed: u32,
+    /// Visible bytes deleted since the caller last reset it.
+    removed: usize,
+    index_edits: Vec<TreeEdit<InsertionPiece>>,
+    /// Digits of the longest key this pass made.
+    longest_key: usize,
+    op: OpId,
+}
+
+impl<'a> Pass<'a, '_> {
+    /// Whether `fragment` has length in the pass's coordinate.
+    fn counts(&self, fragment: &Fragment) -> bool {
+        self.coord == Coord::Full || fragment.visible
+    }
+
+    /// Start of the fragment under the cursor, in the pass's coordinate.
+    fn fragment_start(&self) -> usize {
+        match self.coord {
+            Coord::Visible => self.cursor.start().visible,
+            Coord::Full => self.cursor.start().full,
+        }
+    }
+
+    /// The walk's position in the pass's coordinate (old text).
+    fn pos(&self) -> usize {
+        match self.coord {
+            Coord::Visible => self.visible_pos(),
+            Coord::Full => self.full_pos(),
+        }
+    }
+
+    /// The walk's position as a visible offset in the old text.
+    fn visible_pos(&self) -> usize {
+        let start = self.cursor.start().visible;
+        match self.cursor.item() {
+            Some(fragment) if fragment.visible => start + self.consumed as usize,
+            _ => start,
+        }
+    }
+
+    /// The walk's position as a full offset in the old text.
+    fn full_pos(&self) -> usize {
+        self.cursor.start().full + self.consumed as usize
+    }
+
+    /// Moves the next `n` bytes of the fragment under the cursor into `new`, as a tombstone if
+    /// `delete` is set and they are visible.
+    ///
+    /// The first piece of a fragment keeps the fragment's key; later pieces get new keys.
+    fn take(&mut self, n: u32, delete: bool) {
+        let fragment = self.cursor.item().expect("take past the last fragment");
+        debug_assert!(n > 0 && self.consumed + n <= fragment.len);
+        let key = if self.consumed == 0 {
+            fragment.key.clone()
+        } else {
+            let key = OrderKey::between(
+                &self.new.summary().max_key,
+                self.cursor.next_item().map(|next| &next.key),
+                OrderKey::TAIL_STEP,
+                Near::Lo,
+            );
+            self.longest_key = self.longest_key.max(key.digits().len());
+            key
+        };
+        let mut piece = Fragment {
+            key,
+            insertion: fragment.insertion,
+            start: fragment.start + self.consumed,
+            len: n,
+            author: fragment.author,
+            visible: fragment.visible,
+            deletions: fragment.deletions.clone(),
+        };
+        if delete && piece.visible {
+            let from = self.cursor.start().visible + self.consumed as usize;
+            self.bury(from..from + n as usize);
+            piece.visible = false;
+            piece.deletions.push(self.op);
+            self.removed += n as usize;
+        }
+        if n < fragment.len && piece.insertion != OpId::BASE {
+            // Its end or its key differs from the entry the whole fragment had.
+            self.index_edits.push(TreeEdit::Insert(InsertionPiece {
+                insertion: piece.insertion,
+                end: piece.end(),
+                key: piece.key.clone(),
+            }));
+        }
+        self.new.push(piece, ());
+        self.consumed += n;
+        if self.consumed == fragment.len {
+            self.cursor.next();
+            self.consumed = 0;
+        }
+    }
+
+    /// Moves `range` of the old visible text into the deleted rope, at the place of the tombstone
+    /// about to be pushed.
+    fn bury(&mut self, range: Range<usize>) {
+        // Tombstone bytes before this point: the old ones plus those this operation added.
+        let at = self.new.summary().deleted;
+        if range.len() <= COPY_DELETED_UP_TO {
+            let text: String = self.old_visible.chunks_in_range(range).collect();
+            self.deleted.replace(at..at, &text);
+        } else {
+            let mut rope = self.deleted.slice(0..at);
+            rope.append(self.old_visible.slice(range));
+            rope.append(self.deleted.slice(at..self.deleted.len()));
+            *self.deleted = rope;
+        }
+    }
+
+    /// Moves everything before `target` into `new`. On a boundary between fragments the walk stops
+    /// right after the fragment that ends at `target`, before any tombstones that follow it.
+    fn seek_to(&mut self, target: usize) {
+        if self.consumed > 0 {
+            // A partly consumed fragment always has length in the pass's coordinate.
+            let fragment = self.cursor.item().expect("a partly consumed fragment");
+            let start = self.fragment_start();
+            debug_assert!(
+                target >= start + self.consumed as usize,
+                "edits out of order"
+            );
+            if target <= start + fragment.len as usize {
+                let upto = (target - start) as u32;
+                if upto > self.consumed {
+                    self.take(upto - self.consumed, false);
+                }
+                return;
+            }
+            self.take(fragment.len - self.consumed, false);
+        }
+
+        let skipped = match self.coord {
+            Coord::Visible => self.cursor.slice(&ByVisible(target), Bias::Left),
+            Coord::Full => self.cursor.slice(&ByFull(target), Bias::Left),
+        };
+        self.new.append(skipped, ());
+        if let Some(fragment) = self.cursor.item() {
+            let upto = target - self.fragment_start();
+            if upto > 0 {
+                debug_assert!(self.counts(fragment) && upto <= fragment.len as usize);
+                self.take(upto as u32, false);
+            }
+        }
+    }
+
+    /// Turns the visible text from the walk's position up to `end` into tombstones. Text that is
+    /// already deleted is passed over unchanged. Stops right after the last deleted byte.
+    fn delete_to(&mut self, end: usize) {
+        while let Some(fragment) = self.cursor.item() {
+            let pos = self.pos();
+            if pos >= end {
+                break;
+            }
+            let available = fragment.len - self.consumed;
+            let n = if self.counts(fragment) {
+                available.min(u32::try_from(end - pos).unwrap_or(u32::MAX))
+            } else {
+                available
+            };
+            self.take(n, true);
+        }
+    }
+
+    /// Adds a fragment for bytes `start..start + len` of this operation's new text.
+    fn insert(&mut self, start: u32, len: u32, author: AuthorId) {
+        // The next fragment that keeps its key: the one under the cursor if it is untouched,
+        // otherwise the one after it (the rest of a split fragment gets a new key).
+        let upper = if self.consumed > 0 {
+            self.cursor.next_item()
+        } else {
+            self.cursor.item()
+        };
+        // Guess where the next insertion will go. Text is usually typed forwards, so the new key
+        // stays close to its left neighbour and leaves the room on its right. Only when the
+        // previous operation's text is right after this spot (and not right before it) is text
+        // being put in front of what was just inserted; then the room is left on the left.
+        let previous = |fragment: &Fragment| {
+            fragment.insertion != OpId::BASE && fragment.insertion.lamport + 1 == self.op.lamport
+        };
+        let near = match upper {
+            Some(next)
+                if self.consumed == 0
+                    && previous(next)
+                    && !self.new.last().is_some_and(previous) =>
+            {
+                Near::Hi
+            }
+            _ => Near::Lo,
+        };
+        let key = OrderKey::between(
+            &self.new.summary().max_key,
+            upper.map(|fragment| &fragment.key),
+            OrderKey::INSERT_STEP,
+            near,
+        );
+        self.longest_key = self.longest_key.max(key.digits().len());
+        self.index_edits.push(TreeEdit::Insert(InsertionPiece {
+            insertion: self.op,
+            end: start + len,
+            key: key.clone(),
+        }));
+        self.new.push(
+            Fragment {
+                key,
+                insertion: self.op,
+                start,
+                len,
+                author,
+                visible: true,
+                deletions: Deletions::None,
+            },
+            (),
+        );
+    }
+
+    fn finish(mut self) -> (SumTree<Fragment>, Vec<TreeEdit<InsertionPiece>>, usize) {
+        if self.consumed > 0 {
+            let fragment = self.cursor.item().expect("a partly consumed fragment");
+            self.take(fragment.len - self.consumed, false);
+        }
+        let rest = self.cursor.suffix();
+        self.new.append(rest, ());
+        (self.new, self.index_edits, self.longest_key)
+    }
+}

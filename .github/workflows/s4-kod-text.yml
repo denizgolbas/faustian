@@ -1,0 +1,76 @@
+name: s4-kod-text
+
+# ED-S4-04 (item vpqs1k): the kod_text runs that the shared s4-kod workflow does not do.
+#   - the proptests in release with 20 times the default case count
+#   - the anchor benchmark, printed into the job summary
+# Both keep their output as an artifact. Build, debug tests, fmt, clippy and cargo-deny for the
+# whole S4 workspace stay in s4-kod.yml.
+on:
+  push:
+    branches: [v3]
+    paths: ["spikes/s4/crates/kod_text/**", ".github/workflows/s4-kod-text.yml"]
+  pull_request:
+    paths: ["spikes/s4/crates/kod_text/**", ".github/workflows/s4-kod-text.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s4-kod-text-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+defaults:
+  run:
+    shell: bash
+    working-directory: spikes/s4
+
+jobs:
+  measure:
+    name: proptest + bench ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: spikes/s4
+      - name: machine
+        run: |
+          mkdir -p "$RUNNER_TEMP/kod-text"
+          {
+            echo "runner: ${{ matrix.os }} ($RUNNER_OS $RUNNER_ARCH)"
+            echo "commit: $GITHUB_SHA"
+            rustc --version
+            case "$RUNNER_OS" in
+              macOS) sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize ;;
+              Linux) grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo ;;
+              Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name; (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors" ;;
+            esac
+          } | tee "$RUNNER_TEMP/kod-text/machine-${{ matrix.os }}.txt"
+      - name: proptests in release, 20x cases
+        env:
+          KOD_TEXT_CASES_X: "20"
+        run: cargo test --locked --release -p kod_text -- --nocapture 2>&1 | tee "$RUNNER_TEMP/kod-text/proptest-${{ matrix.os }}.txt"
+      - name: anchor bench
+        run: |
+          cargo bench --locked -p kod_text --bench anchors | tee "$RUNNER_TEMP/kod-text/bench-${{ matrix.os }}.md"
+          cat "$RUNNER_TEMP/kod-text/bench-${{ matrix.os }}.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: kod-text-${{ matrix.os }}
+          path: ${{ runner.temp }}/kod-text/
+          if-no-files-found: error
