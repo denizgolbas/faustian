@@ -9,8 +9,8 @@ blockedBy: [nbhdjh]
 createdBy: agent Planlayıcı
 owner: agent Sinsi Tahsin
 created: 2026-12-24T11:49:04Z
-updated: 2026-12-24T19:51:23Z
-rev: 11
+updated: 2026-12-24T20:01:15Z
+rev: 12
 account: claude-altay-ea-claude
 effort: medium
 mode: auto
