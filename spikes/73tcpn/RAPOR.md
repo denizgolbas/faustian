@@ -19,14 +19,14 @@ Denetim yazılınca veride gerçek hatalar çıktı. Düzeltmeleri aşağıda.
   - `node test/run.js`'i orada, HOME ve TMPDIR geçici klasördeyken koşar. Kullanıcının `~/.faustian` klasörüne dokunmaz.
   - Çıktıyı test dosyasına göre `acceptance/v2-pass-names.json`'a yazar. Liste sıralıdır, tekrarlar sayılır, FAIL adları da yazılır.
   - `--log` seçeneğiyle kaydedilmiş bir koşu çıktısını okur. Node testi: `v2-pass-names.test.mjs`.
-- `crates/faustian-parity` (Rust, Apache-2.0; serde, serde_yaml, serde_json, regex).
+- `crates/faustian-parity` (Rust, kök çalışma alanının üyesi; serde, serde_yaml, serde_json, regex; cargo-deny temiz).
   - `check`: şema, CLI sütunu, maddelerin varlığı, envanter kapsamı, PASS dosyasının güncelliği. Bütün sorunları birlikte listeler.
   - `expand --write`: `acceptance/v2-parity-pass.md` dosyasını üretir. Her satırın gösterdiği v2 test dosyaları bir tabloda, her dosyanın PASS adları kendi başlığı altında.
   - 14 test. Bunlardan biri depodaki gerçek dosyaların yeşil olduğunu denetler.
 - `acceptance/v2-parity-envanter.yaml`: plan/01 başlığı → satırlar.
   - Başlık adı plan/01 ile birebir aynı olmalı. plan/01'e başlık eklenir ya da bir başlığın adı değişirse CI kırılır.
   - §2 okunmuyor, çünkü orada özellikler değil API grupları var.
-- CI: fmt, clippy `-D warnings`, test, `check` ve Node testi. `acceptance/**`, `plan/01-inventory.md`, madde dosyaları ya da crate değişince koşar.
+- CI: `v2-parity.yml`, `check` ve Node testini koşar. `acceptance/**`, `plan/01-inventory.md`, madde dosyaları, `Cargo.lock` ya da crate değişince tetiklenir. Crate'in fmt, clippy `-D warnings` ve testlerini üç işletim sisteminde `crates.yml` koşar; cargo-deny de orada.
 
 ## Ölçümler
 

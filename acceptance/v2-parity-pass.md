@@ -1,6 +1,6 @@
 # v2 PASS adları, satır altında (T-0.9, 73tcpn)
 
-Üretilen dosya; elle düzenlenmez. `cargo run --manifest-path crates/faustian-parity/Cargo.toml -- expand --write` yazar, CI eskimişse kırılır.
+Üretilen dosya; elle düzenlenmez. `cargo run -p faustian-parity -- expand --write` yazar, CI eskimişse kırılır.
 
 Kaynak: v2 `v2.0.0-beta.21` (`a4adc54a9a1ae545a510123b2fba38709423a03f`), `node test/run.js`, darwin-arm64. 74 test dosyası, 3461 PASS satırı, 3461 ayrı PASS adı, 291 toplu assert denetimi.
 

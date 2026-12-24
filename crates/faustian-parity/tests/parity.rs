@@ -1,6 +1,6 @@
 use faustian_parity::{
-    check_inventory, check_parity, cited_tests, expand, inventory_headings, pass_coverage,
-    PassNames,
+    PassNames, check_inventory, check_parity, cited_tests, expand, inventory_headings,
+    pass_coverage,
 };
 use std::path::Path;
 

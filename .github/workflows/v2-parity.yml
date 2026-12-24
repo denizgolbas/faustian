@@ -5,12 +5,13 @@ name: v2-parity
 # a row names exists, and acceptance/v2-parity-pass.md matches the committed v2 PASS list.
 on:
   push:
-    branches: [main]
+    branches: [v3]
     paths:
       - "acceptance/**"
       - "plan/01-inventory.md"
       - ".faustian/project/items/**"
       - "crates/faustian-parity/**"
+      - "Cargo.lock"
       - ".github/workflows/v2-parity.yml"
   pull_request:
     paths:
@@ -18,6 +19,7 @@ on:
       - "plan/01-inventory.md"
       - ".faustian/project/items/**"
       - "crates/faustian-parity/**"
+      - "Cargo.lock"
       - ".github/workflows/v2-parity.yml"
   workflow_dispatch:
 
@@ -33,19 +35,16 @@ jobs:
     name: schema, inventory, PASS list
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # fmt, clippy -D warnings and the crate's tests run in crates.yml on three OSes; this job runs the check itself.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: crates/faustian-parity
-      - name: fmt
-        run: cargo fmt --manifest-path crates/faustian-parity/Cargo.toml --check
-      - name: clippy
-        run: cargo clippy --locked --manifest-path crates/faustian-parity/Cargo.toml --all-targets -- -D warnings
-      - name: test
-        run: cargo test --locked --manifest-path crates/faustian-parity/Cargo.toml
+          key: v2-parity
       - name: check acceptance/v2-parity.yaml
-        run: cargo run --locked --quiet --manifest-path crates/faustian-parity/Cargo.toml -- check
+        run: cargo run --locked --quiet -p faustian-parity -- check
       - uses: actions/setup-node@v4
         with:
           node-version: 24

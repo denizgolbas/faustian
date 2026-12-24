@@ -315,20 +315,20 @@ pub fn inventory_headings(md: &str) -> Vec<Heading> {
             section = rest.split('.').next().unwrap_or("");
             continue;
         }
-        if section == "3" {
-            if let Some(c) = h3.captures(line) {
-                out.push(Heading {
-                    bolum: c[1].to_owned(),
-                    baslik: c[2].to_owned(),
-                });
-            }
-        } else if section == "6" {
-            if let Some(c) = item.captures(line) {
-                out.push(Heading {
-                    bolum: format!("6.{}", &c[1]),
-                    baslik: c[2].to_owned(),
-                });
-            }
+        if section == "3"
+            && let Some(c) = h3.captures(line)
+        {
+            out.push(Heading {
+                bolum: c[1].to_owned(),
+                baslik: c[2].to_owned(),
+            });
+        } else if section == "6"
+            && let Some(c) = item.captures(line)
+        {
+            out.push(Heading {
+                bolum: format!("6.{}", &c[1]),
+                baslik: c[2].to_owned(),
+            });
         }
     }
     out
@@ -457,10 +457,11 @@ pub fn cited_tests(denetim: &str) -> Vec<String> {
         let part = part.split(" + ").next().unwrap_or("");
         let part = paren.replace_all(part, "");
         for t in part.split(',') {
-            if let Some(w) = t.split_whitespace().next() {
-                if name.is_match(w) && !out.iter().any(|o| o == w) {
-                    out.push(w.to_owned());
-                }
+            if let Some(w) = t.split_whitespace().next()
+                && name.is_match(w)
+                && !out.iter().any(|o| o == w)
+            {
+                out.push(w.to_owned());
             }
         }
     }
@@ -518,7 +519,7 @@ pub fn expand(parity: &Parity, pass: &PassNames) -> String {
     let _ = writeln!(s, "# v2 PASS adları, satır altında (T-0.9, 73tcpn)\n");
     let _ = writeln!(
         s,
-        "Üretilen dosya; elle düzenlenmez. `cargo run --manifest-path crates/faustian-parity/Cargo.toml -- expand --write` yazar, CI eskimişse kırılır.\n"
+        "Üretilen dosya; elle düzenlenmez. `cargo run -p faustian-parity -- expand --write` yazar, CI eskimişse kırılır.\n"
     );
     let _ = writeln!(
         s,

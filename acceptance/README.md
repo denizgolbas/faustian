@@ -12,7 +12,7 @@
 ## Denetim (CI: `.github/workflows/v2-parity.yml`)
 
 ```sh
-cargo run --manifest-path crates/faustian-parity/Cargo.toml -- check
+cargo run -p faustian-parity -- check
 ```
 
 Şunlardan biri bozuksa kırılır:
@@ -32,7 +32,7 @@ Satırı olmayan v2 test dosyaları kırmızı değil, uyarıdır. Onları satı
 
 ```sh
 node acceptance/tools/v2-pass-names.mjs --v2 ~/Projects/faustian [--ref v2.0.0-beta.22]
-cargo run --manifest-path crates/faustian-parity/Cargo.toml -- expand --write
+cargo run -p faustian-parity -- expand --write
 ```
 
 Betik v2'yi `git archive` ile geçici bir klasöre çıkarır; v2 kopyasına yazmaz. `node test/run.js`'i orada, HOME'u geçici bir klasöre çevirerek koşar. Kaydedilmiş bir koşu çıktısı için `--log <dosya>` kullanılır. v2 P2'de dondurulunca (00 R9) dondurulan etiketle yeniden koşulur.

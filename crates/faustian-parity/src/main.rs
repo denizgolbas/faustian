@@ -2,8 +2,8 @@
 //! `faustian-parity expand [--root <repo>] [--write]`: print (or write) acceptance/v2-parity-pass.md.
 
 use faustian_parity::{
-    check_inventory, check_items, check_parity, expand, inventory_headings, pass_coverage,
-    PassNames,
+    PassNames, check_inventory, check_items, check_parity, expand, inventory_headings,
+    pass_coverage,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -51,7 +51,7 @@ fn run() -> Result<bool, String> {
             let want = expand(&parity, &pass);
             if read(&root, PASS_MD).ok().as_deref() != Some(want.as_str()) {
                 problems.push(format!(
-                    "{PASS_MD} eski; `cargo run --manifest-path crates/faustian-parity/Cargo.toml -- expand --write` ile yeniden üret"
+                    "{PASS_MD} eski; `cargo run -p faustian-parity -- expand --write` ile yeniden üret"
                 ));
             }
             let c = pass_coverage(&parity, &pass);
